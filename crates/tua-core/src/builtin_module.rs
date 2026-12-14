@@ -591,15 +591,6 @@ mod tests {
                 "{call}: {errors:?}"
             );
         }
-        let source = format!("{prelude}t:after(.5, {{x=2}})\n");
-        let help = crate::signature_help_tua_source(
-            "src/main.tua",
-            &source,
-            crate::SourcePosition { line: 3, column: 9 },
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(help.signatures.len(), 2, "{help:?}");
     }
 
     #[test]
@@ -661,14 +652,6 @@ mod tests {
                 .any(|error| error.code == Some(crate::DiagnosticCode::TYPE_MISMATCH)),
             "{errors:?}"
         );
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            "local cam = Camera.new()\nlocal x, y = cam:toWorld(10, 20)\nprint(y)\n",
-            crate::SourcePosition { line: 3, column: 7 },
-        )
-        .expect("hover")
-        .expect("second coordinate hover");
-        assert!(hover.contents.contains("number"), "{hover:?}");
     }
 
     #[test]

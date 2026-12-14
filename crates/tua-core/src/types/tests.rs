@@ -2097,33 +2097,6 @@ fn unresolved_return_expression_preserves_other_return_slots() {
             .unwrap()
             .return_types_or_any();
         assert_eq!(returns.len(), 3, "{returned}: {returns:?}");
-        let hover = crate::hover_tua_source(
-            "src/returns.tua",
-            &source,
-            crate::SourcePosition {
-                line: 5,
-                column: 11,
-            },
-        )
-        .unwrap()
-        .expect("call hover");
-        let expected = returned
-            .split(", ")
-            .map(|value| {
-                if value == "runtimeValue" {
-                    "any"
-                } else {
-                    "number"
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        assert!(
-            hover.contents == format!("function values(): {expected}"),
-            "{}",
-            hover.contents
-        );
-
         for (index, expression) in returned.split(", ").enumerate() {
             assert_eq!(
                 returns[index],

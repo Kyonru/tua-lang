@@ -9969,3 +9969,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `408b76b76bab363e91801391c9f513ff6d26309dd7a2155c7f129e7dacb49c3f`.
   `obsolete-completion-tests.json` SHA
   `e939d17fbe6bf539e31539c23e7c66a8501698e7460ef47611e6c2f18d69a3b9`.
+
+### Retire superseded editor queries and indexes
+
+- Removed the legacy definition, hover, references, rename, highlights,
+  signature help, semantic token, inlay hint, call hierarchy, code action,
+  and symbol indexing implementations. The editor and supported transports
+  already exercise their shared native queries. Kept the result types and
+  the source helpers consumed by actual queries, including LuaCATS token
+  spans for stock Lua, diagnostic suppression edits and confined module stub
+  edits. The former Rust relative names and source identity exports are
+  absent from the native path.
+- The linked suites passed 1,556 active Core tests, with one ignored, and
+  all 643 editor tests. The fixture inventory records 273 tests tied to the
+  deleted editor implementations. Compiler fixtures that also checked
+  old editor output retain their compiler assertions until the checker
+  retirement. The stable editor suite exercises the replacement behaviors.
+- Evidence under `retirement/editor-queries-draft`:
+  `linked-fixed.log` SHA
+  `8595be18eae9a2478f66a7cde359aee144305019a96b7644f1ee9f3a2936fdc0`.
+  `fixture-inventory.json` SHA
+  `c2f35a02ab71f348f19411263046a9a625146d9b458f86776a5879c06868d288`.

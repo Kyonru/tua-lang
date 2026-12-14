@@ -799,17 +799,6 @@ mod context_tests {
                 .any(|error| error.message.contains("number") && error.message.contains("string")),
             "{errors:?}"
         );
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            source,
-            crate::SourcePosition {
-                line: 5,
-                column: 24,
-            },
-        )
-        .unwrap()
-        .unwrap();
-        assert!(hover.contents.contains("Bullet"), "{}", hover.contents);
         let valid = source.replace("local bad: string = item.x", "item.x = 0");
         crate::check_tua_source("src/main.tua", &valid).expect("matching hook checks");
         let unknown = "local function factory(): any return {} end\nlocal pool = objectPool({ create=factory, reset=function(item) item.dynamic = true end })\nprint(pool)\n";

@@ -8,8 +8,6 @@ mod bounded_queue;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
-#[cfg(test)]
-pub mod call_hierarchy;
 pub mod check;
 mod classes;
 pub mod code_action;
@@ -22,7 +20,6 @@ mod deprecation;
 pub mod diagnostic;
 mod dialogue;
 pub mod dialogue_asset;
-pub mod document_highlight;
 pub mod document_symbol;
 mod ecs;
 pub mod emit;
@@ -36,9 +33,6 @@ pub mod hover;
 mod i18n;
 mod save;
 pub use i18n::{LocalizationCell, LocalizationPage, LocalizationRow};
-pub mod ide_db;
-#[cfg(test)]
-pub mod inlay_hint;
 pub mod inline_completion;
 mod inline_ignore;
 mod input;
@@ -71,11 +65,9 @@ pub mod scope;
 pub mod selection_range;
 mod semantic;
 mod semantic_domains;
-pub mod semantic_index;
 pub mod semantic_token;
 pub mod shader_validation;
 mod signal;
-pub mod signature_help;
 mod source_text;
 mod sprite;
 mod state_machine;
@@ -100,14 +92,6 @@ pub use bundled_runtime::{
     bundled_runtime, bundled_runtime_requirements, is_bundled_runtime_module, BundledRuntime,
     RUNTIMES as BUNDLED_RUNTIMES,
 };
-#[cfg(test)]
-pub use call_hierarchy::{
-    call_hierarchy_calls_parsed_source, call_hierarchy_exports_parsed_source,
-    call_hierarchy_prepare_parsed_source, call_hierarchy_symbols_parsed_source,
-    CallHierarchyCallSite, CallHierarchyCallTarget, CallHierarchyExport, CallHierarchyIncomingCall,
-    CallHierarchyOutgoingCall, CallHierarchySymbol, CallHierarchySymbolKind,
-    CallHierarchySymbolTarget,
-};
 pub use check::{
     check_parsed_source, check_parsed_source_with_asset_roots_and_diagnostics_config,
     check_parsed_source_with_diagnostics_config, check_tua_source,
@@ -115,7 +99,6 @@ pub use check::{
     check_tua_source_with_diagnostics_config,
 };
 pub use code_action::{
-    assists_parsed_source, code_actions_parsed_source, code_actions_parsed_source_with_kinds,
     Assist, AssistEdit, AssistKind, AssistRange, CodeAction, CodeActionEdit, CodeActionKind,
     CodeActionRange, CreateFile,
 };
@@ -131,18 +114,11 @@ pub use config::{
     PackagePipelineConfig, ProjectConfig, Scene3dConfig, ShaderValidationMode, ShadersConfig,
     TypeLibraryConfig, CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT,
 };
-pub use definition::{
-    definition_parsed_source, definition_parsed_source_with_hir, definition_tua_source, Definition,
-    DefinitionKind,
-};
+pub use definition::{Definition, DefinitionKind};
 pub use deprecation::Deprecation;
 pub use diagnostic::{
     format_diagnostics_for_cli, Diagnostic, DiagnosticCategory, DiagnosticCode,
     DiagnosticRelatedInformation, DiagnosticSeverity,
-};
-pub use document_highlight::{
-    document_highlights_parsed_source, document_highlights_tua_source, DocumentHighlight,
-    DocumentHighlightKind,
 };
 pub use document_symbol::{
     document_symbols_parsed_source, document_symbols_parsed_source_with_hir,
@@ -177,12 +153,7 @@ pub use hir::{
     lower_parsed_source, HirDeclaration, HirDeclarationKind, HirExportValue, HirModule,
     HirModuleExport, HirRequireBinding, HirSymbol, HirSymbolId, HirSymbolKind,
 };
-pub use hover::{hover_parsed_source, hover_tua_source, Hover};
-pub use ide_db::{
-    SymbolIndex, SymbolIndexEntry, SymbolIndexExport, SymbolIndexId, SymbolIndexKind,
-};
-#[cfg(test)]
-pub use inlay_hint::{inlay_hints_parsed_source, inlay_hints_tua_source, InlayHint, InlayHintKind};
+pub use hover::Hover;
 pub use inline_completion::{
     CorpusAdoptionResult, CorpusEntryAdoption, CorpusEntryAdoptionStatus, CorpusFileId,
     InlineCompletionBudget, InlineCompletionCandidate, InlineCompletionOptions,
@@ -245,21 +216,8 @@ pub use project_model::{
     ProjectModel, ProjectModelOptions, ProjectSourceKind, ProjectTarget, ProjectWorkspace,
     ResolvedLuauModule,
 };
-pub use references::{
-    global_function_definition_count, global_function_name_for_definition,
-    global_references_to_definition_parsed_source,
-    global_references_to_definition_parsed_source_with_hir, global_type_alias_name_for_definition,
-    global_type_alias_references_to_definition_parsed_source,
-    global_type_alias_references_to_definition_parsed_source_with_hir, references_parsed_source,
-    references_to_definition_parsed_source, references_to_definition_parsed_source_with_artifacts,
-    references_tua_source, type_alias_definition_count, Reference, ReferenceKind,
-};
-pub use rename::{
-    is_valid_rename_identifier, prepare_rename_parsed_source, prepare_rename_tua_source,
-    reference_kind_for_rename, rename_kind_for_definition, rename_parsed_source,
-    rename_target_for_definition, rename_tua_source, RenameEdit, RenameKind, RenameTarget,
-    TextEdit,
-};
+pub use references::{Reference, ReferenceKind};
+pub use rename::{is_valid_rename_identifier, RenameEdit, RenameKind, RenameTarget, TextEdit};
 pub use scope::{
     scope_map_parsed_source, scope_map_parsed_source_with_globals, ScopeDeclaration,
     ScopeDeclarationKind, ScopeGlobal, ScopeGlobalKind, ScopeMap, ScopeReference, ScopeResolution,
@@ -268,17 +226,9 @@ pub use scope::{
 pub use selection_range::{
     selection_ranges_parsed_source, selection_ranges_tua_source, SelectionRange,
 };
-pub use semantic_index::{DefinitionTarget, SemanticIndex};
-pub use semantic_token::{
-    semantic_tokens_parsed_source, semantic_tokens_tua_source, SemanticToken, SemanticTokenKind,
-    SemanticTokenModifier,
-};
+pub use semantic_token::{SemanticToken, SemanticTokenKind, SemanticTokenModifier};
 pub use signal::{
     SignalGraph, SignalGraphCall, SignalGraphCallRole, SignalGraphEvent, SignalGraphParameter,
-};
-pub use signature_help::{
-    signature_help_parsed_source, signature_help_tua_source, ParameterInformation, SignatureHelp,
-    SignatureInformation,
 };
 pub use types::{
     build_type_environment, is_assignable, AssignabilityFailure, AssignabilityFailureKind,

@@ -7668,29 +7668,9 @@ mod love_context_tests {
                 .any(|error| error.message.contains("number") && error.message.contains("string")),
             "{errors:?}"
         );
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            source,
-            crate::SourcePosition {
-                line: 2,
-                column: 25,
-            },
-        )
-        .unwrap()
-        .unwrap();
-        assert!(hover.contents.contains("number"), "{}", hover.contents);
         let shadowed =
             "local love = {}\nfunction love.update(dt)\n  local _value: string = dt\nend\n";
         crate::check_tua_source("src/main.tua", shadowed)
             .expect("local love has no catalog context");
-        let explicit = "function love.update(dt: string)\n  print(dt)\nend\n";
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            explicit,
-            crate::SourcePosition { line: 2, column: 9 },
-        )
-        .unwrap()
-        .unwrap();
-        assert!(hover.contents.contains("string"), "{}", hover.contents);
     }
 }
