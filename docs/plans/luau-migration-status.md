@@ -69,9 +69,11 @@ legacy deletion is authorized by a partial spike.
   existing runtime ambiguities passed the adopted fixture replays.
   Later replays qualified the optional assignment and callback lints,
   watched asset refresh, mixed Lua declaration facades, and workspace
-  isolation. Remaining editor fixtures, legacy retirement and exact
-  final host, package and latency qualification are pending. Intel
-  editor qualification stays local.
+  isolation. Standalone typed and stock Lua buffers now use the retained
+  frontend for editor queries outside a project, including source-only
+  inline completion and LuaCATS. Remaining editor fixtures, legacy
+  retirement and exact final host, package and latency qualification are
+  pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -8090,3 +8092,28 @@ qualification, and M8 requires a replay using its final HEAD.
   to replay after moving that remaining route.
   `native-loose-stock-lua/outside-cwd-baseline.json` SHA
   `58bff53d97ae75083af6c9310a96c24043e718731bb6a5fbc72a5caf8a63affa`.
+- The retained single-buffer frontend now admits stock `.lua` outside
+  the workspace. It preserves authored LuaCATS and the Lua source kind
+  across edits, and applies diagnostic and ignored-path settings to the
+  open overlay. The linked replay uses a separate empty workspace and
+  passed 92 selected cases. Stdio reproduced the exact `double`
+  declaration, the change from `result: number` to `result: string`,
+  and zero discovered or warmed legacy files or snapshots. The existing
+  standalone boundary excludes adjacent modules in both stdio binaries,
+  including after opening the second file independently. The plain Lua
+  fixture formatted and printed `8` under Lua 5.1 and LuaJIT. The same
+  binary passed all 52 canonical projects and 971 emitted Lua files.
+  Stdio also confirmed both deterministic inline protocols recall
+  `score`, update to `lives`, and reject a stale buffer revision.
+  `native-loose-stock-lua/linked-final.log` SHA
+  `e1ba69b9231be450708285996fa1a9b8d40bae758e408835b0d63d86fd26730b`.
+  `native-loose-stock-lua/fixed.json` SHA
+  `0fb23f671c25ad4e900f27c604601b60b0410e6edc12903e49a3ac6a7fefe87d`.
+  `native-loose-stock-lua/adjacent-control.json` SHA
+  `66dad72531a1e9e53419d02aa63a732353e6604d8398754436fcd171a1a9565d`.
+  `native-loose-stock-lua/runtime.log` SHA
+  `674a30f7d2078f8a8cf8993a5b36a2a34c9aeb140e3cdd4524eae0cfabcbb166`.
+  `native-loose-stock-lua/canonical/report.json` SHA
+  `d8d45422e8fa6229a659ca51bea905fa44630f94f1acf7a334a963d98cb37c90`.
+  `native-standalone-deterministic-inline/qualified.json` SHA
+  `165828bbca0bd2e92033bb6fbe3b0eb0dfc8d01932431c390821f34826b695cd`.

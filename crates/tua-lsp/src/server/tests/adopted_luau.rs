@@ -1367,6 +1367,72 @@ print(pressed, #message, ready)
 }
 
 #[test]
+fn loose_stock_lua_uses_native_luacats_without_legacy_warming() {
+    let temp = TempProject::new("loose-stock-native");
+    let workspace = TempProject::new("loose-stock-unrelated-workspace");
+    let source = r#"---@param n number
+---@return number
+local function double(n)
+    return n * 2
+end
+
+local result = double(4)
+return result
+"#;
+    temp.write("main.lua", source);
+    let uri = temp.uri_for("main.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, workspace.uri()));
+    server.send(did_open(&uri, source));
+    assert!(server
+        .server
+        .analysis
+        .is_standalone_luau(&temp.path.join("main.lua")));
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+    server.send(hover_after(2, &uri, source, "local res"));
+    assert_native_hover(server.output(), 2, "result: number");
+    server.send(definition_request(3, &uri, source, "double(4)", 1));
+    assert_definition_text(server.output(), 3, &uri, source, "double");
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+
+    let edited = source
+        .replace("@param n number", "@param n string")
+        .replace("@return number", "@return string")
+        .replace("n * 2", "n .. \"!\"")
+        .replace("double(4)", "double(\"hi\")");
+    server.send(did_change(&uri, &edited, 2));
+    server.send(hover_after(4, &uri, &edited, "local res"));
+    assert_native_hover(server.output(), 4, "result: string");
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+
+    server.send(did_change_configuration(
+        json!({ "ignoredPaths": ["*.lua"] }),
+    ));
+    assert!(!server
+        .server
+        .analysis
+        .is_standalone_luau(&temp.path.join("main.lua")));
+    server.send(did_change_configuration(json!({ "ignoredPaths": [] })));
+    server.send(hover_after(5, &uri, &edited, "local res"));
+    assert_native_hover(server.output(), 5, "result: string");
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+
+    let with_unused = format!("local unused = true\n{edited}");
+    server.send(did_change(&uri, &with_unused, 3));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "unusedLocals": true }
+    })));
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL4005"]
+    );
+    server.send(did_change_configuration(json!({})));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+}
+
+#[test]
 fn adopted_luau_generic_record_fields_keep_their_declaration_module() {
     let project = TempProject::new("adopted-generic-record-origins");
     let schema = "export type Node<T> = { value: T, next: Node<T>? }\nreturn {}\n";

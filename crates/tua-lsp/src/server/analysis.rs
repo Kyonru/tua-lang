@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::ModuleDependencyGraph;
+#[cfg(feature = "luau-migration-spike")]
+use tua_core::ProjectConfig;
 use tua_core::{
     require_bindings_for_parsed_source, AnalysisCacheStats, AnalysisHost as CoreAnalysisHost,
     AnalysisSnapshot as CoreAnalysisSnapshot, AnalysisSourceKind, AnalysisWarmPriority,
@@ -464,14 +466,16 @@ impl AnalysisHost {
         false
     }
 
-    fn set_standalone_luau(&mut self, _uri: &str) -> bool {
+    fn set_standalone_luau(&mut self, _uri: &str, _settings: &WorkspaceSettings) -> bool {
         #[cfg(feature = "luau-migration-spike")]
         {
             let Some(document) = self.documents.get(_uri) else {
                 return false;
             };
             let path = &document.path;
-            if !self.selects_standalone_luau(document) {
+            if !self.selects_standalone_luau(document)
+                && !self.selects_standalone_stock_lua(document, _settings)
+            {
                 if self.standalone_luau.remove(path).is_some() {
                     self.core.invalidate_luau_project_inputs();
                 }
@@ -491,7 +495,12 @@ impl AnalysisHost {
                     .map(|document| document.source.as_str());
                 self.standalone_luau.insert(
                     path.clone(),
-                    StandaloneLuauDocument::new(path, document.source.clone(), overlay),
+                    StandaloneLuauDocument::with_config(
+                        path,
+                        document.source.clone(),
+                        overlay,
+                        _settings.apply_project_config(ProjectConfig::default()),
+                    ),
                 );
                 if self.core.source_text(path).is_some() {
                     self.core.remove_file(path);
@@ -517,7 +526,19 @@ impl AnalysisHost {
         false
     }
 
-    pub(super) fn refresh_standalone_luau_configuration(&mut self, _path: &Path) -> bool {
+    pub(super) fn invalidate_standalone_luau_settings(&mut self) {
+        #[cfg(feature = "luau-migration-spike")]
+        if !self.standalone_luau.is_empty() {
+            self.standalone_luau.clear();
+            self.core.invalidate_luau_project_inputs();
+        }
+    }
+
+    pub(super) fn refresh_standalone_luau_configuration(
+        &mut self,
+        _path: &Path,
+        _settings: &WorkspaceSettings,
+    ) -> bool {
         #[cfg(feature = "luau-migration-spike")]
         if self.is_standalone_luau_config(_path) {
             let affected = self
@@ -531,7 +552,7 @@ impl AnalysisHost {
                 .collect::<Vec<_>>();
             for (uri, path) in affected {
                 self.standalone_luau.remove(&path);
-                self.set_standalone_luau(&uri);
+                self.set_standalone_luau(&uri, _settings);
             }
             return true;
         }
@@ -2098,7 +2119,9 @@ impl AnalysisHost {
         if project_inputs_changed {
             self.reindex_workspace(roots, settings);
         }
-        if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
+        if self.set_standalone_luau(&uri, settings)
+            || self.refresh_standalone_luau_configuration(&path, settings)
+        {
             return project_inputs_changed;
         }
         if self.is_workspace_luaurc(&path) {
@@ -2177,7 +2200,9 @@ impl AnalysisHost {
 
         document.source = source.clone();
         let path = document.path.clone();
-        if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
+        if self.set_standalone_luau(&uri, settings)
+            || self.refresh_standalone_luau_configuration(&path, settings)
+        {
             return;
         }
         if self.is_workspace_luaurc(&path) {
@@ -2245,7 +2270,9 @@ impl AnalysisHost {
 
         document.source = source.clone();
         let path = document.path.clone();
-        if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
+        if self.set_standalone_luau(&uri, settings)
+            || self.refresh_standalone_luau_configuration(&path, settings)
+        {
             return;
         }
         if self.is_workspace_luaurc(&path) {
@@ -2283,14 +2310,14 @@ impl AnalysisHost {
         self.refresh_luau_inputs(false);
     }
 
-    pub(super) fn close_document(&mut self, uri: &str) {
+    pub(super) fn close_document(&mut self, uri: &str, settings: &WorkspaceSettings) {
         if let Some(document) = self.documents.remove(uri) {
             #[cfg(feature = "luau-migration-spike")]
             if self.standalone_luau.remove(&document.path).is_some() {
                 self.core.invalidate_luau_project_inputs();
                 return;
             }
-            if self.refresh_standalone_luau_configuration(&document.path) {
+            if self.refresh_standalone_luau_configuration(&document.path, settings) {
                 return;
             }
             if self.is_workspace_luaurc(&document.path) {
@@ -2356,6 +2383,9 @@ impl AnalysisHost {
         );
         let path = path_from_uri(uri);
 
+        if self.is_standalone_luau(&path) {
+            return;
+        }
         self.sync_core_project_inputs(roots, settings);
         if self.is_workspace_luaurc(&path) {
             self.refresh_luau_inputs(true);
@@ -2446,7 +2476,7 @@ impl AnalysisHost {
         self.sync_core_project_inputs(roots, settings);
         let effective_roots = self.effective_workspace_folders(roots);
         for uri in self.open_uris() {
-            if self.set_standalone_luau(&uri) {
+            if self.set_standalone_luau(&uri, settings) {
                 continue;
             }
             let document = &self.documents[&uri];
@@ -3015,6 +3045,21 @@ impl AnalysisHost {
                 .as_ref()
                 .and_then(|model| workspace_owner_for_path(model, path))
                 .is_none_or(|workspace| !workspace.config_found())
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn selects_standalone_stock_lua(
+        &self,
+        document: &OpenDocument,
+        settings: &WorkspaceSettings,
+    ) -> bool {
+        let path = &document.path;
+        self.project_model_error.is_none()
+            && path.is_absolute()
+            && path.extension().is_some_and(|extension| extension == "lua")
+            && document.config_root.is_none()
+            && self.owning_workspace(path).is_none()
+            && !settings.is_ignored(path, &[])
     }
 
     pub(super) fn refresh_document_config_roots(&mut self, config_path: &Path) {

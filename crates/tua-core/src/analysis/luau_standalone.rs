@@ -19,6 +19,7 @@ use crate::{
 #[derive(Clone)]
 pub struct StandaloneLuauDocument {
     path: PathBuf,
+    kind: AnalysisSourceKind,
     host: AnalysisHost,
     workspace: ProjectWorkspace,
     definitions: String,
@@ -32,18 +33,24 @@ impl StandaloneLuauDocument {
         source: String,
         config_overlay: Option<&str>,
     ) -> Result<Self, LuauError> {
+        Self::with_config(path, source, config_overlay, ProjectConfig::default())
+    }
+
+    pub fn with_config(
+        path: &Path,
+        source: String,
+        config_overlay: Option<&str>,
+        mut config: ProjectConfig,
+    ) -> Result<Self, LuauError> {
         let (Some(root), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(LuauError::InvalidInput(
                 "standalone source needs a directory and a file name".into(),
             ));
         };
         crate::path_security::reject_symlink_path(root, path).map_err(LuauError::InvalidInput)?;
-        let config = ProjectConfig {
-            language: ProjectLanguage::Luau,
-            source: ".".into(),
-            main: name.into(),
-            ..ProjectConfig::default()
-        };
+        config.language = ProjectLanguage::Luau;
+        config.source = ".".into();
+        config.main = name.into();
         let workspace = ProjectWorkspace::from_loaded(
             root,
             LoadedConfig {
@@ -67,12 +74,18 @@ impl StandaloneLuauDocument {
             &paths,
             &project_luau_settings(&config),
         )?;
+        let kind = if path.extension().is_some_and(|extension| extension == "lua") {
+            AnalysisSourceKind::Lua
+        } else {
+            AnalysisSourceKind::Tua
+        };
         let mut host = AnalysisHost::with_config(config);
         host.set_source_roots(workspace.source_roots().iter().cloned());
         host.set_module_path_workspaces([workspace.module_path_workspace()]);
-        host.set_file_with_kind(path, source, AnalysisSourceKind::Tua);
+        host.set_file_with_kind(path, source, kind);
         Ok(Self {
             path: path.to_path_buf(),
+            kind,
             host,
             workspace,
             definitions,
@@ -82,8 +95,7 @@ impl StandaloneLuauDocument {
     }
 
     pub fn set_source(&mut self, source: String) {
-        self.host
-            .set_file_with_kind(&self.path, source, AnalysisSourceKind::Tua);
+        self.host.set_file_with_kind(&self.path, source, self.kind);
     }
 
     pub fn source(&self) -> Option<&str> {

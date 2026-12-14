@@ -3436,7 +3436,7 @@ impl LspServer {
         let uri = document_uri(params)?.to_owned();
 
         let path = path_from_uri(&uri);
-        self.analysis.close_document(&uri);
+        self.analysis.close_document(&uri, &self.settings);
         let adopted = self.analysis.is_luau_path(&path);
         self.queue_pattern_corpus_path(path, Instant::now());
         self.pending_slow_diagnostics.remove(&uri);
@@ -3472,7 +3472,10 @@ impl LspServer {
 
         for change in changes {
             let path = path_from_uri(&change.uri);
-            if self.analysis.refresh_standalone_luau_configuration(&path) {
+            if self
+                .analysis
+                .refresh_standalone_luau_configuration(&path, &self.settings)
+            {
                 self.queue_adopted_diagnostics_after_edit(&change.uri, Instant::now());
                 continue;
             }
@@ -3664,7 +3667,15 @@ impl LspServer {
     }
 
     fn did_change_configuration_notification(&mut self, message: &Value) -> Option<Vec<Value>> {
-        self.settings = WorkspaceSettings::from_did_change_configuration(message);
+        let settings = WorkspaceSettings::from_did_change_configuration(message);
+        if settings.apply_project_config(tua_core::ProjectConfig::default())
+            != self
+                .settings
+                .apply_project_config(tua_core::ProjectConfig::default())
+        {
+            self.analysis.invalidate_standalone_luau_settings();
+        }
+        self.settings = settings;
         self.analysis
             .reindex_workspace(&self.workspace_folders, &self.settings);
         self.analysis
