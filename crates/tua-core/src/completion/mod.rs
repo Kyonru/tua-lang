@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use self::context::{completion_context, CompletionContext};
 use crate::lua::{self, LuaItem};
-use crate::semantic_domains::BuiltinDomainRegistry;
 use crate::source_text::line_at;
 use crate::text_match::text_matches;
 use crate::{asset, audio, ecs, input, object_pool, signal, state_machine, store};
@@ -331,7 +330,7 @@ pub(crate) fn complete_authored_lua_doc_types(
     annotations: &[crate::LuaDocAnnotation],
     prefix: &str,
 ) -> Vec<Completion> {
-    let mut items = complete_builtin_types(prefix, false)
+    let mut items = complete_builtin_types(prefix)
         .into_iter()
         .map(|item| (item.label.clone(), item))
         .collect::<BTreeMap<_, _>>();
@@ -363,12 +362,12 @@ pub(crate) fn complete_authored_lua_doc_types(
     items.into_values().collect()
 }
 
-fn complete_builtin_types(prefix: &str, include_ecs: bool) -> Vec<Completion> {
+fn complete_builtin_types(prefix: &str) -> Vec<Completion> {
     ["any", "boolean", "nil", "number", "string", "Readonly"]
         .into_iter()
         .chain(asset::builtin_type_names().iter().copied())
         .chain(lua::love_type_names().iter().copied())
-        .chain(BuiltinDomainRegistry::with_ecs(include_ecs).builtin_type_names())
+        .chain(crate::builtin_catalog::builtin_type_names())
         .filter(|primitive| completion_text_matches(primitive, prefix))
         .map(|primitive| Completion {
             label: primitive.to_owned(),

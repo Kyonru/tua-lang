@@ -746,19 +746,16 @@ pub(crate) fn builtin_definition_source_for_item(item: LuaItem) -> String {
 }
 
 fn builtin_type_field_definition_source(type_name: &str, field_name: &str) -> Option<String> {
-    let field = crate::semantic_domains::BuiltinDomainRegistry::standard()
-        .builtin_aliases()
-        .into_iter()
-        .find_map(|(name, ty)| {
-            if name != type_name {
-                return None;
-            }
-            let Type::Table(table) = ty else {
-                return None;
-            };
+    let field = crate::builtin_catalog::builtin_aliases().find_map(|(name, ty)| {
+        if name != type_name {
+            return None;
+        }
+        let Type::Table(table) = ty else {
+            return None;
+        };
 
-            table.field(field_name).cloned()
-        })?;
+        table.field(field_name).cloned()
+    })?;
     let optional = if field.optional { "?" } else { "" };
 
     Some(format!(

@@ -3,8 +3,7 @@ mod annotation_tags;
 mod asset;
 mod ast_utils;
 mod audio;
-mod behavior_tree;
-mod bounded_queue;
+mod builtin_catalog;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
@@ -17,7 +16,6 @@ mod control_flow;
 pub mod definition;
 mod deprecation;
 pub mod diagnostic;
-mod dialogue;
 pub mod dialogue_asset;
 pub mod document_symbol;
 mod ecs;
@@ -44,11 +42,8 @@ mod love_callback;
 mod love_conf;
 mod lua;
 pub mod model_completion;
-pub mod module_index;
 pub mod module_link;
 mod module_path_index;
-mod must_use;
-mod narrowing;
 mod object_pool;
 pub mod parser;
 pub mod path_security;
@@ -60,8 +55,6 @@ pub mod rename;
 mod runtime_type;
 pub mod scope;
 pub mod selection_range;
-mod semantic;
-mod semantic_domains;
 pub mod semantic_token;
 pub mod shader_validation;
 mod signal;
@@ -131,7 +124,7 @@ pub use formatter::{
 };
 pub use hir::{
     lower_parsed_source, HirDeclaration, HirDeclarationKind, HirExportValue, HirModule,
-    HirModuleExport, HirRequireBinding, HirSymbol, HirSymbolId, HirSymbolKind,
+    HirModuleExport, HirSymbol, HirSymbolId, HirSymbolKind,
 };
 pub use hover::Hover;
 pub use inline_completion::{
@@ -154,13 +147,6 @@ pub use model_completion::{
     ModelCompletionScope, ModelCompletionStatus, ModelCompletionValidation,
     ModelCompletionValidationRequest, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_COMPLETION_BYTES,
     MAX_MODEL_COMPLETION_LINES, MAX_MODEL_CONTEXT_BYTES,
-};
-pub use module_index::{
-    exported_field_for_fields, exported_type_for_fields, infer_module_exports,
-    infer_module_exports_with_environment, require_bindings_for_parsed_source,
-    required_module_export_for_fields, required_module_export_type_for_fields,
-    required_module_exports_for_receiver, required_module_for_receiver, resolve_module_specifier,
-    resolve_required_module, ModuleExportField, ModuleExports, RequireBinding, RequiredModule,
 };
 pub use module_link::{module_links_tua_source, ModuleLink, ModuleSpecifierKind};
 pub use module_path_index::ProjectModuleWorkspace;
@@ -204,11 +190,7 @@ pub use semantic_token::{SemanticToken, SemanticTokenKind, SemanticTokenModifier
 pub use signal::{
     SignalGraph, SignalGraphCall, SignalGraphCallRole, SignalGraphEvent, SignalGraphParameter,
 };
-pub use types::{
-    build_type_environment, is_assignable, AssignabilityFailure, AssignabilityFailureKind,
-    AssignabilityPathSegment, FunctionParameter, FunctionType, PrimitiveType, TableField,
-    TableShape, Type, TypeContext, TypeEnvironment, TypedFunction, TypedParameter,
-};
+pub use types::{FunctionParameter, FunctionType, PrimitiveType, TableField, TableShape, Type};
 pub use vfs::{
     file_uri_from_path, module_name_for_path, normalize_path, path_from_file_uri,
     ModulePathSeparator, VfsFile, VfsFileId, VfsOptions, VfsSnapshot, VfsSourceKind,

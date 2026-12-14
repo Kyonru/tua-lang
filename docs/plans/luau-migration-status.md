@@ -16,8 +16,8 @@ legacy deletion is authorized by a partial spike.
   editor tests, 11 CLI tests, and the 39-command direct replay. The latest
   clean source replay passed 53 buildable projects and the diagnostic-only
   lint example. See [the current formatter qualification](#requalify-the-canonical-set-and-formatter-cli).
-  The old checker, linter, and test-only emitter have been removed. M8 still
-  needs the old parser, type inference, and module indexing cleanup and final
+  The old checker, linter, emitter, type solver, and module export index
+  have been removed. M8 still needs the legacy parser cleanup and final
   release qualification. The recorded platform replays below are preview
   results.
 - M7's fresh-project marker and 0.13.0 metadata are committed. The
@@ -10101,3 +10101,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `c4dca6c08c9186a312736db02b839c4b7b27b87a2abf7bc540e454de87589b77`.
   Linked CLI SHA
   `95e666e843b7226c6436018f9b3ba672bdd9bf136074cc66764f5b3b27e9d1c7`.
+
+### Remove the superseded type solver and module export index
+
+- Deleted the Rust assignability and generic inference engines, flow
+  narrowing, expression semantic model, and module export inference path.
+  Removed the game-domain collectors that consumed those engines. The
+  checked native domain projections continue to supply graph, signature,
+  inspector and diagnostic facts. Static records for generated definitions
+  and source-only stock Lua documentation are still shared. Signal, Store
+  and Object Pool declaration generation now builds the same static function
+  signatures directly.
+- The inventory records 168 tests owned by the removed implementations.
+  The first replay found a stock-compatible fixture asserting the old HIR
+  require index. The fixture now uses the stock Lua parser and still checks
+  symbolic and computed return fields. Native module bindings and forwarded
+  exports are covered by the prior graph and editor/transport replays.
+- All 744 active Core tests and all 643 editor tests passed after the fixture
+  migration. One existing optional Core test was ignored. A preliminary
+  isolated all-targets Core check also passed.
+- Evidence under `retirement/structure-draft`:
+  `solver-linked-fixed.log` SHA
+  `fc345ec5fabc8cbdd31e2e2f63a11033f496e96e50069989356f7258f97eb07f`.
+  `solver-check.log` SHA
+  `beacc8677cce4f2c53d6f647a62af467cd070df5ad404b8891f80f34ad069605`.
+  `obsolete-solver-tests.json` SHA
+  `bdb8dfd88b818796275bdd3015530e5384d1d1798cd8e205abcd383b62067948`.

@@ -53,9 +53,9 @@ end
 }
 
 #[test]
-fn lowers_require_bindings_and_simple_returned_exports() {
-    let parsed = parse_tua_source(
-        "src/main.tua",
+fn lowers_simple_returned_exports_from_stock_lua() {
+    let parsed = crate::parse_lua_source(
+        "src/main.lua",
         r#"
 local Player = require("player")
 
@@ -74,10 +74,6 @@ return {
     .expect("source should parse");
 
     let module = lower_parsed_source(&parsed);
-
-    assert_eq!(module.require_bindings.len(), 1);
-    assert_eq!(module.require_bindings[0].alias, "Player");
-    assert_eq!(module.require_bindings[0].module, "player");
 
     let simple = module
         .exports

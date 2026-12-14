@@ -890,65 +890,6 @@ pub(crate) fn function_accepts_key(parsed: &ParsedSource, name: &str, parameter:
     })
 }
 
-pub(crate) fn imported_wrapper(
-    parsed: &ParsedSource,
-    callee_parts: &[String],
-) -> Option<(String, String)> {
-    if callee_parts.len() == 2 {
-        let binding = crate::module_index::require_bindings_for_parsed_source(parsed)
-            .into_iter()
-            .find(|binding| binding.alias == callee_parts[0])?;
-        return Some((binding.module, callee_parts[1].clone()));
-    }
-    let [callee] = callee_parts else {
-        return None;
-    };
-    for stmt in parsed.ast.nodes().stmts() {
-        let full_moon::ast::Stmt::LocalAssignment(local) = stmt else {
-            continue;
-        };
-        for (name, expression) in local.names().iter().zip(local.expressions()) {
-            if name.token().to_string().trim() != callee {
-                continue;
-            }
-            let (prefix, suffixes) = match expression {
-                Expression::FunctionCall(call) => {
-                    (call.prefix(), call.suffixes().collect::<Vec<_>>())
-                }
-                Expression::Var(Var::Expression(var)) => {
-                    (var.prefix(), var.suffixes().collect::<Vec<_>>())
-                }
-                _ => continue,
-            };
-            let Prefix::Name(receiver) = prefix else {
-                continue;
-            };
-            if !matches!(receiver.token().to_string().trim(), "require" | "import") {
-                continue;
-            }
-            let mut suffixes = suffixes.into_iter();
-            let Some(Suffix::Call(Call::AnonymousCall(boxed_arguments))) = suffixes.next() else {
-                continue;
-            };
-            let FunctionArgs::Parentheses { arguments, .. } = boxed_arguments.as_ref() else {
-                continue;
-            };
-            let Some(Expression::String(module)) = arguments.iter().next() else {
-                continue;
-            };
-            let Some(Suffix::Index(Index::Dot { name: field, .. })) = suffixes.next() else {
-                continue;
-            };
-            if suffixes.next().is_some() {
-                continue;
-            }
-            let module = string_value(module)?;
-            return Some((module, field.token().to_string().trim().to_owned()));
-        }
-    }
-    None
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct KeyUse {
     pub key: String,

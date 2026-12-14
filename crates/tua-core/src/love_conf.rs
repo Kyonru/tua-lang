@@ -87,66 +87,6 @@ pub(crate) fn parameter_type_at_position(
     (parameter_name_at(parsed, position).as_deref() == Some(name)).then(config_type)
 }
 
-/// LOVE enters the callback with a window table. This is a read-state fact,
-/// not a narrower write contract: disabling creation with nil remains valid.
-pub(crate) fn initial_parameter_type_at_position(
-    parsed: &ParsedSource,
-    name: &str,
-    position: SourcePosition,
-) -> Option<Type> {
-    if !parsed
-        .function_annotations
-        .iter()
-        .any(|function| function.name.as_deref() == Some("love.conf"))
-    {
-        return None;
-    }
-    let position = parsed
-        .raw
-        .parser_position_for_source(position)
-        .unwrap_or(position);
-    for statement in parsed.ast.nodes().stmts() {
-        let ast::Stmt::FunctionDeclaration(function) = statement else {
-            continue;
-        };
-        if parameter_name_for_function(function).as_deref() != Some(name)
-            || !node_span(function.body()).is_some_and(|span| span_contains(span, position))
-        {
-            continue;
-        }
-        let path = format!("{name}.window");
-        if crate::narrowing::member_path_effect_before(
-            function.body().block(),
-            &path,
-            position,
-            true,
-        ) {
-            return None;
-        }
-        let Type::Table(mut config) = completion_config_type() else {
-            unreachable!()
-        };
-        let Type::Table(mut window) = window_type() else {
-            unreachable!()
-        };
-        // LOVE supplies these defaults; writes and arbitrary calls invalidate
-        // each fact independently from the window table's own identity.
-        for field in ["width", "height"] {
-            if !crate::narrowing::member_path_effect_before(
-                function.body().block(),
-                &format!("{path}.{field}"),
-                position,
-                true,
-            ) {
-                window.insert(field, TableField::required(Type::number()));
-            }
-        }
-        config.insert("window", TableField::required(Type::Table(window)));
-        return Some(Type::Table(config));
-    }
-    None
-}
-
 fn audio_type() -> Type {
     Type::table([
         ("mic", TableField::optional(Type::boolean())),

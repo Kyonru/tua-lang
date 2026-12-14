@@ -5,17 +5,13 @@ use full_moon::ast::{self, Expression, Field, FunctionArgs, LastStmt, Prefix};
 use full_moon::node::Node;
 
 use crate::{classes::ClassMethod, parser::parse_tua_type_text};
-use crate::{
-    require_bindings_for_parsed_source, ParsedSource, SourcePosition, SourceSpan, TableFieldType,
-    TuaType,
-};
+use crate::{ParsedSource, SourcePosition, SourceSpan, TableFieldType, TuaType};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HirModule {
     pub path: PathBuf,
     pub symbols: Vec<HirSymbol>,
     pub declarations: Vec<HirDeclaration>,
-    pub require_bindings: Vec<HirRequireBinding>,
     pub exports: Vec<HirModuleExport>,
 }
 
@@ -57,15 +53,6 @@ pub enum HirDeclarationKind {
     Local,
     Function,
     Parameter,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HirRequireBinding {
-    pub alias: String,
-    pub module: String,
-    pub kind: crate::ModuleSpecifierKind,
-    pub alias_span: SourceSpan,
-    pub module_span: Option<SourceSpan>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -132,7 +119,6 @@ pub fn lower_parsed_source(parsed: &ParsedSource) -> HirModule {
             path: parsed.path.clone(),
             symbols: Vec::new(),
             declarations: Vec::new(),
-            require_bindings: Vec::new(),
             exports: Vec::new(),
         },
         class_generated_lines,
@@ -141,7 +127,6 @@ pub fn lower_parsed_source(parsed: &ParsedSource) -> HirModule {
     lower.collect_classes(parsed);
     lower.collect_type_aliases(parsed);
     lower.collect_block(parsed.ast.nodes(), None);
-    lower.collect_require_bindings(parsed);
     lower.collect_exports(parsed);
     lower.module
 }
@@ -378,28 +363,6 @@ impl HirLowerer {
         }
 
         self.collect_block(body.block(), parent);
-    }
-
-    fn collect_require_bindings(&mut self, parsed: &ParsedSource) {
-        for binding in require_bindings_for_parsed_source(parsed) {
-            let alias_span = self
-                .module
-                .symbols
-                .iter()
-                .find(|symbol| symbol.name == binding.alias)
-                .map(|symbol| symbol.name_span);
-            let Some(alias_span) = alias_span else {
-                continue;
-            };
-
-            self.module.require_bindings.push(HirRequireBinding {
-                alias: binding.alias,
-                module: binding.module,
-                kind: binding.kind,
-                alias_span,
-                module_span: None,
-            });
-        }
     }
 
     fn collect_exports(&mut self, parsed: &ParsedSource) {
