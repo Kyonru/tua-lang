@@ -22,6 +22,7 @@ from prepare_contextual_assignment import prepare_contextual_assignment  # noqa:
 from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
 from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
 from prepare_readonly import prepare_readonly  # noqa: E402
+from prepare_sequence_literal_context import prepare_sequence_literal_context  # noqa: E402
 from prepare_single_binding_iteration import prepare_single_binding_iteration  # noqa: E402
 from prepare_table_type_recovery import prepare_table_type_recovery  # noqa: E402
 
@@ -85,6 +86,7 @@ def main():
         work = args.native_work.resolve() if args.native_work else deps / "native-build"
         output.mkdir(parents=True, exist_ok=True)
         context = prepare_native_context(luau, work)
+        prepare_sequence_literal_context(luau, context)
         prepare_single_binding_iteration(luau, context)
         prepare_table_type_recovery(luau, context)
         readonly = prepare_readonly(luau, context, work / "context-readonly")

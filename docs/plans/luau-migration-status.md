@@ -7800,3 +7800,43 @@ qualification, and M8 requires a replay using its final HEAD.
   `c56e021c736ae56a94ce70ad25521ce8fa64c92f8c8aa3bc69972843d15755f2`.
   `native-declaration-facades/workspace-isolation.json` SHA
   `8e1998dbea4dc7affce6d398bd506dba2ca17bed756ef226eb2a252a62725388`.
+- The frozen baseline accepted recursive LuaCATS configuration sequences
+  that the pinned Luau build rejected. The new digest-checked
+  `upstream-54a2ea0-sequence-literal-context.patch` selects the sole array
+  alternative for a numeric literal when each record alternative has a
+  required named field. Luau checks the elements against that alternative.
+  The positive controls include recursive sequences, a choice of two array
+  types, and a tagged record. The negatives include an invalid element
+  field and a sequence that matches neither array alternative.
+- Constructor completion now reads the checked record variants, including
+  their exact field types, narrows proposals after an authored tag, and
+  replaces the precise authored key prefix. Ordinary union member reads
+  retain their existing common properties. The final replay also passed
+  the State Machine callback snippet fixture. Four focused and 83 adopted
+  editor tests passed. The native completion repeats checked and validated
+  zero modules. LSP, API and MCP returned the same configurable fields.
+  Both completed fixtures formatted, checked, built and ran on Lua 5.1 and
+  LuaJIT, including the original nested recursive array form. The docs
+  build passed, and the local notice stage recorded the new patch digest.
+  Five superseded debug CLI copies were removed to reclaim about 787 MiB.
+  Their source commits and verification reports remain available.
+  `native-configured-type-libraries/sequence-qualified/native-cases.json` SHA
+  `c5ebd66a6da1109debd0367bcfc28a7cafd0c3285a76755b47c190bb0124843a`.
+  `native-configured-type-libraries/sequence-native/type-controls.json` SHA
+  `a0cc4b07cf54d0a27248b2449b7e530fe407bc0b857356e1982fc4bea7bf2573`.
+  `native-configured-type-libraries/sequence-qualified/linked.log` SHA
+  `2dd97dcb42b7cf54daff66272b0be5c870245090bb3d8a5cf2376ad8dbc727ea`.
+  `native-configured-type-libraries/sequence-qualified/adopted-editor.log` SHA
+  `c1429db254031bc2a220a951cbe8476c988f53f6490ea6dd7d0e3df9c20466cb`.
+  `native-configured-type-libraries/report.json` SHA
+  `695af7e83bc6165cbf0d94194145a1eddc766218aefad99bdd8512fdb9040781`.
+  `native-configured-type-libraries/sequence-native/notices/third-party/luau/components.json` SHA
+  `40de620cb908e0a3cafe45303fd8812fb650be98c10ba08b4592a015633fcbf5`.
+- The generic pack control reproduced Tua's result in the pinned
+  upstream command with Tua's analysis flags. Of 62 flags tested in
+  isolation, `LuauUnifier2HandleMismatchedPacks` restored the call-site
+  types. The native prototype also restored the five exact results from
+  the cross-module identity and assertion calls. Qualify this upstream
+  setting in the retained frontend next.
+  `native-upstream-pack-inference/native-cross-module-prototype.json` SHA
+  `8dce9cb8f6fb9b4139f87f8730ad6de1ff86b27c187f947ef79b22dfcd78d9c1`.

@@ -17,6 +17,8 @@ set(TUA_ORIGINAL_UNIFIER "${TUA_PINNED_LUAU}/Analysis/src/Unifier2.cpp")
 set(TUA_CONTEXT_UNIFIER "${TUA_CONTEXT_DIR}/Analysis/src/Unifier2.cpp")
 set(TUA_ORIGINAL_PARSER "${TUA_PINNED_LUAU}/Ast/src/Parser.cpp")
 set(TUA_CONTEXT_PARSER "${TUA_CONTEXT_DIR}/Ast/src/Parser.cpp")
+set(TUA_ORIGINAL_TYPE_UTILS "${TUA_PINNED_LUAU}/Analysis/src/TypeUtils.cpp")
+set(TUA_CONTEXT_TYPE_UTILS "${TUA_CONTEXT_DIR}/Analysis/src/TypeUtils.cpp")
 file(SHA256 "${TUA_ORIGINAL_PARSER}" original_parser_sha)
 file(SHA256 "${TUA_CONTEXT_PARSER}" context_parser_sha)
 file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
@@ -28,6 +30,12 @@ file(SHA256 "${TUA_CONTEXT_CHECKER}" context_checker_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArguments.h" context_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArguments.h" ordered_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionContextualAssignment.h" assignment_header_sha)
+file(SHA256 "${TUA_ORIGINAL_TYPE_UTILS}" original_type_utils_sha)
+file(SHA256 "${TUA_CONTEXT_TYPE_UTILS}" context_type_utils_sha)
+if(NOT original_type_utils_sha STREQUAL "b105bc9a6d764cc7d5a0b5d74b5019139d2687894128115cd272b0ca72d60967" OR
+   NOT context_type_utils_sha STREQUAL "b1dbd2c99bc033b0f5f67b069385b657b39b09351452b65320de072112d7aee4")
+    message(FATAL_ERROR "Pinned sequence literal context source differs; use verified preparation")
+endif()
 if(NOT original_parser_sha STREQUAL "fb0a18920c40708b89416c56c9455bd011955697f2d2d49ca61bac781a451f13" OR
    NOT context_parser_sha STREQUAL "0e0834dce444fa67ac45b6229033fc056dbeff521819621235559d69e040f5d0")
     message(FATAL_ERROR "Pinned table type recovery parser source differs; use verified preparation")
@@ -110,6 +118,7 @@ set(original_checker_count 0)
 set(original_unifier_count 0)
 set(original_subtyping_count 0)
 set(original_generator_count 0)
+set(original_type_utils_count 0)
 foreach(source IN LISTS analysis_sources)
     if(source STREQUAL "Analysis/src/ConstraintSolver.cpp" OR source STREQUAL "${TUA_ORIGINAL_SOLVER}")
         math(EXPR original_count "${original_count}+1")
@@ -126,15 +135,18 @@ foreach(source IN LISTS analysis_sources)
     if(source STREQUAL "Analysis/src/ConstraintGenerator.cpp" OR source STREQUAL "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp")
         math(EXPR original_generator_count "${original_generator_count}+1")
     endif()
+    if(source STREQUAL "Analysis/src/TypeUtils.cpp" OR source STREQUAL "${TUA_ORIGINAL_TYPE_UTILS}")
+        math(EXPR original_type_utils_count "${original_type_utils_count}+1")
+    endif()
 endforeach()
 if(NOT original_count EQUAL 1 OR NOT original_checker_count EQUAL 1 OR NOT original_unifier_count EQUAL 1 OR
-   NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1)
+   NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1 OR NOT original_type_utils_count EQUAL 1)
     message(FATAL_ERROR "Pinned Luau.Analysis layout changed")
 endif()
-set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}"
+set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}" "${TUA_ORIGINAL_TYPE_UTILS}"
     "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp"
     DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
-target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}"
+target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}" "${TUA_CONTEXT_TYPE_UTILS}"
     "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")

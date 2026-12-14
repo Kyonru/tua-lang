@@ -236,6 +236,15 @@ statement. Valid contextual field names such as `type: string` and
 typed completion for both following declaration forms and retains the
 syntax error for the incomplete record.
 
+The native build applies `upstream-54a2ea0-sequence-literal-context.patch`
+to the pinned table-type utility. A numeric table literal can select a
+unique array alternative when every record alternative requires a named
+field. Luau's existing contextual inference and element checks use that
+alternative, including for recursive configuration sequences. The
+workspace tests cover completion, the completed sequence, and rejection
+of an incompatible element field. The build verifies the input, patch,
+and prepared source digests.
+
 For a local non-publishing preview, `scripts/package_release.py archive
 --native-deps PATH ...` includes the pinned notices, target-filtered compiled
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices

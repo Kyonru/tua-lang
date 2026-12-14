@@ -1,0 +1,33 @@
+--- a/Analysis/src/TypeUtils.cpp
++++ b/Analysis/src/TypeUtils.cpp
+@@ -658 +658,29 @@
+-    return std::nullopt;
++    // A literal containing only numeric entries cannot satisfy a record
++    // with a required named field. If a single array arm remains, use it
++    // for the existing contextual push and per-element check.
++    if (!exprTable->props.empty() || !exprTable->indexer || !isNumber(follow(exprTable->indexer->indexType)) || tables.size() > 32)
++        return std::nullopt;
++
++    std::optional<TypeId> sequence;
++    for (TypeId ty : tables)
++    {
++        ty = follow(ty);
++        if (isNil(ty))
++            continue;
++        const auto part = get<TableType>(ty);
++        if (!part || part->props.size() > 64)
++            return std::nullopt;
++        if (part->props.empty() && part->indexer && isNumber(follow(part->indexer->indexType)))
++        {
++            if (sequence && *sequence != ty)
++                return std::nullopt;
++            sequence = ty;
++            continue;
++        }
++        const bool requiresNamedField = std::any_of(part->props.begin(), part->props.end(), [](const auto& field) {
++            return field.second.readTy && !isOptional(*field.second.readTy);
++        });
++        if (!requiresNamedField)
++            return std::nullopt;
++    }
++    return sequence;

@@ -434,12 +434,152 @@ inline std::optional<Location> completeLoveCallbackDeclaration(Frontend& fronten
     return replacement;
 }
 
+inline std::vector<const TableType*> constructorRecords(std::vector<TypeId> types)
+{
+    std::vector<const TableType*> records;
+    std::set<TypeId> visited;
+    for (size_t index = 0; index < types.size(); ++index)
+    {
+        if (types.size() > 32)
+            return {};
+        const auto type = follow(types[index]);
+        if (!visited.insert(type).second)
+            continue;
+        if (const auto record = get<TableType>(type))
+            records.push_back(record);
+        if (const auto variant = get<UnionType>(type))
+        {
+            if (types.size() + variant->options.size() > 32)
+                return {};
+            types.insert(types.end(), variant->options.begin(), variant->options.end());
+        }
+    }
+    return records;
+}
+
+// Upstream offers the common properties of a union. At a constructor key
+// the author can still build any compatible variant, so offer its fields
+// from the same checked expected type.
+inline std::optional<Location> completeConstructorKeys(const Module& module, AutocompleteResult& result, const IndexedEditorSource& view,
+    Position cursor, std::optional<TypeArena>& displayTypes, FrontendCancellationToken& cancellation)
+{
+    if ((result.context != AutocompleteContext::Property && result.context != AutocompleteContext::Expression) ||
+        result.ancestry.empty() || cancellation.requested())
+        return std::nullopt;
+
+    const auto current = result.ancestry.back();
+    size_t tableIndex = result.ancestry.size() - 1;
+    const bool insideItem = !current->is<AstExprTable>();
+    if (insideItem && tableIndex == 0)
+        return std::nullopt;
+    if (insideItem)
+        --tableIndex;
+    const auto table = result.ancestry[tableIndex]->as<AstExprTable>();
+    if (!table || table->items.size > 64)
+        return std::nullopt;
+
+    const AstExpr* slot = nullptr;
+    for (const auto& item : table->items)
+    {
+        const AstExpr* candidate = nullptr;
+        if (item.kind == AstExprTable::Item::Record)
+            candidate = item.key;
+        else if (!item.key && item.value && (item.value->is<AstExprGlobal>() || item.value->is<AstExprLocal>()))
+            candidate = item.value;
+        if (candidate && (!insideItem || candidate == current) && candidate->location.containsClosed(cursor))
+        {
+            slot = candidate;
+            break;
+        }
+    }
+    if (insideItem && !slot)
+        return std::nullopt;
+
+    std::optional<Location> replacement;
+    std::string_view prefix;
+    if (slot)
+    {
+        const auto spelling = view.spelling(slot->location);
+        if (!validRenameIdentifier(std::string(spelling)) || slot->location.begin.line != cursor.line)
+            return std::nullopt;
+        replacement = view.exact(slot->location);
+        if (!replacement)
+            return std::nullopt;
+        prefix = spelling.substr(0, cursor.column - slot->location.begin.column);
+    }
+    const auto expected = module.astExpectedTypes.find(table);
+    if (!expected || !get<UnionType>(follow(*expected)))
+        return replacement;
+    const auto records = constructorRecords({*expected});
+    if (records.empty())
+        return replacement;
+
+    std::map<std::string, const AstExprConstantString*> authored;
+    for (const auto& item : table->items)
+        if (item.key && item.key != slot)
+            if (const auto key = item.key->as<AstExprConstantString>())
+                authored.emplace(std::string(key->value.data, key->value.size),
+                    item.value ? tua_source::ungroup(item.value)->as<AstExprConstantString>() : nullptr);
+
+    std::map<std::string, std::vector<const Property*>> candidates;
+    size_t visitedProperties = 0;
+    for (const auto record : records)
+    {
+        const auto conflicts = [&](const auto& field) {
+            if (!field.second)
+                return false;
+            const auto expectedField = record->props.find(field.first);
+            if (expectedField == record->props.end() || !expectedField->second.readTy)
+                return false;
+            const auto singleton = get<SingletonType>(follow(*expectedField->second.readTy));
+            const auto tag = singleton ? get<StringSingleton>(singleton) : nullptr;
+            return tag && tag->value != std::string_view(field.second->value.data, field.second->value.size);
+        };
+        if (std::any_of(authored.begin(), authored.end(), conflicts))
+            continue;
+        visitedProperties += record->props.size();
+        if (visitedProperties > 512 || cancellation.requested())
+            return replacement;
+        for (const auto& [name, property] : record->props)
+            if (property.readTy && name.compare(0, prefix.size(), prefix) == 0 && validRenameIdentifier(name) && !authored.count(name))
+                candidates[name].push_back(&property);
+    }
+    for (const auto& [name, properties] : candidates)
+    {
+        if (result.entryMap.size() == maxCompletionItems && !result.entryMap.count(name))
+            break;
+        std::vector<TypeId> types;
+        for (const auto property : properties)
+            if (const auto type = follow(*property->readTy); std::find(types.begin(), types.end(), type) == types.end())
+                types.push_back(type);
+        AutocompleteEntry item;
+        item.kind = AutocompleteEntryKind::Property;
+        item.typeCorrect = TypeCorrectKind::Correct;
+        item.type = types.front();
+        if (types.size() > 1)
+        {
+            if (!displayTypes)
+                displayTypes.emplace();
+            item.type = displayTypes->addType(UnionType{std::move(types)});
+        }
+        if (properties.size() == 1)
+        {
+            const auto property = properties.front();
+            item.prop = property;
+            item.deprecated = property->deprecated;
+            item.documentationSymbol = property->documentationSymbol;
+        }
+        result.entryMap.insert_or_assign(name, std::move(item));
+    }
+    return replacement;
+}
+
 // Present the upstream result and the bounded host declaration assistance
 // using the same checked module and parsed source.
 inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const SourceModule& source, AutocompleteResult& result, const ModuleName& entry,
     Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation,
-    const tua_doc::Index& annotations, bool nativeLove,
+    const tua_doc::Index& annotations, bool nativeLove, std::optional<TypeArena>& displayTypes,
     std::optional<Json>* memberContext = nullptr)
 {
     if (result.entryMap.size() > maxCompletionItems)
@@ -451,6 +591,7 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     IndexedEditorSource view{text, mapping};
     const auto loveCallbackReplacement = nativeLove && !cancellation->requested()
         ? completeLoveCallbackDeclaration(frontend, module, source, result, view, cursor) : std::nullopt;
+    const auto tableKey = completeConstructorKeys(module, result, view, cursor, displayTypes, *cancellation);
     if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
@@ -502,6 +643,12 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
         {
             if (loveCallbackReplacement && loveCallbackReplacement->begin < loveCallbackReplacement->end)
                 (*facts)["replacement"] = span(*loveCallbackReplacement);
+            if (tableKey && item.kind == AutocompleteEntryKind::Property && !facts->contains("snippet"))
+            {
+                (*facts)["replacement"] = span(*tableKey);
+                if (!facts->contains("insertText"))
+                    (*facts)["insertText"] = name;
+            }
             if (loveStringFilter && item.kind == AutocompleteEntryKind::String && facts->contains("replacement"))
                 (*facts)["filterText"] = *loveStringFilter;
             if (item.type)

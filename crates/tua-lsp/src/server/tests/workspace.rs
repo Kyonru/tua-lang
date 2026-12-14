@@ -174,7 +174,22 @@ end
     }
 }
 
+#[cfg(feature = "luau-migration-spike")]
+fn workspace_completion_fields(output: &[Value], id: u64) -> Vec<&Value> {
+    let result = &response_with_id(output, id)["result"];
+    let mut fields = result
+        .as_array()
+        .or_else(|| result["items"].as_array())
+        .expect("completion result should contain items")
+        .iter()
+        .filter(|item| item["kind"] == 5)
+        .collect::<Vec<_>>();
+    fields.sort_unstable_by_key(|field| field["label"].as_str().unwrap());
+    fields
+}
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn configured_type_library_drives_expected_table_completion() {
     let temp = TempProject::new("type-library-completion");
     let main = r#"local feel = require("lib.feel")
@@ -186,7 +201,8 @@ feel.define("button.press", {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [[type_libraries]]
 path = "lib/feel/types"
@@ -211,18 +227,60 @@ local function define(name, steps) end
 return { define = define }
 "#,
     );
+    temp.write(
+        "src/lib/feel.lua",
+        "local function define(name, steps)\n  return steps\nend\nreturn { define = define }\n",
+    );
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, main),
-        completion_request(2, &uri, main, "  { "),
-    ]);
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "  { "));
+    let fields = workspace_completion_fields(server.output(), 2);
+    let choices = fields
+        .iter()
+        .map(|field| {
+            (
+                field["label"].as_str().unwrap(),
+                field["detail"].as_str().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        choices,
+        [
+            ("duration", "number"),
+            ("event", "string"),
+            ("kind", "\"animate\" | \"emit\"")
+        ]
+    );
 
-    assert_completion_labels(&output, 2, ["duration", "event", "kind"]);
+    let selected = main.replace("{ dummy }", "{ kind = \"animate\", dur }");
+    server.send(did_change(&uri, &selected, 2));
+    server.send(completion_request(
+        3,
+        &uri,
+        &selected,
+        "kind = \"animate\", dur",
+    ));
+    let fields = workspace_completion_fields(server.output(), 3);
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    assert_eq!(fields[0]["label"], "duration");
+    assert_eq!(
+        range_text(&selected, &fields[0]["textEdit"]["range"]),
+        "dur"
+    );
+    assert_eq!(fields[0]["textEdit"]["newText"], "duration");
+
+    let completed = selected.replace("dur }", "duration = 0.1 }");
+    server.send(did_change(&uri, &completed, 3));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn recursive_type_library_aliases_are_safe_across_editor_queries() {
     let temp = TempProject::new("recursive-type-library");
     let main = r#"local feel = require("lib.feel")
@@ -234,13 +292,18 @@ local sequence = feel.define("button.press", {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [[type_libraries]]
 path = "lib/feel/types"
 declaration_prefix = "feel"
 runtime_prefix = "lib.feel"
 "#,
+    );
+    temp.write(
+        "src/lib/feel.lua",
+        "local function define(name, steps)\n  return steps\nend\nreturn { define = define }\n",
     );
     temp.write("src/main.tua", main);
     temp.write(
@@ -263,17 +326,42 @@ return { define = define }
     );
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, main),
-        completion_request(2, &uri, main, "  { "),
-        inlay_hint_request(3, &uri, 0, 0, 20, 0),
-        hover_request(4, &uri, main, "sequence ="),
-    ]);
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "  { "));
+    server.send(inlay_hint_request(3, &uri, 0, 0, 20, 0));
+    server.send(hover_request(4, &uri, main, "sequence ="));
 
-    assert_completion_labels(&output, 2, ["duration", "kind", "steps"]);
-    assert!(response_with_id(&output, 3)["result"].is_array());
-    assert!(response_with_id(&output, 4)["result"].is_object());
+    let fields = workspace_completion_fields(server.output(), 2);
+    let labels = fields
+        .iter()
+        .map(|field| field["label"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["duration", "kind", "steps"]);
+    assert_eq!(fields[0]["detail"], "number");
+    assert!(fields[2]["detail"]
+        .as_str()
+        .is_some_and(|text| text.contains("FeelAnimateStep")));
+    assert!(response_with_id(server.output(), 3)["result"].is_array());
+    assert!(response_with_id(server.output(), 4)["result"].is_object());
+
+    let completed = main.replace(
+        "dummy",
+        "kind = \"parallel\", steps = { { kind = \"animate\", duration = 0.25 } }",
+    );
+    server.send(did_change(&uri, &completed, 2));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+
+    let invalid = completed.replace("0.25", "\"slow\"");
+    server.send(did_change(&uri, &invalid, 3));
+    server.send(text_document_diagnostic_request(6, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("'string'") && message.contains("'number'")));
 }
 
 #[test]
@@ -2301,38 +2389,54 @@ local _observed = box.value
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn multi_workspace_type_library_overlays_are_project_local() {
     let first = TempProject::new("type-overlay-first");
     let second = TempProject::new("type-overlay-second");
-    let config = "source = 'src'\n[[type_libraries]]\npath = 'types'\ndeclaration_prefix = 'api'\nruntime_prefix = 'engine'\n";
-    let number_source = "local api = require('engine')\nlocal value: number = api.value\n";
-    let string_source = "local api = require('engine')\nlocal value: string = api.value\n";
+    let config = "language = 'luau'\nsource = 'src'\n[[type_libraries]]\npath = 'types'\ndeclaration_prefix = 'api'\nruntime_prefix = 'engine'\n";
+    let source = "local api = require('engine')\nlocal observed = api.value\nreturn observed\n";
+    let number_interface = "---@meta api\nreturn { value = 1 }\n";
+    let string_interface = "---@meta api\nreturn { value = 'second' }\n";
     for project in [&first, &second] {
         project.write("tua.toml", config);
     }
-    first.write("types/api.lua", "---@meta api\nreturn {value = 1}\n");
-    second.write("types/api.lua", "---@meta api\nreturn {value = 'second'}\n");
-    first.write("src/main.tua", number_source);
-    second.write("src/main.tua", string_source);
+    first.write("types/api.lua", number_interface);
+    second.write("types/api.lua", string_interface);
+    first.write("src/engine.lua", "return { value = 1 }\n");
+    second.write("src/engine.lua", "return { value = 'second' }\n");
+    first.write("src/main.tua", source);
+    second.write("src/main.luau", source);
     let first_uri = first.uri_for("src/main.tua");
-    let second_uri = second.uri_for("src/main.tua");
+    let second_uri = second.uri_for("src/main.luau");
     let output = run_messages(vec![
         initialize_with_workspace_folders(1, [first.uri(), second.uri()]),
-        did_open(&first_uri, number_source),
-        did_open(&second_uri, string_source),
-        hover_request(2, &first_uri, number_source, "value\n"),
-        hover_request(3, &second_uri, string_source, "value\n"),
+        did_open(&first_uri, source),
+        did_open(&second_uri, source),
+        hover_request(2, &first_uri, source, "observed ="),
+        hover_request(3, &second_uri, source, "observed ="),
+        definition_request(4, &first_uri, source, "api.value", "api.".len() + 1),
+        definition_request(5, &second_uri, source, "api.value", "api.".len() + 1),
+        text_document_diagnostic_request(6, &first_uri),
+        text_document_diagnostic_request(7, &second_uri),
     ]);
-    let first_hover = response_with_id(&output, 2)["result"]["contents"]["value"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let second_hover = response_with_id(&output, 3)["result"]["contents"]["value"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert!(first_hover.contains("number"), "{first_hover}");
-    assert!(second_hover.contains("string"), "{second_hover}");
+    assert_hover_contains(&output, 2, "observed: number");
+    assert_hover_contains(&output, 3, "observed: string");
+    assert_definition_text(
+        &output,
+        4,
+        &first.uri_for("types/api.lua"),
+        number_interface,
+        "value",
+    );
+    assert_definition_text(
+        &output,
+        5,
+        &second.uri_for("types/api.lua"),
+        string_interface,
+        "value",
+    );
+    assert!(document_diagnostic_items(&output, 6).is_empty());
+    assert!(document_diagnostic_items(&output, 7).is_empty());
 }
 
 #[test]

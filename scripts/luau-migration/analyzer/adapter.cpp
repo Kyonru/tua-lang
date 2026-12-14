@@ -3494,12 +3494,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 auto items = autocomplete(frontend, entry, position,
                     [](std::string, std::optional<const ExternType*>, std::optional<std::string>)
                         -> std::optional<AutocompleteEntryMap> { return std::nullopt; });
+                std::optional<TypeArena> completionTypes;
                 if (productionRequest(request))
                 {
                     std::optional<Json> memberContext;
                     result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, *source, items, entry,
                         position, request, projection, cancellation, session.documentAnnotations,
-                        nativeLove && roles.value(entry, "authored") == "authored", &memberContext);
+                        nativeLove && roles.value(entry, "authored") == "authored", completionTypes, &memberContext);
                     if (memberContext)
                         result["memberContext"] = std::move(*memberContext);
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
