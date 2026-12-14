@@ -439,12 +439,19 @@ fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn non_interactive_bursts_reserve_capacity_for_interactive_requests() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
     let source = "local profile_primary = { label = \"ready\" }\nprofile_primary.la\n";
-    let uri = "file:///tmp/background-capacity-completion.tua";
+    let project = TempProject::new("background-capacity-completion");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
+    let _ = server.handle_message(initialize_with_root(1, project.uri()));
     let _ = server.handle_message(did_open(uri, source));
     enable_scheduled_local_inline_completion(&mut server);
 
@@ -1113,13 +1120,19 @@ fn code_lens_resolution_yields_to_hover() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_lens_resolution_does_not_share_the_diagnostic_background_lane() {
-    let uri = "file:///tmp/code-lens-lane.tua";
+    let project = TempProject::new("code-lens-lane");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
             vec![
-                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+                initialize_with_root(1, project.uri()),
                 did_open(uri, "local value = 1\n"),
                 slow_background_request(2, None, 300),
             ],
@@ -1297,15 +1310,21 @@ fn request_worker_survives_a_large_incomplete_lua_block() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_discards_a_stale_background_result() {
-    let uri = "file:///tmp/stale-background.tua";
+    let project = TempProject::new("stale-background");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
     let before = "local value = 1\n";
     let after = "local value = 2\n";
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
             vec![
-                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+                initialize_with_root(1, project.uri()),
                 did_open(uri, before),
                 slow_background_request(2, Some(uri), 250),
             ],

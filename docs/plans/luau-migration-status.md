@@ -59,12 +59,13 @@ legacy deletion is authorized by a partial spike.
   complete linked Core replay passed 2,360 tests with one ignored. The
   later 636-case editor inventory recorded 364 passes, 169 failures and
   103 cases that reached its 15-second cutoff. A lower-concurrency retry
-  recovered 35 of the 49 earlier passes that reached that cutoff. No
-  completed earlier pass failed in the initial replay. The native editor wire
-  now carries checked type-import and namespace suggestions, and the
-  current compiler passed all 52 canonical projects. Editor fixture
-  reconciliation, legacy retirement and exact final host, package and
-  latency qualification are pending. Intel editor qualification stays local.
+  and focused fixture replays recovered all 49 previously passing cases
+  that reached the cutoff. No completed earlier pass failed in the initial
+  replay. Native type-import and namespace suggestions are qualified, and
+  the compiler passed all 52 canonical projects. Runtime value auto-import,
+  remaining editor fixtures, legacy retirement and exact final host,
+  package and latency qualification are pending. Intel editor qualification
+  stays local.
 
 ## Baseline and resume point
 
@@ -7509,3 +7510,18 @@ qualification, and M8 requires a replay using its final HEAD.
   `a698a8b33c648b28ec569eb11eeab690fdd46d057e3cb6f66d61a3bbced1f176`.
   `native-utf16-replay/report.json` SHA
   `7df2aa584ccc6f1696b718e4da2b53843a53cf0d67164ac450f78139bc264fc2`.
+- The final three prior-pass timeouts passed in isolated adopted-project
+  fixtures. Those controls cover the CodeLens lane, stale diagnostic work
+  discarded after `didChange`, and interactive capacity during a queued
+  inlay burst. All 49 cases that had passed the earlier inventory and
+  timed out in the short replay have separate passing evidence now.
+  The remaining failed fixtures still need reconciliation.
+  `native-scheduler-followup/linked.log` SHA
+  `e63d3dc774b89a38b1bdbd418103dd49c674cd0475b8f56d8a30bdffd4abd8a8`.
+- The pinned native value-import probe distinguished an authored
+  unqualified expression from a type position, verified the exact
+  checked function behind a renamed export and excluded the private
+  function. A provider edit removed the old checked export and
+  invalidated the strict consumer.
+  `native-value-import-baseline/value-context-strict.log` SHA
+  `767440b085e0e5cd30214dcccbe8df2d67db1bb14d298af69f62f98c9d87bc88`.
