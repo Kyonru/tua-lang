@@ -72,10 +72,11 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 639 cases with 525 passes, 114 failures and zero timeouts. It
+  all 640 cases with 526 passes, 114 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
-  and navigation behavior, and recovered asset and Sprite navigation.
+  and navigation behavior, and recovered asset navigation, Sprite
+  navigation and authored LuaCATS highlighting.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8681,3 +8682,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `be12c6c94e4a6b333a135516cf58a9b6baeaf399c190d221c153bbd2e6ef2d90`.
   `inventory-comparison.json` SHA
   `769c3b43c84364ae2275eb7c3d2a48b61cb89defb4a3ccf973284317d39a1700`.
+- Stock Lua highlighting now uses the authored lexical bindings and LuaCATS
+  tokens when the checker uses a projected interface or a paired declaration.
+  The actual stdio server passed full, range and delta requests in standalone,
+  adopted, unmarked stock and paired scopes. It preserved exact comments,
+  deprecation, function and parameter ranges through unsaved edits and kept
+  disk bytes intact. The earlier mixed-project replay now highlights its
+  stock document and returns byte-identical typed token data. The focused
+  110-test replay, Clippy and docs build passed. The `tua fmt` check covered
+  the one typed control. Both stock interpreters ran the ordinary Lua source.
+  The 640-case editor inventory passed 526 with the same 114 outstanding
+  cases and zero timeouts. Evidence under
+  `native-stock-luacats-semantic-tokens`:
+  `retained.json` SHA
+  `7a87776445a5143decc645d3ef94334c15fc4596b3659121276c72fb0b79c6ef`.
+  `mixed.json` SHA
+  `71453537ad9664d6024edcc2c9937b41a61ebd0d2ac786726735fc186fd6aac2`.
+  `linked-tests.log` SHA
+  `ec3ff961e4d782880b10432e451208e448b8590caf7b4b0ad772e9e0667b7ab6`.
+  `source-verification.log` SHA
+  `4ea1e1bdb47fc2552333bffb02a0c44f5ff86e7b68455563ec47becf05880122`.
+  `inventory-comparison.json` SHA
+  `c59c10e024881189fea0f036a39813b4ecd007bcdc087de15fce6fcc4fc539d3`.

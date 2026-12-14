@@ -153,6 +153,10 @@ impl StandaloneLuauDocument {
         self.host.folding_ranges(&self.path)
     }
 
+    pub fn stock_lua_semantic_tokens(&self) -> Option<Vec<crate::SemanticToken>> {
+        self.host.stock_lua_semantic_tokens(&self.path)
+    }
+
     pub fn stock_lua_selection_ranges(
         &self,
         positions: &[SourcePosition],

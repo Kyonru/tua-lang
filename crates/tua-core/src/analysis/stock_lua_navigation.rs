@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::luau_spike::{
     LuauBytePosition, LuauDocumentHighlight, LuauEditorLocation, LuauEditorOperation,
     LuauEditorOptions, LuauEditorTextEdit, LuauHighlightKind, LuauQueryDetails,
@@ -7,7 +9,10 @@ use crate::source_text::{
     byte_for_column, column_for_byte, dotted_chain_at_position, line_at, source_identifiers,
     SourceIdentifier,
 };
-use crate::{LuaDocAnnotationKind, ParsedSource, SourcePosition, SourceSpan};
+use crate::{
+    LuaDocAnnotationKind, ParsedSource, SemanticToken, SemanticTokenKind, SemanticTokenModifier,
+    SourcePosition, SourceSpan,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StockLuaLiteralBinding {
@@ -15,6 +20,154 @@ pub struct StockLuaLiteralBinding {
     pub ty: &'static str,
     pub selection: SourceSpan,
     pub declaration: SourceSpan,
+}
+
+pub(super) fn semantic_tokens(parsed: &ParsedSource) -> Vec<SemanticToken> {
+    use crate::definition::source_backed_span;
+    use crate::scope::{ScopeDeclarationKind, ScopeGlobalKind, ScopeResolution};
+    use full_moon::node::Node;
+    use full_moon::tokenizer::TokenType;
+
+    let scope = crate::scope::stock_lua_scope_map(parsed);
+    let declaration_kind = |kind: &ScopeDeclarationKind| match kind {
+        ScopeDeclarationKind::Local => SemanticTokenKind::Variable,
+        ScopeDeclarationKind::Parameter => SemanticTokenKind::Parameter,
+        ScopeDeclarationKind::Function => SemanticTokenKind::Function,
+        ScopeDeclarationKind::ModuleAlias { .. } => SemanticTokenKind::Module,
+        ScopeDeclarationKind::TableField => SemanticTokenKind::Property,
+    };
+    let mut tokens = crate::semantic_token::lua_doc_semantic_tokens(parsed);
+    let lines: Vec<_> = parsed.source.lines().collect();
+    let deprecated_annotations = parsed
+        .lua_doc_annotations
+        .iter()
+        .filter(|annotation| matches!(annotation.kind, LuaDocAnnotationKind::Deprecated(_)))
+        .map(|annotation| annotation.span.end.line)
+        .collect::<BTreeSet<_>>();
+    let mut deprecated_lines = BTreeSet::new();
+    let mut documented = None;
+    for (index, line) in lines.iter().enumerate().rev() {
+        let row = index + 1;
+        let trimmed = line.trim_start();
+        if deprecated_annotations.contains(&row) {
+            deprecated_lines.extend(documented);
+        }
+        if !trimmed.is_empty() && !trimmed.starts_with("---") {
+            documented = Some((row, line.len() - trimmed.len() + 1));
+        }
+    }
+    let deprecated = scope
+        .declarations()
+        .iter()
+        .filter(|declaration| {
+            source_backed_span(parsed, declaration.declaration_span).is_some_and(|span| {
+                deprecated_lines.contains(&(span.start.line, span.start.column))
+            })
+        })
+        .map(|declaration| declaration.id)
+        .collect::<BTreeSet<_>>();
+    for declaration in scope.declarations() {
+        let Some(span) = source_backed_span(parsed, declaration.name_span) else {
+            continue;
+        };
+        let mut modifiers = vec![SemanticTokenModifier::Declaration];
+        if deprecated.contains(&declaration.id) {
+            modifiers.push(SemanticTokenModifier::Deprecated);
+        }
+        tokens.push(SemanticToken {
+            span,
+            kind: declaration_kind(&declaration.kind),
+            modifiers,
+        });
+    }
+    for reference in scope.references() {
+        let Some(span) = source_backed_span(parsed, reference.span) else {
+            continue;
+        };
+        let mut modifiers = Vec::new();
+        let kind = match &reference.resolution {
+            ScopeResolution::Symbol(id) => {
+                let Some(declaration) = scope.declaration(*id) else {
+                    continue;
+                };
+                if deprecated.contains(id) {
+                    modifiers.push(SemanticTokenModifier::Deprecated);
+                }
+                declaration_kind(&declaration.kind)
+            }
+            ScopeResolution::Global(global) => {
+                if matches!(
+                    global.kind,
+                    ScopeGlobalKind::LuaBuiltin | ScopeGlobalKind::LoveBuiltin
+                ) {
+                    modifiers.extend([
+                        SemanticTokenModifier::Readonly,
+                        SemanticTokenModifier::DefaultLibrary,
+                    ]);
+                    crate::semantic_token::builtin_global_kind(&global.name)
+                        .unwrap_or(SemanticTokenKind::Global)
+                } else {
+                    SemanticTokenKind::Global
+                }
+            }
+            ScopeResolution::Unresolved => SemanticTokenKind::UnresolvedReference,
+        };
+        tokens.push(SemanticToken {
+            span,
+            kind,
+            modifiers,
+        });
+    }
+    let comments = parsed
+        .ast
+        .nodes()
+        .tokens()
+        .chain(std::iter::once(parsed.ast.eof()))
+        .flat_map(|token| token.leading_trivia().chain(token.trailing_trivia()));
+    for comment in comments {
+        let TokenType::SingleLineComment { comment: text } = comment.token_type() else {
+            continue;
+        };
+        let Some(name) = text.as_str().strip_prefix("-@") else {
+            continue;
+        };
+        let length = name
+            .bytes()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            .count();
+        if length == 0 {
+            continue;
+        }
+        let mut start = SourcePosition::from_full_moon(comment.start_position());
+        start.column += 3;
+        let end = SourcePosition {
+            column: start.column + length + 1,
+            ..start
+        };
+        let Some(span) = source_backed_span(parsed, SourceSpan { start, end }) else {
+            continue;
+        };
+        let modifiers = if &name[..length] == "deprecated" {
+            vec![SemanticTokenModifier::Deprecated]
+        } else {
+            Vec::new()
+        };
+        tokens.push(SemanticToken {
+            span,
+            kind: SemanticTokenKind::AnnotationTag,
+            modifiers,
+        });
+    }
+    tokens.sort_by_key(|token| {
+        (
+            token.span.start.line,
+            token.span.start.column,
+            token.span.end.line,
+            token.span.end.column,
+        )
+    });
+    tokens.dedup_by_key(|token| token.span);
+    tokens
 }
 
 pub(super) fn literal_binding(

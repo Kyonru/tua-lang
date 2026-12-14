@@ -1763,7 +1763,8 @@ impl LspServer {
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         use tua_core::analysis::luau_spike::{
-            LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauQueryDetails, LuauStatus,
+            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
+            LuauStatus,
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         let Some(document) = self.document_request(message) else {
@@ -1859,7 +1860,31 @@ impl LspServer {
             .luau_analysis(&document.path, &queries, cancellation)
         {
             Ok(analysis) => analysis,
-            Err(error) => return adopted_error(id, error),
+            Err(error) => {
+                let runtime_source = matches!(&error, LuauError::LuaRuntime { .. })
+                    || matches!(&error, LuauError::DomainRejected(diagnostics) if diagnostics.iter().any(|diagnostic|
+                        diagnostic.file == document.path
+                            && diagnostic.code == Some(tua_core::DiagnosticCode::TYPE_UNPARSED_MODULE)));
+                if operation == LuauEditorOperation::SemanticTokens && runtime_source {
+                    if let Some(mut tokens) =
+                        self.analysis.stock_lua_semantic_tokens(&document.path)
+                    {
+                        if let Some(span) = options.as_ref().and_then(|options| options.range) {
+                            let range = SourceRange {
+                                start: span.start,
+                                end: span.end,
+                            };
+                            tokens.retain(|token| source_span_intersects_range(token.span, range));
+                        }
+                        if cancellation.is_cancelled() {
+                            return adopted_error(id, LuauError::Cancelled);
+                        }
+                        return self
+                            .authored_semantic_token_response(id, &document, request, tokens);
+                    }
+                }
+                return adopted_error(id, error);
+            }
         };
         if analysis.analysis.status != LuauStatus::Checked {
             return error_response(
@@ -1930,35 +1955,7 @@ impl LspServer {
                             "Invalid native semantic token coordinates".into(),
                         );
                     };
-                    let data = lsp_semantic_token_data_from_core(tokens, document.source);
-                    if request == RequestKind::SemanticTokensRange {
-                        return response(id, lsp_semantic_tokens(data, None));
-                    }
-                    let previous_data = if request == RequestKind::SemanticTokensDelta {
-                        document
-                            .params
-                            .get("previousResultId")
-                            .and_then(Value::as_str)
-                            .and_then(|result_id| {
-                                self.semantic_tokens
-                                    .lock()
-                                    .expect("semantic tokens lock poisoned")
-                                    .results
-                                    .get(result_id)
-                                    .filter(|entry| entry.uri == document.uri)
-                                    .map(|entry| entry.data.clone())
-                            })
-                    } else {
-                        None
-                    };
-                    let result_id = self.store_semantic_token_result(document.uri, &data);
-                    response(
-                        id,
-                        match previous_data {
-                            Some(previous) => lsp_semantic_token_delta(&previous, data, &result_id),
-                            None => lsp_semantic_tokens(data, Some(&result_id)),
-                        },
-                    )
+                    self.authored_semantic_token_response(id, &document, request, tokens)
                 }
                 Some(LuauQueryDetails::CodeLenses { lenses }) => {
                     use tua_core::analysis::luau_spike::LuauCodeLensKind;
@@ -2003,6 +2000,45 @@ impl LspServer {
                 None => error_response(id, -32603, "Missing native document result".into()),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn authored_semantic_token_response(
+        &self,
+        id: Value,
+        document: &DocumentRequest<'_>,
+        request: RequestKind,
+        tokens: Vec<tua_core::SemanticToken>,
+    ) -> Value {
+        let data = lsp_semantic_token_data_from_core(tokens, document.source);
+        if request == RequestKind::SemanticTokensRange {
+            return response(id, lsp_semantic_tokens(data, None));
+        }
+        let previous_data = if request == RequestKind::SemanticTokensDelta {
+            document
+                .params
+                .get("previousResultId")
+                .and_then(Value::as_str)
+                .and_then(|result_id| {
+                    self.semantic_tokens
+                        .lock()
+                        .expect("semantic tokens lock poisoned")
+                        .results
+                        .get(result_id)
+                        .filter(|entry| entry.uri == document.uri)
+                        .map(|entry| entry.data.clone())
+                })
+        } else {
+            None
+        };
+        let result_id = self.store_semantic_token_result(document.uri, &data);
+        response(
+            id,
+            match previous_data {
+                Some(previous) => lsp_semantic_token_delta(&previous, data, &result_id),
+                None => lsp_semantic_tokens(data, Some(&result_id)),
+            },
+        )
     }
 
     #[cfg(feature = "luau-migration-spike")]

@@ -2074,6 +2074,19 @@ fn validate_query_admission(
     projected_entry: bool,
 ) -> Result<(), LuauError> {
     if projected_entry
+        && !input.queries.is_empty()
+        && input.queries.iter().all(|query| {
+            !query.complete && query.operation == Some(LuauEditorOperation::SemanticTokens)
+        })
+    {
+        // The interface has its own generated coordinates. Semantic
+        // highlighting belongs to the authored Lua body.
+        return Err(LuauError::LuaRuntime {
+            diagnostics: Vec::new(),
+            paired_declaration: true,
+        });
+    }
+    if projected_entry
         && input.queries.iter().any(|query| {
             query.complete
                 || !matches!(

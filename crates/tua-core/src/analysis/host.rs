@@ -2571,6 +2571,14 @@ impl AnalysisHost {
         )
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_lua_semantic_tokens(&self, path: &Path) -> Option<Vec<SemanticToken>> {
+        let (_, parsed) = self.stock_lua_document(path)?;
+        Some(super::stock_lua_navigation::semantic_tokens(
+            parsed?.as_ref(),
+        ))
+    }
+
     /// Authored lexical names in stock LuaJIT syntax outside Luau's grammar.
     #[cfg(feature = "luau-migration-spike")]
     pub fn stock_luajit_lexical_query(

@@ -1220,7 +1220,7 @@ fn mark_deprecated_declarations(parsed: &ParsedSource, index: &mut DeclarationIn
     }
 }
 
-fn lua_doc_semantic_tokens(parsed: &ParsedSource) -> Vec<SemanticToken> {
+pub(crate) fn lua_doc_semantic_tokens(parsed: &ParsedSource) -> Vec<SemanticToken> {
     let mut tokens = Vec::new();
 
     for annotation in &parsed.lua_doc_annotations {
@@ -1583,7 +1583,7 @@ fn is_type_reference(source: &str, position: SourcePosition) -> bool {
     }
 }
 
-fn builtin_global_kind(name: &str) -> Option<SemanticTokenKind> {
+pub(crate) fn builtin_global_kind(name: &str) -> Option<SemanticTokenKind> {
     if matches!(name, "ecs" | "love") {
         return Some(SemanticTokenKind::Namespace);
     }

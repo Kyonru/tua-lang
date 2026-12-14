@@ -466,7 +466,9 @@ parameters, variables, properties, namespaces, events, labels, and annotations,
 including declaration, readonly, deprecated, modification, and default-library
 modifiers. Standard Luau structural aliases receive type highlighting,
 checked colon calls receive method highlighting, and direct `require` paths
-receive namespace highlighting.
+receive namespace highlighting. When a stock Lua module has a LuaCATS
+interface or a separate declaration file, its editor highlighting uses the
+authored Lua comments and lexical bindings.
 
 Resolved `---@deprecated` declarations and uses receive the deprecated modifier.
 Required-module completion items use the standard LSP deprecated tag, and hover

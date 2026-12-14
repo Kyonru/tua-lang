@@ -2,6 +2,93 @@ use super::*;
 
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn semantic_tokens_preserve_authored_luacats_coordinates() {
+    let project = TempProject::new("stock-luacats-semantic-tokens");
+    let source = r#"---@class Actor
+---@field armor number
+local Actor = { armor = 7 }
+
+---@deprecated Use the current helper.
+---@param value number
+local function identity(value)
+  return value
+end
+
+local decoy = "---@class Fake"
+--[[---@class AlsoFake]]
+print(decoy)
+return { Actor = Actor, amount = identity(7) }
+"#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.lua", source);
+    let uri = &project.uri_for("src/main.lua");
+
+    for workspace in [None, Some(project.uri())] {
+        let mut server = TestServer::new();
+        if let Some(workspace) = workspace {
+            server.send(initialize_with_pull_diagnostics(1, workspace, false));
+        }
+        server.send(did_open(uri, source));
+        server.send(semantic_tokens_request(2, uri));
+        server.send(semantic_tokens_range_request(
+            3,
+            uri,
+            lsp_position_of(source, "---@param"),
+            lsp_position_of(source, "local decoy"),
+        ));
+
+        let full = response_with_id(server.output(), 2);
+        assert!(full.get("error").is_none(), "{full}");
+        let tokens = decoded_semantic_tokens(source, full);
+        assert_semantic_token(&tokens, "Actor", 0, true);
+        assert_semantic_token(&tokens, "armor", 4, true);
+        assert_semantic_token(&tokens, "number", 0, false);
+        assert_semantic_token(&tokens, "identity", 1, true);
+        assert_semantic_token(&tokens, "identity", 1, false);
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|token| token.text == "identity" && token.deprecated)
+                .map(|token| token.declaration)
+                .collect::<Vec<_>>(),
+            [true, false]
+        );
+        assert_semantic_token(&tokens, "value", 3, true);
+        assert_semantic_token(&tokens, "value", 3, false);
+        assert_eq!(
+            tokens.iter().filter(|token| token.text == "@class").count(),
+            1
+        );
+        assert!(tokens
+            .iter()
+            .any(|token| token.text == "print" && token.token_type == 1 && token.default_library));
+
+        let range_tokens = decoded_semantic_tokens(source, response_with_id(server.output(), 3));
+        assert_semantic_token(&range_tokens, "@param", 12, false);
+        assert_semantic_token(&range_tokens, "identity", 1, true);
+        assert!(!range_tokens.iter().any(|token| token.text == "Actor"));
+        let first_id = semantic_tokens_result_id(&full["result"]);
+        let first_data = semantic_token_data(&full["result"]);
+
+        let edited = source.replace("identity", "advance");
+        server.send(did_change(uri, &edited, 2));
+        server.send(semantic_tokens_delta_request(4, uri, &first_id));
+        server.send(semantic_tokens_request(5, uri));
+        let delta = response_with_id(server.output(), 4);
+        assert!(delta.get("error").is_none(), "{delta}");
+        let next_full = response_with_id(server.output(), 5);
+        assert_eq!(
+            apply_semantic_token_edits(first_data, semantic_token_edits(&delta["result"])),
+            semantic_token_data(&next_full["result"])
+        );
+        let edited_tokens = decoded_semantic_tokens(&edited, next_full);
+        assert_semantic_token(&edited_tokens, "advance", 1, true);
+        assert!(!edited_tokens.iter().any(|token| token.text == "identity"));
+    }
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_return_encoded_token_classes() {
     let project = TempProject::new("native-semantic-token-classes");
     let source = r#"---@class Player playable character

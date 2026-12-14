@@ -2084,6 +2084,14 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_lua_semantic_tokens(&self, path: &Path) -> Option<Vec<SemanticToken>> {
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return document.stock_lua_semantic_tokens();
+        }
+        self.core.stock_lua_semantic_tokens(path)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_document_links(
         &self,
         path: &Path,
