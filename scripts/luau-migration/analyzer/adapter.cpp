@@ -71,6 +71,7 @@
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
 #include "editor_function_references.hpp"
+#include "editor_implementation.hpp"
 #include "editor_completion.hpp"
 #include "editor_require_completion.hpp"
 #include "editor_code_actions.hpp"
@@ -2848,13 +2849,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
                 if (signalQueries.count(query.at("id").get<std::string>()))
                     continue;
-                if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming")
+                if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming" &&
+                    operation != "implementation")
                     continue;
                 const Position position(query.at("line"), query.at("column"));
                 if (operation == "call-hierarchy-incoming")
                 {
                     auto callers = tua_editor::callHierarchyCheckTargets(frontend, *entryModule, *entrySource, position, request, cancellation);
                     referenceTargets.insert(callers.begin(), callers.end());
+                }
+                else if (operation == "implementation")
+                {
+                    if (auto method = tua_editor::selectedStructuralMethod(frontend, *entryModule, *entrySource, entry, position, request))
+                        if (auto targets = tua_editor::propertyReferenceModules(method->origin, request))
+                            referenceTargets.insert(targets->begin(), targets->end());
                 }
                 else
                 {
@@ -3902,6 +3910,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else if (operation == "document-highlights")
                 result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,
                     position, projection, cancellation, request, response);
+            else if (operation == "implementation")
+                result["details"] = tua_editor::implementationDetails(frontend, *module, *source, entry,
+                    position, projection, cancellation, request);
             else if (operation == "call-hierarchy-prepare" || operation == "call-hierarchy-incoming" ||
                 operation == "call-hierarchy-outgoing")
                 result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,

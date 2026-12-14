@@ -104,7 +104,7 @@ inline void validateQueries(const Json& queries)
         if (query.contains("operation"))
         {
             const std::string operation = identifier(query.at("operation"));
-            if (operation != "definition" && operation != "type-definition" && operation != "signature" &&
+            if (operation != "definition" && operation != "type-definition" && operation != "implementation" && operation != "signature" &&
                 operation != "references" && operation != "prepare-rename" && operation != "rename" &&
                 operation != "document-symbols" && operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints" &&
                 operation != "semantic-tokens" && operation != "document-highlights" &&

@@ -9573,3 +9573,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `07dd03f54067d421f0a772942a7392e0237583845ddc3959de8d93536aea1009`.
   `comparison.json` SHA
   `991557c9f231821c20d98d32d86ecd7d08a0dd0155a2a1756f15763402b831b3`.
+- Go to Implementation now has a shared native operation. For an authored
+  structural method it finds checked contextual constructors in the bounded
+  reverse require closure and resolves their actual authored callbacks.
+  Concrete function queries reuse the existing call hierarchy provenance.
+  The fixture retained method docs, definitions, references and rename, and
+  located an identifier key and a quoted key in separate source suffixes.
+  A same-named untyped field was excluded. The raw probe checked only the
+  two new dependents on first lookup, zero modules on repeat and one after
+  editing an implementation. Lookup from the contract itself also passed.
+  Actual stdio removed and restored the edited implementation across an
+  unsaved overlay and close. The formatted fixture passed strict check and
+  ran on Lua 5.1 and LuaJIT. All 69 selected navigation and call hierarchy
+  tests passed. The full inventory moved to 628 passes and 15 failures out
+  of 643 cases with zero other changes or timeouts.
+  Evidence under `structural-implementation`:
+  `linked.log` SHA
+  `24c1a913a60926d832e0309e37c8cc244c2d6a2bbda9173b095234efb7f0d09f`.
+  `native-implementation.json` SHA
+  `cb46a48ce4408375535b70210e0ba4bb662a602c8c7dce4c601b491fcc6e5847`.
+  `qualified-implementation.json` SHA
+  `adb922e617f2634abf8037ae0246dcb757b2734239ab9b6fbc439b3947b60250`.
+  `comparison.json` SHA
+  `d9eab09ac7ce54b5a4ed430218af9b7b7f171ef6e24a5b2d9526ef3ee17043b6`.

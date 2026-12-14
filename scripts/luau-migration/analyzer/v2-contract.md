@@ -477,6 +477,13 @@ source spans, synthetic-token filtering, property modifications/reads,
 Signal method provenance, range limits and warm reuse with
 `verify_editor_semantic.py --library <prepared-shared-library> --output <report>`.
 
+`implementation` returns `locations` and `omittedTargets` using the same
+authored location format as references. For a callable field declared in a
+structural record, it checks the bounded reverse require closure and finds
+literal fields with the same checked contextual property identity and an
+authored function value. Same-named fields in unrelated records are excluded.
+Concrete function selections reuse the checked call hierarchy origins.
+
 The static call hierarchy operations use actual upstream
 `FunctionDefinition` module/definition location identities and selected
 call overload facts. `call-hierarchy-prepare` returns authored function

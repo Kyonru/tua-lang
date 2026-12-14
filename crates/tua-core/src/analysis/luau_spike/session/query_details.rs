@@ -68,6 +68,7 @@ const MAX_LABEL_BYTES: usize = 8192;
 pub enum LuauEditorOperation {
     Definition,
     TypeDefinition,
+    Implementation,
     Signature,
     References,
     PrepareRename,
@@ -334,6 +335,11 @@ pub enum LuauQueryDetails {
         #[serde(rename = "omittedTargets", default)]
         omitted_targets: Vec<LuauOmittedEditorLocation>,
     },
+    Implementation {
+        locations: Vec<LuauEditorLocation>,
+        #[serde(rename = "omittedTargets", default)]
+        omitted_targets: Vec<LuauOmittedEditorLocation>,
+    },
     References {
         locations: Vec<LuauEditorLocation>,
         #[serde(rename = "omittedTargets", default)]
@@ -465,6 +471,7 @@ impl LuauQueryDetails {
         match self {
             Self::Definition { .. } => LuauEditorOperation::Definition,
             Self::TypeDefinition { .. } => LuauEditorOperation::TypeDefinition,
+            Self::Implementation { .. } => LuauEditorOperation::Implementation,
             Self::Signature { .. } => LuauEditorOperation::Signature,
             Self::References { .. } => LuauEditorOperation::References,
             Self::PrepareRename { .. } => LuauEditorOperation::PrepareRename,
@@ -1004,6 +1011,10 @@ pub(super) fn validate_and_remap(
                     omitted_targets,
                 }
                 | LuauQueryDetails::TypeDefinition {
+                    locations,
+                    omitted_targets,
+                }
+                | LuauQueryDetails::Implementation {
                     locations,
                     omitted_targets,
                 }

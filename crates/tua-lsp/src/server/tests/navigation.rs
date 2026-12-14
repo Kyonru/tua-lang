@@ -2193,40 +2193,57 @@ return {
 }
 
 #[test]
-fn protocol_method_navigation_crosses_type_imports() {
-    let temp = TempProject::new("protocol-navigation");
-    let contracts = r#"export protocol Updatable {
+#[cfg(feature = "luau-migration-spike")]
+fn structural_method_navigation_crosses_type_imports() {
+    let temp = TempProject::new("structural-method-navigation");
+    let contracts = r#"export type Updatable = {
   --- advances the actor by one frame
   ---@param dt elapsed seconds
-  update(dt: number): nil
+  update: (self: Updatable, dt: number) -> (),
 }
+return {}
 "#;
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
+    let actors = r#"local contracts = require("./contracts")
+local particle: contracts.Updatable = {
+  update = function(_, dt)
+    print(math.sin(dt))
+  end,
 }
-final class Clock implements Updatable {
-  update(dt: number): nil {}
+local unrelated = {
+  update = function(_, dt)
+    print(math.sin(dt))
+  end,
 }
+return particle, unrelated
 "#;
-    let main = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
+    let clocks = r#"local contracts = require("./contracts")
+local clock: contracts.Updatable = {
+  ["update"] = function(_, dt)
+    print(math.cos(dt))
+  end,
+}
+return clock
+"#;
+    let main = r#"local contracts = require("./contracts")
+local function tick(value: contracts.Updatable, dt: number)
   value:update(dt)
 end
+return tick
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/contracts.tua", contracts);
-    temp.write("src/actors.tua", actors);
+    temp.write("src/actors.luau", actors);
+    temp.write("src/clocks.tua", clocks);
     temp.write("src/main.tua", main);
     let main_uri = temp.uri_for("src/main.tua");
     let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    let actors_uri = temp.uri_for("src/actors.luau");
+    let clocks_uri = temp.uri_for("src/clocks.tua");
     let method_position = lsp_position_with_offset(main, "value:update", "value:".len());
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
         did_open(&contracts_uri, contracts),
-        did_open(&actors_uri, actors),
         definition_request(2, &main_uri, main, "value:update", "value:".len()),
         json!({
             "jsonrpc": "2.0",
@@ -2237,10 +2254,17 @@ end
                 "position": method_position
             }
         }),
-        definition_request(4, &main_uri, main, "value: Updatable", "value: ".len()),
+        definition_request(
+            4,
+            &main_uri,
+            main,
+            "value: contracts.Updatable",
+            "value: contracts.".len(),
+        ),
         references_request(5, &contracts_uri, contracts, "update", 2, true),
         rename_request(6, &contracts_uri, contracts, "update", 2, "step"),
-        rename_request(7, &actors_uri, actors, "update(dt: number): nil", 0, "step"),
+        did_open(&actors_uri, actors),
+        rename_request(7, &actors_uri, actors, "update =", 0, "step"),
         hover_request(8, &main_uri, main, "update(dt)"),
     ]);
 
@@ -2249,37 +2273,31 @@ end
         .as_array()
         .expect("implementation result should be an array");
     assert_eq!(implementations.len(), 2, "{implementations:#?}");
-    let implementation_texts = implementations
-        .iter()
-        .map(|location| range_text(actors, &location["range"]))
-        .collect::<Vec<_>>();
-    assert_eq!(implementation_texts, ["update", "update"]);
-    assert!(implementations
-        .iter()
-        .all(|location| location["uri"] == actors_uri));
-    let implementation_lines = implementations
-        .iter()
-        .map(|location| location["range"]["start"]["line"].as_u64().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(implementation_lines, [2, 5]);
+    for (location, uri, source) in [
+        (&implementations[0], &actors_uri, actors),
+        (&implementations[1], &clocks_uri, clocks),
+    ] {
+        assert_eq!(&location["uri"], uri);
+        assert_eq!(range_text(source, &location["range"]), "update");
+        assert_eq!(location["range"]["start"]["line"], 2);
+    }
     assert_hover_contains(&output, 8, "advances the actor by one frame");
     assert_hover_contains(&output, 8, "elapsed seconds");
     assert_definition_text(&output, 4, &contracts_uri, contracts, "Updatable");
 
     let references = response_with_id(&output, 5)["result"]
         .as_array()
-        .expect("protocol references should be an array");
+        .expect("method references should be an array");
     assert_eq!(references.len(), 4, "{references:#?}");
     assert!(references
         .iter()
         .any(|reference| reference["uri"] == contracts_uri));
-    assert!(
-        references
-            .iter()
-            .filter(|reference| reference["uri"] == actors_uri)
-            .count()
-            == 2
-    );
+    assert!(references
+        .iter()
+        .any(|reference| reference["uri"] == actors_uri));
+    assert!(references
+        .iter()
+        .any(|reference| reference["uri"] == clocks_uri));
     assert!(references
         .iter()
         .any(|reference| reference["uri"] == main_uri));
@@ -2287,7 +2305,7 @@ end
     for id in [6, 7] {
         let changes = response_with_id(&output, id)["result"]["changes"]
             .as_object()
-            .expect("protocol rename should return workspace edits");
+            .expect("method rename should return workspace edits");
         let edits = changes
             .values()
             .filter_map(Value::as_array)
