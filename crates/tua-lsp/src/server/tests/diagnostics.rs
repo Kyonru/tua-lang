@@ -1225,131 +1225,136 @@ fn renaming_a_structural_contract_refreshes_consumer_diagnostics() {
     }
 }
 
-#[test]
-fn unsaved_protocol_dependency_churn_refreshes_through_multiple_reexports() {
-    let temp = TempProject::new("protocol-reexport-dependency-churn");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let changed_contracts = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let relay = "export type { Updatable } from \"./contracts\"\n";
-    let removed_relay = "export type { Missing } from \"./contracts\"\n";
-    let api = "export type { Updatable } from \"./relay\"\n";
-    let consumer = r#"import type { Updatable } from "./api"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
+#[cfg(feature = "luau-migration-spike")]
+fn update_contract_interface(ty: &str) -> String {
+    format!(
+        r#"export type Updatable = {ty}
+
+local function interface(): {{ Updatable: Updatable }}
+  error("analysis-only type interface")
+end
+
+return interface()
+"#
+    )
 }
-"#;
-    temp.write("src/contracts.d.tua", contracts);
-    temp.write("src/relay.d.tua", relay);
-    temp.write("src/api.d.tua", api);
-    let contracts_uri = temp.uri_for("src/contracts.d.tua");
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn unsaved_structural_dependency_churn_refreshes_through_declaration_reexports() {
+    let temp = structural_contract_project("structural-declaration-dependency-churn");
+    let contracts = update_contract_interface("{ update: (number) -> () }");
+    let changed_contracts = update_contract_interface("{ update: (string) -> () }");
+    let relay = update_contract_interface(r#"index<typeof(require("./contracts")), "Updatable">"#);
+    let broken_relay = relay.replace("\"Updatable\"", "\"Missing\"");
+    let api = update_contract_interface(r#"index<typeof(require("./relay")), "Updatable">"#);
+    let consumer = UPDATE_CONTRACT_CONSUMER
+        .replace(
+            r#"local contracts = require("./contracts")"#,
+            r#"type Updatable = index<typeof(require("./api")), "Updatable">"#,
+        )
+        .replace("contracts.Updatable", "Updatable");
+    temp.write("src/contracts.d.luau", &contracts);
+    temp.write("src/relay.d.tua", &relay);
+    temp.write("src/api.d.luau", &api);
+    let contracts_uri = temp.uri_for("src/contracts.d.luau");
     let relay_uri = temp.uri_for("src/relay.d.tua");
-    let api_uri = temp.uri_for("src/api.d.tua");
-    let consumer_uri = temp.uri_for("src/actors.tua");
+    let api_uri = temp.uri_for("src/api.d.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&contracts_uri, contracts));
-    server.send(did_open(&relay_uri, relay));
-    server.send(did_open(&api_uri, api));
-    server.send(did_open(&consumer_uri, consumer));
+    server.send(did_open(&contracts_uri, &contracts));
+    server.send(did_open(&relay_uri, &relay));
+    server.send(did_open(&api_uri, &api));
+    server.send(did_open(&consumer_uri, &consumer));
     server.send(text_document_diagnostic_request(2, &consumer_uri));
     assert!(document_diagnostic_items(server.output(), 2).is_empty());
 
-    server.send(did_change(&contracts_uri, changed_contracts, 2));
-    let due = server
-        .next_slow_diagnostics_due()
-        .expect("the contract edit should schedule dependent diagnostics");
-    server.drain_due_diagnostics(due);
+    server.send(did_change(&contracts_uri, &changed_contracts, 2));
     server.send(text_document_diagnostic_request(3, &consumer_uri));
-    let changed = document_diagnostic_items(server.output(), 3);
-    assert!(
-        changed.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Particle.update") && message.contains("Updatable.update")
-                })
-        }),
-        "the changed source contract should propagate through both re-exports: {changed:#?}"
-    );
+    assert_incompatible_update_contract(&document_diagnostic_items(server.output(), 3), &consumer);
 
-    server.send(did_change(&relay_uri, removed_relay, 2));
-    let due = server
-        .next_slow_diagnostics_due()
-        .expect("the intermediate export edit should schedule dependent diagnostics");
-    server.drain_due_diagnostics(due);
+    server.send(did_change(&relay_uri, &broken_relay, 2));
     server.send(text_document_diagnostic_request(4, &consumer_uri));
-    let removed = document_diagnostic_items(server.output(), 4);
-    assert!(
-        removed.iter().all(|diagnostic| diagnostic["code"] != "TL1008"),
-        "stale protocol conformance must be discarded when an intermediate export removes the type: {removed:#?}"
-    );
-    assert!(
-        removed.iter().any(|diagnostic| {
-            diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("does not export type `Updatable`"))
-        }),
-        "the consumer should report the missing transitive export: {removed:#?}"
-    );
-
-    server.send(did_change(&relay_uri, relay, 3));
-    let due = server
-        .next_slow_diagnostics_due()
-        .expect("restoring the intermediate export should schedule dependents");
-    server.drain_due_diagnostics(due);
-    server.send(text_document_diagnostic_request(5, &consumer_uri));
-    let restored = document_diagnostic_items(server.output(), 5);
-    assert!(
-        restored.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Particle.update") && message.contains("Updatable.update")
-                })
-        }),
-        "restoring the re-export should recover the latest changed contract: {restored:#?}"
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+    server.send(text_document_diagnostic_request(5, &api_uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+    server.send(text_document_diagnostic_request(6, &relay_uri));
+    let errors = document_diagnostic_items(server.output(), 6);
+    assert_eq!(diagnostic_codes(&errors), ["TL1100"]);
+    assert!(errors[0]["message"].as_str().is_some_and(|message| {
+        message.contains(r#""Missing""#) && message.contains("does not exist")
+    }));
+    assert_eq!(
+        range_text(&broken_relay, &errors[0]["range"]),
+        r#"index<typeof(require("./contracts")), "Missing">"#,
     );
 
-    // Close declaration overlays so subsequent file-system events are
-    // authoritative. Exercise every node in the re-export chain in turn;
-    // consumers must not retain a deleted last-good graph after repeated
-    // delete/recreate cycles.
+    server.send(did_change(&relay_uri, &relay, 3));
+    server.send(text_document_diagnostic_request(7, &consumer_uri));
+    assert_incompatible_update_contract(&document_diagnostic_items(server.output(), 7), &consumer);
+    server.send(text_document_diagnostic_request(8, &relay_uri));
+    assert!(document_diagnostic_items(server.output(), 8).is_empty());
+
     server.send(did_close(&contracts_uri));
     server.send(did_close(&relay_uri));
     server.send(did_close(&api_uri));
-    for (request_id, (path, uri, contents)) in [
-        (9, ("src/contracts.d.tua", &contracts_uri, contracts)),
-        (11, ("src/relay.d.tua", &relay_uri, relay)),
-        (13, ("src/api.d.tua", &api_uri, api)),
+    for (request_id, path, uri, contents, dependent, source, specifier) in [
+        (
+            9,
+            "src/contracts.d.luau",
+            &contracts_uri,
+            &contracts,
+            &relay_uri,
+            &relay,
+            "./contracts",
+        ),
+        (
+            12,
+            "src/relay.d.tua",
+            &relay_uri,
+            &relay,
+            &api_uri,
+            &api,
+            "./relay",
+        ),
+        (
+            15,
+            "src/api.d.luau",
+            &api_uri,
+            &api,
+            &consumer_uri,
+            &consumer,
+            "./api",
+        ),
     ] {
         temp.remove(path);
         server.send(watched_files_changed([(uri, 3)]));
-        server.send(text_document_diagnostic_request(request_id, &consumer_uri));
-        let deleted = document_diagnostic_items(server.output(), request_id);
-        assert!(
-            deleted.iter().any(|diagnostic| {
-                matches!(diagnostic["code"].as_str(), Some("TL4002" | "TL1001"))
-            }),
-            "deleting {path} should report a transitive type import failure: {deleted:#?}"
+        server.send(text_document_diagnostic_request(request_id, dependent));
+        assert_missing_contract(
+            &document_diagnostic_items(server.output(), request_id),
+            source,
+            specifier,
         );
-        assert!(
-            deleted
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1008"),
-            "deleting {path} must not leave stale conformance diagnostics: {deleted:#?}"
-        );
-
-        temp.write(path, contents);
-        server.send(watched_files_changed([(uri, 1)]));
         server.send(text_document_diagnostic_request(
             request_id + 1,
             &consumer_uri,
         ));
-        let recreated = document_diagnostic_items(server.output(), request_id + 1);
-        assert!(
-            recreated.is_empty(),
-            "recreating {path} should clear transitive import errors: {recreated:#?}"
-        );
+        let diagnostics = document_diagnostic_items(server.output(), request_id + 1);
+        if dependent == &consumer_uri {
+            assert_missing_contract(&diagnostics, &consumer, specifier);
+        } else {
+            assert!(diagnostics.is_empty());
+        }
+
+        temp.write(path, contents);
+        server.send(watched_files_changed([(uri, 1)]));
+        server.send(text_document_diagnostic_request(
+            request_id + 2,
+            &consumer_uri,
+        ));
+        assert!(document_diagnostic_items(server.output(), request_id + 2).is_empty());
     }
 }
 

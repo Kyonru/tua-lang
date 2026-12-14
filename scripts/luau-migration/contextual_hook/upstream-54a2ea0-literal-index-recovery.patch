@@ -1,0 +1,33 @@
+--- a/Analysis/src/TypeChecker2.cpp
++++ b/Analysis/src/TypeChecker2.cpp
+@@ -7,0 +8 @@
++#include "Luau/BuiltinTypeFunctions.h"
+@@ -503,0 +505,19 @@
++    {
++        for (TypeError& error : errors)
++        {
++            auto* failed = get<UninhabitedTypeFunction>(error);
++            if (!failed)
++                continue;
++            TypeId subject = follow(failed->ty);
++            const auto* index = get<TypeFunctionInstanceType>(subject);
++            if (!index || subject->owningArena != &module->internalTypes ||
++                index->function.get() != &builtinTypes->typeFunctions->indexFunc || index->typeArguments.size() != 2)
++                continue;
++            const auto* table = get<TableType>(follow(index->typeArguments[0]));
++            const auto* key = get<StringSingleton>(get<SingletonType>(follow(index->typeArguments[1])));
++            if (!table || table->state != TableState::Sealed || table->indexer || !key || table->props.count(key->value))
++                continue;
++            // Keep the primary diagnostic's operands while recovering other uses.
++            failed->ty = module->internalTypes.addType(*index);
++            asMutable(subject)->ty.emplace<BoundType>(BoundType{builtinTypes->errorType});
++        }
+@@ -504,0 +525 @@
++    }
+--- a/Analysis/src/BuiltinTypeFunctions.cpp
++++ b/Analysis/src/BuiltinTypeFunctions.cpp
+@@ -2257,0 +2258,4 @@
++
++    // Preserve an existing error instead of converting it to any.
++    if (get<ErrorType>(indexeeTy))
++        return {indexeeTy, Reduction::MaybeOk, {}, {}};

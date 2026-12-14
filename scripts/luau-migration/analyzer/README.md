@@ -234,6 +234,14 @@ reports errors at their destination expressions and uses Luau's existing
 subtype and assignment checks. Preparation verifies the patch against the
 already prepared generic-for checker.
 
+The production build applies `upstream-54a2ea0-literal-index-recovery.patch`
+after assignment checking. The final checker preserves the operands and
+source range of Luau's missing-key diagnostic for a literal `index` into a
+sealed record. It carries Luau's error type through other uses of the failed
+expression. Consumers of a declaration re-export see the recovered type and
+the original diagnostic stays on the source that caused it. The preparation
+verifies both the checker and the built-in type function sources.
+
 The production build applies `upstream-54a2ea0-dataflow-observer.patch`
 to expose Luau's existing dirty-module dataflow graph to a trusted
 read-only observer. Tua uses it to report a first read that can still

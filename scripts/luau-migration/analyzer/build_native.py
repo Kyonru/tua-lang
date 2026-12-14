@@ -24,6 +24,7 @@ from prepare_retained_context import prepare_retained_context  # noqa: E402
 from prepare_contextual_assignment import prepare_contextual_assignment  # noqa: E402
 from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
 from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
+from prepare_literal_index_recovery import prepare_literal_index_recovery  # noqa: E402
 from prepare_readonly import prepare_readonly  # noqa: E402
 from prepare_sequence_literal_context import prepare_sequence_literal_context  # noqa: E402
 from prepare_single_binding_iteration import prepare_single_binding_iteration  # noqa: E402
@@ -94,7 +95,9 @@ def main():
         prepare_sequence_literal_context(luau, context)
         iteration = work / "checker-iteration"
         prepare_single_binding_iteration(luau, iteration)
-        prepare_assignment_packs(iteration, context)
+        assignments = work / "checker-assignment-packs"
+        prepare_assignment_packs(iteration, assignments)
+        prepare_literal_index_recovery(luau, assignments, context)
         observed = work / "dataflow-observer"
         prepare_dataflow_observer(luau, observed)
         prepare_checked_import_interface(luau, observed, context)

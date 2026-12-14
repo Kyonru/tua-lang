@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 601 passes, 42 failures and zero timeouts. It
+  643 cases with 602 passes, 41 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -99,7 +99,9 @@ legacy deletion is authorized by a partial spike.
   Worker results computed before dependency edit, close, deletion or
   creation were discarded and refreshed against the current snapshot.
   The retained diagnostic workers also passed large-document revision
-  checks, save freshness and interactive request capacity.
+  checks, save freshness and interactive request capacity. A missing
+  literal key in a declaration re-export now reports only the primary
+  error, and watched deletion and restoration keep consumer types current.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9430,3 +9432,39 @@ qualification, and M8 requires a replay using its final HEAD.
   `5e534c27cdb1dded53ea8c1b6e141af238124bc0a58ae0309665f803f7289c04`.
   `comparison.json` SHA
   `6164a78fd144a00a1f60cdc9988284fcc45749314ba2b227b2e994686ee28cee`.
+- The pinned final checker now recovers a proven missing literal
+  `index` key on a sealed record with Luau's existing error type. The
+  original diagnostic retains its operands and authored range, and the
+  built-in index operation preserves that error through subsequent
+  projections. The candidate produced one primary diagnostic where
+  the earlier native replay produced 14 across the relay, API and entry.
+  CLI, LSP, API and MCP agreed on the diagnostic. The warm editor pass
+  checked zero modules. Direct, generic and union positives retained
+  `number`, `number`, and `number | string`, respectively. The nested
+  invalid control retained the error type. An independent assignment
+  mismatch remained visible. The two-edge fixture also verifies
+  authored error ranges, callback inference and repeated declaration
+  deletion and creation under both suffixes.
+  The positive control emitted identical Lua with zero declaration
+  files or runtime requires, and printed `0` under Lua 5.1 and LuaJIT.
+  Strict checking and building rejected the broken export and preserved
+  the previous Lua. The offline patch preparation verifies both sources.
+  Patch SHA `10b647fcb4f011fdab12fe5d7b2ac3c11e8ca75a879175b75b7fac5f3a6c54b2`.
+  All 119 selected editor tests passed and the inventory recovered the
+  one re-export case with zero other changes or timeouts.
+  The docs build passed. All 52 canonical projects formatted, checked,
+  built and passed stock target syntax validation with CLI SHA
+  `f64d5cce5c34e7fed16ab408d1d8c232a4ad848b64bb44acd3f81f1b05b9fff4`.
+  Evidence under `structural-dependency-churn`:
+  `index-recovery-probe/report.json` SHA
+  `1944d186f47b6c58b11a029bb2311d8928a8d317ef7b8a3b98e32705a5f94331`.
+  `index-controls.json` SHA
+  `782ccf97b24f3a90f4c3ff4c8b35b73ddbaca7eb281fed6f96346a444cef9543`.
+  `qualified-transports.json` SHA
+  `05544d4bdfd4e5e4ee09f0121ba1d28a4dcaa7a2216c263072040a702d8cce53`.
+  `qualified-linked.log` SHA
+  `e39d0ba5dc9260126f83df197577140fbba44844ab57837e4218c19622487f47`.
+  `comparison.json` SHA
+  `4a625b8b7e7a4a762cd0c5a6510b6e5cc9ce0f9a3ffb425e21f83bca2d98eb08`.
+  `qualified-canonical/report.json` SHA
+  `ea83b6b2edd2596ecbe8822c93f8ab5f2900e8b923e4134b5bb76cd97aca4149`.
