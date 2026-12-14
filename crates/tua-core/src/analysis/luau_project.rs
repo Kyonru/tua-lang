@@ -1309,7 +1309,11 @@ impl ProjectSession {
                     // LuaCATS imports link the generated interface in the
                     // checker. Authored runtime requirements stay in the
                     // shared project facts and the unchanged stock Lua.
+                    // Native runtime facts require an admitted target.
                     if !luacats_interface
+                        && !plan
+                            .rejected_lua
+                            .contains_key(&require.module.analysis_path)
                         && !require.type_only
                         && require.origin == LuauRequireOrigin::Authored
                         && require.module.runtime_path.is_some()

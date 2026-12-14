@@ -7455,3 +7455,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `0d4c9ed6280d0a78b8feb0dbdf08bcab354f91db35644ca3df0a9242ad449889`.
   `native-loose-recovery-replay/batch-eof.json` SHA
   `16dfa2f438c65ac46a67d85bbd673d408372894f3ae949123205d51c0f3c364b`.
+- The complete CLI library suite exposed a transport error when an
+  unrelated file was queried while an imported stock Lua file was
+  syntactically invalid. The native delta had kept a runtime flag for
+  an edge whose target was excluded from upstream analysis. Native
+  runtime qualification now uses the admitted edge. The project resolver
+  continues to own the source error and importer locations. The local
+  CLI library replay passed 126 active tests, including the Lua overlay
+  and shader controls, with two existing optional tests ignored. The
+  stdio LSP, API and MCP replay returned the source error, importer
+  warning and clean independent module. After recovery, the formatted
+  project checked and built, and the unchanged stock module ran under
+  Lua 5.1 and LuaJIT.
+  `native-existing-type-namespace/cli-tests.log` SHA
+  `a9a8b76e6f7106c77fba0178640b9dbda5dd9ba72a66e943c590c89bef927e34`.
+  `native-rejected-runtime-edge/report.json` SHA
+  `a619d8bbe975c4c528f97b01dd83394037c02d57f0114e522a85170662d01380`.
