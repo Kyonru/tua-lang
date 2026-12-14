@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 589 passes, 54 failures and zero timeouts. It
+  643 cases with 593 passes, 50 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -96,6 +96,8 @@ legacy deletion is authorized by a partial spike.
   adopted workspaces, including background merge, stale result rejection
   and deletion tombstones. Structural callback diagnostics also passed
   consumer edits, watched dependency replacement and rapid re-export edits.
+  Worker results computed before dependency edit, close, deletion or
+  creation were discarded and refreshed against the current snapshot.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9387,3 +9389,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `bdea376722c2fbc8cf37338b2b6041349f6ddf8b8b91957d31efb0c6b06e0918`.
   `comparison.json` SHA
   `65b798bd060a2e76e2ab91ab9b812ba989cc81fd51adf92e102c00736386c366`.
+- Four in-flight diagnostic fixtures now withhold actual worker results
+  from adopted mixed-suffix workspaces while the dependency changes. The
+  tests confirm that each old worker saw the intended signature or
+  missing import before the edit, close, deletion or creation. The
+  coordinator discarded those results and the retry published the current
+  authored range. The close scenario retried only the open consumer and
+  creation checked the new disk provider and its consumer. All 15 selected
+  tests passed. The full inventory recovered the four cases with zero
+  other changes or timeouts. Evidence under `structural-diagnostic-workers`:
+  `linked-final.log` SHA
+  `497c3f08421553257341287b36a3fd1e64a6db2d05241b2d11d7b25fc414cf46`.
+  `comparison.json` SHA
+  `93424a6e3fa5d0920dff126aba3c25ba11817ff5e7413fab99c9e34714d6f1be`.
+- A separate stdio probe over two declaration re-exports confirmed
+  exact callback mismatch refresh, deletion errors at the first
+  unresolved require, and clearing of errors after each recreation.
+  A missing literal key in an `index` type expression produced cascading
+  diagnostics through both forwarding modules, including spurious
+  complexity diagnostics in the consumer. Keep this case open until
+  the underlying error and its recovery propagate coherently. Exact
+  pinned Luau rejects a dependency cycle even between type-only modules,
+  consistent with the documented shared-declaration migration pattern.
+  Evidence under `structural-dependency-churn`:
+  `probe-reexports.json` SHA
+  `6307ad29f20fb9ee81f8cdce99c62f00497ec9e0d4f2e5ab5c0e5c04b9c251b3`.

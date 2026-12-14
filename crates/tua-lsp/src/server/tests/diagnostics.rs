@@ -947,13 +947,13 @@ fn deleting_a_structural_contract_refreshes_consumer_diagnostics() {
 }
 
 #[cfg(feature = "luau-migration-spike")]
-const NUMBER_UPDATE_CONTRACT: &str =
+pub(super) const NUMBER_UPDATE_CONTRACT: &str =
     "export type Updatable = { update: (number) -> () }\nreturn {}\n";
 #[cfg(feature = "luau-migration-spike")]
-const STRING_UPDATE_CONTRACT: &str =
+pub(super) const STRING_UPDATE_CONTRACT: &str =
     "export type Updatable = { update: (string) -> () }\nreturn {}\n";
 #[cfg(feature = "luau-migration-spike")]
-const UPDATE_CONTRACT_CONSUMER: &str = r#"local contracts = require("./contracts")
+pub(super) const UPDATE_CONTRACT_CONSUMER: &str = r#"local contracts = require("./contracts")
 local particle: contracts.Updatable = {
   update = function(dt)
     print(math.sin(dt))
@@ -977,7 +977,7 @@ fn assert_missing_update_method(diagnostics: &[Value], source: &str) {
 }
 
 #[cfg(feature = "luau-migration-spike")]
-fn structural_contract_project(name: &str) -> TempProject {
+pub(super) fn structural_contract_project(name: &str) -> TempProject {
     let project = TempProject::new(name);
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     project.write("src/particles.tua", UPDATE_CONTRACT_CONSUMER);
@@ -985,7 +985,7 @@ fn structural_contract_project(name: &str) -> TempProject {
 }
 
 #[cfg(feature = "luau-migration-spike")]
-fn assert_missing_contract(diagnostics: &[Value], source: &str, module: &str) {
+pub(super) fn assert_missing_contract(diagnostics: &[Value], source: &str, module: &str) {
     let missing = diagnostics
         .iter()
         .find(|diagnostic| diagnostic["code"] == "TL4002")
@@ -1005,7 +1005,7 @@ fn assert_missing_contract(diagnostics: &[Value], source: &str, module: &str) {
 }
 
 #[cfg(feature = "luau-migration-spike")]
-fn assert_incompatible_update_contract(diagnostics: &[Value], source: &str) {
+pub(super) fn assert_incompatible_update_contract(diagnostics: &[Value], source: &str) {
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0]["code"], "TL1100");
     assert!(diagnostics[0]["message"].as_str().is_some_and(|message| {

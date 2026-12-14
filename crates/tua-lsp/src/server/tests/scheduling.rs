@@ -1,5 +1,11 @@
 use super::*;
 
+#[cfg(feature = "luau-migration-spike")]
+use super::diagnostics::{
+    assert_incompatible_update_contract, assert_missing_contract, structural_contract_project,
+    NUMBER_UPDATE_CONTRACT, STRING_UPDATE_CONTRACT, UPDATE_CONTRACT_CONSUMER,
+};
+
 #[test]
 fn large_file_fast_diagnostics_publish_only_for_the_latest_document() {
     let uri = "file:///tmp/large-fast-diagnostics.tua";
@@ -1349,445 +1355,205 @@ fn did_change_discards_a_stale_background_result() {
         .iter()
         .any(|message| message["id"] == 2 && message.get("result").is_some()));
 }
-#[test]
-fn in_flight_protocol_diagnostics_are_discarded_after_dependency_close() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-close");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let compatible = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", compatible);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&contracts_uri, compatible));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&contracts_uri, incompatible, 2));
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
+#[cfg(feature = "luau-migration-spike")]
+fn capture_due_contract_workers(
+    server: &mut LspServer,
+    scheduler: &mut RequestScheduler,
+    events: &std::sync::mpsc::Receiver<ServerEvent>,
+) -> Vec<scheduler::WorkerResult> {
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("current contract diagnostics should be queued");
     let mut dispatched = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at) {
+    while scheduler.dispatch_due_slow_diagnostic(server, due + Duration::from_secs(1)) {
         dispatched += 1;
     }
-    assert!(
-        dispatched > 0,
-        "the incompatible overlay should dispatch work"
-    );
+    assert!(dispatched > 0, "the queued diagnostics should dispatch");
+    (0..dispatched)
+        .map(|_| {
+            let ServerEvent::RequestFinished(result) = events
+                .recv_timeout(Duration::from_secs(5))
+                .expect("contract diagnostics worker should complete")
+            else {
+                panic!("expected a diagnostics worker result");
+            };
+            *result
+        })
+        .collect()
+}
 
-    // Wait for workers to compute against the incompatible overlay, but hold
-    // their results until after the contract document is closed.
-    let mut results = Vec::new();
-    for _ in 0..dispatched {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each diagnostics worker should finish")
-        else {
-            panic!("expected a diagnostics worker result");
-        };
-        results.push(*result);
+#[cfg(feature = "luau-migration-spike")]
+fn contract_worker_items(result: &scheduler::WorkerResult) -> &[Value] {
+    result.test_response()["result"]
+        .as_array()
+        .expect("the worker should return current diagnostics")
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
+    let project = structural_contract_project("in-flight-contract-close");
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&contract, NUMBER_UPDATE_CONTRACT));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let callback = stale
+        .iter()
+        .map(contract_worker_items)
+        .find(|diagnostics| !diagnostics.is_empty())
+        .expect("one worker must see the incompatible overlay");
+    assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
+
+    server.handle_message(did_close(&contract));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    assert!(
-        results.iter().any(|result| {
-            result.test_response()["result"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| {
-                        diagnostic["code"] == "TL1008"
-                            && diagnostic["message"].as_str().is_some_and(|message| {
-                                message.contains("Particle.update")
-                                    && message.contains("does not satisfy protocol")
-                            })
-                    })
-                })
-        }),
-        "at least one captured result must contain the stale conformance diagnostic"
-    );
+    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(fresh.len(), 1, "only the open consumer should be retried");
+    for result in fresh {
+        assert!(contract_worker_items(&result).is_empty());
+        let publications = scheduler.finish(&mut server, result);
+        for publication in diagnostics_publications(&publications, &consumer) {
+            assert_eq!(publication["params"]["diagnostics"], json!([]));
+        }
+    }
+}
 
-    server.handle_message(did_close(&contracts_uri));
-    let mut publications = results
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
+    let project = structural_contract_project("in-flight-contract-edit");
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&contract, NUMBER_UPDATE_CONTRACT));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let callback = stale
+        .iter()
+        .map(contract_worker_items)
+        .find(|diagnostics| !diagnostics.is_empty())
+        .expect("one worker must see the incompatible overlay");
+    assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
+    let original_range = callback[0]["range"].clone();
+
+    let latest = NUMBER_UPDATE_CONTRACT.replace("(number)", "(boolean)");
+    server.handle_message(did_change(&contract, &latest, 3));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+
+    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let publications = fresh
         .into_iter()
         .flat_map(|result| scheduler.finish(&mut server, result))
         .collect::<Vec<_>>();
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("stale project diagnostics should be requeued against the current snapshot");
-    let mut retried = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)) {
-        retried += 1;
-    }
-    assert_eq!(retried, 1, "only the still-open consumer should be retried");
-    for _ in 0..retried {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the refreshed diagnostics worker should finish")
-        else {
-            panic!("expected a refreshed diagnostics worker result");
-        };
-        assert!(
-            result.test_response()["result"]
-                .as_array()
-                .is_some_and(|diagnostics| diagnostics.iter().all(|diagnostic| {
-                    diagnostic["code"] != "TL1008"
-                        || !diagnostic["message"].as_str().is_some_and(|message| {
-                            message.contains("Particle.update")
-                                && message.contains("does not satisfy protocol")
-                        })
-                })),
-            "the retry must analyze the restored on-disk contract"
-        );
-        publications.extend(scheduler.finish(&mut server, *result));
-    }
-
-    assert!(
-        publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| {
-                            diagnostic["code"] != "TL1008"
-                                || !diagnostic["message"].as_str().is_some_and(|message| {
-                                    message.contains("Particle.update")
-                                        && message.contains("does not satisfy protocol")
-                                })
-                        })
-                    })
-        }),
-        "diagnostics computed from the closed overlay must be discarded: {publications:#?}"
-    );
-}
-
-#[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_edit() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-edit");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let first_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let latest_contract = "export protocol Updatable {\n  update(dt: boolean): nil\n}\n";
-    temp.write("src/contracts.tua", first_contract);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&contracts_uri, first_contract));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&contracts_uri, first_contract, 2));
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    let mut dispatched = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at) {
-        dispatched += 1;
-    }
-    assert!(
-        dispatched > 0,
-        "the first incompatible overlay should dispatch work"
-    );
-
-    let mut results = Vec::new();
-    for _ in 0..dispatched {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each diagnostics worker should finish")
-        else {
-            panic!("expected a diagnostics worker result");
-        };
-        results.push(*result);
-    }
-    let stale_message = results
-        .iter()
-        .flat_map(|result| {
-            result.test_response()["result"]
-                .as_array()
-                .into_iter()
-                .flatten()
-        })
-        .find(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("Particle.update"))
-        })
-        .and_then(|diagnostic| diagnostic["message"].as_str())
-        .expect("the captured result should contain the first contract mismatch")
-        .to_owned();
-
-    // Change the dependency after workers have captured the first mismatch.
-    // The old result must not publish, and retry must analyze this latest
-    // contract even though the consumer itself has not changed.
-    server.handle_message(did_change(&contracts_uri, latest_contract, 3));
-    let publications = results
-        .into_iter()
-        .flat_map(|result| scheduler.finish(&mut server, result))
-        .collect::<Vec<_>>();
-    assert!(
-        publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| {
-                            diagnostic["code"] != "TL1008"
-                                || !diagnostic["message"]
-                                    .as_str()
-                                    .is_some_and(|message| message.contains("Particle.update"))
-                        })
-                    })
-        }),
-        "a result based on the first contract must not publish: {publications:#?}"
-    );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be queued against the latest snapshot");
-    let mut retried = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)) {
-        retried += 1;
-    }
-    assert!(retried >= 1, "fresh diagnostics work should be dispatched");
-    let mut fresh_diagnostics = Vec::new();
-    for _ in 0..retried {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each refreshed diagnostics worker should finish")
-        else {
-            panic!("expected a refreshed diagnostics worker result");
-        };
-        fresh_diagnostics.extend(
-            result.test_response()["result"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .cloned(),
-        );
-        scheduler.finish(&mut server, *result);
-    }
-    let fresh_message = fresh_diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("Particle.update"))
-        })
-        .and_then(|diagnostic| diagnostic["message"].as_str())
-        .expect("the latest contract should still reject Particle.update");
-    assert_ne!(
-        fresh_message, stale_message,
-        "the retry must report the changed boolean requirement, not the stale string requirement"
-    );
-    assert!(
-        fresh_message.contains("boolean"),
-        "the retried diagnostic should describe the latest requirement: {fresh_message}"
-    );
-}
-
-#[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_delete() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-delete");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", incompatible);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at));
-    let ServerEvent::RequestFinished(stale_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the dependent diagnostics worker should finish")
-    else {
-        panic!("expected a diagnostics worker result");
-    };
-    assert!(
-        stale_result.test_response()["result"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "TL1008"
-                    && diagnostic["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("Particle.update"))
-            })),
-        "the captured result should contain the old conformance mismatch"
-    );
-
-    temp.remove("src/contracts.tua");
-    let deletion_publications = server
-        .handle_message(watched_files_changed([(&contracts_uri, 3)]))
-        .unwrap_or_default();
-    assert!(deletion_publications.iter().any(|publication| {
-        publication["params"]["uri"] == actors_uri
-            && publication["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| diagnostic["code"] == "TL4002")
-                        && diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL1008")
-                })
-    }), "deletion should immediately replace conformance errors with the missing-import diagnostic: {deletion_publications:#?}");
-
-    let stale_publications = scheduler.finish(&mut server, *stale_result);
-    assert!(
-        stale_publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL1008")
-                    })
-        }),
-        "the pre-deletion result must not restore a stale conformance diagnostic: {stale_publications:#?}"
-    );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be retried after dependency deletion");
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)));
-    let ServerEvent::RequestFinished(fresh_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the refreshed diagnostics worker should finish")
-    else {
-        panic!("expected a refreshed diagnostics worker result");
-    };
-    let fresh_diagnostics = fresh_result.test_response()["result"]
-        .as_array()
-        .expect("diagnostics worker should return a diagnostics array");
-    assert!(fresh_diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic["code"] == "TL4002"));
-    assert!(fresh_diagnostics
-        .iter()
-        .all(|diagnostic| diagnostic["code"] != "TL1008"));
-    scheduler.finish(&mut server, *fresh_result);
-}
-
-#[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_create() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-create");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let created_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at));
-    let ServerEvent::RequestFinished(stale_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the dependent diagnostics worker should finish")
-    else {
-        panic!("expected a diagnostics worker result");
-    };
-    assert!(
-        stale_result.test_response()["result"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "TL4002"
-                    && diagnostic["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("contracts"))
-            })),
-        "the captured result should contain the old missing-import diagnostic"
-    );
-
-    temp.write("src/contracts.tua", created_contract);
-    let create_publications = server
-        .handle_message(watched_files_changed([(&contracts_uri, 1)]))
-        .unwrap_or_default();
-    assert!(create_publications.iter().any(|publication| {
-        publication["params"]["uri"] == actors_uri
-            && publication["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| {
-                        diagnostic["code"] == "TL1008"
-                            && diagnostic["message"].as_str().is_some_and(|message| {
-                                message.contains("Particle.update")
-                            })
-                    }) && diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL4002")
-                })
-    }), "creation should resolve the import and report the actual protocol mismatch: {create_publications:#?}");
-
-    let stale_publications = scheduler.finish(&mut server, *stale_result);
-    assert!(
-        stale_publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL4002")
-                    })
-        }),
-        "the pre-creation result must not restore a stale missing-import diagnostic: {stale_publications:#?}"
-    );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be retried after dependency creation");
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)));
-    let ServerEvent::RequestFinished(fresh_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the refreshed diagnostics worker should finish")
-    else {
-        panic!("expected a refreshed diagnostics worker result");
-    };
-    let fresh_diagnostics = fresh_result.test_response()["result"]
-        .as_array()
-        .expect("diagnostics worker should return a diagnostics array");
-    assert!(fresh_diagnostics.iter().any(|diagnostic| {
-        diagnostic["code"] == "TL1008"
-            && diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("Particle.update"))
+    let current = last_published_diagnostics(&publications, &consumer);
+    assert_eq!(diagnostic_codes(&current), ["TL1100"]);
+    assert_eq!(current[0]["range"], original_range);
+    assert!(current[0]["message"].as_str().is_some_and(|message| {
+        message.contains("(number) -> ()") && message.contains("(boolean) -> ()")
     }));
-    assert!(fresh_diagnostics
-        .iter()
-        .all(|diagnostic| diagnostic["code"] != "TL4002"));
-    scheduler.finish(&mut server, *fresh_result);
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
+    let project = structural_contract_project("in-flight-contract-delete");
+    project.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(stale.len(), 1);
+    assert_incompatible_update_contract(contract_worker_items(&stale[0]), UPDATE_CONTRACT_CONSUMER);
+
+    project.remove("src/contracts.luau");
+    server.handle_message(watched_files_changed([(&contract, 3)]));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+
+    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(fresh.len(), 1);
+    let publications = fresh
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert_missing_contract(
+        &last_published_diagnostics(&publications, &consumer),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
+    );
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn in_flight_structural_diagnostics_are_retried_after_dependency_create() {
+    let project = structural_contract_project("in-flight-contract-create");
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(stale.len(), 1);
+    assert_missing_contract(
+        contract_worker_items(&stale[0]),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
+    );
+
+    project.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
+    server.handle_message(watched_files_changed([(&contract, 1)]));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+
+    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(
+        fresh.len(),
+        2,
+        "check the new provider and retry its consumer"
+    );
+    let publications = fresh
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, &contract).is_empty());
+    assert_incompatible_update_contract(
+        &last_published_diagnostics(&publications, &consumer),
+        UPDATE_CONTRACT_CONSUMER,
+    );
 }
 
 #[test]
