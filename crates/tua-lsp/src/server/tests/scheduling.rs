@@ -2029,6 +2029,41 @@ fn did_open_queues_slow_diagnostics_without_forcing_project_snapshot() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
+    let temp = TempProject::new("stock-no-legacy-warm");
+    let config = "source = 'src'\n";
+    let stock = "local count = 7\nprint(count)\n";
+    let legacy = "final class Player { health: number = 100 }\n";
+    temp.write("tua.toml", config);
+    temp.write("src/main.lua", stock);
+    temp.write("src/old.tua", legacy);
+    let stock_uri = temp.uri_for("src/main.lua");
+    let old_uri = temp.uri_for("src/old.tua");
+    let config_uri = temp.uri_for("tua.toml");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+
+    server.send(did_open(&stock_uri, stock));
+    server.send(did_open(&old_uri, legacy));
+    server.send(did_open(&config_uri, config));
+    server.send(did_change(
+        &config_uri,
+        "source = 'src'\n# Keep stock Lua\n",
+        2,
+    ));
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), &old_uri)),
+        ["TL3001"]
+    );
+
+    server.send(hover_request(2, &stock_uri, stock, "count)\n"));
+    assert_hover_contains(server.output(), 2, "count: number");
+}
+
+#[test]
 fn workspace_warm_queue_prioritizes_an_open_file() {
     let temp = TempProject::new("warm-open-priority");
     let main_source = "local main: number = 1\n";

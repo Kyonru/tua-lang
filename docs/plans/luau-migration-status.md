@@ -7933,3 +7933,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `c15972994d67e4c11b140918d79f1f4369679dd8252fecebc57c9b1c20e3cc8c`.
   `native-generic-alias-origins/notices/third-party/luau/components.json` SHA
   `bceb69109ef4930e2ffe82d0488dd10f5015c96fb88fcd9954e97f80ce3e055b`.
+- The linked CLI replay corroborated generic record provenance across
+  stdio LSP, API and MCP. Both stock interpreters printed `42` from the
+  formatted, checked and emitted source.
+  `native-generic-alias-origins/stdio-and-runtime.json` SHA
+  `d7eae2c4994ba0db43ede9e5c5e45d684de25e13ea551be5191fcb61252faa30`.
+- An unmarked workspace containing stock Lua and fenced typed source
+  previously queued a work item for the TOML document when opened. Stdio
+  recorded one failed warm input and a legacy snapshot after zero eligible
+  source files were discovered. The scheduler now requires an eligible
+  indexed source before queueing the individual warm job or idle snapshot.
+  The linked controls kept native stock Lua hover and `TL3001` for the
+  unconverted file, including a live config edit. Stdio reports zero
+  queued or failed jobs, zero old parser activity and no snapshot after
+  opening the same files. The superseded workspace-refresh debug CLI
+  copy was removed to recover about 157 MiB. Its source commit and reports
+  remain available.
+  `native-legacy-idle-warm-retirement/baseline-open.json` SHA
+  `57a1ed16cbeba23917cd47cf76693034d7632dca3b2da302b6b952b350ccb9a3`.
+  `native-legacy-idle-warm-retirement/fixed-open.json` SHA
+  `5dccb268d898c3e0628608aa40570704c75a8776bdfdf7c050b7d27e6a29c7c1`.
+  `native-legacy-idle-warm-retirement/linked.log` SHA
+  `5ec50af264f1fd00bf69136245ffda57bf903e2a4e821ff6c650c2c96bdadc3e`.

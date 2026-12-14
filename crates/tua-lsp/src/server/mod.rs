@@ -739,7 +739,7 @@ impl LspServer {
             .filter(|path| !self.analysis.is_luau_path(path))
             .collect::<Vec<_>>();
         let mut state = WorkspaceWarmState {
-            enabled: self.analysis.has_legacy_projects(),
+            enabled: !paths.is_empty() && self.analysis.has_legacy_projects(),
             files_discovered: paths.len(),
             ..WorkspaceWarmState::default()
         };
@@ -1043,10 +1043,12 @@ impl LspServer {
         if self.analysis.is_luau_path(&path) {
             return;
         }
+        let sources = self.analysis.file_paths();
+        if !sources.contains(&path) {
+            return;
+        }
         self.workspace_warm.enabled = true;
-        self.workspace_warm.files_discovered = self
-            .analysis
-            .file_paths()
+        self.workspace_warm.files_discovered = sources
             .iter()
             .filter(|path| !self.analysis.is_luau_path(path))
             .count();
