@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::{parse_lua_source, parse_tua_source, AnalysisSourceKind, Diagnostic};
+use crate::{parse_raw_lua_source, AnalysisSourceKind, Diagnostic};
 
 use super::{InlineCompletionBudget, InlineCompletionCandidate, InlineCompletionInput};
 
@@ -29,12 +29,7 @@ pub(crate) fn validate(
         budget,
         cancelled,
         baseline_parse_errors,
-        &mut |kind, path, source| {
-            if input.adopted && kind == AnalysisSourceKind::Tua {
-                return native_parse_errors(path, &source);
-            }
-            parse_errors(kind, path, source)
-        },
+        &mut parse_errors,
     )
 }
 
@@ -71,7 +66,7 @@ fn validate_with_parser(
     edited.push_str(&input.source[offset..]);
     input.stats.candidate_parses.fetch_add(1, Ordering::Relaxed);
     let candidate_errors = parse(input.kind, input.path, edited);
-    if input.adopted
+    if input.kind == AnalysisSourceKind::Tua
         && candidate_errors
             .iter()
             .any(|error| error.message.starts_with(NATIVE_VALIDATION_UNAVAILABLE))
@@ -105,7 +100,7 @@ fn validate_with_parser(
     if cancelled.load(Ordering::Relaxed) || budget.is_expired() {
         return None;
     }
-    if input.adopted
+    if input.kind == AnalysisSourceKind::Tua
         && baseline_errors
             .iter()
             .any(|error| error.message.starts_with(NATIVE_VALIDATION_UNAVAILABLE))
@@ -210,16 +205,10 @@ fn parse_errors(
     source: String,
 ) -> Vec<Diagnostic> {
     match kind {
-        AnalysisSourceKind::Lua => parse_lua_source(path, source),
-        AnalysisSourceKind::Tua => parse_tua_source(path, source),
-        AnalysisSourceKind::Dialogue => {
-            return crate::dialogue_asset::parse_dialogue_source(path, &source)
-                .err()
-                .unwrap_or_default()
-        }
+        AnalysisSourceKind::Lua => parse_raw_lua_source(path, source).err().unwrap_or_default(),
+        AnalysisSourceKind::Tua => native_parse_errors(path, &source),
+        AnalysisSourceKind::Dialogue => Vec::new(),
     }
-    .err()
-    .unwrap_or_default()
 }
 
 /// Convert VS Code's `${n:default}` and `${n}` forms to parseable defaults.

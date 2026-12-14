@@ -9863,5 +9863,33 @@ qualification, and M8 requires a replay using its final HEAD.
   `1f2b81d3c1a5666b1839e0586e19223ca716c92df6712349b53141dfcf248336`.
   `dialogue-runtime.log` SHA
   `b7d011d45805b882cbe04b39b91968dddc51fb83dd2ee156213c928bac10aa5d`.
-  The remaining per-file legacy cache and solver still emit dead-code warnings
-  and are the next retirement slice.
+  The following slice removes the remaining per-file legacy cache.
+
+### Remove legacy per-file analysis from the host
+
+- Typed VFS updates feed the retained Luau session. Removed the old
+  per-file parse, type-environment, export, and recovery cache and its
+  warm-up adoption API. The host still keeps a separate version-matched
+  syntax cache for stock LuaJIT structure, including malformed documents
+  and overlay transitions. Configured declaration libraries still enter
+  the native session through the workspace resolver.
+- Inline validation uses upstream parsing for typed source and stock Lua
+  parsing for `.lua`. Native lexical facts supply statistical scopes in
+  the existing bounded corpus. Larger training files can contribute token
+  counts while active scopes stay within the validation cap. Stock Lua
+  callback metadata now reads top-level authored function declarations
+  directly. The three corpus-adoption tests whose sources use stock Lua
+  now run through that route. Typed corpus and mixed-suffix tests still
+  exercise the retained session.
+- An initial replay found three Lua callback metadata assertions and three
+  corpus fixtures configured for a retired route. With the stock declaration
+  query and applicable fixtures corrected, 1,951 Core tests passed with one
+  ignored and all 643 editor tests passed. The all-targets workspace build
+  check passed during the slice. The architecture guide describes current
+  revision ownership and native editor, build, and watch queries. The docs
+  site build completed with no issues.
+- Evidence under `retirement/stock-vfs-draft`:
+  `linked-fixed.log` SHA
+  `0ec0a02df19722c6ee5b23ae2e694c65ec63342222dcded00e492e2eef342148`.
+  `docs.log` SHA
+  `5feb17b9c9dad04d88bb38e7479c644428dd301eceecd490b94ccf78ab2015f6`.

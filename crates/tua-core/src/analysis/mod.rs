@@ -1,38 +1,23 @@
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use full_moon::ast::{self};
-use full_moon::visitors::Visitor;
-
-use crate::asset::{self};
+use crate::asset;
 use crate::completion::{CompletionAdaptiveStats, CompletionSequenceRankingConfig};
 use crate::folding_range::folding_ranges_source;
-use crate::hir::HirModule;
-use crate::inline_ignore::apply_inline_ignores;
-use crate::module_index::infer_module_exports_with_optional_environment;
 use crate::module_path_index::{ModulePathIndex, ProjectModuleWorkspace};
 use crate::profile;
 use crate::selection_range::selection_ranges_source;
 use crate::source_text::{byte_for_column, line_at};
-use crate::types::build_type_environment_with_diagnostics;
 use crate::vfs::{
     normalize_path, ModulePathSeparator, VfsSnapshot, VfsSourceKind, VirtualFileSystem,
 };
 use crate::{
-    check::check_parsed_source_with_environment_asset_roots_diagnostics_jit_config_and_asset_index,
-    document_highlights_parsed_source, document_symbols_parsed_source_with_hir,
-    lower_parsed_source, module_links_tua_source, parse_lua_source, parse_tua_source, Completion,
-    Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange, Hover, ModuleExports, ModuleLink,
-    ParsedSource, ProjectConfig, ProjectTypeLibrary, Reference, ScopeMap, SelectionRange,
-    SemanticToken, SourcePosition, SourceSpan, TuaType, Type, TypeEnvironment, TypedFunction,
+    Completion, Diagnostic, DocumentSymbol, FoldingRange, Hover, ModuleLink, ParsedSource,
+    ProjectConfig, Reference, SelectionRange, SemanticToken, SourcePosition, SourceSpan,
 };
-use crate::{scope_map_parsed_source, scope_map_parsed_source_with_globals};
 
-mod database;
 mod host;
 pub mod luau_assets;
 pub mod luau_audio;
@@ -56,46 +41,14 @@ pub mod luau_sprite;
 pub(crate) mod luau_sprite_schema;
 pub mod luau_standalone;
 pub mod luau_test_discovery;
-mod recovery;
 mod stock_lua_navigation;
 pub use stock_lua_navigation::StockLuaLiteralBinding;
-
-use database::*;
-use recovery::*;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BuiltinCatalogs {
-    pub lua: bool,
-    pub love: bool,
-}
-
-impl Default for BuiltinCatalogs {
-    fn default() -> Self {
-        Self {
-            lua: true,
-            love: true,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum AnalysisSourceKind {
     Tua,
     Lua,
     Dialogue,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AnalysisWarmPriority {
-    High,
-    Low,
-}
-
-#[derive(Clone, Debug)]
-struct InlineStatisticalScopeEntry {
-    facts: crate::inline_completion::statistical::StatisticalScopeFacts,
-    source: Arc<str>,
-    pinned_open_document: bool,
 }
 
 type CachedLuauVfsSnapshot = Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>;
@@ -116,18 +69,15 @@ pub struct AnalysisHost {
     asset_index: Option<asset::AssetIndex>,
     // Globally unique asset capture identity, also safe across cloned hosts.
     asset_index_generation: u64,
-    builtin_catalogs: BuiltinCatalogs,
-    cache: RefCell<AnalysisQueryCache>,
+    stock_lua_cache: RefCell<StockLuaParseCache>,
     completion_adaptive_stats: CompletionAdaptiveStats,
     completion_sequence_ranking: CompletionSequenceRankingConfig,
     inline_completion_stats: Arc<crate::inline_completion::InlineCompletionRuntimeStats>,
     project_pattern_exact_enabled: Option<bool>,
     inline_statistical_enabled: bool,
-    inline_statistical_scopes: RefCell<Arc<BTreeMap<PathBuf, InlineStatisticalScopeEntry>>>,
     project_pattern_corpus: Arc<crate::inline_completion::ProjectPatternCorpus>,
     project_pattern_eligibility: Arc<crate::inline_completion::ProjectPatternEligibility>,
     project_pattern_limits: crate::inline_completion::PatternCorpusLimits,
-    type_libraries: Vec<ProjectTypeLibrary>,
     module_path_workspaces: Vec<ProjectModuleWorkspace>,
     indexed_module_paths: BTreeSet<PathBuf>,
     module_path_revision: u64,
@@ -145,93 +95,6 @@ fn config_for_path<'a>(
         .filter(|(root, _)| path.starts_with(root))
         .max_by_key(|(root, _)| root.components().count())
         .map_or(default, |(_, config)| config)
-}
-
-#[derive(Clone, Debug)]
-struct AnalysisFile(Arc<AnalysisFileData>);
-
-impl std::ops::Deref for AnalysisFile {
-    type Target = AnalysisFileData;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[derive(Debug)]
-struct AnalysisFileData {
-    source: String,
-    kind: AnalysisSourceKind,
-    parsed: Result<Arc<ParsedSource>, Vec<Diagnostic>>,
-    semantics: Option<AnalysisFileSemantics>,
-    degraded_semantics: Option<DegradedFileSemantics>,
-    exports: Option<ModuleExports>,
-    require_edges: Vec<ModuleLink>,
-}
-
-#[derive(Clone, Debug)]
-struct AnalysisFileSemantics {
-    hir: HirModule,
-    scope: ScopeMap,
-    environment: TypeEnvironment,
-}
-
-impl AnalysisFile {
-    fn semantics(&self) -> Option<&AnalysisFileSemantics> {
-        debug_assert_eq!(self.parsed.is_ok(), self.semantics.is_some());
-        self.semantics.as_ref()
-    }
-
-    fn hir(&self) -> Option<&HirModule> {
-        self.semantics().map(|semantics| &semantics.hir)
-    }
-
-    fn scope(&self) -> Option<&ScopeMap> {
-        self.semantics().map(|semantics| &semantics.scope)
-    }
-
-    fn environment(&self) -> Option<&TypeEnvironment> {
-        self.semantics().map(|semantics| &semantics.environment)
-    }
-}
-
-#[derive(Clone, Debug)]
-struct DegradedFileSemantics {
-    parsed: ParsedSource,
-    environment: TypeEnvironment,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct AnalysisBuildContext<'a> {
-    config: &'a ProjectConfig,
-    source_roots: &'a [PathBuf],
-}
-
-pub(super) fn is_busted_test_source(
-    path: &Path,
-    config: &ProjectConfig,
-    source_roots: &[PathBuf],
-) -> bool {
-    let path = crate::normalize_path(path);
-    let supported_extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension == config.extension || extension == "lua");
-    if !supported_extension {
-        return false;
-    }
-
-    if !config.test.source.as_os_str().is_empty()
-        && source_roots
-            .iter()
-            .any(|root| root.ends_with(&config.test.source) && path.starts_with(root))
-    {
-        return true;
-    }
-
-    path.file_stem()
-        .and_then(|stem| stem.to_str())
-        .is_some_and(|stem| stem.ends_with("_spec"))
-        && source_roots.iter().any(|root| path.starts_with(root))
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -277,272 +140,23 @@ pub struct AnalysisCacheStats {
     pub type_surface_invalidations: usize,
 }
 
-type CachedParseResult = Arc<Result<Arc<ParsedSource>, Vec<Diagnostic>>>;
-
 #[derive(Clone, Debug, Default)]
-struct AnalysisQueryCache {
-    files: BTreeMap<PathBuf, CachedAnalysisFile>,
-    parsed_files: BTreeMap<ParsedCacheKey, CachedParseResult>,
-    dependencies: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
-    importers: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
-    type_dependency_uses: BTreeMap<(PathBuf, PathBuf), Option<BTreeSet<String>>>,
-    stats: AnalysisCacheStats,
+struct StockLuaParseCache {
+    documents: BTreeMap<PathBuf, CachedStockLua>,
+    hits: usize,
+    misses: usize,
 }
 
 #[derive(Clone, Debug)]
-struct CachedAnalysisFile {
-    kind: AnalysisSourceKind,
-    file: AnalysisFile,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct DependencySurface {
-    module: ModuleDependencySurface,
-    types: TypeDependencySurface,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ModuleDependencySurface {
-    exports: Option<ModuleExports>,
-    require_targets: BTreeSet<PathBuf>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct TypeDependencySurface {
-    aliases: BTreeMap<String, Type>,
-    public_aliases: BTreeMap<String, Type>,
-    reexports: BTreeMap<String, (String, String)>,
-    locals: BTreeMap<String, Type>,
-    functions: BTreeMap<String, TypedFunction>,
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct DependencyInvalidation {
-    require_graph: bool,
-    exports: bool,
-    types: bool,
-    changed_aliases: Option<BTreeSet<String>>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-struct ParsedCacheKey {
-    path: PathBuf,
-    kind: AnalysisSourceKind,
-    fingerprint: SourceFingerprint,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-struct SourceFingerprint {
-    len: usize,
-    hash: u64,
+struct CachedStockLua {
+    version: crate::vfs::VfsSourceVersion,
+    parsed: Result<Arc<ParsedSource>, Vec<Diagnostic>>,
 }
 
 #[derive(Clone, Debug)]
 struct CachedModulePathIndex {
     revision: u64,
     index: Arc<ModulePathIndex>,
-}
-
-impl DependencySurface {
-    fn from_analysis_file(file: &AnalysisFile) -> Self {
-        Self::from_parts(
-            file.exports.clone(),
-            file.environment(),
-            file.parsed.as_ref().ok().map(Arc::as_ref),
-            file.kind,
-            require_targets_for_links(&file.require_edges),
-        )
-    }
-
-    fn from_parsed(
-        parsed: &ParsedSource,
-        source_kind: AnalysisSourceKind,
-        config: &ProjectConfig,
-        require_targets: BTreeSet<PathBuf>,
-    ) -> Self {
-        let (environment, _) = build_analysis_type_environment_with_diagnostics(parsed, config);
-        let exports = infer_module_exports_with_optional_environment(parsed, Some(&environment));
-
-        Self::from_parts(
-            exports,
-            Some(&environment),
-            Some(parsed),
-            source_kind,
-            require_targets,
-        )
-    }
-
-    fn from_parts(
-        exports: Option<ModuleExports>,
-        environment: Option<&TypeEnvironment>,
-        parsed: Option<&ParsedSource>,
-        source_kind: AnalysisSourceKind,
-        require_targets: BTreeSet<PathBuf>,
-    ) -> Self {
-        Self {
-            module: ModuleDependencySurface {
-                exports,
-                require_targets,
-            },
-            types: TypeDependencySurface {
-                aliases: environment
-                    .into_iter()
-                    .flat_map(TypeEnvironment::aliases)
-                    .map(|(name, ty)| (name.to_owned(), ty.clone()))
-                    .collect(),
-                public_aliases: environment
-                    .into_iter()
-                    .flat_map(TypeEnvironment::aliases)
-                    .filter(|(name, _)| {
-                        source_kind != AnalysisSourceKind::Tua
-                            || parsed.is_some_and(|parsed| {
-                                parsed
-                                    .type_aliases
-                                    .iter()
-                                    .any(|alias| alias.exported && alias.name == **name)
-                                    || parsed.type_imports.iter().any(|import| {
-                                        import.reexport
-                                            && import
-                                                .bindings
-                                                .iter()
-                                                .any(|binding| binding.local == **name)
-                                    })
-                            })
-                    })
-                    .map(|(name, ty)| (name.to_owned(), ty.clone()))
-                    .collect(),
-                reexports: parsed
-                    .into_iter()
-                    .flat_map(|parsed| &parsed.type_imports)
-                    .filter(|import| import.reexport)
-                    .flat_map(|import| {
-                        import.bindings.iter().map(|binding| {
-                            (
-                                binding.local.clone(),
-                                (import.module.clone(), binding.imported.clone()),
-                            )
-                        })
-                    })
-                    .collect(),
-                locals: environment
-                    .into_iter()
-                    .flat_map(TypeEnvironment::locals)
-                    .map(|(name, ty)| (name.to_owned(), ty.clone()))
-                    .collect(),
-                functions: environment
-                    .into_iter()
-                    .flat_map(TypeEnvironment::functions)
-                    .filter_map(|function| {
-                        function
-                            .name
-                            .as_ref()
-                            .map(|name| (name.clone(), function.clone()))
-                    })
-                    .collect(),
-            },
-        }
-    }
-
-    fn invalidation_from(&self, previous: &Self) -> DependencyInvalidation {
-        let changed_aliases = self
-            .types
-            .public_aliases
-            .keys()
-            .chain(previous.types.public_aliases.keys())
-            .filter(|name| {
-                self.types.public_aliases.get(*name) != previous.types.public_aliases.get(*name)
-            })
-            .cloned()
-            .chain(
-                self.types
-                    .reexports
-                    .keys()
-                    .chain(previous.types.reexports.keys())
-                    .filter(|name| {
-                        self.types.reexports.get(*name) != previous.types.reexports.get(*name)
-                    })
-                    .cloned(),
-            )
-            .collect::<BTreeSet<_>>();
-        let non_alias_types_changed = self.types.locals != previous.types.locals
-            || self.types.functions != previous.types.functions;
-        DependencyInvalidation {
-            require_graph: self.module.require_targets != previous.module.require_targets,
-            exports: self.module.exports != previous.module.exports,
-            types: non_alias_types_changed || !changed_aliases.is_empty(),
-            changed_aliases: (!non_alias_types_changed).then_some(changed_aliases),
-        }
-    }
-}
-
-impl DependencyInvalidation {
-    fn all() -> Self {
-        Self {
-            require_graph: true,
-            exports: true,
-            types: true,
-            changed_aliases: None,
-        }
-    }
-
-    fn invalidates_importers(&self) -> bool {
-        self.exports || self.types
-    }
-}
-
-fn deduplicate_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let mut seen = BTreeSet::new();
-    let mut output = Vec::new();
-
-    for diagnostic in diagnostics {
-        let key = diagnostic_key(&diagnostic);
-
-        if seen.insert(key) {
-            output.push(diagnostic);
-        }
-    }
-
-    output
-}
-
-fn diagnostic_key(diagnostic: &Diagnostic) -> (PathBuf, usize, usize, u8, Option<u16>, String) {
-    if diagnostic.code == Some(crate::DiagnosticCode::LINT_MISSING_REQUIRE) {
-        return (
-            normalize_path(&diagnostic.file),
-            diagnostic.line,
-            0,
-            diagnostic_severity_key(diagnostic.severity),
-            diagnostic.code.map(crate::DiagnosticCode::as_u16),
-            String::new(),
-        );
-    }
-
-    let message = if matches!(
-        diagnostic.code,
-        Some(crate::DiagnosticCode::DOMAIN_SPRITE | crate::DiagnosticCode::TYPE_CLASS)
-    ) {
-        diagnostic.message.clone()
-    } else {
-        String::new()
-    };
-
-    (
-        normalize_path(&diagnostic.file),
-        diagnostic.line,
-        diagnostic.column,
-        diagnostic_severity_key(diagnostic.severity),
-        diagnostic.code.map(crate::DiagnosticCode::as_u16),
-        message,
-    )
-}
-
-fn diagnostic_severity_key(severity: crate::DiagnosticSeverity) -> u8 {
-    match severity {
-        crate::DiagnosticSeverity::Error => 1,
-        crate::DiagnosticSeverity::Warning => 2,
-        crate::DiagnosticSeverity::Info => 3,
-        crate::DiagnosticSeverity::Hint => 4,
-    }
 }
 
 fn reference_key(reference: &Reference) -> (PathBuf, usize, usize, usize, usize, u8) {
@@ -577,15 +191,6 @@ fn sort_and_dedup_references(references: &mut Vec<Reference>) {
 
 fn is_type_reference_position(parsed: &ParsedSource, position: SourcePosition) -> bool {
     if crate::source_text::doc_type_chain_at_position(parsed, position).is_some() {
-        return true;
-    }
-
-    if parsed.class_declarations.iter().any(|class| {
-        class
-            .implemented_protocols
-            .iter()
-            .any(|(_, span)| span_contains_position(*span, position))
-    }) {
         return true;
     }
 
@@ -1028,4 +633,35 @@ fn position_key(position: SourcePosition) -> (usize, usize) {
 
 fn valid_luau_analysis_id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 4096 && !value.contains('\0')
+}
+
+pub(super) fn infer_source_kind(path: &Path, config: &ProjectConfig) -> AnalysisSourceKind {
+    if config.language == crate::ProjectLanguage::Luau {
+        return crate::classify_source_path(path, config.language, &config.extension)
+            .vfs_kind()
+            .map(analysis_source_kind)
+            .unwrap_or(AnalysisSourceKind::Tua);
+    }
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("lua") => AnalysisSourceKind::Lua,
+        Some("tdialogue") => AnalysisSourceKind::Dialogue,
+        Some(extension) if extension == config.extension => AnalysisSourceKind::Tua,
+        _ => AnalysisSourceKind::Tua,
+    }
+}
+
+pub(super) fn vfs_source_kind(kind: AnalysisSourceKind) -> VfsSourceKind {
+    match kind {
+        AnalysisSourceKind::Lua => VfsSourceKind::Lua,
+        AnalysisSourceKind::Dialogue => VfsSourceKind::Dialogue,
+        AnalysisSourceKind::Tua => VfsSourceKind::Tua,
+    }
+}
+
+pub(super) fn analysis_source_kind(kind: VfsSourceKind) -> AnalysisSourceKind {
+    match kind {
+        VfsSourceKind::Lua => AnalysisSourceKind::Lua,
+        VfsSourceKind::Dialogue => AnalysisSourceKind::Dialogue,
+        VfsSourceKind::Tua => AnalysisSourceKind::Tua,
+    }
 }

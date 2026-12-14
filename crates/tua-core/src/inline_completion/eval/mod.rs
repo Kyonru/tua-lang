@@ -1235,13 +1235,6 @@ fn evaluate_file(
             // The production backend must always observe this scenario's
             // source, even when menu and warm-up measurement are disabled.
             host.open_document_with_kind(&file.path, document.clone(), file.kind);
-            if options.phase3_ngram {
-                // A completed target file from the initial project snapshot is
-                // future information during forward typing. Production can
-                // answer safely without it by binding bare identifiers from
-                // the changed source as slots, so evaluate that cold path.
-                host.forget_inline_statistical_scope(&file.path);
-            }
             let facts = if analyze {
                 document_facts(
                     host,

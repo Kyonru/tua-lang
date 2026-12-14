@@ -16,7 +16,7 @@ use crate::module_link::{
 };
 use crate::project_model::ProjectModel;
 use crate::vfs::{normalize_path, VfsLineageId, VfsSourceVersion};
-use crate::{parse_lua_source, parse_tua_source, AnalysisSourceKind};
+use crate::{parse_lua_source, AnalysisSourceKind};
 
 use super::eligibility::strip_trailing_comment;
 use super::recall::{continuation_after, normalize};
@@ -184,10 +184,11 @@ impl PatternCorpusBuildInput {
                         };
                         (
                             statistical,
-                            Some(NativeStatisticalScope {
-                                source: Arc::from(self.source),
-                                facts,
-                            }),
+                            super::within_inline_validation_parse_cap(self.kind, self.source.len())
+                                .then(|| NativeStatisticalScope {
+                                    source: Arc::from(self.source),
+                                    facts,
+                                }),
                         )
                     }
                     None => (None, None),
@@ -218,30 +219,13 @@ impl PatternCorpusBuildInput {
             .into_iter()
             .map(|link| normalize_path(link.target))
             .collect::<BTreeSet<_>>();
-        let build_statistical = self.include_statistical
-            && self.kind == AnalysisSourceKind::Tua
-            && self.source.len() <= statistical::MAX_SOURCE_BYTES;
-        let parsed = match self.kind {
-            AnalysisSourceKind::Tua => parse_tua_source(&self.path, self.source),
-            AnalysisSourceKind::Lua => parse_lua_source(&self.path, self.source),
-            AnalysisSourceKind::Dialogue => Err(Vec::new()),
-        };
-        let statistical = build_statistical
-            .then(|| {
-                let parsed = parsed.as_ref().ok()?;
-                let scope = crate::scope_map_parsed_source(parsed);
-                StatisticalFileTable::build(parsed, &scope).map(Arc::new)
-            })
-            .flatten();
-        let declared_love_callbacks = if self.include_exact {
-            parsed
+        let declared_love_callbacks = if self.include_exact && self.kind == AnalysisSourceKind::Lua
+        {
+            parse_lua_source(&self.path, self.source)
                 .as_ref()
                 .ok()
-                .map(crate::love_callback::declared_love_callbacks)
-                .into_iter()
-                .flatten()
-                .map(str::to_owned)
-                .collect::<BTreeSet<_>>()
+                .map(crate::love_callback::stock_lua_declared_callbacks)
+                .unwrap_or_default()
         } else {
             BTreeSet::new()
         };
@@ -254,7 +238,7 @@ impl PatternCorpusBuildInput {
             specifier_identities: resolved.identities,
             resolved_targets,
             declared_love_callbacks,
-            statistical,
+            statistical: None,
             native_scope: None,
         })
     }
@@ -1066,19 +1050,8 @@ impl ProjectPatternCorpus {
         if Some(active_version.lineage()) != self.lineage {
             return None;
         }
-        let active_id = self.path_ids.get(&active_path).copied();
-        let required_targets = if scope.is_native() {
-            native_targets.cloned().unwrap_or_default()
-        } else {
-            self.related_targets(
-                active_id,
-                active_source,
-                Some(active_version),
-                256,
-                budget,
-                cancelled,
-            )?
-        };
+        let empty_targets = BTreeSet::new();
+        let required_targets = native_targets.unwrap_or(&empty_targets);
         let mut bytes = 0usize;
         let mut evidence = Vec::new();
         'tiers: for wanted_tier in [
@@ -1100,9 +1073,8 @@ impl ProjectPatternCorpus {
                 }
                 if file.path == active_path
                     || file.kind != AnalysisSourceKind::Tua
-                    || file.native_scope.is_some() != scope.is_native()
                     || current_version(&file.path) != Some(file.version)
-                    || tier_for(&file.path, &active_path, &required_targets, true) != wanted_tier
+                    || tier_for(&file.path, &active_path, required_targets, true) != wanted_tier
                 {
                     continue;
                 }
@@ -1505,7 +1477,7 @@ mod tests {
     fn assert_send_sync<T: Send + Sync>() {}
 
     fn add(host: &mut AnalysisHost, path: &str, source: &str) {
-        let _ = host.update_file_with_kind(path, source, AnalysisSourceKind::Tua);
+        host.set_file(path, source);
     }
 
     #[test]
@@ -1520,15 +1492,15 @@ mod tests {
     #[test]
     fn statistical_tables_are_not_built_until_the_source_is_enabled() {
         let mut host = AnalysisHost::new();
+        host.set_config(crate::ProjectConfig {
+            language: crate::ProjectLanguage::Luau,
+            ..Default::default()
+        });
         add(
             &mut host,
             "main.tua",
             "local point = 0\npoint = point + 1\n",
         );
-        let warmed = host.clone();
-        assert!(warmed.warm_file("main.tua", crate::AnalysisWarmPriority::High));
-        assert!(host.adopt_warmed_file(&warmed, "main.tua"));
-        assert_eq!(host.retained_statistical_scope_files(), 0);
         let outcome = host
             .prepare_project_pattern_file("main.tua")
             .unwrap()
@@ -1537,7 +1509,7 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_none());
-        assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
+        assert!(build.native_scope.is_none());
 
         host.set_inline_statistical_enabled(true);
         let outcome = host
@@ -1548,10 +1520,7 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_some());
-        assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
-        let warmed = host.clone();
-        assert!(warmed.warm_file("main.tua", crate::AnalysisWarmPriority::High));
-        assert!(host.adopt_warmed_file(&warmed, "main.tua"));
+        assert!(build.native_scope.is_some());
 
         host.set_file_with_kind("plain.lua", "local point = 1\n", AnalysisSourceKind::Lua);
         let outcome = host
@@ -1562,6 +1531,7 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_none());
+        assert!(build.native_scope.is_none());
 
         host.set_file(
             "large.tua",
@@ -1578,7 +1548,7 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_none());
-        assert_eq!(host.cache_stats().inline_statistical_scope_files, 1);
+        assert!(build.native_scope.is_none());
         assert!(host
             .prepare_local_inline_completion_with_sources("plain.lua", false, true)
             .unwrap()
@@ -1594,6 +1564,10 @@ mod tests {
     #[test]
     fn statistical_only_builds_omit_exact_tables_and_lua_files() {
         let mut host = AnalysisHost::new();
+        host.set_config(crate::ProjectConfig {
+            language: crate::ProjectLanguage::Luau,
+            ..Default::default()
+        });
         host.set_inline_project_enabled(false);
         host.set_inline_statistical_enabled(true);
         add(
@@ -1623,6 +1597,10 @@ mod tests {
     #[test]
     fn metadata_only_overlay_remerges_and_tombstones_without_exact_patterns() {
         let mut host = AnalysisHost::new();
+        host.set_config(crate::ProjectConfig {
+            language: crate::ProjectLanguage::Luau,
+            ..Default::default()
+        });
         host.set_inline_project_enabled(false);
         host.set_inline_statistical_enabled(true);
         add(
@@ -1671,6 +1649,10 @@ mod tests {
     fn statistical_query_cap_is_independent_of_background_adoption_order() {
         fn selected_paths(reverse: bool) -> Vec<PathBuf> {
             let mut host = AnalysisHost::new();
+            host.set_config(crate::ProjectConfig {
+                language: crate::ProjectLanguage::Luau,
+                ..Default::default()
+            });
             host.set_inline_project_enabled(false);
             host.set_inline_statistical_enabled(true);
             host.set_project_pattern_eligibility_generation(1);
@@ -1752,31 +1734,31 @@ mod tests {
         host.set_project_pattern_eligibility_generation(7);
         add(
             &mut host,
-            "game/main.tua",
+            "game/main.lua",
             "draw(player)\ndraw(player)\ndraw(pla",
         );
-        let outcome = build(&host, "game/main.tua");
+        let outcome = build(&host, "game/main.lua");
         adopt(&mut host, 7, outcome);
 
-        let matches = query(&host, "game/main.tua", "draw(pla", 0);
+        let matches = query(&host, "game/main.lua", "draw(pla", 0);
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].continuation, "yer)");
         assert_eq!(matches[0].support, 1);
         assert_eq!(matches[0].tier, PatternCorpusTier::CurrentFile);
-        assert_eq!(matches[0].source_kind, AnalysisSourceKind::Tua);
+        assert_eq!(matches[0].source_kind, AnalysisSourceKind::Lua);
     }
 
     #[test]
     fn stale_versions_disappear_immediately_and_are_rejected_on_adoption() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "game/main.tua", "print(value)\nprint(v");
-        let stale = build(&host, "game/main.tua");
+        add(&mut host, "game/main.lua", "print(value)\nprint(v");
+        let stale = build(&host, "game/main.lua");
         adopt(&mut host, 1, stale.clone());
-        assert!(!query(&host, "game/main.tua", "print(v", 1).is_empty());
+        assert!(!query(&host, "game/main.lua", "print(v", 1).is_empty());
 
-        add(&mut host, "game/main.tua", "print(other)\nprint(v");
-        assert!(query(&host, "game/main.tua", "print(v", 1).is_empty());
+        add(&mut host, "game/main.lua", "print(other)\nprint(v");
+        assert!(query(&host, "game/main.lua", "print(v", 1).is_empty());
         let corpus_before_rejection = host.project_pattern_corpus();
         let rejected = host.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::File(stale)]);
         assert_eq!(rejected.stale, 1);
@@ -1786,10 +1768,10 @@ mod tests {
             &host.project_pattern_corpus()
         ));
 
-        let fresh = build(&host, "game/main.tua");
+        let fresh = build(&host, "game/main.lua");
         adopt(&mut host, 1, fresh);
         assert_eq!(
-            query(&host, "game/main.tua", "print(", 1)[0].continuation,
+            query(&host, "game/main.lua", "print(", 1)[0].continuation,
             "other)"
         );
     }
@@ -1798,11 +1780,11 @@ mod tests {
     fn generation_changes_fail_closed_and_reject_old_batches() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(3);
-        add(&mut host, "main.tua", "print(value)\nprint(");
-        let build = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(value)\nprint(");
+        let build = build(&host, "main.lua");
         adopt(&mut host, 3, build.clone());
         host.set_project_pattern_eligibility_generation(4);
-        assert!(query(&host, "main.tua", "print(", 1).is_empty());
+        assert!(query(&host, "main.lua", "print(", 1).is_empty());
 
         let result = host.adopt_project_pattern_batch(3, [PatternCorpusBatchEntry::File(build)]);
         assert!(result.generation_rejected);
@@ -1821,21 +1803,21 @@ mod tests {
     fn overlay_replaces_base_and_tombstones_remove_it() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(2);
-        add(&mut host, "main.tua", "print(old)\nprint(");
-        let first = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(old)\nprint(");
+        let first = build(&host, "main.lua");
         adopt(&mut host, 2, first);
         assert!(remerge(&mut host));
         assert_eq!(host.project_pattern_corpus_stats().base_files, 1);
 
-        add(&mut host, "main.tua", "print(new)\nprint(");
-        let replacement = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(new)\nprint(");
+        let replacement = build(&host, "main.lua");
         adopt(&mut host, 2, replacement);
-        let matches = query(&host, "main.tua", "print(", 1);
+        let matches = query(&host, "main.lua", "print(", 1);
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].continuation, "new)");
 
-        assert!(host.tombstone_project_pattern_file(2, "main.tua"));
-        assert!(query(&host, "main.tua", "print(", 1).is_empty());
+        assert!(host.tombstone_project_pattern_file(2, "main.lua"));
+        assert!(query(&host, "main.lua", "print(", 1).is_empty());
         assert_eq!(host.project_pattern_corpus_stats().tombstones, 1);
         assert!(remerge(&mut host));
         let stats = host.project_pattern_corpus_stats();
@@ -1849,31 +1831,31 @@ mod tests {
         host.set_project_pattern_eligibility_generation(9);
         add(
             &mut host,
-            "game/main.tua",
+            "game/main.lua",
             "local Other = require('pkg.other')\nprint(",
         );
-        add(&mut host, "game/sibling.tua", "print(sibling)");
-        add(&mut host, "lib/other.tua", "print(required)");
-        add(&mut host, "elsewhere.tua", "print(project)");
+        add(&mut host, "game/sibling.lua", "print(sibling)");
+        add(&mut host, "lib/other.lua", "print(required)");
+        add(&mut host, "elsewhere.lua", "print(project)");
 
-        let mut active = build(&host, "game/main.tua");
+        let mut active = build(&host, "game/main.lua");
         let PatternCorpusBuildOutcome::Built(active_build) = &mut active else {
             panic!("active build")
         };
         active_build
             .resolved_targets
-            .insert(normalize_path("lib/other.tua"));
+            .insert(normalize_path("lib/other.lua"));
         let entries = [
             active,
-            build(&host, "game/sibling.tua"),
-            build(&host, "lib/other.tua"),
-            build(&host, "elsewhere.tua"),
+            build(&host, "game/sibling.lua"),
+            build(&host, "lib/other.lua"),
+            build(&host, "elsewhere.lua"),
         ]
         .map(PatternCorpusBatchEntry::File);
         let result = host.adopt_project_pattern_batch(9, entries);
         assert_eq!(result.adopted, 4);
 
-        let matches = query(&host, "game/main.tua", "print(", 1);
+        let matches = query(&host, "game/main.lua", "print(", 1);
         let tier = |text: &str| {
             matches
                 .iter()
@@ -1888,7 +1870,7 @@ mod tests {
             rank_same_directory: true,
             ..PatternCorpusLimits::default()
         });
-        let matches = query(&host, "game/main.tua", "print(", 1);
+        let matches = query(&host, "game/main.lua", "print(", 1);
         assert_eq!(
             matches
                 .iter()
@@ -1902,10 +1884,10 @@ mod tests {
         // exact lexical identity, so its resolved targets remain reusable.
         add(
             &mut host,
-            "game/main.tua",
+            "game/main.lua",
             "local Other = require('pkg.other')\nlocal x = 1\nprint(",
         );
-        let matches = query(&host, "game/main.tua", "print(", 2);
+        let matches = query(&host, "game/main.lua", "print(", 2);
         assert_eq!(
             matches
                 .iter()
@@ -1918,7 +1900,7 @@ mod tests {
             max_active_source_bytes: 1,
             ..PatternCorpusLimits::default()
         });
-        let matches = query(&host, "game/main.tua", "print(", 2);
+        let matches = query(&host, "game/main.lua", "print(", 2);
         assert_eq!(
             matches
                 .iter()
@@ -1930,10 +1912,10 @@ mod tests {
 
         add(
             &mut host,
-            "game/main.tua",
+            "game/main.lua",
             "local Other = require('different')\nprint(",
         );
-        let matches = query(&host, "game/main.tua", "print(", 1);
+        let matches = query(&host, "game/main.lua", "print(", 1);
         assert_eq!(
             matches
                 .iter()
@@ -1949,37 +1931,37 @@ mod tests {
         host.set_project_pattern_eligibility_generation(1);
         add(
             &mut host,
-            "active/main.tua",
+            "active/main.lua",
             "local Helper = require('./helper')\ndraw(player,",
         );
         add(
             &mut host,
-            "active/helper.tua",
+            "active/helper.lua",
             "draw(player, score)\ndraw(player, score)",
         );
         add(
             &mut host,
-            "elsewhere/noise.tua",
+            "elsewhere/noise.lua",
             "draw(player, stale)\ndraw(player, stale)",
         );
 
-        let mut active = build(&host, "active/main.tua");
+        let mut active = build(&host, "active/main.lua");
         let PatternCorpusBuildOutcome::Built(active_build) = &mut active else {
             panic!("active build")
         };
         active_build
             .resolved_targets
-            .insert(normalize_path("active/helper.tua"));
+            .insert(normalize_path("active/helper.lua"));
         let entries = [
             active,
-            build(&host, "active/helper.tua"),
-            build(&host, "elsewhere/noise.tua"),
+            build(&host, "active/helper.lua"),
+            build(&host, "elsewhere/noise.lua"),
         ]
         .map(PatternCorpusBatchEntry::File);
         assert_eq!(host.adopt_project_pattern_batch(1, entries).adopted, 3);
 
         let candidates = host.local_inline_completion(
-            "active/main.tua",
+            "active/main.lua",
             crate::SourcePosition {
                 line: 2,
                 column: 13,
@@ -2002,14 +1984,14 @@ mod tests {
     fn callbacks_require_a_current_file_version() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "callbacks.tua", "function love.draw()\nend\n");
-        let outcome = build(&host, "callbacks.tua");
+        add(&mut host, "callbacks.lua", "function love.draw()\nend\n");
+        let outcome = build(&host, "callbacks.lua");
         adopt(&mut host, 1, outcome);
         assert!(host.project_declared_love_callbacks().contains("draw"));
 
         add(
             &mut host,
-            "callbacks.tua",
+            "callbacks.lua",
             "function love.update(dt)\nend\n",
         );
         assert!(host.project_declared_love_callbacks().is_empty());
@@ -2023,8 +2005,8 @@ mod tests {
             max_bytes: 1,
             ..PatternCorpusLimits::default()
         });
-        add(&mut host, "main.tua", "print(value)");
-        let outcome = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(value)");
+        let outcome = build(&host, "main.lua");
         let result = host.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::File(outcome)]);
         assert_eq!(result.over_budget, 1);
         assert_eq!(host.project_pattern_corpus_stats().files, 0);
@@ -2034,25 +2016,25 @@ mod tests {
     fn host_clones_observe_only_the_immutable_value_they_captured() {
         let mut coordinator = AnalysisHost::new();
         coordinator.set_project_pattern_eligibility_generation(1);
-        add(&mut coordinator, "main.tua", "print(value)\nprint(");
+        add(&mut coordinator, "main.lua", "print(value)\nprint(");
         let worker = coordinator.clone();
-        let outcome = build(&coordinator, "main.tua");
+        let outcome = build(&coordinator, "main.lua");
         adopt(&mut coordinator, 1, outcome);
 
-        assert!(!query(&coordinator, "main.tua", "print(", 1).is_empty());
-        assert!(query(&worker, "main.tua", "print(", 1).is_empty());
+        assert!(!query(&coordinator, "main.lua", "print(", 1).is_empty());
+        assert!(query(&worker, "main.lua", "print(", 1).is_empty());
     }
 
     #[test]
     fn clearing_publishes_empty_and_allows_off_thread_release() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "main.tua", "print(value)\nprint(");
-        let outcome = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(value)\nprint(");
+        let outcome = build(&host, "main.lua");
         adopt(&mut host, 1, outcome);
         let retired = host.clear_project_pattern_corpus().expect("retired corpus");
         assert_eq!(host.project_pattern_corpus_stats().files, 0);
-        assert!(query(&host, "main.tua", "print(", 1).is_empty());
+        assert!(query(&host, "main.lua", "print(", 1).is_empty());
         std::thread::spawn(move || drop(retired)).join().unwrap();
         assert!(host.clear_project_pattern_corpus().is_none());
     }
@@ -2061,18 +2043,18 @@ mod tests {
     fn skipped_current_build_tombstones_an_old_table() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "main.tua", "print(value)\nprint(");
-        let outcome = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(value)\nprint(");
+        let outcome = build(&host, "main.lua");
         adopt(&mut host, 1, outcome);
         assert!(remerge(&mut host));
 
         add(
             &mut host,
-            "main.tua",
+            "main.lua",
             "a source that is deliberately too large",
         );
         let skipped = host
-            .prepare_project_pattern_file("main.tua")
+            .prepare_project_pattern_file("main.lua")
             .unwrap()
             .build(
                 &ProjectModel::default(),
@@ -2092,17 +2074,17 @@ mod tests {
         let mut second = AnalysisHost::new();
         first.set_project_pattern_eligibility_generation(1);
         second.set_project_pattern_eligibility_generation(1);
-        add(&mut first, "main.tua", "print(first)\nprint(");
-        add(&mut second, "main.tua", "print(second)\nprint(");
+        add(&mut first, "main.lua", "print(first)\nprint(");
+        add(&mut second, "main.lua", "print(second)\nprint(");
 
         let result = second.adopt_project_pattern_batch(
             1,
-            [PatternCorpusBatchEntry::File(build(&first, "main.tua"))],
+            [PatternCorpusBatchEntry::File(build(&first, "main.lua"))],
         );
         assert!(result.lineage_rejected);
         assert_eq!(result.stale, 1);
 
-        let tombstone = first.prepare_project_pattern_tombstone("main.tua");
+        let tombstone = first.prepare_project_pattern_tombstone("main.lua");
         let result =
             second.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::Tombstone(tombstone)]);
         assert!(result.lineage_rejected);
@@ -2112,32 +2094,32 @@ mod tests {
     fn stale_tombstone_tickets_cannot_remove_newer_content() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "main.tua", "print(old)\nprint(");
-        let old = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(old)\nprint(");
+        let old = build(&host, "main.lua");
         adopt(&mut host, 1, old);
-        let tombstone = host.prepare_project_pattern_tombstone("main.tua");
+        let tombstone = host.prepare_project_pattern_tombstone("main.lua");
 
-        add(&mut host, "main.tua", "print(new)\nprint(");
-        let fresh = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(new)\nprint(");
+        let fresh = build(&host, "main.lua");
         adopt(&mut host, 1, fresh);
         let result =
             host.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::Tombstone(tombstone)]);
         assert_eq!(result.stale, 1);
         assert_eq!(
-            query(&host, "main.tua", "print(", 1)[0].continuation,
+            query(&host, "main.lua", "print(", 1)[0].continuation,
             "new)"
         );
 
-        host.remove_file("main.tua");
-        let absent = host.prepare_project_pattern_tombstone("main.tua");
-        add(&mut host, "main.tua", "print(readded)\nprint(");
-        let readded = build(&host, "main.tua");
+        host.remove_file("main.lua");
+        let absent = host.prepare_project_pattern_tombstone("main.lua");
+        add(&mut host, "main.lua", "print(readded)\nprint(");
+        let readded = build(&host, "main.lua");
         adopt(&mut host, 1, readded);
         let result =
             host.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::Tombstone(absent)]);
         assert_eq!(result.stale, 1);
         assert_eq!(
-            query(&host, "main.tua", "print(", 1)[0].continuation,
+            query(&host, "main.lua", "print(", 1)[0].continuation,
             "readded)"
         );
     }
@@ -2146,21 +2128,21 @@ mod tests {
     fn remerge_is_built_off_thread_and_conditionally_adopted() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "main.tua", "print(one)\nprint(");
-        let first = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(one)\nprint(");
+        let first = build(&host, "main.lua");
         adopt(&mut host, 1, first);
 
         let stale_by_corpus = host.prepare_project_pattern_remerge().unwrap().build();
-        add(&mut host, "other.tua", "print(two)");
-        let other = build(&host, "other.tua");
+        add(&mut host, "other.lua", "print(two)");
+        let other = build(&host, "other.lua");
         adopt(&mut host, 1, other);
         assert!(!host.adopt_project_pattern_remerge(stale_by_corpus));
 
         let stale_by_version = host.prepare_project_pattern_remerge().unwrap().build();
-        add(&mut host, "main.tua", "print(changed)\nprint(");
+        add(&mut host, "main.lua", "print(changed)\nprint(");
         assert!(!host.adopt_project_pattern_remerge(stale_by_version));
 
-        let changed = build(&host, "main.tua");
+        let changed = build(&host, "main.lua");
         adopt(&mut host, 1, changed);
         let outcome = host.prepare_project_pattern_remerge().unwrap().build();
         assert!(host.adopt_project_pattern_remerge(outcome));
@@ -2173,14 +2155,14 @@ mod tests {
     fn batch_adoption_keeps_the_base_shared_and_applies_all_files_once() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "seed.tua", "print(seed)");
-        let seed = build(&host, "seed.tua");
+        add(&mut host, "seed.lua", "print(seed)");
+        let seed = build(&host, "seed.lua");
         adopt(&mut host, 1, seed);
         assert!(remerge(&mut host));
         let before = host.project_pattern_corpus();
         let mut outcomes = Vec::new();
         for index in 0..128 {
-            let path = format!("files/{index}.tua");
+            let path = format!("files/{index}.lua");
             add(&mut host, &path, &format!("print(value{index})"));
             outcomes.push(PatternCorpusBatchEntry::File(build(&host, &path)));
         }
@@ -2197,15 +2179,15 @@ mod tests {
         host.set_project_pattern_eligibility_generation(1);
         add(
             &mut host,
-            "main.tua",
+            "main.lua",
             "print(one)\nprint(two)\nprint(three)\nprint(",
         );
-        let outcome = build(&host, "main.tua");
+        let outcome = build(&host, "main.lua");
         adopt(&mut host, 1, outcome);
 
         assert!(host
             .project_pattern_matches(
-                "main.tua",
+                "main.lua",
                 "print(",
                 3,
                 8,
@@ -2215,7 +2197,7 @@ mod tests {
             .is_empty());
         assert!(host
             .project_pattern_matches(
-                "main.tua",
+                "main.lua",
                 "print(",
                 3,
                 8,
@@ -2228,13 +2210,13 @@ mod tests {
             max_query_patterns: 1,
             ..PatternCorpusLimits::default()
         });
-        assert!(query(&host, "main.tua", "print(", 3).is_empty());
+        assert!(query(&host, "main.lua", "print(", 3).is_empty());
 
         host.set_project_pattern_limits(PatternCorpusLimits {
             max_query_prefix_bytes: 3,
             ..PatternCorpusLimits::default()
         });
-        assert!(query(&host, "main.tua", "print(", 3).is_empty());
+        assert!(query(&host, "main.lua", "print(", 3).is_empty());
     }
 
     #[test]
@@ -2243,14 +2225,14 @@ mod tests {
         host.set_project_pattern_eligibility_generation(1);
         add(
             &mut host,
-            "large.tua",
+            "large.lua",
             &format!("print({})", "large_value".repeat(128)),
         );
-        add(&mut host, "small.tua", "print(small)");
-        let PatternCorpusBuildOutcome::Built(large) = build(&host, "large.tua") else {
+        add(&mut host, "small.lua", "print(small)");
+        let PatternCorpusBuildOutcome::Built(large) = build(&host, "large.lua") else {
             panic!("large build")
         };
-        let PatternCorpusBuildOutcome::Built(small) = build(&host, "small.tua") else {
+        let PatternCorpusBuildOutcome::Built(small) = build(&host, "small.lua") else {
             panic!("small build")
         };
         let lineage = small.version.lineage();
@@ -2273,9 +2255,9 @@ mod tests {
         );
         assert_eq!(corpus.stats().files, 1);
         assert_eq!(results.len(), 2);
-        assert_eq!(results[0].path, normalize_path("large.tua"));
+        assert_eq!(results[0].path, normalize_path("large.lua"));
         assert_eq!(results[0].status, CorpusEntryAdoptionStatus::OverBudget);
-        assert_eq!(results[1].path, normalize_path("small.tua"));
+        assert_eq!(results[1].path, normalize_path("small.lua"));
         assert_eq!(results[1].status, CorpusEntryAdoptionStatus::Adopted);
     }
 
@@ -2283,29 +2265,29 @@ mod tests {
     fn mixed_batch_publishes_tombstone_and_fitting_file_before_overflow() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "a.tua", "print(old_value)");
-        let old = build(&host, "a.tua");
+        add(&mut host, "a.lua", "print(old_value)");
+        let old = build(&host, "a.lua");
         adopt(&mut host, 1, old);
-        host.remove_file("a.tua");
-        let tombstone = host.prepare_project_pattern_tombstone("a.tua");
+        host.remove_file("a.lua");
+        let tombstone = host.prepare_project_pattern_tombstone("a.lua");
 
-        add(&mut host, "b.tua", "print(fits)");
+        add(&mut host, "b.lua", "print(fits)");
         add(
             &mut host,
-            "c.tua",
+            "c.lua",
             &format!("print({})", "too_large".repeat(256)),
         );
-        let PatternCorpusBuildOutcome::Built(b) = build(&host, "b.tua") else {
+        let PatternCorpusBuildOutcome::Built(b) = build(&host, "b.lua") else {
             panic!("b build")
         };
-        let PatternCorpusBuildOutcome::Built(c) = build(&host, "c.tua") else {
+        let PatternCorpusBuildOutcome::Built(c) = build(&host, "c.lua") else {
             panic!("c build")
         };
         let before = host.project_pattern_corpus();
         let (fits, _) = before.with_batch(
             vec![
                 ValidatedCorpusMutation::Tombstone {
-                    path: normalize_path("a.tua"),
+                    path: normalize_path("a.lua"),
                     skipped: false,
                 },
                 ValidatedCorpusMutation::File(b.clone()),
@@ -2331,23 +2313,23 @@ mod tests {
         assert!(!corpus
             .files
             .values()
-            .any(|file| file.path == Path::new("a.tua")));
+            .any(|file| file.path == Path::new("a.lua")));
         assert!(corpus
             .files
             .values()
-            .any(|file| file.path == Path::new("b.tua")));
+            .any(|file| file.path == Path::new("b.lua")));
         assert!(!corpus
             .files
             .values()
-            .any(|file| file.path == Path::new("c.tua")));
+            .any(|file| file.path == Path::new("c.lua")));
     }
 
     #[test]
     fn tombstones_are_applied_before_builds_and_free_budget() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "old.tua", "print(an_old_and_fairly_long_value)");
-        let PatternCorpusBuildOutcome::Built(old) = build(&host, "old.tua") else {
+        add(&mut host, "old.lua", "print(an_old_and_fairly_long_value)");
+        let PatternCorpusBuildOutcome::Built(old) = build(&host, "old.lua") else {
             panic!("old build")
         };
         let lineage = old.version.lineage();
@@ -2355,14 +2337,14 @@ mod tests {
         let (corpus, _) = ProjectPatternCorpus::empty(1, Some(lineage))
             .with_batch(vec![ValidatedCorpusMutation::File(old)], limits);
 
-        add(&mut host, "new.tua", "print(new)");
-        let PatternCorpusBuildOutcome::Built(new) = build(&host, "new.tua") else {
+        add(&mut host, "new.lua", "print(new)");
+        let PatternCorpusBuildOutcome::Built(new) = build(&host, "new.lua") else {
             panic!("new build")
         };
         let (expected, _) = corpus.with_batch(
             vec![
                 ValidatedCorpusMutation::Tombstone {
-                    path: normalize_path("old.tua"),
+                    path: normalize_path("old.lua"),
                     skipped: false,
                 },
                 ValidatedCorpusMutation::File(new.clone()),
@@ -2377,7 +2359,7 @@ mod tests {
             vec![
                 ValidatedCorpusMutation::File(new),
                 ValidatedCorpusMutation::Tombstone {
-                    path: normalize_path("old.tua"),
+                    path: normalize_path("old.lua"),
                     skipped: false,
                 },
             ],
@@ -2391,14 +2373,14 @@ mod tests {
     #[test]
     fn hard_file_limit_bounds_large_batch_metadata() {
         let mut host = AnalysisHost::new();
-        add(&mut host, "template.tua", "print(value)");
-        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.tua") else {
+        add(&mut host, "template.lua", "print(value)");
+        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.lua") else {
             panic!("template build")
         };
         let mut mutations = Vec::with_capacity(10_000);
         for index in 0..10_000 {
             let mut build = template.clone();
-            build.path = PathBuf::from(format!("many/{index:05}.tua"));
+            build.path = PathBuf::from(format!("many/{index:05}.lua"));
             mutations.push(ValidatedCorpusMutation::File(build));
         }
         let limits = PatternCorpusLimits {
@@ -2422,15 +2404,15 @@ mod tests {
     #[test]
     fn coordinator_work_is_structurally_bounded_at_the_file_cap() {
         let mut host = AnalysisHost::new();
-        add(&mut host, "template.tua", "print(value)");
-        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.tua") else {
+        add(&mut host, "template.lua", "print(value)");
+        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.lua") else {
             panic!("template build")
         };
         let lineage = template.version.lineage();
         let initial = (0..1024)
             .map(|index| {
                 let mut build = template.clone();
-                build.path = PathBuf::from(format!("many/{index:04}.tua"));
+                build.path = PathBuf::from(format!("many/{index:04}.lua"));
                 ValidatedCorpusMutation::File(build)
             })
             .collect();
@@ -2442,7 +2424,7 @@ mod tests {
         let replacements = (0..16)
             .map(|index| {
                 let mut build = template.clone();
-                build.path = PathBuf::from(format!("many/{index:04}.tua"));
+                build.path = PathBuf::from(format!("many/{index:04}.lua"));
                 ValidatedCorpusMutation::File(build)
             })
             .collect();
@@ -2475,8 +2457,8 @@ mod tests {
         use std::time::Instant;
 
         let mut host = AnalysisHost::new();
-        add(&mut host, "template.tua", "print(value)");
-        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.tua") else {
+        add(&mut host, "template.lua", "print(value)");
+        let PatternCorpusBuildOutcome::Built(template) = build(&host, "template.lua") else {
             panic!("template build")
         };
         let lineage = template.version.lineage();
@@ -2487,7 +2469,7 @@ mod tests {
         let initial = (0..limits.max_files)
             .map(|index| {
                 let mut build = template.clone();
-                build.path = PathBuf::from(format!("many/{index:04}.tua"));
+                build.path = PathBuf::from(format!("many/{index:04}.lua"));
                 ValidatedCorpusMutation::File(build)
             })
             .collect();
@@ -2495,7 +2477,7 @@ mod tests {
         let replacements = (0..16)
             .map(|index| {
                 let mut build = template.clone();
-                build.path = PathBuf::from(format!("many/{index:04}.tua"));
+                build.path = PathBuf::from(format!("many/{index:04}.lua"));
                 ValidatedCorpusMutation::File(build)
             })
             .collect();
@@ -2524,10 +2506,10 @@ mod tests {
         host.set_project_pattern_eligibility_generation(1);
         add(
             &mut host,
-            "main.tua",
+            "main.lua",
             "print(one)\nprint(two)\nprint(three)",
         );
-        let outcome = build(&host, "main.tua");
+        let outcome = build(&host, "main.lua");
         adopt(&mut host, 1, outcome);
         let admitted_bytes = host.project_pattern_corpus_stats().approximate_bytes;
         host.set_project_pattern_limits(PatternCorpusLimits {
@@ -2544,8 +2526,8 @@ mod tests {
     fn stale_generation_is_not_prepared_for_remerge() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "main.tua", "print(value)");
-        let outcome = build(&host, "main.tua");
+        add(&mut host, "main.lua", "print(value)");
+        let outcome = build(&host, "main.lua");
         adopt(&mut host, 1, outcome);
         host.set_project_pattern_eligibility_generation(2);
         assert!(host.prepare_project_pattern_remerge().is_none());
@@ -2555,9 +2537,9 @@ mod tests {
     fn callback_lookup_uses_bounded_immutable_support() {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        add(&mut host, "draw.tua", "function love.draw()\nend");
-        add(&mut host, "update.tua", "function love.update(dt)\nend");
-        let outcomes = [build(&host, "draw.tua"), build(&host, "update.tua")]
+        add(&mut host, "draw.lua", "function love.draw()\nend");
+        add(&mut host, "update.lua", "function love.update(dt)\nend");
+        let outcomes = [build(&host, "draw.lua"), build(&host, "update.lua")]
             .map(PatternCorpusBatchEntry::File);
         assert_eq!(host.adopt_project_pattern_batch(1, outcomes).adopted, 2);
         host.set_project_pattern_limits(PatternCorpusLimits {

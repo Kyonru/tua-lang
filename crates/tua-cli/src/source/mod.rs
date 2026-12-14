@@ -150,8 +150,6 @@ pub(crate) fn load_type_libraries_with_paths(
     host: &mut AnalysisHost,
     workspace: &ProjectWorkspace,
 ) -> (Vec<Diagnostic>, std::collections::BTreeSet<PathBuf>) {
-    host.set_type_libraries(workspace.type_libraries().iter().cloned());
-
     let mut diagnostics = Vec::new();
     let mut admitted = std::collections::BTreeSet::new();
 

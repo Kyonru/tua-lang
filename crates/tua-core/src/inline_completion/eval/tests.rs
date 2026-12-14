@@ -69,8 +69,8 @@ fn production_phase2_host(continuation: &str) -> (TempDir, AnalysisHost, PathBuf
     static NEXT_FIXTURE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let fixture = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = TempDir::new(&format!("phase2-required-module-{fixture}"));
-    let active = temp.path().join("main.tua");
-    let support = temp.path().join("helper.tua");
+    let active = temp.path().join("main.lua");
+    let support = temp.path().join("helper.lua");
     let source = "local Helper = require('helper')\ndraw(player,".to_owned();
     let support_source = format!("draw(player,{continuation}\ndraw(player,{continuation}");
     std::fs::write(&active, &source).expect("write active fixture");
@@ -106,7 +106,7 @@ fn production_phase2_candidate(
         declared_callbacks: None,
         include_ecs: false,
         path,
-        language: "tua",
+        language: "lua",
         retrieval_index: None,
         ngram_index: None,
         allow_target_file_other_lines: false,

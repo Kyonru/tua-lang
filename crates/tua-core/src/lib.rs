@@ -91,9 +91,7 @@ mod vector;
 pub mod vfs;
 pub mod workspace_symbol;
 
-pub use analysis::{
-    AnalysisCacheStats, AnalysisHost, AnalysisSourceKind, AnalysisWarmPriority, BuiltinCatalogs,
-};
+pub use analysis::{AnalysisCacheStats, AnalysisHost, AnalysisSourceKind};
 pub use asset::{
     AssetCategory, AssetInventory, AssetLoaderKind, AssetMetadata, AssetReference,
     AssetValidationStatus, ProjectAsset,

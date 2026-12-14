@@ -223,7 +223,7 @@ fn host_query_reports_an_exact_current_source_cache_hit() {
     let source = "print(player.name)\nprint(player.name)\nprint(pla";
     let mut host = AnalysisHost::new();
     host.set_file_with_kind(&path, source, AnalysisSourceKind::Lua);
-    assert!(host.warm_file(&path, crate::AnalysisWarmPriority::High));
+    assert!(host.document_symbols(&path).is_empty());
 
     let candidates = host.local_inline_completion(
         &path,
@@ -271,7 +271,7 @@ fn returned_candidate_stats_record_two_parse_validation() {
 
 #[test]
 fn source_only_snippets_work_on_a_cold_cache() {
-    let path = PathBuf::from("src/main.tua");
+    let path = PathBuf::from("src/main.lua");
     let mut host = AnalysisHost::new();
     host.set_file(&path, "whi");
     let before = host.cache_stats();
@@ -366,25 +366,25 @@ fn frozen_context_allowlist_suppresses_assignment_and_member_recall() {
 fn prepared_query_reads_the_immutable_project_corpus() {
     let mut host = AnalysisHost::new();
     host.set_project_pattern_eligibility_generation(1);
-    host.set_file("active/main.tua", "draw(player,");
-    host.set_file("active/sibling.tua", "draw(player, wrong)");
-    host.set_file("one/a.tua", "draw(player, score); alpha()");
-    host.set_file("two/b.tua", "draw(player, score); beta()");
+    host.set_file("active/main.lua", "draw(player,");
+    host.set_file("active/sibling.lua", "draw(player, wrong)");
+    host.set_file("one/a.lua", "draw(player, score); alpha()");
+    host.set_file("two/b.lua", "draw(player, score); beta()");
     let outcomes = [
         build_project_file_with_required_targets(
             &host,
-            "active/main.tua",
-            &["one/a.tua", "two/b.tua"],
+            "active/main.lua",
+            &["one/a.lua", "two/b.lua"],
         ),
-        build_project_file_with_required_targets(&host, "active/sibling.tua", &[]),
-        build_project_file_with_required_targets(&host, "one/a.tua", &[]),
-        build_project_file_with_required_targets(&host, "two/b.tua", &[]),
+        build_project_file_with_required_targets(&host, "active/sibling.lua", &[]),
+        build_project_file_with_required_targets(&host, "one/a.lua", &[]),
+        build_project_file_with_required_targets(&host, "two/b.lua", &[]),
     ]
     .map(PatternCorpusBatchEntry::File);
     assert_eq!(host.adopt_project_pattern_batch(1, outcomes).adopted, 4);
 
     let prepared = host
-        .prepare_local_inline_completion_with_project("active/main.tua", true)
+        .prepare_local_inline_completion_with_project("active/main.lua", true)
         .unwrap();
     drop(host);
     let candidates = prepared.complete(
@@ -410,23 +410,23 @@ fn prepared_query_reads_the_immutable_project_corpus() {
 #[test]
 fn project_disabled_preparation_captures_no_project_or_vfs_version_arc() {
     let mut host = AnalysisHost::new();
-    host.set_file("src/main.tua", "draw(player,");
+    host.set_file("src/main.lua", "draw(player,");
 
     // Both the compatibility entry point and the explicit disabled form must
     // leave the sole container for the corpus and live VFS-version registry
     // absent. This keeps the default request independent of project corpus
     // lifetime and avoids adding a version-registry reader on every keypress.
     let default_prepared = host
-        .prepare_local_inline_completion("src/main.tua")
+        .prepare_local_inline_completion("src/main.lua")
         .unwrap();
     assert!(default_prepared.project.is_none());
     let explicitly_disabled = host
-        .prepare_local_inline_completion_with_project("src/main.tua", false)
+        .prepare_local_inline_completion_with_project("src/main.lua", false)
         .unwrap();
     assert!(explicitly_disabled.project.is_none());
 
     let enabled = host
-        .prepare_local_inline_completion_with_project("src/main.tua", true)
+        .prepare_local_inline_completion_with_project("src/main.lua", true)
         .unwrap();
     assert!(enabled.project.is_some());
 }
@@ -435,10 +435,10 @@ fn project_disabled_preparation_captures_no_project_or_vfs_version_arc() {
 fn production_semantic_policy_keeps_unevaluated_love_callbacks_disabled() {
     let mut host = AnalysisHost::new();
     host.set_project_pattern_eligibility_generation(1);
-    host.set_file("src/callbacks.tua", "function love.update(dt: number)\nend");
-    host.set_file("src/main.tua", "function love.upd");
+    host.set_file("src/callbacks.lua", "function love.update(dt)\nend");
+    host.set_file("src/main.lua", "function love.upd");
     let outcome = host
-        .prepare_project_pattern_file("src/callbacks.tua")
+        .prepare_project_pattern_file("src/callbacks.lua")
         .unwrap()
         .build(&ProjectModel::default(), RetrievalLimits::default());
     assert_eq!(
@@ -447,7 +447,7 @@ fn production_semantic_policy_keeps_unevaluated_love_callbacks_disabled() {
         1
     );
     let prepared = host
-        .prepare_local_inline_completion_with_project("src/main.tua", true)
+        .prepare_local_inline_completion_with_project("src/main.lua", true)
         .unwrap();
     let position = SourcePosition {
         line: 1,
@@ -484,19 +484,19 @@ fn production_semantic_policy_keeps_unevaluated_love_callbacks_disabled() {
 fn prepared_project_query_observes_a_later_vfs_invalidation_without_copy_on_write() {
     let mut host = AnalysisHost::new();
     host.set_project_pattern_eligibility_generation(1);
-    host.set_file("one/a.tua", "draw(player, score)\ndraw(player, score)");
-    host.set_file("active/main.tua", "draw(player,");
-    let active = build_project_file_with_required_targets(&host, "active/main.tua", &["one/a.tua"]);
-    let outcome = build_project_file_with_required_targets(&host, "one/a.tua", &[]);
+    host.set_file("one/a.lua", "draw(player, score)\ndraw(player, score)");
+    host.set_file("active/main.lua", "draw(player,");
+    let active = build_project_file_with_required_targets(&host, "active/main.lua", &["one/a.lua"]);
+    let outcome = build_project_file_with_required_targets(&host, "one/a.lua", &[]);
     assert_eq!(
         host.adopt_project_pattern_batch(1, [active, outcome].map(PatternCorpusBatchEntry::File),)
             .adopted,
         2
     );
     let prepared = host
-        .prepare_local_inline_completion_with_project("active/main.tua", true)
+        .prepare_local_inline_completion_with_project("active/main.lua", true)
         .unwrap();
-    host.set_file("one/a.tua", "draw(player, changed)");
+    host.set_file("one/a.lua", "draw(player, changed)");
     assert!(prepared
         .complete(
             SourcePosition {
@@ -520,11 +520,11 @@ fn prepared_project_query_observes_generation_change_and_clear_without_a_vfs_edi
     fn prepared_host() -> (AnalysisHost, PreparedInlineCompletion) {
         let mut host = AnalysisHost::new();
         host.set_project_pattern_eligibility_generation(1);
-        host.set_file("one/a.tua", "draw(player, score)\ndraw(player, score)");
-        host.set_file("active/main.tua", "draw(player,");
+        host.set_file("one/a.lua", "draw(player, score)\ndraw(player, score)");
+        host.set_file("active/main.lua", "draw(player,");
         let active =
-            build_project_file_with_required_targets(&host, "active/main.tua", &["one/a.tua"]);
-        let outcome = build_project_file_with_required_targets(&host, "one/a.tua", &[]);
+            build_project_file_with_required_targets(&host, "active/main.lua", &["one/a.lua"]);
+        let outcome = build_project_file_with_required_targets(&host, "one/a.lua", &[]);
         assert_eq!(
             host.adopt_project_pattern_batch(
                 1,
@@ -534,7 +534,7 @@ fn prepared_project_query_observes_generation_change_and_clear_without_a_vfs_edi
             2
         );
         let prepared = host
-            .prepare_local_inline_completion_with_project("active/main.tua", true)
+            .prepare_local_inline_completion_with_project("active/main.lua", true)
             .unwrap();
         (host, prepared)
     }
@@ -578,17 +578,17 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
 
     let mut host = AnalysisHost::new();
     host.set_project_pattern_eligibility_generation(1);
-    host.set_file("one/a.tua", "draw(player, score)\ndraw(player, score)");
-    host.set_file("active/main.tua", "if (\ndraw(player,");
-    let active = build_project_file_with_required_targets(&host, "active/main.tua", &["one/a.tua"]);
-    let outcome = build_project_file_with_required_targets(&host, "one/a.tua", &[]);
+    host.set_file("one/a.lua", "draw(player, score)\ndraw(player, score)");
+    host.set_file("active/main.lua", "if (\ndraw(player,");
+    let active = build_project_file_with_required_targets(&host, "active/main.lua", &["one/a.lua"]);
+    let outcome = build_project_file_with_required_targets(&host, "one/a.lua", &[]);
     assert_eq!(
         host.adopt_project_pattern_batch(1, [active, outcome].map(PatternCorpusBatchEntry::File),)
             .adopted,
         2
     );
     let prepared = host
-        .prepare_local_inline_completion_with_project("active/main.tua", true)
+        .prepare_local_inline_completion_with_project("active/main.lua", true)
         .unwrap();
     let position = SourcePosition {
         line: 2,
@@ -639,7 +639,7 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
     let baseline = || {
         changed.set(true);
         host.borrow_mut()
-            .set_file("one/a.tua", "draw(player, changed)");
+            .set_file("one/a.lua", "draw(player, changed)");
         None
     };
     assert!(run(&baseline).is_empty());
@@ -664,6 +664,10 @@ fn oversized_documents_are_refused_before_recall_and_counted() {
         source.len()
     ));
     let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
     host.set_file_with_kind(&path, &source, AnalysisSourceKind::Tua);
     let candidates = host.local_inline_completion(
         &path,
@@ -682,172 +686,6 @@ fn oversized_documents_are_refused_before_recall_and_counted() {
     assert_eq!(stats.inline_skipped_oversized, 1);
     assert_eq!(stats.inline_validation_attempts, 0);
     assert_eq!(stats.inline_candidate_parses, 0);
-}
-
-#[test]
-fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence() {
-    let mut host = AnalysisHost::new();
-    host.set_project_pattern_eligibility_generation(1);
-    let training = |name: &str| format!("local {name} = 0\n{}", format!("{name} = 1\n").repeat(40));
-    host.set_file("train/a.tua", training("position"));
-    host.set_file("train/b.tua", training("velocity"));
-    host.set_file("active/main.tua", "local point = 0\npoint =");
-    let cold = host
-        .prepare_local_inline_completion_with_sources("active/main.tua", false, true)
-        .unwrap();
-    assert!(cold.statistical_scope.is_none());
-    assert_eq!(host.retained_statistical_scope_files(), 0);
-    host.set_inline_statistical_enabled(true);
-    host.set_file("active/main.tua", "local point = 0\npoint =1");
-    let warmed = host.clone();
-    assert_eq!(
-        host.statistical_scope_storage_ptr(),
-        warmed.statistical_scope_storage_ptr(),
-        "host clones should share the immutable scope map"
-    );
-    assert!(warmed.warm_file("active/main.tua", crate::AnalysisWarmPriority::High));
-    assert_ne!(
-        host.statistical_scope_storage_ptr(),
-        warmed.statistical_scope_storage_ptr(),
-        "warming should copy only the Arc-backed map before mutation"
-    );
-    assert!(host.adopt_warmed_file(&warmed, "active/main.tua"));
-    assert!(host.retained_statistical_scope_files() >= 1);
-    host.set_file("active/main.tua", "local point = 0\npoint =");
-    let warmed_invalid = host.clone();
-    assert!(warmed_invalid.warm_file("active/main.tua", crate::AnalysisWarmPriority::High));
-    assert_eq!(
-        warmed_invalid.peek_current_source_parses("active/main.tua"),
-        Some(false)
-    );
-    assert!(host.adopt_warmed_file(&warmed_invalid, "active/main.tua"));
-    for path in ["train/a.tua", "train/b.tua"] {
-        let outcome = host
-            .prepare_project_pattern_file(path)
-            .unwrap()
-            .build(&ProjectModel::default(), RetrievalLimits::default());
-        assert_eq!(
-            host.adopt_project_pattern_batch(1, [PatternCorpusBatchEntry::File(outcome)])
-                .adopted,
-            1
-        );
-    }
-    // The invalid typing source agrees with the last-good source through the
-    // cursor, so preparation reuses only compact retained facts and does not
-    // build degraded analysis on the hot path.
-    let options = InlineCompletionOptions {
-        semantic: false,
-        current_file: false,
-        project: false,
-        statistical: true,
-    };
-    let prepared = host
-        .prepare_local_inline_completion_with_sources("active/main.tua", false, true)
-        .unwrap();
-    let position = SourcePosition { line: 2, column: 8 };
-    assert_eq!(
-        context_at_end(&prepared.source),
-        Some(CursorContext::Assignment)
-    );
-    assert!(prepared.statistical_scope.is_some());
-    let project = prepared.project.as_ref().unwrap();
-    let versions = project.versions.begin_read().unwrap();
-    let prediction = project
-        .corpus
-        .query_statistical(
-            project.generation,
-            &prepared.path,
-            &prepared.source,
-            prepared.source.len(),
-            prepared.statistical_scope.as_ref().unwrap(),
-            None,
-            InlineCompletionBudget::unlimited(),
-            &AtomicBool::new(false),
-            |path| versions.get(path),
-        )
-        .unwrap();
-    assert_eq!(prediction.text, " 1");
-    let candidates = prepared.complete(
-        position,
-        &options,
-        &InlineCompletionBudget::unlimited(),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(candidates.len(), 1, "stats: {:?}", host.cache_stats());
-    assert_eq!(candidates[0].insert_text, " 1");
-    assert_eq!(
-        candidates[0].source,
-        InlineCompletionSource::ProjectStatistical
-    );
-    assert!(host.project_pattern_corpus_stats().approximate_bytes <= 16 * 1024 * 1024);
-
-    let cancelled = AtomicBool::new(true);
-    assert!(prepared
-        .complete(
-            position,
-            &options,
-            &InlineCompletionBudget::unlimited(),
-            &cancelled,
-        )
-        .is_empty());
-
-    // A later valid edit is warmed and adopted without building a snapshot.
-    // The non-ASCII prefix also proves the unchanged-prefix byte boundary is
-    // computed on character boundaries before the next incomplete edit.
-    host.set_file("active/main.tua", "-- café\nlocal target = 0\ntarget =1");
-    let warmed = host.clone();
-    assert!(warmed.warm_file("active/main.tua", crate::AnalysisWarmPriority::High));
-    assert!(host.adopt_warmed_file(&warmed, "active/main.tua"));
-    host.set_file("active/main.tua", "-- café\nlocal target = 0\ntarget =");
-    let prepared = host
-        .prepare_local_inline_completion_with_sources("active/main.tua", false, true)
-        .unwrap();
-    let position = SourcePosition { line: 3, column: 9 };
-    let refreshed = prepared.complete(
-        position,
-        &options,
-        &InlineCompletionBudget::unlimited(),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(refreshed.len(), 1);
-    assert_eq!(refreshed[0].insert_text, " 1");
-
-    // Forward typing must not depend on a future or already-complete analysis
-    // snapshot. With no cached scope for this new file, bare identifiers are
-    // conservatively bound as slots and the project model remains usable.
-    host.set_file("active/cold.tua", "local cold = 0\ncold =");
-    let cold = host
-        .prepare_local_inline_completion_with_sources("active/cold.tua", false, true)
-        .unwrap();
-    assert!(cold.statistical_scope.is_some());
-    let cold_candidates = cold.complete(
-        SourcePosition { line: 2, column: 7 },
-        &options,
-        &InlineCompletionBudget::unlimited(),
-        &AtomicBool::new(false),
-    );
-    assert_eq!(cold_candidates.len(), 1);
-    assert_eq!(cold_candidates[0].insert_text, " 1");
-
-    // Invalidating one of the two distinct supporting files leaves only one
-    // valid supporter, so the already-prepared request must now abstain.
-    host.set_file("train/b.tua", "local changed = true\n");
-    assert!(prepared
-        .complete(
-            position,
-            &options,
-            &InlineCompletionBudget::unlimited(),
-            &AtomicBool::new(false),
-        )
-        .is_empty());
-
-    host.set_inline_statistical_enabled(false);
-    assert_eq!(host.retained_statistical_scope_files(), 0);
-    assert!(host
-        .prepare_local_inline_completion_with_sources("active/main.tua", false, true)
-        .unwrap()
-        .statistical_scope
-        .is_none());
 }
 
 #[test]
@@ -909,7 +747,7 @@ fn adopted_statistical_inline_uses_native_local_spans_and_fresh_training_files()
         publish(&mut host, active);
         prepare(&host)
     }] {
-        assert!(prepared.statistical_scope.as_ref().unwrap().is_native());
+        assert!(prepared.statistical_scope.is_some());
         let candidates = complete(&prepared);
         assert_eq!(candidates.len(), 1, "{:?}", host.cache_stats());
         assert_eq!(
@@ -921,73 +759,15 @@ fn adopted_statistical_inline_uses_native_local_spans_and_fresh_training_files()
     let prepared = prepare(&host);
     host.set_file("train/b.luau", "return false\n");
     assert!(complete(&prepared).is_empty());
-    assert_eq!(host.retained_statistical_scope_files(), 0);
-}
-
-#[test]
-fn statistical_scope_facts_have_a_total_file_and_byte_cap() {
-    let mut host = AnalysisHost::new();
-    host.set_inline_statistical_enabled(true);
-
-    // An actively edited file is the only retention priority. Related
-    // dependencies are also scheduled at High priority, so warming every
-    // unopened file as High must not make those entries sticky or evict the
-    // open document's request-side facts.
-    host.set_file("zzz-active.tua", "local disk_version = true\n");
-    host.open_document("zzz-active.tua", "local active = 1\n");
-    let warmed = host.clone();
-    assert!(warmed.warm_file("zzz-active.tua", crate::AnalysisWarmPriority::High));
-    assert!(host.adopt_warmed_file(&warmed, "zzz-active.tua"));
-
-    for index in 0..(super::statistical::MAX_SCOPE_FACT_FILES + 16) {
-        host.set_file(
-            format!("src/file-{index:03}.tua"),
-            format!("local value{index} = {index}\n"),
-        );
-        let path = format!("src/file-{index:03}.tua");
-        let warmed = host.clone();
-        assert!(warmed.warm_file(&path, crate::AnalysisWarmPriority::High));
-        assert!(host.adopt_warmed_file(&warmed, &path));
-    }
-    let stats = host.cache_stats();
-    assert_eq!(
-        stats.inline_statistical_scope_files,
-        super::statistical::MAX_SCOPE_FACT_FILES
-    );
-    assert!(
-        stats.inline_statistical_scope_bytes <= super::statistical::MAX_SCOPE_FACT_BYTES,
-        "{}",
-        stats.inline_statistical_scope_bytes
-    );
-
-    assert!(host
-        .prepare_local_inline_completion_with_sources("zzz-active.tua", false, true)
-        .unwrap()
-        .statistical_scope
-        .is_some());
-    let stats = host.cache_stats();
-    assert_eq!(
-        stats.inline_statistical_scope_files,
-        super::statistical::MAX_SCOPE_FACT_FILES
-    );
-    assert!(stats.inline_statistical_scope_bytes <= super::statistical::MAX_SCOPE_FACT_BYTES);
-
-    host.close_document("zzz-active.tua");
-    assert_eq!(
-        host.cache_stats().inline_statistical_scope_files,
-        super::statistical::MAX_SCOPE_FACT_FILES - 1,
-        "closing a document must immediately release facts for its former overlay source"
-    );
-    assert!(host
-        .prepare_local_inline_completion_with_sources("zzz-active.tua", false, true)
-        .unwrap()
-        .statistical_scope
-        .is_some());
 }
 
 #[test]
 fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
     let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
     host.set_inline_statistical_enabled(true);
     let source = format!("local active = 1\n-- {}", "x".repeat(7_000));
     assert!(!super::validate::within_parse_cap(
@@ -997,9 +777,15 @@ fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
     assert!(source.len() < super::statistical::MAX_SOURCE_BYTES);
     host.set_file("active.tua", source);
 
-    // Facts larger than the request parse cap have no consumer and are not
-    // retained at all.
-    assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
+    let outcome = host
+        .prepare_project_pattern_file("active.tua")
+        .unwrap()
+        .build(&ProjectModel::default(), RetrievalLimits::default());
+    let result = host.adopt_project_pattern_batch(
+        host.project_pattern_corpus_stats().eligibility_generation,
+        [PatternCorpusBatchEntry::File(outcome)],
+    );
+    assert_eq!(result.adopted, 1);
     assert!(host
         .prepare_local_inline_completion_with_sources("active.tua", false, true)
         .unwrap()

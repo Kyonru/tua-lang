@@ -185,7 +185,6 @@ pub(super) fn run_luau_check(
     host.set_authored_output_paths(output_modules.iter().cloned());
     host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
-    host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut entries = BTreeMap::new();
     let mut diagnostics = pipeline_outcome.diagnostics;
     diagnostics.extend(load_type_libraries(&mut host, workspace));

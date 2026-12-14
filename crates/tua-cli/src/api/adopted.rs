@@ -773,7 +773,6 @@ pub(super) fn refresh_workspace(
     host.set_output_roots(workspace.analysis_output_roots());
     host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
-    host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut bytes = 0usize;
     let mut library_paths = BTreeSet::new();
     for library in workspace.type_libraries() {

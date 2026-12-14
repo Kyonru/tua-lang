@@ -85,6 +85,20 @@ pub(crate) fn declared_love_callbacks(parsed: &ParsedSource) -> BTreeSet<&str> {
         .collect()
 }
 
+pub(crate) fn stock_lua_declared_callbacks(parsed: &ParsedSource) -> BTreeSet<String> {
+    parsed
+        .ast
+        .nodes()
+        .stmts()
+        .filter_map(|statement| match statement {
+            ast::Stmt::FunctionDeclaration(function) => declaration_name(function),
+            _ => None,
+        })
+        .filter(|(name, _)| item(name).is_some())
+        .map(|(name, _)| name)
+        .collect()
+}
+
 pub(crate) fn missing_core_declarations(parsed: &ParsedSource) -> Vec<String> {
     let declared = declared_love_callbacks(parsed);
 

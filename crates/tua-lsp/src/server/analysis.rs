@@ -2833,12 +2833,6 @@ impl AnalysisHost {
                 .iter()
                 .map(ProjectWorkspace::module_path_workspace),
         );
-        self.core.set_type_libraries(
-            model
-                .workspaces()
-                .iter()
-                .flat_map(|workspace| workspace.type_libraries().iter().cloned()),
-        );
         self.core
             .set_require_path_separator(settings.module_path_separator());
         self.core

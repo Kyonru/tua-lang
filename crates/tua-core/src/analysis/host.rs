@@ -67,7 +67,6 @@ impl AnalysisHost {
         }
 
         self.config = config;
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -78,7 +77,6 @@ impl AnalysisHost {
             return;
         }
         self.workspace_configs = configs;
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -93,19 +91,6 @@ impl AnalysisHost {
 
         self.require_path_separator = separator;
         self.bump_module_path_revision();
-        self.invalidate_all_analysis();
-        self.bump_revision();
-    }
-
-    pub fn set_type_libraries(&mut self, libraries: impl IntoIterator<Item = ProjectTypeLibrary>) {
-        let libraries = libraries.into_iter().collect::<Vec<_>>();
-
-        if self.type_libraries == libraries {
-            return;
-        }
-
-        self.type_libraries = libraries;
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -167,7 +152,6 @@ impl AnalysisHost {
         self.asset_index = None;
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -180,7 +164,6 @@ impl AnalysisHost {
 
         self.vfs.set_output_roots(roots);
         self.bump_module_path_revision();
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -194,7 +177,6 @@ impl AnalysisHost {
         }
         self.vfs.set_authored_output_paths(paths);
         self.bump_module_path_revision();
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -246,9 +228,6 @@ impl AnalysisHost {
             return;
         }
         self.inline_statistical_enabled = enabled;
-        if !enabled {
-            Arc::make_mut(self.inline_statistical_scopes.get_mut()).clear();
-        }
     }
 
     /// Select whether background corpus builds retain exact line-retrieval
@@ -256,22 +235,6 @@ impl AnalysisHost {
     /// the LSP always sets the explicit workspace configuration.
     pub fn set_inline_project_enabled(&mut self, enabled: bool) {
         self.project_pattern_exact_enabled = Some(enabled);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn retained_statistical_scope_files(&self) -> usize {
-        self.inline_statistical_scopes.borrow().len()
-    }
-
-    #[cfg(any(test, feature = "test-fixture"))]
-    pub(crate) fn forget_inline_statistical_scope(&self, path: impl AsRef<Path>) {
-        Arc::make_mut(&mut self.inline_statistical_scopes.borrow_mut())
-            .remove(&normalize_path(path.as_ref()));
-    }
-
-    #[cfg(test)]
-    pub(crate) fn statistical_scope_storage_ptr(&self) -> *const () {
-        Arc::as_ptr(&self.inline_statistical_scopes.borrow()).cast()
     }
 
     pub fn replace_completion_adaptive_file_observations(
@@ -349,7 +312,6 @@ impl AnalysisHost {
         self.asset_index = None;
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -366,7 +328,6 @@ impl AnalysisHost {
         }
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.cache.borrow_mut().invalidate_all();
         self.bump_revision();
     }
 
@@ -387,7 +348,6 @@ impl AnalysisHost {
         self.asset_index = Some(index);
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.cache.borrow_mut().invalidate_all();
         self.bump_revision();
     }
 
@@ -512,21 +472,6 @@ impl AnalysisHost {
 
         self.vfs.set_ignored_paths(patterns);
         self.bump_module_path_revision();
-        self.invalidate_all_analysis();
-        self.bump_revision();
-    }
-
-    pub fn builtin_catalogs(&self) -> &BuiltinCatalogs {
-        &self.builtin_catalogs
-    }
-
-    pub fn set_builtin_catalogs(&mut self, catalogs: BuiltinCatalogs) {
-        if self.builtin_catalogs == catalogs {
-            return;
-        }
-
-        self.builtin_catalogs = catalogs;
-        self.invalidate_all_analysis();
         self.bump_revision();
     }
 
@@ -566,30 +511,16 @@ impl AnalysisHost {
             return false;
         }
 
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
-            // The native semantic session consumes VFS source versions and
-            // resolves its own upstream dependency invalidation. Do not run
-            // the legacy parser/export comparison on an opted-in edit.
-            self.vfs.set_disk_file(&path, source, vfs_kind);
-            if had_module_path != self.has_module_path(&path) {
-                self.bump_module_path_revision();
-            }
-            self.bump_revision();
-            return true;
-        }
-
-        let config = self.config_for_path(&path);
-        let invalidated_dependents = self
-            .cache
-            .borrow_mut()
-            .invalidate_changed_file(&path, &source, kind, config);
+        let previous_version = self.vfs.source_version(&path);
         self.vfs.set_disk_file(&path, source, vfs_kind);
+        if self.vfs.source_version(&path) != previous_version {
+            self.stock_lua_cache.get_mut().documents.remove(&path);
+        }
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
         }
         self.bump_revision();
-
-        invalidated_dependents
+        true
     }
 
     pub fn remove_file(&mut self, path: impl AsRef<Path>) {
@@ -598,8 +529,7 @@ impl AnalysisHost {
         self.input_errors.remove(&path);
         let had_module_path = self.has_module_path(&path);
         self.indexed_module_paths.remove(&path);
-        self.cache.borrow_mut().invalidate_file(path.as_ref(), true);
-        Arc::make_mut(self.inline_statistical_scopes.get_mut()).remove(&path);
+        self.stock_lua_cache.get_mut().documents.remove(&path);
         self.vfs.remove_file(&path);
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
@@ -608,9 +538,10 @@ impl AnalysisHost {
     }
 
     pub fn invalidate_file_analysis(&mut self, path: impl AsRef<Path>) {
-        self.cache
-            .borrow_mut()
-            .invalidate_file(path.as_ref(), false);
+        self.stock_lua_cache
+            .get_mut()
+            .documents
+            .remove(&normalize_path(path.as_ref()));
         self.bump_revision();
     }
 
@@ -639,27 +570,11 @@ impl AnalysisHost {
             return;
         }
 
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
-            self.vfs.open_file(&path, source, vfs_kind);
-            if had_module_path != self.has_module_path(&path) {
-                self.bump_module_path_revision();
-            }
-            self.bump_revision();
-            return;
-        }
-
-        // Opening an indexed file changes overlay ownership, not its semantics.
-        if self.vfs.source(&path) == Some(source.as_str()) && self.vfs.kind(&path) == Some(vfs_kind)
-        {
-            self.vfs.open_file(&path, source, vfs_kind);
-            self.bump_revision();
-            return;
-        }
-        let config = self.config_for_path(&path);
-        self.cache
-            .borrow_mut()
-            .invalidate_changed_file(&path, &source, kind, config);
+        let previous_version = self.vfs.source_version(&path);
         self.vfs.open_file(&path, source, vfs_kind);
+        if self.vfs.source_version(&path) != previous_version {
+            self.stock_lua_cache.get_mut().documents.remove(&path);
+        }
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
         }
@@ -679,11 +594,10 @@ impl AnalysisHost {
             self.bump_revision();
             return;
         }
-        self.cache.borrow_mut().invalidate_file(path.as_ref(), true);
+        self.stock_lua_cache.get_mut().documents.remove(&path);
         // Closing an overlay can reveal a different disk source. Do not let
         // request-side facts captured from the former open document survive
         // until the background warmer reaches the newly visible source.
-        Arc::make_mut(self.inline_statistical_scopes.get_mut()).remove(&path);
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
         }
@@ -1534,132 +1448,13 @@ impl AnalysisHost {
         self.vfs.paths().into_iter().collect()
     }
 
-    pub fn warm_file(&self, path: impl AsRef<Path>, priority: AnalysisWarmPriority) -> bool {
-        let span = match priority {
-            AnalysisWarmPriority::High => "analysis.warm.file.high",
-            AnalysisWarmPriority::Low => "analysis.warm.file.low",
-        };
-        let _profile = profile::span_for_path(span, path.as_ref());
-
-        let path = normalize_path(path.as_ref());
-        let Some(file) = self.current_analysis_file(&path) else {
-            return false;
-        };
-        // A snapshot hit may bypass this worker's private cache. Warm results
-        // must own a per-file cache entry for the coordinator's adoption path.
-        {
-            let mut cache = self.cache.borrow_mut();
-            if cache
-                .files
-                .get(&path)
-                .is_none_or(|cached| cached.file.source != file.source || cached.kind != file.kind)
-            {
-                cache.update_dependencies(&path, &file);
-                cache.files.insert(
-                    path.clone(),
-                    CachedAnalysisFile {
-                        kind: file.kind,
-                        file: file.clone(),
-                    },
-                );
-            }
-        }
-        self.publish_inline_statistical_scope(&path, &file);
-        true
-    }
-
-    pub fn adopt_warmed_file(&mut self, warmed: &AnalysisHost, path: impl AsRef<Path>) -> bool {
-        if self.revision != warmed.revision
-            || self.config != warmed.config
-            || self.require_path_separator != warmed.require_path_separator
-            || self.module_path_workspaces != warmed.module_path_workspaces
-            || self.indexed_module_paths != warmed.indexed_module_paths
-            || self.asset_roots != warmed.asset_roots
-            || self.builtin_catalogs != warmed.builtin_catalogs
-            || self.vfs.options() != warmed.vfs.options()
-            || self.inline_statistical_enabled != warmed.inline_statistical_enabled
-        {
-            return false;
-        }
-
-        let path = normalize_path(path.as_ref());
-        let Some(source) = self.vfs.source(&path) else {
-            return false;
-        };
-        let Some(kind) = self.vfs.kind(&path) else {
-            return false;
-        };
-        let (cached, parsed_files) = {
-            let cache = warmed.cache.borrow();
-            let Some(cached) = cache.files.get(&path).cloned() else {
-                return false;
-            };
-            let parsed_files = cache
-                .parsed_files
-                .iter()
-                .filter(|(key, _)| key.path == path)
-                .map(|(key, parsed)| (key.clone(), parsed.clone()))
-                .collect::<Vec<_>>();
-
-            (cached, parsed_files)
-        };
-
-        if cached.file.source != source
-            || vfs_source_kind(cached.kind) != kind
-            || warmed.vfs.source(&path) != Some(source)
-            || warmed.vfs.kind(&path) != Some(kind)
-        {
-            return false;
-        }
-
-        let parsed = cached.file.parsed.is_ok();
-        {
-            let mut cache = self.cache.borrow_mut();
-            cache.update_dependencies(&path, &cached.file);
-            cache.files.insert(path.clone(), cached);
-            cache.parsed_files.extend(parsed_files);
-        }
-
-        // Invalid edits keep the previous valid facts. The warmed worker
-        // publishes new facts only for a valid current source, so adoption can
-        // copy immutable/Arc-backed values without walking a ScopeMap on the
-        // coordinator thread or mutating the shared last-good semantic cache.
-        if self.inline_statistical_enabled && parsed {
-            if let Some(scope) = warmed
-                .inline_statistical_scopes
-                .borrow()
-                .get(&path)
-                .cloned()
-            {
-                insert_statistical_scope(
-                    Arc::make_mut(&mut self.inline_statistical_scopes.borrow_mut()),
-                    path,
-                    scope,
-                );
-            }
-        }
-
-        true
-    }
-
-    pub fn warm_related_paths(&self, path: impl AsRef<Path>) -> Vec<PathBuf> {
-        let path = normalize_path(path.as_ref());
-        let cache = self.cache.borrow();
-        let mut related = cache
-            .dependencies
-            .get(&path)
-            .into_iter()
-            .flatten()
-            .chain(cache.importers.get(&path).into_iter().flatten())
-            .cloned()
-            .collect::<BTreeSet<_>>();
-
-        related.remove(&path);
-        related.into_iter().collect()
-    }
-
     pub fn cache_stats(&self) -> AnalysisCacheStats {
-        let mut stats = self.cache.borrow().stats.clone();
+        let cache = self.stock_lua_cache.borrow();
+        let mut stats = AnalysisCacheStats {
+            parse_hits: cache.hits,
+            parse_misses: cache.misses,
+            ..AnalysisCacheStats::default()
+        };
         stats.inline_completion_requests = self
             .inline_completion_stats
             .requests
@@ -1708,43 +1503,7 @@ impl AnalysisHost {
             .inline_completion_stats
             .returned_after_two_parses
             .load(std::sync::atomic::Ordering::Relaxed);
-        let statistical_scopes = self.inline_statistical_scopes.borrow();
-        stats.inline_statistical_scope_files = statistical_scopes.len();
-        stats.inline_statistical_scope_bytes = statistical_scope_map_bytes(&statistical_scopes);
-
         stats
-    }
-
-    pub fn fast_diagnostics(&self, path: impl AsRef<Path>) -> Vec<Diagnostic> {
-        let path = normalize_path(path.as_ref());
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
-            return vec![crate::Diagnostic::error(
-                &path,
-                1,
-                1,
-                "Luau projects require the upstream diagnostic query; legacy analysis is disabled",
-            )
-            .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
-        }
-        let Some(source) = self.vfs.source(&path) else {
-            return Vec::new();
-        };
-        let Some(kind) = self.vfs.kind(&path) else {
-            return Vec::new();
-        };
-
-        fast_diagnostics_for_source(
-            &path,
-            source,
-            analysis_source_kind(kind),
-            self.config_for_path(&path),
-        )
-    }
-
-    pub fn document_links(&self, path: impl AsRef<Path>) -> Vec<ModuleLink> {
-        self.current_analysis_file(path.as_ref())
-            .map(|file| file.require_edges.clone())
-            .unwrap_or_default()
     }
 
     /// Resolve authored stock Lua require links without checking the project.
@@ -1893,33 +1652,11 @@ impl AnalysisHost {
             .needs_stock_lua_lexical_facts(self.revision, &snapshot, path, cancellation)
     }
 
-    pub fn document_highlights(
-        &self,
-        path: impl AsRef<Path>,
-        position: SourcePosition,
-    ) -> Vec<DocumentHighlight> {
-        self.current_analysis_file(path.as_ref())
-            .and_then(|file| {
-                document_highlights_parsed_source(file.parsed.as_ref().ok()?, position).ok()
-            })
-            .unwrap_or_default()
-    }
-
     pub fn document_symbols(&self, path: impl AsRef<Path>) -> Vec<DocumentSymbol> {
-        let path = path.as_ref();
-        if let Some((_, parsed)) = self.stock_lua_document(path) {
-            return parsed
-                .as_deref()
-                .map(crate::document_symbol::document_symbols_parsed_source)
-                .unwrap_or_default();
-        }
-        self.current_analysis_file(path)
-            .and_then(|file| {
-                Some(document_symbols_parsed_source_with_hir(
-                    file.parsed.as_ref().ok()?,
-                    file.hir()?,
-                ))
-            })
+        self.stock_lua_document(path.as_ref())
+            .and_then(|(_, parsed)| parsed)
+            .as_deref()
+            .map(crate::document_symbol::document_symbols_parsed_source)
             .unwrap_or_default()
     }
 
@@ -1928,47 +1665,22 @@ impl AnalysisHost {
         path: impl AsRef<Path>,
         positions: &[SourcePosition],
     ) -> Vec<Option<SelectionRange>> {
-        let path = path.as_ref();
-        if let Some((source, parsed)) = self.stock_lua_document(path) {
-            return selection_ranges_source(
-                source,
-                parsed.and_then(|parsed| parsed.span),
-                positions,
-            );
-        }
-        let Some(file) = self.current_analysis_file(path) else {
-            return Vec::new();
-        };
-        let file_span = file.parsed.as_ref().ok().and_then(|parsed| parsed.span);
-
-        selection_ranges_source(&file.source, file_span, positions)
+        self.stock_lua_document(path.as_ref())
+            .map(|(source, parsed)| {
+                selection_ranges_source(source, parsed.and_then(|parsed| parsed.span), positions)
+            })
+            .unwrap_or_default()
     }
 
     pub fn folding_ranges(&self, path: impl AsRef<Path>) -> Vec<FoldingRange> {
-        let path = path.as_ref();
-        if let Some((source, parsed)) = self.stock_lua_document(path) {
-            return parsed.as_deref().map_or_else(
-                || folding_ranges_source(source, &[]),
-                crate::folding_range::folding_ranges_parsed_source,
-            );
-        }
-        let Some(file) = self.current_analysis_file(path) else {
-            return Vec::new();
-        };
-        let type_alias_spans = file
-            .parsed
-            .as_ref()
-            .ok()
-            .map(|parsed| {
-                parsed
-                    .type_aliases
-                    .iter()
-                    .filter_map(|alias| alias.span)
-                    .collect::<Vec<_>>()
+        self.stock_lua_document(path.as_ref())
+            .map(|(source, parsed)| {
+                parsed.as_deref().map_or_else(
+                    || folding_ranges_source(source, &[]),
+                    crate::folding_range::folding_ranges_parsed_source,
+                )
             })
-            .unwrap_or_default();
-
-        folding_ranges_source(&file.source, &type_alias_spans)
+            .unwrap_or_default()
     }
 
     /// Authored stock Lua structure is independent of the project type environment.
@@ -1978,13 +1690,31 @@ impl AnalysisHost {
     }
 
     fn stock_lua_parse(&self, path: &Path) -> Option<StockLuaParse<'_>> {
-        if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua) {
+        let path = normalize_path(path);
+        if self.vfs.kind(&path) != Some(VfsSourceKind::Lua) {
             return None;
         }
-        let source = self.vfs.source(path)?;
-        let mut cache = self.cache.borrow_mut();
-        let (parsed, hit) = cache.cached_parsed_file(path, source, AnalysisSourceKind::Lua);
-        cache.record_parse_cache_lookup(hit);
+        let version = self.vfs.source_version(&path)?;
+        let source = self.vfs.source(&path)?;
+        let mut cache = self.stock_lua_cache.borrow_mut();
+        if let Some(cached) = cache
+            .documents
+            .get(&path)
+            .filter(|cached| cached.version == version)
+        {
+            let parsed = cached.parsed.clone();
+            cache.hits += 1;
+            return Some((source, parsed));
+        }
+        let parsed = crate::parse_lua_source(&path, source).map(Arc::new);
+        cache.documents.insert(
+            path,
+            CachedStockLua {
+                version,
+                parsed: parsed.clone(),
+            },
+        );
+        cache.misses += 1;
         Some((source, parsed))
     }
 
@@ -2093,93 +1823,12 @@ impl AnalysisHost {
         index
     }
 
-    /// The legacy cache entry for the exact source and kind, used by the
-    /// regression covering opportunistic inline validation.
-    #[cfg(test)]
-    fn peek_current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
-        let path = normalize_path(path);
-        let source = self.vfs.source(&path)?;
-        let kind = analysis_source_kind(self.vfs.kind(&path)?);
-        let cache = self.cache.borrow();
-        let cached = cache.files.get(&path)?;
-
-        (cached.file.source == source && cached.kind == kind).then(|| cached.file.clone())
-    }
-
-    fn peek_current_parse_errors(&self, path: &Path) -> Option<Vec<Diagnostic>> {
-        let path = normalize_path(path);
-        let source = self.vfs.source(&path)?;
-        let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
-        let cache = self.cache.borrow();
-        let cached = cache.files.get(&path)?;
-        if cached.file.source != source || cached.kind != kind {
-            return None;
-        }
-        Some(
-            cached
-                .file
-                .parsed
-                .as_ref()
-                .err()
-                .cloned()
-                .unwrap_or_default(),
-        )
-    }
-
-    fn peek_current_statistical_scope(
-        &self,
-        path: &Path,
-    ) -> Option<crate::inline_completion::statistical::StatisticalScopeFacts> {
-        if !self.inline_statistical_enabled {
-            return None;
-        }
-        let path = normalize_path(path);
-        let source = self.vfs.source(&path)?;
-        if analysis_source_kind(self.vfs.kind(&path)?) != AnalysisSourceKind::Tua
-            || !crate::inline_completion::within_inline_validation_parse_cap(
-                AnalysisSourceKind::Tua,
-                source.len(),
-            )
-        {
-            return None;
-        }
-        // Scope extraction happens only while publishing successful analysis,
-        // never on the request path. Facts before the first changed character
-        // retain their exact spans. Beyond that boundary the predictor treats
-        // bare identifiers as conservative bound slots, so forward typing does
-        // not trigger analysis or reuse stale declaration classifications.
-        let facts = self.inline_statistical_scopes.borrow();
-        Some(if let Some(entry) = facts.get(&path) {
-            let common_prefix_bytes = if source == entry.source.as_ref() {
-                source.len()
-            } else {
-                source
-                    .chars()
-                    .zip(entry.source.chars())
-                    .take_while(|(current, previous)| current == previous)
-                    .map(|(character, _)| character.len_utf8())
-                    .sum()
-            };
-            entry
-                .facts
-                .clone()
-                .restricted_to_common_prefix(common_prefix_bytes)
-        } else {
-            // Missing analysis facts are not permission to treat identifiers
-            // as globals. The predictor classifies every bare identifier in
-            // this cold source as a bound slot and therefore cannot emit a
-            // project-local name that is absent from the current context.
-            crate::inline_completion::statistical::StatisticalScopeFacts::default()
-                .restricted_to_common_prefix(0)
-        })
-    }
-
-    /// Whether the current source parsed, from the cache only. `None` when the
-    /// cache has no entry for the current source.
-    #[cfg(test)]
-    pub(crate) fn peek_current_source_parses(&self, path: impl AsRef<Path>) -> Option<bool> {
-        self.peek_current_analysis_file(path.as_ref())
-            .map(|file| file.parsed.is_ok())
+    fn peek_stock_lua_parse_errors(&self, path: &Path) -> Option<Vec<Diagnostic>> {
+        let version = self.vfs.source_version(path)?;
+        let cache = self.stock_lua_cache.borrow();
+        let cached = cache.documents.get(path)?;
+        (cached.version == version)
+            .then(|| cached.parsed.as_ref().err().cloned().unwrap_or_default())
     }
 
     /// Capture the immutable, source-local inputs for inline completion. This
@@ -2228,8 +1877,11 @@ impl AnalysisHost {
         let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
-        let baseline_parse_errors = (!adopted)
-            .then(|| self.peek_current_parse_errors(&path))
+        if kind == AnalysisSourceKind::Tua && !adopted {
+            return None;
+        }
+        let baseline_parse_errors = (kind == AnalysisSourceKind::Lua)
+            .then(|| self.peek_stock_lua_parse_errors(&path))
             .flatten();
         self.inline_completion_stats
             .requests
@@ -2246,23 +1898,17 @@ impl AnalysisHost {
         let native_targets = (adopted && (include_project || include_statistical))
             .then(|| self.native_inline_pattern_targets(&path))
             .flatten();
-        let statistical_scope = if !include_statistical {
-            None
-        } else if adopted {
-            if self.inline_statistical_enabled
-                && kind == AnalysisSourceKind::Tua
-                && source.len() <= crate::inline_completion::statistical::MAX_SOURCE_BYTES
-            {
-                self.vfs.source_version(&path).and_then(|version| {
-                    self.project_pattern_corpus
-                        .native_statistical_scope(&path, &source, version)
-                })
-            } else {
-                None
-            }
-        } else {
-            self.peek_current_statistical_scope(&path)
-        };
+        let statistical_scope = (include_statistical
+            && adopted
+            && self.inline_statistical_enabled
+            && kind == AnalysisSourceKind::Tua
+            && crate::inline_completion::within_inline_validation_parse_cap(kind, source.len()))
+        .then(|| {
+            let version = self.vfs.source_version(&path)?;
+            self.project_pattern_corpus
+                .native_statistical_scope(&path, &source, version)
+        })
+        .flatten();
         let project = ((!adopted && (include_project || include_statistical))
             || native_targets.is_some()
             || statistical_scope.is_some())
@@ -2328,6 +1974,9 @@ impl AnalysisHost {
         let include_exact = self.project_pattern_exact_enabled.unwrap_or(true);
         let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
         let include_statistical = self.inline_statistical_enabled;
+        if kind == AnalysisSourceKind::Tua && !adopted {
+            return None;
+        }
         if !include_exact && (!include_statistical || kind != AnalysisSourceKind::Tua) {
             return None;
         }
@@ -2638,104 +2287,5 @@ impl AnalysisHost {
                 |path| self.vfs.source_version(path),
             )
             .unwrap_or_default()
-    }
-
-    fn current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
-        let path = normalize_path(path);
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
-            return None;
-        }
-        let _profile = profile::span_for_path("analysis.current_file", &path);
-        let source = self.vfs.source(&path)?;
-        let kind = analysis_source_kind(self.vfs.kind(&path)?);
-        let source_roots = self.vfs.options().source_roots.clone();
-        Some(self.cache.borrow_mut().cached_file(
-            &path,
-            source,
-            kind,
-            AnalysisBuildContext {
-                config: self.config_for_path(&path),
-                source_roots: &source_roots,
-            },
-        ))
-    }
-
-    fn invalidate_all_analysis(&mut self) {
-        self.cache.borrow_mut().invalidate_all();
-        Arc::make_mut(self.inline_statistical_scopes.get_mut()).clear();
-    }
-
-    fn publish_inline_statistical_scope(&self, path: &Path, file: &AnalysisFile) {
-        if !self.inline_statistical_enabled
-            || file.kind != AnalysisSourceKind::Tua
-            || !crate::inline_completion::within_inline_validation_parse_cap(
-                AnalysisSourceKind::Tua,
-                file.source.len(),
-            )
-        {
-            return;
-        }
-        let Ok(parsed) = &file.parsed else {
-            return;
-        };
-        let Some(scope) = file.scope() else {
-            return;
-        };
-        insert_statistical_scope(
-            Arc::make_mut(&mut self.inline_statistical_scopes.borrow_mut()),
-            path.to_path_buf(),
-            InlineStatisticalScopeEntry {
-                facts:
-                    crate::inline_completion::statistical::StatisticalScopeFacts::from_parsed_scope(
-                        parsed, scope,
-                    ),
-                source: Arc::from(parsed.source.as_str()),
-                // Scheduling priority is not an ownership signal: related
-                // dependencies are also warmed at High priority. Only an
-                // editor overlay is protected from bounded-cache eviction.
-                pinned_open_document: self.vfs.is_open(path),
-            },
-        );
-    }
-}
-
-fn statistical_scope_map_bytes(scopes: &BTreeMap<PathBuf, InlineStatisticalScopeEntry>) -> usize {
-    std::mem::size_of_val(scopes)
-        + scopes
-            .iter()
-            .map(|(path, entry)| {
-                64 + path.as_os_str().len() + entry.source.len() + entry.facts.approximate_bytes()
-            })
-            .sum::<usize>()
-}
-
-fn insert_statistical_scope(
-    scopes: &mut BTreeMap<PathBuf, InlineStatisticalScopeEntry>,
-    path: PathBuf,
-    entry: InlineStatisticalScopeEntry,
-) {
-    let protected = path.clone();
-    scopes.insert(path, entry);
-    while scopes.len() > crate::inline_completion::statistical::MAX_SCOPE_FACT_FILES
-        || statistical_scope_map_bytes(scopes)
-            > crate::inline_completion::statistical::MAX_SCOPE_FACT_BYTES
-    {
-        let Some(last) = scopes
-            .iter()
-            .rev()
-            .find(|(candidate, entry)| **candidate != protected && !entry.pinned_open_document)
-            .map(|(candidate, _)| candidate.clone())
-            .or_else(|| {
-                scopes
-                    .keys()
-                    .rev()
-                    .find(|candidate| **candidate != protected)
-                    .cloned()
-            })
-            .or_else(|| scopes.keys().next_back().cloned())
-        else {
-            break;
-        };
-        scopes.remove(&last);
     }
 }
