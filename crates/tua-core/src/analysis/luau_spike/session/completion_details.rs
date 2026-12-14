@@ -52,6 +52,9 @@ pub struct LuauCompletionFact {
     /// Host-owned lexical ranking signal, never native type evidence.
     #[serde(skip)]
     pub usage_score: u32,
+    /// Byte distance to the checked, visible authored local.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_binding_distance: Option<u32>,
     #[serde(default)]
     pub insert_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +262,8 @@ pub(super) fn validate_completion_metadata(
                     && item.snippet.is_some())
         };
         if !valid_text(label)
+            || (item.local_binding_distance.is_some()
+                && item.kind != LuauCompletionEntryKind::Binding)
             || item
                 .insert_text
                 .as_deref()
@@ -326,6 +331,7 @@ mod tests {
             parentheses: LuauCompletionParentheses::CursorInside,
             indexed_with_self: false,
             usage_score: 0,
+            local_binding_distance: None,
             insert_text: Some("[\"attack-miss\"]".into()),
             filter_text: None,
             snippet: None,

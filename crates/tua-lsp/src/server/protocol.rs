@@ -2208,8 +2208,12 @@ pub(super) fn lsp_native_completion_item(
     };
     let rank = facts.ranking_group();
     let usage = u32::MAX - facts.usage_score;
-    let mut item =
-        json!({"label":label,"kind":kind,"sortText":format!("{rank}{usage:010}{label}")});
+    let distance = facts.local_binding_distance.unwrap_or(u32::MAX);
+    let mut item = json!({
+        "label": label,
+        "kind": kind,
+        "sortText": format!("{rank}{usage:010}{distance:010}{label}"),
+    });
     let detail = detail.or(documentation_snippet.then_some("LuaDoc function documentation"));
     if let Some(detail) = detail {
         item["detail"] = json!(detail);

@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 611 passes, 32 failures and zero timeouts. It
+  643 cases with 612 passes, 31 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -104,6 +104,8 @@ legacy deletion is authorized by a partial spike.
   error, and watched deletion and restoration keep consumer types current.
   Completion and hover use checked receiver types across inferred factories,
   generic structural constraints, LuaCATS files and incomplete imports.
+  Equally ranked completion candidates prioritize the nearest checked
+  local binding and expose the same order in the editor sort keys.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9493,3 +9495,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `ca2fead3dc72401ddccc51c28bd40cd1324ce2b3b836c8102ef42edf3556126e`.
   `comparison.json` SHA
   `58886ed4dd07054db5a5b32d65196dc594a0446b0a5ff75f26111aec0ab91dc9`.
+- Native ordinary completion now uses the checked, visible scope binding
+  and its authored range to break ties between equally ranked items.
+  The source walk is bounded and the existing semantic groups and usage
+  scores keep their priority. The Core order and LSP sort keys agree.
+  Stdio placed the two matching number locals in nearest-first order,
+  replaced only the authored prefix and preserved the native standard
+  library call snippet. The warm request checked zero modules.
+  All 115 selected editor cases passed, including local and game-domain
+  completions. The medium completion ranking smoke passed. The full
+  inventory recovered the ranking case with zero other changes or
+  timeouts. Evidence under `native-local-completion-ranking`:
+  `linked.log` SHA
+  `69689bb253d691cc89c644fadfaaded38d87bdee4c32bf5d81b781c49a43b99a`.
+  `stdio.json` SHA
+  `7abca29ecdab7793a8e3b3fdcbfe4076c169385a953ea9b8e746aa4c81b7cdb6`.
+  `ranking-smoke.log` SHA
+  `4b5be9e876a69ddf30c9dcffd46f50de4d588d323375c08bbfae254cc7ce528f`.
+  `comparison.json` SHA
+  `d822f1eb8880528a663aad2b41a2496571afbf207e14d93284a0d578384efcef`.
+- A separate native navigation probe confirmed imported structural
+  method definitions, documentation, signature help and checked
+  references through an authored type declaration. It exposed remaining
+  gaps for type definition at local declarations and primitive member
+  uses, implementation lookup across structural contracts and
+  cross-module references to runtime globals loaded through a require.
+  Keep those behaviors open before retiring the corresponding legacy
+  fixtures. Evidence under `native-navigation-parity/navigation-probe.json`.

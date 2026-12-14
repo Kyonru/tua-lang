@@ -1299,37 +1299,35 @@ love.graphics.setBlendMode("scr")
     assert_eq!(range_text(source, &screen["textEdit"]["range"]), "\"scr\"");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_sort_text_preserves_server_ranking() {
-    let uri = "file:///tmp/ranked-completion.tua";
-    let source = r#"local classFar = 1
-local classNear = 2
-local value = cl
+    let uri = "file:///tmp/ranked-completion.luau";
+    let source = r#"local rankFar = 1
+local rankNear = 2
+local value = ra
+local angle = math.si
+return value, angle
 "#;
     let output = run_messages(vec![
         initialize_with_completion_label_details(100),
         did_open(uri, source),
-        invoked_completion_request(2, uri, source, "local value = cl"),
+        invoked_completion_request(2, uri, source, "local value = ra"),
+        completion_request(3, uri, source, "math.si"),
     ]);
-    let items = response_with_id(&output, 2)["result"]
-        .as_array()
-        .expect("completion result should be an array");
-    let labels = items
-        .iter()
-        .map(|item| item["label"].as_str().expect("label should be a string"))
-        .collect::<Vec<_>>();
-    let class = items
-        .iter()
-        .find(|item| item["label"] == "class")
-        .expect("class snippet should complete");
-
-    assert_eq!(labels[0], "classNear");
-    assert_eq!(labels[1], "classFar");
-    assert_eq!(items[0]["sortText"], "0000_classNear");
-    assert_eq!(items[1]["sortText"], "0001_classFar");
-    assert_eq!(class["kind"], 15);
-    assert_eq!(class["insertTextFormat"], 2);
-    assert_eq!(class["insertText"], "class ${1:Name} {\n  ${0}\n}");
+    let labels = completion_labels(&output, 2);
+    assert_eq!(&labels[..2], ["rankNear", "rankFar"]);
+    let near = completion_with_label(&output, 2, "rankNear");
+    let far = completion_with_label(&output, 2, "rankFar");
+    assert!(near["sortText"].as_str().unwrap() < far["sortText"].as_str().unwrap());
+    assert_eq!(near["detail"], "number");
+    assert_eq!(far["detail"], "number");
+    assert_eq!(range_text(source, &near["textEdit"]["range"]), "ra");
+    let sin = completion_with_label(&output, 3, "sin");
+    assert_eq!(sin["kind"], 3);
+    assert_eq!(sin["insertTextFormat"], 2);
+    assert_eq!(sin["textEdit"]["newText"], "sin($0)");
 }
+
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn completion_returns_love_callback_snippet_and_conf_fields() {

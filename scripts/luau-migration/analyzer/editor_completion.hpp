@@ -661,6 +661,33 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     const auto tableKey = completeConstructorKeys(module, result, view, cursor, displayTypes, *cancellation);
     if (memberContext && authored)
         *memberContext = memberUsageContext(result, view, cursor);
+    std::map<std::string_view, size_t> localDistances;
+    if (authored && (result.context == AutocompleteContext::Expression || result.context == AutocompleteContext::Statement))
+        if (const auto cursorOffset = view.analysis.offset(cursor))
+        {
+            size_t remaining = maxCompletionItems;
+            for (auto scope = findScopeAtPosition(module, cursor); scope && remaining && !cancellation->requested(); scope = scope->parent)
+                for (const auto& [symbol, binding] : scope->bindings)
+                {
+                    if (!remaining || cancellation->requested())
+                        break;
+                    --remaining;
+                    if (!symbol.local || symbol.local->location.end > cursor)
+                        continue;
+                    const auto candidate = result.entryMap.find(symbol.local->name.value);
+                    if (candidate == result.entryMap.end() || candidate->second.kind != AutocompleteEntryKind::Binding ||
+                        !candidate->second.type || follow(*candidate->second.type) != follow(binding.typeId))
+                        continue;
+                    const auto location = symbol.local->location;
+                    if (const auto start = view.analysis.offset(location.begin); start && *start < *cursorOffset && view.exact(location))
+                    {
+                        const auto distance = *cursorOffset - *start;
+                        const auto [found, inserted] = localDistances.try_emplace(candidate->first, distance);
+                        if (!inserted)
+                            found->second = std::min(found->second, distance);
+                    }
+                }
+        }
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
     const auto identifierToken = docTypeReplacement ? docTypeReplacement : identifierCompletionToken(result, view, cursor);
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
@@ -709,6 +736,8 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             tua_pool::property(callbackTable, name.c_str()).has_value();
         if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey, identifierToken))
         {
+            if (const auto local = localDistances.find(name); local != localDistances.end())
+                (*facts)["localBindingDistance"] = local->second;
             if (loveCallbackReplacement && loveCallbackReplacement->begin < loveCallbackReplacement->end)
                 (*facts)["replacement"] = span(*loveCallbackReplacement);
             if (tableKey && item.kind == AutocompleteEntryKind::Property && !facts->contains("snippet"))

@@ -472,6 +472,8 @@ impl LuauQueryResult {
             (
                 fact.map_or(2, LuauCompletionFact::ranking_group),
                 std::cmp::Reverse(fact.map_or(0, |fact| fact.usage_score)),
+                fact.and_then(|fact| fact.local_binding_distance)
+                    .unwrap_or(u32::MAX),
                 *label,
             )
         });

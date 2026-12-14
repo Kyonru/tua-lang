@@ -217,6 +217,7 @@ fn completion(context: &LuauRequireCompletionContext, literal: &str) -> LuauComp
         parentheses: LuauCompletionParentheses::None,
         indexed_with_self: false,
         usage_score: 0,
+        local_binding_distance: None,
         insert_text: Some(context.quote.literal(literal)),
         filter_text: None,
         snippet: None,
