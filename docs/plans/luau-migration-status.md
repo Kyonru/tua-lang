@@ -7269,10 +7269,17 @@ qualification, and M8 requires a replay using its final HEAD.
 - The marker-free stock Lua ObjectPool graph timed out in the retained
   inventory candidate with both 30- and 180-second stdio request limits.
   The workspace graph route still used a legacy snapshot for that project.
-  A retained-frontend candidate for ECS, ObjectPool, Audio and Signal graphs
-  is in local verification, including explicit runtime imports and overlays.
   `native-stock-game-graph-baseline/probe.log` SHA
   `17ce48c64feb14c63393a8517fba3e844f2de58b67d070aa44b156030eddd925`.
+- ECS, ObjectPool, Audio and Signal graph requests now share the retained
+  workspace route. The linked tests passed for marker-free and adopted
+  Lua-only projects with explicit stock runtime imports and an unsaved
+  pool rename. Twelve stdio graph requests passed across marker-free,
+  adopted Lua-only and mixed-suffix projects. The responses retain the
+  checked pool item and ECS field types, access mode, audio cue and
+  checked Signal payload.
+  `native-stock-game-graph-qualified/partial-report.json` SHA
+  `007bfbef1231778b32ab2b9f59ea8797052cc2c955854df0bca0d2da946345cb`.
 - A focused stdio replay confirmed that `Pla` in a Luau type annotation
   omits the checked exported `Player` completion. The exact `Player`
   diagnostic offers the erased `index<typeof(require(...)), "Player">`
@@ -7308,7 +7315,13 @@ qualification, and M8 requires a replay using its final HEAD.
   The guest received the graph cancellation correction before its Rust
   checks. `m7/docker-host/m8-local-graph-and-luacats/graph-request-cancellation.patch`
   SHA `03573197dcacbfd3196870ba22164f527704d7ea564a9e6ab1402d115952ff4a`.
-  The local replays are pending and do not constitute final host qualification.
+  The local guest passed the Core and LSP compile check, 24 focused Core
+  tests and 12 focused LSP tests. This replay covers the graph and
+  LuaCATS fixes. Final host qualification remains open.
+  `m8-local-graph-and-luacats/reports/core-lsp-check.log` SHA
+  `e702769025e71132e151aa12f25206217bbc7e4dd62c0df8e8885977789e750b`.
+  `m8-local-graph-and-luacats/reports/linked.log` SHA
+  `587080b1770bf0582ebca3954b1ebeb3a2723f419ab80ceb9110524cb8876fc0`.
 - The adopted LÖVE snippet fixture passed initial completion and resolve
   with snippet support absent, disabled, and enabled. The enabled result
   included the `fill` and `line` choices and the typed rectangle arguments.

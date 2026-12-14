@@ -366,9 +366,9 @@ impl LspServer {
                     | "tua/audioGraph"
                     | "tua/objectPoolGraph"
                     | "tua/ecsGraph"
-                    | "tua/assetInventory"
-                    | "tua/localizationCatalog"
-            ) && self.analysis.has_luau_projects())
+            ) && self.analysis.has_luau_game_graph_workspaces())
+            || (matches!(method, "tua/assetInventory" | "tua/localizationCatalog")
+                && self.analysis.has_luau_projects())
     }
 
     pub(super) fn execute_request_with_tokens(
@@ -500,10 +500,10 @@ impl LspServer {
         if matches!(
             request,
             RequestKind::ObjectPoolGraph | RequestKind::EcsGraph
-        ) && self.analysis.has_luau_projects()
+        ) && self.analysis.has_luau_game_graph_workspaces()
         {
             #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_game_graph_response(
+            return self.retained_game_graph_response(
                 id,
                 request == RequestKind::ObjectPoolGraph,
                 tokens,
@@ -515,9 +515,9 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
-        if request == RequestKind::AudioGraph && self.analysis.has_luau_projects() {
+        if request == RequestKind::AudioGraph && self.analysis.has_luau_game_graph_workspaces() {
             #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_audio_graph_response(id, tokens);
+            return self.retained_audio_graph_response(id, tokens);
             #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
@@ -525,9 +525,9 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
-        if request == RequestKind::SignalGraph && self.analysis.has_luau_projects() {
+        if request == RequestKind::SignalGraph && self.analysis.has_luau_game_graph_workspaces() {
             #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_signal_graph_response(id, tokens);
+            return self.retained_signal_graph_response(id, tokens);
             #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
@@ -4784,12 +4784,12 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn adopted_signal_graph_response(
+    fn retained_signal_graph_response(
         &self,
         id: Value,
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
-        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        use tua_core::analysis::luau_spike::LuauEditorOperation;
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(
                 id,
@@ -4797,87 +4797,19 @@ impl LspServer {
                 "Could not allocate native Signal graph cancellation".into(),
             );
         };
-        // The legacy snapshot deliberately contains only legacy project
-        // sources. Adopted graphs are checked lazily in their own one
-        // retained upstream session, never via a legacy semantic route.
-        let project_model = self.analysis.project_model();
-        let snapshot = project_model
-            .as_ref()
-            .is_some_and(|model| {
-                model
-                    .workspaces()
-                    .iter()
-                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
-            })
-            .then(|| {
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            });
-        let mut graph = snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.signal_graph())
-            .unwrap_or_default();
-        if let Some(model) = project_model {
-            let files = self.analysis.file_paths();
-            for workspace in model
-                .workspaces()
-                .iter()
-                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-            {
-                let owned = || {
-                    files.iter().filter(|path| {
-                        self.analysis
-                            .luau_workspace_for_path(path)
-                            .is_some_and(|owner| owner.root() == workspace.root())
-                    })
-                };
-                let entry = owned()
-                    .find(|path| workspace.source_classification(path).is_typed())
-                    .or_else(|| {
-                        owned().find(|path| {
-                            workspace.source_classification(path)
-                                == tua_core::ProjectSourceKind::Lua
-                        })
-                    });
-                let Some(entry) = entry else {
-                    continue;
-                };
-                let analysis = match self.analysis.luau_analysis(
-                    entry,
-                    &[LuauQuery {
-                        id: "signal-graph".into(),
-                        position: SourcePosition { line: 1, column: 1 },
-                        complete: false,
-                        operation: Some(LuauEditorOperation::SignalGraph),
-                        options: None,
-                    }],
-                    cancellation,
-                ) {
-                    Ok(analysis) => analysis,
-                    Err(error) => return adopted_error(id, error),
-                };
-                if analysis.analysis.status != LuauStatus::Checked {
-                    return error_response(
-                        id,
-                        -32603,
-                        format!(
-                            "Upstream Signal graph was not qualified: {:?}",
-                            analysis.analysis.status
-                        ),
-                    );
-                }
-                graph
-                    .events
-                    .extend(analysis.analysis.signal_catalog.graph().events);
-            }
+        let mut graph = tua_core::SignalGraph::default();
+        if let Err(error) = self.analysis.collect_luau_game_graphs(
+            LuauEditorOperation::SignalGraph,
+            cancellation,
+            |analysis| graph.events.extend(analysis.signal_catalog.graph().events),
+        ) {
+            return adopted_error(id, error);
         }
         graph.events.sort_by(|left, right| left.id.cmp(&right.id));
         response(
             id,
             super::protocol::lsp_signal_graph_from_sources(graph, |path| {
-                self.analysis
-                    .luau_source_text(path)
-                    .or_else(|| snapshot.as_ref().and_then(|snapshot| snapshot.source(path)))
+                self.analysis.luau_source_text(path)
             }),
         )
     }
@@ -5021,13 +4953,13 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn adopted_game_graph_response(
+    fn retained_game_graph_response(
         &self,
         id: Value,
         pool: bool,
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
-        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        use tua_core::analysis::luau_spike::LuauEditorOperation;
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(
                 id,
@@ -5035,99 +4967,33 @@ impl LspServer {
                 "Could not allocate native game graph cancellation".into(),
             );
         };
-        // In a mixed workspace merge owned presentation facts only. The
-        // legacy route can never analyze adopted project sources.
-        let model = self.analysis.project_model();
-        let legacy = model
-            .as_ref()
-            .is_some_and(|model| {
-                model
-                    .workspaces()
-                    .iter()
-                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
-            })
-            .then(|| {
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            });
-        let mut pools = if pool {
-            legacy
-                .as_ref()
-                .map(|snapshot| snapshot.object_pool_graph())
-                .unwrap_or_default()
+        let mut pools = tua_core::ObjectPoolGraph::default();
+        let mut ecs = tua_core::EcsGraph::default();
+        let operation = if pool {
+            LuauEditorOperation::ObjectPoolGraph
         } else {
-            tua_core::ObjectPoolGraph::default()
+            LuauEditorOperation::EcsGraph
         };
-        let mut ecs = if pool {
-            tua_core::EcsGraph::default()
-        } else {
-            legacy
-                .as_ref()
-                .map(|snapshot| snapshot.ecs_graph())
-                .unwrap_or_default()
-        };
-        if let Some(model) = model {
-            let files = self.analysis.file_paths();
-            for workspace in model
-                .workspaces()
-                .iter()
-                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-            {
-                let Some(entry) = files.iter().find(|path| {
-                    self.analysis
-                        .luau_workspace_for_path(path)
-                        .is_some_and(|owner| owner.root() == workspace.root())
-                        && workspace.source_classification(path).is_typed()
-                }) else {
-                    continue;
-                };
-                let facts = match self.analysis.luau_analysis(
-                    entry,
-                    &[LuauQuery {
-                        id: "game-graph".into(),
-                        position: SourcePosition { line: 1, column: 1 },
-                        complete: false,
-                        operation: Some(if pool {
-                            LuauEditorOperation::ObjectPoolGraph
-                        } else {
-                            LuauEditorOperation::EcsGraph
-                        }),
-                        options: None,
-                    }],
-                    cancellation,
-                ) {
-                    Ok(facts) => facts,
-                    Err(error) => return adopted_error(id, error),
-                };
-                if facts.analysis.status != LuauStatus::Checked {
-                    return error_response(
-                        id,
-                        -32603,
-                        format!(
-                            "Upstream game graph was not qualified: {:?}",
-                            facts.analysis.status
-                        ),
-                    );
-                }
-                if pool {
-                    let graph = facts.analysis.object_pool_graph;
-                    pools.pools.extend(graph.pools);
-                    pools.operations.extend(graph.operations);
-                    pools.insights.extend(graph.insights);
-                } else {
-                    let graph = facts.analysis.ecs_graph;
-                    ecs.components.extend(graph.components);
-                    ecs.systems.extend(graph.systems);
-                    ecs.queries.extend(graph.queries);
-                    ecs.insights.extend(graph.insights);
-                }
-            }
-        }
-        let source = |path: &std::path::Path| {
+        if let Err(error) =
             self.analysis
-                .luau_source_text(path)
-                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
-        };
+                .collect_luau_game_graphs(operation, cancellation, |analysis| {
+                    if pool {
+                        let graph = analysis.object_pool_graph;
+                        pools.pools.extend(graph.pools);
+                        pools.operations.extend(graph.operations);
+                        pools.insights.extend(graph.insights);
+                    } else {
+                        let graph = analysis.ecs_graph;
+                        ecs.components.extend(graph.components);
+                        ecs.systems.extend(graph.systems);
+                        ecs.queries.extend(graph.queries);
+                        ecs.insights.extend(graph.insights);
+                    }
+                })
+        {
+            return adopted_error(id, error);
+        }
+        let source = |path: &std::path::Path| self.analysis.luau_source_text(path);
         let graph = if pool {
             pools
                 .pools
@@ -5177,12 +5043,12 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn adopted_audio_graph_response(
+    fn retained_audio_graph_response(
         &self,
         id: Value,
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
-        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        use tua_core::analysis::luau_spike::LuauEditorOperation;
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(
                 id,
@@ -5190,74 +5056,16 @@ impl LspServer {
                 "Could not allocate native Audio graph cancellation".into(),
             );
         };
-        // The legacy snapshot excludes adopted project sources. Mixed
-        // workspaces merge owned presentation facts, never run the old
-        // general-purpose checker on a Luau source.
-        let model = self.analysis.project_model();
-        let legacy = model
-            .as_ref()
-            .is_some_and(|model| {
-                model
-                    .workspaces()
-                    .iter()
-                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
-            })
-            .then(|| {
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            });
-        let mut graph = legacy
-            .as_ref()
-            .map(|snapshot| snapshot.audio_graph())
-            .unwrap_or_default();
-        if let Some(model) = model {
-            let files = self.analysis.file_paths();
-            for workspace in model
-                .workspaces()
-                .iter()
-                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-            {
-                let Some(entry) = files.iter().find(|path| {
-                    self.analysis
-                        .luau_workspace_for_path(path)
-                        .is_some_and(|owner| owner.root() == workspace.root())
-                        && workspace.source_classification(path).is_typed()
-                }) else {
-                    continue;
-                };
-                let facts = match self.analysis.luau_analysis(
-                    entry,
-                    &[LuauQuery {
-                        id: "audio-graph".into(),
-                        position: SourcePosition { line: 1, column: 1 },
-                        complete: false,
-                        operation: Some(LuauEditorOperation::AudioGraph),
-                        options: None,
-                    }],
-                    cancellation,
-                ) {
-                    Ok(facts) => facts,
-                    Err(error) => return adopted_error(id, error),
-                };
-                if facts.analysis.status != LuauStatus::Checked {
-                    return error_response(
-                        id,
-                        -32603,
-                        format!(
-                            "Upstream Audio graph was not qualified: {:?}",
-                            facts.analysis.status
-                        ),
-                    );
-                }
-                graph.systems.extend(facts.analysis.audio_graph.systems);
-            }
+        let mut graph = tua_core::AudioGraph::default();
+        if let Err(error) = self.analysis.collect_luau_game_graphs(
+            LuauEditorOperation::AudioGraph,
+            cancellation,
+            |analysis| graph.systems.extend(analysis.audio_graph.systems),
+        ) {
+            return adopted_error(id, error);
         }
         graph.systems.sort_by(|left, right| left.id.cmp(&right.id));
-        let source = |path: &std::path::Path| {
-            self.analysis
-                .luau_source_text(path)
-                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
-        };
+        let source = |path: &std::path::Path| self.analysis.luau_source_text(path);
         if graph
             .systems
             .iter()

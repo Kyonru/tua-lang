@@ -394,6 +394,14 @@ impl AnalysisHost {
         })
     }
 
+    pub(super) fn has_luau_game_graph_workspaces(&self) -> bool {
+        #[cfg(feature = "luau-migration-spike")]
+        if !self.luau_inputs.is_empty() {
+            return true;
+        }
+        self.has_luau_projects()
+    }
+
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
         let workspace = self.owning_workspace(path)?;
         (workspace.config().language == tua_core::ProjectLanguage::Luau
@@ -1163,6 +1171,74 @@ impl AnalysisHost {
             }
         }
         Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn collect_luau_game_graphs(
+        &self,
+        operation: tua_core::analysis::luau_spike::LuauEditorOperation,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+        mut collect: impl FnMut(tua_core::analysis::luau_spike::LuauAnalysis),
+    ) -> Result<(), LuauError> {
+        use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use tua_core::ProjectSourceKind;
+
+        if let Some(error) = &self.project_model_error {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let query = LuauQuery {
+            id: "game-graph".into(),
+            position: SourcePosition { line: 1, column: 1 },
+            complete: false,
+            operation: Some(operation),
+            options: None,
+        };
+        for inputs in self.luau_inputs.values() {
+            let workspace = &inputs.workspace;
+            let output_roots = workspace.analysis_output_roots();
+            let admitted = |path: &&PathBuf| {
+                !workspace.is_ignored(path)
+                    && !workspace.is_type_library_path(path)
+                    && !output_roots.iter().any(|root| path.starts_with(root))
+            };
+            let typed =
+                inputs.paths.iter().filter(admitted).filter(|path| {
+                    workspace.source_classification(path) == ProjectSourceKind::Typed
+                });
+            let stock = inputs
+                .paths
+                .iter()
+                .filter(admitted)
+                .filter(|path| workspace.source_classification(path) == ProjectSourceKind::Lua);
+            let mut opaque_entry = None;
+            for entry in typed.chain(stock) {
+                if cancellation.is_cancelled() {
+                    return Err(LuauError::Cancelled);
+                }
+                let analysis =
+                    match self.luau_analysis(entry, std::slice::from_ref(&query), cancellation) {
+                        Ok(analysis) => analysis.analysis,
+                        Err(error @ LuauError::LuaRuntime { .. }) => {
+                            opaque_entry.get_or_insert(error);
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
+                if analysis.status != LuauStatus::Checked {
+                    return Err(LuauError::Transport(format!(
+                        "Upstream game graph did not return checked facts: {:?}",
+                        analysis.status
+                    )));
+                }
+                collect(analysis);
+                opaque_entry = None;
+                break;
+            }
+            if let Some(error) = opaque_entry {
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     #[cfg(feature = "luau-migration-spike")]
