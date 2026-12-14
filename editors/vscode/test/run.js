@@ -83,8 +83,8 @@ function createWorkspaceFixtures(workspaceOne, workspaceTwo) {
 
   fs.mkdirSync(assetDirectory, { recursive: true });
   fs.mkdirSync(sourceTwo, { recursive: true });
-  fs.writeFileSync(path.join(workspaceOne, "tua.toml"), 'source = "src"\nout = "build"\n');
-  fs.writeFileSync(path.join(workspaceTwo, "tua.toml"), 'source = "src"\nout = "build"\n');
+  fs.writeFileSync(path.join(workspaceOne, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\n');
+  fs.writeFileSync(path.join(workspaceTwo, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\n');
 
   const fixtures = {
     ecs: path.join(sourceOne, "ecs.tua"),
@@ -108,12 +108,19 @@ function createWorkspaceFixtures(workspaceOne, workspaceTwo) {
   fs.writeFileSync(
     fixtures.genericClass,
     [
-      "final class Box<T> {",
-      "  value: T",
-      "  init(value: T) { self.value = value }",
-      "  get(): T { return self.value }",
+      "export type BoxInstance<T> = {",
+      "  value: T,",
+      "  get: (self: BoxInstance<T>) -> T,",
       "}",
-      "export type BoxInstance<T> = Box<T>",
+      "local Box = {}",
+      "function Box.new<T>(value: T): BoxInstance<T>",
+      "  return {",
+      "    value = value,",
+      "    get = function(self)",
+      "      return self.value",
+      "    end,",
+      "  }",
+      "end",
       "return { Box = Box }",
       "",
     ].join("\n"),
@@ -139,10 +146,9 @@ function createWorkspaceFixtures(workspaceOne, workspaceTwo) {
       "local hover_probe = target_value",
       "local call_probe = greet(",
       "local inlay_probe = target_value",
-      'import type { BoxInstance } from "./generic_class"',
       'local BoxModule = require("generic_class")',
       "local imported_box = BoxModule.Box.new(42)",
-      "local typed_box: BoxInstance<number> = imported_box",
+      "local typed_box: BoxModule.BoxInstance<number> = imported_box",
       "local box_field_probe = typed_box.value",
       "local box_method_probe = typed_box:get()",
       "local events = signal()",

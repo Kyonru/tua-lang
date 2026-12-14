@@ -9,7 +9,16 @@ const { waitFor } = require("../../webview/cdp");
 async function verifyDialogueAuthoring(mainPath) {
   const root = path.join(path.dirname(mainPath), "dialogue-authoring");
   fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(path.join(root, "tua.toml"), 'source = "."\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = "en"\npath = "en.lua"\n');
+  fs.writeFileSync(path.join(root, "tua.toml"), `language = "luau"
+source = "."
+
+[i18n]
+enabled = true
+
+[[i18n.catalogs]]
+locale = "en"
+path = "en.lua"
+`);
   const write = (name, source) => fs.writeFileSync(path.join(root, name), source);
   write("en.lua", `return { en = { qualification = { hello = "Hello %{name}", go = "Go", bye = "Bye", taken = "Taken" } } }
 `);
@@ -18,7 +27,7 @@ async function verifyDialogueAuthoring(mainPath) {
   const cast = `return { Guide = { name = "Guide", expressions = { happy = { portrait = "happy.png" } } } }
 `;
   write("characters.tua", cast);
-  write("forward.tua", `return require("characters")
+  write("forward.luau", `return require("characters")
 `);
   write("context.tua", `return Dialogue.context({
   facts = Save.shape(Save.record({ name = Save.string("") })),
@@ -94,11 +103,15 @@ Cast.Guide: Hello %{name}
   await replace(characters, cast);
   await characters.save();
   // Closed imported module deletion and watch-driven rebuild must refresh diagnostics.
-  fs.unlinkSync(path.join(root, "forward.tua"));
-  await waitFor(() => vscode.languages.getDiagnostics(document.uri).some(item => item.message.includes("cannot resolve character module")), "deleted dialogue import", 20000);
-  write("forward.tua", `return require("characters")
+  const missingImport = () => vscode.languages.getDiagnostics(document.uri).some(item =>
+    item.code === "TL4002" && item.message.includes('"forward"') &&
+    document.getText(item.range) === "forward",
+  );
+  fs.unlinkSync(path.join(root, "forward.luau"));
+  await waitFor(missingImport, "deleted dialogue import", 20000);
+  write("forward.luau", `return require("characters")
 `);
-  await waitFor(() => !vscode.languages.getDiagnostics(document.uri).some(item => item.message.includes("cannot resolve character module")), "recreated dialogue import", 20000);
+  await waitFor(() => !missingImport(), "recreated dialogue import", 20000);
   await completion("Cast.Gu", "Guide");
   const branch = `@dialogue 1
 @context "context"

@@ -10311,3 +10311,37 @@ qualification, and M8 requires a replay using its final HEAD.
   passed the existing stock Lua and unsaved module update cases. Under
   `retirement/installed-hover-qualification`, `sidebar-luau-final-fixture.log`
   SHA `d091be2a03b29143b3a6a25d40f2731cdce3727b3443dffe5aa1db0af77d8cf4`.
+
+### Replay the standard-Luau editor fixtures
+
+- The installed real-server suite now exercises structural records, generic
+  factories, and recursive declaration modules written in standard Luau.
+  It verifies contextual completion, navigation, cross-file rename, source
+  and range format commands, on-type safety, and actual format-on-save.
+  The isolated workbench focuses its text input before commands that
+  require editor focus. Dialogue toolbar edits then passed Undo and Redo.
+- Dialogue authoring now uses a marked project and a closed `.luau`
+  forwarding module. Actual deletion and recreation produced and cleared
+  TL4002 at the authored import, and restored character completion.
+  Overlay navigation, catalog rename conflicts, preview refresh, and
+  the remaining real-server assertions passed. The mock host suite passed
+  with the standardized fixtures.
+- The CI profiler now validates the diagnostic-only lint example with its
+  expected TL4002 while continuing the positive workload across the
+  buildable examples. The complete example profile passed.
+- Under `retirement/installed-hover-qualification`,
+  `real-server-authored-span-dialogue.log` SHA
+  `c0390d69ed18b5a5b665414c884ba0686a1e3798fe70e76bccb90f387271398c`,
+  `mock-host-final-fixtures.log` SHA
+  `52a3b4b87b4de35b41ff4812e6451ef0fee7c40a12c3b59dd1b2c23116cee7a0`,
+  and `profile-examples.json` SHA
+  `3991a76c4ca3e41f12ef8fcdee09c4acdfcaf3788614b689252c56c6db429005`.
+- Under `retirement/final-664b8e76/intel`, explicit x64 selection passed
+  the extracted package with the original smoke deadlines
+  (`translated-package-smoke-explicit-arch.log`, SHA
+  `d1b3e6a21303eb9657730d449a3caa5aedeb72a902ca658067ffd5f204b040b7`).
+  The separate stock Intel runtime passed standalone and fused execution.
+  The translated editor proved its x64 extension host and passed the
+  semantic and preview cases through the untitled UTF-16 editor. It timed
+  out waiting for the stock LÖVE Run marker. The installed runtime gate
+  remains open for local Intel qualification.

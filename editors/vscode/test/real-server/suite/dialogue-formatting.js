@@ -44,6 +44,10 @@ async function verifyDialogueFormatting(mainPath) {
     await browser.evaluate(`${buttons}.find(element => element.getAttribute('aria-label').includes(${JSON.stringify(name)})).click()`);
     await waitFor(() => document.getText() === source.replace("café", expected), `toggle ${name}`, 10000);
   }
+  async function undoOrRedo(redo) {
+    await browser.focusActiveTextEditor();
+    await vscode.commands.executeCommand(redo ? "default:redo" : "default:undo");
+  }
   try {
     await disabled();
     editor.selection = new vscode.Selection(end, start);
@@ -58,10 +62,16 @@ async function verifyDialogueFormatting(mainPath) {
     }
     await click("Emphasis", "[style=thought]café[/style]");
     await ready(["Italic"]);
-    await vscode.commands.executeCommand("undo");
-    assert.equal(document.getText(), source.replace("café", "[style=thought][em]café[/em][/style]"));
-    await vscode.commands.executeCommand("redo");
-    assert.equal(document.getText(), source.replace("café", "[style=thought]café[/style]"));
+    await undoOrRedo(false);
+    await waitFor(
+      () => document.getText() === source.replace("café", "[style=thought][em]café[/em][/style]"),
+      "undo to restore the inner emphasis mark", 10000,
+    );
+    await undoOrRedo(true);
+    await waitFor(
+      () => document.getText() === source.replace("café", "[style=thought]café[/style]"),
+      "redo to remove the inner emphasis mark again", 10000,
+    );
     const beforeWrongUri = document.getText();
     assert.equal(await vscode.commands.executeCommand("tua.dialogue.format.emphasis", vscode.Uri.file(mainPath)), false);
     assert.equal(document.getText(), beforeWrongUri, "another editor's title action cannot edit this selection");
