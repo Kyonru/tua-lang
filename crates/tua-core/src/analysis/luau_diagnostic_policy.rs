@@ -2,7 +2,7 @@
 //! diagnostics are produced by Luau, never by the legacy semantic engine.
 use crate::{DiagnosticCode as Code, DiagnosticsConfig};
 
-use super::luau_spike::{LuauDiagnosticPolicy, LuauSourceLintOptions};
+use super::luau_spike::{LuauAssignmentLintSelection, LuauDiagnosticPolicy, LuauSourceLintOptions};
 
 const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
@@ -47,6 +47,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
         "ForRange" => Code::LINT_FOR_RANGE,
         "UnbalancedAssignment" => Code::LINT_ASSIGNMENT_ARITY,
+        "TuaUnbalancedLocalDeclaration" => Code::LINT_LOCAL_DECLARATION_ARITY,
         "ImplicitReturn" => Code::LINT_IMPLICIT_RETURN,
         "DuplicateLocal" => Code::LINT_DUPLICATE_LOCAL,
         "FormatString" => Code::LINT_FORMAT_STRING,
@@ -82,6 +83,11 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         unscoped_global_writes: config.rules,
         preferred_module_shadows: config.rules,
         self_assignments: config.self_assignments,
+        assignment_lints: match (config.assignment_arity, config.local_declaration_arity) {
+            (true, false) => Some(LuauAssignmentLintSelection::Assignments),
+            (false, true) => Some(LuauAssignmentLintSelection::Declarations),
+            _ => None,
+        },
         source_lints: (config.max_cyclomatic_complexity > 0
             || config.divide_by_zero
             || config.almost_swapped

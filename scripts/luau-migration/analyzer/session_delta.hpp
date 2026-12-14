@@ -204,6 +204,12 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
         if (policy.contains("fatal")) unsignedInteger(policy.at("fatal"));
         if (policy.contains("typeErrors")) policy.at("typeErrors").get<bool>();
         if (policy.contains("lintErrors")) policy.at("lintErrors").get<bool>();
+        if (policy.contains("assignmentLints"))
+        {
+            const auto selection = identifier(policy.at("assignmentLints"));
+            if (selection != "assignments" && selection != "declarations")
+                throw std::runtime_error("Invalid assignment lint selection");
+        }
         if (policy.contains("sourceLints"))
         {
             const auto& lints = policy.at("sourceLints");

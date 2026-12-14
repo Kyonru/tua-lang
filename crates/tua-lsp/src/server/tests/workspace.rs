@@ -1469,6 +1469,68 @@ print(complex(true, false), divided, left, right, mixed)
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn did_change_configuration_can_select_assignment_lints_independently() {
+    let temp = TempProject::new("configuration-assignment-lint-selection");
+    let source = r#"local function pair()
+    return 1, 2
+end
+
+local first, second = 1
+first = 1, 2
+local left, right = pair()
+return first, second, left, right
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    for (id, settings, expected, statement) in [
+        (
+            3,
+            json!({ "localDeclarationArity": true }),
+            "TL4028",
+            "local first, second = 1",
+        ),
+        (
+            4,
+            json!({ "assignmentArity": true }),
+            "TL4027",
+            "first = 1, 2",
+        ),
+    ] {
+        server.send(did_change_configuration(json!({ "diagnostics": settings })));
+        server.send(text_document_diagnostic_request(id, &uri));
+        let diagnostics = document_diagnostic_items(server.output(), id);
+        assert_eq!(diagnostic_codes(&diagnostics), [expected]);
+        assert_eq!(range_text(source, &diagnostics[0]["range"]), statement);
+    }
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "assignmentArity": true, "localDeclarationArity": true }
+    })));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL4028", "TL4027"]
+    );
+
+    let ignored = format!("--!nolint UnbalancedAssignment\n{source}");
+    server.send(did_change(&uri, &ignored, 2));
+    server.send(text_document_diagnostic_request(6, &uri));
+    assert!(document_diagnostic_items(server.output(), 6).is_empty());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_optional_source_lints() {
     let temp = TempProject::new("configuration-optional-source-lints");
     let source = r#"local function choose(first: boolean, second: boolean)

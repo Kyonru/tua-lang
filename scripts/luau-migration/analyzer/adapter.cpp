@@ -2945,12 +2945,39 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // Upstream owns lint filtering (including --!nolint) and fatal
         // classification. Publish the entry's retained exact lint facts.
         const auto usage = session.typeUsage.find(entry);
+        const auto lintSource = frontend.getSourceModule(entry);
+        const auto assignmentLints = authoredDiagnosticPolicy(session, entry).value("assignmentLints", std::string{});
         auto addLint = [&](const LintWarning& lint, const char* severity) {
             if (lint.code == LintWarning::Code_ImportUnused && usage != session.typeUsage.end() &&
                 usage->second.usedImports.count(lint.location.begin))
                 return;
+            const char* code = LintWarning::getName(lint.code);
+            if (lint.code == LintWarning::Code_UnbalancedAssignment && lintSource)
+            {
+                // The pinned linter uses one code for both statement kinds.
+                // Use its exact source location to honor the two Tua options.
+                const auto ancestry = findAstAncestryOfPosition(*lintSource, lint.location.begin, true);
+                for (auto it = ancestry.rbegin(); it != ancestry.rend(); ++it)
+                {
+                    if ((*it)->location != lint.location)
+                        continue;
+                    if ((*it)->is<AstStatLocal>())
+                    {
+                        if (assignmentLints == "assignments")
+                            return;
+                        code = "TuaUnbalancedLocalDeclaration";
+                        break;
+                    }
+                    if ((*it)->is<AstStatAssign>())
+                    {
+                        if (assignmentLints == "declarations")
+                            return;
+                        break;
+                    }
+                }
+            }
             auto item = diagnostic(entry, "lint", lint.location, lint.text);
-            item["code"] = LintWarning::getName(lint.code);
+            item["code"] = code;
             item["severity"] = severity;
             diagnostics.push_back(std::move(item));
         };

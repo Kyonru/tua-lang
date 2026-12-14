@@ -7674,3 +7674,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `6c7c8a91b09b02e4993e9b8fde071c68be1a3c7edb0b5ea3144a4648aa365363`.
   Continue with independent local declaration and assignment warning
   selection and the remaining editor fixture inventory.
+- Assignment arity now preserves `TL4027` for assignments and
+  `TL4028` for local declarations. Both use the pinned Luau warning,
+  classified by its exact AST span. The two options work independently.
+  The native replay kept unchanged sources validated and reported zero
+  checked modules on a warm repeat. Four focused editor tests passed.
+  CLI, LSP, API and MCP agreed on both codes, and the LSP control verified
+  Luau's warning suppression. The formatted source checked, built and
+  printed `2 nil 4 5` using Lua 5.1 and LuaJIT.
+  `native-assignment-lint-parity/native-cases.json` SHA
+  `1e07c34b3cc25900c35fe783c7e6a885edc454488f0fbbce55031794db973bc2`.
+  `native-assignment-lint-parity/linked.log` SHA
+  `f1abb32cf685e9e9b1fce99d1b029c030bd71d31a218717b086c340d91d1d482`.
+  `native-assignment-lint-parity/report.json` SHA
+  `3e76c31a2b5a3d8789129cc676da96a0c68bd851b0bccba70c97939f2c894b38`.
+  Two superseded debug CLI copies for the value-import replays were
+  removed to reclaim 314 MiB for native builds. Their commits, native
+  archives and recorded test results are available for reproduction.
