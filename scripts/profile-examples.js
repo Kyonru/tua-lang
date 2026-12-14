@@ -109,15 +109,16 @@ const outputPath = path.resolve(
 
 function profileCliProject(project) {
   const metrics = [];
+  const diagnosticOnly = project.relativeRoot === "examples/linter";
   const commands = [
-    {
+    ...(!diagnosticOnly ? [{
       label: "check",
       args: ["check"],
       trace: true,
       tempCopy: true,
       acceptedDiagnostics:
         project.name === "audio-system" ? [{ severity: "warning", code: "TL2012" }] : [],
-    },
+    }] : []),
     {
       label: "lint",
       args: ["lint"],
@@ -125,9 +126,10 @@ function profileCliProject(project) {
       tempCopy: true,
       prepareGeneratedSources: true,
       acceptDiagnosticExit: true,
+      expectedMissingModule: diagnosticOnly ? "missing_for_linter_example" : undefined,
     },
     { label: "fmt --check", args: ["fmt", "--check"], trace: false, tempCopy: true },
-    { label: "build", args: ["build"], trace: false, tempCopy: true },
+    ...(!diagnosticOnly ? [{ label: "build", args: ["build"], trace: false, tempCopy: true }] : []),
   ];
 
   for (const item of commands) {
@@ -217,8 +219,15 @@ function runCliCommand(project, item) {
     (diagnosticTrace !== null || (reportedDiagnostics.length > 0 &&
       reportedDiagnostics.every(({ severity }) => severity !== "error")));
   const expectedDiagnosticExit = result.status === 1 && (acceptedLintExit || acceptedDiagnosticExit);
+  const reportedErrors = reportedDiagnostics.filter(({ severity }) => severity === "error");
+  const acceptedFixtureExit = result.status === 1 &&
+    reportedErrors.length === 1 && reportedErrors[0].code === "TL4002" &&
+    stderr.includes(`Cannot resolve module "${item.expectedMissingModule}"`);
+  const succeeded = item.expectedMissingModule
+    ? acceptedFixtureExit
+    : result.status === 0 || expectedDiagnosticExit;
 
-  if (result.status !== 0 && !expectedDiagnosticExit) {
+  if (!succeeded) {
     throw new Error(
       `${project.name}: tua ${item.args.join(" ")} failed with ${result.status}\n` +
         `${result.stdout || ""}${result.stderr || ""}`,
