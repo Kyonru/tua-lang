@@ -16,6 +16,9 @@
 #include <Luau/Parser.h>
 #include <Luau/ToString.h>
 #include <Luau/TypeArena.h>
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+#include <Luau/VisitType.h>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -1558,6 +1561,78 @@ void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockRuntime
     config.globals = policy.value("globals", std::vector<std::string>{});
 }
 
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+struct ImportRecoveryTypes : TypeOnceVisitor
+{
+    static constexpr size_t maxTypes = 4096;
+    size_t inspected = 0;
+    bool hasError = false;
+
+    ImportRecoveryTypes()
+        : TypeOnceVisitor("Tua import recovery", true)
+    {
+    }
+
+    bool visit(TypeId type) override
+    {
+        return !hasError && inspected++ < maxTypes && !type->persistent;
+    }
+
+    bool visit(TypePackId pack) override
+    {
+        return !hasError && inspected++ < maxTypes && !pack->persistent;
+    }
+
+    bool visit(TypeId, const ErrorType&) override
+    {
+        hasError = true;
+        return false;
+    }
+
+    bool visit(TypePackId, const ErrorTypePack&) override
+    {
+        hasError = true;
+        return false;
+    }
+};
+
+bool incompletePublicInterface(const Module& module)
+{
+    if (!module.returnType || !first(module.returnType))
+        return true;
+    ImportRecoveryTypes types;
+    try
+    {
+        types.traverse(module.returnType);
+        for (const auto& [_, alias] : module.exportedTypeBindings)
+        {
+            if (types.hasError || types.inspected >= ImportRecoveryTypes::maxTypes)
+                break;
+            types.traverse(alias.type);
+            for (const auto& parameter : alias.typeParams)
+                if (parameter.defaultValue)
+                    types.traverse(*parameter.defaultValue);
+            for (const auto& parameter : alias.typePackParams)
+                if (parameter.defaultValue)
+                    types.traverse(*parameter.defaultValue);
+        }
+    }
+    catch (const RecursionLimitException&)
+    {
+        // Prefer the current interface when the scan cannot establish an error.
+    }
+    return types.hasError;
+}
+#endif
+
+struct RetainedImportInterface
+{
+    ModulePtr module;
+    std::string source;
+    size_t unchangedPrefix = 0;
+    bool inUse = false;
+};
+
 struct Session
 {
     // Destruction order matters: Frontend can reference these resolver/config
@@ -1616,6 +1691,7 @@ struct Session
     std::map<ModuleName, Json> documentGuidance;
     std::map<ModuleName, std::vector<tua_runtime_type::Finding>> runtimeTypeFindings;
     std::map<ModuleName, tua_local_reads::Findings> initializationReads;
+    std::map<ModuleName, RetainedImportInterface> incompleteImportInterfaces;
     std::map<ModuleName, tua_editor::TypeUsageFacts> typeUsage;
     std::map<ModuleName, tua_editor::ValueImportBindings> valueImportBindings;
     tua_audio::GraphIndex audioGraph;
@@ -1660,6 +1736,7 @@ struct Session
         poolGraph.reset();
         ecsGraph.reset();
         frontend.reset();
+        incompleteImportInterfaces.clear();
         runtimeGlobalImports.owners.clear();
     }
 };
@@ -2383,6 +2460,44 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
         else
         {
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+            for (const auto& module : changed)
+            {
+                const auto validated = session.validated.find("authored:" + module);
+                const bool incomplete = allowIncomplete && roles.value(module, "authored") == "authored" &&
+                    validated != session.validated.end() &&
+                    std::any_of(validated->second.syntaxDiagnostics.begin(), validated->second.syntaxDiagnostics.end(),
+                        [](const Json& diagnostic) { return diagnostic.at("origin") == "syntax"; });
+                if (!incomplete)
+                {
+                    session.incompleteImportInterfaces.erase(module);
+                    continue;
+                }
+                auto retained = session.incompleteImportInterfaces.find(module);
+                if (retained == session.incompleteImportInterfaces.end() || !retained->second.inUse)
+                {
+                    const auto previousText = session.resolver.sources.find(module);
+                    const auto previousSource = session.frontend->getSourceModule(module);
+                    const auto previous = session.frontend->moduleResolver.getModule(module);
+                    const bool wasRecovered = retained != session.incompleteImportInterfaces.end();
+                    if (previousText != session.resolver.sources.end() && previousSource && previous &&
+                        previous->type == SourceCode::Module && previous->retainedImportInterfaces.empty() &&
+                        (wasRecovered || (previousSource->parseErrors.empty() && previous->errors.empty() &&
+                            !incompletePublicInterface(*previous))))
+                    {
+                        retained = session.incompleteImportInterfaces.insert_or_assign(
+                            module, RetainedImportInterface{previous, previousText->second}).first;
+                    }
+                }
+                if (retained != session.incompleteImportInterfaces.end())
+                {
+                    const auto& original = retained->second.source;
+                    const auto& current = resolver.sources.at(module);
+                    const auto matching = std::mismatch(original.begin(), original.end(), current.begin(), current.end());
+                    retained->second.unchangedPrefix = static_cast<size_t>(matching.first - original.begin());
+                }
+            }
+#endif
             // Existing resolver object stays at the same address; update only its
             // immutable source values and explicit edges, then dirty changed IDs.
             session.resolver = std::move(resolver);
@@ -2457,6 +2572,19 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
     }
     auto& frontend = *session.frontend;
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+    request.erase("retainedImportPrefixes");
+    frontend.options.checkedImportInterface = nullptr;
+    if (allowIncomplete && !session.incompleteImportInterfaces.empty())
+    {
+        frontend.options.checkedImportInterface = [&session](const ModuleName& importer, const ModuleName& target) -> ModulePtr {
+            const auto contract = session.incompleteImportInterfaces.find(target);
+            if (importer != target && contract != session.incompleteImportInterfaces.end() && contract->second.inUse)
+                return contract->second.module;
+            return nullptr;
+        };
+    }
+#endif
 #ifdef TUA_LUAU_DATAFLOW_OBSERVER
     frontend.options.dataFlowGraphObserver = nullptr;
     if (production)
@@ -2567,6 +2695,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
         metrics["checkedModules"].push_back(source.name);
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+        if (const auto contract = session.incompleteImportInterfaces.find(source.name);
+            contract != session.incompleteImportInterfaces.end())
+            contract->second.inUse = !source.parseErrors.empty() && incompletePublicInterface(module);
+        if (!module.retainedImportInterfaces.empty())
+        {
+            auto names = Json::array();
+            for (const auto& contract : module.retainedImportInterfaces)
+                names.push_back(contract->name);
+            metrics["checkedRetainedImportInterfaces"][source.name] = std::move(names);
+        }
+#endif
         if (production)
         {
             session.gameInspections.erase(source.name);
@@ -2867,6 +3007,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 events = std::move(unique);
             }
     }
+#ifdef TUA_LUAU_CHECKED_IMPORT_INTERFACE
+    if (allowIncomplete)
+        for (const auto& [name, contract] : session.incompleteImportInterfaces)
+            if (contract.inUse)
+                request["retainedImportPrefixes"][name] = contract.unchangedPrefix;
+#endif
     // Upstream has finished its final checker pass. Re-attach exact native
     // expectations only in freshly checked modules; also retain diagnostic
     // ownership for upstream secondary errors that omit moduleName.
@@ -3428,7 +3574,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             // packs, which ordinary expression ancestry skips.
             const auto ancestry = findAncestryAtPositionForAutocomplete(*source, position);
             const auto operation = query.value("operation", "");
-            tua_editor::LocationCollector locations{projection, request.at("sources")};
+            tua_editor::LocationCollector locations{projection, request};
             for (auto node = ancestry.rbegin(); node != ancestry.rend(); ++node)
                 if (const auto type = (*node)->as<AstTypeReference>();
                     type && type->prefix && type->nameLocation.containsClosed(position))
@@ -3518,7 +3664,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                         hoverSelection = alias->selection;
                         if (roles.value(alias->module, "authored") == "authored")
                         {
-                            tua_editor::LocationCollector origin{projection, request.at("sources")};
+                            tua_editor::LocationCollector origin{projection, request};
                             origin.add(alias->module, declaration->location);
                             if (origin.locations.size() == 1)
                                 result["authoredAliasHover"] = std::move(origin.locations.front());
@@ -3594,7 +3740,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                                 const auto& origin = origins.locations.front();
                                 if (origin.module != entry && roles.value(origin.module, "authored") != "host-interface")
                                 {
-                                    tua_editor::LocationCollector target{projection, request.at("sources")};
+                                    tua_editor::LocationCollector target{projection, request};
                                     target.add(origin.module, origin.declaration);
                                     if (target.locations.size() == 1)
                                         result["authoredMemberHover"] = std::move(target.locations.front());
@@ -3819,7 +3965,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 Json fact = nullptr;
                 if (location && type)
                 {
-                    tua_editor::LocationCollector selected{projection, request.at("sources")};
+                    tua_editor::LocationCollector selected{projection, request};
                     selected.add(entry, *location);
                     if (selected.locations.size() == 1)
                     {
@@ -3834,7 +3980,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                             fact["bindingType"] = editorTypeLabel(binding->typeId);
                         if (const auto annotation = tua_editor::explicitAnyReceiver(*module, selection.getExpr()))
                         {
-                            tua_editor::LocationCollector origin{projection, request.at("sources")};
+                            tua_editor::LocationCollector origin{projection, request};
                             origin.add(entry, *annotation);
                             if (origin.locations.size() == 1)
                                 fact["explicitAnyReceiver"] = std::move(origin.locations.front());

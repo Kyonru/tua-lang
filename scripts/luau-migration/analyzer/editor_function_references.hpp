@@ -167,7 +167,7 @@ inline std::optional<Json> exportedFunctionReferences(Frontend& frontend, const 
         return unqualified("Exported function has no exact authored declaration item");
     const auto declared = declaration->at("selectionRange");
     const bool includeDeclaration = query.value("includeDeclaration", false);
-    LocationCollector collector{projection,request.at("sources")};
+    LocationCollector collector{projection,request};
     if (includeDeclaration)
         collector.locations.push_back({{"module",target->module},{"span",declared}});
     size_t visited = 0;

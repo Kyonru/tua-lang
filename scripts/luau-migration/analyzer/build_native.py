@@ -16,6 +16,7 @@ PINS = json.loads((HERE / "pins.json").read_text())
 sys.path.insert(0, str(HERE / "native"))
 from prepare_context import prepare  # noqa: E402
 from prepare_assignment_packs import prepare_assignment_packs  # noqa: E402
+from prepare_checked_import_interface import prepare_checked_import_interface  # noqa: E402
 from prepare_dataflow_observer import prepare_dataflow_observer  # noqa: E402
 from prepare_ordered import prepare_ordered  # noqa: E402
 from prepare_required_operands import prepare_required_operands  # noqa: E402
@@ -94,7 +95,9 @@ def main():
         iteration = work / "checker-iteration"
         prepare_single_binding_iteration(luau, iteration)
         prepare_assignment_packs(iteration, context)
-        prepare_dataflow_observer(luau, context)
+        observed = work / "dataflow-observer"
+        prepare_dataflow_observer(luau, observed)
+        prepare_checked_import_interface(luau, observed, context)
         prepare_table_type_recovery(luau, context)
         readonly = prepare_readonly(luau, context, work / "context-readonly")
         options = [

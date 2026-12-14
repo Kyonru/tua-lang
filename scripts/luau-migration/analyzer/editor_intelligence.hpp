@@ -141,10 +141,26 @@ inline std::optional<Json> exactProjectedSpan(const tua_domain_spike::ProjectedS
 
 struct LocationCollector
 {
+    enum class Origin
+    {
+        CheckedType,
+        CurrentDeclaration,
+        ModuleEntry,
+    };
+
     const tua_domain_spike::ProjectionMapping& projection;
     const Json& sources;
+    const std::string& entry;
+    const Json* importPrefixes = nullptr;
     Json locations = Json::array();
     Json omissions = Json::array();
+
+    LocationCollector(const tua_domain_spike::ProjectionMapping& projection, const Json& request)
+        : projection(projection), sources(request.at("sources")), entry(request.at("entry").get_ref<const std::string&>())
+    {
+        if (const auto prefixes = request.find("retainedImportPrefixes"); prefixes != request.end() && prefixes->is_object())
+            importPrefixes = &*prefixes;
+    }
 
     void omit(const std::optional<ModuleName>& module, const std::string& reason)
     {
@@ -157,7 +173,7 @@ struct LocationCollector
             omissions.push_back(std::move(value));
     }
 
-    void add(const std::optional<ModuleName>& module, const Location& location, bool moduleEntry = false)
+    void add(const std::optional<ModuleName>& module, const Location& location, Origin origin = Origin::CheckedType)
     {
         if (!module || module->empty())
         {
@@ -170,13 +186,23 @@ struct LocationCollector
             return;
         }
         Json targetSpan = span(location);
-        if (!moduleEntry)
+        if (origin != Origin::ModuleEntry)
         {
             if (!(location.begin < location.end))
             {
                 omit(module, "Upstream declaration location is empty");
                 return;
             }
+            if (origin == Origin::CheckedType && importPrefixes && *module != entry)
+                if (const auto prefix = importPrefixes->find(*module); prefix != importPrefixes->end())
+                {
+                    const auto interval = exactSourceInterval(sources.at(*module).get_ref<const std::string&>(), location);
+                    if (!interval || interval->second > prefix->get<size_t>())
+                    {
+                        omit(module, "Retained import declaration has no exact range in the current provider");
+                        return;
+                    }
+                }
             auto projected = projection.modules.find(*module);
             if (projection.applied && projected != projection.modules.end())
             {
@@ -195,7 +221,7 @@ struct LocationCollector
             }
         }
         Json value{{"module", *module}, {"span", std::move(targetSpan)}};
-        if (moduleEntry)
+        if (origin == Origin::ModuleEntry)
             value["moduleEntry"] = true;
         if (locations.size() >= maxEditorLocations)
             throw std::runtime_error("Editor navigation location limit exceeded");
@@ -253,7 +279,7 @@ inline bool typeAliasTarget(Frontend& frontend, const Module& module, const Modu
         if (imported->exportedTypeBindings.count(type.name.value))
             if (auto location = aliasNameLocation(*imported->getModuleScope(), type.name.value))
             {
-                result.add(owner, *location);
+                result.add(owner, *location, LocationCollector::Origin::CurrentDeclaration);
                 return true;
             }
     }
@@ -437,7 +463,7 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
     const ModuleName& entry, Position position, const std::string& operation,
     const tua_domain_spike::ProjectionMapping& projection, const Json& request)
 {
-    LocationCollector locations{projection, request.at("sources")};
+    LocationCollector locations{projection, request};
     const bool typeDefinition = operation == "type-definition";
     auto chain = findAstAncestryOfPosition(source, position, true);
     if (chain.empty())
@@ -549,7 +575,8 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
                 for (const auto& edge : request.at("edges"))
                     if (edge.at("from") == entry && edge.at("literal") == literal)
                     {
-                        locations.add(edge.at("to").get<ModuleName>(), Location(Position(0, 0), Position(0, 0)), true);
+                        locations.add(edge.at("to").get<ModuleName>(), Location(Position(0, 0), Position(0, 0)),
+                            LocationCollector::Origin::ModuleEntry);
                         return std::move(locations).finish(operation);
                     }
             }

@@ -159,7 +159,7 @@ inline std::optional<Json> forwardedTypeDefinition(Frontend& frontend, const Mod
         {
             if (visited.size() == 1)
                 return std::nullopt;
-            LocationCollector locations{projection, request.at("sources")};
+            LocationCollector locations{projection, request};
             locations.add(alias->module, declaration->nameLocation);
             if (locations.locations.empty())
                 return std::nullopt;
@@ -311,7 +311,7 @@ inline std::optional<Json> genericReferenceDetails(const Module& module, const S
         return unqualified("Generic references and rename require valid source syntax");
     if (generatedSpan(projection, entry, binding->declaration) || generatedSpan(projection, entry, binding->selection))
         return unqualified("Generic binding has no exact authored range");
-    LocationCollector collector{projection, request.at("sources")};
+    LocationCollector collector{projection, request};
     if (operation == "prepare-rename")
     {
         collector.add(entry, binding->selection);
@@ -487,7 +487,7 @@ inline std::optional<Json> typeReferenceDetails(Frontend& frontend, const Module
     const bool prepare = operation == "prepare-rename";
     if ((rename || prepare) && roles.value(identity->module, "authored") != "authored")
         return unqualified("Generated type interface has no exact authored rename contract");
-    LocationCollector collector{projection, request.at("sources")};
+    LocationCollector collector{projection, request};
     if (prepare)
     {
         if (!source.parseErrors.empty())

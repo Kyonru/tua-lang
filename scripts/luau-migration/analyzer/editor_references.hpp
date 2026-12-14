@@ -266,7 +266,7 @@ inline Json lexicalReferenceDetails(const SourceModule& source, const ModuleName
     const Json& facts, const Json& query)
 {
     const auto target = lexicalTarget(source, position, facts);
-    LocationCollector collector{projection, request.at("sources")};
+    LocationCollector collector{projection, request};
     const auto unqualified = [&](const std::string& reason) {
         if (operation == "references")
             return Json{{"kind", operation}, {"locations", Json::array()}, {"omittedTargets", Json::array({{{"reason", reason}}})}};

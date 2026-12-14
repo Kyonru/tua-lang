@@ -38,11 +38,15 @@ file(SHA256 "${TUA_ORIGINAL_FRONTEND}" original_frontend_sha)
 file(SHA256 "${TUA_CONTEXT_FRONTEND}" context_frontend_sha)
 file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Frontend.h" original_frontend_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Frontend.h" context_frontend_header_sha)
+file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Module.h" original_module_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Module.h" context_module_header_sha)
 if(NOT original_frontend_sha STREQUAL "40f524be83bb3c150262cf2e137c795e326bd399dfc0015e75d57ca37bcdde9f" OR
-   NOT context_frontend_sha STREQUAL "8c9471f4fd057d9e39a85cff19a2eb58ceb75a20eb0c72754b1775da84707368" OR
+   NOT context_frontend_sha STREQUAL "606caaabf30c69bf0fc860c815f1f7fc9bed483259f59ddf1728dc604a41c6bd" OR
    NOT original_frontend_header_sha STREQUAL "621e4146c33d2ed0ff5b18cdd47f3c4514be37a9e9d9d27d9cc6b3aa46f6f50c" OR
-   NOT context_frontend_header_sha STREQUAL "06b489ec228e26d3b139e6ddb7d446d8647d2825a32992b137906afbdcaa339d")
-    message(FATAL_ERROR "Pinned dataflow observer source differs; use verified preparation")
+   NOT context_frontend_header_sha STREQUAL "c7a15ef0aab8f61ef1956f55b77c93193ef9b2531a804ea179b14062106eba79" OR
+   NOT original_module_header_sha STREQUAL "8611188eefff5c44b260babb27878ec30d9c2fde5030ea67e8947492297a7e10" OR
+   NOT context_module_header_sha STREQUAL "7d99bc08422fb76ef56636e114fd875757c49f1206e0177e267213eec7c22ef8")
+    message(FATAL_ERROR "Pinned checked Frontend sources differ; use verified preparation")
 endif()
 if(NOT original_type_utils_sha STREQUAL "b105bc9a6d764cc7d5a0b5d74b5019139d2687894128115cd272b0ca72d60967" OR
    NOT context_type_utils_sha STREQUAL "b1dbd2c99bc033b0f5f67b069385b657b39b09351452b65320de072112d7aee4")
@@ -168,6 +172,19 @@ target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHEC
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")
 target_include_directories(Luau.Analysis BEFORE PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+# An existing build can have depfiles naming the original headers. Recompile
+# every Analysis translation unit when the materialized ABI headers change.
+get_target_property(analysis_sources Luau.Analysis SOURCES)
+foreach(source IN LISTS analysis_sources)
+    if(source MATCHES "\\.cpp$")
+        if(NOT IS_ABSOLUTE "${source}")
+            set(source "${TUA_PINNED_LUAU}/${source}")
+        endif()
+        set_property(SOURCE "${source}" DIRECTORY "${TUA_PINNED_LUAU}" APPEND PROPERTY OBJECT_DEPENDS
+            "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Frontend.h"
+            "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Module.h")
+    endif()
+endforeach()
 
 set(native_libraries Luau.Analysis Luau.Ast Luau.Config Luau.Compiler Luau.VM Luau.Common)
 set(adapter "${CMAKE_CURRENT_SOURCE_DIR}/../adapter.cpp")
@@ -175,7 +192,7 @@ set(operations "${CMAKE_CURRENT_SOURCE_DIR}/../../lowering/native_operations.cpp
 
 function(tua_adapter_options target)
     target_compile_features(${target} PRIVATE cxx_std_17)
-    target_compile_definitions(${target} PRIVATE TUA_LUAU_DATAFLOW_OBSERVER)
+    target_compile_definitions(${target} PRIVATE TUA_LUAU_DATAFLOW_OBSERVER TUA_LUAU_CHECKED_IMPORT_INTERFACE)
     if(MSVC)
         # The adapter's instantiated templates exceed standard COFF section limits.
         target_compile_options(${target} PRIVATE /bigobj)

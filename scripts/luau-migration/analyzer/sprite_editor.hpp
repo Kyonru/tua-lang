@@ -113,7 +113,7 @@ inline std::optional<Json> definitionDetails(
     {
         if (!location(use.at("span")).containsClosed(position))
             continue;
-        tua_editor::LocationCollector targets{projection, request.at("sources")};
+        tua_editor::LocationCollector targets{projection, request};
         const auto owner = use.at("ownerModule").get<ModuleName>();
         const auto found = constructions.find(owner);
         if (found == constructions.end() || frontend.isDirty(owner))

@@ -376,7 +376,7 @@ struct CompletionDocumentation
                     const auto roles = request.find("sourceRoles");
                     if (roles != request.end() && roles->value(origin.module, "authored") == "luacats-interface")
                     {
-                        LocationCollector target{projection, request.at("sources")};
+                        LocationCollector target{projection, request};
                         target.add(origin.module, origin.declaration);
                         if (target.locations.size() == 1)
                             facts["documentationOrigin"] = std::move(target.locations.front());

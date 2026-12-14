@@ -243,6 +243,17 @@ with the upstream check. The patch preparation verifies its exact
 Frontend sources and output. The standalone M1 control keeps the
 original Frontend API.
 
+The production build also applies `upstream-54a2ea0-checked-import-interface.patch`.
+During editor recovery, consumers use the module interface recovered by
+Luau. If a dirty provider's public types contain a recovery error or its
+return value cannot be recovered, the checker can read the last checked
+module interface for value and type imports. The provider keeps its
+current syntax tree and diagnostics. The consumer retains ownership of
+each interface it uses, and navigation verifies locations against the
+current source. Strict project checking and emission use the current
+snapshot. Preparation verifies both patches in order, and the Analysis
+target depends on the prepared ABI headers for incremental builds.
+
 The native build applies `upstream-54a2ea0-table-type-recovery.patch` to the
 pinned parser. On a new line, a following `type` or `export type` declaration
 ends recovery for a record whose closing brace is missing. The parser keeps

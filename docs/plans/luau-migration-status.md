@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 571 passes, 71 failures and zero timeouts. It
+  643 cases with 573 passes, 70 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -89,6 +89,10 @@ legacy deletion is authorized by a partial spike.
   upstream parser to validate their authored edits. Uninitialized-local
   diagnostics use the existing Luau dataflow graph. Standard structural
   contracts now cover dependency lifecycle regressions in the editor suite.
+  The single retained Frontend preserves the last checked public type
+  when Luau cannot recover it from an incomplete provider. Recoverable
+  edits update consumer types immediately, and definition links use
+  verified current ranges.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9281,3 +9285,60 @@ qualification, and M8 requires a replay using its final HEAD.
   `94eedb1bf062382069c80ca10428faa8df0b69fed797b7cec234c532f9a9dfc3`.
   `retain-interface-result.txt` SHA
   `606009a9b014110deccd82b95ffcba96d7c9bd887ea89beba3453ea8ddd6570e`.
+- The pinned Frontend supports a host-selected import interface in the
+  ordinary solver for value and type imports. The consumer module owns the
+  borrowed checked module. The host only selects it when a dirty provider
+  has a parser error and its checked public interface is incomplete. A
+  bounded read of the returned type pack and exported type graph identifies
+  recovery errors, including a broken nested alias with a valid return.
+  The live provider keeps its parser diagnostics. A complete public shape
+  recovered despite an unrelated syntax error immediately reaches
+  consumers, and becomes the eligible interface for the next edit.
+  A prototype initially retained older members on every syntax error.
+  The factory and service regression now preserves the new members
+  through all three import edges. The source range replay also verified
+  that navigation omits an old property range moved onto a comment while
+  still finding the current alias and unchanged property ranges.
+  The two-edge native replay kept the annotation-free consumer type at
+  `number` through an incomplete provider, with no separate Frontend and
+  zero warm rechecks. A cold incomplete source had no earlier checked
+  interface. Strict preflight still rejected it. The build preparation
+  verifies the patch at SHA
+  `8d5383260a9b72089228c2a369d28c24234711ee8e8394b09fb1396579a0d0d2`.
+  An incremental rebuild initially mixed old and new native header
+  layouts. The Analysis target now explicitly depends on both prepared
+  ABI headers and the qualified rebuild recompiled 76 translation units.
+  All 111 selected editor cases passed. The full inventory recovered
+  the incomplete structural contract case, added a passing navigation
+  case and recorded zero other changes or timeouts.
+  The linked stdio server matched the native diagnosis and refresh
+  results. In the mixed-suffix ECS replay, `query:each` inferred the
+  imported component payload without parameter annotations, retained the
+  numeric schema through a broken edit and picked up the string schema
+  through an unrelated trailing parser error. Closing the provider
+  restored its saved schema. The formatted and emitted ECS fixture
+  printed `3` under Lua 5.1 and LuaJIT. The structural callback fixture
+  printed `0` under both interpreters, erased its type-only require and
+  preserved the previous build when strict checking rejected incomplete
+  source. All 52 canonical projects formatted, checked, built and passed
+  stock target syntax validation with CLI SHA
+  `01f1bd813b68a7e72c95af1397b02e87b8b538e4bea4fac79ba57844a44ccb53`.
+  Evidence under `native-structural-contract-refresh`:
+  `native-retained-interfaces.json` SHA
+  `a7b9b27e4c832759155fce3a35f978a1ffa5b8dbe978377c67c8bb12594d042c`.
+  `recovered-public-types.json` SHA
+  `acadd56334d9c4c3a259e8fc665ab331b8ff5f5a6e7249461376014cf0f6891c`.
+  `incomplete-navigation-after.json` SHA
+  `298ba72ade91e5cca51d91065ee365bca608a02e294116228034ae7255b51c0d`.
+  `retained-public-linked.log` SHA
+  `df1f899b24dfcd0bc296d46c2a552a4f3a0aff01655e7f973a5683f3d6520b14`.
+  `retained-public-inventory-comparison.json` SHA
+  `abae79f08fd50ad9a9fff425fb7bad3d3698d9eb2240c141ea2681c4befa9b2d`.
+  `retained-public-ecs/ecs-retained-contract.json` SHA
+  `00a1e6cdc38f3513531efe8400726b7fcad4a6c1975dc905dcbd89f2334a48d4`.
+  `retained-public-stdio/contract-refresh-before.json` SHA
+  `621049efb42210415d2c5a2dc4dd2997841d47368440a90994d570cc2f2a0d79`.
+  `retained-public-stdio/stock-contract.json` SHA
+  `5f2379eba367ab5f93f174d42df6722b7fa9f4c754a26a32a369d6ba7a9319ee`.
+  `retained-public-canonical/report.json` SHA
+  `311334535a9d25a53500d640554c03ae249aaedda22e3e9de53d7c70e72fbf26`.

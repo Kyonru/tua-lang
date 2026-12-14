@@ -45,7 +45,7 @@ inline Json modelExportFact(const std::string& name, TypeId type, bool typeOnly,
         {"truncated", rendered.truncated}, {"invalid", rendered.invalid || rendered.error}, {"recursive", rendered.cycle}};
     if (owner && location)
     {
-        LocationCollector origin{projection, request.at("sources")};
+        LocationCollector origin{projection, request};
         origin.add(owner, *location);
         if (origin.locations.size() == 1)
             result["location"] = std::move(origin.locations.front());

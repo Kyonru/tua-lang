@@ -1,0 +1,80 @@
+--- a/Analysis/include/Luau/Frontend.h
++++ b/Analysis/include/Luau/Frontend.h
+@@ -124,0 +125,3 @@
++
++    // Optional checked interface for an import during type checking.
++    std::function<ModulePtr(const ModuleName&, const ModuleName&)> checkedImportInterface;
+--- a/Analysis/src/Frontend.cpp
++++ b/Analysis/src/Frontend.cpp
+@@ -1681,0 +1682,50 @@
++namespace
++{
++
++struct CheckingModuleResolver : ModuleResolver
++{
++    ModuleResolver& resolver;
++    const ModuleName& importer;
++    const std::function<ModulePtr(const ModuleName&, const ModuleName&)>& checkedInterface;
++    mutable std::vector<ModulePtr> retainedInterfaces;
++
++    CheckingModuleResolver(
++        ModuleResolver& resolver,
++        const ModuleName& importer,
++        const std::function<ModulePtr(const ModuleName&, const ModuleName&)>& checkedInterface
++    )
++        : resolver(resolver)
++        , importer(importer)
++        , checkedInterface(checkedInterface)
++    {
++    }
++
++    std::optional<ModuleInfo> resolveModuleInfo(const ModuleName& current, const AstExpr& path) override
++    {
++        return resolver.resolveModuleInfo(current, path);
++    }
++
++    const ModulePtr getModule(const ModuleName& name) const override
++    {
++        if (ModulePtr contract = checkedInterface(importer, name))
++        {
++            if (std::find(retainedInterfaces.begin(), retainedInterfaces.end(), contract) == retainedInterfaces.end())
++                retainedInterfaces.push_back(contract);
++            return contract;
++        }
++        return resolver.getModule(name);
++    }
++
++    bool moduleExists(const ModuleName& name) const override
++    {
++        return resolver.moduleExists(name);
++    }
++
++    std::string getHumanReadableModuleName(const ModuleName& name) const override
++    {
++        return resolver.getHumanReadableModuleName(name);
++    }
++};
++
++} // namespace
++
+@@ -1703 +1753,6 @@
+-            return Luau::check(
++            ModuleResolver& resolver = forAutocomplete ? moduleResolverForAutocomplete : moduleResolver;
++            std::optional<CheckingModuleResolver> checkingResolver;
++            if (options.checkedImportInterface)
++                checkingResolver.emplace(resolver, sourceModule.name, options.checkedImportInterface);
++
++            ModulePtr checked = Luau::check(
+@@ -1709 +1764 @@
+-                NotNull{forAutocomplete ? &moduleResolverForAutocomplete : &moduleResolver},
++                NotNull<ModuleResolver>{checkingResolver ? &*checkingResolver : &resolver},
+@@ -1719,0 +1775,3 @@
++            if (checkingResolver)
++                checked->retainedImportInterfaces = std::move(checkingResolver->retainedInterfaces);
++            return checked;
+--- a/Analysis/include/Luau/Module.h
++++ b/Analysis/include/Luau/Module.h
+@@ -81,0 +82,3 @@
++
++    // Keep borrowed import interfaces alive for the checked scope and types.
++    std::vector<ModulePtr> retainedImportInterfaces;

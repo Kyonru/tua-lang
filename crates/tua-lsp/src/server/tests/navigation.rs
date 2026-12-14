@@ -11,6 +11,49 @@ fn standalone_navigation_uri(name: &str) -> String {
 use std::fmt::Write as _;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn retained_import_navigation_uses_current_authored_ranges() {
+    let project = TempProject::new("retained-import-navigation");
+    let provider = "export type Actor = { hit: number }\nreturn { hit = 4 }\n";
+    let incomplete =
+        "-- A comment changes the old field position.\nexport type Actor = { hit: string\n";
+    let source = r#"local library = require("./provider")
+local actor: library.Actor = library
+local strength = actor.hit
+return strength
+"#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/provider.luau", provider);
+    project.write("src/main.tua", source);
+    let consumer_uri = project.uri_for("src/main.tua");
+    let provider_uri = project.uri_for("src/provider.luau");
+    let property = |id| definition_request(id, &consumer_uri, source, "actor.hit", "actor.".len());
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&provider_uri, provider),
+        did_open(&consumer_uri, source),
+        property(2),
+        did_change(&provider_uri, incomplete, 2),
+        hover_request(3, &consumer_uri, source, "hit"),
+        property(4),
+        definition_request(5, &consumer_uri, source, "library.Actor", "library.".len()),
+        did_close(&provider_uri),
+        property(6),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
+
+    assert_definition_text(output, 2, &provider_uri, provider, "hit");
+    assert_hover_contains(output, 3, "hit: number");
+    let omitted = response_with_id(output, 4);
+    assert_eq!(omitted["error"]["code"], -32803, "{omitted:#?}");
+    assert_definition_text(output, 5, &provider_uri, incomplete, "Actor");
+    assert_definition_text(output, 6, &provider_uri, provider, "hit");
+}
+
+#[test]
 fn implements_protocol_definition_reaches_local_and_imported_declarations() {
     let temp = TempProject::new("implements-definition");
     let contracts = "export protocol Updatable { update(): nil }\n";

@@ -90,7 +90,7 @@ inline Json documentHighlightsDetails(Frontend& frontend, const Module& module, 
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
-    LocationCollector locations{projection, request.at("sources")};
+    LocationCollector locations{projection, request};
     std::set<std::pair<Position, Position>> declarationWrites;
     std::set<std::pair<Position, Position>> textOccurrences;
     AstName global;

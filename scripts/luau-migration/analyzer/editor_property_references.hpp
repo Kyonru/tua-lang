@@ -350,7 +350,7 @@ inline std::optional<Json> propertyReferenceDetails(const Module& module, const 
         property->name, property->origin.declaration);
     if ((rename || prepare) && !declaration)
         return unqualified("Property declaration has no exact authored identifier range");
-    LocationCollector collector{projection, request.at("sources")};
+    LocationCollector collector{projection, request};
     if (prepare)
     {
         if (!source.parseErrors.empty())

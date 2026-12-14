@@ -83,10 +83,10 @@ Typed files in unmarked projects report the migration requirement. See the
 ### Diagnostics And Incomplete Code
 
 The server publishes parser, type, project, lint, asset, LOVE, and domain
-diagnostics with stable `TLxxxx` codes. They match `tua check` for the same
-project snapshot. See [Diagnostic Codes](luahelper-code-matrix.md) for
-code definitions and [Configuration](configuration.md#diagnostics) for project
-settings.
+diagnostics with stable `TLxxxx` codes. The editor and `tua check` use the
+same diagnostic rules for syntactically complete project snapshots. See
+[Diagnostic Codes](luahelper-code-matrix.md) for code definitions and
+[Configuration](configuration.md#diagnostics) for project settings.
 
 In adopted Luau projects, upstream type errors use `TL1100` and retain the
 upstream explanation and authored source range. Native missing-member,
@@ -122,6 +122,12 @@ inlay hints remain useful until valid project analysis is available again.
 A callback whose only statement is an unfinished member access retains its
 parameter scope. Known event record fields and inferred loop variables use
 their semantic types in hover as well as completion.
+
+An incomplete provider still shows current parser diagnostics. Consumers
+see changes to its public types that Luau can recover. If the edit breaks
+the public interface, consumers keep its last checked types until Luau can
+check the interface again. Definition targets use verified current source
+ranges.
 
 Parse-independent Lua, LOVE, keyword, snippet, and module-path candidates stay
 available even when no valid semantic snapshot exists yet. Ordinary type

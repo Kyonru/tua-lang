@@ -811,44 +811,62 @@ final class Child extends Parent {
 }
 
 #[test]
-fn unsaved_protocol_edit_refreshes_importing_class_diagnostics() {
-    let temp = TempProject::new("unsaved-protocol-conformance-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let changed_contracts = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let incomplete_contracts = "export protocol Updatable {\n  update(dt: string):\n";
-    temp.write("src/contracts.tua", contracts);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn incomplete_structural_contract_keeps_the_checked_consumer_interface() {
+    let temp = structural_contract_project("incomplete-structural-contract");
+    temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&contracts_uri, contracts));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
+    server.send(did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT));
+    server.send(did_open(&consumer_uri, UPDATE_CONTRACT_CONSUMER));
+    server.send(text_document_diagnostic_request(2, &consumer_uri));
     assert!(document_diagnostic_items(server.output(), 2).is_empty());
 
-    server.send(did_change(&contracts_uri, incomplete_contracts, 2));
-    server.send(text_document_diagnostic_request(3, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 3);
+    let incomplete = "export type Updatable = { update: (string) ->\n";
+    server.send(did_change(&contracts_uri, incomplete, 2));
+    server.send(text_document_diagnostic_request(3, &contracts_uri));
+    let provider = document_diagnostic_items(server.output(), 3);
+    assert!(provider
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == "TL0001"));
+    server.send(text_document_diagnostic_request(4, &consumer_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
     assert!(
         diagnostics.is_empty(),
-        "an incomplete contract edit should keep last-good requirements for dependent diagnostics: {diagnostics:#?}"
+        "an incomplete dependency should keep the checked interface for consumers: {diagnostics:#?}"
     );
 
-    server.send(did_change(&contracts_uri, changed_contracts, 3));
-    server.send(text_document_diagnostic_request(4, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 4);
-    assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic["message"].as_str().is_some_and(|message| {
-            message.contains("Particle.update") && message.contains("does not satisfy protocol")
-        })
-    }), "an unsaved requirement edit should update dependent conformance diagnostics: {diagnostics:#?}");
+    let mut hover = hover_request(5, &consumer_uri, UPDATE_CONTRACT_CONSUMER, "dt");
+    hover["params"]["position"] = lsp_position_after(UPDATE_CONTRACT_CONSUMER, "math.sin(d");
+    server.send(hover);
+    assert_hover_contains(server.output(), 5, "dt: number");
+
+    let recovered = format!("{STRING_UPDATE_CONTRACT}local pending = (\n");
+    server.send(did_change(&contracts_uri, &recovered, 3));
+    server.send(text_document_diagnostic_request(6, &consumer_uri));
+    assert_incompatible_update_contract(
+        &document_diagnostic_items(server.output(), 6),
+        UPDATE_CONTRACT_CONSUMER,
+    );
+    server.send(text_document_diagnostic_request(7, &contracts_uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 7)),
+        ["TL0001"]
+    );
+
+    server.send(did_change(&contracts_uri, incomplete, 4));
+    server.send(text_document_diagnostic_request(8, &consumer_uri));
+    assert_incompatible_update_contract(
+        &document_diagnostic_items(server.output(), 8),
+        UPDATE_CONTRACT_CONSUMER,
+    );
+
+    server.send(did_change(&contracts_uri, NUMBER_UPDATE_CONTRACT, 5));
+    server.send(text_document_diagnostic_request(9, &consumer_uri));
+    assert!(document_diagnostic_items(server.output(), 9).is_empty());
 }
 
 #[test]
