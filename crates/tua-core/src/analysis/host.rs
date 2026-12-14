@@ -1744,6 +1744,7 @@ impl AnalysisHost {
             )
         };
         let module_path_index = self.module_path_index(&vfs);
+        #[cfg(any(test, not(feature = "luau-migration-spike")))]
         let (call_hierarchy_symbols, call_hierarchy_calls) = {
             let _profile = profile::span("analysis.index.call_hierarchy");
             let symbols = files
@@ -1820,7 +1821,9 @@ impl AnalysisHost {
             workspace_catalog_indexes: Arc::new(OnceLock::new()),
             i18n_result_types: Arc::new(OnceLock::new()),
             workspace_i18n_result_types: Arc::new(OnceLock::new()),
+            #[cfg(any(test, not(feature = "luau-migration-spike")))]
             call_hierarchy_symbols: Arc::new(call_hierarchy_symbols),
+            #[cfg(any(test, not(feature = "luau-migration-spike")))]
             call_hierarchy_calls: Arc::new(call_hierarchy_calls),
         };
 

@@ -8487,3 +8487,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `e160af35eec1103abd841b61088e0260fff16955310363b5c4ba2e69643c4b80`.
   `runtime.log` SHA
   `c70c3ebf169a55a4fb60121d3aae8002dc819e73ed3a742dd6e77abc3feab147`.
+- Core no longer compiles or populates the legacy call hierarchy
+  index in the shipping build. Its historical tests and featureless
+  build still compile the reference implementation. The five Core
+  call hierarchy tests, immutable snapshot cache test and all 104
+  selected linked editor tests passed. The five-scope stdio report
+  stayed byte-identical to the preceding cutover. The old
+  `analysis.index.call_hierarchy` marker is absent from the rebuilt
+  debug executable, which decreased from 153,752,008 to 153,164,664
+  bytes. Evidence under `native-core-call-hierarchy-retirement`:
+  `core-tests.log` SHA
+  `58f3dea779ec88c908c88ab382b8c11fd8566831d3f24ff1c4f72d19b784b89f`.
+  `snapshot-cache.log` SHA
+  `9b5f305a56b9021b491c2b9d154b1095feb29bfb35950a0197f3375867e5b789`.
+  `linked-tests.log` SHA
+  `a3b054b6c7db6926625868dbbb72c5b4aa53bf14c47a80afe999b1d143fbd680`.
+  `binary.json` SHA
+  `10f80904d68a70b0399a52dbce00e682a0efd2be32879f500c23b28f5686f94f`.

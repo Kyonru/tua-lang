@@ -8,6 +8,7 @@ mod bounded_queue;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub mod call_hierarchy;
 pub mod check;
 mod classes;
@@ -104,6 +105,7 @@ pub use bundled_runtime::{
     bundled_runtime, bundled_runtime_requirements, is_bundled_runtime_module, BundledRuntime,
     RUNTIMES as BUNDLED_RUNTIMES,
 };
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub use call_hierarchy::{
     call_hierarchy_calls_parsed_source, call_hierarchy_exports_parsed_source,
     call_hierarchy_prepare_parsed_source, call_hierarchy_symbols_parsed_source,

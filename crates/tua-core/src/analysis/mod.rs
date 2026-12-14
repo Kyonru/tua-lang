@@ -64,9 +64,14 @@ use crate::vfs::{
     module_name_for_path, module_path_without_runtime_suffix, normalize_path, ModulePathSeparator,
     VfsSnapshot, VfsSourceKind, VirtualFileSystem,
 };
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 use crate::{
     call_hierarchy_calls_parsed_source, call_hierarchy_prepare_parsed_source,
-    call_hierarchy_symbols_parsed_source,
+    call_hierarchy_symbols_parsed_source, CallHierarchyCallSite, CallHierarchyCallTarget,
+    CallHierarchyIncomingCall, CallHierarchyOutgoingCall, CallHierarchySymbol,
+    CallHierarchySymbolTarget,
+};
+use crate::{
     check::{
         check_parsed_source_with_environment_and_ecs_config,
         check_parsed_source_with_environment_asset_roots_diagnostics_jit_config_and_asset_index,
@@ -80,9 +85,7 @@ use crate::{
     reference_kind_for_rename, references_to_definition_parsed_source_with_artifacts,
     rename_target_for_definition, require_bindings_for_parsed_source,
     semantic_tokens_parsed_source, semantic_tokens_tua_source, signature_help_tua_source,
-    type_alias_definition_count, Assist, AssistKind, AssistRange, CallHierarchyCallSite,
-    CallHierarchyCallTarget, CallHierarchyIncomingCall, CallHierarchyOutgoingCall,
-    CallHierarchySymbol, CallHierarchySymbolTarget, CodeLens, CodeLensReferenceKind,
+    type_alias_definition_count, Assist, AssistKind, AssistRange, CodeLens, CodeLensReferenceKind,
     CodeLensReferenceTarget, CodeLensTarget, Completion, CompletionKind, Definition,
     DefinitionKind, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange, Hover, InlayHint,
     ModuleDependencyEdge, ModuleDependencyExport, ModuleDependencyGraph, ModuleDependencyModule,
@@ -287,7 +290,9 @@ pub struct AnalysisSnapshot {
     workspace_catalog_indexes: Arc<OnceLock<BTreeMap<PathBuf, crate::i18n::CatalogIndex>>>,
     i18n_result_types: Arc<OnceLock<Arc<BTreeMap<String, Type>>>>,
     workspace_i18n_result_types: Arc<OnceLock<WorkspaceI18nResultTypes>>,
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     call_hierarchy_symbols: Arc<BTreeMap<PathBuf, Vec<CallHierarchySymbol>>>,
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     call_hierarchy_calls: Arc<BTreeMap<PathBuf, Vec<CallHierarchyCallSite>>>,
 }
 
@@ -2522,6 +2527,7 @@ fn byte_for_position_column(line: &str, column: usize) -> usize {
         .unwrap_or(line.len())
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn push_incoming_call(
     calls: &mut Vec<CallHierarchyIncomingCall>,
     from: CallHierarchySymbol,
@@ -2541,6 +2547,7 @@ fn push_incoming_call(
     });
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn push_outgoing_call(
     calls: &mut Vec<CallHierarchyOutgoingCall>,
     to: CallHierarchySymbol,
@@ -2560,6 +2567,7 @@ fn push_outgoing_call(
     });
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn sort_incoming_calls(calls: &mut [CallHierarchyIncomingCall]) {
     for call in calls.iter_mut() {
         sort_source_ranges(&mut call.from_ranges);
@@ -2568,6 +2576,7 @@ fn sort_incoming_calls(calls: &mut [CallHierarchyIncomingCall]) {
     calls.sort_by_key(|call| call_hierarchy_symbol_key(&call.from));
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn sort_outgoing_calls(calls: &mut [CallHierarchyOutgoingCall]) {
     for call in calls.iter_mut() {
         sort_source_ranges(&mut call.from_ranges);
@@ -2576,10 +2585,12 @@ fn sort_outgoing_calls(calls: &mut [CallHierarchyOutgoingCall]) {
     calls.sort_by_key(|call| call_hierarchy_symbol_key(&call.to));
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn sort_source_ranges(ranges: &mut [SourceSpan]) {
     ranges.sort_by_key(source_span_key);
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn source_span_key(span: &SourceSpan) -> (usize, usize, usize, usize) {
     (
         span.start.line,
@@ -2589,14 +2600,17 @@ fn source_span_key(span: &SourceSpan) -> (usize, usize, usize, usize) {
     )
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn same_call_hierarchy_symbol(left: &CallHierarchySymbol, right: &CallHierarchySymbol) -> bool {
     left.path == right.path && left.selection_range == right.selection_range
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn definition_matches_call_symbol(definition: &Definition, symbol: &CallHierarchySymbol) -> bool {
     definition.path == symbol.path && definition.span == symbol.selection_range
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn call_symbol_targets_name(symbol: &CallHierarchySymbol, name: &str) -> bool {
     match &symbol.target {
         CallHierarchySymbolTarget::Local(candidate) => candidate == name,
@@ -2607,6 +2621,7 @@ fn call_symbol_targets_name(symbol: &CallHierarchySymbol, name: &str) -> bool {
     }
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn type_name_from_tua_type(ty: &TuaType) -> Option<String> {
     match ty {
         TuaType::Named(name) if name == "any" => None,
@@ -2633,6 +2648,7 @@ fn type_name_from_tua_type(ty: &TuaType) -> Option<String> {
     }
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn call_hierarchy_symbol_key(
     symbol: &CallHierarchySymbol,
 ) -> (PathBuf, usize, usize, usize, usize) {
