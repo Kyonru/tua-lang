@@ -2193,8 +2193,9 @@ end
         .contains(r#""fill" | "line""#));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_conf_field_assignment_diagnostics() {
-    let uri = "file:///tmp/conf.tua";
+    let project = TempProject::new("love-conf-field-assignment");
     let source = r#"
 function love.conf(t)
   t.window.title = "Tua LOVE minimal"
@@ -2202,16 +2203,27 @@ function love.conf(t)
   t.window.msaa = "12"
 end
 "#;
-    let output = run_messages(vec![did_open(uri, source)]);
-    let diagnostics = published_diagnostics(&output, uri);
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/conf.tua", source);
+    let uri = &project.uri_for("src/conf.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        text_document_diagnostic_request(2, uri),
+    ]);
+    let diagnostics = document_diagnostic_items(&output, 2);
 
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), r#""12""#);
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")
-        .contains("type mismatch at t.window.msaa: expected number | nil, found string"));
+        .contains("Type 'string' could not be converted into 'number?'"));
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

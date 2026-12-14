@@ -1220,8 +1220,9 @@ return { texture, frame }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_global_function_location() {
-    let uri = "file:///tmp/global-definition.tua";
+    let uri = &standalone_navigation_uri("global-definition");
     let source = r#"function test(a: boolean)
   return ""
 end

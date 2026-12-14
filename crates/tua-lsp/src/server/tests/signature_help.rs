@@ -122,44 +122,77 @@ handler(1,
 }
 
 #[test]
-fn legacy_class_constructor_typed_receiver_preserves_timer_completion_and_signature_after_edits() {
-    let uri = "file:///tmp/legacy-class-timer-contract.tua";
-    let source = r#"type Timer = {
-  after: (self: any, delay: number, action: () -> nil) -> any,
+#[cfg(feature = "luau-migration-spike")]
+fn nested_prototype_timer_keeps_checked_completion_and_signature_after_edits() {
+    let project = TempProject::new("prototype-timer-contract");
+    let timer = r#"type TimerState = {
+  pending: { () -> () },
 }
-type Director = { timer: Timer, [string]: any }
 
-local Director: any = Object:extend()
-function Director.new(self: Director, stage)
-  self.timer:after(1, function() end)
+local Timer = {}
+
+function Timer.after(self: TimerState, delay: number, action: () -> ()): () -> ()
+  local cancelled = false
+  table.insert(self.pending, function()
+    if not cancelled and delay >= 0 then
+      action()
+    end
+  end)
+  return function()
+    cancelled = true
+  end
 end
-"#;
-    let saved = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "self.timer:af"),
-        signature_help_request(3, uri, source, "self.timer:after(1,"),
-    ]);
 
-    assert_completion_labels(&saved, 2, ["after"]);
-    assert_signature_label(
-        &saved,
+local function newTimer()
+  local state: TimerState = { pending = {} }
+  return setmetatable(state, { __index = Timer })
+end
+
+return { new = newTimer }
+"#;
+    let source = r#"local Timer = require("./timer")
+local director = { timer = Timer.new() }
+local ran = false
+local cancel = director.timer:after(1, function()
+  ran = true
+end)
+cancel()
+director.timer.pending[1]()
+assert(not ran)
+"#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/timer.luau", timer);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(completion_request(2, &uri, source, "director.timer:af"));
+    server.send(signature_help_request(
         3,
-        "function self.timer:after(delay: number, action: () -> nil): any",
-    );
+        &uri,
+        source,
+        "director.timer:after(1,",
+    ));
+
+    let expected = "(delay: number, action: () -> ()) -> () -> ()";
+    assert_completion_labels(server.output(), 2, ["after"]);
+    assert_signature_label(server.output(), 3, expected);
 
     let unsaved = source.replace("after(1,", "after(2,");
-    let edited = run_messages(vec![
-        did_open(uri, source),
-        did_change(uri, &unsaved, 2),
-        completion_request(4, uri, &unsaved, "self.timer:af"),
-        signature_help_request(5, uri, &unsaved, "self.timer:after(2,"),
-    ]);
-
-    assert_completion_labels(&edited, 4, ["after"]);
-    assert_signature_label(
-        &edited,
+    server.send(did_change(&uri, &unsaved, 2));
+    server.send(completion_request(4, &uri, &unsaved, "director.timer:af"));
+    server.send(signature_help_request(
         5,
-        "function self.timer:after(delay: number, action: () -> nil): any",
+        &uri,
+        &unsaved,
+        "director.timer:after(2,",
+    ));
+    assert_completion_labels(server.output(), 4, ["after"]);
+    assert_signature_label(server.output(), 5, expected);
+    assert_eq!(
+        response_with_id(server.output(), 5)["result"]["activeParameter"],
+        1
     );
 }
 

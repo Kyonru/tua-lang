@@ -1,17 +1,29 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn audio_design_global_completes_and_hovers_without_a_source_import() {
-    let uri = "file:///tmp/audio-design-global.tua";
+    let project = TempProject::new("audio-design-global");
     let source =
         "local hit = AudioDesign.render({ waveform = \"sine\", duration = 0.1 })\nAudioDesign.\n";
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = &project.uri_for("src/main.tua");
     let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
         did_open(uri, source),
         completion_request(2, uri, source, "AudioDesign."),
         hover_request(3, uri, source, "AudioDesign.render"),
     ]);
     assert_completion_labels(&output, 2, ["render"]);
-    assert_hover_contains(&output, 3, "AudioDesign");
+    assert_eq!(
+        completion_with_label(&output, 2, "render")["detail"],
+        "(AudioDesignOptions) -> Source"
+    );
+    assert_hover_contains(&output, 3, "AudioDesign: AudioDesignModule");
 }
 
 #[test]

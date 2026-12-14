@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 639 cases with 519 passes, 120 failures and zero timeouts. It
+  all 639 cases with 523 passes, 116 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset and Sprite navigation.
@@ -8636,3 +8636,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `e9ef1bd6829dfa15b461c87ce1b6225b8d47cebc0e1f083d6b1aded7dfa54605`.
   `inventory-summary.json` SHA
   `6cd601d5761fac541e9bb1a127d37e9f61906ff86b0bdef217e54a6799147b2e`.
+- Four former editor fixtures now exercise the equivalent standard Luau
+  sources. AudioDesign completes `render` and reports its checked
+  `Source` return without a user-written import. The stock LÖVE
+  configuration check points at the rejected string for `window.msaa`
+  with upstream `TL1100`. The exact standalone global declaration and
+  the inferred nested timer receiver retain navigation, completion and
+  the active callback parameter after an unsaved edit. The timer
+  fixture formatted, checked and built. Both stock interpreters
+  skipped the cancelled callback and printed `timer-ready` once.
+  All 106 selected linked tests passed. The full 639-case inventory
+  recovered four fixture intents with zero new failures and zero
+  timeouts. The artifacts are in `native-ordinary-editor-fixtures`.
+  `linked-tests.log` SHA
+  `8866205a43b392e1fb9658a8d9c7258c89fbe383609b83b77dc4cfbfec6bc438`.
+  `timer-runtime.log` SHA
+  `72dcd76d6b6c2d4ffc3bfeca1cdd96d8d293c1d2d68768fe2a49e83c76c1f3d6`.
+  `current.json` SHA
+  `35c5c7aef2f313157e6e16a46a58b0c8be81fbd4164656ca675ee2479804f761`.
+  `inventory-comparison.json` SHA
+  `13810e49873dfa412f014707a090f87e85bb636909bbbc10f1329dcef3bc35f3`.
