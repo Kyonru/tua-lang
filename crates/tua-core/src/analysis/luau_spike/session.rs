@@ -1305,11 +1305,11 @@ struct WireDelta<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     strictness: Option<LuauStrictness>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    module_strictness: Option<&'a BTreeMap<PathBuf, LuauStrictness>>,
+    module_strictness: Option<BTreeMap<&'a Path, &'a LuauStrictness>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     diagnostic_policy: Option<&'a LuauDiagnosticPolicy>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    module_diagnostic_policies: Option<&'a BTreeMap<PathBuf, LuauDiagnosticPolicy>>,
+    module_diagnostic_policies: Option<BTreeMap<&'a Path, &'a LuauDiagnosticPolicy>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     native_domains: Option<&'a BTreeSet<LuauNativeDomain>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2555,6 +2555,23 @@ fn prepare_inputs(
     })
 }
 
+fn native_module_settings<'a, T>(
+    modules: &'a BTreeMap<PathBuf, AnalysisModule>,
+    settings: &'a BTreeMap<PathBuf, T>,
+) -> BTreeMap<&'a Path, &'a T> {
+    // Path equality can ignore different separator spellings. Luau compares
+    // the serialized module names exactly, so use the admitted source key.
+    settings
+        .iter()
+        .map(|(path, value)| {
+            let (source, _) = modules
+                .get_key_value(path)
+                .expect("module settings refer to an admitted source");
+            (source.as_path(), value)
+        })
+        .collect()
+}
+
 fn make_delta<'a>(
     input: &'a LuauProjectInput<'a>,
     prior: Option<&'a Committed>,
@@ -2562,6 +2579,11 @@ fn make_delta<'a>(
     reused: bool,
     include_usage_facts: bool,
 ) -> Result<WireDelta<'a>, LuauError> {
+    let entry = next
+        .modules
+        .get_key_value(input.entry)
+        .map(|(path, _)| path.as_path())
+        .ok_or_else(|| invalid("entry is outside the admitted sources"))?;
     let source = input
         .snapshot
         .source(input.entry)
@@ -2630,7 +2652,7 @@ fn make_delta<'a>(
             version: VERSION,
             revision: input.revision,
             base_revision: Some(input.revision),
-            entry: input.entry,
+            entry,
             allow_incomplete: input.allow_incomplete,
             include_usage_facts,
             source_changes: BTreeMap::new(),
@@ -2714,7 +2736,7 @@ fn make_delta<'a>(
         version: VERSION,
         revision: input.revision,
         base_revision: prior.map(|state| state.stamp.revision),
-        entry: input.entry,
+        entry,
         allow_incomplete: input.allow_incomplete,
         include_usage_facts,
         source_changes,
@@ -2728,7 +2750,7 @@ fn make_delta<'a>(
             .then_some(input.settings.strictness),
         module_strictness: prior
             .is_none_or(|old| old.settings.module_strictness != input.settings.module_strictness)
-            .then_some(&input.settings.module_strictness),
+            .then(|| native_module_settings(&next.modules, &input.settings.module_strictness)),
         diagnostic_policy: prior
             .is_none_or(|old| old.settings.diagnostic_policy != input.settings.diagnostic_policy)
             .then_some(&input.settings.diagnostic_policy),
@@ -2736,7 +2758,9 @@ fn make_delta<'a>(
             .is_none_or(|old| {
                 old.settings.module_diagnostic_policies != input.settings.module_diagnostic_policies
             })
-            .then_some(&input.settings.module_diagnostic_policies),
+            .then(|| {
+                native_module_settings(&next.modules, &input.settings.module_diagnostic_policies)
+            }),
         native_domains: prior
             .is_none_or(|old| old.settings.native_domains != input.settings.native_domains)
             .then_some(&input.settings.native_domains),

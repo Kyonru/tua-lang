@@ -1220,7 +1220,7 @@ mod tests {
         );
         let config_sources = configs(&[(".luaurc", r#"{"languageMode":"strict"}"#)]);
         let paths = sources(&["src/main.lua", "src/typed.tua", "src/typed.luau"]);
-        let effective = effective_luau_config(
+        let mut effective = effective_luau_config(
             &workspace,
             &config_sources,
             &paths,
@@ -1232,6 +1232,18 @@ mod tests {
             effective.settings.module_strictness[&paths[0]],
             LuauStrictness::Strict
         );
+        let mode = effective
+            .settings
+            .module_strictness
+            .remove(&paths[0])
+            .unwrap();
+        let settings_path = Path::new(ROOT).join("src/./main.lua");
+        assert_eq!(settings_path, paths[0]);
+        assert_ne!(settings_path.as_os_str(), paths[0].as_os_str());
+        effective
+            .settings
+            .module_strictness
+            .insert(settings_path, mode);
 
         let mut host = crate::AnalysisHost::new();
         host.set_module_path_workspaces([workspace.module_path_workspace()]);
