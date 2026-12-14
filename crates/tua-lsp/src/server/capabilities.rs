@@ -193,13 +193,6 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
             )
         });
     }
-    result["capabilities"]["codeActionProvider"]["codeActionKinds"] = json!([
-        "quickfix",
-        "source.organizeImports",
-        "source.removeUnusedImports",
-        "source.tua.createMissingLoveCallbacks",
-        "source.fixAll"
-    ]);
     result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
     result["capabilities"]["completionProvider"]["triggerCharacters"] =
         json!([".", ":", "\"", "'", "@", "/"]);

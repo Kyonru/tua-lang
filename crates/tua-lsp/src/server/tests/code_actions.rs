@@ -1463,3 +1463,18 @@ fn dialogue_formatting_actions_use_utf16_ranges_and_kind_filtering() {
     server.send(request);
     assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
 }
+
+#[test]
+fn adopted_workspace_advertises_dialogue_formatting_actions() {
+    let project = TempProject::new("adopted-dialogue-code-actions");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.luau", "return {}\n");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let reply = response_with_id(server.output(), 1);
+    let kinds = reply["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(kinds.iter().any(|kind| kind == "refactor.rewrite.dialogueText"));
+    assert!(kinds.iter().any(|kind| kind == "source.sortImports"));
+}
