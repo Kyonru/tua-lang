@@ -67,8 +67,9 @@ for installation, supported methods and update ownership.
 
 ## `examples/linter`
 
-An intentionally failing diagnostic fixture with one named example for every
-currently emitted standard lint rule.
+A standard Luau project with intentional lint diagnostics. The examples name
+the rules for declarations, control flow, library calls, symbols, and
+directives.
 
 ```bash
 cargo build -p tua-cli
@@ -76,8 +77,8 @@ cd examples/linter
 ../../target/debug/tua lint
 ```
 
-The lint command exits with status `1` by design. With standard rules enabled
-by default, `tua check` reports the same fixture warnings.
+The lint command exits with status `1` by design. Run `tua check` to see type
+and project diagnostics alongside lint warnings.
 
 ## `examples/love-minimal`
 

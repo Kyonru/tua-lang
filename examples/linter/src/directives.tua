@@ -1,4 +1,4 @@
 -- CommentDirective (TL4049)
---!nolint MisleadingAndOr
+--!nolint MissingLinterRule
 
 return true

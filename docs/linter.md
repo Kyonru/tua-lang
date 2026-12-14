@@ -454,13 +454,12 @@ exported but unused locally, or belongs to an open class with no known local
 subclass.
 
 `DeprecatedGlobal` still depends on a host-provided deprecated-global catalog,
-which Tua does not invent. Likewise, dialect-specific table APIs are ignored on
-Tua's LuaJIT target. Tua does report unsupported `--!` directives so foreign
-configuration comments never silently appear to affect Tua. In particular,
-Luau's `--!nolint` reports `TL4049` and points to Tua's header-only
-`-- tua-ignore-file TLxxxx` syntax. Same-line and next-line forms use
-`tua-ignore-line` and `tua-ignore-next-line`; every suppression requires an
-exact diagnostic code.
+which Tua does not currently provide. In adopted projects, Luau checks `--!`
+directives. An unknown lint name in `--!nolint` reports `TL4049`. Use a valid
+Luau rule name to suppress that rule for the file, or use Tua's
+`-- tua-ignore-file TLxxxx` syntax to target a diagnostic code. The Tua
+same-line and next-line forms are `tua-ignore-line` and
+`tua-ignore-next-line`.
 
 In editors, diagnostics with eligible exact codes offer quick fixes to
 suppress that code for the current line or the whole file. Tua preserves an
@@ -469,9 +468,9 @@ existing file header instead of adding a second `tua-ignore-file` comment.
 Suppression quick fixes respect `inline_ignores`, `inline_ignore_scopes`, and
 `inline_ignore_max_per_file`, and are never included in safe fix-all.
 
-The repository's `examples/linter` fixture contains an intentionally broken
-case for every rule Tua can currently emit in the standard set. Running
-`tua lint` there is expected to exit with status `1`.
+The repository's `examples/linter` project demonstrates common standard rules
+with intentionally suspicious Luau source. Running `tua lint` there is
+expected to exit with status `1`.
 
 ## Formatter Boundary
 

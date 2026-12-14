@@ -9922,3 +9922,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `5885ccc0198442968fc68f53e25bc5642b1b825f4044cc037d9a213ebadb9f92`.
   `stock-lua51.log` and `stock-luajit.log` SHA
   `4eabd190694031ce5477c26b9f5dab02beeea5abb0c4872bf743fd6157ddb510`.
+
+### Migrate the standalone lint example
+
+- Adopted standard Luau in `examples/linter`, the configless negative fixture
+  from the M0 inventory. Removed the example of four obsolete class grammar
+  lints. The prior tree preserves that reference for migration. Deliberate
+  whitespace-only examples remain test fixtures and the authored project
+  follows the shared formatter. The comments identify the actual Luau-backed
+  diagnostics, including the valid upstream rule-name suppression mechanism
+  and the invalid-name control.
+- Ran `tua fmt` and `tua fmt --check` on four files. `tua lint` exited 1 by
+  design with 40 warnings and one intentional missing-module error. All 26
+  per-file annotated code expectations passed. No syntax error occurred.
+  `make docs-build diff-check` passed.
+- Evidence under `retirement/linter-example`:
+  `format.log` SHA
+  `9a23a791e5741edcc4d7f489aae602ea86cce336d44038381320cdb79bf237a4`.
+  `lint.log` SHA
+  `e3ef054d5561664652e32f4e62b64e695952c2b6c129879778161ba012574125`.
+  `docs.log` SHA
+  `48925bbf854159eb05b8561a5254148d14b6396660dd98a2553373e6d072b682`.
