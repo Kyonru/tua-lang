@@ -10208,3 +10208,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `b0a0fdba4a1278cf5fb2764437098cf263ec72906707a029264da69ff237e2a7`,
   and `retained-adapters-luajit-runtime.log` SHA
   `0650c8c2d49067bf33df51883cbd675ffa18cb5ff4a7d38f69ecfe13623d8747`.
+
+### Refresh the release dependency audit
+
+- A fresh RustSec checkout at `65a1036c9f9dd0462391d097dc7c0933d33e7e65`
+  flagged RUSTSEC-2026-0649, 0650 and 0659 in `serde_json` 1.0.154. The
+  workspace and fuzz lockfiles now use 1.0.157, which addresses all three.
+  Both lockfiles passed the refreshed vulnerability scan. The existing
+  unmaintained `paste` warning remains. The scan used the current advisory
+  snapshot with yanked-version checks disabled.
+- The planned packages from `8adce642` are superseded. Rebuild the exact
+  candidate from the updated clean revision. Under `retirement/final-8adce642`,
+  `rustsec-audit.log` SHA
+  `4edd09e8f8b5b8dce1d6c1db0d4cc7fab3332098a3ddee0eac5b6425dbf6d0aa`,
+  `rustsec-updated.log` SHA
+  `5a7791973445c811bf807e525ab6dab2addabed9561295c67d830643425d04f6`,
+  and `rustsec-updated-fuzz.log` SHA
+  `cbc0ad1513cca183885a472e67d858b13d2eeb064448b069f0f37f0b2e7db67f`.
