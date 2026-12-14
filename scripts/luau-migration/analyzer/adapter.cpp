@@ -3332,6 +3332,27 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             std::optional<Location> hoverSelection;
             const bool hoverQuery = !query.value("complete", false) &&
                 (!query.contains("operation") || query.value("operation", "") == "definition");
+            AstLocal* local = nullptr;
+            if (!expr && hoverQuery)
+            {
+                local = findExprOrLocalAtPosition(*source, position).getLocal();
+                if (!local && position.column > 0)
+                {
+                    // A VS Code hover cursor can sit immediately after a
+                    // name. Accept only an exact checked AST name end.
+                    const Position left(position.line, position.column - 1);
+                    auto previous = findExprOrLocalAtPosition(*source, left);
+                    if (auto* declaration = previous.getLocal(); declaration && declaration->location.end == position)
+                        local = declaration;
+                    if (auto* reference = previous.getExpr())
+                    {
+                        if ((reference->is<AstExprLocal>() || reference->is<AstExprGlobal>()) && reference->location.end == position)
+                            expr = reference;
+                        else if (auto* member = reference->as<AstExprIndexName>(); member && member->indexLocation.end == position)
+                            expr = member;
+                    }
+                }
+            }
             if (expr)
                 if (auto type = module->astTypes.find(expr); type && (!hoverQuery || !tua_editor::isRecoveredHover(*module, expr, *type)))
                 {
@@ -3345,15 +3366,14 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
             // Upstream expression lookup deliberately skips declarations.
             // Read the checked binding by its exact lexical AST identity.
-            if (!expr && hoverQuery)
-                if (const auto local = findExprOrLocalAtPosition(*source, position).getLocal())
-                    for (auto scope = findScopeAtPosition(*module, position); scope; scope = scope->parent)
-                        if (const auto binding = scope->bindings.find(local); binding != scope->bindings.end())
-                        {
-                            result["type"] = editorTypeLabel(binding->second.typeId);
-                            hoverSelection = local->location;
-                            break;
-                        }
+            if (local)
+                for (auto scope = findScopeAtPosition(*module, position); scope; scope = scope->parent)
+                    if (const auto binding = scope->bindings.find(local); binding != scope->bindings.end())
+                    {
+                        result["type"] = editorTypeLabel(binding->second.typeId);
+                        hoverSelection = local->location;
+                        break;
+                    }
             if (production && hoverQuery && !query.contains("operation") &&
                 roles.value(entry, "authored") == "authored" && result.at("type").is_null())
             {

@@ -8349,3 +8349,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `76ae6edaf8265ba16962d8367df7d4c961847dfdb874d140d54a94a8885536d8`.
   `reclaimed-debug-artifacts.sha256` SHA
   `bc07405aae6b5741d715fe2bebf037ea30fd9371077a97494c3a7030661e106a`.
+- Native hover accepts the exact end of a checked AST name for a local
+  declaration or reference. The owning module supplies the type and the
+  selected name retains its authored span. The pinned native build and
+  full editor-query replay passed with unchanged upstream sources. The
+  boundary controls returned `number` at both a declaration after emoji
+  and a later read. Existing re-export, lexical shadow, Signature Help,
+  warm reuse, cancellation, Signal and Store controls passed as well.
+  `native-untitled-editor/native-editor-boundaries.json` SHA
+  `c76ac91da14126870ad07334756b00acc9cc4a1b9cfd50d09733bfd91b1f85c3`.

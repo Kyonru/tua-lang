@@ -259,6 +259,7 @@ local mark = "🧪"; local observed = relay.create(1)
 local function shadow(relay: { create: (string) -> string })
     return relay.create("text")
 end
+local stored = observed
 '''
     with Session(library) as session:
         report["hoverSelection"] = session(initial(
@@ -267,11 +268,18 @@ end
              "dep.luau": 'return { create = function(value: number): number return value end }\n'},
             "main.tua",
             [query(hover_source, "reexport", "local observed = relay.cre", len("local observed = relay.cre")),
-             query(hover_source, "shadow", "return relay.cre", len("return relay.cre"))],
+             query(hover_source, "shadow", "return relay.cre", len("return relay.cre")),
+             query(hover_source, "declaration-end", "local observed", len("local observed")),
+             query(hover_source, "usage-end", "stored = observed", len("stored = observed"))],
             edges=[{"from": "main.tua", "literal": "./relay", "to": "relay.luau"},
                    {"from": "relay.luau", "literal": "./dep", "to": "dep.luau"}],
         ))
         selections = checked(report["hoverSelection"])
+        for label, line in [("declaration-end", 1), ("usage-end", 5)]:
+            fact = selections[label]
+            assert fact["type"] == "number", fact
+            start = hover_source.encode().splitlines()[line].index(b"observed")
+            assert fact["hoverSelection"] == {"start": [line, start], "end": [line, start + len("observed")]}, fact
         for label, line, expected in [("reexport", 1, "number"), ("shadow", 3, "string")]:
             fact = selections[label]
             assert expected in fact["type"], fact
