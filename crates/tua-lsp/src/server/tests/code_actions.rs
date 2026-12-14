@@ -1288,14 +1288,26 @@ fn protocol_stub_action_preserves_crlf_line_endings() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_object_pool_for_repeated_constructor_call() {
-    let uri = "file:///tmp/code-action-object-pool.tua";
-    let source = r#"local first = Bullet.new()
+    let project = TempProject::new("code-action-object-pool");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = r#"local Bullet = {}
+
+function Bullet.new()
+  return { hp = 100 }
+end
+
+local first = Bullet.new()
 local second = Bullet.new()
+return { first, second }
 "#;
+    project.write("src/main.tua", source);
+    let uri = &project.uri_for("src/main.tua");
     let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
         did_open(uri, source),
-        code_action_request(2, uri, 0, 14, 0, 26, Vec::new()),
+        code_action_request(2, uri, 6, 14, 6, 26, Vec::new()),
     ]);
     let action = response_with_id(&output, 2)["result"]
         .as_array()

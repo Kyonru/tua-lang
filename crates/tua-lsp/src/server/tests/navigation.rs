@@ -1237,8 +1237,9 @@ test(false)
     assert_definition_text(&output, 2, uri, source, "test");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_self_index_instance_method_location() {
-    let uri = "file:///tmp/metatable-method-definition.tua";
+    let uri = &standalone_navigation_uri("metatable-method-definition");
     let source = r#"local Account = {}
 Account.__index = Account
 
@@ -1254,7 +1255,7 @@ account:deposit(25)
         definition_request(2, uri, source, "deposit(25)", 0),
     ]);
 
-    assert_definition_text(&output, 2, uri, source, "Account:deposit");
+    assert_definition_text(&output, 2, uri, source, "deposit");
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -1550,12 +1551,14 @@ fn module_entry_location(uri: &str) -> Value {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_imported_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
-local Player = import("<|module|>./player")
+local Player = require("<|module|>./player")
 
 local player = Player.<|export|>makePlayer()
 -- file: src/player.tua
@@ -1583,7 +1586,10 @@ return {
         definition_request_at(3, &main_uri, fixture.position("export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
 }
 #[test]
@@ -2847,7 +2853,7 @@ Player.draw()
 }
 #[test]
 fn references_can_exclude_declarations_and_returns_empty_for_unknowns() {
-    let uri = "file:///tmp/quiet-references.tua";
+    let uri = &standalone_navigation_uri("quiet-references");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -2866,8 +2872,33 @@ local unresolved = missing
     assert_reference_texts(&output, 2, source, ["Player"]);
     assert_reference_texts(&output, 3, source, []);
     assert_reference_texts(&output, 4, source, []);
+
+    #[cfg(feature = "luau-migration-spike")]
+    {
+        let uri = &standalone_navigation_uri("ambiguous-property-references");
+        let source = r#"type Ally = { kind: "ally", hp: number }
+type Rival = { kind: "rival", hp: number }
+
+local function health(actor: Ally | Rival)
+  return actor.hp
+end
+
+return health
+"#;
+        let output = run_messages(vec![
+            did_open(uri, source),
+            references_request(2, uri, source, "actor.hp", "actor.".len(), true),
+        ]);
+        let response = response_with_id(&output, 2);
+        assert_eq!(response["error"]["code"], -32803, "{response}");
+        assert_eq!(
+            response["error"]["message"],
+            "Property has multiple or incomplete checked declarations"
+        );
+    }
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn references_project_wide_include_exported_module_callers() {
     let temp = TempProject::new("project-references-export");
     let player = r#"type Player = { name: string }
@@ -2893,7 +2924,7 @@ local enemy = Player.makePlayer("Bea")
 local skipped = Player.makePlayer("Outside")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -3119,6 +3150,7 @@ player.hp = player.hp - 1
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn rename_project_wide_exported_function_from_caller() {
     let temp = TempProject::new("rename-exported-function");
     let player = r#"type Player = { name: string }
@@ -3140,7 +3172,7 @@ local made = Player.makePlayer("Ada")
 local enemy = Player.makePlayer("Bea")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -3151,6 +3183,7 @@ local enemy = Player.makePlayer("Bea")
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
+        did_open(&player_uri, player),
         prepare_rename_request(2, &main_uri, main, "Player.makePlayer", "Player.".len()),
         rename_request(
             3,
@@ -3160,6 +3193,7 @@ local enemy = Player.makePlayer("Bea")
             "Player.".len(),
             "createPlayer",
         ),
+        rename_request(4, &player_uri, player, "makePlayer(name", 0, "createPlayer"),
     ]);
     let prepared = response_with_id(&output, 2);
 
@@ -3170,7 +3204,7 @@ local enemy = Player.makePlayer("Bea")
         3,
         &player_uri,
         player,
-        ["makePlayer", "makePlayer", "makePlayer"],
+        ["makePlayer"],
         "createPlayer",
     );
     assert_rename_edit_texts(&output, 3, &main_uri, main, ["makePlayer"], "createPlayer");
@@ -3182,20 +3216,39 @@ local enemy = Player.makePlayer("Bea")
         ["makePlayer"],
         "createPlayer",
     );
+    let public_edit = &workspace_edit_changes_for_uri(&output, 3, &player_uri)[0];
+    assert_eq!(
+        public_edit["range"]["start"],
+        lsp_position_of(player, "makePlayer =")
+    );
+    assert_rename_edit_texts(
+        &output,
+        4,
+        &player_uri,
+        player,
+        ["makePlayer", "makePlayer"],
+        "createPlayer",
+    );
+    assert!(workspace_edit_changes_for_uri_optional(&output, 4, &main_uri).is_none());
+    assert!(workspace_edit_changes_for_uri_optional(&output, 4, &enemy_uri).is_none());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn rename_project_wide_type_alias_references() {
     let temp = TempProject::new("rename-type-alias");
-    let types = r#"type Player = { hp: number }
+    let types = r#"export type Player = { hp: number }
 
 local localPlayer: Player = { hp = 10 }
+return { localPlayer = localPlayer }
 "#;
-    let main = r#"local player: Player = { hp = 10 }
+    let main = r#"local Types = require("types")
+local player: Types.Player = { hp = 10 }
 "#;
-    let enemy = r#"local enemy: Player | nil = nil
+    let enemy = r#"local Types = require("types")
+local enemy: Types.Player? = nil
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/types.tua", types);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -3215,7 +3268,7 @@ local localPlayer: Player = { hp = 10 }
 }
 #[test]
 fn rename_supports_table_fields_and_rejects_unknowns_and_invalid_names() {
-    let uri = "file:///tmp/quiet-rename.tua";
+    let uri = &standalone_navigation_uri("quiet-rename");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -3236,10 +3289,24 @@ local unresolved = missing
         rename_request(5, uri, source, "player: Player", "player: ".len(), "while"),
     ]);
 
-    assert_rename_edit_texts(&output, 2, uri, source, ["hp", "hp", "hp"], "health");
-    assert!(response_with_id(&output, 3)["result"].is_null());
-    assert!(response_with_id(&output, 4)["result"].is_null());
-    assert!(response_with_id(&output, 5)["result"].is_null());
+    assert_rename_edit_texts(&output, 2, uri, source, ["hp", "hp", "hp", "hp"], "health");
+    let edits = workspace_edit_changes_for_uri(&output, 2, uri);
+    assert!(edits
+        .iter()
+        .any(|edit| edit["range"]["start"] == lsp_position_of(source, "hp = 10")));
+    for (id, reason) in [
+        (
+            3,
+            "This symbol has no qualified lexical local/import namespace identity",
+        ),
+        (4, "Invalid Luau replacement identifier"),
+        (5, "Invalid Luau replacement identifier"),
+    ] {
+        let response = response_with_id(&output, id);
+        assert_eq!(response["error"]["code"], -32803, "{response}");
+        assert_eq!(response["error"]["message"], reason);
+        assert!(response.get("result").is_none());
+    }
 }
 #[test]
 fn rename_returns_null_for_ambiguous_project_globals() {

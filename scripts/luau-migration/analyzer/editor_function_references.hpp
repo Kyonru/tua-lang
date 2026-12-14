@@ -191,6 +191,26 @@ inline std::optional<Json> exportedFunctionReferences(Frontend& frontend, const 
                 return unqualified("Exported function occurrence scan exceeds editor bound");
             if (cancellation->requested())
                 return unqualified("Request cancelled");
+            if (const auto table = ast->as<AstExprTable>())
+                for (const auto& item : table->items)
+                {
+                    if (++visited > maxHierarchyVisits)
+                        return unqualified("Exported function occurrence scan exceeds editor bound");
+                    if (cancellation->requested())
+                        return unqualified("Request cancelled");
+                    const auto key = item.key ? item.key->as<AstExprConstantString>() : nullptr;
+                    if (!key)
+                        continue;
+                    const auto valueType = checked->astTypes.find(item.value);
+                    if (!valueType || !callableExpressionType(*valueType))
+                        continue;
+                    const auto identity = hierarchy.provenance.expression(candidate, item.value);
+                    if (!identity || !(*identity == *target))
+                        continue;
+                    const auto keyLocation = view.property(key->location, std::string_view(key->value.data, key->value.size));
+                    if (keyLocation && view.exact(*keyLocation))
+                        collector.add(candidate, *keyLocation);
+                }
             if (!callableExpressionType(type))
                 continue;
             // Type graph entries point to upstream AST nodes owned by the

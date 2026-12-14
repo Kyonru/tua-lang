@@ -72,12 +72,13 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 529 passes, 111 failures and zero timeouts. It
+  all 640 cases with 537 passes, 103 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
   navigation, authored LuaCATS highlighting, checked import source actions
-  and LÖVE constructor assists.
+  and LÖVE constructor assists. The latest navigation cases cover exact
+  cross-module references and rename, plus the Object Pool constructor assist.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8792,3 +8793,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `4e7b12f19e6a9b955a5776dfd5e63d24dfab51c48d29509b374ff6345738dcd6`.
   `inventory-comparison.json` SHA
   `7a8ee922a0fe6e06dbc608ea361811e398ab7e61ae7ff586e2babc57795ffea1`.
+- Standard Luau fixtures now exercise relative module destinations,
+  prototype methods, an explicit exported type, the Object Pool constructor
+  assist and cross-module value navigation. Find All References includes
+  exact authored table keys whose values resolve to the selected exported
+  function. Complete checked queries return an empty reference list for an
+  unresolved symbol and report a refusal when a field has multiple or
+  incomplete known declarations. The replay covers Signal bus identity and
+  the rename capture and invalid-name diagnostics. A public-member rename
+  edits its export key and callers. A local-function rename edits the local
+  declaration and lexical uses. Both edit sets formatted, checked, built and
+  returned `Ada` and `Bea` in stock Lua 5.1 and LuaJIT. The pooled version of
+  the constructor fixture printed `100` twice in both hosts and bundled only
+  `tuaobjectpool.lua` as a helper. The 121 selected LSP tests and pinned
+  function and cross-module reference replays passed, including a warm
+  reference query with zero checked modules. Eight cases moved from fail to
+  pass in the isolated 640-case inventory, with zero new failures or
+  timeouts. Evidence under `native-standard-navigation-fixtures`:
+  `navigation-result.json` SHA
+  `2ee8aa6b0fe30d2ff204464ec7eb9ed8fd5bc9f0138083e38b7b7ff2a8086545`.
+  `rename-runtime.json` SHA
+  `cc6064848b1b16e89b4190545b766cd91d4b28caadd79eff95848b5fb1478e6d`.
+  `pool-runtime.json` SHA
+  `f8bb69c9a65dc039bc78b986ba9ad62ef96ac0bee06b8ea37e3047b849f132dc`.
+  `linked-tests.log` SHA
+  `07136dd32879476de646a1f6dcb3f07798f3f857706b38bc18d5683a6b33918c`.
+  `inventory-comparison.json` SHA
+  `e4d02594514b16e02da84ad865d351f018c33b14a72149c660e236d56130258f`.

@@ -22,9 +22,11 @@ struct PropertyOrigins
 {
     std::vector<PropertyOrigin> locations;
     bool unresolved = false;
+    bool found = false;
 
     void add(TypeId owner, const Property& property)
     {
+        found = true;
         auto module = getDefinitionModuleName(owner);
         auto location = property.location ? property.location : property.typeLocation;
         if (!module || !location || !(location->begin < location->end))
@@ -139,17 +141,22 @@ struct SelectedProperty
     TypeId receiver;
 };
 
-inline std::optional<SelectedProperty> makeSelectedProperty(TypeId type, Name name, const Location& selection, const std::string& text)
+inline std::optional<SelectedProperty> makeSelectedProperty(TypeId type, Name name, const Location& selection,
+    const std::string& text, bool* incomplete)
 {
     auto origins = propertyOrigins(type, name);
     if (origins.unresolved || origins.locations.size() != 1)
+    {
+        if (incomplete && origins.found)
+            *incomplete = true;
         return std::nullopt;
+    }
     auto identifier = exactPropertyName(text, name, selection);
     return SelectedProperty{origins.locations.front(), std::move(name), identifier.value_or(selection), identifier.has_value(), type};
 }
 
 inline std::optional<SelectedProperty> selectedProperty(const Module& module, const SourceModule& source,
-    const ModuleName& entry, Position position, const Json& request)
+    const ModuleName& entry, Position position, const Json& request, bool* incomplete = nullptr)
 {
     const std::string text = request.at("sources").at(entry).get<std::string>();
     auto chain = findAstAncestryOfPosition(source, position, true);
@@ -158,12 +165,12 @@ inline std::optional<SelectedProperty> selectedProperty(const Module& module, co
         if (auto member = (*node)->as<AstExprIndexName>(); member && member->indexLocation.contains(position))
         {
             if (auto receiver = module.astTypes.find(member->expr))
-                return makeSelectedProperty(*receiver, member->index.value, member->indexLocation, text);
+                return makeSelectedProperty(*receiver, member->index.value, member->indexLocation, text, incomplete);
         }
         if (auto member = (*node)->as<AstExprIndexExpr>())
             if (auto key = member->index->as<AstExprConstantString>(); key && key->location.contains(position))
                 if (auto receiver = module.astTypes.find(member->expr))
-                    return makeSelectedProperty(*receiver, Name(key->value.data, key->value.size), key->location, text);
+                    return makeSelectedProperty(*receiver, Name(key->value.data, key->value.size), key->location, text, incomplete);
         if (auto table = (*node)->as<AstExprTable>())
         {
             for (const auto& item : table->items)
@@ -174,17 +181,17 @@ inline std::optional<SelectedProperty> selectedProperty(const Module& module, co
                     // A checked contextual type is the actual contract for a
                     // table constructor, not a guessed structural match.
                     if (expected)
-                        if (auto selected = makeSelectedProperty(*expected, Name(key->value.data, key->value.size), key->location, text))
+                        if (auto selected = makeSelectedProperty(*expected, Name(key->value.data, key->value.size), key->location, text, incomplete))
                             return selected;
                     if (type)
-                        return makeSelectedProperty(*type, Name(key->value.data, key->value.size), key->location, text);
+                        return makeSelectedProperty(*type, Name(key->value.data, key->value.size), key->location, text, incomplete);
                 }
         }
         if (auto table = (*node)->as<AstTypeTable>())
             if (auto type = module.astResolvedTypes.find(table))
                 for (const auto& property : table->props)
                     if (property.location.contains(position))
-                        return makeSelectedProperty(*type, property.name.value, property.location, text);
+                        return makeSelectedProperty(*type, property.name.value, property.location, text, incomplete);
     }
     return std::nullopt;
 }
@@ -321,9 +328,6 @@ inline std::optional<Json> propertyReferenceDetails(const Module& module, const 
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& query, Frontend& frontend)
 {
-    const auto property = selectedProperty(module, source, entry, position, request);
-    if (!property)
-        return std::nullopt;
     const auto unqualified = [&](const std::string& reason) {
         if (operation == "references")
             return Json{{"kind", operation}, {"locations", Json::array()}, {"omittedTargets", Json::array({{{"reason", reason}}})}};
@@ -331,6 +335,10 @@ inline std::optional<Json> propertyReferenceDetails(const Module& module, const 
             return Json{{"kind", operation}, {"target", nullptr}, {"omission", reason}};
         return Json{{"kind", operation}, {"edits", Json::array()}, {"omission", reason}};
     };
+    bool incomplete = false;
+    const auto property = selectedProperty(module, source, entry, position, request, &incomplete);
+    if (!property)
+        return incomplete ? std::optional<Json>(unqualified("Property has multiple or incomplete checked declarations")) : std::nullopt;
     const bool rename = operation == "rename";
     const bool prepare = operation == "prepare-rename";
     const Json roles = request.value("sourceRoles", Json::object());

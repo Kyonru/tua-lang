@@ -274,10 +274,14 @@ inline Json lexicalReferenceDetails(const SourceModule& source, const ModuleName
             return Json{{"kind", operation}, {"target", nullptr}, {"omission", reason}};
         return Json{{"kind", operation}, {"edits", Json::array()}, {"omission", reason}};
     };
-    if (!target)
-        return unqualified("This symbol has no qualified lexical local/import namespace identity");
     if (operation == "references" && !source.parseErrors.empty())
         return unqualified("References require a complete authored syntax tree");
+    if (!target)
+    {
+        if (operation == "references")
+            return {{"kind", operation}, {"locations", Json::array()}, {"omittedTargets", Json::array()}};
+        return unqualified("This symbol has no qualified lexical local/import namespace identity");
+    }
     if (generatedSpan(projection, entry, target->binding) || generatedSpan(projection, entry, target->selection))
         return unqualified("Generated binding has no exact authored rename/reference span");
 

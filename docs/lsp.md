@@ -440,6 +440,9 @@ For adopted projects, standard Luau structural types, prototype methods,
 ordinary functions, loop bindings and imported exports use upstream declaration
 identities for navigation, references, and rename. Resolved named table-shape
 fields are renameable when the underlying declaration identity is known.
+Find All References includes the authored table keys that expose a checked
+function value. Renaming an imported member updates its export key and callers.
+Renaming the local function updates its declaration and lexical uses.
 Diagnostics and generated-Lua source maps refer to original typed source.
 
 Renaming a source or asset file can update unambiguous static `require(...)`
