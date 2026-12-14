@@ -132,10 +132,19 @@ local dep = require("./dep")
 local actor: dep.Actor = dep.actor
 local value = dep.attack(1, "enemy")
 local hp = actor.hp
-local function id<T>(value: T): T
+local function id<T>(value: T, flag: boolean?): T
     return value
 end
 local n = id(3)
+local invalid = id()
+local function unpackField<T>(record: { value: T }): T
+    return record.value
+end
+local text = unpackField({ value = "ready" })
+local function echo<A...>(...: A...): A...
+    return ...
+end
+local count, role = echo(7, "player")
 local Actor = {}
 function Actor:move(dx: number, dy: number): number
     return dx + dy
@@ -149,7 +158,11 @@ local incomplete = choose("y",
         query(source, "alias", "dep.Actor", 5, "type-definition"),
         query(source, "property", "dep.attack", 6, "definition"),
         query(source, "field", "actor.hp", 7, "definition"),
-        query(source, "generic", "id(3)", 3, "signature"),
+        query(source, "genericBeforeArguments", "id(3)", 3, "signature"),
+        query(source, "generic", "id(3)", 4, "signature"),
+        query(source, "invalidGeneric", "id()", 3, "signature"),
+        query(source, "genericRecord", 'unpackField({ value = "ready" })', len('unpackField({ value = "ready" }'), "signature"),
+        query(source, "genericPack", 'echo(7, "player")', len('echo(7, "player"'), "signature"),
         query(source, "method", "Actor:move(1, 2)", 14, "signature"),
         query(source, "overload", 'choose("x")', 8, "signature"),
         query(source, "incomplete", 'choose("y",', 11, "signature"),
@@ -183,8 +196,16 @@ local incomplete = choose("y",
         assert field["module"] == "dep.luau" and field["span"]["start"][0] == 1, field
 
         generic = replies["generic"]["details"]
-        assert len(generic["signatures"]) == 1 and "<T>" in generic["signatures"][0]["label"], generic
-        assert generic["signatures"][0]["parameters"] == [{"label": "value: T"}], generic
+        assert len(generic["signatures"]) == 1, generic
+        assert generic["signatures"][0]["label"] == "(value: number, flag: boolean?) -> number", generic
+        assert generic["signatures"][0]["parameters"] == [{"label": "value: number"}, {"label": "flag: boolean?"}], generic
+        for control in ("genericBeforeArguments", "invalidGeneric"):
+            declaration = replies[control]["details"]["signatures"][0]
+            assert declaration["label"] == "<T>(value: T, flag: boolean?) -> T", declaration
+        generic_record = replies["genericRecord"]["details"]["signatures"][0]
+        assert generic_record["label"] == "(record: { value: string }) -> string", generic_record
+        generic_pack = replies["genericPack"]["details"]["signatures"][0]
+        assert generic_pack["label"] == "(number, string) -> (number, string)", generic_pack
         method = replies["method"]["details"]
         assert len(method["signatures"]) == 1 and method["activeParameter"] == 1, method
         assert method["signatures"][0]["parameters"] == [
@@ -211,6 +232,24 @@ local incomplete = choose("y",
         bad["queries"] = [query(source, "bad", "actor.hp", 7, "unknown-editor-operation")]
         report["invalidOperation"] = session(bad)
         assert report["invalidOperation"]["status"] != "checked" and not report["invalidOperation"]["queries"], report["invalidOperation"]
+
+    fields = "".join(f"    slot{index} = {{ value = {index} }},\n" for index in range(300))
+    wide_call = (
+        "local function identity<T>(value: T): T\n    return value\nend\n\n"
+        "local result = identity({\n" + fields + "})\nreturn result.slot0.value\n"
+    )
+    cursor = query(wide_call, "wide", "})", 1, "signature")
+    with Session(library) as session:
+        report["wideGenericCall"] = session(initial({"main.tua": wide_call}, "main.tua", [cursor]))
+        replies = checked(report["wideGenericCall"])
+        declaration = replies["wide"]["details"]["signatures"][0]
+        assert declaration["label"] == "<T>(value: T) -> T", declaration
+        assert not report["wideGenericCall"]["diagnostics"], report["wideGenericCall"]["diagnostics"]
+        repeated = delta(1, 1)
+        repeated.update({"entry": "main.tua", "queries": [cursor], "allowIncomplete": True})
+        report["wideGenericWarm"] = session(repeated)
+        assert checked(report["wideGenericWarm"]) == replies
+        assert not report["wideGenericWarm"]["metrics"]["checkedModules"], report["wideGenericWarm"]
 
     # Actual upstream expression selection, not a token guessed from the
     # hover text. Re-export and lexical shadow preserve distinct types;

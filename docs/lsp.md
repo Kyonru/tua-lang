@@ -259,6 +259,12 @@ and parameter documentation. Empty call slots select a zero-argument overload
 when available; typing an argument selects an overload with room for that
 argument without removing the other alternatives.
 
+Signature help shows the checked argument and return types for a resolved
+generic call once the supplied arguments are complete. The declaration supplies
+parameter names and optional slots. This also works for Lua modules with
+LuaCATS generic annotations. Calls that exceed the editor's type graph limit
+keep the generic declaration visible.
+
 Static `stateMachine({...})` calls share one derived model across completion,
 hover, signature help, checking, inlay hints, inspection, and the experimental
 source-linked graph preview. See

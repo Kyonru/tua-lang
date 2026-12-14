@@ -7,7 +7,9 @@
 // execute project code, or run a separate general-purpose checker.
 #include <Luau/AstQuery.h>
 #include <Luau/Cancellation.h>
+#include <Luau/Clone.h>
 #include <Luau/Frontend.h>
+#include <Luau/Instantiation2.h>
 #include <Luau/Normalize.h>
 #include <Luau/Scope.h>
 #include <Luau/Subtyping.h>
@@ -18,6 +20,8 @@
 #include <Luau/TypeFunctionRuntime.h>
 #include <Luau/TypePack.h>
 #include <Luau/Unifier.h>
+#include <Luau/Unifier2.h>
+#include <Luau/VisitType.h>
 
 #include "../domains/projection.hpp"
 #include "../domains/signal_index.hpp"
@@ -871,6 +875,102 @@ inline TypeId checkedDomainSignature(const Module& module, const AstExprCall& ca
     return arena.addType(std::move(view));
 }
 
+struct SignatureInstantiationLimit
+{
+};
+
+// Bound the editor projection to one already checked callable.
+// The retained frontend owns the persistent host types.
+struct SignatureInstantiationGraph : TypeOnceVisitor
+{
+    FrontendCancellationToken& cancellation;
+
+    explicit SignatureInstantiationGraph(FrontendCancellationToken& cancellation)
+        : TypeOnceVisitor("editor signature instantiation", true)
+        , cancellation(cancellation)
+    {
+    }
+
+    bool visit(TypeId type) override
+    {
+        if (seen.size() > maxTypeGraphNodes || cancellation.requested() || get<LazyType>(type) ||
+            get<TypeFunctionInstanceType>(type) || get<BlockedType>(type) || get<PendingExpansionType>(type))
+            throw SignatureInstantiationLimit{};
+        return !type->persistent;
+    }
+
+    bool visit(TypePackId pack) override
+    {
+        if (seen.size() > maxTypeGraphNodes || cancellation.requested() || get<BlockedTypePack>(pack) ||
+            get<TypeFunctionInstanceTypePack>(pack))
+            throw SignatureInstantiationLimit{};
+        return !pack->persistent;
+    }
+};
+
+inline TypeId checkedGenericSignature(Frontend& frontend, const Module& module, const SourceModule& source, const AstExprCall& call,
+    TypeId declaration, const ScopePtr& scope, const std::shared_ptr<FrontendCancellationToken>& cancellation, TypeArena& arena)
+{
+    const auto function = get<FunctionType>(declaration);
+    if (!function || function->magic || (function->generics.empty() && function->genericPacks.empty()))
+        return declaration;
+    const auto resolved = module.astOverloadResolvedTypes.find(&call);
+    if (!resolved || !get<FunctionType>(follow(*resolved)))
+        return declaration;
+    if (std::any_of(source.parseErrors.begin(), source.parseErrors.end(),
+            [&](const ParseError& error) { return error.getLocation().overlaps(call.location); }) ||
+        std::any_of(module.errors.begin(), module.errors.end(),
+            [&](const TypeError& error) { return error.location.overlaps(call.location); }))
+        return declaration;
+
+    try
+    {
+        SignatureInstantiationGraph graph(*cancellation);
+        graph.traverse(declaration);
+        graph.traverse(*resolved);
+    }
+    catch (const SignatureInstantiationLimit&)
+    {
+        return declaration;
+    }
+
+    CloneState state{frontend.builtinTypes, {}, {}};
+    const auto declaredType = clone(declaration, arena, state);
+    const auto resolvedType = clone(*resolved, arena, state);
+    InternalErrorReporter ice;
+    Unifier2 unifier{NotNull{&arena}, frontend.builtinTypes, NotNull{scope.get()}, NotNull{&ice}};
+    unifier.recursionLimit = 128;
+    if (unifier.unify(declaredType, resolvedType) != UnifyResult::Ok || !unifier.incompleteSubtypes.empty() ||
+        (unifier.genericSubstitutions.empty() && unifier.genericPackSubstitutions.empty()) || cancellation->requested())
+        return declaration;
+
+    UnifierSharedState sharedState(&ice);
+    sharedState.counters.recursionLimit = 128;
+    sharedState.counters.iterationLimit = 10000;
+    Normalizer normalizer{&arena, frontend.builtinTypes, NotNull{&sharedState}, SolverMode::New};
+    TypeCheckLimits limits;
+    limits.finishTime = TimeTrace::getClock() + 0.05;
+    limits.cancellationToken = cancellation;
+    limits.instantiationChildLimit = 10000;
+    limits.unifierIterationLimit = 10000;
+    TypeFunctionRuntime runtime{NotNull{&ice}, NotNull{&limits}};
+    Subtyping subtyping{frontend.builtinTypes, NotNull{&arena}, NotNull{&normalizer}, NotNull{&runtime}, NotNull{&ice}};
+    Instantiation2 instantiation{&arena, std::move(unifier.genericSubstitutions), std::move(unifier.genericPackSubstitutions),
+        NotNull{&subtyping}, NotNull{scope.get()}};
+    const auto arguments = instantiation.substitute(get<FunctionType>(declaredType)->argTypes);
+    if (!arguments || cancellation->requested())
+        return declaration;
+
+    // Preserve the declared names, optional arguments and documentation. The
+    // solver's call type provides the result pack, including multiple results.
+    FunctionType view = *function;
+    view.argTypes = *arguments;
+    view.retTypes = get<FunctionType>(follow(*resolved))->retTypes;
+    view.generics.clear();
+    view.genericPacks.clear();
+    return arena.addType(std::move(view));
+}
+
 inline std::optional<Location> explicitAnyReceiver(const Module& module, const AstExpr* expression)
 {
     if (!expression)
@@ -1009,6 +1109,11 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
         if (!activeSignature || (matched && expectedArgument && hasSignatureArgument(functions[*matched], *expectedArgument)))
             activeSignature = matched;
     }
+
+    const bool argumentsCompleteAtCursor = call->args.size > 0 && call->args.data[call->args.size - 1]->location.end <= position;
+    if (argumentsCompleteAtCursor && !completingArgument && !generatedReceiver && !isMetamethod && functions.size() == 1 &&
+        functions.front() == follow(*callee))
+        functions.front() = checkedGenericSignature(frontend, module, source, *call, functions.front(), scope, cancellation, editorTypes);
 
     for (TypeId function : functions)
     {

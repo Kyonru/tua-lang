@@ -59,29 +59,33 @@ damage(player,
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_displays_generic_binders_and_instantiated_call_types() {
-    let uri = "file:///tmp/signature-help-generic.tua";
-    let source = r#"local function identity<T>(value: T): T return value end
-local function pair<T, U>(first: T, second: U): T return first end
-pair(1, 2)
-identity("text")
+    let project = TempProject::new("adopted-generic-signatures");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = r#"local function identity<T>(value: T): T
+    return value
+end
+
+local function pair<T, U>(first: T, second: U): T
+    return first
+end
+
+local number = pair(1, 2)
+local text = identity("text")
+return number, text
 "#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
     let output = run_messages(vec![
-        did_open(uri, source),
-        signature_help_request(2, uri, source, "pair("),
-        signature_help_request(3, uri, source, "identity(\"text\""),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+        signature_help_request(2, &uri, source, "pair("),
+        signature_help_request(3, &uri, source, "identity(\"text\""),
     ]);
 
-    let generic = response_with_id(&output, 2);
-    assert_eq!(
-        generic["result"]["signatures"][0]["label"],
-        "function pair<T, U>(first: T, second: U): T"
-    );
-    let instantiated = response_with_id(&output, 3);
-    assert_eq!(
-        instantiated["result"]["signatures"][0]["label"],
-        "function identity(value: string): string"
-    );
+    assert_signature_label(&output, 2, "<T, U>(first: T, second: U) -> T");
+    assert_signature_label(&output, 3, "(value: string) -> string");
 }
 
 #[test]

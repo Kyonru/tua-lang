@@ -71,9 +71,11 @@ legacy deletion is authorized by a partial spike.
   watched asset refresh, mixed Lua declaration facades, and workspace
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
-  inline completion and LuaCATS. Remaining editor fixtures, legacy
-  retirement and exact final host, package and latency qualification are
-  pending. Intel editor qualification stays local.
+  inline completion and LuaCATS. A new isolated inventory from the LSP
+  crate directory completed all 638 cases with 497 passes and 141 failures.
+  Remaining editor fixtures, legacy retirement and exact final host,
+  package and latency qualification are pending. Intel editor
+  qualification stays local.
 
 ## Baseline and resume point
 
@@ -8214,3 +8216,38 @@ qualification, and M8 requires a replay using its final HEAD.
   `4c36f1a0da3581a735970c949e83c04bda2eb420b555298713dd78de6ea58ba3`.
   `native-cursor-fallback-retirement/historical-check.log` SHA
   `6db0ffa561a7676381a1a2aebf4903b301e9c54081fae1e8aa5b8d0d1e7239e6`.
+- Generic signature help now uses the checked call and Luau's own
+  instantiation routines in a bounded scratch arena. The full declared
+  parameter list retains its names and optional slots. The checked pack
+  supplies exact results. Before the supplied arguments are complete and
+  when a call exceeds the type graph limit, the authored declaration
+  remains visible. The native controls passed record and heterogeneous
+  pack instantiations, invalid input, overloads, domain signatures and
+  warm reuse with zero checked modules. The upstream pin remains the same.
+  All 92 selected linked tests passed, including the migrated LuaCATS
+  editor and ordinary generic call fixtures. Stdio reproduced the
+  concrete `(value: string) -> string` help, original declaration source
+  and `label: string` completion after an incomplete edit. API and MCP
+  reported the same string field. The fixture formatted, checked and built
+  and ran under Lua 5.1 and LuaJIT. The docs build and all 52 canonical
+  projects passed, with 971 emitted Lua files parsed on the stock targets.
+  Two superseded local debug executables were removed with digests kept.
+  `native-generic-signature-instantiation/linked-final.log` SHA
+  `4b8fae521ff46a69b0f20997074ff2cc2710b88075cf51bdf37446690749df2b`.
+  `native-generic-signature-instantiation/native-editor-comment-final.json` SHA
+  `70a8f6056d88f3fdf9c90238ed9fafbafd4153b3c258ddc622ab2408929ec780`.
+  `native-generic-signature-instantiation/stdio-and-runtime.json` SHA
+  `5fb4e1e4f09cf7b1e191f1c42e05820e0a91284a575c4b62e1b440363824c8fb`.
+  `native-generic-signature-instantiation/canonical/report.json` SHA
+  `4e1ba82286338411fed4262842de9d05f514172a2af774fe2cd4ecccb3db0c4c`.
+- The newly linked LSP inventory ran from the crate directory, with four
+  isolated workers and a 15-second cutoff. All 638 cases completed and
+  497 passed. The 141 failed cases include 38 diagnostics, 27 navigation,
+  26 completion, 26 scheduling, 10 code actions, eight hover, three
+  semantic token, two signature and one server integration case. These
+  still need source-level reconciliation with the frozen behavior. The
+  inventory uses the retained library containing the signature change.
+  `native-generic-signature-instantiation/inventory.jsonl` SHA
+  `eb8f1cf5368a2e76a8278b3a2147d486c636df9c96c11757f8dbf32fe3cfa4c8`.
+  `native-generic-signature-instantiation/inventory-summary.json` SHA
+  `0ae29f1f0bc4baf8a12ef43c69c2ece7129ff740c902f87694ef050b13e9ca89`.

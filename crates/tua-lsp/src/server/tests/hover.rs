@@ -627,12 +627,13 @@ return { identity = identity }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_luadoc_generic_function_editor_surfaces_preserve_instantiation() {
     let temp = TempProject::new("imported-luadoc-generic-function-editor");
-    let source = r#"local Generic = require("generic")
+    let source = r#"local Generic = require("./generic")
 local generic_text = Generic.identity("ready")
 local generic_record = Generic.identity({ label = "ready" })
-generic_record.
+print(generic_text, generic_record.label)
 "#;
     let generic = r#"---@generic T
 ---@param value T
@@ -642,42 +643,39 @@ local function identity(value)
 end
 return { identity = identity }
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write("src/generic.lua", generic);
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
+    let incomplete = source.replace("generic_record.label", "generic_record.");
+    let mut server = TestServer::new();
+    for message in [
         initialize_with_root(1, temp.uri()),
         did_open(&uri, source),
         hover_request(2, &uri, source, "identity(\"ready\""),
         signature_help_request(3, &uri, source, "identity(\"ready\""),
         hover_request(4, &uri, source, "generic_text = Generic.identity"),
-        definition_request_at(
-            5,
-            &uri,
-            tua_core::SourcePosition {
-                line: 2,
-                column: 31,
-            },
-        ),
-        completion_request(6, &uri, source, "generic_record."),
-    ]);
+        definition_request(5, &uri, source, "identity(\"ready\"", 3),
+        did_change(&uri, &incomplete, 2),
+        completion_request(6, &uri, &incomplete, "generic_record."),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
 
-    assert_hover_contains(&output, 2, "function Generic.identity<T>(value: T): T");
-    assert_signature_label(
-        &output,
-        3,
-        "function Generic.identity(value: string): string",
-    );
-    assert_hover_contains(&output, 4, "local generic_text: string");
+    assert_hover_contains(output, 2, "identity: <T>(T) -> T");
+    assert_signature_label(output, 3, "(value: string) -> string");
+    let signature = &response_with_id(output, 3)["result"]["signatures"][0];
+    assert_eq!(signature["parameters"][0]["label"], "value: string");
+    assert_hover_contains(output, 4, "generic_text: string");
     assert_eq!(
-        response_with_id(&output, 5)["result"]["uri"],
+        response_with_id(output, 5)["result"]["uri"],
         temp.uri_for("src/generic.lua")
     );
-    assert!(
-        completion_labels(&output, 6).contains(&"label"),
-        "the imported LuaDoc generic result should preserve its record members"
+    assert_eq!(
+        completion_with_label(output, 6, "label")["detail"],
+        "string"
     );
 }
 
