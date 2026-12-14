@@ -1943,11 +1943,11 @@ assert(count == 3)
 }
 
 #[test]
-fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
+fn structural_dispatch_preserves_runtime_receiver_identity() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
-    let temp = TempDir::new("protocol-dispatch-runtime");
+    let temp = TempDir::new("structural-dispatch-runtime");
     fs::write(
         temp.path().join(CONFIG_FILE),
         format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
@@ -1956,7 +1956,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     let source = include_str!("../../../examples/features/src/protocols.tua");
     let main = temp.path().join("src/main.tua");
-    fs::write(&main, source).expect("write protocol example");
+    fs::write(&main, source).expect("write structural dispatch example");
 
     let build = tua()
         .arg("build")
@@ -1976,7 +1976,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
     let runtime = Command::new(&lua)
         .arg(temp.path().join("build/main.lua"))
         .output()
-        .expect("run emitted protocol example");
+        .expect("run emitted structural dispatch example");
     assert!(
         runtime.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -2005,13 +2005,13 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
             && stderr.contains("missing fields")
             && stderr.contains("'update'")
             && stderr.contains("'progress'"),
-        "both missing protocol obligations should be reported:\n{stderr}"
+        "both missing structural members should be reported:\n{stderr}"
     );
 }
 
 #[test]
-fn imported_generic_protocol_bounds_keep_project_conformance_diagnostics() {
-    let temp = TempDir::new("imported-generic-protocol-bound");
+fn imported_generic_contracts_keep_project_conformance_diagnostics() {
+    let temp = TempDir::new("imported-generic-contract");
     fs::write(
         temp.path().join(CONFIG_FILE),
         diagnostic_project_config(DEFAULT_CONFIG_TEXT),
@@ -2158,11 +2158,11 @@ assert(box:get() == 43)
 }
 
 #[test]
-fn emitted_lua_preserves_imported_generic_protocol_runtime_behavior() {
+fn emitted_lua_preserves_imported_generic_structural_dispatch() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
-    let temp = TempDir::new("generic-protocol-multimodule-runtime");
+    let temp = TempDir::new("generic-structural-multimodule-runtime");
     fs::write(
         temp.path().join(CONFIG_FILE),
         diagnostic_project_config(DEFAULT_CONFIG_TEXT),
@@ -2319,7 +2319,7 @@ assert(items[2].progress() == 1.5)
         .arg("build")
         .current_dir(temp.path())
         .output()
-        .expect("build imported generic/protocol project");
+        .expect("build imported generic structural contract project");
     assert!(
         build.status.success(),
         "stdout:\n{}\nstderr:\n{}",
