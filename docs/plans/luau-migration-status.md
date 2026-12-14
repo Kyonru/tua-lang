@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 593 passes, 50 failures and zero timeouts. It
+  643 cases with 601 passes, 42 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -98,6 +98,8 @@ legacy deletion is authorized by a partial spike.
   consumer edits, watched dependency replacement and rapid re-export edits.
   Worker results computed before dependency edit, close, deletion or
   creation were discarded and refreshed against the current snapshot.
+  The retained diagnostic workers also passed large-document revision
+  checks, save freshness and interactive request capacity.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9414,3 +9416,17 @@ qualification, and M8 requires a replay using its final HEAD.
   Evidence under `structural-dependency-churn`:
   `probe-reexports.json` SHA
   `6307ad29f20fb9ee81f8cdce99c62f00497ec9e0d4f2e5ab5c0e5c04b9c251b3`.
+- Eight scheduler fixtures now exercise the retained Luau diagnostic
+  lane. A large source published only current diagnostics, and a
+  project over the previous asynchronous threshold still checked only
+  its open entry on the worker. No retained check ran synchronously
+  on open or save. The saved overlay returned the exact string range
+  and a later edit invalidated an older save job. Diagnostics preserved
+  client request capacity, and completion returned the current table
+  member before the held background request. All 12 selected tests
+  passed. The full inventory recovered all eight cases with zero other
+  changes or timeouts. Evidence under `adopted-diagnostic-scheduling`:
+  `linked.log` SHA
+  `5e534c27cdb1dded53ea8c1b6e141af238124bc0a58ae0309665f803f7289c04`.
+  `comparison.json` SHA
+  `6164a78fd144a00a1f60cdc9988284fcc45749314ba2b227b2e994686ee28cee`.

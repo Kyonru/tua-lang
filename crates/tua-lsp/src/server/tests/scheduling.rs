@@ -7,95 +7,106 @@ use super::diagnostics::{
 };
 
 #[test]
-fn large_file_fast_diagnostics_publish_only_for_the_latest_document() {
-    let uri = "file:///tmp/large-fast-diagnostics.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn large_document_diagnostics_publish_only_for_the_latest_revision() {
+    let uri = "file:///tmp/large-native-diagnostics.luau";
     let filler = "-- representative source line\n".repeat(3_000);
-    let bad = format!("{filler}local value: number = \"bad\"\n");
-    let good = format!("{filler}local value: number = 1\n");
+    let bad = format!("{filler}local value: number = \"bad\"\nreturn value\n");
+    let good = format!("{filler}local value: number = 1\nreturn value\n");
     assert!(bad.len() >= ASYNC_FAST_DIAGNOSTICS_SOURCE_BYTES);
     let mut server = LspServer::default();
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
 
     assert!(server.handle_message(did_open(uri, &bad)).is_none());
-    let (pending_uri, old) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("large document should queue fast diagnostics");
-    assert_eq!(pending_uri, uri);
-    let old_diagnostics = server.fast_diagnostics_for(uri);
-    assert!(old_diagnostics.iter().any(|item| item["code"] == "TL1003"));
+    let old = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(old.len(), 1);
+    assert_eq!(diagnostic_codes(worker_diagnostics(&old[0])), ["TL1100"]);
+    assert_eq!(
+        range_text(&bad, &worker_diagnostics(&old[0])[0]["range"]),
+        "\"bad\""
+    );
 
     assert!(server.handle_message(did_change(uri, &good, 2)).is_none());
-    assert!(server
-        .finish_fast_diagnostics(uri, old, old_diagnostics)
-        .is_none());
-    let (_, current) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("latest edit should queue a replacement pass");
-    let current_diagnostics = server.fast_diagnostics_for(uri);
-    assert!(current_diagnostics
-        .iter()
-        .all(|item| item["code"] != "TL1003"));
-    let publication = server
-        .finish_fast_diagnostics(uri, current, current_diagnostics)
-        .expect("latest diagnostics should publish");
-    assert_eq!(publication["method"], "textDocument/publishDiagnostics");
-    assert!(publication["params"]["diagnostics"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    for result in old {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+    let current = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(current.len(), 1);
+    let publications = current
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, uri).is_empty());
 }
 
 #[test]
-fn large_project_fast_diagnostics_do_not_block_the_coordinator() {
-    let temp = TempProject::new("large-project-fast-diagnostics");
-
-    temp.write("tua.toml", "source = \"src\"\n");
+#[cfg(feature = "luau-migration-spike")]
+fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
+    let project = TempProject::new("large-project-native-diagnostics");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     for index in 0..ASYNC_FAST_DIAGNOSTICS_PROJECT_FILES {
-        temp.write(
+        project.write(
             &format!("src/module_{index:03}.tua"),
             &format!("return {{ value = {index} }}\n"),
         );
     }
-    let uri = temp.uri_for("src/main.tua");
-    temp.write("src/main.tua", "local value: number = 1\n");
+    let source = "local value: number = 1\nreturn value\n";
+    let uri = project.uri_for("src/main.tua");
+    project.write("src/main.tua", source);
     let mut server = LspServer::default();
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
 
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    assert!(server
-        .handle_message(did_open(&uri, "local value: number = 1\n"))
-        .is_none());
-    let (pending_uri, _) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("large projects should queue fast diagnostics off the coordinator");
+    server.handle_message(initialize_with_root(1, project.uri()));
+    assert!(server.handle_message(did_open(&uri, source)).is_none());
+    assert_eq!(server.analysis.luau_session_health()["sessions"], json!({}));
 
-    assert_eq!(pending_uri, uri);
+    let results = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(results.len(), 1);
+    let health = server.analysis.luau_session_health();
+    let session = health["sessions"]
+        .as_object()
+        .expect("the native worker should have completed")
+        .values()
+        .next()
+        .expect("the checked session should be visible");
+    assert_eq!(
+        session["metrics"]["checkedModules"],
+        json!([project.path.join("src/main.tua")]),
+    );
+
+    let publications = results
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, &uri).is_empty());
 }
 
 #[test]
-fn large_file_fast_diagnostics_worker_publishes_without_coordinator_checking() {
-    let uri = "file:///tmp/large-fast-worker.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn large_document_diagnostic_worker_publishes_without_coordinator_checking() {
+    let uri = "file:///tmp/large-native-worker.luau";
     let source = format!(
-        "{}local value: number = \"bad\"\n",
+        "{}local value: number = \"bad\"\nreturn value\n",
         "-- representative source line\n".repeat(3_000)
     );
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
     let mut server = LspServer::default();
 
     assert!(server.handle_message(did_open(uri, &source)).is_none());
-    assert!(scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now()));
-    let ServerEvent::RequestFinished(result) = event_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("fast diagnostic worker should finish")
-    else {
-        panic!("expected a completed fast diagnostic job");
-    };
-    let publications = scheduler.finish(&mut server, *result);
-    assert!(publications.iter().any(|message| {
-        message["method"] == "textDocument/publishDiagnostics"
-            && message["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item["code"] == "TL1003"))
-    }));
+    assert_eq!(server.analysis.luau_session_health()["sessions"], json!({}));
+    let results = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(results.len(), 1);
+
+    let publications = results
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    let diagnostics = last_published_diagnostics(&publications, uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(&source, &diagnostics[0]["range"]), "\"bad\"");
 }
 
 #[test]
@@ -390,13 +401,14 @@ fn finishing_a_worker_leaves_room_for_new_input_before_draining_backlog() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn slow_diagnostics_reserve_capacity_for_client_requests() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
 
     for index in 0..=crate::server::scheduler::MAX_IN_FLIGHT_JOBS {
-        let uri = format!("file:///tmp/diagnostic-capacity-{index}.tua");
+        let uri = format!("file:///tmp/diagnostic-capacity-{index}.luau");
         let _ = server.handle_message(did_open(&uri, "local value = 1\n"));
     }
     let due = server
@@ -411,18 +423,19 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
 
     let output = scheduler.dispatch(
         &mut server,
-        document_link_request(1, "file:///tmp/diagnostic-capacity-0.tua"),
+        document_link_request(1, "file:///tmp/diagnostic-capacity-0.luau"),
         None,
     );
     assert!(output.iter().all(|message| message.get("error").is_none()));
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
-    let uri = "file:///tmp/diagnostic-follow-up-capacity.tua";
+    let uri = "file:///tmp/diagnostic-follow-up-capacity.luau";
     let _ = server.handle_message(did_open(uri, "local value = 1\n"));
     let due = server
         .next_slow_diagnostics_due()
@@ -1188,10 +1201,11 @@ fn shutdown_does_not_overtake_an_earlier_interactive_request() {
     assert_eq!(second["method"], "shutdown");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn typing_and_completion_preempt_a_running_background_request() {
-    let uri = "file:///tmp/preemptible-completion.tua";
-    let before = "local outside_function = 1\n";
-    let after = "local outside_function = 1\no";
+    let uri = "file:///tmp/preemptible-completion.luau";
+    let before = "local outside_function = { tick = 1 }\n";
+    let after = "local outside_function = { tick = 1 }\nreturn outside_function.";
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
@@ -1205,7 +1219,7 @@ fn typing_and_completion_preempt_a_running_background_request() {
             Duration::from_millis(50),
             vec![
                 did_change(uri, after, 2),
-                invoked_completion_request(3, uri, after, "\no"),
+                completion_request(3, uri, after, "outside_function."),
             ],
         ),
     ]);
@@ -1216,9 +1230,7 @@ fn typing_and_completion_preempt_a_running_background_request() {
         completion_index < slow_index,
         "completion should finish before an already-running background request: {output:#?}"
     );
-    assert!(response_with_id(&output, 3)["result"]
-        .as_array()
-        .is_some_and(|items| !items.is_empty()));
+    assert_completion_labels(&output, 3, ["tick"]);
 }
 
 #[test]
@@ -1356,14 +1368,14 @@ fn did_change_discards_a_stale_background_result() {
         .any(|message| message["id"] == 2 && message.get("result").is_some()));
 }
 #[cfg(feature = "luau-migration-spike")]
-fn capture_due_contract_workers(
+fn capture_due_diagnostic_workers(
     server: &mut LspServer,
     scheduler: &mut RequestScheduler,
     events: &std::sync::mpsc::Receiver<ServerEvent>,
 ) -> Vec<scheduler::WorkerResult> {
     let due = server
         .next_slow_diagnostics_due()
-        .expect("current contract diagnostics should be queued");
+        .expect("current document diagnostics should be queued");
     let mut dispatched = 0;
     while scheduler.dispatch_due_slow_diagnostic(server, due + Duration::from_secs(1)) {
         dispatched += 1;
@@ -1373,7 +1385,7 @@ fn capture_due_contract_workers(
         .map(|_| {
             let ServerEvent::RequestFinished(result) = events
                 .recv_timeout(Duration::from_secs(5))
-                .expect("contract diagnostics worker should complete")
+                .expect("the diagnostics worker should complete")
             else {
                 panic!("expected a diagnostics worker result");
             };
@@ -1383,7 +1395,7 @@ fn capture_due_contract_workers(
 }
 
 #[cfg(feature = "luau-migration-spike")]
-fn contract_worker_items(result: &scheduler::WorkerResult) -> &[Value] {
+fn worker_diagnostics(result: &scheduler::WorkerResult) -> &[Value] {
     result.test_response()["result"]
         .as_array()
         .expect("the worker should return current diagnostics")
@@ -1405,10 +1417,10 @@ fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
     server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
     let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
-    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     let callback = stale
         .iter()
-        .map(contract_worker_items)
+        .map(worker_diagnostics)
         .find(|diagnostics| !diagnostics.is_empty())
         .expect("one worker must see the incompatible overlay");
     assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
@@ -1418,10 +1430,10 @@ fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
         assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     assert_eq!(fresh.len(), 1, "only the open consumer should be retried");
     for result in fresh {
-        assert!(contract_worker_items(&result).is_empty());
+        assert!(worker_diagnostics(&result).is_empty());
         let publications = scheduler.finish(&mut server, result);
         for publication in diagnostics_publications(&publications, &consumer) {
             assert_eq!(publication["params"]["diagnostics"], json!([]));
@@ -1445,10 +1457,10 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
     server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
     let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
-    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     let callback = stale
         .iter()
-        .map(contract_worker_items)
+        .map(worker_diagnostics)
         .find(|diagnostics| !diagnostics.is_empty())
         .expect("one worker must see the incompatible overlay");
     assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
@@ -1460,7 +1472,7 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
         assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     let publications = fresh
         .into_iter()
         .flat_map(|result| scheduler.finish(&mut server, result))
@@ -1488,9 +1500,9 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
     server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
     let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
-    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     assert_eq!(stale.len(), 1);
-    assert_incompatible_update_contract(contract_worker_items(&stale[0]), UPDATE_CONTRACT_CONSUMER);
+    assert_incompatible_update_contract(worker_diagnostics(&stale[0]), UPDATE_CONTRACT_CONSUMER);
 
     project.remove("src/contracts.luau");
     server.handle_message(watched_files_changed([(&contract, 3)]));
@@ -1498,7 +1510,7 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
         assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     assert_eq!(fresh.len(), 1);
     let publications = fresh
         .into_iter()
@@ -1525,10 +1537,10 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_create() {
     server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
     let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
-    let stale = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     assert_eq!(stale.len(), 1);
     assert_missing_contract(
-        contract_worker_items(&stale[0]),
+        worker_diagnostics(&stale[0]),
         UPDATE_CONTRACT_CONSUMER,
         "./contracts",
     );
@@ -1539,7 +1551,7 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_create() {
         assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    let fresh = capture_due_contract_workers(&mut server, &mut scheduler, &receive);
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
     assert_eq!(
         fresh.len(),
         2,
@@ -2653,42 +2665,41 @@ fn reader_preserves_the_document_version_seen_by_each_request() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
-    let uri = "file:///tmp/save-responsive.tua";
-    let other = "file:///tmp/save-unrelated.tua";
+    let uri = "file:///tmp/save-responsive.luau";
+    let other = "file:///tmp/save-unrelated.luau";
     let mut server = TestServer::new();
-    server.send_without_drain(did_open(uri, "local value: number = 1\n"));
-    server.send_without_drain(did_open(other, "local other = 1\n"));
+    let saved = "local value: number = \"wrong\"\nreturn value\n";
+    server.send_without_drain(did_open(uri, "local value: number = 1\nreturn value\n"));
+    server.send_without_drain(did_open(other, "return 1\n"));
     server.send_without_drain(json!({
         "jsonrpc": "2.0", "method": "textDocument/didSave",
-        "params": {"textDocument": {"uri": uri}, "text": "local value: number = 'wrong'\n"}
+        "params": {"textDocument": {"uri": uri}, "text": saved}
     }));
-    server.send_without_drain(cache_stats_request(201));
     assert_eq!(
-        response_with_id(server.output(), 201)["result"]["parse"]["misses"],
-        0
+        server.server.analysis.luau_session_health()["sessions"],
+        json!({})
     );
-    assert!(server.next_slow_diagnostics_due().unwrap() <= Instant::now());
-    server.drain_due_diagnostics(Instant::now());
-    assert!(diagnostics_publications(server.output(), uri)
-        .iter()
-        .any(|message| {
-            message["params"]["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|d| d["code"] == "TL1003")
-        }));
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("save queued work");
+    server.drain_due_diagnostics(due + Duration::from_secs(1));
+    let diagnostics = last_published_diagnostics(server.output(), uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(saved, &diagnostics[0]["range"]), "\"wrong\"");
+    assert!(last_published_diagnostics(server.output(), other).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn save_diagnostics_are_discarded_after_a_newer_edit() {
-    let uri = "file:///tmp/save-stale.tua";
+    let uri = "file:///tmp/save-stale.luau";
     let mut server = LspServer::default();
     server.handle_message(did_open(uri, "local value: number = 1\n"));
     server.handle_message(json!({"jsonrpc":"2.0", "method":"textDocument/didSave", "params":{"textDocument":{"uri":uri}}}));
     let (pending_uri, pending) = server
-        .take_next_due_slow_diagnostic(Instant::now())
+        .take_next_due_slow_diagnostic(Instant::now() + Duration::from_secs(1))
         .unwrap();
     server.handle_message(did_change(uri, "local value: string = 'fresh'\n", 2));
     assert!(server
