@@ -10,7 +10,7 @@
 
 namespace tua_editor
 {
-constexpr size_t maxTypeImportCandidates = 16;
+constexpr size_t maxImportCandidates = 16;
 constexpr size_t maxMissingTypes = 64;
 
 struct ExistingTypeImports
@@ -54,7 +54,7 @@ inline ExistingTypeImports existingTypeImports(Frontend& frontend, const Module&
                 if (exported == imported->exportedTypeBindings.end() || follow(exported->second.type) != type)
                     continue;
                 matches.emplace(Key{name, alias}, target->second);
-                if (matches.size() > maxTypeImportCandidates)
+                if (matches.size() > maxImportCandidates)
                 {
                     result.incomplete = true;
                     matches.erase(std::prev(matches.end()));
@@ -225,7 +225,7 @@ inline Json typeImportContractDetails(Frontend& frontend, const Json& query, con
     const std::shared_ptr<FrontendCancellationToken>& cancellation)
 {
     Json result = Json::array();
-    for (const auto& candidate : query.at("typeImportCandidates"))
+    for (const auto& candidate : query.at("importCandidates"))
     {
         if (cancellation->requested())
             break;

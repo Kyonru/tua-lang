@@ -925,7 +925,7 @@ impl AnalysisHost {
             workspace,
             path,
             &vfs,
-            type_imports::TypeImportSelection::Names(&names),
+            type_imports::ImportSelection::TypeNames(&names),
             definitions,
             config,
             cancellation,
@@ -972,7 +972,7 @@ impl AnalysisHost {
             workspace,
             path,
             &vfs,
-            type_imports::TypeImportSelection::Prefix(&context.prefix),
+            type_imports::ImportSelection::TypePrefix(&context.prefix),
             definitions,
             config,
             cancellation,
@@ -985,25 +985,114 @@ impl AnalysisHost {
 
     #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
+    pub fn luau_value_import_completions(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        context: &super::luau_spike::LuauValueImportCompletionContext,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<(Vec<crate::Completion>, bool), super::luau_spike::LuauError> {
+        use super::luau_project::type_imports;
+        use super::luau_spike::{LuauError, LuauQueryDetails, LuauStatus};
+        let path = &analysis.analysis.entry;
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked {
+            return Ok((Vec::new(), false));
+        }
+        if !workspace.source_classification(path).is_typed() {
+            return Ok((context.completions().collect(), context.existing_incomplete));
+        }
+        let source = vfs.source(path).ok_or_else(|| {
+            LuauError::InvalidInput("Missing authored value completion source".into())
+        })?;
+        let (targets, details) = self.qualify_luau_imports(
+            workspace,
+            path,
+            &vfs,
+            type_imports::ImportSelection::ValuePrefix(&context.prefix),
+            definitions,
+            config,
+            cancellation,
+        )?;
+        let (contracts, incomplete) = match details {
+            Some(LuauQueryDetails::ValueImports {
+                contracts,
+                incomplete,
+            }) => (contracts, incomplete),
+            None => (Vec::new(), false),
+            _ => return Err(LuauError::Transport("Missing checked value imports".into())),
+        };
+        Ok((
+            type_imports::value_completions(path, source, context, &targets.candidates, &contracts),
+            targets.incomplete || incomplete || context.existing_incomplete,
+        ))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
     fn qualify_luau_type_imports(
         &self,
         workspace: &crate::ProjectWorkspace,
         path: &Path,
         vfs: &VfsSnapshot,
-        selection: super::luau_project::type_imports::TypeImportSelection<'_>,
+        selection: super::luau_project::type_imports::ImportSelection<'_>,
         definitions: &str,
         config: &super::luau_project_config::EffectiveLuauConfig,
         cancellation: Option<&super::luau_spike::LuauCancellation>,
     ) -> Result<
         (
-            super::luau_project::type_imports::TypeImportTargets,
-            Vec<super::luau_spike::LuauTypeImportCandidate>,
+            super::luau_project::type_imports::ImportTargets,
+            Vec<super::luau_spike::LuauImportCandidate>,
         ),
         super::luau_spike::LuauError,
     > {
+        use super::luau_spike::{LuauError, LuauQueryDetails};
+        let (targets, details) = self.qualify_luau_imports(
+            workspace,
+            path,
+            vfs,
+            selection,
+            definitions,
+            config,
+            cancellation,
+        )?;
+        let contracts = match details {
+            Some(LuauQueryDetails::TypeImports { contracts }) => contracts,
+            None => Vec::new(),
+            _ => return Err(LuauError::Transport("Missing checked type imports".into())),
+        };
+        Ok((targets, contracts))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
+    fn qualify_luau_imports(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        vfs: &VfsSnapshot,
+        selection: super::luau_project::type_imports::ImportSelection<'_>,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<
+        (
+            super::luau_project::type_imports::ImportTargets,
+            Option<super::luau_spike::LuauQueryDetails>,
+        ),
+        super::luau_spike::LuauError,
+    > {
+        use super::luau_project::type_imports::ImportSelection;
         use super::luau_spike::{
-            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
-            LuauStatus,
+            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauStatus,
         };
         let modules = self.module_path_index(vfs);
         let targets = {
@@ -1014,9 +1103,9 @@ impl AnalysisHost {
             projects
                 .get_mut(workspace.root())
                 .ok_or_else(|| {
-                    LuauError::InvalidInput("Missing current type import project session".into())
+                    LuauError::InvalidInput("Missing current import project session".into())
                 })?
-                .type_import_targets(
+                .import_targets(
                     self.revision,
                     vfs,
                     workspace,
@@ -1027,18 +1116,23 @@ impl AnalysisHost {
                 )?
         };
         if targets.candidates.is_empty() {
-            return Ok((targets, Vec::new()));
+            return Ok((targets, None));
         }
+        let operation = if matches!(selection, ImportSelection::ValuePrefix(_)) {
+            LuauEditorOperation::ValueImports
+        } else {
+            LuauEditorOperation::TypeImports
+        };
         let result = self.luau_editor_analysis(
             workspace,
             path,
             &[LuauQuery {
-                id: "type-import-contracts".into(),
+                id: "import-contracts".into(),
                 position: crate::SourcePosition { line: 1, column: 1 },
                 complete: false,
-                operation: Some(LuauEditorOperation::TypeImports),
+                operation: Some(operation),
                 options: Some(LuauEditorOptions {
-                    type_import_candidates: targets
+                    import_candidates: targets
                         .candidates
                         .iter()
                         .map(|target| target.candidate.clone())
@@ -1052,22 +1146,18 @@ impl AnalysisHost {
         )?;
         if result.analysis.status != LuauStatus::Checked {
             return Err(LuauError::Transport(format!(
-                "Native type import contracts are unqualified: {:?}",
+                "Native import contracts are unqualified: {:?}",
                 result.analysis.status
             )));
         }
-        let Some(LuauQueryDetails::TypeImports { contracts }) = result
+        let details = result
             .analysis
             .queries
             .into_iter()
             .next()
             .and_then(|query| query.details)
-        else {
-            return Err(LuauError::Transport(
-                "Missing checked type import contracts".into(),
-            ));
-        };
-        Ok((targets, contracts))
+            .ok_or_else(|| LuauError::Transport("Missing checked import contracts".into()))?;
+        Ok((targets, Some(details)))
     }
 
     /// Project-wide upstream semantic query, with one retained session per

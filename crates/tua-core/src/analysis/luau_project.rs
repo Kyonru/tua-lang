@@ -932,29 +932,27 @@ impl ProjectSession {
     /// does not type-check candidate modules; the explicit native operation
     /// will check only the bounded returned set in the retained Frontend.
     #[allow(clippy::too_many_arguments)] // Shared revision, snapshot, resolver, and bounded query.
-    pub(super) fn type_import_targets(
+    pub(super) fn import_targets(
         &mut self,
         revision: u64,
         snapshot: &VfsSnapshot,
         workspace: &ProjectWorkspace,
         modules: &ModulePathIndex,
         entry: &Path,
-        selection: type_imports::TypeImportSelection<'_>,
+        selection: type_imports::ImportSelection<'_>,
         cancellation: Option<&LuauCancellation>,
-    ) -> Result<type_imports::TypeImportTargets, LuauError> {
+    ) -> Result<type_imports::ImportTargets, LuauError> {
         let resolved = self
             .resolution
             .as_ref()
             .filter(|resolved| resolved.revision == revision)
             .ok_or_else(|| {
-                LuauError::InvalidInput("Missing current type import project resolution".into())
+                LuauError::InvalidInput("Missing current import project resolution".into())
             })?;
         let host = &self
             .host_catalog
             .as_ref()
-            .ok_or_else(|| {
-                LuauError::InvalidInput("Missing current type import host catalog".into())
-            })?
+            .ok_or_else(|| LuauError::InvalidInput("Missing current import host catalog".into()))?
             .1;
         let scans = self.native.require_sites_with_overrides(
             snapshot,

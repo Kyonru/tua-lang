@@ -62,11 +62,11 @@ legacy deletion is authorized by a partial spike.
   and focused fixture replays recovered all 49 previously passing cases
   that reached the cutoff. No completed earlier pass failed in the initial
   replay. Native type-import and namespace suggestions are qualified, and
-  the compiler passed all 52 canonical projects. Value completion through
-  existing runtime namespaces passes the native and linked editor checks.
-  New runtime value imports, remaining editor fixtures, legacy retirement
-  and exact final host, package and latency qualification are pending.
-  Intel editor qualification stays local.
+  the compiler passed all 52 canonical projects. Value completion passed
+  the checked existing-namespace and new-import replays for authored
+  export tables. Remaining editor fixture coverage, lint quick fixes,
+  legacy retirement and exact final host, package and latency
+  qualification are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7473,6 +7473,15 @@ qualification, and M8 requires a replay using its final HEAD.
   `a9a8b76e6f7106c77fba0178640b9dbda5dd9ba72a66e943c590c89bef927e34`.
   `native-rejected-runtime-edge/report.json` SHA
   `a619d8bbe975c4c528f97b01dd83394037c02d57f0114e522a85170662d01380`.
+- A further full CLI replay passed 282 integration tests across all 27
+  integration targets, including the 200-case main CLI workflow suite.
+  Two shader subprocess fixtures timed out in the library target. Both
+  passed the separate serial replay of that same binary. The library
+  also has the earlier complete passing result above.
+  `native-rejected-runtime-edge/cli-tests-replay.log` SHA
+  `0268a8616c345db7e76cb045f1f0e99b33f5bcae6affb47874e35060ea9bf8c8`.
+  `native-rejected-runtime-edge/shader-library-replay.log` SHA
+  `d2e37521b9850700af104126ca0245062d6813f984c69be5886be3fc860bd3ea`.
 - The current compiler passed all 43 offline model reference tasks and
   their 43 mutation controls. These use the embedded language contract
   and no model service.
@@ -7543,3 +7552,35 @@ qualification, and M8 requires a replay using its final HEAD.
   `d491e11216b3ef61ddd43622f08a16dae4574a9e9699c85ddb7583d1e4dd5057`.
   `native-checked-value-namespace/report.json` SHA
   `aa923ede8b14ee32c3da4ccc8e7a11418713428df41ec1098b460f7466625650`.
+- The shared resolver now selects bounded candidates for new runtime value
+  imports. The existing cached upstream AST scan records names in
+  returned table literals and directly authored local export tables.
+  The retained frontend checks the actual readable export and its type.
+  It checked only requested candidate modules in the native replay,
+  checked zero modules on repetition and refreshed the edited provider
+  alone. The actual function documentation followed its checked
+  declaration even when the export had a different name. The existing
+  native erased-type contract replay also passed on the same binary.
+  `native-new-value-import/native-cases.json` SHA
+  `f0c9ebe0c8f29421b14ece116d5d09ce6824c7a9cf9c0b17217559a2425a2386`.
+  `native-new-value-import/erased-import-abi.json` SHA
+  `ac05d49c4a2dc55321831c5afc04f09dd60fc866a6ebda217008aafeef7b4d67`.
+- The linked run passed eight editor fixtures and one Core fixture.
+  Actual stdio completion passed alias collision, exact CRLF edits,
+  require order, private exports, cyclic candidate exclusion, short and
+  type-position prefixes, and unsaved provider rename controls. The
+  edited project passed format, format check, check and build. The
+  emitted program ran both authored startup calls in order and then
+  printed `Ada` and `true` under stock Lua 5.1 and LuaJIT.
+  `native-new-value-import/linked.log` SHA
+  `8641bd436418aa503f2c842e72beb2b70aba1e53fdcaf26a5450e1aeb898c57a`.
+  `native-new-value-import/report.json` SHA
+  `0fdfa35d84f2d45d5e6829d90f8899b21017a38a197edb18a1fee8c7c88c635c`.
+- The next stdio baseline confirms that adopted projects report duplicate
+  keys and self-assignments and offer suppression, but omit the original
+  targeted fixes. Fix All currently prefixes unused locals. Qualify the
+  duplicate key and self-assignment edits with the authored upstream
+  AST and active diagnostic policy before retiring the corresponding
+  legacy actions.
+  `native-checked-lint-actions/baseline.json` SHA
+  `de1a3456baa16892b8a516dc9e1f873afeb988bd0893fb71378dbb8ba0f61af3`.

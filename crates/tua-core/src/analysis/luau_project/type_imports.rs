@@ -1,14 +1,14 @@
-//! Bounded project selection and source edits for standard erased type imports.
-//! A cached upstream parse-only symbol is merely an index candidate. Only a
-//! checked TypeId identity returned by the native authority qualifies action.
+//! Resolve project import candidates from cached source facts. The retained
+//! frontend checks each candidate's exported type or runtime value before
+//! it can become an editor edit.
 use super::{
     LuauHostModules, LuauRequireOrigin, LuauResolvedRequire, ModulePathIndex, ResolvedRevision,
 };
 use crate::analysis::luau_definitions::qualified_game_runtime_modules;
 use crate::analysis::luau_spike::{
-    LuauCancellation, LuauDocumentSymbolKind, LuauError, LuauMissingType, LuauRequireScan,
-    LuauRequireScanStatus, LuauSymbolsStatus, LuauTypeImportCandidate,
-    LuauTypeImportCompletionContext, MAX_TYPE_IMPORT_CANDIDATES,
+    LuauCancellation, LuauDocumentSymbolKind, LuauError, LuauImportCandidate, LuauMissingType,
+    LuauRequireScan, LuauRequireScanStatus, LuauSymbolsStatus, LuauTypeImportCompletionContext,
+    LuauValueImport, LuauValueImportCompletionContext, MAX_IMPORT_CANDIDATES,
 };
 use crate::{
     AssistEdit, AssistKind, CodeAction, Completion, CompletionKind, ProjectWorkspace, SourceSpan,
@@ -18,28 +18,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
-pub(in crate::analysis) struct TypeImportTarget {
-    pub candidate: LuauTypeImportCandidate,
+pub(in crate::analysis) struct ImportTarget {
+    pub candidate: LuauImportCandidate,
     literal: String,
+    canonical_key: String,
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::analysis) enum TypeImportSelection<'a> {
-    Names(&'a BTreeSet<String>),
-    Prefix(&'a str),
+pub(in crate::analysis) enum ImportSelection<'a> {
+    TypeNames(&'a BTreeSet<String>),
+    TypePrefix(&'a str),
+    ValuePrefix(&'a str),
 }
 
-impl TypeImportSelection<'_> {
+impl ImportSelection<'_> {
     fn matches(&self, name: &str) -> bool {
         match self {
-            Self::Names(names) => names.contains(name),
-            Self::Prefix(prefix) => name.starts_with(prefix),
+            Self::TypeNames(names) => names.contains(name),
+            Self::TypePrefix(prefix) | Self::ValuePrefix(prefix) => name.starts_with(prefix),
         }
     }
 }
 
-pub(in crate::analysis) struct TypeImportTargets {
-    pub candidates: Vec<TypeImportTarget>,
+pub(in crate::analysis) struct ImportTargets {
+    pub candidates: Vec<ImportTarget>,
     pub incomplete: bool,
 }
 
@@ -76,21 +78,31 @@ fn reverse_dependents(entry: &Path, requires: &[LuauResolvedRequire]) -> BTreeSe
 #[allow(clippy::too_many_arguments)]
 pub(super) fn candidate_targets(
     entry: &Path,
-    requested: TypeImportSelection<'_>,
+    requested: ImportSelection<'_>,
     scans: &BTreeMap<PathBuf, LuauRequireScan>,
     resolved: &ResolvedRevision,
     workspace: &ProjectWorkspace,
     modules: &ModulePathIndex,
     host: &LuauHostModules,
     cancellation: Option<&LuauCancellation>,
-) -> Result<TypeImportTargets, LuauError> {
+) -> Result<ImportTargets, LuauError> {
     let dependent = reverse_dependents(entry, &resolved.requires);
+    let runtime = matches!(requested, ImportSelection::ValuePrefix(_));
+    let already_imported = resolved
+        .requires
+        .iter()
+        .filter(|edge| {
+            edge.importer == entry && edge.origin == LuauRequireOrigin::Authored && !edge.type_only
+        })
+        .map(|edge| edge.module.analysis_path.as_path())
+        .collect::<BTreeSet<_>>();
     let game_keys = qualified_game_runtime_modules(workspace.config())
         .into_iter()
         .filter(|module| module.explicit_qualified)
         .map(|module| module.canonical_runtime_key)
         .collect::<BTreeSet<_>>();
     let mut result = Vec::new();
+    let mut incomplete = false;
     for (module, scan) in scans {
         cancelled(cancellation)?;
         if dependent.contains(module)
@@ -100,18 +112,30 @@ pub(super) fn candidate_targets(
                 .iter()
                 .any(|source| source.module == *module)
             || scan.status != LuauRequireScanStatus::Checked
-            || scan.symbols_status != Some(LuauSymbolsStatus::Checked)
+            || runtime
+                && (!module.starts_with(workspace.root())
+                    || already_imported.contains(module.as_path()))
+            || !runtime && scan.symbols_status != Some(LuauSymbolsStatus::Checked)
         {
             continue;
         }
-        let names = scan
-            .symbols
-            .iter()
-            .filter(|symbol| {
-                symbol.kind == LuauDocumentSymbolKind::TypeAlias && requested.matches(&symbol.name)
-            })
-            .map(|symbol| symbol.name.clone())
-            .collect::<BTreeSet<_>>();
+        let names: BTreeSet<&str> = if runtime {
+            incomplete |= scan.value_export_candidates_incomplete;
+            scan.value_export_candidates
+                .iter()
+                .filter(|name| requested.matches(name))
+                .map(String::as_str)
+                .collect()
+        } else {
+            scan.symbols
+                .iter()
+                .filter(|symbol| {
+                    symbol.kind == LuauDocumentSymbolKind::TypeAlias
+                        && requested.matches(&symbol.name)
+                })
+                .map(|symbol| symbol.name.as_str())
+                .collect()
+        };
         if names.is_empty() {
             continue;
         }
@@ -127,31 +151,36 @@ pub(super) fn candidate_targets(
                 .iter()
                 .filter_map(|(key, paths)| paths.contains(module).then_some(key.clone())),
         );
-        let literal = spellings.into_iter().find(|literal| {
-            modules
+        let candidate = spellings.into_iter().find_map(|literal| {
+            let target = modules
                 .resolve_luau_requirement_with_declarations(
                     entry,
-                    literal,
+                    &literal,
                     &workspace.config().extension,
                     workspace.require_path_separator(),
                     None,
                     &resolved.declarations,
                 )
-                .is_ok_and(|target| {
-                    target.analysis_path == *module
-                        && !host.modules.contains_key(literal)
-                        && !host.modules.contains_key(&target.canonical_runtime_key)
-                        && !game_keys.contains(literal.as_str())
-                        && !game_keys.contains(target.canonical_runtime_key.as_str())
-                })
+                .ok()?;
+            (target.analysis_path == *module
+                && (!runtime
+                    || target.runtime_path.as_ref().is_some_and(|path| {
+                        path.starts_with(workspace.root())
+                            && workspace.source_classification(path).has_runtime_module()
+                    }))
+                && !host.modules.contains_key(&literal)
+                && !host.modules.contains_key(&target.canonical_runtime_key)
+                && !game_keys.contains(literal.as_str())
+                && !game_keys.contains(target.canonical_runtime_key.as_str()))
+            .then_some((literal, target.canonical_runtime_key))
         });
-        let Some(literal) = literal else {
+        let Some((literal, canonical_key)) = candidate else {
             continue;
         };
         for name in names {
-            if result.len() >= MAX_TYPE_IMPORT_CANDIDATES {
-                if matches!(requested, TypeImportSelection::Prefix(_)) {
-                    return Ok(TypeImportTargets {
+            if result.len() >= MAX_IMPORT_CANDIDATES {
+                if !matches!(requested, ImportSelection::TypeNames(_)) {
+                    return Ok(ImportTargets {
                         candidates: result,
                         incomplete: true,
                     });
@@ -161,18 +190,19 @@ pub(super) fn candidate_targets(
                         .into(),
                 ));
             }
-            result.push(TypeImportTarget {
-                candidate: LuauTypeImportCandidate {
+            result.push(ImportTarget {
+                candidate: LuauImportCandidate {
                     module: module.clone(),
-                    name,
+                    name: name.to_owned(),
                 },
                 literal: literal.clone(),
+                canonical_key: canonical_key.clone(),
             });
         }
     }
-    Ok(TypeImportTargets {
+    Ok(ImportTargets {
         candidates: result,
-        incomplete: false,
+        incomplete,
     })
 }
 
@@ -193,20 +223,24 @@ fn lua_string(text: &str) -> String {
     result
 }
 
-fn alias_edit(
-    entry: &Path,
-    target: &TypeImportTarget,
-    source: &str,
-    insertion: crate::SourcePosition,
-) -> TextEdit {
-    let newline = if source
+fn newline(source: &str) -> &'static str {
+    if source
         .split_once('\n')
         .is_some_and(|(first, _)| first.ends_with('\r'))
     {
         "\r\n"
     } else {
         "\n"
-    };
+    }
+}
+
+fn alias_edit(
+    entry: &Path,
+    target: &ImportTarget,
+    source: &str,
+    insertion: crate::SourcePosition,
+) -> TextEdit {
+    let newline = newline(source);
     let name = &target.candidate.name;
     let literal = lua_string(&target.literal);
     let key = lua_string(name);
@@ -224,8 +258,8 @@ pub(in crate::analysis) fn completions(
     entry: &Path,
     source: &str,
     context: &LuauTypeImportCompletionContext,
-    targets: &[TypeImportTarget],
-    contracts: &[LuauTypeImportCandidate],
+    targets: &[ImportTarget],
+    contracts: &[LuauImportCandidate],
 ) -> Vec<Completion> {
     let Some(insertion) = context.insertion.to_source_position(source) else {
         return Vec::new();
@@ -274,12 +308,52 @@ pub(in crate::analysis) fn completions(
     completions
 }
 
+pub(in crate::analysis) fn value_completions(
+    entry: &Path,
+    source: &str,
+    context: &LuauValueImportCompletionContext,
+    targets: &[ImportTarget],
+    contracts: &[LuauValueImport],
+) -> Vec<Completion> {
+    let Some(insertion) = context.insertion.to_source_position(source) else {
+        return Vec::new();
+    };
+    let mut completions = context.completions().collect::<Vec<_>>();
+    for target in targets {
+        let Some(contract) = contracts.iter().find(|contract| {
+            contract.origin.module == target.candidate.module
+                && contract.origin.name == target.candidate.name
+        }) else {
+            continue;
+        };
+        let alias = &contract.origin.namespace;
+        let literal = lua_string(&target.literal);
+        let newline = newline(source);
+        let mut completion = contract.completion();
+        completion.detail = Some(format!(
+            "auto import from {}: {}",
+            target.canonical_key, contract.display_type
+        ));
+        completion.source_module = Some(target.canonical_key.clone());
+        completion.additional_text_edits.push(TextEdit {
+            path: entry.to_path_buf(),
+            span: SourceSpan {
+                start: insertion,
+                end: insertion,
+            },
+            new_text: format!("local {alias} = require({literal}){newline}"),
+        });
+        completions.push(completion);
+    }
+    completions
+}
+
 pub(in crate::analysis) fn compose(
     entry: &Path,
     source: &str,
     missing: &[&LuauMissingType],
-    targets: &[TypeImportTarget],
-    contracts: &[LuauTypeImportCandidate],
+    targets: &[ImportTarget],
+    contracts: &[LuauImportCandidate],
 ) -> Vec<CodeAction> {
     let mut actions = missing
         .iter()
@@ -343,13 +417,14 @@ mod tests {
                 "span":{"start":[1,12],"end":[1,16]}},"insertion":[1,0]
         }))
         .unwrap();
-        let candidate = LuauTypeImportCandidate {
+        let candidate = LuauImportCandidate {
             module: "src/types.d.tua".into(),
             name: "Node".into(),
         };
-        let targets = [TypeImportTarget {
+        let targets = [ImportTarget {
             candidate: candidate.clone(),
             literal: "./my types".into(),
+            canonical_key: "my types".into(),
         }];
         assert!(compose(
             Path::new("src/main.tua"),

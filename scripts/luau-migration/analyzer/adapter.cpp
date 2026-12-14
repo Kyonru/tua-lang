@@ -53,6 +53,7 @@
 #include "asset_project.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_value_imports.hpp"
+#include "value_export_candidates.hpp"
 #include "editor_type_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -396,6 +397,12 @@ Json scanRequires(const char* input, size_t length)
         {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)},
         {"requireWrite",scanner.requireWrite},
         {"memberUses",std::move(scanner.memberUsage.uses)}, {"memberUsageLimited",scanner.memberUsage.limited}};
+    if (result.errors.empty())
+    {
+        auto candidates = tua_editor::valueExportCandidates(*result.root);
+        response["valueExportCandidates"] = std::move(candidates.names);
+        response["valueExportCandidatesIncomplete"] = candidates.incomplete;
+    }
     try
     {
         response["symbols"] = tua_editor::documentSymbols(result.root, source);
@@ -2532,14 +2539,14 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             for (const auto& query : request.at("queries"))
             {
                 const auto operation = query.value("operation", std::string{});
-                if (operation == "type-imports")
+                if (operation == "type-imports" || operation == "value-imports")
                 {
-                    for (const auto& candidate : query.at("typeImportCandidates"))
+                    for (const auto& candidate : query.at("importCandidates"))
                     {
                         const auto target = candidate.at("module").get<std::string>();
                         if (target == entry || !request.at("sources").contains(target) ||
                             request.value("sourceRoles", Json::object()).value(target, "authored") != "authored")
-                            throw std::runtime_error("Type import candidate is outside the authored project snapshot");
+                            throw std::runtime_error("Import candidate is outside the authored project snapshot");
                         referenceTargets.insert(target);
                     }
                     if (referenceTargets.size() > tua_editor::maxReferenceModules)
@@ -3432,22 +3439,23 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                         const tua_editor::IndexedEditorSource view{text, mapping};
                         if (auto context = tua_editor::valueImportCompletionContext(*source, items, position, view, response))
                         {
-                            const auto [bindings, fresh] = session.valueImportBindings.try_emplace(entry);
-                            if (fresh)
-                                source->root->visit(&bindings->second);
-                            bool incomplete = false;
-                            auto candidates = tua_editor::existingValueImports(frontend, *module, position,
-                                context->at("prefix").get_ref<const std::string&>(), bindings->second,
-                                [&](const auto& literal) {
-                                    return tua_runtime_globals::runtimeTarget(entry, literal, session.resolver.edges,
-                                        session.resolver.runtimeRequireEdges);
-                                }, *cancellation, incomplete);
-                            if (!candidates.empty())
+                            const auto edge = session.resolver.runtimeRequireEdges.lower_bound({entry, {}});
+                            if (edge != session.resolver.runtimeRequireEdges.end() && edge->first == entry)
                             {
-                                (*context)["existing"] = std::move(candidates);
+                                const auto [bindings, fresh] = session.valueImportBindings.try_emplace(entry);
+                                if (fresh)
+                                    source->root->visit(&bindings->second);
+                                bool incomplete = false;
+                                tua_editor::CompletionDocumentation documentation{frontend, request, projection, cancellation};
+                                (*context)["existing"] = tua_editor::existingValueImports(frontend, *module, position,
+                                    context->at("prefix").get_ref<const std::string&>(), bindings->second,
+                                    [&](const auto& literal) {
+                                        return tua_runtime_globals::runtimeTarget(entry, literal, session.resolver.edges,
+                                            session.resolver.runtimeRequireEdges);
+                                    }, *cancellation, documentation, incomplete);
                                 (*context)["existingIncomplete"] = incomplete;
-                                result["valueImportContext"] = std::move(*context);
                             }
+                            result["valueImportContext"] = std::move(*context);
                         }
                     }
                 }
@@ -3631,6 +3639,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["details"] = {{"kind", "i18n-uses"}};
             else if (operation == "type-imports")
                 result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
+            else if (operation == "value-imports")
+                result["details"] = tua_editor::valueImportContractDetails(frontend, *source, query, request, projection, cancellation);
             else if (operation == "code-actions")
             {
                 const auto guidance = session.documentGuidance.find(entry);

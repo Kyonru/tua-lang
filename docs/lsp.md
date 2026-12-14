@@ -198,7 +198,11 @@ and its `require` are erased when Tua emits Lua.
 
 Value completion can also qualify an exported function or field as
 `Factory.makePlayer` when that module is already required. The edit uses
-the current source binding and its checked type.
+the current source binding and its checked type. For a project module
+that the file has yet to require, completion can insert a standard
+`local Factory = require("./factory")` and qualify the value. New imports
+use the project's require paths and follow the existing top-level require
+declarations.
 
 For comment placement, supported annotation effects, and the **document function**
 completion, see [Comments And Documentation](comments.md).

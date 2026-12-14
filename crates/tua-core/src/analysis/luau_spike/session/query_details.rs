@@ -21,9 +21,9 @@ use code_action_details::{
 mod type_import_details;
 pub use type_import_details::*;
 use type_import_details::{
-    valid_type_import_candidates, validate_existing_type_imports, validate_missing_types,
+    valid_import_candidates, validate_existing_type_imports, validate_missing_types,
     validate_type_import_completion_context, validate_type_import_contracts,
-    validate_value_import_context,
+    validate_value_import_context, validate_value_import_contracts,
 };
 #[path = "code_lens_details.rs"]
 mod code_lens_details;
@@ -80,6 +80,7 @@ pub enum LuauEditorOperation {
     CallHierarchyOutgoing,
     CodeActions,
     TypeImports,
+    ValueImports,
     SignalGraph,
     AudioGraph,
     ObjectPoolGraph,
@@ -100,7 +101,7 @@ pub struct LuauEditorOptions {
     pub include_declaration: Option<bool>,
     pub new_name: Option<String>,
     pub range: Option<SourceSpan>,
-    pub type_import_candidates: Vec<LuauTypeImportCandidate>,
+    pub import_candidates: Vec<LuauImportCandidate>,
 }
 
 impl LuauEditorOptions {
@@ -113,19 +114,19 @@ impl LuauEditorOptions {
             options.include_declaration.is_none()
                 && options.new_name.is_none()
                 && options.range.is_none()
-                && options.type_import_candidates.is_empty()
+                && options.import_candidates.is_empty()
         });
         let valid = match operation {
             Some(References) => options.is_some_and(|options| {
                 options.include_declaration.is_some()
                     && options.new_name.is_none()
                     && options.range.is_none()
-                    && options.type_import_candidates.is_empty()
+                    && options.import_candidates.is_empty()
             }),
             Some(Rename) => options.is_some_and(|options| {
                 options.include_declaration.is_none()
                     && options.range.is_none()
-                    && options.type_import_candidates.is_empty()
+                    && options.import_candidates.is_empty()
                     && options.new_name.as_ref().is_some_and(|name| {
                         !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
                     })
@@ -133,13 +134,13 @@ impl LuauEditorOptions {
             Some(InlayHints | SemanticTokens | CodeActions) => options.is_none_or(|options| {
                 options.include_declaration.is_none()
                     && options.new_name.is_none()
-                    && options.type_import_candidates.is_empty()
+                    && options.import_candidates.is_empty()
             }),
-            Some(TypeImports) => options.is_some_and(|options| {
+            Some(TypeImports | ValueImports) => options.is_some_and(|options| {
                 options.include_declaration.is_none()
                     && options.new_name.is_none()
                     && options.range.is_none()
-                    && valid_type_import_candidates(&options.type_import_candidates)
+                    && valid_import_candidates(&options.import_candidates)
             }),
             _ => empty,
         };
@@ -413,7 +414,11 @@ pub enum LuauQueryDetails {
         local_annotations: Vec<LuauLocalAnnotation>,
     },
     TypeImports {
-        contracts: Vec<LuauTypeImportCandidate>,
+        contracts: Vec<LuauImportCandidate>,
+    },
+    ValueImports {
+        contracts: Vec<LuauValueImport>,
+        incomplete: bool,
     },
     Signature {
         signatures: Vec<LuauSignature>,
@@ -444,6 +449,7 @@ impl LuauQueryDetails {
             Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
             Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
             Self::TypeImports { .. } => LuauEditorOperation::TypeImports,
+            Self::ValueImports { .. } => LuauEditorOperation::ValueImports,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
             Self::ObjectPoolGraph {} => LuauEditorOperation::ObjectPoolGraph,
@@ -1230,10 +1236,22 @@ pub(super) fn validate_and_remap(
                         .options
                         .as_ref()
                         .expect("validated type import options")
-                        .type_import_candidates,
+                        .import_candidates,
                     input,
                     stamp,
                 )?;
+            }
+            Some(LuauQueryDetails::ValueImports { contracts, .. }) => {
+                validate_value_import_contracts(
+                    contracts,
+                    &expected
+                        .options
+                        .as_ref()
+                        .expect("validated value import options")
+                        .import_candidates,
+                    input,
+                    stamp,
+                )?
             }
             None => {}
         }

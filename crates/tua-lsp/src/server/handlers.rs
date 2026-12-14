@@ -1278,20 +1278,27 @@ impl LspServer {
                                 Err(error) => return adopted_error(id, error),
                             };
                             Some((context.replace, imports, limited))
+                        } else if let Some(context) = &query.value_import_context {
+                            let (imports, limited) = match self
+                                .analysis
+                                .adopted_value_import_completions(&analysis, context, cancellation)
+                            {
+                                Ok(imports) => imports,
+                                Err(error) => return adopted_error(id, error),
+                            };
+                            Some((context.replace, imports, limited))
                         } else {
-                            query.value_import_context.as_ref().map(|context| {
-                                (
-                                    context.replace,
-                                    context.completions().collect(),
-                                    context.existing_incomplete,
-                                )
-                            })
+                            None
                         };
                         if let Some((replace, imports, limited)) = imports {
                             incomplete |= limited;
                             let replacement = replace.to_source_span(document.source);
-                            for completion in imports {
-                                if query.completions.contains_key(&completion.label) {
+                            for mut completion in imports {
+                                if query.completions.contains_key(&completion.label)
+                                    || completion.module_path.as_ref().is_some_and(|path| {
+                                        self.settings.is_ignored(path, &self.workspace_folders)
+                                    })
+                                {
                                     continue;
                                 }
                                 let mut item = lsp_completion_from_core(
@@ -1307,6 +1314,9 @@ impl LspServer {
                                 item["data"]["tuaNativeResolvedImport"] = json!(true);
                                 item["data"]["position"] =
                                     lsp_position_for_source(document.source, position);
+                                if item.get("labelDetails").is_some() {
+                                    completion.detail = None;
+                                }
                                 items.push(lsp_resolved_completion_item(
                                     item,
                                     Some(completion),
@@ -1509,6 +1519,9 @@ impl LspServer {
             .and_then(Value::as_bool)
             == Some(true)
         {
+            if let Some(detail) = item.pointer("/labelDetails/description").cloned() {
+                item["detail"] = detail;
+            }
             return response(id, item);
         }
         let Some(cancellation) = tokens.luau.as_ref() else {
@@ -2734,11 +2747,13 @@ impl LspServer {
                 }
                 response(id, Value::Array(result))
             }
-            LuauQueryDetails::TypeImports { .. } => error_response(
-                id,
-                -32603,
-                "Native type import contracts require the code action route".into(),
-            ),
+            LuauQueryDetails::TypeImports { .. } | LuauQueryDetails::ValueImports { .. } => {
+                error_response(
+                    id,
+                    -32603,
+                    "Native import contracts require the project import route".into(),
+                )
+            }
             LuauQueryDetails::ExplainType { .. } => error_response(
                 id,
                 -32603,

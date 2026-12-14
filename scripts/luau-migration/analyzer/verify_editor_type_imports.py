@@ -59,7 +59,7 @@ def verify(library):
             {"module": "other.d.tua", "name": "Node"},
         ]
         contract = query(SOURCE, "contracts", "local node", 1, "type-imports")
-        contract["typeImportCandidates"] = candidates
+        contract["importCandidates"] = candidates
         request = delta(1, 1)
         request.update({"entry": "main.tua", "queries": [contract], "allowIncomplete": True})
         report["contracts"] = session(request)

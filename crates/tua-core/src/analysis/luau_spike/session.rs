@@ -640,6 +640,12 @@ pub struct LuauRequireScan {
     pub member_uses: LuauMemberUses,
     #[serde(default, rename = "memberUsageLimited")]
     pub member_usage_limited: bool,
+    /// Names in the authored module's return expression. These only select
+    /// modules for checking in the retained frontend.
+    #[serde(default, rename = "valueExportCandidates", with = "export_names_serde")]
+    pub value_export_candidates: Arc<Vec<String>>,
+    #[serde(default, rename = "valueExportCandidatesIncomplete")]
+    pub value_export_candidates_incomplete: bool,
     #[serde(default)]
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
@@ -650,6 +656,24 @@ pub struct LuauRequireScan {
     pub symbols_status: Option<LuauSymbolsStatus>,
     #[serde(rename = "symbolsMessage", default)]
     pub symbols_message: Option<String>,
+}
+
+mod export_names_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub(super) fn serialize<S: Serializer>(
+        names: &Arc<Vec<String>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        names.as_ref().serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Arc<Vec<String>>, D::Error> {
+        Vec::<String>::deserialize(deserializer).map(Arc::new)
+    }
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -1209,11 +1233,8 @@ struct WireQuery<'a> {
     new_name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     range: Option<LuauSpan>,
-    #[serde(
-        rename = "typeImportCandidates",
-        skip_serializing_if = "Option::is_none"
-    )]
-    type_import_candidates: Option<&'a [LuauTypeImportCandidate]>,
+    #[serde(rename = "importCandidates", skip_serializing_if = "Option::is_none")]
+    import_candidates: Option<&'a [LuauImportCandidate]>,
 }
 
 #[derive(Serialize)]
@@ -1404,6 +1425,7 @@ impl LuauSession {
                     scan.symbols_message.as_deref(),
                     source,
                 )?;
+                query_details::validate_value_export_candidates(&scan.value_export_candidates)?;
                 for diagnostic in &mut scan.diagnostics {
                     diagnostic.module = path.clone();
                 }
@@ -1432,6 +1454,8 @@ impl LuauSession {
                     // Interface glue is not authored usage evidence.
                     scan.member_uses = Arc::new(Vec::new());
                     scan.member_usage_limited = false;
+                    scan.value_export_candidates = Arc::default();
+                    scan.value_export_candidates_incomplete = false;
                     if projection.role == LuauAnalysisSourceRole::LuaCatsInterface {
                         projection.map_interface_requires(snapshot, &mut scan.requires)?;
                         scan.recovered_requires.clear();
@@ -1464,6 +1488,21 @@ impl LuauSession {
                     scan.symbols_message =
                         Some("Workspace symbol cache exceeds the 16 MiB bound".into());
                     symbol_cache_weight = 0;
+                }
+                let export_name_bytes = scan
+                    .value_export_candidates
+                    .iter()
+                    .map(|name| std::mem::size_of::<String>() + name.len())
+                    .sum::<usize>();
+                if retained_symbol_bytes
+                    .saturating_add(symbol_cache_weight)
+                    .saturating_add(export_name_bytes)
+                    > MAX_SYMBOL_CACHE_BYTES
+                {
+                    scan.value_export_candidates = Arc::default();
+                    scan.value_export_candidates_incomplete = true;
+                } else {
+                    symbol_cache_weight += export_name_bytes;
                 }
                 retained_symbol_bytes += symbol_cache_weight;
                 let mut member_cache_weight =
@@ -2425,20 +2464,22 @@ fn make_delta<'a>(
     for query in input.queries {
         validate_id(&query.id)?;
         LuauEditorOptions::validate(query.operation, query.options.as_ref())?;
-        if query.operation == Some(LuauEditorOperation::TypeImports)
-            && (query.complete
-                || query.options.as_ref().is_some_and(|options| {
-                    options.type_import_candidates.iter().any(|candidate| {
-                        candidate.module == input.entry
-                            || !input.source_paths.contains(&candidate.module)
-                            || input
-                                .source_overrides
-                                .iter()
-                                .any(|source| source.module == candidate.module)
-                    })
-                }))
+        if matches!(
+            query.operation,
+            Some(LuauEditorOperation::TypeImports | LuauEditorOperation::ValueImports)
+        ) && (query.complete
+            || query.options.as_ref().is_some_and(|options| {
+                options.import_candidates.iter().any(|candidate| {
+                    candidate.module == input.entry
+                        || !input.source_paths.contains(&candidate.module)
+                        || input
+                            .source_overrides
+                            .iter()
+                            .any(|source| source.module == candidate.module)
+                })
+            }))
         {
-            return Err(invalid("type import candidate outside authored snapshot"));
+            return Err(invalid("import candidate outside authored snapshot"));
         }
         if !ids.insert(query.id.as_str()) {
             return Err(invalid("duplicate query ID"));
@@ -2461,11 +2502,11 @@ fn make_delta<'a>(
                 .as_ref()
                 .and_then(|options| options.new_name.as_deref()),
             range: query_details::editor_query_range(source, query.options.as_ref())?,
-            type_import_candidates: query
+            import_candidates: query
                 .options
                 .as_ref()
-                .filter(|options| !options.type_import_candidates.is_empty())
-                .map(|options| options.type_import_candidates.as_slice()),
+                .filter(|options| !options.import_candidates.is_empty())
+                .map(|options| options.import_candidates.as_slice()),
         });
     }
     if reused {

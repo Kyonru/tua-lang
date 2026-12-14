@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-pub(crate) const MAX_TYPE_IMPORT_CANDIDATES: usize = 16;
+pub(crate) const MAX_IMPORT_CANDIDATES: usize = 16;
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct LuauTypeImportCandidate {
+pub struct LuauImportCandidate {
     pub module: PathBuf,
     pub name: String,
 }
@@ -25,17 +25,17 @@ pub struct LuauMissingType {
     pub diagnostic: LuauCodeActionDiagnostic,
     pub insertion: LuauBytePosition,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub existing: Vec<LuauExistingTypeImport>,
+    pub existing: Vec<LuauImportNamespace>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct LuauExistingTypeImport {
+pub struct LuauImportNamespace {
     pub module: PathBuf,
     pub name: String,
     pub namespace: String,
 }
 
-impl LuauExistingTypeImport {
+impl LuauImportNamespace {
     pub(crate) fn qualified_name(&self) -> String {
         format!("{}.{}", self.namespace, self.name)
     }
@@ -47,7 +47,7 @@ pub struct LuauTypeImportCompletionContext {
     pub replace: LuauSpan,
     pub insertion: LuauBytePosition,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub existing: Vec<LuauExistingTypeImport>,
+    pub existing: Vec<LuauImportNamespace>,
     #[serde(default, rename = "existingIncomplete")]
     pub existing_incomplete: bool,
 }
@@ -57,50 +57,58 @@ pub struct LuauValueImportCompletionContext {
     pub prefix: String,
     pub replace: LuauSpan,
     pub insertion: LuauBytePosition,
-    pub existing: Vec<LuauExistingValueImport>,
+    pub existing: Vec<LuauValueImport>,
     #[serde(default, rename = "existingIncomplete")]
     pub existing_incomplete: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct LuauExistingValueImport {
+pub struct LuauValueImport {
     #[serde(flatten)]
-    pub origin: LuauExistingTypeImport,
+    pub origin: LuauImportNamespace,
     #[serde(rename = "type")]
     pub display_type: String,
     pub function: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
 }
 
 impl LuauValueImportCompletionContext {
     pub fn completions(&self) -> impl Iterator<Item = crate::Completion> + '_ {
-        self.existing.iter().map(|import| crate::Completion {
-            label: import.origin.name.clone(),
-            kind: if import.function {
+        self.existing.iter().map(LuauValueImport::completion)
+    }
+}
+
+impl LuauValueImport {
+    pub(crate) fn completion(&self) -> crate::Completion {
+        crate::Completion {
+            label: self.origin.name.clone(),
+            kind: if self.function {
                 crate::CompletionKind::Function
             } else {
                 crate::CompletionKind::Field
             },
-            detail: Some(import.display_type.clone()),
-            documentation: None,
+            detail: Some(self.display_type.clone()),
+            documentation: self.documentation.clone(),
             deprecation: None,
-            insert_text: Some(import.origin.qualified_name()),
+            insert_text: Some(self.origin.qualified_name()),
             filter_text: None,
             is_snippet: false,
-            module_path: Some(import.origin.module.clone()),
+            module_path: Some(self.origin.module.clone()),
             source_module: None,
             additional_text_edits: Vec::new(),
-        })
+        }
     }
 }
 
 pub(super) fn validate_existing_type_imports(
-    candidates: &[LuauExistingTypeImport],
+    candidates: &[LuauImportNamespace],
     accepts_name: impl Fn(&str) -> bool,
     input: &LuauProjectInput<'_>,
     stamp: &LuauSnapshotStamp,
     allow_interface: bool,
 ) -> Result<(), LuauError> {
-    if candidates.len() > MAX_TYPE_IMPORT_CANDIDATES
+    if candidates.len() > MAX_IMPORT_CANDIDATES
         || candidates.iter().collect::<BTreeSet<_>>().len() != candidates.len()
         || candidates.iter().any(|candidate| {
             !identifier(&candidate.name)
@@ -190,6 +198,9 @@ pub(super) fn validate_value_import_context(
         position,
         source,
     )?;
+    if context.existing.is_empty() {
+        return Ok(());
+    }
     let origins = context
         .existing
         .iter()
@@ -214,16 +225,24 @@ pub(super) fn validate_value_import_context(
         })
         .map(|edge| edge.target.as_path())
         .collect::<BTreeSet<_>>();
-    if context.existing.is_empty()
-        || context.existing.iter().any(|value| {
-            value.display_type.is_empty()
-                || value.display_type.len() > 8192
-                || !targets.contains(value.origin.module.as_path())
-        })
-    {
+    if context.existing.iter().any(|value| {
+        !valid_value_import_type(value) || !targets.contains(value.origin.module.as_path())
+    }) {
         return Err(transport("Invalid checked runtime namespace completion"));
     }
     Ok(())
+}
+
+fn valid_value_import_type(value: &LuauValueImport) -> bool {
+    !value.display_type.is_empty()
+        && value.display_type.len() <= 8192
+        && value.documentation.as_ref().is_none_or(|text| {
+            !text.is_empty()
+                && text.len() <= 65536
+                && !text
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n'))
+        })
 }
 
 fn identifier(name: &str) -> bool {
@@ -235,9 +254,21 @@ fn identifier(name: &str) -> bool {
         && chars.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
 }
 
-pub(super) fn valid_type_import_candidates(candidates: &[LuauTypeImportCandidate]) -> bool {
+pub(in crate::analysis::luau_spike::session) fn validate_value_export_candidates(
+    names: &[String],
+) -> Result<(), LuauError> {
+    if names.len() > 256
+        || names.iter().any(|name| !identifier(name))
+        || names.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(transport("Invalid native value export candidate names"));
+    }
+    Ok(())
+}
+
+pub(super) fn valid_import_candidates(candidates: &[LuauImportCandidate]) -> bool {
     !candidates.is_empty()
-        && candidates.len() <= MAX_TYPE_IMPORT_CANDIDATES
+        && candidates.len() <= MAX_IMPORT_CANDIDATES
         && candidates.iter().all(|candidate| {
             identifier(&candidate.name) && super::super::validate_path(&candidate.module).is_ok()
         })
@@ -245,12 +276,12 @@ pub(super) fn valid_type_import_candidates(candidates: &[LuauTypeImportCandidate
 }
 
 pub(super) fn validate_type_import_contracts(
-    contracts: &[LuauTypeImportCandidate],
-    requested: &[LuauTypeImportCandidate],
+    contracts: &[LuauImportCandidate],
+    requested: &[LuauImportCandidate],
     input: &LuauProjectInput<'_>,
     stamp: &LuauSnapshotStamp,
 ) -> Result<(), LuauError> {
-    if !valid_type_import_candidates(requested)
+    if !valid_import_candidates(requested)
         || contracts.len() > requested.len()
         || contracts.iter().collect::<BTreeSet<_>>().len() != contracts.len()
         || contracts.iter().any(|contract| {
@@ -268,6 +299,27 @@ pub(super) fn validate_type_import_contracts(
         return Err(transport("Invalid native type-only import identity"));
     }
     Ok(())
+}
+
+pub(super) fn validate_value_import_contracts(
+    contracts: &[LuauValueImport],
+    requested: &[LuauImportCandidate],
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if contracts.iter().any(|contract| {
+        !identifier(&contract.origin.namespace) || !valid_value_import_type(contract)
+    }) {
+        return Err(transport("Invalid native runtime value import"));
+    }
+    let identities = contracts
+        .iter()
+        .map(|contract| LuauImportCandidate {
+            module: contract.origin.module.clone(),
+            name: contract.origin.name.clone(),
+        })
+        .collect::<Vec<_>>();
+    validate_type_import_contracts(&identities, requested, input, stamp)
 }
 
 pub(super) fn validate_missing_types(

@@ -1418,19 +1418,25 @@ end
         .contains("@param player Player"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_auto_imported_exported_functions() {
     let temp = TempProject::new("auto-import-completion");
     let main = "local made = make\n";
-    let player = r#"local function makePlayer(name: string)
+    let player = r#"local function createPlayer(name: string)
   return { name = name }
 end
 
+local function makePrivate()
+  return false
+end
+
 return {
-  makePlayer = makePlayer,
+  makePlayer = createPlayer,
+  hidden = makePrivate(),
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
 
     let main_uri = temp.uri_for("src/main.tua");
@@ -1445,9 +1451,10 @@ return {
     server.send(completion_request(2, &main_uri, main, "make"));
 
     let completion = completion_with_label(server.output(), 2, "makePlayer");
+    assert!(!completion_labels(server.output(), 2).contains(&"makePrivate"));
 
     assert_eq!(completion["kind"], 3);
-    assert_eq!(completion["insertText"], "Player.makePlayer");
+    assert_eq!(completion["textEdit"]["newText"], "Player.makePlayer");
     assert_eq!(completion["data"]["sourceModule"], "player");
     assert_eq!(
         completion["data"]["modulePath"],
@@ -1636,6 +1643,7 @@ return interface()
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_skips_auto_imports_for_single_character_prefixes() {
     let temp = TempProject::new("auto-import-short-prefix");
     let main = "local made = m\n";
@@ -1648,7 +1656,7 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
 
     let main_uri = temp.uri_for("src/main.tua");
@@ -1661,12 +1669,7 @@ return {
     server.send(did_open(&main_uri, main));
     server.send(completion_request(2, &main_uri, main, "m"));
 
-    let labels = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array")
-        .iter()
-        .filter_map(|completion| completion["label"].as_str())
-        .collect::<Vec<_>>();
+    let labels = completion_labels(server.output(), 2);
 
     assert!(
         !labels.contains(&"makePlayer"),
@@ -1674,9 +1677,17 @@ return {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_adds_child_import_once() {
     let temp = TempProject::new("auto-import-resolve");
-    let main = "local made = make\n";
+    let main = r#"--!strict
+local Setup = require("./setup")
+
+local Player = Setup
+local made = make
+return Player, made
+"#
+    .replace('\n', "\r\n");
     let player = r#"---Creates a player.
 local function makePlayer(name: string)
   return { name = name }
@@ -1687,15 +1698,17 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", &main);
     temp.write("src/player.tua", player);
+    temp.write("src/setup.luau", "return {}\n");
 
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "make"));
+    server.send(did_open(&main_uri, &main));
+    server.send(completion_request(2, &main_uri, &main, "make"));
 
     let completion = completion_with_label(server.output(), 2, "makePlayer");
 
@@ -1703,7 +1716,8 @@ return {
 
     let resolved = &response_with_id(server.output(), 3)["result"];
 
-    assert_eq!(resolved["insertText"], "Player.makePlayer");
+    assert_eq!(resolved["textEdit"]["newText"], "PlayerModule.makePlayer");
+    assert_eq!(range_text(&main, &resolved["textEdit"]["range"]), "make");
     assert_eq!(
         resolved["detail"],
         "auto import from player: (name: string) -> { name: string }"
@@ -1711,17 +1725,19 @@ return {
     assert_eq!(resolved["additionalTextEdits"].as_array().unwrap().len(), 1);
     assert_eq!(
         resolved["additionalTextEdits"][0]["newText"],
-        "local Player = import(\"./player\")\n"
+        "local PlayerModule = require(\"./player\")\r\n"
     );
     assert_eq!(
         resolved["additionalTextEdits"][0]["range"],
         json!({
-            "start": { "line": 0, "character": 0 },
-            "end": { "line": 0, "character": 0 }
+            "start": { "line": 2, "character": 0 },
+            "end": { "line": 2, "character": 0 }
         })
     );
+    assert_eq!(resolved["documentation"]["value"], "Creates a player.");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_uses_project_import_for_parent_modules() {
     let temp = TempProject::new("auto-import-parent-module");
     let main = "local made = make\n";
@@ -1734,7 +1750,7 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
 
     let main_uri = temp.uri_for("src/systems/main.tua");
@@ -1752,7 +1768,7 @@ return {
 
     assert_eq!(
         resolved["additionalTextEdits"][0]["newText"],
-        "local Player = import(\"player\")\n"
+        "local Player = require(\"player\")\n"
     );
 }
 #[test]

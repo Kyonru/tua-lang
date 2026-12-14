@@ -111,7 +111,7 @@ inline void validateQueries(const Json& queries)
                 operation != "call-hierarchy-prepare" && operation != "call-hierarchy-incoming" &&
                 operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "signal-graph" && operation != "audio-graph" &&
                 operation != "object-pool-graph" && operation != "ecs-graph" &&
-                operation != "explain-type" && operation != "code-lenses" && operation != "model-facts" && operation != "module-exports" && operation != "type-imports" && operation != "i18n-uses" && operation != "asset-project" && operation != "inspect" && operation != "dialogue-registry" && operation != "emission-annotations")
+                operation != "explain-type" && operation != "code-lenses" && operation != "model-facts" && operation != "module-exports" && operation != "type-imports" && operation != "value-imports" && operation != "i18n-uses" && operation != "asset-project" && operation != "inspect" && operation != "dialogue-registry" && operation != "emission-annotations")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {
@@ -130,22 +130,22 @@ inline void validateQueries(const Json& queries)
                 if (readPosition(range.at("end")) < readPosition(range.at("start")))
                     throw std::runtime_error("Reversed editor query range");
             }
-            if (operation == "type-imports")
+            if (operation == "type-imports" || operation == "value-imports")
             {
-                const auto& candidates = query.at("typeImportCandidates");
+                const auto& candidates = query.at("importCandidates");
                 if (!candidates.is_array() || candidates.empty() || candidates.size() > 16 || query.at("complete").get<bool>())
-                    throw std::runtime_error("Invalid type import candidate bound");
+                    throw std::runtime_error("Invalid import candidate bound");
                 std::set<std::pair<std::string, std::string>> unique;
                 for (const auto& candidate : candidates)
                 {
                     const auto module = identifier(candidate.at("module"));
                     const auto name = identifier(candidate.at("name"));
                     if (name.size() > 1024 || !unique.emplace(module, name).second)
-                        throw std::runtime_error("Invalid type import candidate identity");
+                        throw std::runtime_error("Invalid import candidate identity");
                 }
             }
-            else if (query.contains("typeImportCandidates"))
-                throw std::runtime_error("Unexpected type import candidate options");
+            else if (query.contains("importCandidates"))
+                throw std::runtime_error("Unexpected import candidate options");
             if (operation == "references")
             {
                 if (!query.contains("includeDeclaration") || !query.at("includeDeclaration").is_boolean() || query.contains("newName"))
@@ -159,7 +159,7 @@ inline void validateQueries(const Json& queries)
             else if (query.contains("includeDeclaration") || query.contains("newName"))
                 throw std::runtime_error("Unexpected editor query options");
         }
-        else if (query.contains("includeDeclaration") || query.contains("newName") || query.contains("range") || query.contains("typeImportCandidates"))
+        else if (query.contains("includeDeclaration") || query.contains("newName") || query.contains("range") || query.contains("importCandidates"))
             throw std::runtime_error("Editor query options require an operation");
     }
 }
