@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn parse_error_after_a_prototype_points_to_the_original_document_line() {
-    let uri = "file:///tmp/prototype-followed-by-incomplete-edit.luau";
+    let uri = test_file_uri!("prototype-followed-by-incomplete-edit.luau");
     let source = r#"local Agent = {}
 Agent.__index = Agent
 function Agent:update()
@@ -1552,7 +1552,7 @@ return valid, missing
 
 #[test]
 fn prototype_method_diagnostics_point_to_the_original_error_expression() {
-    let uri = "file:///tmp/prototype-method-diagnostic.luau";
+    let uri = test_file_uri!("prototype-method-diagnostic.luau");
     let source = r#"local Agent = {}
 Agent.__index = Agent
 function Agent.update(self: { hp: number }, damage: number)
@@ -1600,7 +1600,7 @@ fn did_open_accepts_luau_continue_in_both_adopted_suffixes() {
 
 #[test]
 fn did_open_accepts_luau_array_annotations() {
-    let uri = "file:///tmp/luau-arrays.luau";
+    let uri = test_file_uri!("luau-arrays.luau");
     let mut server = TestServer::new();
 
     server.send(did_open(
@@ -1614,7 +1614,7 @@ fn did_open_accepts_luau_array_annotations() {
 
 #[test]
 fn did_open_rejects_invalid_luau_array_indexed_assignments() {
-    let uri = "file:///tmp/luau-array-assignment.luau";
+    let uri = test_file_uri!("luau-array-assignment.luau");
     let source = "local actors: {number} = {}\n\nactors[1] = \"not a number\"\n";
     let mut server = TestServer::new();
 
@@ -1637,7 +1637,7 @@ fn did_open_rejects_invalid_luau_array_indexed_assignments() {
 
 #[test]
 fn did_open_publishes_nested_type_mismatches_at_leaf_ranges() {
-    let uri = "file:///tmp/nested-type-mismatch.luau";
+    let uri = test_file_uri!("nested-type-mismatch.luau");
     let source = r#"type Animation = { row: number }
 type Config = { animations: { [string]: Animation } }
 local function configure(_config: Config)
@@ -1666,7 +1666,7 @@ configure({
 
 #[test]
 fn did_open_publishes_uninitialized_local_arity_and_compound_diagnostics() {
-    let uri = "file:///tmp/uninitialized-local.luau";
+    let uri = test_file_uri!("uninitialized-local.luau");
     let source = r#"local first, missing = 1
 print(first, missing)
 local total
@@ -1722,7 +1722,7 @@ print(initialized)
 
 #[test]
 fn did_open_checks_the_refined_type_of_a_reassigned_local() {
-    let uri = "file:///tmp/reassignment.luau";
+    let uri = test_file_uri!("reassignment.luau");
     let source = r#"local score = 10
 print(math.sin(score))
 score = "high"
@@ -2044,7 +2044,7 @@ return player
 
 #[test]
 fn did_open_publishes_impossible_comparison_errors() {
-    let uri = "file:///tmp/comparison.luau";
+    let uri = test_file_uri!("comparison.luau");
     let source = r#"local function recursive(a: string)
   if a == 1 then
     return 1
@@ -2532,7 +2532,7 @@ fn did_save_accepts_text_and_republishes_diagnostics() {
 }
 #[test]
 fn did_close_removes_document_and_clears_diagnostics() {
-    let uri = "file:///tmp/close.tua";
+    let uri = test_file_uri!("close.tua");
     let output = run_messages(vec![
         did_open(uri, "local hp: number = \"full\"\n"),
         json!({
@@ -2561,7 +2561,7 @@ fn did_close_removes_document_and_clears_diagnostics() {
 
 #[test]
 fn reserved_function_names_publish_specific_keyword_diagnostics() {
-    let uri = "file:///tmp/reserved-function-name.luau";
+    let uri = test_file_uri!("reserved-function-name.luau");
     let mut server = TestServer::new();
     let source = "local function end()\n  return 1\nend\n";
     server.send(did_open(uri, source));
@@ -2585,7 +2585,7 @@ fn reserved_function_names_publish_specific_keyword_diagnostics() {
 
 #[test]
 fn multi_return_assignment_errors_keep_distinct_destination_ranges() {
-    let uri = "file:///tmp/return-slots.luau";
+    let uri = test_file_uri!("return-slots.luau");
     let source = r#"local function values(): (number, string, nil)
   return 1, "bad", nil
 end
@@ -2618,7 +2618,7 @@ print(a, b, c)
 
 #[test]
 fn function_contract_diagnostics_publish_context_and_actionable_ranges() {
-    let uri = "file:///tmp/contracts.luau";
+    let uri = test_file_uri!("contracts.luau");
     let source = r#"local function dimensions(): (number, number)
   return 12, "tall"
 end

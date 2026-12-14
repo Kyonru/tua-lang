@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn signature_help_returns_known_function_signature() {
-    let uri = "file:///tmp/signature-help.luau";
+    let uri = test_file_uri!("signature-help.luau");
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -88,7 +88,7 @@ return number, text
 
 #[test]
 fn signature_help_returns_native_function_alias_names_and_typed_varargs() {
-    let uri = "file:///tmp/native-function-type-signature-help.luau";
+    let uri = test_file_uri!("native-function-type-signature-help.luau");
     let source = r#"type Handler = (value: number, ...string) -> string
 local function handle(value: number, ...: string): string
   return tostring(value)

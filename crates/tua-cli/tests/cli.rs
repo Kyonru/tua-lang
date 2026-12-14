@@ -3796,7 +3796,9 @@ emit_maps = true
 
     assert!(!output.status.success());
 
-    let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
+    let stderr = String::from_utf8(output.stderr)
+        .expect("stderr should be valid UTF-8")
+        .replace('\\', "/");
 
     assert!(
         stderr.contains("error TL2003: Conflicting Luau output paths"),
@@ -3841,7 +3843,9 @@ emit_maps = true
 
     assert!(!output.status.success());
 
-    let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
+    let stderr = String::from_utf8(output.stderr)
+        .expect("stderr should be valid UTF-8")
+        .replace('\\', "/");
 
     assert!(stderr.contains("build/main.lua"));
     assert!(stderr.contains("error TL2003"), "{stderr}");
@@ -6858,7 +6862,9 @@ fn build_refuses_to_replace_authored_lua_with_colliding_typed_output() {
         .expect("failed to run tua build");
 
     assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
+    let stderr = String::from_utf8(output.stderr)
+        .expect("stderr should be valid UTF-8")
+        .replace('\\', "/");
     assert!(stderr.contains("error TL2003"), "{stderr}");
     assert!(stderr.contains("src/player.tua") && stderr.contains("src/player.lua"));
     assert!(!temp.path().join("build/player.lua").exists());

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn config_completion_suggests_root_keys_and_sections() {
-    let uri = "file:///tmp/tua.toml";
+    let uri = test_file_uri!("tua.toml");
     let source = "sou";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -16,8 +16,8 @@ fn config_completion_suggests_root_keys_and_sections() {
 
 #[test]
 fn config_completion_suggests_section_keys_and_enum_values() {
-    let key_uri = "file:///tmp/keys/tua.toml";
-    let value_uri = "file:///tmp/values/tua.toml";
+    let key_uri = test_file_uri!("keys/tua.toml");
+    let value_uri = test_file_uri!("values/tua.toml");
     let section_source = "[diagnostics]\nmiss";
     let value_source = "[emit]\nannotation_mode = \"";
 
@@ -38,7 +38,7 @@ fn config_completion_suggests_section_keys_and_enum_values() {
 
 #[test]
 fn config_completion_understands_localization_catalog_array_sections() {
-    let uri = "file:///tmp/localization-config/tua.toml";
+    let uri = test_file_uri!("localization-config/tua.toml");
     let source = "[i18n]\nenabled = true\n[[i18n.catalogs]]\nlo";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -75,7 +75,7 @@ fn localization_config_suggests_existing_catalog_paths() {
 
 #[test]
 fn config_hover_documents_schema_settings() {
-    let uri = "file:///tmp/tua.toml";
+    let uri = test_file_uri!("tua.toml");
     let source = "[format]\nline_width = 100\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -88,7 +88,7 @@ fn config_hover_documents_schema_settings() {
 
 #[test]
 fn config_code_action_fixes_unknown_key_suggestions() {
-    let uri = "file:///tmp/tua.toml";
+    let uri = test_file_uri!("tua.toml");
     let source = "[diagnostics]\nmissing_requirez = true\n";
     let diagnostic = Diagnostic::error(
         "tua.toml",

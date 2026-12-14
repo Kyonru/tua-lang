@@ -7,7 +7,7 @@ use super::diagnostics::{
 
 #[test]
 fn large_document_diagnostics_publish_only_for_the_latest_revision() {
-    let uri = "file:///tmp/large-native-diagnostics.luau";
+    let uri = test_file_uri!("large-native-diagnostics.luau");
     let filler = "-- representative source line\n".repeat(3_000);
     let bad = format!("{filler}local value: number = \"bad\"\nreturn value\n");
     let good = format!("{filler}local value: number = 1\nreturn value\n");
@@ -70,7 +70,7 @@ fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
         .expect("the checked session should be visible");
     assert_eq!(
         session["metrics"]["checkedModules"],
-        json!([project.path.join("src/main.tua")]),
+        json!([tua_core::path_from_file_uri(&uri)]),
     );
 
     let publications = results
@@ -82,7 +82,7 @@ fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
 
 #[test]
 fn large_document_diagnostic_worker_publishes_without_coordinator_checking() {
-    let uri = "file:///tmp/large-native-worker.luau";
+    let uri = test_file_uri!("large-native-worker.luau");
     let source = format!(
         "{}local value: number = \"bad\"\nreturn value\n",
         "-- representative source line\n".repeat(3_000)
@@ -271,7 +271,7 @@ fn scheduler_bounds_total_requests_including_deferred_work() {
     for id in 0..scheduler::MAX_PENDING_REQUESTS {
         let output = scheduler.dispatch(
             &mut server,
-            document_symbol_request(id as u64, &format!("file:///tmp/burst-{id}.tua")),
+            document_symbol_request(id as u64, &format!("{}burst-{id}.tua", test_file_uri!(""))),
             None,
         );
         assert!(output.is_empty(), "{output:?}");
@@ -280,14 +280,14 @@ fn scheduler_bounds_total_requests_including_deferred_work() {
     let rejected = scheduler::MAX_PENDING_REQUESTS as u64;
     let output = scheduler.dispatch(
         &mut server,
-        document_symbol_request(rejected, "file:///tmp/overflow.tua"),
+        document_symbol_request(rejected, test_file_uri!("overflow.tua")),
         None,
     );
     assert_eq!(response_with_id(&output, rejected)["error"]["code"], -32000);
     // IDs remain reserved while deferred, and cancelling frees their capacity.
     let output = scheduler.dispatch(
         &mut server,
-        document_symbol_request(100, "file:///tmp/duplicate.tua"),
+        document_symbol_request(100, test_file_uri!("duplicate.tua")),
         None,
     );
     assert_eq!(response_with_id(&output, 100)["error"]["code"], -32600);
@@ -295,7 +295,7 @@ fn scheduler_bounds_total_requests_including_deferred_work() {
     assert!(scheduler
         .dispatch(
             &mut server,
-            document_symbol_request(rejected, "file:///tmp/overflow.tua"),
+            document_symbol_request(rejected, test_file_uri!("overflow.tua")),
             None
         )
         .is_empty());
@@ -306,13 +306,13 @@ fn scheduler_drains_editor_bursts_and_cancels_stale_deferred_requests() {
     let mut server = LspServer::default();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let changed_uri = "file:///tmp/burst-40.tua";
+    let changed_uri = test_file_uri!("burst-40.tua");
     let _ = server.handle_message(did_open(changed_uri, "local before = 1\n"));
     for id in 0..60 {
         assert!(scheduler
             .dispatch(
                 &mut server,
-                document_symbol_request(id, &format!("file:///tmp/burst-{id}.tua")),
+                document_symbol_request(id, &format!("{}burst-{id}.tua", test_file_uri!(""))),
                 Some(1)
             )
             .is_empty());
@@ -361,7 +361,7 @@ fn finishing_a_worker_leaves_room_for_new_input_before_draining_backlog() {
         assert!(scheduler
             .dispatch(
                 &mut server,
-                document_symbol_request(id, &format!("file:///tmp/latency-{id}.tua")),
+                document_symbol_request(id, &format!("{}latency-{id}.tua", test_file_uri!(""))),
                 None
             )
             .is_empty());
@@ -396,7 +396,7 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
     let mut server = LspServer::default();
 
     for index in 0..=crate::server::scheduler::MAX_IN_FLIGHT_JOBS {
-        let uri = format!("file:///tmp/diagnostic-capacity-{index}.luau");
+        let uri = format!("{}diagnostic-capacity-{index}.luau", test_file_uri!(""));
         let _ = server.handle_message(did_open(&uri, "local value = 1\n"));
     }
     let due = server
@@ -411,7 +411,7 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
 
     let output = scheduler.dispatch(
         &mut server,
-        document_link_request(1, "file:///tmp/diagnostic-capacity-0.luau"),
+        document_link_request(1, test_file_uri!("diagnostic-capacity-0.luau")),
         None,
     );
     assert!(output.iter().all(|message| message.get("error").is_none()));
@@ -422,7 +422,7 @@ fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
-    let uri = "file:///tmp/diagnostic-follow-up-capacity.luau";
+    let uri = test_file_uri!("diagnostic-follow-up-capacity.luau");
     let _ = server.handle_message(did_open(uri, "local value = 1\n"));
     let due = server
         .next_slow_diagnostics_due()
@@ -520,7 +520,7 @@ fn non_interactive_bursts_reserve_capacity_for_interactive_requests() {
 
 #[test]
 fn newer_local_inline_request_cancels_the_older_request_for_the_same_document() {
-    let uri = "file:///tmp/newest-inline.tua";
+    let uri = test_file_uri!("newest-inline.tua");
     let mut server = LspServer::default();
     let _ = server.handle_message(did_open(uri, "local value = 1\n"));
     enable_scheduled_local_inline_completion(&mut server);
@@ -684,7 +684,7 @@ fn malformed_local_inline_request_returns_invalid_params_without_queuing() {
 
 #[test]
 fn disabled_local_inline_request_returns_without_queuing() {
-    let uri = "file:///tmp/disabled-inline.tua";
+    let uri = test_file_uri!("disabled-inline.tua");
     let mut server = LspServer::default();
     let _ = server.handle_message(did_open(uri, "local value = 1\n"));
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
@@ -797,7 +797,7 @@ fn local_inline_requests_respect_global_capacity() {
             "id": id,
             "method": "tua/localInlineCompletion",
             "params": {
-                "textDocument": {"uri": format!("file:///tmp/inline-capacity-{id}.tua")},
+                "textDocument": {"uri": format!("{}inline-capacity-{id}.tua", test_file_uri!(""))},
                 "position": {"line": 0, "character": 0},
                 "documentVersion": 1
             }
@@ -820,7 +820,7 @@ fn local_inline_requests_respect_global_capacity() {
 
 #[test]
 fn local_inline_completion_yields_to_menu_completion() {
-    let uri = "file:///tmp/inline-priority.tua";
+    let uri = test_file_uri!("inline-priority.tua");
     let source = "local value = 1\n";
     let inline = json!({
         "jsonrpc": "2.0",
@@ -849,7 +849,7 @@ fn local_inline_completion_yields_to_menu_completion() {
 
 #[test]
 fn speculative_result_barrier_never_holds_edits_or_menu_completion() {
-    let uri = "file:///tmp/speculative-priority.tua";
+    let uri = test_file_uri!("speculative-priority.tua");
     let source = "local value = 1\n";
 
     assert!(message_can_wait_for_speculative_result(
@@ -971,7 +971,7 @@ fn speculative_result_mailbox_bypasses_a_saturated_event_queue() {
 
 #[test]
 fn cancelling_a_coalesced_waiter_restores_request_capacity() {
-    let uri = "file:///tmp/coalesced-capacity.tua";
+    let uri = test_file_uri!("coalesced-capacity.tua");
     let mut server = LspServer::default();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -1007,7 +1007,7 @@ fn cancelling_a_coalesced_waiter_restores_request_capacity() {
 
 #[test]
 fn input_backlog_prioritizes_typing_and_completion_messages() {
-    let uri = "file:///tmp/backlog-priority.tua";
+    let uri = test_file_uri!("backlog-priority.tua");
     let before = "local outside_function = 1\nprint()\n";
     let after = "local outside_function = 1\nprint(o)\n";
     let mut messages = std::collections::VecDeque::from([
@@ -1039,7 +1039,7 @@ fn input_backlog_prioritizes_typing_and_completion_messages() {
 
 #[test]
 fn asset_inventory_yields_to_typing_and_completion() {
-    let uri = "file:///tmp/asset-inventory-priority.tua";
+    let uri = test_file_uri!("asset-inventory-priority.tua");
     let after = "local player = image \"assets/player.png\"\np";
     let mut messages = std::collections::VecDeque::from([
         asset_inventory_request(2),
@@ -1058,7 +1058,7 @@ fn asset_inventory_yields_to_typing_and_completion() {
 
 #[test]
 fn module_graph_yields_to_typing_and_completion() {
-    let uri = "file:///tmp/module-graph-priority.tua";
+    let uri = test_file_uri!("module-graph-priority.tua");
     let after = "local Player = require(\"player\")\nP";
     let mut messages = std::collections::VecDeque::from([
         module_graph_request(2),
@@ -1077,7 +1077,7 @@ fn module_graph_yields_to_typing_and_completion() {
 
 #[test]
 fn ecs_graph_yields_to_typing_and_completion() {
-    let uri = "file:///tmp/ecs-graph-priority.tua";
+    let uri = test_file_uri!("ecs-graph-priority.tua");
     let after = "local Position = ecs.component(\"Position\", {})\nP";
     let mut messages = std::collections::VecDeque::from([
         ecs_graph_request(2),
@@ -1096,7 +1096,7 @@ fn ecs_graph_yields_to_typing_and_completion() {
 
 #[test]
 fn object_pool_graph_yields_to_typing_and_completion() {
-    let uri = "file:///tmp/object-pool-graph-priority.tua";
+    let uri = test_file_uri!("object-pool-graph-priority.tua");
     let after = "local bullets = objectPool({ create = function() return {} end })\nb";
     let mut messages = std::collections::VecDeque::from([
         object_pool_graph_request(2),
@@ -1115,7 +1115,7 @@ fn object_pool_graph_yields_to_typing_and_completion() {
 
 #[test]
 fn code_lens_resolution_yields_to_hover() {
-    let uri = "file:///tmp/code-lens-hover-priority.tua";
+    let uri = test_file_uri!("code-lens-hover-priority.tua");
     let source = "local value = 1\n";
     let mut messages = std::collections::VecDeque::from([
         json!({ "jsonrpc": "2.0", "id": 2, "method": "codeLens/resolve", "params": {} }),
@@ -1165,7 +1165,7 @@ fn code_lens_resolution_does_not_share_the_diagnostic_background_lane() {
 
 #[test]
 fn shutdown_does_not_overtake_an_earlier_interactive_request() {
-    let uri = "file:///tmp/shutdown-order.tua";
+    let uri = test_file_uri!("shutdown-order.tua");
     let source = "local hp: number = 10\n";
     let mut messages = std::collections::VecDeque::from([
         hover_request(3, uri, source, "hp"),
@@ -1181,7 +1181,7 @@ fn shutdown_does_not_overtake_an_earlier_interactive_request() {
 }
 #[test]
 fn typing_and_completion_preempt_a_running_background_request() {
-    let uri = "file:///tmp/preemptible-completion.luau";
+    let uri = test_file_uri!("preemptible-completion.luau");
     let before = "local outside_function = { tick = 1 }\n";
     let after = "local outside_function = { tick = 1 }\nreturn outside_function.";
     let output = run_chunked_messages(vec![
@@ -1213,7 +1213,7 @@ fn typing_and_completion_preempt_a_running_background_request() {
 
 #[test]
 fn editor_regression_fresh_inlay_hints_preempt_background_after_typing() {
-    let uri = "file:///tmp/preemptible-inlay-hints.luau";
+    let uri = test_file_uri!("preemptible-inlay-hints.luau");
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -1267,7 +1267,7 @@ fn request_worker_survives_a_large_incomplete_lua_block() {
         .name("tua-large-incomplete-test-coordinator".to_owned())
         .stack_size(16 * 1024 * 1024)
         .spawn(|| {
-            let uri = "file:///tmp/large-incomplete-block.luau";
+            let uri = test_file_uri!("large-incomplete-block.luau");
             let mut source = String::from(
                 "type Player = { hp: number }\n\
                  local player: Player = { hp = 10 }\n\
@@ -1565,7 +1565,7 @@ fn cancel_request_cancels_a_running_analysis_request() {
 }
 #[test]
 fn duplicate_background_requests_share_one_worker_job() {
-    let uri = "file:///tmp/coalesced-background.tua";
+    let uri = test_file_uri!("coalesced-background.tua");
     let output = run_messages(vec![
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         did_open(uri, "local value = 1\n"),
@@ -1584,7 +1584,7 @@ fn duplicate_background_requests_share_one_worker_job() {
 }
 #[test]
 fn a_new_duplicate_does_not_join_a_cancelled_worker_job() {
-    let uri = "file:///tmp/retry-cancelled-background.tua";
+    let uri = test_file_uri!("retry-cancelled-background.tua");
     let mut server = LspServer::default();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -1649,7 +1649,7 @@ fn active_typing_backlog_keeps_current_document_symbols() {
 #[test]
 fn active_typing_backlog_keeps_inlay_hint_responses() {
     let mut server = TestServer::new();
-    let uri = "file:///tmp/background-inlay-hints.luau";
+    let uri = test_file_uri!("background-inlay-hints.luau");
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -2352,7 +2352,7 @@ fn shutdown_abandons_adopted_pattern_corpus_work() {
 
 #[test]
 fn received_document_version_rejects_a_result_before_did_change_is_processed() {
-    let uri = "file:///tmp/transport-version-watermark.tua";
+    let uri = test_file_uri!("transport-version-watermark.tua");
     let mut server = LspServer::default();
     let received_input = SharedReceivedInputState::default();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
@@ -2396,7 +2396,7 @@ fn received_document_version_rejects_a_result_before_did_change_is_processed() {
 
 #[test]
 fn did_change_immediately_cancels_stale_foreground_inlay_work() {
-    let uri = "file:///tmp/cancel-stale-inlay.tua";
+    let uri = test_file_uri!("cancel-stale-inlay.tua");
     let mut server = LspServer::default();
     let received_input = SharedReceivedInputState::default();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
@@ -2417,7 +2417,7 @@ fn did_change_immediately_cancels_stale_foreground_inlay_work() {
 
 #[test]
 fn reader_preserves_the_document_version_seen_by_each_request() {
-    let uri = "file:///tmp/receive-time-version.tua";
+    let uri = test_file_uri!("receive-time-version.tua");
     let input = ReceivedInputState::default();
     let old_request = inlay_hint_request(2, uri, 0, 0, 1, 0);
     let new_request = inlay_hint_request(3, uri, 0, 0, 1, 0);
@@ -2441,8 +2441,8 @@ fn reader_preserves_the_document_version_seen_by_each_request() {
 
 #[test]
 fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
-    let uri = "file:///tmp/save-responsive.luau";
-    let other = "file:///tmp/save-unrelated.luau";
+    let uri = test_file_uri!("save-responsive.luau");
+    let other = test_file_uri!("save-unrelated.luau");
     let mut server = TestServer::new();
     let saved = "local value: number = \"wrong\"\nreturn value\n";
     server.send_without_drain(did_open(uri, "local value: number = 1\nreturn value\n"));
@@ -2467,7 +2467,7 @@ fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
 
 #[test]
 fn save_diagnostics_are_discarded_after_a_newer_edit() {
-    let uri = "file:///tmp/save-stale.luau";
+    let uri = test_file_uri!("save-stale.luau");
     let mut server = LspServer::default();
     server.handle_message(did_open(uri, "local value: number = 1\n"));
     server.handle_message(json!({"jsonrpc":"2.0", "method":"textDocument/didSave", "params":{"textDocument":{"uri":uri}}}));

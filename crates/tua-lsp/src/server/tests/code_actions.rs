@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn code_action_adds_exact_code_suppressions() {
-    let uri = "file:///tmp/code-action-suppress-diagnostic.luau";
+    let uri = test_file_uri!("code-action-suppress-diagnostic.luau");
     let source = "local value = flag and false or true\n";
     let mut server = TestServer::new();
 
@@ -93,7 +93,7 @@ inline_ignores = false
 
 #[test]
 fn code_action_suppression_preserves_a_multiline_literal() {
-    let uri = "file:///tmp/code-action-suppress-multiline.luau";
+    let uri = test_file_uri!("code-action-suppress-multiline.luau");
     let source = "local value = flag and false or [=[\n  -- text to keep\n]=]\n";
     let mut server = TestServer::new();
     server.send(did_open(uri, source));
@@ -414,7 +414,7 @@ return { make = make }
 
 #[test]
 fn code_action_generates_type_from_table_literal() {
-    let uri = "file:///tmp/code-action-table-type.luau";
+    let uri = test_file_uri!("code-action-table-type.luau");
     let source = r#"local player = {
   name = "Ada",
   hp = 100,
@@ -507,7 +507,7 @@ fn code_action_generates_type_from_table_literal() {
 
 #[test]
 fn code_action_extracts_selected_expression() {
-    let uri = "file:///tmp/code-action-extract-expression.luau";
+    let uri = test_file_uri!("code-action-extract-expression.luau");
     let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -555,7 +555,7 @@ fn code_action_extracts_selected_expression() {
 
 #[test]
 fn code_action_inlines_simple_local() {
-    let uri = "file:///tmp/code-action-inline-local.luau";
+    let uri = test_file_uri!("code-action-inline-local.luau");
     let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\nprint(total)\nprint(total)\n";
     let changed = source.replace(
         "print(total)\nprint(total)",
@@ -1436,7 +1436,7 @@ missing_requires = true
 
 #[test]
 fn dialogue_formatting_actions_use_utf16_ranges_and_kind_filtering() {
-    let uri = "file:///tmp/format-text.tdialogue";
+    let uri = test_file_uri!("format-text.tdialogue");
     let source = "@dialogue 1\r\n@text rich\r\n[start]\r\n: 🐸 café (end)\r\n";
     let mut server = TestServer::new();
     server.send(did_open(uri, source));

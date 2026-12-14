@@ -361,7 +361,7 @@ fn trace_notification_updates_logging_without_restart() {
 #[test]
 fn trace_summarizes_noisy_editor_background_requests() {
     let mut server = TestServer::new();
-    let uri = "file:///tmp/trace-summary.tua";
+    let uri = test_file_uri!("trace-summary.tua");
     let source = "local value = 1\nprint(value)\n";
 
     server.send(initialize_with_trace_options(

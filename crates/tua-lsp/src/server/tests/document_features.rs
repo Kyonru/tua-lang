@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn document_symbol_returns_file_outline_tree() {
-    let uri = "file:///tmp/document-symbol.luau";
+    let uri = test_file_uri!("document-symbol.luau");
     let source = r#"type Vec2 = { x: number, y: number }
 type Player = { pos: Vec2, hp: number, alive: boolean? }
 
@@ -78,7 +78,7 @@ return {
 }
 #[test]
 fn document_symbol_unknown_document_returns_empty_array() {
-    let uri = "file:///tmp/missing-document-symbol.luau";
+    let uri = test_file_uri!("missing-document-symbol.luau");
     let output = run_messages(vec![document_symbol_request(2, uri)]);
     let response = response_with_id(&output, 2);
 
@@ -252,7 +252,7 @@ fn standalone_luajit_document_links_respect_the_single_buffer_scope() {
 
 #[test]
 fn selection_range_grows_from_identifier_to_field_chain_statement_and_block() {
-    let uri = "file:///tmp/selection-range.luau";
+    let uri = test_file_uri!("selection-range.luau");
     let source = r#"
 local function update(player: Player)
   player.hp = player.hp - 1
@@ -277,7 +277,7 @@ end
 }
 #[test]
 fn folding_range_returns_nested_functions_and_table_constructors() {
-    let uri = "file:///tmp/folding-range.luau";
+    let uri = test_file_uri!("folding-range.luau");
     let source = r#"
 local config = {
   player = {
@@ -312,7 +312,7 @@ end
 }
 #[test]
 fn folding_range_is_stable_for_incomplete_sources() {
-    let uri = "file:///tmp/incomplete-folding-range.luau";
+    let uri = test_file_uri!("incomplete-folding-range.luau");
     let source = r#"
 -- docs
 -- still docs

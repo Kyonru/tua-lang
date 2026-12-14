@@ -11,7 +11,8 @@ const { verifyDialogueFormatting } = require("./dialogue-formatting");
 const { verifyDialogueAuthoring } = require("./dialogue-authoring");
 const { verifyDialoguePreview } = require("./dialogue-preview");
 
-const fixtures = JSON.parse(process.env.TUA_REAL_SERVER_FIXTURES);
+const fixtures = Object.fromEntries(Object.entries(JSON.parse(process.env.TUA_REAL_SERVER_FIXTURES))
+  .map(([name, file]) => [name, vscode.Uri.file(file).fsPath]));
 
 async function run() {
   const extension = vscode.extensions.getExtension("SolenodonteLabs.tua");
@@ -961,6 +962,7 @@ async function testHoverActionAvailability(fixtures) {
 }
 
 async function waitForServer() {
+  const expectedPath = vscode.Uri.file(process.env.TUA_REAL_SERVER_PATH).fsPath;
   let lastDebugInfo = "";
   await retry(
     async () => {
@@ -968,10 +970,12 @@ async function waitForServer() {
       lastDebugInfo = await vscode.env.clipboard.readText();
       return lastDebugInfo;
     },
-    (debugInfo) =>
-      debugInfo.includes("Server state: running") &&
-      debugInfo.includes(`Server path: ${process.env.TUA_REAL_SERVER_PATH}`) &&
-      !debugInfo.includes("Last server error:"),
+    (debugInfo) => {
+      const actualPath = /^Server path: ([^\r\n]+)/m.exec(debugInfo)?.[1];
+      return debugInfo.includes("Server state: running") && actualPath &&
+        vscode.Uri.file(actualPath).fsPath === expectedPath &&
+        !debugInfo.includes("Last server error:");
+    },
     "the staged real server to reach the running state",
     15000,
   ).catch(error => { throw new Error(`${error.message}\n${lastDebugInfo}`); });
