@@ -452,8 +452,7 @@ Renaming the local function updates its declaration and lexical uses.
 Diagnostics and generated-Lua source maps refer to original typed source.
 
 Renaming a source or asset file can update unambiguous static `require(...)`
-and LÖVE asset paths through LSP file-operation edits. Legacy `import(...)`
-and native class navigation remain transition-only features in legacy projects.
+and LÖVE asset paths through LSP file-operation edits.
 
 Completion also follows unsaved incomplete member accesses. Types and edits
 come from the same retained upstream analysis as ordinary diagnostics; Tua's
@@ -541,10 +540,9 @@ Quick fixes and source actions include:
 - rewriting checked LOVE image, static audio, and streaming audio calls to
   the `image`, `sound`, and `music` helpers in typed source;
 - generating missing core LOVE callbacks in their runtime order;
-- for legacy projects, generating missing protocol methods from related requirement locations. Each
-  generated body throws with a `TODO` message so the stub cannot silently act
-  like an implemented method; inherited methods already satisfying a
-  requirement are not generated again;
+- generating missing record methods when a checked structural contract
+  identifies their signatures and the target table. Each generated method
+  throws a placeholder error until you implement it;
 - adding inferred local annotations;
 - extracting expressions to locals or parameterized local functions;
 - inlining stable local bindings;

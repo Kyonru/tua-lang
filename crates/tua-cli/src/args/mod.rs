@@ -3,7 +3,7 @@ use crate::package::{PackageOptions, PackageTarget};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
-tua - typed Lua tooling for LuaJIT/LÖVE projects
+tua - Luau tooling for stock LuaJIT and LÖVE
 
 Usage:
   tua <command> [options]

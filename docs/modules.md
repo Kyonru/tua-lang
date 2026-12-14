@@ -147,6 +147,6 @@ using it. Use a literal module name for exact project resolution, or an
 authored LuaCATS contract or paired declaration for an existing Lua
 library. Unresolved and ambiguous literal requirements produce diagnostics.
 
-The separate [migration utility](plans/luau-migration.md) documents how
+The [migration guide](luau-migration.md) documents how
 legacy `import(...)` and `import type` sources are reviewed and converted
 without accidentally introducing a runtime load.

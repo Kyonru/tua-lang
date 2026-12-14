@@ -1,13 +1,10 @@
 # Migrate a Tua project to Luau
 
 New projects created by `tua init` use standard Luau. For existing projects,
-adopt Luau explicitly with the steps below. Use matching Luau-enabled CLI
-and editor builds. The remaining qualification gates are tracked in the
-[execution ledger](plans/luau-migration-status.md).
-
-The explicit `language = "legacy"` selector requires the 0.12.0 toolchain.
-When `1.0.0-alpha` reports that selector, use the conversion workflow below
-before changing it to `language = "luau"`.
+adopt Luau explicitly with the steps below and use matching CLI and editor
+builds. To continue working with the old typed syntax, restore the original
+sources and pre-migration configuration and use the matching Tua 0.12.0 CLI
+and extension. That toolchain predates the `language` setting.
 
 Tua adopts standard Luau syntax and upstream type analysis, with generated
 LÖVE and Tua helper contracts and trusted game-domain rules. The emitted

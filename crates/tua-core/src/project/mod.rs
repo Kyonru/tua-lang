@@ -1,5 +1,5 @@
 pub fn project_description() -> &'static str {
-    "typed Lua source-to-source tooling for LuaJIT/LÖVE projects"
+    "Luau tooling for stock LuaJIT and LÖVE"
 }
 
 #[cfg(test)]

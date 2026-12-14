@@ -10,18 +10,6 @@ workflow pages under `docs/`. Completed work belongs in
 
 ## Now
 
-### Complete The Luau Migration
-
-- Follow the gated M0–M8 upstream Luau migration in
-  [the migration plan](docs/plans/luau-migration.md) and its
-  [execution ledger](docs/plans/luau-migration-status.md).
-- Require the game-domain and extension-strategy acceptance criteria before
-  default cutover, including contextual inference, actual editor interaction,
-  portable generated Lua and stock LÖVE runtime behavior.
-- Keep the recorded legacy workloads as regression evidence during the explicit
-  project-mode transition. Do not add new general-language grammar or solver
-  features to the legacy engine.
-
 ### Qualify The Next Coordinated Release
 
 - Prepare the next CLI, server and extension release together, with current
@@ -51,12 +39,9 @@ workflow pages under `docs/`. Completed work belongs in
 
 ### Qualify Real-Project Responsiveness And Editor Behavior
 
-- Keep the BYTEPATH `Director.self.timer:after` full-project regression as a
-  named receiver typing fixture. Its typed legacy class contract and
-  saved/unsaved completion/signature regression are committed. A 10-minute
-  full-project replay passed 114 edit cycles without feature failures; repeat
-  the run while investigating the observed RSS growth before treating long
-  sessions as qualified.
+- Replay the BYTEPATH `Director.self.timer:after` receiver fixture using
+  standard Luau prototypes or LuaCATS declarations. Verify saved and unsaved
+  completion and signature help, and measure RSS over a long edit session.
 - Keep full SNKRX/BYTEPATH check and build timings as regression workloads;
   bound receiver inference and source rescanning, then profile remaining cost.
 - Reduce cold project completion and post-edit dependency-surface analysis on
@@ -211,14 +196,9 @@ parallel parser or semantic model in the extension.
 
 ### Improve Semantic Precision Without Losing Lua Flexibility
 
-- Add a bounded type-alias parameter contract before promising direct exported
-  aliases of protocol-bounded generic classes. The current `Jar<T: Named>` /
-  `JarInstance<T> = Jar<T>` form fails at the alias declaration, while the
-  proposed `JarInstance<T: Named>` spelling does not parse. Keep the checked
-  unbounded-class/bounded-factory pattern documented meanwhile. Acceptance for
-  new syntax: same-file and imported positive/negative checks, alias
-  application and class-bound diagnostics, completion/hover/navigation, and
-  unchanged emitted Lua. See the November 13 game-trial follow-up.
+- Verify cross-module generic prototypes and structural factory contracts
+  using standard Luau. Cover imported aliases, invalid arguments,
+  completion, hover and navigation, and compare emitted Lua.
 - Broaden control-flow and metatable inference only where identities are
   compiler-proven.
 - Evaluate nil-safe member access for APIs such as a projection that returns
