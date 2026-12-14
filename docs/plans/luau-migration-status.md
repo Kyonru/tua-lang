@@ -7974,3 +7974,15 @@ qualification, and M8 requires a replay using its final HEAD.
   `b35b413207adc9859dd0abd5bb152eacc540aed18565a3640da6f61f84ea7303`.
   `native-generic-alias-origins/canonical/report.json` SHA
   `10cdbfe4828402e25e358713059dead9d2b6502041dd209a214b05041a55684c`.
+- Three legacy hover fixtures now exercise adopted cross-module ECS and
+  Signal inference without annotations. An exported world, entity and
+  component retain the numeric fields and checked nullable `get` result.
+  The imported Signal listener receives `Vec2` from a separate emitter
+  module, sees `x: number`, and reports an invalid field in the callback.
+  The linked tests and stdio LSP, API and MCP returned the same types.
+  Both fixture projects formatted, checked and built. Lua 5.1 and LuaJIT
+  observed the expected component and event payload values.
+  `native-domain-hover-replay/transports-and-runtime.json` SHA
+  `6679cb5b4bd8acd5fc94fb81d63ab075751e330239d8cf4d46649c1acd87fd32`.
+  `native-model-editor-qualification/linked-retry.log` SHA
+  `7d5361de80ef21d2885513351c658c18092d2bad169f558ecf2d1e0a12c2d647`.

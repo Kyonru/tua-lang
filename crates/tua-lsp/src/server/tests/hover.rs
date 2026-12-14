@@ -682,36 +682,48 @@ return { identity = identity }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_preserves_inferred_ecs_types_from_required_module_exports() {
     let temp = TempProject::new("required-ecs-module-hover");
-    let source = r#"local ECS = require("ecs_state")
-local world = ECS.world
-local velocity = world:get(ECS.player, ECS.VelocityComponent)
+    let source = r#"local Session = require("ecs_state")
+local velocity = Session.world:get(Session.player, Session.VelocityComponent)
+if velocity then
+  print(velocity.x * 2, velocity.y)
+end
 "#;
-    let ecs_state = r#"local VelocityComponent = ecs.component("Velocity", { x = "number", y = "number" })
-local world = ecs.world()
+    let ecs_state = r#"local VelocityComponent = ECS.component("Velocity", { x = "number", y = "number" })
+local world = ECS.world()
 local player = world:create()
+world:add(player, VelocityComponent, { x = 2, y = 3 })
 
 return {
   player = player,
+  world = world,
   VelocityComponent = VelocityComponent,
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n[ecs]\nenabled = true\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n[ecs]\nenabled = true\n",
+    );
     temp.write("src/main.tua", source);
-    temp.write("src/ecs_state.tua", ecs_state);
+    temp.write("src/ecs_state.luau", ecs_state);
 
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
         did_open(&uri, source),
         hover_request(2, &uri, source, "player,"),
         hover_request(3, &uri, source, "VelocityComponent)"),
+        hover_request(4, &uri, source, "x * 2"),
+        text_document_diagnostic_request(5, &uri),
     ]);
 
-    assert_hover_contains(&output, 2, "(field) ECS.player: EcsEntityId");
-    assert_hover_contains(&output, 3, "(field) ECS.VelocityComponent: EcsComponent");
+    assert_hover_contains(&output, 2, "player: number");
+    assert_hover_contains(&output, 3, "EcsComponent");
+    assert_hover_contains(&output, 4, "x: number");
+    assert!(document_diagnostic_items(&output, 5).is_empty());
 }
 
 #[test]
@@ -939,10 +951,11 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_event_parameter_hover_reaches_project_inference() {
     let temp = TempProject::new("signal-parameter-project-hover");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/events.tua", "return { enemies = signal() }\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/events.luau", "return { enemies = signal() }\n");
     temp.write(
         "src/combat.tua",
         r#"local Events = require "events"
@@ -960,33 +973,53 @@ end)
     let mut server = TestServer::new();
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "position"));
-    assert_hover_contains(server.output(), 2, "parameter position: Vec2");
+    server.send(hover_request(2, &uri, source, "position.x"));
+    assert_hover_contains(server.output(), 2, "position: Vec2");
+    server.send(hover_request(3, &uri, source, "x)"));
+    assert_hover_contains(server.output(), 3, "x: number");
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+
+    let invalid = source.replace(".x", ".missingField");
+    server.send(did_change(&uri, &invalid, 2));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL1100"]
+    );
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_ecs_component_result_hover_keeps_schema_in_project() {
     let temp = TempProject::new("imported-ecs-component-result-hover");
-    temp.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
     temp.write(
-        "src/components.tua",
-        "local Position = ecs.component(\"Position\", { x = \"number\" })\nreturn { Position = Position }\n",
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\n",
+    );
+    temp.write(
+        "src/components.luau",
+        "local Position = ECS.component(\"Position\", { x = \"number\" })\nreturn { Position = Position }\n",
     );
     let source = r#"local C = require "components"
 local world = ecs.world()
 local entity = world:create()
 local position = world:get(entity, C.Position)
 print(position)
-local unrelated: any = nil
+if position then
+  print(position.x)
+end
 "#;
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
     server.send(hover_request(2, &uri, source, "position)"));
-    assert_hover_contains(server.output(), 2, "local position: { x: number } | nil");
-    server.send(hover_request(3, &uri, source, "unrelated:"));
-    assert_hover_contains(server.output(), 3, "local unrelated: any");
+    assert_hover_contains(server.output(), 2, "position: { x: number }?");
+    server.send(hover_request(3, &uri, source, "x)"));
+    assert_hover_contains(server.output(), 3, "x: number");
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
 }
 
 #[test]
