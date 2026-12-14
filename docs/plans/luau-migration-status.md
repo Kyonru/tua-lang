@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 638 cases with 518 passes, 120 failures and zero timeouts. It
+  all 639 cases with 519 passes, 120 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset and Sprite navigation.
@@ -8610,3 +8610,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `f1b4a083858a962a8d708827ce0e024a34bed0666ef09e1657606ac46bb25d5f`.
   `full-stdio/report.json` SHA
   `ebe3905da2cc96f484c4f2bc16a34459cac30b82e08261f38a97e8dd5eeda4a2`.
+- The LuaJIT-only asset navigation gap is closed. Runtime-only Lua
+  modules use the captured stock loader facts, and mixed-project
+  references merge them with checked Luau facts. The asset query
+  chooses a compatible native entry when a stock-only file sorts
+  first. Both ways of querying the path reach both callers in the
+  marked and unmarked projects, and the API follows an unsaved
+  LuaJIT edit and restoration. LSP, API and MCP passed the stdio
+  replay, all 103 focused LSP tests and 22 API tests passed, and
+  Clippy and docs build passed. The two authored stock Lua files were
+  copied byte for byte, parsed in LuaJIT and ran in stock LÖVE, which
+  printed `STOCK_ASSET_LUAJIT_OK` and `1ULL`. The Tua formatting
+  check covered zero files in that plain Lua fixture. The isolated
+  editor inventory ran 639 cases with 519 passes, 120 failures,
+  zero new failures and zero timeouts. A superseded local call-index
+  debug baseline was reclaimed after matching its recorded digest.
+  Evidence under `native-stock-luajit-asset-navigation`:
+  `stock-luajit-asset-report.json` SHA
+  `d7802541e60190290dbb296df9fab9982f393c4423335dd511de253aec74e058`.
+  `lsp-tests.log` SHA
+  `3f322491347aff6d40f844061bb90dba9c06d48db42deb29610b9d5f4b92413c`.
+  `api-tests.log` SHA
+  `747b16c06952420ad4ee79be4ab2e83844761e81adb74dacdc3daec0818b6699`.
+  `stock-love.log` SHA
+  `e9ef1bd6829dfa15b461c87ce1b6225b8d47cebc0e1f083d6b1aded7dfa54605`.
+  `inventory-summary.json` SHA
+  `6cd601d5761fac541e9bb1a127d37e9f61906ff86b0bdef217e54a6799147b2e`.

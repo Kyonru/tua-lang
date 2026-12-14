@@ -71,6 +71,7 @@ pub struct LuauProjectAnalysis {
     dialogue_projections:
         Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
+    pub(super) stock_only_sources: Arc<BTreeSet<PathBuf>>,
     pub shader_catalog: Arc<LuauShaderCatalog>,
     pub i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
 }
@@ -509,6 +510,7 @@ struct ResolvedRevision {
     rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     recoverable_lua_syntax: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     paired_lua: BTreeSet<PathBuf>,
+    stock_only_sources: Arc<BTreeSet<PathBuf>>,
     runtime_require_edges: Arc<BTreeSet<(PathBuf, String)>>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
@@ -1369,6 +1371,13 @@ impl ProjectSession {
                 generated_data: Arc::new(plan.generated_data),
                 dialogue_projections: Arc::new(plan.dialogues),
                 dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
+                stock_only_sources: Arc::new(
+                    plan.rejected_lua
+                        .keys()
+                        .chain(plan.paired_lua.iter())
+                        .cloned()
+                        .collect(),
+                ),
                 rejected_dialogues: plan.rejected_dialogues,
                 rejected_lua: plan.rejected_lua.clone(),
                 recoverable_lua_syntax: plan.recoverable_lua_syntax.clone(),
@@ -1821,6 +1830,7 @@ impl ProjectSession {
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
             dialogue_projections: Arc::clone(&resolved.dialogue_projections),
             dialogue_diagnostics: Arc::clone(&resolved.dialogue_diagnostics),
+            stock_only_sources: Arc::clone(&resolved.stock_only_sources),
             shader_catalog: Arc::clone(&resolved.shader_catalog),
             i18n_catalog: resolved.i18n_catalog.clone(),
         })

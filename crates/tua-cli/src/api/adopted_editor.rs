@@ -331,6 +331,27 @@ impl AdoptedInputs {
             include_declaration: Some(include_declaration),
             ..Default::default()
         };
+        if let Some(metadata) = host
+            .stock_luajit_asset_metadata(workspace, path, position, None)
+            .map_err(|error| ApiError::internal(error.to_string()))?
+        {
+            let references = if workspace.config().language == tua_core::ProjectLanguage::Luau {
+                let (definitions, config) = self.luau_asset_inputs()?;
+                host.adopted_asset_references_for_metadata(workspace, &metadata, || {
+                    host.luau_asset_project_analysis(workspace, definitions, config, None)
+                })
+            } else {
+                host.stock_lua_asset_references(workspace, &metadata, |candidate| {
+                    candidate.starts_with(workspace.root())
+                })
+            }
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+            return Ok(asset_references_json(
+                workspace,
+                host.revision(),
+                references,
+            ));
+        }
         if let Some(details) = host
             .stock_luajit_lexical_query(
                 workspace,
@@ -393,22 +414,18 @@ impl AdoptedInputs {
             return Ok(json!({"analysisRevision": analysis.analysis.revision(),
                 "references": references.into_iter().map(super::super::reference_json).collect::<Vec<_>>()}));
         }
-        if let Some(references) =
-            host.adopted_asset_references(&analysis, workspace, position, || {
-                self.qualify_asset_project(workspace, host)
-            })?
+        let (definitions, config) = self.luau_asset_inputs()?;
+        if let Some(references) = host
+            .adopted_asset_references(&analysis, workspace, position, || {
+                host.luau_asset_project_analysis(workspace, definitions, config, None)
+            })
+            .map_err(|error| ApiError::internal(error.to_string()))?
         {
-            let total = references.len();
-            let references = references
-                .into_iter()
-                .filter(|reference| reference.path.starts_with(workspace.root()))
-                .map(super::super::reference_json)
-                .collect::<Vec<_>>();
-            return Ok(json!({
-                "analysisRevision": analysis.analysis.revision(),
-                "omittedTargets": total - references.len(),
-                "references": references
-            }));
+            return Ok(asset_references_json(
+                workspace,
+                analysis.analysis.revision(),
+                references,
+            ));
         }
         let details = analysis
             .analysis
@@ -418,6 +435,24 @@ impl AdoptedInputs {
             .ok_or_else(|| ApiError::internal("missing native reference result"))?;
         reference_details(host, workspace, analysis.analysis.revision(), details)
     }
+}
+
+fn asset_references_json(
+    workspace: &ProjectWorkspace,
+    revision: u64,
+    references: Vec<tua_core::Reference>,
+) -> Value {
+    let total = references.len();
+    let references = references
+        .into_iter()
+        .filter(|reference| reference.path.starts_with(workspace.root()))
+        .map(super::super::reference_json)
+        .collect::<Vec<_>>();
+    json!({
+        "analysisRevision": revision,
+        "omittedTargets": total - references.len(),
+        "references": references
+    })
 }
 
 fn reference_details(

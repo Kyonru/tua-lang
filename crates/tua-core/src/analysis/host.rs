@@ -2624,7 +2624,7 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn needs_stock_luajit_lexical_facts(
+    pub(super) fn needs_stock_luajit_lexical_facts(
         &self,
         workspace: &crate::ProjectWorkspace,
         path: &Path,

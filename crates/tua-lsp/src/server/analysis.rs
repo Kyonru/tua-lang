@@ -1084,6 +1084,61 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_luajit_asset_metadata(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Option<tua_core::AssetMetadata>, LuauError> {
+        let Some(workspace) = self.stock_lua_workspace(path) else {
+            return Ok(None);
+        };
+        self.core
+            .stock_luajit_asset_metadata(workspace, path, position, Some(cancellation))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn indexed_asset_definition(
+        &self,
+        metadata: &tua_core::AssetMetadata,
+    ) -> Option<tua_core::Definition> {
+        self.core.indexed_asset_definition(metadata)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_lua_asset_references(
+        &self,
+        path: &Path,
+        metadata: &tua_core::AssetMetadata,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<tua_core::Reference>, LuauError> {
+        let workspace = self
+            .stock_lua_workspace(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing stock asset workspace".into()))?;
+        let owns = |candidate: &Path| {
+            self.owning_workspace(candidate)
+                .is_some_and(|owner| owner.root() == workspace.root())
+        };
+        let mut references = if workspace.config().language == tua_core::ProjectLanguage::Luau {
+            self.core
+                .adopted_asset_references_for_metadata(workspace, metadata, || {
+                    let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+                        LuauError::Transport("Missing adopted asset workspace inputs".into())
+                    })?;
+                    self.qualify_asset_workspace(inputs, cancellation)
+                })?
+        } else {
+            self.core
+                .stock_lua_asset_references(workspace, metadata, owns)?
+        };
+        references.retain(|reference| owns(&reference.path));
+        if cancellation.is_cancelled() {
+            return Err(LuauError::Cancelled);
+        }
+        Ok(references)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_module_graphs(
         &self,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,

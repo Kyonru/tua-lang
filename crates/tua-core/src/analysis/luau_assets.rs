@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::luau_project::LuauProjectAnalysis;
-use super::luau_spike::{AuthoredLines, LuauSpan};
+use super::luau_spike::{AuthoredLines, LuauCancellation, LuauError, LuauSpan};
 
 mod project;
 use super::AnalysisHost;
@@ -224,7 +224,11 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<Definition> {
         let metadata = self.adopted_asset_metadata(analysis, workspace, position)?;
-        let path = self.indexed_asset_path(&metadata)?;
+        self.indexed_asset_definition(&metadata)
+    }
+
+    pub fn indexed_asset_definition(&self, metadata: &AssetMetadata) -> Option<Definition> {
+        let path = self.asset_index.as_ref()?.resolved_indexed_path(metadata)?;
         let start = SourcePosition { line: 1, column: 1 };
         Some(Definition {
             path,
@@ -233,40 +237,98 @@ impl AnalysisHost {
         })
     }
 
-    fn indexed_asset_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
-        self.asset_index.as_ref()?.resolved_indexed_path(metadata)
+    pub fn stock_luajit_asset_metadata(
+        &self,
+        workspace: &ProjectWorkspace,
+        path: &Path,
+        position: SourcePosition,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Option<AssetMetadata>, LuauError> {
+        let Some(index) = &self.asset_index else {
+            return Ok(None);
+        };
+        if !self.needs_stock_luajit_lexical_facts(workspace, path, cancellation)? {
+            return Ok(None);
+        }
+        let snapshot = self.vfs.snapshot();
+        let Some(file) = snapshot.file(path) else {
+            return Ok(None);
+        };
+        let mut cache = self
+            .stock_lua_loaders
+            .lock()
+            .map_err(|_| LuauError::Transport("stock Lua loader cache lock poisoned".into()))?;
+        let metadata = cache.asset_at_position(file, position, workspace, index);
+        if cancellation.is_some_and(LuauCancellation::is_cancelled) {
+            return Err(LuauError::Cancelled);
+        }
+        Ok(metadata)
     }
 
     /// Resolve source uses from the same checked loader facts as the asset inventory.
     /// The explicit project qualification runs only for a resolved asset selection.
-    pub fn adopted_asset_references<E>(
+    pub fn adopted_asset_references(
         &self,
         analysis: &LuauProjectAnalysis,
         workspace: &ProjectWorkspace,
         position: SourcePosition,
-        qualify: impl FnOnce() -> Result<Option<LuauProjectAnalysis>, E>,
-    ) -> Result<Option<Vec<Reference>>, E> {
+        qualify: impl FnOnce() -> Result<Option<LuauProjectAnalysis>, LuauError>,
+    ) -> Result<Option<Vec<Reference>>, LuauError> {
         let Some(metadata) = self.adopted_asset_metadata(analysis, workspace, position) else {
             return Ok(None);
         };
-        let Some(target) = self.indexed_asset_path(&metadata) else {
-            return Ok(Some(Vec::new()));
+        self.adopted_asset_references_for_metadata(workspace, &metadata, qualify)
+            .map(Some)
+    }
+
+    pub fn adopted_asset_references_for_metadata(
+        &self,
+        workspace: &ProjectWorkspace,
+        metadata: &AssetMetadata,
+        qualify: impl FnOnce() -> Result<Option<LuauProjectAnalysis>, LuauError>,
+    ) -> Result<Vec<Reference>, LuauError> {
+        let Some(index) = &self.asset_index else {
+            return Ok(Vec::new());
+        };
+        let Some(target) = index.resolved_indexed_path(metadata) else {
+            return Ok(Vec::new());
         };
         let Some(analysis) = qualify()? else {
-            return Ok(Some(Vec::new()));
+            return self.stock_lua_asset_references(workspace, metadata, |path| {
+                path.starts_with(workspace.root())
+            });
         };
-        let mut references = self
-            .adopted_asset_facts(&analysis, workspace)
-            .into_iter()
-            .filter(|(_, _, asset)| *asset == target)
-            .map(|(path, metadata, _)| Reference {
-                path,
-                span: metadata.span,
-                kind: ReferenceKind::Asset,
-            })
-            .collect();
-        super::sort_and_dedup_references(&mut references);
-        Ok(Some(references))
+        let mut facts = self.adopted_asset_facts(&analysis, workspace);
+        if !analysis.stock_only_sources.is_empty() {
+            // Runtime-only modules have no native loader facts. The
+            // stock scanner uses their current authored Lua syntax and
+            // does not revisit modules already covered by the checker.
+            let (stock, _) = self
+                .stock_lua_asset_facts(workspace, index, |path| {
+                    path == target || analysis.stock_only_sources.contains(path)
+                })
+                .map_err(LuauError::Transport)?;
+            facts.extend(stock);
+        }
+        Ok(references_for_asset(facts, &target))
+    }
+
+    pub fn stock_lua_asset_references(
+        &self,
+        workspace: &ProjectWorkspace,
+        metadata: &AssetMetadata,
+        owns: impl Fn(&Path) -> bool,
+    ) -> Result<Vec<Reference>, LuauError> {
+        let Some(index) = &self.asset_index else {
+            return Ok(Vec::new());
+        };
+        let Some(target) = index.resolved_indexed_path(metadata) else {
+            return Ok(Vec::new());
+        };
+        let (facts, _) = self
+            .stock_lua_asset_facts(workspace, index, |path| path == target || owns(path))
+            .map_err(LuauError::Transport)?;
+        Ok(references_for_asset(facts, &target))
     }
 
     pub fn adopted_asset_completions(
@@ -461,6 +523,23 @@ impl AnalysisHost {
             });
         Ok((facts, complete))
     }
+}
+
+fn references_for_asset(
+    facts: Vec<crate::shader_validation::StockLuaAssetFact>,
+    target: &Path,
+) -> Vec<Reference> {
+    let mut references = facts
+        .into_iter()
+        .filter(|(_, _, asset)| asset == target)
+        .map(|(path, metadata, _)| Reference {
+            path,
+            span: metadata.span,
+            kind: ReferenceKind::Asset,
+        })
+        .collect();
+    super::sort_and_dedup_references(&mut references);
+    references
 }
 
 fn workspace_asset_inventory(

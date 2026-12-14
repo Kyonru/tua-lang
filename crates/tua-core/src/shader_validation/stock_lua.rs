@@ -66,6 +66,31 @@ impl StockLuaLoaderCache {
         );
         facts
     }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn asset_at_position(
+        &mut self,
+        file: &VfsFile,
+        position: crate::SourcePosition,
+        workspace: &ProjectWorkspace,
+        index: &AssetIndex,
+    ) -> Option<AssetMetadata> {
+        if !LoaderSelection::Assets.may_match(file.source()) {
+            return None;
+        }
+        let facts = self.facts(file);
+        let loader = facts
+            .loaders
+            .iter()
+            .find(|loader| asset::contains_position(loader.path_span, position))?;
+        Some(asset::validate_asset_with_index(
+            loader.kind,
+            &loader.path,
+            loader.path_span,
+            &workspace.asset_roots(),
+            Some(index),
+        ))
+    }
 }
 
 fn collect_loader_facts(path: &Path, source: &str) -> LoaderFacts {

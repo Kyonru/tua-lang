@@ -344,7 +344,10 @@ impl AdoptedInputs {
                 diagnostic.message
             )));
         }
-        let latest = self.qualify_asset_project(workspace, host)?;
+        let (definitions, config) = self.luau_asset_inputs()?;
+        let latest = host
+            .luau_asset_project_analysis(workspace, definitions, config, None)
+            .map_err(|error| ApiError::internal(error.to_string()))?;
         let complete = latest.as_ref().map_or_else(
             || host.adopted_empty_asset_coverage(workspace),
             |analysis| analysis.analysis.asset_project_coverage_complete,
@@ -364,11 +367,7 @@ impl AdoptedInputs {
         )
     }
 
-    fn qualify_asset_project(
-        &self,
-        workspace: &ProjectWorkspace,
-        host: &AnalysisHost,
-    ) -> Result<Option<LuauProjectAnalysis>, ApiError> {
+    fn luau_asset_inputs(&self) -> Result<(&str, &EffectiveLuauConfig), ApiError> {
         let definitions = self
             .definitions
             .as_ref()
@@ -377,8 +376,7 @@ impl AdoptedInputs {
             .effective
             .as_ref()
             .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
-        host.luau_asset_project_analysis(workspace, definitions, config, None)
-            .map_err(|error| ApiError::internal(error.to_string()))
+        Ok((definitions, config))
     }
 
     pub(super) fn query(
@@ -406,6 +404,25 @@ impl AdoptedInputs {
             return self.dialogue_query(workspace, host, path, source, position, complete);
         }
         if !complete && role == ProjectSourceKind::Lua && self.diagnostics.is_empty() {
+            if let Some(metadata) = host
+                .stock_luajit_asset_metadata(workspace, path, position, None)
+                .map_err(|error| ApiError::internal(error.to_string()))?
+            {
+                let definitions = host.indexed_asset_definition(&metadata)
+                    .filter(|definition| definition.path.starts_with(workspace.root()))
+                    .into_iter()
+                    .map(|definition| json!({"path": display_path(&definition.path), "range": span_json(definition.span)}))
+                    .collect::<Vec<_>>();
+                return Ok(json!({
+                    "analysisRevision": host.revision(),
+                    "path": display_path(path),
+                    "type": metadata.inferred_love_type,
+                    "binding": Value::Null,
+                    "documentation": metadata.hover_markdown(),
+                    "range": span_json(metadata.span),
+                    "definitions": definitions,
+                }));
+            }
             if let Some(binding) = host
                 .stock_luajit_literal_binding(workspace, path, position, None)
                 .map_err(|error| ApiError::internal(error.to_string()))?

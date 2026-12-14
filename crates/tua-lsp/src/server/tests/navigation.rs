@@ -1091,6 +1091,132 @@ return portrait
         response_with_id(server.output(), 6)["result"],
         response_with_id(server.output(), 3)["result"]
     );
+
+    let stock = r#"local counter = 1ULL
+local portrait = love.graphics.newImage("assets/player.png")
+return { portrait, counter }
+"#;
+    server.send(did_open(&ui_uri, stock));
+    server.send(definition_request(
+        7,
+        &ui_uri,
+        stock,
+        "assets/player.png",
+        0,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 7)["result"]["uri"],
+        asset_uri
+    );
+    server.send(hover_request(8, &ui_uri, stock, "assets/player.png"));
+    assert_hover_contains(server.output(), 8, "asset `assets/player.png`");
+
+    server.send(references_request(
+        9,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    server.send(references_request(
+        10,
+        &ui_uri,
+        stock,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 9);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(2), "{reply}");
+    assert_eq!(
+        response_with_id(server.output(), 10)["result"],
+        reply["result"]
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        9,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        9,
+        &ui_uri,
+        stock,
+        [r#""assets/player.png""#],
+    );
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn stock_luajit_asset_navigation_in_marker_free_project() {
+    let project = TempProject::new("stock-luajit-asset-navigation");
+    project.write("tua.toml", "source = 'src'\ntarget = 'love11-luajit'\n");
+    project.write("src/assets/player.png", "");
+    let main = r#"local texture = love.graphics.newImage("assets/player.png")
+return texture
+"#;
+    let opaque = r#"local frame = 1ULL
+local texture = love.graphics.newImage("assets/player.png")
+return { texture, frame }
+"#;
+    project.write("src/main.lua", main);
+    project.write("src/counter.lua", opaque);
+    let main_uri = project.uri_for("src/main.lua");
+    let opaque_uri = project.uri_for("src/counter.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(did_open(&opaque_uri, opaque));
+    server.send(definition_request(
+        2,
+        &opaque_uri,
+        opaque,
+        "assets/player.png",
+        0,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"]["uri"],
+        project.uri_for("src/assets/player.png")
+    );
+    server.send(references_request(
+        3,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    server.send(references_request(
+        4,
+        &opaque_uri,
+        opaque,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 3);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(2), "{reply}");
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"],
+        reply["result"]
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &opaque_uri,
+        opaque,
+        [r#""assets/player.png""#],
+    );
 }
 
 #[test]

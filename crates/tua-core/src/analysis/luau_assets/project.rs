@@ -139,15 +139,20 @@ impl AnalysisHost {
                     .iter()
                     .any(|root| path.starts_with(root))
         };
-        let entry = paths
+        let mut entry = paths
             .iter()
             .filter(|path| admitted(path))
-            .find(|path| workspace.source_classification(path).is_typed())
-            .or_else(|| {
-                paths.iter().filter(|path| admitted(path)).find(|path| {
-                    workspace.source_classification(path) == crate::ProjectSourceKind::Lua
-                })
-            });
+            .find(|path| workspace.source_classification(path).is_typed());
+        if entry.is_none() {
+            for path in paths.iter().filter(|path| admitted(path)) {
+                if workspace.source_classification(path) == crate::ProjectSourceKind::Lua
+                    && !self.needs_stock_luajit_lexical_facts(workspace, path, cancellation)?
+                {
+                    entry = Some(path);
+                    break;
+                }
+            }
+        }
         let Some(entry) = entry else {
             return Ok(None);
         };

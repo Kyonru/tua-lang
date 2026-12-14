@@ -1219,21 +1219,7 @@ impl LspServer {
                                 cancellation,
                             ) {
                                 Ok(Some(references)) => {
-                                    let locations = references.into_iter().map(|reference| {
-                                        let source = self.analysis.luau_source_text(&reference.path)?;
-                                        Some(json!({
-                                            "uri": uri_from_path(&reference.path),
-                                            "range": lsp_range_for_source(source, reference.span),
-                                        }))
-                                    }).collect::<Option<Vec<_>>>();
-                                    return match locations {
-                                        Some(locations) => response(id, json!(locations)),
-                                        None => error_response(
-                                            id,
-                                            -32603,
-                                            "Missing current asset reference source".into(),
-                                        ),
-                                    };
+                                    return self.asset_reference_response(id, references);
                                 }
                                 Ok(None) => {}
                                 Err(error) => return adopted_error(id, error),
@@ -1494,6 +1480,47 @@ impl LspServer {
                 "request cancelled".into(),
             ));
         }
+        if matches!(
+            request,
+            RequestKind::Hover | RequestKind::Definition | RequestKind::References
+        ) {
+            let cancellation = tokens.luau.as_ref()?;
+            let metadata = match self.analysis.stock_luajit_asset_metadata(
+                &document.path,
+                position,
+                cancellation,
+            ) {
+                Ok(metadata) => metadata,
+                Err(error) => return Some(adopted_error(id.clone(), error)),
+            };
+            if let Some(metadata) = metadata {
+                return Some(match request {
+                    RequestKind::Hover => response(
+                        id.clone(),
+                        lsp_hover_from_core(tua_core::Hover {
+                            is_markdown: true,
+                            contents: metadata.hover_markdown(),
+                            span: Some(metadata.span),
+                            documentation: None,
+                            context: Vec::new(),
+                        }, document.source),
+                    ),
+                    RequestKind::Definition => response(
+                        id.clone(),
+                        self.analysis.indexed_asset_definition(&metadata).map_or(Value::Null, |definition| {
+                            json!({"uri": uri_from_path(&definition.path), "range": lsp_range_for_source("", definition.span)})
+                        }),
+                    ),
+                    RequestKind::References => {
+                        match self.analysis.stock_lua_asset_references(&document.path, &metadata, cancellation) {
+                            Ok(references) => self.asset_reference_response(id.clone(), references),
+                            Err(error) => adopted_error(id.clone(), error),
+                        }
+                    }
+                    _ => return None,
+                });
+            }
+        }
         if request == RequestKind::Hover {
             let binding = match self.analysis.stock_luajit_literal_binding(
                 &document.path,
@@ -1553,6 +1580,24 @@ impl LspServer {
         } else {
             self.adopted_details_response(id.clone(), &details, document.source)
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn asset_reference_response(&self, id: Value, references: Vec<tua_core::Reference>) -> Value {
+        let locations = references
+            .into_iter()
+            .map(|reference| {
+                let source = self.analysis.luau_source_text(&reference.path)?;
+                Some(json!({
+                    "uri": uri_from_path(&reference.path),
+                    "range": lsp_range_for_source(source, reference.span),
+                }))
+            })
+            .collect::<Option<Vec<_>>>();
+        match locations {
+            Some(locations) => response(id, json!(locations)),
+            None => error_response(id, -32603, "Missing current asset reference source".into()),
+        }
     }
 
     #[cfg(feature = "luau-migration-spike")]

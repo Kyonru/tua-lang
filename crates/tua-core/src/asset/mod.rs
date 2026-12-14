@@ -1879,7 +1879,7 @@ fn node_span(node: &impl Node) -> Option<SourceSpan> {
         .map(|(start, end)| SourceSpan::from_range(start, end))
 }
 
-fn contains_position(span: SourceSpan, position: SourcePosition) -> bool {
+pub(crate) fn contains_position(span: SourceSpan, position: SourcePosition) -> bool {
     let start = (span.start.line, span.start.column);
     let end = (span.end.line, span.end.column);
     let position = (position.line, position.column);
