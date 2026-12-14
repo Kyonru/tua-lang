@@ -62,10 +62,11 @@ legacy deletion is authorized by a partial spike.
   and focused fixture replays recovered all 49 previously passing cases
   that reached the cutoff. No completed earlier pass failed in the initial
   replay. Native type-import and namespace suggestions are qualified, and
-  the compiler passed all 52 canonical projects. Runtime value auto-import,
-  remaining editor fixtures, legacy retirement and exact final host,
-  package and latency qualification are pending. Intel editor qualification
-  stays local.
+  the compiler passed all 52 canonical projects. Value completion through
+  existing runtime namespaces passes the native and linked editor checks.
+  New runtime value imports, remaining editor fixtures, legacy retirement
+  and exact final host, package and latency qualification are pending.
+  Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7525,3 +7526,20 @@ qualification, and M8 requires a replay using its final HEAD.
   invalidated the strict consumer.
   `native-value-import-baseline/value-context-strict.log` SHA
   `767440b085e0e5cd30214dcccbe8df2d67db1bb14d298af69f62f98c9d87bc88`.
+- The native completion query now reuses the exact visible local that
+  owns a resolved runtime require. It intersects the checked provider's
+  exports with the local's checked readable type and invalidates cached
+  AST identities when Luau checks a changed source. The native replay
+  passed shadowed, reassigned and narrowed aliases, provider overlays
+  and a warm request with zero checked modules. Four linked editor
+  fixtures passed, including completion resolve and the existing
+  erased-import quick-fix and completion controls. Stdio replay passed
+  exact completion edits and resolve, then formatted, checked and built
+  the edited project. Emission kept one authored require and printed
+  `Ada` under both Lua 5.1 and LuaJIT. Docs built cleanly.
+  `native-checked-value-namespace/native-cases.json` SHA
+  `3020c30bca62b43ce16bd81279c8974216cb5ab61d55ca5509dce48dd9096b7a`.
+  `native-checked-value-namespace/linked.log` SHA
+  `d491e11216b3ef61ddd43622f08a16dae4574a9e9699c85ddb7583d1e4dd5057`.
+  `native-checked-value-namespace/report.json` SHA
+  `aa923ede8b14ee32c3da4ccc8e7a11418713428df41ec1098b460f7466625650`.

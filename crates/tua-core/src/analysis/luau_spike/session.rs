@@ -388,6 +388,12 @@ pub struct LuauQueryResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub type_import_context: Option<LuauTypeImportCompletionContext>,
+    #[serde(
+        rename = "valueImportContext",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub value_import_context: Option<LuauValueImportCompletionContext>,
     #[serde(skip)]
     pub usage_ranking_limited: bool,
     // The shared resolver may bound very broad path candidate lists.

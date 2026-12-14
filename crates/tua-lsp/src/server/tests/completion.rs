@@ -1756,11 +1756,13 @@ return {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_reuses_existing_require_alias_for_auto_import() {
     let temp = TempProject::new("auto-import-existing-alias");
-    let main = r#"local Functions = require("player")
+    let main = r#"local Functions = require("./player")
 
-local made = make
+local made = make("Ada")
+return made
 "#;
     let player = r#"local function makePlayer(name: string)
   return { name = name }
@@ -1768,13 +1770,19 @@ end
 
 return {
   makePlayer = makePlayer,
+  version = 1,
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/player.tua", player);
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write("src/main.tua", main);
+    temp.write("src/player.luau", player);
 
     let main_uri = temp.uri_for("src/main.tua");
+    let provider_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
@@ -1783,14 +1791,50 @@ return {
 
     let completion = completion_with_label(server.output(), 2, "makePlayer");
 
-    assert_eq!(completion["insertText"], "Functions.makePlayer");
+    assert_eq!(completion["textEdit"]["newText"], "Functions.makePlayer");
+    assert_eq!(range_text(main, &completion["textEdit"]["range"]), "make");
+    assert_eq!(completion["kind"], 3);
 
     server.send(completion_resolve_request(3, completion));
 
     let resolved = &response_with_id(server.output(), 3)["result"];
 
-    assert_eq!(resolved["insertText"], "Functions.makePlayer");
+    assert_eq!(resolved["textEdit"]["newText"], "Functions.makePlayer");
     assert!(resolved.get("additionalTextEdits").is_none());
+
+    let shadowed = r#"local Functions = require("./player")
+do
+  local Functions = { ignored = true }
+  local made = make("Ada")
+  print(Functions, made)
+end
+return Functions
+"#;
+    server.send(did_change(&main_uri, shadowed, 2));
+    server.send(completion_request(4, &main_uri, shadowed, "make"));
+    assert!(!completion_labels(server.output(), 4).contains(&"makePlayer"));
+
+    let reassigned = main.replace("\n\nlocal made", "\nFunctions = {}\n\nlocal made");
+    server.send(did_change(&main_uri, &reassigned, 3));
+    server.send(completion_request(5, &main_uri, &reassigned, "make"));
+    assert!(!completion_labels(server.output(), 5).contains(&"makePlayer"));
+
+    server.send(did_open(&provider_uri, player));
+    let updated = player.replace("makePlayer", "makeEnemy");
+    server.send(did_change(&provider_uri, &updated, 2));
+    server.send(did_change(&main_uri, main, 4));
+    server.send(completion_request(6, &main_uri, main, "make"));
+    assert!(!completion_labels(server.output(), 6).contains(&"makePlayer"));
+    let enemy = completion_with_label(server.output(), 6, "makeEnemy");
+    assert_eq!(enemy["textEdit"]["newText"], "Functions.makeEnemy");
+
+    let narrowed = main.replace(
+        "local Functions =",
+        "local Functions: { version: number } =",
+    );
+    server.send(did_change(&main_uri, &narrowed, 5));
+    server.send(completion_request(7, &main_uri, &narrowed, "make"));
+    assert!(!completion_labels(server.output(), 7).contains(&"makeEnemy"));
 }
 #[test]
 fn completion_reuses_existing_import_alias_for_auto_import() {

@@ -52,11 +52,53 @@ pub struct LuauTypeImportCompletionContext {
     pub existing_incomplete: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauValueImportCompletionContext {
+    pub prefix: String,
+    pub replace: LuauSpan,
+    pub insertion: LuauBytePosition,
+    pub existing: Vec<LuauExistingValueImport>,
+    #[serde(default, rename = "existingIncomplete")]
+    pub existing_incomplete: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauExistingValueImport {
+    #[serde(flatten)]
+    pub origin: LuauExistingTypeImport,
+    #[serde(rename = "type")]
+    pub display_type: String,
+    pub function: bool,
+}
+
+impl LuauValueImportCompletionContext {
+    pub fn completions(&self) -> impl Iterator<Item = crate::Completion> + '_ {
+        self.existing.iter().map(|import| crate::Completion {
+            label: import.origin.name.clone(),
+            kind: if import.function {
+                crate::CompletionKind::Function
+            } else {
+                crate::CompletionKind::Field
+            },
+            detail: Some(import.display_type.clone()),
+            documentation: None,
+            deprecation: None,
+            insert_text: Some(import.origin.qualified_name()),
+            filter_text: None,
+            is_snippet: false,
+            module_path: Some(import.origin.module.clone()),
+            source_module: None,
+            additional_text_edits: Vec::new(),
+        })
+    }
+}
+
 pub(super) fn validate_existing_type_imports(
     candidates: &[LuauExistingTypeImport],
     accepts_name: impl Fn(&str) -> bool,
     input: &LuauProjectInput<'_>,
     stamp: &LuauSnapshotStamp,
+    allow_interface: bool,
 ) -> Result<(), LuauError> {
     if candidates.len() > MAX_TYPE_IMPORT_CANDIDATES
         || candidates.iter().collect::<BTreeSet<_>>().len() != candidates.len()
@@ -68,10 +110,11 @@ pub(super) fn validate_existing_type_imports(
                 || stamp.source_version(&candidate.module).is_none()
                 || stamp.source_version(&candidate.module)
                     != input.snapshot.source_version(&candidate.module)
-                || input
-                    .source_overrides
-                    .iter()
-                    .any(|source| source.module == candidate.module)
+                || !allow_interface
+                    && input
+                        .source_overrides
+                        .iter()
+                        .any(|source| source.module == candidate.module)
         })
     {
         return Err(transport("Invalid native existing type namespace"));
@@ -88,10 +131,27 @@ pub(super) fn validate_type_import_completion_context(
     let Some(context) = context else {
         return Ok(());
     };
+    validate_import_completion_edit(
+        &context.prefix,
+        context.replace,
+        context.insertion,
+        requested,
+        position,
+        source,
+    )
+}
+
+fn validate_import_completion_edit(
+    prefix: &str,
+    range: LuauSpan,
+    insertion: LuauBytePosition,
+    requested: bool,
+    position: SourcePosition,
+    source: &str,
+) -> Result<(), LuauError> {
     let cursor = LuauBytePosition::from_source_position(source, position)
-        .ok_or_else(|| transport("Invalid native type import completion cursor"))?;
+        .ok_or_else(|| transport("Invalid native import completion cursor"))?;
     let lines = AuthoredLines::new(source);
-    let range = context.replace;
     let token = lines
         .0
         .get(range.start.0 as usize)
@@ -101,16 +161,67 @@ pub(super) fn validate_type_import_completion_context(
         || range.start.0 != range.end.0
         || cursor <= range.start
         || cursor > range.end
-        || context.insertion > range.start
-        || lines.position(context.insertion).is_none()
-        || context.prefix.len() < 2
+        || insertion > range.start
+        || lines.position(insertion).is_none()
+        || prefix.len() < 2
         || token.is_none_or(|token| {
             !identifier(token)
-                || token.get(..cursor.1.saturating_sub(range.start.1) as usize)
-                    != Some(context.prefix.as_str())
+                || token.get(..cursor.1.saturating_sub(range.start.1) as usize) != Some(prefix)
         })
     {
-        return Err(transport("Invalid authored type import completion context"));
+        return Err(transport("Invalid authored import completion context"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_value_import_context(
+    context: &LuauValueImportCompletionContext,
+    requested: bool,
+    position: SourcePosition,
+    source: &str,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    validate_import_completion_edit(
+        &context.prefix,
+        context.replace,
+        context.insertion,
+        requested,
+        position,
+        source,
+    )?;
+    let origins = context
+        .existing
+        .iter()
+        .map(|value| value.origin.clone())
+        .collect::<Vec<_>>();
+    validate_existing_type_imports(
+        &origins,
+        |name| name.starts_with(&context.prefix),
+        input,
+        stamp,
+        true,
+    )?;
+    let targets = input
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.importer == input.entry
+                && input
+                    .settings
+                    .runtime_require_edges
+                    .contains(&(edge.importer.clone(), edge.literal.clone()))
+        })
+        .map(|edge| edge.target.as_path())
+        .collect::<BTreeSet<_>>();
+    if context.existing.is_empty()
+        || context.existing.iter().any(|value| {
+            value.display_type.is_empty()
+                || value.display_type.len() > 8192
+                || !targets.contains(value.origin.module.as_path())
+        })
+    {
+        return Err(transport("Invalid checked runtime namespace completion"));
     }
     Ok(())
 }

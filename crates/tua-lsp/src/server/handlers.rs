@@ -1269,7 +1269,7 @@ impl LspServer {
                             })
                             .collect::<Vec<_>>();
                         let mut incomplete = query.completion_incomplete;
-                        if let Some(context) = &query.type_import_context {
+                        let imports = if let Some(context) = &query.type_import_context {
                             let (imports, limited) = match self
                                 .analysis
                                 .adopted_type_import_completions(&analysis, context, cancellation)
@@ -1277,8 +1277,19 @@ impl LspServer {
                                 Ok(imports) => imports,
                                 Err(error) => return adopted_error(id, error),
                             };
+                            Some((context.replace, imports, limited))
+                        } else {
+                            query.value_import_context.as_ref().map(|context| {
+                                (
+                                    context.replace,
+                                    context.completions().collect(),
+                                    context.existing_incomplete,
+                                )
+                            })
+                        };
+                        if let Some((replace, imports, limited)) = imports {
                             incomplete |= limited;
-                            let replacement = context.replace.to_source_span(document.source);
+                            let replacement = replace.to_source_span(document.source);
                             for completion in imports {
                                 if query.completions.contains_key(&completion.label) {
                                     continue;
@@ -1293,7 +1304,7 @@ impl LspServer {
                                 );
                                 item["data"]["tuaNativeCompletion"] = json!(true);
                                 item["data"]["tuaNativeRevision"] = json!(self.analysis.revision());
-                                item["data"]["tuaNativeTypeImport"] = json!(true);
+                                item["data"]["tuaNativeResolvedImport"] = json!(true);
                                 item["data"]["position"] =
                                     lsp_position_for_source(document.source, position);
                                 items.push(lsp_resolved_completion_item(
@@ -1494,7 +1505,7 @@ impl LspServer {
             return error_response(id, -32602, "Missing native completion identity".into());
         };
         if item
-            .pointer("/data/tuaNativeTypeImport")
+            .pointer("/data/tuaNativeResolvedImport")
             .and_then(Value::as_bool)
             == Some(true)
         {

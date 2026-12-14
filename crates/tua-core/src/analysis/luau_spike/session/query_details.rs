@@ -23,6 +23,7 @@ pub use type_import_details::*;
 use type_import_details::{
     valid_type_import_candidates, validate_existing_type_imports, validate_missing_types,
     validate_type_import_completion_context, validate_type_import_contracts,
+    validate_value_import_context,
 };
 #[path = "code_lens_details.rs"]
 mod code_lens_details;
@@ -826,6 +827,21 @@ pub(super) fn validate_and_remap(
                 |name| name.starts_with(&context.prefix),
                 input,
                 stamp,
+                false,
+            )?;
+        }
+        if let Some(context) = &query.value_import_context {
+            validate_value_import_context(
+                context,
+                expected.complete
+                    && !input
+                        .source_overrides
+                        .iter()
+                        .any(|source| source.module == input.entry),
+                expected.position,
+                source,
+                input,
+                stamp,
             )?;
         }
         if let Some(selection) = query.hover_selection {
@@ -1191,6 +1207,7 @@ pub(super) fn validate_and_remap(
                         |name| name == fact.name,
                         input,
                         stamp,
+                        false,
                     )?;
                 }
                 pool_editor_details::validate_pool_wraps(pool_wraps, omission.as_deref(), source)?;

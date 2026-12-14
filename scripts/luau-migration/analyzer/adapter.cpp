@@ -52,6 +52,7 @@
 #include "asset_magic.hpp"
 #include "asset_project.hpp"
 #include "editor_intelligence.hpp"
+#include "editor_value_imports.hpp"
 #include "editor_type_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -1484,6 +1485,7 @@ struct Session
     std::map<ModuleName, Json> documentGuidance;
     std::map<ModuleName, std::vector<tua_runtime_type::Finding>> runtimeTypeFindings;
     std::map<ModuleName, tua_editor::TypeUsageFacts> typeUsage;
+    std::map<ModuleName, tua_editor::ValueImportBindings> valueImportBindings;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
     tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
@@ -1520,6 +1522,7 @@ struct Session
         documentGuidance.clear();
         runtimeTypeFindings.clear();
         typeUsage.clear();
+        valueImportBindings.clear();
         audioGraph.reset();
         poolGraph.reset();
         ecsGraph.reset();
@@ -2413,6 +2416,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.documentGuidance.erase(source.name);
             session.runtimeTypeFindings.erase(source.name);
             session.typeUsage.erase(source.name);
+            session.valueImportBindings.erase(source.name);
             if (const auto text = session.resolver.sources.find(source.name); text != session.resolver.sources.end())
             {
                 const auto role = roles.value(source.name, "authored");
@@ -3420,6 +3424,32 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     if (auto context = tua_editor::ownedTypeImportCompletionContext(frontend, *module, *source, items,
                             entry, position, request, projection, response, *cancellation))
                         result["typeImportContext"] = std::move(*context);
+                    if (items.context == AutocompleteContext::Expression && roles.value(entry, "authored") == "authored")
+                    {
+                        const auto mapped = projection.modules.find(entry);
+                        const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                        const auto& text = request.at("sources").at(entry).get_ref<const std::string&>();
+                        const tua_editor::IndexedEditorSource view{text, mapping};
+                        if (auto context = tua_editor::valueImportCompletionContext(*source, items, position, view, response))
+                        {
+                            const auto [bindings, fresh] = session.valueImportBindings.try_emplace(entry);
+                            if (fresh)
+                                source->root->visit(&bindings->second);
+                            bool incomplete = false;
+                            auto candidates = tua_editor::existingValueImports(frontend, *module, position,
+                                context->at("prefix").get_ref<const std::string&>(), bindings->second,
+                                [&](const auto& literal) {
+                                    return tua_runtime_globals::runtimeTarget(entry, literal, session.resolver.edges,
+                                        session.resolver.runtimeRequireEdges);
+                                }, *cancellation, incomplete);
+                            if (!candidates.empty())
+                            {
+                                (*context)["existing"] = std::move(candidates);
+                                (*context)["existingIncomplete"] = incomplete;
+                                result["valueImportContext"] = std::move(*context);
+                            }
+                        }
+                    }
                 }
                 for (const auto& [name, item] : items.entryMap)
                     if (name.find(tua_domain_spike::prefix) != 0 &&
