@@ -1469,6 +1469,112 @@ print(complex(true, false), divided, left, right, mixed)
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn uncalled_local_function_lints_respect_checked_module_exports() {
+    let temp = TempProject::new("configuration-uncalled-function-exports");
+    let source = r#"local function direct()
+    return 1
+end
+
+local function nested()
+    return 2
+end
+
+local function assigned()
+    return 3
+end
+
+local function called()
+    return 4
+end
+
+local function privateCallback()
+    return 5
+end
+
+local function unreferenced()
+    return 6
+end
+
+local internal = { callback = privateCallback }
+print(internal, called())
+
+local exports = {
+    direct = direct,
+    nested = { nested },
+}
+exports.assigned = assigned
+if os.time() == 0 then
+    return {
+        direct = direct,
+        nested = { nested },
+        assigned = assigned,
+    }
+end
+return exports
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "uncalledLocalFunctions": true }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4031"],
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        range_text(source, &diagnostics[0]["range"]),
+        "privateCallback"
+    );
+
+    let alternative = source.replace("        assigned = assigned,\n", "");
+    server.send(did_change(&uri, &alternative, 2));
+    server.send(text_document_diagnostic_request(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4031"],
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        range_text(&alternative, &diagnostics[0]["range"]),
+        "privateCallback"
+    );
+
+    let rejected = source.replace(
+        "return exports\n",
+        "return if true + 1 then exports else exports\n",
+    );
+    server.send(did_change(&uri, &rejected, 3));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL1100"]
+    );
+
+    server.send(did_change(&uri, source, 4));
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "uncalledLocalFunctions": false }
+    })));
+    server.send(text_document_diagnostic_request(6, &uri));
+    assert!(document_diagnostic_items(server.output(), 6).is_empty());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_select_assignment_lints_independently() {
     let temp = TempProject::new("configuration-assignment-lint-selection");
     let source = r#"local function pair()

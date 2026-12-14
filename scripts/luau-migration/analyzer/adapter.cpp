@@ -986,6 +986,7 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
     tua_optional_lints::Options optionalLintOptions;
     std::shared_ptr<const std::vector<tua_optional_lints::Finding>> optionalLints;
+    std::shared_ptr<const std::vector<tua_optional_lints::UncalledFunction>> uncalledFunctions;
     bool optionalLintsLimited = false;
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
@@ -1000,7 +1001,7 @@ tua_optional_lints::Options optionalLintOptions(const Json& policy)
         return {};
     return {lints->value("maxCyclomaticComplexity", uint64_t(0)),
         lints->value("divideByZero", false), lints->value("almostSwapped", false),
-        lints->value("mixedTables", false)};
+        lints->value("mixedTables", false), lints->value("uncalledLocalFunctions", false)};
 }
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics,
@@ -1066,6 +1067,10 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         if (!optional.findings.empty())
             validated.optionalLints =
                 std::make_shared<const std::vector<tua_optional_lints::Finding>>(std::move(optional.findings));
+        auto uncalled = optional.uncalled();
+        if (!uncalled.empty())
+            validated.uncalledFunctions =
+                std::make_shared<const std::vector<tua_optional_lints::UncalledFunction>>(std::move(uncalled));
         validated.optionalLintsLimited = optional.limited;
     }
     validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
@@ -3915,6 +3920,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             if (validated->second.optionalLints)
                 for (const auto& finding : *validated->second.optionalLints)
                     add(finding.location, finding.code, finding.message);
+            if (validated->second.uncalledFunctions)
+            {
+                const auto mapped = projection.modules.find(entry);
+                const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                const auto& text = request.at("sources").at(entry).get_ref<const std::string&>();
+                const tua_editor::IndexedEditorSource view{text, mapping};
+                const auto exported = tua_optional_lints::returnedFunctionLocations(*module, *source,
+                    [&](const Location& location) { return view.exact(location); }, *cancellation);
+                if (exported)
+                    for (const auto& function : *validated->second.uncalledFunctions)
+                        if (!exported->count({function.nameLocation.begin, function.nameLocation.end}))
+                            add(function.nameLocation, "TuaUncalledLocalFunction",
+                                "local function `" + function.name + "` is referenced but never directly called");
+            }
             if (validated->second.optionalLintsLimited)
                 add(Location{}, "TuaSourceLintLimit", "Optional source lint diagnostics exceeded the per-file limit");
         }

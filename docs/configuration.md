@@ -602,10 +602,9 @@ as `1 + "hp"`. Dynamic or `any` operands remain permissive.
 
 `uncalled_local_functions`
 : Reports local functions that are referenced as values but never directly
-called. Passing a function to a callback, signal, ECS system, or event API still
-counts as uncalled because the heuristic only recognizes direct call syntax.
-It remains opt-in even under `tua lint --strict` to avoid predictable callback
-false positives.
+called or exported by the module. Passing a function to a signal, ECS system,
+or event API can still trigger the warning because the check recognizes
+direct calls. It remains opt-in even under `tua lint --strict`.
 
 `max_cyclomatic_complexity`
 : Reports `TL4070` when one function exceeds the configured cyclomatic

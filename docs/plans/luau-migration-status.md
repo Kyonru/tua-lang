@@ -7691,3 +7691,21 @@ qualification, and M8 requires a replay using its final HEAD.
   Two superseded debug CLI copies for the value-import replays were
   removed to reclaim 314 MiB for native builds. Their commits, native
   archives and recorded test results are available for reproduction.
+- The independently selected uncalled-local-function lint now checks
+  lexical binding use against the types Luau inferred at each module
+  return. The native replay covered direct, nested and assigned
+  exports, different return shapes, a directly invoked local and a
+  private callback. It reported no checked or validated modules on the
+  warm repeats. A rejected return withheld the warning, while an
+  unrelated type error preserved it. Four linked editor tests and the
+  docs build passed. CLI, LSP, API and MCP all reported only the private
+  callback. The fixture passed formatting, checking and building, and
+  Lua 5.1 and LuaJIT called all three exported functions.
+  `native-uncalled-function-lint/native-cases.json` SHA
+  `e71c94481b75c14f813318f1926da0ddcee0f821ffcdb154c48127bca21f190a`.
+  `native-uncalled-function-lint/native-export-errors.json` SHA
+  `473af285cb44912c1af2b5ee2b91e3d947a291db4ef9812de77368212eee20d1`.
+  `native-uncalled-function-lint/linked-final.log` SHA
+  `a50cd7ff1b590855358d51bc87cd27d3a1db8fe4ff8a72049177feaf9cf9f1c2`.
+  `native-uncalled-function-lint/report.json` SHA
+  `3a94f4d0b2cffb2ffa41ef6d8bdac21c40cec2e5e77bd8429462a56634b337d4`.

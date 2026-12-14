@@ -42,6 +42,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaDivideByZero" => Code::LINT_DIVIDE_BY_ZERO,
         "TuaAlmostSwapped" => Code::LINT_ALMOST_SWAPPED,
         "TuaMixedTable" => Code::LINT_MIXED_TABLE,
+        "TuaUncalledLocalFunction" => Code::LINT_UNCALLED_LOCAL_FUNCTION,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
@@ -91,12 +92,14 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         source_lints: (config.max_cyclomatic_complexity > 0
             || config.divide_by_zero
             || config.almost_swapped
-            || config.mixed_tables)
+            || config.mixed_tables
+            || config.uncalled_local_functions)
             .then_some(LuauSourceLintOptions {
                 max_cyclomatic_complexity: config.max_cyclomatic_complexity,
                 divide_by_zero: config.divide_by_zero,
                 almost_swapped: config.almost_swapped,
                 mixed_tables: config.mixed_tables,
+                uncalled_local_functions: config.uncalled_local_functions,
             }),
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS
@@ -111,7 +114,7 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
     for (enabled, warning) in [
         (config.undefined_variables, 1),
         (config.unused_locals || config.unused_parameters, 7),
-        (config.unused_locals || config.uncalled_local_functions, 8),
+        (config.unused_locals, 8),
         (
             config.assignment_arity || config.local_declaration_arity,
             15,

@@ -216,7 +216,7 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
             if (!lints.is_object())
                 throw std::runtime_error("Invalid optional source lint policy");
             if (lints.contains("maxCyclomaticComplexity")) unsignedInteger(lints.at("maxCyclomaticComplexity"));
-            for (const char* name : {"divideByZero", "almostSwapped", "mixedTables"})
+            for (const char* name : {"divideByZero", "almostSwapped", "mixedTables", "uncalledLocalFunctions"})
                 if (lints.contains(name)) lints.at(name).get<bool>();
         }
         if (policy.contains("globals"))

@@ -976,6 +976,7 @@ pub struct LuauSourceLintOptions {
     pub divide_by_zero: bool,
     pub almost_swapped: bool,
     pub mixed_tables: bool,
+    pub uncalled_local_functions: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
