@@ -270,11 +270,13 @@ local current = sprite.
     assert_completion_labels(server.output(), 4, ["pause", "play", "stop"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_multi_token_completion() {
     let temp = TempProject::new("configuration-completion-multi-token");
     let source = "local velocity = \n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -297,7 +299,23 @@ fn did_change_configuration_can_enable_multi_token_completion() {
     })));
     server.send(completion_request(3, &uri, source, "local velocity = "));
 
-    assert!(completion_labels(server.output(), 3).contains(&"vec2(0, 0)"));
+    let item = completion_with_label(server.output(), 3, "vec2(0, 0)");
+    assert_eq!(
+        item["textEdit"],
+        json!({
+            "range": {
+                "start": { "line": 0, "character": 17 },
+                "end": { "line": 0, "character": 17 }
+            },
+            "newText": "vec2(0, 0)"
+        })
+    );
+    assert!(item.get("data").is_none());
+
+    let comment = "-- local velocity = \n";
+    server.send(did_change(&uri, comment, 2));
+    server.send(completion_request(4, &uri, comment, "local velocity = "));
+    assert!(!completion_labels(server.output(), 4).contains(&"vec2(0, 0)"));
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

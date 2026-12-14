@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 565 passes, 77 failures and zero timeouts. It
+  642 cases with 566 passes, 76 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -85,7 +85,8 @@ legacy deletion is authorized by a partial spike.
   typing. Assignment result-pack checks and authored parser recovery
   diagnostics passed their focused replays. The optional sequence
   ranker and saved adaptive statistics now reorder checked Luau completions
-  in the retained session.
+  in the retained session. Optional multi-token menu suggestions use the
+  upstream parser to validate their authored edits.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9174,3 +9175,41 @@ qualification, and M8 requires a replay using its final HEAD.
   `cf06d83da9e10d57ddb01a39e3b6dbcf4c33ecf358d5291b1e8d11061768004e`.
   `inventory-comparison.json` SHA
   `382f6f5f2d2e8b927068d1f3e48597fceb719ab6c20cf6253649b8ee5e64beb3`.
+- The optional multi-token menu again offers vector initializer,
+  expression tail and method-chain edits on standard Luau. The existing
+  local suggestions now validate edited bytes with the pinned upstream
+  parser. They keep the authored insertion point and the existing
+  configuration bounds, and use no project type check for candidate
+  validation. The setting defaults to off.
+  Actual stdio requests suppressed suggestions in a comment and a long
+  string and rejected an edit that left incomplete syntax. A plain
+  Lua buffer omitted the implicit vector helper. The three accepted
+  edits formatted, checked and built, then printed the expected vector,
+  nil or method output under Lua 5.1 and LuaJIT. All 107 selected LSP
+  tests, seven Core controls, the medium ranking smoke and shipping
+  Clippy passed. The
+  642-case inventory recovered the multi-token case with zero other
+  changes or timeouts. Evidence under `native-multi-token-suggestions`:
+  `baseline.json` SHA
+  `e217f4b2d9188879eb5fc2eca8ac710ef8306745169020bf2edbd1a9ac6346ef`.
+  `candidate.json` SHA
+  `f19ca76ad219812979fce7de36d1d7f3dcff65181f2350a61c6fdd76f299b5d7`.
+  `linked.log` SHA
+  `c1807fd1a21966efa59c0d7c08f43c38395370590614a0435e32dc2da09ff9bc`.
+  `core-focused.log` SHA
+  `dde47e76880f4299ac6c6c782a66a1653c01b159697d1407e91d093f99e54c85`.
+  `inventory-comparison.json` SHA
+  `5c631c1709a53c21f0e3e9fcc054934ae7748c4b8da307f2bb9b4dda8319c97b`.
+- The uninitialized-local diagnostic remains open. The pinned
+  linter detects locals that are never assigned. The frozen Tua
+  diagnostic also detects reads before a later or conditional write.
+  An offline probe against the pinned Luau dataflow graph recovered
+  all eight expected reads, including a compound assignment,
+  shadowing, conditional and loop writes, captures and grouped
+  result packs. Complete branch assignments, a repeat-loop write
+  and a local function assignment stayed clear. The probe supports
+  an observer on the graph Luau already builds for each dirty module.
+  A proposed pinned observer still needs production qualification.
+  Evidence under `native-standard-diagnostics/uninitialized-dfg`.
+  The probe's `result.txt` SHA is
+  `b2e3fae1277e0b82add97bb53d7cffa0a7e9f957ec7443695fed4efce6b96289`.

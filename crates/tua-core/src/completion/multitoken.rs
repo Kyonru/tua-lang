@@ -60,6 +60,63 @@ pub(crate) fn complete_multi_token_source(
     primary_candidate_count: usize,
     config: &CompletionMultiTokenConfig,
 ) -> Vec<Completion> {
+    complete_multi_token_source_with(
+        source,
+        position,
+        primary_candidate_count,
+        config,
+        true,
+        |edited| parse_tua_source(path, edited).is_ok(),
+    )
+}
+
+/// Offer local multi-token edits after validating the edited source with Luau.
+#[cfg(feature = "luau-migration-spike")]
+pub fn complete_luau_multi_token_source(
+    source: &str,
+    position: SourcePosition,
+    primary_candidate_count: usize,
+    config: &CompletionMultiTokenConfig,
+    host_helpers: bool,
+    cancellation: &crate::analysis::luau_spike::LuauCancellation,
+) -> Vec<Completion> {
+    use crate::analysis::luau_spike::{scan_authored_syntax, LuauRequireScanStatus};
+    use crate::inline_completion::eligibility::cursor_context_with_luau;
+
+    if !config.enabled || cancellation.is_cancelled() {
+        return Vec::new();
+    }
+    let Some(offset) = byte_offset_for_position(source, position) else {
+        return Vec::new();
+    };
+    if cursor_context_with_luau(source, offset, true).is_none() {
+        return Vec::new();
+    }
+    complete_multi_token_source_with(
+        source,
+        position,
+        primary_candidate_count,
+        config,
+        host_helpers,
+        |edited| {
+            !cancellation.is_cancelled()
+                && matches!(
+                    scan_authored_syntax(edited),
+                    Ok(LuauRequireScanStatus::Checked)
+                )
+                && !cancellation.is_cancelled()
+        },
+    )
+}
+
+fn complete_multi_token_source_with(
+    source: &str,
+    position: SourcePosition,
+    primary_candidate_count: usize,
+    config: &CompletionMultiTokenConfig,
+    host_helpers: bool,
+    syntax_is_valid: impl Fn(&str) -> bool,
+) -> Vec<Completion> {
     if !config.enabled || config.max_suggestions == 0 {
         return Vec::new();
     }
@@ -67,6 +124,9 @@ pub(crate) fn complete_multi_token_source(
     let Some(context) = multi_token_context(source, position) else {
         return Vec::new();
     };
+    if !host_helpers && context.kind == CompletionMultiTokenContextKind::AssignmentRhs {
+        return Vec::new();
+    }
 
     if !config.advanced && !local_confidence_is_low(primary_candidate_count) {
         return Vec::new();
@@ -81,7 +141,9 @@ pub(crate) fn complete_multi_token_source(
 
     local_multi_token_suggestions(&input)
         .into_iter()
-        .filter_map(|suggestion| validated_completion(path, source, position, suggestion))
+        .filter_map(|suggestion| {
+            validated_completion(source, position, suggestion, &syntax_is_valid)
+        })
         .take(config.max_suggestions)
         .collect()
 }
@@ -196,12 +258,13 @@ fn method_chain_suggestions(
 }
 
 fn validated_completion(
-    path: &Path,
     source: &str,
     position: SourcePosition,
     suggestion: CompletionMultiTokenSuggestion,
+    syntax_is_valid: &impl Fn(&str) -> bool,
 ) -> Option<Completion> {
-    let insert_text = trim_to_valid_insert_text(path, source, position, &suggestion.insert_text)?;
+    let insert_text =
+        trim_to_valid_insert_text(source, position, &suggestion.insert_text, syntax_is_valid)?;
     let documentation = format!(
         "Validated multi-token suggestion. Rationale: {}.",
         suggestion.rationale_tokens.join(", ")
@@ -223,10 +286,10 @@ fn validated_completion(
 }
 
 fn trim_to_valid_insert_text(
-    path: &Path,
     source: &str,
     position: SourcePosition,
     insert_text: &str,
+    syntax_is_valid: &impl Fn(&str) -> bool,
 ) -> Option<String> {
     let trimmed = insert_text.trim_end();
     let candidates = if trimmed == insert_text {
@@ -238,9 +301,7 @@ fn trim_to_valid_insert_text(
     candidates.into_iter().find_map(|candidate| {
         let edited = insert_text_at_position(source, position, candidate)?;
 
-        parse_tua_source(path, edited)
-            .is_ok()
-            .then(|| candidate.to_owned())
+        syntax_is_valid(&edited).then(|| candidate.to_owned())
     })
 }
 

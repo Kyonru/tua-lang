@@ -1372,12 +1372,6 @@ impl LuauSession {
         path: &Path,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauRequireScanStatus, LuauError> {
-        #[derive(Deserialize)]
-        struct SyntaxStatus {
-            version: u32,
-            status: LuauRequireScanStatus,
-        }
-
         check_cancelled(cancellation)?;
         let version = snapshot
             .source_version(path)
@@ -1397,14 +1391,10 @@ impl LuauSession {
         let source = snapshot
             .source(path)
             .ok_or_else(|| invalid("missing authored syntax source"))?;
-        let ptr = unsafe { tua_luau_scan_requires(source.as_ptr().cast(), source.len()) };
-        let scan: SyntaxStatus = decode_response(ptr)?;
-        if scan.version != VERSION {
-            return Err(transport("authored syntax scan response version mismatch"));
-        }
+        let status = scan_authored_syntax(source)?;
         check_cancelled(cancellation)?;
-        self.authored_syntax = Some((path.to_path_buf(), version, scan.status));
-        Ok(scan.status)
+        self.authored_syntax = Some((path.to_path_buf(), version, status));
+        Ok(status)
     }
 
     /// Parse changed source versions once, using only upstream Luau's AST.
@@ -2009,6 +1999,23 @@ pub(crate) struct InlineLexicalScope {
     pub complete: bool,
     pub valid_through: usize,
     pub locals: Vec<[usize; 2]>,
+}
+
+pub(crate) fn scan_authored_syntax(source: &str) -> Result<LuauRequireScanStatus, LuauError> {
+    #[derive(Deserialize)]
+    struct SyntaxStatus {
+        version: u32,
+        status: LuauRequireScanStatus,
+    }
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(invalid("authored syntax source exceeds native bound"));
+    }
+    let response = unsafe { tua_luau_scan_requires(source.as_ptr().cast(), source.len()) };
+    let scan: SyntaxStatus = decode_response(response)?;
+    if scan.version != VERSION {
+        return Err(transport("authored syntax scan response version mismatch"));
+    }
+    Ok(scan.status)
 }
 
 pub(crate) fn scan_adaptive_member_uses(source: &str) -> Result<Option<LuauMemberUses>, LuauError> {

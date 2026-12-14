@@ -1418,6 +1418,12 @@ impl LspServer {
                                 ));
                             }
                         }
+                        items.extend(self.native_multi_token_completions(
+                            &document,
+                            position,
+                            items.len(),
+                            cancellation,
+                        ));
                         response(
                             id,
                             json!({"isIncomplete":incomplete,
@@ -1443,6 +1449,51 @@ impl LspServer {
                 ),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn native_multi_token_completions(
+        &self,
+        document: &DocumentRequest<'_>,
+        position: SourcePosition,
+        primary_candidates: usize,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Vec<Value> {
+        let config = self.settings.completion_multi_token_config();
+        if !config.enabled || config.max_suggestions == 0 {
+            return Vec::new();
+        }
+        let insertion = SourceSpan {
+            start: position,
+            end: position,
+        };
+        tua_core::completion::multitoken::complete_luau_multi_token_source(
+            document.source,
+            position,
+            primary_candidates,
+            &config,
+            !self.analysis.is_stock_lua_document(&document.path),
+            cancellation,
+        )
+        .into_iter()
+        .enumerate()
+        .map(|(index, suggestion)| {
+            let item = lsp_completion_from_core(
+                document.uri,
+                position,
+                suggestion.clone(),
+                Some(insertion),
+                self.client_completion_label_details,
+                document.source,
+            );
+            let mut item = lsp_resolved_completion_item(item, Some(suggestion), document.source);
+            if let Some(item) = item.as_object_mut() {
+                item.remove("data");
+                item.insert("sortText".into(), json!(format!("z{index:04}")));
+            }
+            item
+        })
+        .collect()
     }
 
     #[cfg(feature = "luau-migration-spike")]
