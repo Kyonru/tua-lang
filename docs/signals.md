@@ -130,7 +130,7 @@ Tua learns an event's payload from typed handlers and from `declare`:
 events:declare("game.paused", function(reason: string) end)
 
 events:emit("game.paused", "menu") -- accepted
-events:emit("game.paused", 3) -- TL1003: expected string
+events:emit("game.paused", 3) -- TL1100: expected string
 ```
 
 `declare` is useful when the handlers live in another module, or when an event

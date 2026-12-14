@@ -370,9 +370,8 @@ hot_loop_hints = true
 
 `variable_type_drift`
 : Retained for LuaJIT-guidance configuration compatibility. Incompatible
-inferred-local reassignment is checked independently of JIT settings. Adopted
-projects report it as `TL1100` in either typed suffix. Legacy projects report
-`TL1003`. Dynamic and unknown values do not produce a LuaJIT shape diagnostic.
+inferred-local reassignment is checked independently of JIT settings. Luau
+reports it as `TL1100` in either typed suffix.
 
 `table_shape_drift`
 : Reports clear table-shape drift such as adding late fields to a known table
@@ -635,12 +634,9 @@ to turn the warning off.
 `severity`
 : Overrides individual diagnostic codes with `allow`, `hint`, `info`,
   `warning`, or `error`. `allow` suppresses the diagnostic. Keys must be exact,
-  known codes such as `TL1003`; unknown codes or levels make configuration
-  loading fail. Function argument-count errors are always produced as `TL1004`,
-  while argument and return type mismatches use `TL1003`. The removed
-  `wrong_argument_count`, `parameter_type_mismatches`, and
-  `return_type_mismatches` switches never controlled those checker errors; use
-  exact-code severity instead.
+  known codes such as `TL1100`. Configuration loading rejects unknown codes
+  and levels. Upstream Luau reports argument-count, argument-type, and
+  return-type errors under `TL1100`.
 
 `inline_ignores`
 : Enables exact-code diagnostic suppression comments. This is enabled by
@@ -654,14 +650,14 @@ Supported comments are:
 -- tua-ignore-next-line TL4018
 player.setFilter("nearest")
 
-local legacy: number = "soon" -- tua-ignore-line TL1003
+local count: number = "soon" -- tua-ignore-line TL1100
 ```
 
 `tua-ignore-next-line` applies to the immediately following line.
 `tua-ignore-line` applies to diagnostics on the same line. `tua-ignore-file`
 applies throughout the file and must be its first nonblank line.
 
-Every directive requires at least one exact code such as `TL1003` or `TL4048`.
+Every directive requires at least one exact code such as `TL1100` or `TL4048`.
 Multiple exact codes may be listed. Empty directives, category names, and broad
 groups such as `TL4000` report `TL4025` instead of hiding unrelated diagnostics.
 

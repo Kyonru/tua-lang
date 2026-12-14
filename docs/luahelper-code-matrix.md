@@ -226,7 +226,7 @@ unused_locals = true
 missing_requires = true
 
 [diagnostics.severity]
-TL1003 = "warning"
+TL1100 = "warning"
 ```
 
 Use `tua lint --strict` to enable the broadly applicable optional lints for that
@@ -245,8 +245,8 @@ codes:
 ```tua
 -- tua-ignore-file TL4048
 
--- tua-ignore-next-line TL1003
-local legacyCount: number = dynamicValue()
+-- tua-ignore-next-line TL1100
+local count: number = "soon"
 
 player.setFilter("nearest") -- tua-ignore-line TL4018
 ```
