@@ -5,8 +5,8 @@
 use super::*;
 use crate::analysis::luau_project_config::EffectiveLuauConfig;
 use crate::analysis::luau_spike::{
-    LuauCancellation, LuauDocumentSymbol, LuauDocumentSymbolKind, LuauEditorOperation, LuauError,
-    LuauQuery, LuauQueryDetails,
+    LuauCancellation, LuauDiagnosticOrigin, LuauDocumentSymbol, LuauDocumentSymbolKind,
+    LuauEditorOperation, LuauError, LuauQuery, LuauQueryDetails,
 };
 use crate::{ProjectSourceKind, ProjectWorkspace};
 use std::path::PathBuf;
@@ -278,6 +278,24 @@ impl AnalysisHost {
             effective,
             cancellation,
         )?;
+        let insertion_end = insertion_end_position(request.position, &normalized);
+        if source[cursor..].trim().is_empty()
+            && candidate.source_text(path).is_some_and(|edited| {
+                checked.analysis.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.module == path
+                        && diagnostic.origin == LuauDiagnosticOrigin::Syntax
+                        && diagnostic
+                            .span
+                            .start
+                            .to_source_position(edited)
+                            .is_some_and(|start| position_key(start) >= position_key(insertion_end))
+                })
+            })
+        {
+            // A new unfinished expression can report the same error after
+            // the insertion and map back to the original incomplete cursor.
+            return reject(NewError);
+        }
         let candidate_diagnostics =
             by_file(candidate.luau_project_diagnostics(&checked, workspace));
         for (file, errors) in candidate_diagnostics {

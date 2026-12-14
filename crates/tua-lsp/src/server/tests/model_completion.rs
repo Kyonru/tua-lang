@@ -36,6 +36,11 @@ fn inline_context_and_validation_are_versioned_and_stale_safe() {
     assert_eq!(wrong["status"], "rejected");
     assert_eq!(wrong["reason"], "new_error");
 
+    server.send(validate_request(8, uri, &context, "{", 1));
+    let unfinished = &response_with_id(server.output(), 8)["result"];
+    assert_eq!(unfinished["status"], "rejected");
+    assert_eq!(unfinished["reason"], "new_error");
+
     let config_uri = temp.uri_for(".luaurc");
     server.send(did_open(&config_uri, r#"{"languageMode":"strict"}"#));
     server.send(validate_request(4, uri, &context, "1", 1));

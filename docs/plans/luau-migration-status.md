@@ -9818,3 +9818,27 @@ qualification, and M8 requires a replay using its final HEAD.
 - Preserved digests for a further eight superseded debug CLI copies before
   reclaiming local build space. `retirement/superseded-debug-cli-dec14.sha256`
   SHA `2810770e957bb050a225b275b869360a60821d917072ec08210d94474b2a50d5`.
+
+### Retire the legacy model context and validator
+
+- Removed the obsolete Core snapshot prompt, custom language contract and
+  validator. The native editor supplies the current checked types and function
+  scope. The generated standard Luau contract supplies model guidance. The
+  adopted validation tests cover UTF-8 budgets, source confinement, visible
+  inferred types, comments and strings, FIM markers, suffix handling, and
+  diagnostic ownership across insertions.
+- The migrated validation regression found that an unfinished `{` at the end
+  of an incomplete assignment could be accepted. Luau reported the same EOF
+  syntax message one character later, which mapped to the baseline diagnostic.
+  Validation now identifies an incomplete syntax error at the edited end of
+  the document. Tests retain a valid multiline function body, a shifted
+  pre-existing diagnostic and stable read-only context across validation.
+- Seven Core tests and four editor model tests passed. The actual API, MCP
+  and LSP verifier passed against the rebuilt CLI. Evidence under
+  `retirement/model`:
+  `core-qualified.log` SHA
+  `5efa90f7856a3363455b9a88e9be0e654f1d2abd4185586c503f9e81d8583783`.
+  `lsp.log` SHA
+  `a4655a7fc625d923f48299502e5b5cb39b22db22bd80d3f366fa039c862ad7a2`.
+  `transports/report.json` SHA
+  `0940273afe9a37a7b62668d96fc5ceeb5106831ea2c4be0398e60af0cd9060de`.
