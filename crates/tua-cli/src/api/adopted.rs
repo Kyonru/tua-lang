@@ -344,17 +344,7 @@ impl AdoptedInputs {
                 diagnostic.message
             )));
         }
-        let definitions = self
-            .definitions
-            .as_ref()
-            .map_err(|message| ApiError::internal(message.clone()))?;
-        let config = self
-            .effective
-            .as_ref()
-            .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
-        let latest = host
-            .luau_asset_project_analysis(workspace, definitions, config, None)
-            .map_err(|error| ApiError::internal(error.to_string()))?;
+        let latest = self.qualify_asset_project(workspace, host)?;
         let complete = latest.as_ref().map_or_else(
             || host.adopted_empty_asset_coverage(workspace),
             |analysis| analysis.analysis.asset_project_coverage_complete,
@@ -372,6 +362,23 @@ impl AdoptedInputs {
             json!({"analysisRevision": host.revision(), "coverage": if complete {"static-typed"} else {"checked-typed-partial"},
             "assets": assets, "diagnostics": inventory.diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>() }),
         )
+    }
+
+    fn qualify_asset_project(
+        &self,
+        workspace: &ProjectWorkspace,
+        host: &AnalysisHost,
+    ) -> Result<Option<LuauProjectAnalysis>, ApiError> {
+        let definitions = self
+            .definitions
+            .as_ref()
+            .map_err(|message| ApiError::internal(message.clone()))?;
+        let config = self
+            .effective
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
+        host.luau_asset_project_analysis(workspace, definitions, config, None)
+            .map_err(|error| ApiError::internal(error.to_string()))
     }
 
     pub(super) fn query(

@@ -393,6 +393,23 @@ impl AdoptedInputs {
             return Ok(json!({"analysisRevision": analysis.analysis.revision(),
                 "references": references.into_iter().map(super::super::reference_json).collect::<Vec<_>>()}));
         }
+        if let Some(references) =
+            host.adopted_asset_references(&analysis, workspace, position, || {
+                self.qualify_asset_project(workspace, host)
+            })?
+        {
+            let total = references.len();
+            let references = references
+                .into_iter()
+                .filter(|reference| reference.path.starts_with(workspace.root()))
+                .map(super::super::reference_json)
+                .collect::<Vec<_>>();
+            return Ok(json!({
+                "analysisRevision": analysis.analysis.revision(),
+                "omittedTargets": total - references.len(),
+                "references": references
+            }));
+        }
         let details = analysis
             .analysis
             .queries

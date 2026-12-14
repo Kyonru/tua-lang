@@ -1062,29 +1062,20 @@ impl AnalysisHost {
         let Some(workspace) = self.luau_workspace_for_path(&analysis.analysis.entry) else {
             return Ok(None);
         };
-        let Some(metadata) = self
-            .core
-            .adopted_asset_metadata(analysis, workspace, position)
+        let Some(mut references) =
+            self.core
+                .adopted_asset_references(analysis, workspace, position, || {
+                    let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+                        LuauError::Transport("Missing adopted asset workspace inputs".into())
+                    })?;
+                    self.qualify_asset_workspace(inputs, cancellation)
+                })?
         else {
             return Ok(None);
         };
-        let Some(target) = self.core.indexed_asset_path(&metadata) else {
-            return Ok(Some(Vec::new()));
-        };
-        let inputs = self
-            .luau_inputs
-            .get(workspace.root())
-            .ok_or_else(|| LuauError::Transport("Missing adopted asset workspace inputs".into()))?;
-        let qualified = self.qualify_asset_workspace(inputs, cancellation)?;
-        let references = qualified.map_or_else(Vec::new, |analysis| {
-            let mut references = self
-                .core
-                .adopted_asset_references(&analysis, workspace, &target);
-            references.retain(|reference| {
-                self.owning_workspace(&reference.path)
-                    .is_some_and(|owner| owner.root() == workspace.root())
-            });
-            references
+        references.retain(|reference| {
+            self.owning_workspace(&reference.path)
+                .is_some_and(|owner| owner.root() == workspace.root())
         });
         if cancellation.is_cancelled() {
             return Err(LuauError::Cancelled);

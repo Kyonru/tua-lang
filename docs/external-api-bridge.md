@@ -40,7 +40,7 @@ The session supports:
 | `tua.api/diagnostics` | Compiler diagnostics |
 | `tua.api/semanticFacts` | Symbols and typed bindings |
 | `tua.api/moduleGraph` | Static require edges and exports |
-| `tua.api/references` | Project references at a zero-based position |
+| `tua.api/references` | Symbol and checked asset references at a zero-based position |
 | `tua.api/assetMetadata` | LOVE asset inventory and reference metadata |
 | `tua.api/completionContext` | Bounded FIM prompt, suffix, revision, fingerprint, local/function scope, and candidate limits |
 | `tua.api/validateCompletion` | Normalized candidate or stable rejection reason |

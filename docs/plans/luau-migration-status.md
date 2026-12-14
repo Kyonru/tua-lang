@@ -8590,3 +8590,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `b38940567b62e983a475d7a1b8b0e0a58cec3c4d74f5e3f6c3cb5acb4d9a15c6`.
   `inventory-summary.json` SHA
   `fb8c6cbf8191a6f2c3323ea2c7da453368ac7645717c157f5fa772c6da662204`.
+- The local API and MCP now use the same Core asset reference query as
+  LSP. The three exact source ranges agree across transports, the API
+  sees the unsaved plain Lua edit and its restoration, and the sources
+  stay byte-identical on disk. All 22 focused CLI bridge tests, the
+  linked LSP asset navigation test, and the full actual stdio freshness,
+  source capability and confinement replay passed. The docs build and
+  model contract drift checks passed. The LuaJIT-only mixed control
+  still misses the plain Lua caller from the typed file and rejects the
+  query from the plain Lua caller. Its baseline remains under
+  `native-stock-domain-navigation/mixed-luajit-asset-navigation-open.json`
+  with SHA `377912be88d6c36d8acf8654901e268ec7837662201a0be0d55f9b9bfff77453`.
+  Evidence under `native-api-asset-references`:
+  `references.json` SHA
+  `4cb8aa9ed28cca06e1482e1efa821a3ed2bc48a88d5196584f4c7ba7a3490fda`.
+  `api-tests.log` SHA
+  `e365fbf43250aff4e01a8adf61faf85ecdd1a484da0f96c0aa278cec64217881`.
+  `lsp-tests.log` SHA
+  `f1b4a083858a962a8d708827ce0e024a34bed0666ef09e1657606ac46bb25d5f`.
+  `full-stdio/report.json` SHA
+  `ebe3905da2cc96f484c4f2bc16a34459cac30b82e08261f38a97e8dd5eeda4a2`.

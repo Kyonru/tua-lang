@@ -233,21 +233,32 @@ impl AnalysisHost {
         })
     }
 
-    pub fn indexed_asset_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
+    fn indexed_asset_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
         self.asset_index.as_ref()?.resolved_indexed_path(metadata)
     }
 
     /// Resolve source uses from the same checked loader facts as the asset inventory.
-    pub fn adopted_asset_references(
+    /// The explicit project qualification runs only for a resolved asset selection.
+    pub fn adopted_asset_references<E>(
         &self,
         analysis: &LuauProjectAnalysis,
         workspace: &ProjectWorkspace,
-        target: &Path,
-    ) -> Vec<Reference> {
+        position: SourcePosition,
+        qualify: impl FnOnce() -> Result<Option<LuauProjectAnalysis>, E>,
+    ) -> Result<Option<Vec<Reference>>, E> {
+        let Some(metadata) = self.adopted_asset_metadata(analysis, workspace, position) else {
+            return Ok(None);
+        };
+        let Some(target) = self.indexed_asset_path(&metadata) else {
+            return Ok(Some(Vec::new()));
+        };
+        let Some(analysis) = qualify()? else {
+            return Ok(Some(Vec::new()));
+        };
         let mut references = self
-            .adopted_asset_facts(analysis, workspace)
+            .adopted_asset_facts(&analysis, workspace)
             .into_iter()
-            .filter(|(_, _, asset)| asset == target)
+            .filter(|(_, _, asset)| *asset == target)
             .map(|(path, metadata, _)| Reference {
                 path,
                 span: metadata.span,
@@ -255,7 +266,7 @@ impl AnalysisHost {
             })
             .collect();
         super::sort_and_dedup_references(&mut references);
-        references
+        Ok(Some(references))
     }
 
     pub fn adopted_asset_completions(
