@@ -158,7 +158,7 @@ fn loose_dialogue_uses_authored_flow_without_legacy_warming() {
     let mut open = did_open(&uri, source);
     open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(open);
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
     server.send(definition_request(2, &uri, source, "target:finish", 8));
     assert_definition_text(server.output(), 2, &uri, source, "finish");
     server.send(rename_request(
@@ -224,7 +224,7 @@ fn loose_dialogue_uses_authored_flow_without_legacy_warming() {
         response_with_id(server.output(), 9)["result"]["items"],
         json!([])
     );
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
     assert_eq!(
         fs::read_to_string(project.path.join("scene.tdialogue")).unwrap(),
         source
@@ -512,7 +512,7 @@ fn adopted_luau_unicode_crlf_hover_and_push_diagnostics_do_not_warm_legacy() {
         "adopted native query must not parse with legacy engine"
     );
     assert_eq!(stats.type_environment_misses, 0);
-    assert!(!server.server.workspace_warm.enabled);
+    assert!(!server.server.workspace_warm_stats().enabled);
     assert!(!server.server.pattern_corpus.enabled);
 }
 
@@ -1475,7 +1475,7 @@ return result
         .server
         .analysis
         .is_standalone_luau(&temp.path.join("main.lua")));
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
     server.send(hover_after(2, &uri, source, "local res"));
     assert_native_hover(server.output(), 2, "result: number");
     server.send(definition_request(3, &uri, source, "double(4)", 1));
@@ -1491,7 +1491,7 @@ return result
     server.send(hover_after(4, &uri, &edited, "local res"));
     assert_native_hover(server.output(), 4, "result: string");
     assert!(last_published_diagnostics(server.output(), &uri).is_empty());
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
 
     server.send(did_change_configuration(
         json!({ "ignoredPaths": ["*.lua"] }),
@@ -1503,7 +1503,7 @@ return result
     server.send(did_change_configuration(json!({ "ignoredPaths": [] })));
     server.send(hover_after(5, &uri, &edited, "local res"));
     assert_native_hover(server.output(), 5, "result: string");
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
 
     let with_unused = format!("local unused = true\n{edited}");
     server.send(did_change(&uri, &with_unused, 3));
@@ -1545,7 +1545,7 @@ fn shared_external_type_library_has_no_standalone_owner() {
     server.send(did_open(&library.uri_for("stats.lua"), source));
     assert!(!server.server.analysis.is_standalone_luau(&path));
     assert!(!server.server.analysis.is_luau_path(&path));
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
 }
 
 #[test]

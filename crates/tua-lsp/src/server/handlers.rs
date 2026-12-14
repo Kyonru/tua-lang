@@ -602,16 +602,20 @@ impl LspServer {
                         "This server was built without upstream Luau support".into(),
                     );
                 }
+                #[cfg(not(feature = "luau-migration-spike"))]
                 self.reset_workspace_warm_queue();
                 self.reset_pattern_corpus_queue();
                 self.client_watched_files_dynamic_registration =
                     client_supports_watched_files_dynamic_registration(&message);
                 self.client_pull_diagnostics = client_supports_pull_diagnostics(&message);
                 self.client_diagnostic_refresh = client_supports_diagnostic_refresh(&message);
-                self.client_inlay_hint_refresh =
-                    client_supports_workspace_refresh(&message, "inlayHint");
-                self.client_semantic_tokens_refresh =
-                    client_supports_workspace_refresh(&message, "semanticTokens");
+                #[cfg(not(feature = "luau-migration-spike"))]
+                {
+                    self.client_inlay_hint_refresh =
+                        client_supports_workspace_refresh(&message, "inlayHint");
+                    self.client_semantic_tokens_refresh =
+                        client_supports_workspace_refresh(&message, "semanticTokens");
+                }
                 self.client_completion_snippets = message
                     .pointer("/params/capabilities/textDocument/completion/completionItem/snippetSupport")
                     .and_then(Value::as_bool)
@@ -3297,6 +3301,7 @@ impl LspServer {
             self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         self.queue_workspace_warm_path(
             path_from_uri(&uri),
             tua_core::AnalysisWarmPriority::High,
@@ -3352,6 +3357,7 @@ impl LspServer {
             self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         self.queue_workspace_warm_path(
             path_from_uri(&uri),
             tua_core::AnalysisWarmPriority::High,
@@ -3551,6 +3557,7 @@ impl LspServer {
             self.pending_pull_fast_diagnostics.clear();
             self.analysis
                 .refresh_open_documents(&self.workspace_folders, &self.settings);
+            #[cfg(not(feature = "luau-migration-spike"))]
             self.reset_workspace_warm_queue();
         }
 
@@ -3654,6 +3661,7 @@ impl LspServer {
             .reindex_workspace(&self.workspace_folders, &self.settings);
         self.analysis
             .refresh_open_documents(&self.workspace_folders, &self.settings);
+        #[cfg(not(feature = "luau-migration-spike"))]
         self.reset_workspace_warm_queue();
         self.reset_pattern_corpus_queue();
         self.pending_pull_fast_diagnostics.clear();
@@ -3680,6 +3688,7 @@ impl LspServer {
             .reindex_workspace(&self.workspace_folders, &self.settings);
         self.analysis
             .refresh_open_documents(&self.workspace_folders, &self.settings);
+        #[cfg(not(feature = "luau-migration-spike"))]
         self.reset_workspace_warm_queue();
         self.reset_pattern_corpus_queue();
         self.pending_slow_diagnostics
@@ -4681,16 +4690,7 @@ impl LspServer {
                 )
             },
             "nativeLuau": self.analysis.luau_session_health(),
-            "workspaceWarm": {
-                "discovered": self.workspace_warm.files_discovered,
-                "warmed": self.workspace_warm.warmed.len(),
-                "failed": self.workspace_warm.failed.len(),
-                "queuedHigh": self.workspace_warm.high.len(),
-                "queuedLow": self.workspace_warm.low.len(),
-                "staleResults": self.workspace_warm.stale_results,
-                "snapshotReadyRevision": self.workspace_warm.snapshot_ready_revision,
-                "snapshotFailedRevision": self.workspace_warm.snapshot_failed_revision
-            },
+            "workspaceWarm": self.workspace_warm_stats(),
             "patternCorpus": {
                 "enabled": self.pattern_corpus.enabled,
                 "generation": self.pattern_corpus.generation,
@@ -4734,13 +4734,9 @@ impl LspServer {
         let stats = self.analysis.cache_stats();
         let cache_hits = cache_hits(&stats);
         let cache_misses = cache_misses(&stats);
-        let warm_discovered = self.workspace_warm.files_discovered;
-        let warm_warmed = self.workspace_warm.warmed.len();
-        let warm_failed = self.workspace_warm.failed.len();
-        let warm_queued_high = self.workspace_warm.high.len();
-        let warm_queued_low = self.workspace_warm.low.len();
-        let warm_queued = warm_queued_high + warm_queued_low;
-        let warm_coverage = percentage(warm_warmed, warm_discovered);
+        let warm = self.workspace_warm_stats();
+        let warm_queued = warm.queued_high + warm.queued_low;
+        let warm_coverage = percentage(warm.warmed, warm.discovered);
         let corpus = self.analysis.project_pattern_corpus_stats();
         let corpus_queued = self.pattern_corpus.pending.len();
         let corpus_in_flight = self.pattern_corpus.in_flight.len()
@@ -4765,23 +4761,23 @@ impl LspServer {
                 "recentChanges": self.recent_document_changes.len()
             },
             "workspaceWarm": {
-                "enabled": self.workspace_warm.enabled,
-                "discovered": warm_discovered,
-                "warmed": warm_warmed,
-                "failed": warm_failed,
-                "queuedHigh": warm_queued_high,
-                "queuedLow": warm_queued_low,
+                "enabled": warm.enabled,
+                "discovered": warm.discovered,
+                "warmed": warm.warmed,
+                "failed": warm.failed,
+                "queuedHigh": warm.queued_high,
+                "queuedLow": warm.queued_low,
                 "queued": warm_queued,
                 "coveragePercent": warm_coverage,
-                "snapshotReadyRevision": self.workspace_warm.snapshot_ready_revision,
-                "snapshotFailedRevision": self.workspace_warm.snapshot_failed_revision,
-                "staleResults": self.workspace_warm.stale_results
+                "snapshotReadyRevision": warm.snapshot_ready_revision,
+                "snapshotFailedRevision": warm.snapshot_failed_revision,
+                "staleResults": warm.stale_results
             },
             "queue": {
                 "coordinator": self.scheduler_health.coordinator_queue_depth,
                 "inFlight": self.scheduler_health.in_flight_jobs,
-                "workspaceWarmHigh": warm_queued_high,
-                "workspaceWarmLow": warm_queued_low,
+                "workspaceWarmHigh": warm.queued_high,
+                "workspaceWarmLow": warm.queued_low,
                 "patternCorpus": corpus_queued,
                 "total": queue_total
             },
@@ -4851,10 +4847,10 @@ impl LspServer {
             },
             "staleResults": {
                 "requests": self.request_health.stale_results,
-                "workspaceWarm": self.workspace_warm.stale_results,
+                "workspaceWarm": warm.stale_results,
                 "patternCorpus": self.pattern_corpus.stale + self.pattern_corpus.generation_rejections,
                 "total": self.request_health.stale_results
-                    + self.workspace_warm.stale_results
+                    + warm.stale_results
                     + self.pattern_corpus.stale
                     + self.pattern_corpus.generation_rejections
             },
@@ -6903,6 +6899,7 @@ fn client_supports_diagnostic_refresh(message: &Value) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn client_supports_workspace_refresh(message: &Value, capability: &str) -> bool {
     message
         .get("params")

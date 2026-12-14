@@ -69,14 +69,17 @@ pub(super) fn workspace_diagnostic_refresh_request(id: u64) -> Value {
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn workspace_inlay_hint_refresh_request(id: u64) -> Value {
     workspace_refresh_request(id, "workspace/inlayHint/refresh")
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn workspace_semantic_tokens_refresh_request(id: u64) -> Value {
     workspace_refresh_request(id, "workspace/semanticTokens/refresh")
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn workspace_refresh_request(id: u64, method: &str) -> Value {
     json!({
         "jsonrpc": "2.0",

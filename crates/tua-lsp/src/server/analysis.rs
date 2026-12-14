@@ -8,11 +8,12 @@ use std::sync::Arc;
 use tua_core::ProjectConfig;
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    require_bindings_for_parsed_source, ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource,
+    require_bindings_for_parsed_source, AnalysisWarmPriority, ModuleDependencyGraph,
+    ModuleSpecifierKind, ParsedSource,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
-    AnalysisSourceKind, AnalysisWarmPriority, AssetInventory, AssetLoaderKind,
+    AnalysisSourceKind, AssetInventory, AssetLoaderKind,
     CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
     CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
     CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, Completion,
@@ -1811,6 +1812,7 @@ impl AnalysisHost {
             && workspace.source_kind_for_path(path).is_some()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn open_paths(&self) -> Vec<PathBuf> {
         self.documents
             .values()
@@ -1818,14 +1820,17 @@ impl AnalysisHost {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn warm_file(&self, path: &Path, priority: AnalysisWarmPriority) -> bool {
         !self.is_luau_path(path) && self.core.warm_file(path, priority)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn adopt_warmed_file(&mut self, warmed: &AnalysisHost, path: &Path) -> bool {
         self.core.adopt_warmed_file(&warmed.core, path)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn warm_related_paths(&self, path: &Path) -> Vec<PathBuf> {
         if self.is_luau_path(path) {
             Vec::new()

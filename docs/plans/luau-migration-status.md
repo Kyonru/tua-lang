@@ -8167,3 +8167,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `6d913564397458ddb44fe22457bdb18b371b32b38c12da72734bc9f28e5089e5`.
   `native-loose-dialogue/runtime.log` SHA
   `67db5e16bc820d7905d952bd3a89a3d5323b73c39fddfca1b38257fb9ba15dd9`.
+- The shipping editor no longer compiles or schedules the legacy
+  workspace warming worker. Existing health and cache-stat fields report
+  the disabled state. The runtime and tool routes for an unmarked stock
+  workspace, its migration fence, standalone Lua and standalone Dialogue
+  passed stdio replay through the rebuilt executable. The legacy worker
+  message is absent from that executable. All 91 linked native cases
+  passed, including shutdown during retained corpus work and deferral of
+  background adoption during speculative edits. The separately linked
+  historical profile passed all nine focused tests, including file warm
+  priority, batches, stale results, snapshot failure, shutdown and the two
+  retired auto-import fixtures. Two superseded debug CLI copies were
+  removed after preserving their digests and replay evidence.
+  `native-workspace-warm-retirement/linked-final.log` SHA
+  `f98dfc48964945d21b3fe54f3d071094ba53376a6762ad4d8ee2233dc58eebfe`.
+  `native-workspace-warm-retirement/historical.log` SHA
+  `8c8e4703b6af36f218154669efdf3c8402a66d8036cae9cab9bd51dc7e57b025`.
+  `native-workspace-warm-retirement/after.json` SHA
+  `e91116ce81fab068d2185e61617f7cd431095468acf45f31a50b7b49f001cc0e`.
+  `native-workspace-warm-retirement/stock-standalone/retained.json` SHA
+  `5b29f9ab7b2e4a00ec3d50ae4ca73a7f97c33c843c10bcf5bee126686d483e04`.
+  `native-workspace-warm-retirement/dialogue-standalone/retained.json` SHA
+  `acf46a530f27b4ea2ed824dadfcf06aee5d8c87cf1171c0e4b1285a2ef7e3c69`.

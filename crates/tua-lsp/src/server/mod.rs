@@ -207,8 +207,11 @@ fn run_with_shader_validator(
             }
             let dispatched_fast =
                 scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now());
+            #[cfg(not(feature = "luau-migration-spike"))]
             let dispatched_warm =
                 !dispatched_fast && scheduler.dispatch_next_workspace_warm(&mut server);
+            #[cfg(feature = "luau-migration-spike")]
+            let dispatched_warm = false;
             if !dispatched_fast && !dispatched_warm {
                 scheduler.dispatch_due_pattern_corpus(&mut server, Instant::now());
             }
@@ -540,7 +543,9 @@ struct LspServer {
     client_watched_files_dynamic_registration: bool,
     client_pull_diagnostics: bool,
     client_diagnostic_refresh: bool,
+    #[cfg(not(feature = "luau-migration-spike"))]
     client_inlay_hint_refresh: bool,
+    #[cfg(not(feature = "luau-migration-spike"))]
     client_semantic_tokens_refresh: bool,
     client_completion_label_details: bool,
     client_completion_snippets: bool,
@@ -548,6 +553,7 @@ struct LspServer {
     trace_config: TraceConfig,
     trace_log_counts: TraceLogCounts,
     input_backlog_active: bool,
+    #[cfg(not(feature = "luau-migration-spike"))]
     workspace_warm: WorkspaceWarmState,
     pattern_corpus: PatternCorpusBuildState,
     scheduler_health: SchedulerHealthState,
@@ -578,6 +584,7 @@ struct RequestLatencySample {
 }
 
 #[derive(Clone, Debug)]
+#[cfg(not(feature = "luau-migration-spike"))]
 enum WorkspaceWarmWork {
     Files {
         files: Vec<(PathBuf, tua_core::AnalysisWarmPriority)>,
@@ -588,6 +595,7 @@ enum WorkspaceWarmWork {
     },
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 impl WorkspaceWarmWork {
     fn revision(&self) -> u64 {
         match self {
@@ -596,9 +604,11 @@ impl WorkspaceWarmWork {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 const WORKSPACE_WARM_BATCH_SIZE: usize = 32;
 
 #[derive(Clone, Debug, Default)]
+#[cfg(not(feature = "luau-migration-spike"))]
 struct WorkspaceWarmState {
     enabled: bool,
     high: VecDeque<PathBuf>,
@@ -607,6 +617,21 @@ struct WorkspaceWarmState {
     warmed: BTreeSet<PathBuf>,
     failed: BTreeSet<PathBuf>,
     files_discovered: usize,
+    stale_results: usize,
+    snapshot_ready_revision: Option<u64>,
+    snapshot_failed_revision: Option<u64>,
+}
+
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceWarmStats {
+    #[serde(skip)]
+    enabled: bool,
+    discovered: usize,
+    warmed: usize,
+    failed: usize,
+    queued_high: usize,
+    queued_low: usize,
     stale_results: usize,
     snapshot_ready_revision: Option<u64>,
     snapshot_failed_revision: Option<u64>,
@@ -727,6 +752,7 @@ impl LspServer {
         id
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn reset_workspace_warm_queue(&mut self) {
         let open = self
             .analysis
@@ -756,6 +782,23 @@ impl LspServer {
         }
 
         self.workspace_warm = state;
+    }
+
+    fn workspace_warm_stats(&self) -> WorkspaceWarmStats {
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return WorkspaceWarmStats {
+            enabled: self.workspace_warm.enabled,
+            discovered: self.workspace_warm.files_discovered,
+            warmed: self.workspace_warm.warmed.len(),
+            failed: self.workspace_warm.failed.len(),
+            queued_high: self.workspace_warm.high.len(),
+            queued_low: self.workspace_warm.low.len(),
+            stale_results: self.workspace_warm.stale_results,
+            snapshot_ready_revision: self.workspace_warm.snapshot_ready_revision,
+            snapshot_failed_revision: self.workspace_warm.snapshot_failed_revision,
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        WorkspaceWarmStats::default()
     }
 
     fn reset_pattern_corpus_queue(&mut self) {
@@ -1035,6 +1078,7 @@ impl LspServer {
         self.pattern_corpus.remerge_pending |= adoption.needs_remerge;
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn queue_workspace_warm_path(
         &mut self,
         path: PathBuf,
@@ -1058,6 +1102,7 @@ impl LspServer {
         self.workspace_warm.queue(path, priority, invalidated);
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn take_next_workspace_warm_work(&mut self) -> Option<WorkspaceWarmWork> {
         if !self.workspace_warm.enabled {
             return None;
@@ -1080,6 +1125,7 @@ impl LspServer {
         .then_some(WorkspaceWarmWork::Snapshot { revision })
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn finish_workspace_warm(
         &mut self,
         work: &WorkspaceWarmWork,
@@ -1130,6 +1176,7 @@ impl LspServer {
         Vec::new()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn workspace_semantic_refresh_requests(&mut self) -> Vec<Value> {
         let mut requests = Vec::new();
 
@@ -1179,6 +1226,7 @@ impl LspServer {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 impl WorkspaceWarmState {
     fn queue(
         &mut self,

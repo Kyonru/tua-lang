@@ -885,7 +885,7 @@ fn speculative_result_barrier_expires_without_a_worker_result() {
 }
 
 #[test]
-fn speculative_barrier_defers_only_workspace_warm_adoption() {
+fn speculative_barrier_defers_only_background_adoption() {
     let mut deferred = VecDeque::new();
     let request =
         ServerEvent::RequestFinished(Box::new(scheduler::WorkerResult::test_result(1, false)));
@@ -895,20 +895,20 @@ fn speculative_barrier_defers_only_workspace_warm_adoption() {
         "ordinary request results stay responsive"
     );
 
-    let warm =
+    let corpus =
         ServerEvent::RequestFinished(Box::new(scheduler::WorkerResult::test_result(2, true)));
-    assert!(defer_background_adoption(warm, &mut deferred).is_none());
+    assert!(defer_background_adoption(corpus, &mut deferred).is_none());
     assert_eq!(deferred.len(), 1);
     assert!(take_deferred_background_adoption(&mut deferred, true, true).is_none());
     assert_eq!(
         deferred.len(),
         1,
-        "the bounded priority window keeps warm adoption deferred"
+        "the bounded priority window keeps corpus adoption deferred"
     );
     assert!(take_deferred_background_adoption(&mut deferred, false, true).is_some());
     assert!(
         deferred.is_empty(),
-        "idle coordinator drains deferred warm adoption"
+        "idle coordinator drains deferred corpus adoption"
     );
 }
 
@@ -2043,7 +2043,7 @@ fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
     let config_uri = temp.uri_for("tua.toml");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
 
     server.send(did_open(&stock_uri, stock));
     server.send(did_open(&old_uri, legacy));
@@ -2053,7 +2053,7 @@ fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
         "source = 'src'\n# Keep stock Lua\n",
         2,
     ));
-    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert!(!server.server.workspace_warm_stats().enabled);
     assert_eq!(
         diagnostic_codes(&last_published_diagnostics(server.output(), &old_uri)),
         ["TL3001"]
@@ -2061,9 +2061,15 @@ fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
 
     server.send(hover_request(2, &stock_uri, stock, "count)\n"));
     assert_hover_contains(server.output(), 2, "count: number");
+    server.send(cache_stats_request(3));
+    let warm = &response_with_id(server.output(), 3)["result"]["workspaceWarm"];
+    assert_eq!(warm["discovered"], 0);
+    assert_eq!(warm["warmed"], 0);
+    assert_eq!(warm["snapshotReadyRevision"], Value::Null);
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn workspace_warm_queue_prioritizes_an_open_file() {
     let temp = TempProject::new("warm-open-priority");
     let main_source = "local main: number = 1\n";
@@ -2598,6 +2604,7 @@ fn adopted_statistical_patterns_use_opt_in_background_work() {
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn workspace_warm_batches_files_without_starving_open_file_priority() {
     let temp = TempProject::new("warm-file-batches");
     let main_source = "local main: number = 1\n";
@@ -2640,6 +2647,7 @@ fn workspace_warm_batches_files_without_starving_open_file_priority() {
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn idle_workspace_warm_adopts_files_and_prepares_the_project_snapshot() {
     let temp = TempProject::new("idle-workspace-warm");
 
@@ -2674,6 +2682,7 @@ fn idle_workspace_warm_adopts_files_and_prepares_the_project_snapshot() {
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn cache_stats_reports_a_terminal_workspace_snapshot_failure() {
     let mut server = TestServer::new();
     server.server.workspace_warm.enabled = true;
@@ -2698,6 +2707,7 @@ fn cache_stats_reports_a_terminal_workspace_snapshot_failure() {
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn edit_rejects_and_requeues_a_stale_workspace_warm_result() {
     let uri = "file:///tmp/stale-workspace-warm.tua";
     let before = "local value = 1\n";
@@ -2734,6 +2744,7 @@ fn edit_rejects_and_requeues_a_stale_workspace_warm_result() {
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn shutdown_abandons_internal_background_jobs() {
     let uri = "file:///tmp/shutdown-workspace-warm.tua";
     let large_uri = "file:///tmp/shutdown-fast-diagnostics.tua";
@@ -2757,6 +2768,29 @@ fn shutdown_abandons_internal_background_jobs() {
 
     scheduler.abandon_internal_background();
 
+    assert!(!scheduler.has_in_flight());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn shutdown_abandons_adopted_pattern_corpus_work() {
+    let project = TempProject::new("shutdown-adopted-pattern-work");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.tua", "return { points = 7 }\n");
+    let mut server = LspServer::default();
+    let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_change_configuration(json!({
+        "completion": {"inline": {"enabled": true, "sources": {"project": true}}}
+    })));
+    let now = Instant::now() + Duration::from_secs(1);
+    assert!(scheduler.dispatch_due_pattern_corpus(&mut server, now));
+    assert!(scheduler.has_in_flight());
+
+    server.handle_message(json!({"jsonrpc":"2.0", "id":2, "method":"shutdown"}));
+    scheduler.abandon_internal_background();
     assert!(!scheduler.has_in_flight());
 }
 
