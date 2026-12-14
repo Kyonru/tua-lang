@@ -9545,3 +9545,31 @@ qualification, and M8 requires a replay using its final HEAD.
   `aee802ed25b62232a098ea16f0f5f3177b6b9b86b37977d0d87e98ebcd4cc3fe`.
   `comparison.json` SHA
   `7a0d0cd413c1c5e922382b26d5a224546a4da7fc949130bf6aaf3718023c351f`.
+- Seven adopted editor fixtures recovered diagnostic lifecycle coverage.
+  Push diagnostics replace earlier syntax errors and coalesce rapid edits
+  into the newest exact asset range. Pull diagnostics check the current
+  snapshot before the background refresh and retain complete results under
+  input backlog. The coordinator defers native checks to the worker and
+  current document symbols stay responsive. Deleting one side of a cyclic
+  type import clears the stale cycle and reports the missing authored
+  require. Recreating the provider with an acyclic contract clears those
+  diagnostics and restores the numeric result across both suffixes. The
+  formatted fixture passed strict check and emitted one file with neither
+  declaration modules nor runtime imports. It ran on Lua 5.1 and LuaJIT.
+  The positive fixture uses an acyclic provider. The separate nested `index`
+  control exposed delayed contextual inference, including an open return
+  pack in intermediate callback hover and a cascading complexity error on
+  a deliberately incompatible callback. Keep that precision case open.
+  All eight selected cases passed. The full inventory moved to 627 passes
+  and 16 failures out of 643 cases with zero timeouts or other changes.
+  Evidence under `adopted-diagnostic-lifecycle`:
+  `linked-final.log` SHA
+  `2174e4ba98001826d57aff3cbd131d58bde5578d8187f0599fa199903be675d9`.
+  `stdio.json` SHA
+  `25ee451a041b42fdf0430fec79b76542a45cf85455cc56c4cbce0257808e8bbe`.
+  `restored-type-provider.json` SHA
+  `01a97ee298b26e7558f72e7681e04c960c54d2420dfbc99d6b128d3086b34cf4`.
+  `incorrect-contract.log` SHA
+  `07dd03f54067d421f0a772942a7392e0237583845ddc3959de8d93536aea1009`.
+  `comparison.json` SHA
+  `991557c9f231821c20d98d32d86ecd7d08a0dd0155a2a1756f15763402b831b3`.

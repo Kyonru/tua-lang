@@ -1649,40 +1649,34 @@ fn a_new_duplicate_does_not_join_a_cancelled_worker_job() {
     );
 }
 #[test]
-fn active_typing_backlog_uses_fast_background_responses() {
+#[cfg(feature = "luau-migration-spike")]
+fn active_typing_backlog_keeps_current_document_symbols() {
+    let project = TempProject::new("native-background-symbols");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.luau");
+    let before = "local function update()\n  return 1\nend\nreturn update\n";
+    let after = before.replace("update", "updateNow");
+    project.write("src/main.luau", before);
     let mut server = TestServer::new();
-    let uri = "file:///tmp/background-fast-response.tua";
-    let before = "local value = 1\nprint(value)\n";
-    let after = "local value = 1\nprint(value)\nlocal next = value\n";
 
-    server.send(initialize_with_trace_options(
-        1,
-        json!({
-            "trace": {
-                "server": "messages"
-            },
-            "logVerbosity": "debug"
-        }),
-    ));
-    server.send(did_open(uri, before));
-    server.send(did_change(uri, after, 2));
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, before));
+    server.send(did_change(&uri, &after, 2));
 
     server.server.input_backlog_active = true;
-    server.send_without_drain(document_symbol_request(3, uri));
+    server.send_without_drain(document_symbol_request(3, &uri));
     server.server.input_backlog_active = false;
-
-    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
-    assert!(server.output().iter().any(|message| {
-        message["method"] == "window/logMessage"
-            && message["params"]["message"]
-                .as_str()
-                .is_some_and(|message| {
-                    message.contains("tua background request fast response during input backlog")
-                        && message.contains("method=textDocument/documentSymbol")
-                        && message.contains("sinceChangeMs=")
-                })
-    }));
+    let symbols = response_with_id(server.output(), 3)["result"]
+        .as_array()
+        .expect("the current document symbols should be available");
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0]["name"], "updateNow");
+    assert_eq!(
+        range_text(&after, &symbols[0]["selectionRange"]),
+        "updateNow"
+    );
 }
+
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn active_typing_backlog_keeps_inlay_hint_responses() {
@@ -1793,30 +1787,47 @@ end
     assert!(checked_active_file);
 }
 #[test]
-fn did_open_queues_slow_diagnostics_without_forcing_project_snapshot() {
-    let main_uri = "file:///tmp/did-open-fast-main.tua";
-    let other_uri = "file:///tmp/did-open-fast-other.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_queues_retained_diagnostics_without_checking_the_project() {
+    let project = TempProject::new("open-retained-diagnostics");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
 
-    server.send_without_drain(did_open(main_uri, "local main: number = 1\n"));
-    server.send_without_drain(did_open(other_uri, "local other: number = 2\n"));
-    server.send_without_drain(cache_stats_request(2));
-
-    let before = &response_with_id(server.output(), 2)["result"];
-
-    assert_eq!(before["parse"]["misses"].as_u64(), Some(0));
-    assert!(server.next_slow_diagnostics_due().is_some());
-
-    server.drain_due_diagnostics(
-        server
-            .next_slow_diagnostics_due()
-            .expect("slow diagnostics should be queued"),
+    let open = "return 1\n";
+    let main_uri = project.uri_for("src/main.tua");
+    let other_uri = project.uri_for("src/other.luau");
+    for (file, uri) in [("src/main.tua", &main_uri), ("src/other.luau", &other_uri)] {
+        project.write(file, open);
+        server.send_without_drain(did_open(uri, open));
+    }
+    assert_eq!(
+        server.server.analysis.luau_session_health()["sessions"],
+        json!({})
     );
-    server.send_without_drain(cache_stats_request(3));
 
-    let after = &response_with_id(server.output(), 3)["result"];
-
-    assert_eq!(after["parse"]["misses"].as_u64(), Some(2));
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("open documents should queue native diagnostics");
+    server.drain_due_diagnostics(due + Duration::from_secs(1));
+    for uri in [main_uri, other_uri] {
+        assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    }
+    let health = server.server.analysis.luau_session_health();
+    let session = health["sessions"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(session["metrics"]["retainedModules"], 2);
+    assert_eq!(
+        session["metrics"]["checkedModules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

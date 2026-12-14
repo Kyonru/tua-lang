@@ -1056,55 +1056,103 @@ fn creating_and_editing_a_structural_contract_refreshes_consumer_diagnostics() {
 }
 
 #[test]
-fn deleting_a_protocol_from_a_cyclic_import_graph_discards_stale_contracts() {
-    let temp = TempProject::new("deleted-cyclic-protocol-dependency-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let protocol_a = "import type { B } from \"./b\"\nexport protocol A {\n  f(value: B): nil\n}\n";
-    let protocol_b = "import type { A } from \"./a\"\nexport protocol B {\n  g(value: A): nil\n}\n";
-    temp.write("src/a.tua", protocol_a);
-    temp.write("src/b.tua", protocol_b);
-    let actors = r#"import type { A } from "./a"
-import type { B } from "./b"
-final class Actor implements A, B {
-  f(value: B): nil {}
-  g(value: A): nil {}
-}
+#[cfg(feature = "luau-migration-spike")]
+fn deleting_a_cyclic_type_import_discards_stale_diagnostics() {
+    let project = structural_contract_project("cyclic-declaration-dependency-refresh");
+    let left = r#"type B = index<typeof(require("./b")), "B">
+export type A = { f: (B) -> number }
+
+local function interface(): { A: A }
+  error("analysis-only type interface")
+end
+
+return interface()
 "#;
-    temp.write("src/actors.tua", actors);
-    let a_uri = temp.uri_for("src/a.tua");
-    let b_uri = temp.uri_for("src/b.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    let right = r#"type A = index<typeof(require("./a")), "A">
+export type B = { g: (A) -> number }
+
+local function interface(): { B: B }
+  error("analysis-only type interface")
+end
+
+return interface()
+"#;
+    let shared = r#"export type A = { f: (number) -> number }
+
+local function interface(): { A: A }
+  error("analysis-only type interface")
+end
+
+return interface()
+"#;
+    let consumer = r#"type A = index<typeof(require("./a")), "A">
+type B = index<typeof(require("./b")), "B">
+
+local a: A = {
+  f = function(value)
+    return math.floor(value) + 1
+  end,
+}
+local b: B = {
+  g = function(value)
+    return value.f(1)
+  end,
+}
+local result = b.g(a)
+return a, b, result
+"#;
+    project.write("src/a.d.luau", left);
+    project.write("src/b.d.tua", right);
+    project.write("src/particles.tua", consumer);
+    let left_uri = project.uri_for("src/a.d.luau");
+    let right_uri = project.uri_for("src/b.d.tua");
+    let consumer_uri = project.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&a_uri, protocol_a));
-    server.send(did_open(&b_uri, protocol_b));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
-    assert!(document_diagnostic_items(server.output(), 2).is_empty());
-
-    server.send(did_close(&a_uri));
-    temp.remove("src/a.tua");
-    server.send(watched_files_changed([(&a_uri, 3)]));
-    server.send(text_document_diagnostic_request(3, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 3);
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send(did_open(&left_uri, left));
+    server.send(did_open(&right_uri, right));
+    server.send(did_open(&consumer_uri, consumer));
+    server.send(text_document_diagnostic_request(2, &left_uri));
+    let cycle = document_diagnostic_items(server.output(), 2);
     assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL4002"
+        cycle.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
                 && diagnostic["message"]
                     .as_str()
-                    .is_some_and(|message| message.contains("import file not found: `./a`"))
+                    .is_some_and(|message| message.contains("Cyclic module dependency"))
         }),
-        "deleting one side of a cyclic graph should report the unresolved import: {diagnostics:#?}"
+        "{cycle:#?}"
     );
-    assert!(
-        diagnostics.iter().all(|diagnostic| {
-            !diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("does not satisfy protocol `A.f`"))
-        }),
-        "the consumer must not receive stale conformance diagnostics from the deleted protocol: {diagnostics:#?}"
-    );
+
+    server.send(did_close(&left_uri));
+    project.remove("src/a.d.luau");
+    server.send(watched_files_changed([(&left_uri, 3)]));
+    for (request, uri, source) in [(3, &right_uri, right), (4, &consumer_uri, consumer)] {
+        server.send(text_document_diagnostic_request(request, uri));
+        let missing = document_diagnostic_items(server.output(), request);
+        assert_missing_contract(&missing, source, "./a");
+        assert!(
+            missing.iter().all(|diagnostic| {
+                diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| !message.contains("Cyclic module dependency"))
+            }),
+            "{missing:#?}"
+        );
+    }
+
+    project.write("src/a.d.luau", shared);
+    server.send(watched_files_changed([(&left_uri, 1)]));
+    for (request, uri) in [(5, &left_uri), (6, &right_uri), (7, &consumer_uri)] {
+        server.send(text_document_diagnostic_request(request, uri));
+        let diagnostics = document_diagnostic_items(server.output(), request);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    }
+    server.send(hover_request(8, &consumer_uri, consumer, "f(1)"));
+    assert_hover_contains(server.output(), 8, "f: (number) ->");
+    server.send(hover_request(9, &consumer_uri, consumer, "result\n"));
+    assert_hover_contains(server.output(), 9, "result: number");
 }
 
 #[test]
@@ -2370,65 +2418,67 @@ fn text_document_diagnostic_returns_same_codes_as_push_diagnostics() {
 
     assert_eq!(document_diagnostic_items(server.output(), 2), push);
 }
+#[cfg(feature = "luau-migration-spike")]
+const MISSING_EDITOR_IMAGE: &str = "local sprite = image \"missing.png\"\nreturn sprite\n";
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_asset_diagnostic_project(name: &str, source: &str) -> (TempProject, String) {
+    let project = TempProject::new(name);
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    (project, uri)
+}
+
 #[test]
-fn pull_diagnostics_use_fast_current_file_results_during_edit_window() {
-    let temp = TempProject::new("pull-fast-edit-diagnostics");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local ready = true\nprint(ready)\n");
-
-    let uri = temp.uri_for("src/main.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn pull_diagnostics_check_current_source_before_the_debounced_refresh() {
+    let open = "return true\n";
+    let (project, uri) = adopted_asset_diagnostic_project("pull-current-edit-diagnostics", open);
     let mut server = TestServer::new();
 
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&uri, "local ready = true\nprint(ready)\n"));
-    server.send(did_change(
-        &uri,
-        "local sprite = image \"missing.png\"\nreturn sprite\n",
-        2,
-    ));
-    server.send(text_document_diagnostic_request(2, &uri));
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, open));
+    server.send_without_drain(did_change(&uri, MISSING_EDITOR_IMAGE, 2));
+    assert_eq!(
+        server.server.analysis.luau_session_health()["sessions"],
+        json!({})
+    );
 
-    assert!(
-        diagnostics_publications(server.output(), &uri).is_empty(),
-        "pull-capable clients should not receive push diagnostics"
+    server.send_without_drain(text_document_diagnostic_request(2, &uri));
+    let current = document_diagnostic_items(server.output(), 2);
+    assert_eq!(diagnostic_codes(&current), ["TL2004"]);
+    assert_eq!(
+        range_text(MISSING_EDITOR_IMAGE, &current[0]["range"]),
+        "\"missing.png\""
     );
-    assert!(
-        document_diagnostic_items(server.output(), 2).is_empty(),
-        "active typing should use fast diagnostics and skip slow asset validation"
-    );
+    assert!(diagnostics_publications(server.output(), &uri).is_empty());
 
     let due = server
         .next_slow_diagnostics_due()
         .expect("pull diagnostics should queue an idle refresh");
     server.drain_due_diagnostics(due - Duration::from_millis(1));
-    assert_eq!(diagnostic_refresh_requests(server.output()).len(), 0);
+    assert!(diagnostic_refresh_requests(server.output()).is_empty());
 
     server.drain_due_diagnostics(due);
     assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
-
-    server.send(text_document_diagnostic_request(3, &uri));
-
-    assert_eq!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 3)),
-        vec!["TL2004"]
-    );
+    server.send_without_drain(text_document_diagnostic_request(3, &uri));
+    assert_eq!(document_diagnostic_items(server.output(), 3), current);
 }
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_after_refresh_are_complete_during_input_backlog() {
-    let temp = TempProject::new("pull-diagnostics-backlog-after-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local ready = true\n");
-    let uri = temp.uri_for("src/main.tua");
+    let open = "return true\n";
+    let (project, uri) = adopted_asset_diagnostic_project("pull-diagnostics-backlog", open);
     let mut server = TestServer::new();
 
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&uri, "local ready = true\n"));
-    server.send(did_change(
-        &uri,
-        "local sprite = image \"missing.png\"\nreturn sprite\n",
-        2,
-    ));
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, open));
+    server.send_without_drain(did_change(&uri, MISSING_EDITOR_IMAGE, 2));
 
     let due = server
         .next_slow_diagnostics_due()
@@ -2440,12 +2490,14 @@ fn pull_diagnostics_after_refresh_are_complete_during_input_backlog() {
     server.send_without_drain(text_document_diagnostic_request(2, &uri));
     server.server.input_backlog_active = false;
 
+    let current = document_diagnostic_items(server.output(), 2);
+    assert_eq!(diagnostic_codes(&current), ["TL2004"]);
     assert_eq!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
-        vec!["TL2004"],
-        "a debounced refresh must not be consumed by another fast-only result"
+        range_text(MISSING_EDITOR_IMAGE, &current[0]["range"]),
+        "\"missing.png\""
     );
 }
+
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
@@ -2495,32 +2547,38 @@ fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
     );
 }
 #[test]
-fn did_change_publishes_fast_diagnostics_before_slow_diagnostics() {
-    let temp = TempProject::new("fast-slow-diagnostics");
+#[cfg(feature = "luau-migration-spike")]
+fn did_change_replaces_syntax_diagnostics_with_checked_asset_diagnostics() {
+    let incomplete = "local ready = (\n";
+    let (project, uri) =
+        adopted_asset_diagnostic_project("syntax-to-asset-diagnostics", incomplete);
+    let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local ready = true\nprint(ready)\n");
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, incomplete));
+    assert!(last_published_diagnostics(server.output(), &uri)
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == "TL0001"));
+    let before = diagnostics_publications(server.output(), &uri).len();
 
-    let uri = temp.uri_for("src/main.tua");
-    let edited = "local sprite = image \"missing.png\"\nreturn sprite\n";
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, "local ready = true\nprint(ready)\n"),
-        did_change(&uri, edited, 2),
-    ]);
-    let publications = diagnostics_publications(&output, &uri);
-
-    assert_eq!(publications.len(), 3);
+    server.send_without_drain(did_change(&uri, MISSING_EDITOR_IMAGE, 2));
     assert_eq!(
-        publications[1]["params"]["diagnostics"]
-            .as_array()
-            .expect("fast diagnostics should be an array")
-            .len(),
-        0
+        diagnostics_publications(server.output(), &uri).len(),
+        before
     );
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("the edit should schedule diagnostics");
+    server.drain_due_diagnostics(due);
     assert_eq!(
-        publications[2]["params"]["diagnostics"][0]["code"],
-        "TL2004"
+        diagnostics_publications(server.output(), &uri).len(),
+        before + 1
+    );
+    let current = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&current), ["TL2004"]);
+    assert_eq!(
+        range_text(MISSING_EDITOR_IMAGE, &current[0]["range"]),
+        "\"missing.png\""
     );
 }
 
@@ -2554,47 +2612,43 @@ fn sequential_project_opens_do_not_flash_source_only_type_mismatches() {
     }
 }
 #[test]
-fn did_change_debounces_slow_diagnostics_until_idle_window() {
-    let temp = TempProject::new("debounced-slow-diagnostics");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local ready = true\nprint(ready)\n");
-
-    let uri = temp.uri_for("src/main.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn did_change_coalesces_diagnostics_until_the_latest_idle_window() {
+    let open = "return true\n";
+    let (project, uri) = adopted_asset_diagnostic_project("coalesced-native-diagnostics", open);
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&uri, "local ready = true\nprint(ready)\n"));
-    server.send_without_drain(did_change(
-        &uri,
-        "local sprite = image \"missing.png\"\nreturn sprite\n",
-        2,
-    ));
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, open));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 
-    let publications = diagnostics_publications(server.output(), &uri);
-    assert_eq!(publications.len(), 2);
-    assert_eq!(
-        publications[1]["params"]["diagnostics"]
-            .as_array()
-            .expect("fast diagnostics should be an array")
-            .len(),
-        0
-    );
-
-    let due = server
+    server.send_without_drain(did_change(&uri, MISSING_EDITOR_IMAGE, 2));
+    let original_due = server
         .next_slow_diagnostics_due()
-        .expect("slow diagnostics should be queued");
-    server.drain_due_diagnostics(due - Duration::from_millis(1));
-    assert_eq!(diagnostics_publications(server.output(), &uri).len(), 2);
+        .expect("first change queued work");
+    let latest = MISSING_EDITOR_IMAGE.replace("missing.png", "latest.png");
+    server.send_without_drain(did_change(&uri, &latest, 3));
+    let latest_due = server
+        .next_slow_diagnostics_due()
+        .expect("latest change queued work");
+    assert!(original_due <= latest_due);
+    server.drain_due_diagnostics(latest_due - Duration::from_millis(1));
+    assert_eq!(diagnostics_publications(server.output(), &uri).len(), 1);
 
-    server.drain_due_diagnostics(due);
-    let publications = diagnostics_publications(server.output(), &uri);
-    assert_eq!(publications.len(), 3);
+    server.drain_due_diagnostics(latest_due);
+    assert_eq!(diagnostics_publications(server.output(), &uri).len(), 2);
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL2004"]);
     assert_eq!(
-        publications[2]["params"]["diagnostics"][0]["code"],
-        "TL2004"
+        range_text(&latest, &diagnostics[0]["range"]),
+        "\"latest.png\""
     );
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("latest.png"));
 }
+
 #[test]
 fn did_change_cancels_stale_slow_diagnostics_for_newer_versions() {
     let temp = TempProject::new("cancel-stale-slow-diagnostics");
