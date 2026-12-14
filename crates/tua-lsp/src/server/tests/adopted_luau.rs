@@ -4231,17 +4231,29 @@ fn adopted_stock_luajit_interfaces_keep_exact_literal_hints() {
 }
 
 #[test]
-fn adopted_luau_inlay_memo_is_range_specific_and_refreshes_imported_types() {
+fn adopted_luau_inlay_memo_accepts_lints_and_refreshes_imported_types() {
     let project = TempProject::new("adopted-inlay-memo");
     project.write("tua.toml", CONFIG);
     project.write("src/dep.tua", "return { hp = 1 }\n");
-    let source = "local dep = require(\"./dep\")\r\nlocal mark = \"🧪\"; local health = dep.hp\r\n";
+    project.write("src/unused.tua", "return {}\n");
+    let source = concat!(
+        "local dep = require(\"./dep\")\r\n",
+        "local mark = \"🧪\"; local health = dep.hp\r\n",
+        "local unused = require(\"./unused\")\r\n",
+    );
     project.write("src/main.luau", source);
     let uri = project.uri_for("src/main.luau");
     let dependency = project.uri_for("src/dep.tua");
     let mut server = LspServer::default();
     server.handle_message(initialize_with_pull_diagnostics(1, project.uri(), true));
     server.handle_message(did_open(&uri, source));
+    let diagnostics = server
+        .handle_message(text_document_diagnostic_request(20, &uri))
+        .unwrap();
+    let items = response_with_id(&diagnostics, 20)["result"]["items"]
+        .as_array()
+        .unwrap();
+    assert!(items.iter().any(|item| item["code"] == "TL4054"));
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = |id, start, end| {
