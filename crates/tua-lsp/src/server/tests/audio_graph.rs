@@ -69,7 +69,6 @@ return audioSystem({
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_audio_graph_uses_actual_factory_and_overlay_source_ownership() {
     let project = TempProject::new("adopted-audio-workbench");

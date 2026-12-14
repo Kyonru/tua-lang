@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hints_hide_signal_selectors_and_keep_authored_positions() {
     let project = TempProject::new("signal-inlay-source-positions");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -29,7 +28,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_local_type_and_parameter_hints() {
     let uri = "file:///tmp/inlay-hints.luau";
     let source = r#"type Player = { hp: number }
@@ -69,7 +67,6 @@ damage(player, 10)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hints_survive_an_incomplete_edit_without_waiting_for_a_snapshot() {
     let uri = "file:///tmp/inlay-hints-incomplete-edit.luau";
     let before = r#"type Player = { hp: number }
@@ -97,7 +94,6 @@ local player = makePlayer()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn incomplete_edit_keeps_inlay_hints_from_checked_imports() {
     let temp = TempProject::new("project-inlay-hints-incomplete-edit");
     let before = r#"local Player = require("player")
@@ -144,7 +140,6 @@ return M
     assert!(inlay_hint_labels(after_hints).contains(&": { name: string }"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_required_module_parameter_hints() {
     let temp = TempProject::new("required-module-inlay-hints");
     let source = r#"local Player = require("entities.player")
@@ -219,7 +214,6 @@ return M
     }));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_required_module_alias_and_lua_export_parameter_hints() {
     let temp = TempProject::new("required-module-alias-inlay-hints");
     let source = r#"local Functions = require("functions")
@@ -294,7 +288,6 @@ return {
     }));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_filters_to_requested_range() {
     let uri = "file:///tmp/ranged-inlay-hints.luau";
     let source = r#"type Player = { hp: number }

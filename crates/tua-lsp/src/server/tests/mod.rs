@@ -10,11 +10,8 @@ use tua_core::{
     SourcePosition,
 };
 
-#[cfg(feature = "luau-migration-spike")]
 mod adopted_file_rename;
-#[cfg(feature = "luau-migration-spike")]
 mod adopted_luau;
-#[cfg(feature = "luau-migration-spike")]
 mod adopted_member_ranking;
 mod assets;
 mod audio_graph;
@@ -23,7 +20,6 @@ mod completion;
 mod config;
 mod diagnostics;
 mod document_features;
-#[cfg(feature = "luau-migration-spike")]
 mod ecs_graph;
 mod formatting;
 mod hover;
@@ -31,16 +27,13 @@ mod inlay_hints;
 mod inline_completion;
 mod inspector;
 mod localization;
-#[cfg(feature = "luau-migration-spike")]
 mod model_completion;
 mod module_graph;
-#[cfg(feature = "luau-migration-spike")]
 mod native_generic_navigation;
 mod navigation;
 mod object_pool_graph;
 mod project_layout;
 mod recovery;
-#[cfg(feature = "luau-migration-spike")]
 mod save_contracts;
 mod scheduling;
 mod semantic_tokens;

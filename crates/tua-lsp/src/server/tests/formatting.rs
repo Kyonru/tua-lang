@@ -58,7 +58,6 @@ fn formatting_returns_null_for_parse_errors() {
     assert_eq!(response_with_id(server.output(), 2)["result"], Value::Null);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     let temp = TempProject::new("loose-luau-formatting");
@@ -99,7 +98,6 @@ fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     assert_eq!(response_with_id(server.output(), 6)["result"], Value::Null);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn loose_luau_format_does_not_inherit_an_unrelated_workspace_profile() {
     let temp = TempProject::new("loose-luau-format-profile");
@@ -377,7 +375,6 @@ fn formatting_lua_documents_preserves_luajit_literals_and_labels() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn formatting_requires_converting_formerly_typed_lua() {
     let temp = TempProject::new("formatting-typed-lua");
     temp.write("tua.toml", "source = \"src\"\nextension = \"lua\"\n");

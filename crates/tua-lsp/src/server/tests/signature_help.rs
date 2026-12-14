@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_known_function_signature() {
     let uri = "file:///tmp/signature-help.luau";
     let source = r#"type Player = { hp: number }
@@ -59,7 +58,6 @@ damage(player,
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_displays_generic_binders_and_instantiated_call_types() {
     let project = TempProject::new("adopted-generic-signatures");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -89,7 +87,6 @@ return number, text
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_native_function_alias_names_and_typed_varargs() {
     let uri = "file:///tmp/native-function-type-signature-help.luau";
     let source = r#"type Handler = (value: number, ...string) -> string
@@ -122,7 +119,6 @@ handler(1,
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn nested_prototype_timer_keeps_checked_completion_and_signature_after_edits() {
     let project = TempProject::new("prototype-timer-contract");
     let timer = r#"type TimerState = {
@@ -197,7 +193,6 @@ assert(not ran)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_signal_event_payload_signature() {
     let project = TempProject::new("signal-signature-help");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -240,7 +235,6 @@ events:emit("player.hit",
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signal_emit_signature_tracks_names_from_unannotated_cross_module_listeners() {
     let project = TempProject::new("signal-signature-listener-names");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -295,7 +289,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_accepts_trigger_context() {
     let project = TempProject::new("signature-help-trigger");
     let uri = &project.uri_for("main.luau");
@@ -319,7 +312,6 @@ local result = damage(
     assert_eq!(response["result"]["activeParameter"], 0);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_accepts_retrigger_context() {
     let project = TempProject::new("signature-help-retrigger");
     let uri = &project.uri_for("main.luau");
@@ -342,7 +334,6 @@ damage(10,
     assert_eq!(response["result"]["activeParameter"], 1);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_retrigger_recomputes_outer_call_after_nested_close() {
     let project = TempProject::new("signature-help-retrigger-nested-close");
     let uri = &project.uri_for("main.luau");
@@ -375,7 +366,6 @@ wrap(load("asset.png")
     assert_eq!(response["result"]["activeParameter"], 0);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_lua_doc_overloads() {
     let project = TempProject::new("stock-luacats-signature-overload");
     project.write(
@@ -452,7 +442,6 @@ Loader.load("assets/jump.wav",
     assert_eq!(result["activeParameter"], 0);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_love_overloads_and_parameter_docs() {
     let project = TempProject::new("signature-help-love-overloads");
     project.write(
@@ -517,7 +506,6 @@ fn signature_help_returns_love_overloads_and_parameter_docs() {
     assert!(signature["documentation"].is_null());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_lua_and_required_module_signatures() {
     let temp = TempProject::new("signature-help-modules");
     let source = r#"local Player = require("./player")
@@ -568,7 +556,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_signature_keeps_aliases_and_docs_after_unsaved_dependency_edits() {
     let temp = TempProject::new("signature-import-edits");
     let source = "local Player = require('player')\nlocal player = Player.makePlayer(\n";
@@ -613,7 +600,6 @@ return { makePlayer = makePlayer }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn scene3d_placement_exposes_world_methods_and_guarded_hit_fields() {
     let project = TempProject::new("scene3d-placement-signature");
     project.write(
@@ -719,7 +705,6 @@ if hit then print(hit.normal.y) end
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn authored_scene3d_shadow_cannot_reuse_the_bundled_documentation() {
     let project = TempProject::new("scene3d-shadow-signature");
     project.write(

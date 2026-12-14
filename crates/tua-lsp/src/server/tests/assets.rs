@@ -99,7 +99,6 @@ fn asset_inventory_excludes_configured_output_copies() {
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn stock_asset_inventory_follows_luajit_sources_and_current_overlays() {
     let temp = TempProject::new("stock-asset-inventory");

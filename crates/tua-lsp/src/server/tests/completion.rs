@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn audio_design_global_completes_and_hovers_without_a_source_import() {
     let project = TempProject::new("audio-design-global");
     let source =
@@ -27,7 +26,6 @@ fn audio_design_global_completes_and_hovers_without_a_source_import() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn colon_completion_keeps_callable_members_and_omits_data_fields() {
     let temp = TempProject::new("colon-callable-members");
     let uri = temp.uri_for("src/main.luau");
@@ -54,7 +52,6 @@ local _value = thing.value
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_inferred_receiver_members_inside_methods() {
     let uri = "file:///tmp/receiver-completion.luau";
     let source = r#"
@@ -192,7 +189,6 @@ fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_replaces_typed_identifier_and_input_source_prefixes() {
     let uri = "file:///tmp/completion-replacement.luau";
     let source = r#"local playerName = 1
@@ -235,7 +231,6 @@ local controls = input({
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_completion_sequence_ranking() {
     let temp = TempProject::new("configuration-completion-sequence-ranking");
     let source = r#"type Playback = { pause: number, play: number, stop: number }
@@ -282,7 +277,6 @@ local current = sprite.
     assert_completion_labels(server.output(), 4, ["pause", "play", "stop"]);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_multi_token_completion() {
     let temp = TempProject::new("configuration-completion-multi-token");
     let source = "local velocity = \n";
@@ -330,7 +324,6 @@ fn did_change_configuration_can_enable_multi_token_completion() {
     assert!(!completion_labels(server.output(), 4).contains(&"vec2(0, 0)"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_type_aliases_and_table_fields() {
     let uri = "file:///tmp/completion.luau";
     let source = r#"type Position = { x: number, y: number }
@@ -366,7 +359,6 @@ local field = player.hp
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_preserves_fields_from_a_thousand_field_table() {
     const FIELD_COUNT: usize = 1_000;
 
@@ -403,7 +395,6 @@ fn completion_preserves_fields_from_a_thousand_field_table() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_persisted_adaptive_stats_and_can_reset_them() {
     let temp = TempProject::new("adaptive-completion-stats");
     let source = r#"type Playback = { pause: number, play: number, stop: number }
@@ -500,7 +491,6 @@ print(selected, description)
     assert_eq!(entries[0]["call_count"], 0);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_module_label_details() {
     let temp = TempProject::new("module-label-details");
     let source = "local Module = require(\"pla\")\nreturn Module\n";
@@ -535,7 +525,6 @@ fn completion_returns_module_label_details() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_indexes_module_paths_from_the_configured_output_root() {
     let temp = TempProject::new("output-module-completion");
     let source = r#"type Runtime = typeof(require("runtime"))
@@ -563,7 +552,6 @@ return runtime
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_output_modules_update_snapshot_backed_completion_inventory() {
     let temp = TempProject::new("watched-output-module-completion");
     let source = "return require(\"wat\")\n";
@@ -596,7 +584,6 @@ fn watched_output_modules_update_snapshot_backed_completion_inventory() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn project_import_completion_is_scoped_to_the_active_workspace() {
     let game = TempProject::new("module-completion-game");
     let tools = TempProject::new("module-completion-tools");
@@ -624,7 +611,6 @@ fn project_import_completion_is_scoped_to_the_active_workspace() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_indexes_sibling_modules_without_a_project_config() {
     let temp = TempProject::new("configless-module-completion");
     let source = "local player = require('pla')\nreturn player\n";
@@ -644,7 +630,6 @@ fn completion_indexes_sibling_modules_without_a_project_config() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn configless_completion_indexes_siblings_of_a_nested_open_document() {
     let temp = TempProject::new("configless-nested-module-completion");
     let source = "local player = require('game.player')\nreturn player.health\n";
@@ -672,7 +657,6 @@ fn configless_completion_indexes_siblings_of_a_nested_open_document() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn closing_an_unsaved_document_removes_its_module_completion() {
     let temp = TempProject::new("unsaved-module-close-completion");
     let main_source = r#"local Ghost = require("gho")"#;
@@ -697,7 +681,6 @@ fn closing_an_unsaved_document_removes_its_module_completion() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn identifier_completion_reuses_current_file_and_project_facts() {
     let temp = TempProject::new("identifier-completion-fast-path");
     let uri = temp.uri_for("src/main.tua");
@@ -732,7 +715,6 @@ fn identifier_completion_reuses_current_file_and_project_facts() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn triggered_field_completion_checks_only_the_open_document() {
     let temp = TempProject::new("field-completion-fast-path");
     let uri = temp.uri_for("src/main.tua");
@@ -767,7 +749,6 @@ fn triggered_field_completion_checks_only_the_open_document() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn invoked_structural_completion_survives_an_incomplete_provider_edit() {
     let temp = TempProject::new("contract-incomplete-invoked-completion");
     let main_uri = temp.uri_for("src/main.tua");
@@ -813,7 +794,6 @@ return tick
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_type_names_complete_in_annotations_and_incomplete_generic_arguments() {
     let temp = TempProject::new("structural-type-completion");
     let main_uri = temp.uri_for("src/main.tua");
@@ -857,7 +837,6 @@ type Box = Wrapper<contracts.Re"#;
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn generic_structural_constraint_survives_incomplete_function_edits() {
     let temp = TempProject::new("generic-contract-incomplete-completion");
     let main_uri = temp.uri_for("src/main.tua");
@@ -907,7 +886,6 @@ local function inspect<T>(value: T & Readable)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_survives_incomplete_colon_after_valid_open() {
     let uri = "file:///tmp/recovered-completion.luau";
     let valid = r#"local Account = {}
@@ -932,7 +910,6 @@ local account = setmetatable({ balance = 50 }, Account)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn fast_completion_uses_last_valid_facts_while_an_unrelated_edit_is_incomplete() {
     let uri = "file:///tmp/recovered-fast-completion.luau";
     let valid = r#"type Player = {
@@ -957,7 +934,6 @@ local player: Player = { hp = 100, name = "Ada" }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn type_errors_do_not_suppress_completion() {
     let uri = "file:///tmp/type-error-completion.luau";
     let source = r#"type Player = { hp: number }
@@ -974,7 +950,6 @@ player.
     assert_completion_labels(server.output(), 2, ["hp"]);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_lua_doc_tags_types_and_snippets() {
     let uri = "file:///tmp/doc-completion.luau";
     let source = r#"type Player = { hp: number }
@@ -1030,7 +1005,6 @@ end
     assert_completion_labels(&output, 2, ["Player", "SpritePlayer"]);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn native_annotation_tags_use_current_comment_tokens_during_incomplete_edits() {
     let source = "local text = [=[\n---@ge\n---@cast phantom string\n]=]\n\
@@ -1069,7 +1043,6 @@ fn native_annotation_tags_use_current_comment_tokens_during_incomplete_edits() {
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_stock_lua_doc_completion_uses_current_authored_alias_names() {
     let project = TempProject::new("native-editor-annotation-types");
@@ -1095,7 +1068,6 @@ fn adopted_stock_lua_doc_completion_uses_current_authored_alias_names() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_is_quiet_for_any_and_unknown_field_receivers() {
     let temp = TempProject::new("quiet-field-completion");
     let uri = temp.uri_for("src/main.tua");
@@ -1116,7 +1088,6 @@ local unknown_field = missing.value
     assert_completion_labels(&output, 3, []);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_lua_and_love_items() {
     let uri = "file:///tmp/lua-completion.luau";
     let source = r#"local player = image "assets/player.png"
@@ -1146,7 +1117,6 @@ player:setFilter("")
     }
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_love_function_call_snippets_from_signatures() {
     let project = TempProject::new("love-function-snippet");
     project.write(
@@ -1218,7 +1188,6 @@ local drawCircle = love.graphics.cir
     assert!(circle.get("insertTextFormat").is_none());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_love_enum_values_for_typoed_string_arguments() {
     let project = TempProject::new("love-draw-mode-completion");
     project.write(
@@ -1252,7 +1221,6 @@ end
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_signal_event_names_in_string_arguments() {
     let project = TempProject::new("adopted-signal-event-completion");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1275,7 +1243,6 @@ events:emit("pla")
     assert_eq!(edit["newText"], "player.hit");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_generated_love_api_enum_and_type_items() {
     let uri = "file:///tmp/generated-love-api-completion.luau";
     let source = r#"local file = love.filesystem.newFile("save.txt")
@@ -1299,7 +1266,6 @@ love.graphics.setBlendMode("scr")
     assert_eq!(range_text(source, &screen["textEdit"]["range"]), "\"scr\"");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_sort_text_preserves_server_ranking() {
     let uri = "file:///tmp/ranked-completion.luau";
     let source = r#"local rankFar = 1
@@ -1329,7 +1295,6 @@ return value, angle
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_love_callback_snippet_and_conf_fields() {
     let temp = TempProject::new("love-callback-completion");
     temp.write(
@@ -1420,7 +1385,6 @@ end
     assert_eq!(callback["textEdit"]["newText"], "update");
     assert!(callback["insertTextFormat"].is_null());
 }
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_stock_member_prefix_preserves_diagnostics_and_resolves_completion() {
     let project = TempProject::new("adopted-stock-member-prefix");
@@ -1456,7 +1420,6 @@ fn adopted_stock_member_prefix_preserves_diagnostics_and_resolves_completion() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_items_can_be_resolved_for_documentation() {
     let uri = "file:///tmp/resolve-completion.luau";
     let source = "local value = math.si\n";
@@ -1489,7 +1452,6 @@ fn completion_items_can_be_resolved_for_documentation() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_uses_latest_snapshot_after_edits() {
     let uri = "file:///tmp/resolve-after-edit.luau";
     let source = "--- First description.\nlocal function damage(amount: number)\n  return amount\nend\nlocal call = dam\n";
@@ -1513,7 +1475,6 @@ fn completion_resolve_uses_latest_snapshot_after_edits() {
     assert_eq!(resolved["documentation"]["value"], "Updated description.");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_enriches_project_symbols_and_snippets() {
     let uri = "file:///tmp/resolve-project-symbols.luau";
     let source = r#"type Player = { hp: number }
@@ -1590,7 +1551,6 @@ end
         .contains("description placeholders"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_auto_imported_exported_functions() {
     let temp = TempProject::new("auto-import-completion");
     let main = "local made = make\n";
@@ -1640,7 +1600,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_auto_imports_exported_types_in_type_positions() {
     let temp = TempProject::new("type-auto-import-completion");
     let main = "local player: Pla = { name = \"Ada\", health = 100 }\nreturn player\n";
@@ -1700,7 +1659,6 @@ return interface()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_extends_or_reuses_existing_type_imports() {
     let temp = TempProject::new("type-auto-import-existing");
     let named = r#"type Room = index<typeof(require("./rooms")), "Room">
@@ -1768,7 +1726,6 @@ return Shared.version, player
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_auto_imports_reexported_type_aliases() {
     let temp = TempProject::new("type-auto-import-reexport");
     let main = "local player: Her = { name = \"Ada\" }\nreturn player\n";
@@ -1815,7 +1772,6 @@ return interface()
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_skips_auto_imports_for_single_character_prefixes() {
     let temp = TempProject::new("auto-import-short-prefix");
     let main = "local made = m\n";
@@ -1849,7 +1805,6 @@ return {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_adds_child_import_once() {
     let temp = TempProject::new("auto-import-resolve");
     let main = r#"--!strict
@@ -1909,7 +1864,6 @@ return {
     assert_eq!(resolved["documentation"]["value"], "Creates a player.");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_uses_project_import_for_parent_modules() {
     let temp = TempProject::new("auto-import-parent-module");
     let main = "local made = make\n";
@@ -1944,7 +1898,6 @@ return {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_reuses_existing_require_alias_for_auto_import() {
     let temp = TempProject::new("auto-import-existing-alias");
     let main = r#"local Functions = require("./player")
@@ -2025,45 +1978,6 @@ return Functions
     assert!(!completion_labels(server.output(), 7).contains(&"makeEnemy"));
 }
 #[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn completion_reuses_existing_import_alias_for_auto_import() {
-    let temp = TempProject::new("auto-import-existing-import-alias");
-    let main = r#"local Functions = import("./player")
-
-local made = make
-"#;
-    let player = r#"local function makePlayer(name: string)
-  return { name = name }
-end
-
-return {
-  makePlayer = makePlayer,
-}
-"#;
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/player.tua", player);
-
-    let main_uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "make"));
-
-    let completion = completion_with_label(server.output(), 2, "makePlayer");
-
-    assert_eq!(completion["insertText"], "Functions.makePlayer");
-
-    server.send(completion_resolve_request(3, completion));
-
-    let resolved = &response_with_id(server.output(), 3)["result"];
-
-    assert_eq!(resolved["insertText"], "Functions.makePlayer");
-    assert!(resolved.get("additionalTextEdits").is_none());
-}
-#[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_fields_from_required_modules() {
     let temp = TempProject::new("required-module-completion");
     let source = r#"local audio = require("audio")
@@ -2139,7 +2053,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn triggered_required_module_completion_uses_open_export_snapshot() {
     let temp = TempProject::new("open-required-module-completion");
     let main = "local audio = require(\"audio\")\nlocal value = audio.\n";
@@ -2165,7 +2078,6 @@ fn triggered_required_module_completion_uses_open_export_snapshot() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_and_local_hover_use_project_types_in_incomplete_documents() {
     let temp = TempProject::new("project-type-completion-incomplete");
     let source = r#"local LuaDocTypes = require("lua_doc_types")
@@ -2220,7 +2132,6 @@ return {
     }
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_and_definition_use_imported_function_return_alias_fields() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2280,7 +2191,6 @@ return {
     assert_definition_text(&output, 4, &functions_uri, functions, "hp");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_imported_function_return_alias_fields_while_typing() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2330,7 +2240,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_exported_ecs_component_payloads_for_world_get() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2395,7 +2304,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_inferred_unannotated_lua_factory_returns() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2444,7 +2352,6 @@ return Player
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inferred_factory_forwarder_keeps_record_members_across_files_and_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2514,7 +2421,6 @@ agent.
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_module_completion_keeps_numeric_fields_inside_callback() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2579,7 +2485,6 @@ print(world.width)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_unsaved_event_callback_member_inside_call() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2614,7 +2519,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_declared_record_payload_after_two_hop_import_and_edit() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2650,7 +2554,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn devex_event_field_hover_and_empty_body_edit_preserve_context() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2690,7 +2593,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_parameter_completion_survives_unsaved_partial_access() {
     let uri = "file:///tmp/structural-parameter.luau";
     let source = r#"type Item = { dead: boolean }
@@ -2715,7 +2617,6 @@ return inspect
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_indexed_record_receivers_in_unsaved_buffers() {
     let project = TempProject::new("standalone-indexed-record-completion");
     let workspace = TempProject::new("standalone-indexed-record-unrelated-workspace");
@@ -2737,7 +2638,6 @@ fn completion_recovers_indexed_record_receivers_in_unsaved_buffers() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn invoked_completion_keeps_project_autoimports_and_resolve_edits() {
     let temp = TempProject::new("invoked-auto-import-parity");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

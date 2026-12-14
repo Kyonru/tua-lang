@@ -197,7 +197,7 @@ lsp-features-smoke: ## Exercise LSP correctness and latency against examples/fea
 
 .PHONY: editor-regression-smoke
 editor-regression-smoke: ## Gate typing freshness and closed/unopened module navigation through the real LSP server.
-	$(CARGO) test -p tua-lsp --features luau-migration-spike editor_regression
+	$(CARGO) test -p tua-lsp editor_regression
 	$(MAKE) lsp-features-smoke
 
 .PHONY: profile-lsp

@@ -1,13 +1,11 @@
 use super::*;
 
-#[cfg(feature = "luau-migration-spike")]
 use super::diagnostics::{
     assert_incompatible_update_contract, assert_missing_contract, structural_contract_project,
     NUMBER_UPDATE_CONTRACT, STRING_UPDATE_CONTRACT, UPDATE_CONTRACT_CONSUMER,
 };
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn large_document_diagnostics_publish_only_for_the_latest_revision() {
     let uri = "file:///tmp/large-native-diagnostics.luau";
     let filler = "-- representative source line\n".repeat(3_000);
@@ -41,7 +39,6 @@ fn large_document_diagnostics_publish_only_for_the_latest_revision() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
     let project = TempProject::new("large-project-native-diagnostics");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -84,7 +81,6 @@ fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn large_document_diagnostic_worker_publishes_without_coordinator_checking() {
     let uri = "file:///tmp/large-native-worker.luau";
     let source = format!(
@@ -110,7 +106,6 @@ fn large_document_diagnostic_worker_publishes_without_coordinator_checking() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
     let project = TempProject::new("inlay-interactive-completion");
     project.write(
@@ -162,7 +157,6 @@ fn enable_scheduled_local_inline_completion(server: &mut LspServer) {
     })));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_inline_test_document(name: &str) -> (TempProject, LspServer, String) {
     let project = TempProject::new(name);
     let source = "local value = 1\n";
@@ -181,12 +175,7 @@ fn adopted_inline_test_document(name: &str) -> (TempProject, LspServer, String) 
 
 fn pattern_corpus_project(name: &str) -> TempProject {
     let project = TempProject::new(name);
-    let manifest = if cfg!(feature = "luau-migration-spike") {
-        "language = 'luau'\nsource = 'src'\n"
-    } else {
-        "source = 'src'\n"
-    };
-    project.write("tua.toml", manifest);
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     project
 }
 
@@ -401,7 +390,6 @@ fn finishing_a_worker_leaves_room_for_new_input_before_draining_backlog() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn slow_diagnostics_reserve_capacity_for_client_requests() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -430,7 +418,6 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -469,7 +456,6 @@ fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn non_interactive_bursts_reserve_capacity_for_interactive_requests() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -581,7 +567,6 @@ fn newer_local_inline_request_cancels_the_older_request_for_the_same_document() 
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
     let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-protocols");
     let uri = uri.as_str();
@@ -630,7 +615,6 @@ fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_request_rejects_a_result_after_the_document_changes() {
     let (_project, mut server, uri) = adopted_inline_test_document("stale-standard-inline");
     let uri = uri.as_str();
@@ -726,7 +710,6 @@ fn disabled_local_inline_request_returns_without_queuing() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn speculative_worker_survives_a_panicking_request() {
     let (_project, mut server, uri) = adopted_inline_test_document("panicking-inline");
     let uri = uri.as_str();
@@ -768,7 +751,6 @@ fn speculative_worker_survives_a_panicking_request() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn newest_inline_bursts_remain_bounded_until_cancelled_workers_finish() {
     let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-burst");
     let uri = uri.as_str();
@@ -887,7 +869,6 @@ fn speculative_result_barrier_never_holds_edits_or_menu_completion() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn speculative_result_barrier_expires_without_a_worker_result() {
     let (_project, mut server, uri) = adopted_inline_test_document("speculative-timeout");
     let uri = uri.as_str();
@@ -943,7 +924,6 @@ fn speculative_barrier_defers_only_background_adoption() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn speculative_result_mailbox_bypasses_a_saturated_event_queue() {
     let (_project, mut server, uri) = adopted_inline_test_document("speculative-saturated-events");
     let uri = uri.as_str();
@@ -1150,7 +1130,6 @@ fn code_lens_resolution_yields_to_hover() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_lens_resolution_does_not_share_the_diagnostic_background_lane() {
     let project = TempProject::new("code-lens-lane");
     project.write(
@@ -1201,7 +1180,6 @@ fn shutdown_does_not_overtake_an_earlier_interactive_request() {
     assert_eq!(second["method"], "shutdown");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn typing_and_completion_preempt_a_running_background_request() {
     let uri = "file:///tmp/preemptible-completion.luau";
     let before = "local outside_function = { tick = 1 }\n";
@@ -1234,7 +1212,6 @@ fn typing_and_completion_preempt_a_running_background_request() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn editor_regression_fresh_inlay_hints_preempt_background_after_typing() {
     let uri = "file:///tmp/preemptible-inlay-hints.luau";
     let before = r#"type Player = { hp: number }
@@ -1285,7 +1262,6 @@ local player = makePlayer()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn request_worker_survives_a_large_incomplete_lua_block() {
     let output = std::thread::Builder::new()
         .name("tua-large-incomplete-test-coordinator".to_owned())
@@ -1340,7 +1316,6 @@ fn request_worker_survives_a_large_incomplete_lua_block() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_discards_a_stale_background_result() {
     let project = TempProject::new("stale-background");
     project.write(
@@ -1367,7 +1342,6 @@ fn did_change_discards_a_stale_background_result() {
         .iter()
         .any(|message| message["id"] == 2 && message.get("result").is_some()));
 }
-#[cfg(feature = "luau-migration-spike")]
 fn capture_due_diagnostic_workers(
     server: &mut LspServer,
     scheduler: &mut RequestScheduler,
@@ -1394,7 +1368,6 @@ fn capture_due_diagnostic_workers(
         .collect()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn worker_diagnostics(result: &scheduler::WorkerResult) -> &[Value] {
     result.test_response()["result"]
         .as_array()
@@ -1402,7 +1375,6 @@ fn worker_diagnostics(result: &scheduler::WorkerResult) -> &[Value] {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
     let project = structural_contract_project("in-flight-contract-close");
     project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1442,7 +1414,6 @@ fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
     let project = structural_contract_project("in-flight-contract-edit");
     project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1486,7 +1457,6 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
     let project = structural_contract_project("in-flight-contract-delete");
     project.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
@@ -1524,7 +1494,6 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn in_flight_structural_diagnostics_are_retried_after_dependency_create() {
     let project = structural_contract_project("in-flight-contract-create");
     let contract = project.uri_for("src/contracts.luau");
@@ -1649,7 +1618,6 @@ fn a_new_duplicate_does_not_join_a_cancelled_worker_job() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn active_typing_backlog_keeps_current_document_symbols() {
     let project = TempProject::new("native-background-symbols");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1678,7 +1646,6 @@ fn active_typing_backlog_keeps_current_document_symbols() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn active_typing_backlog_keeps_inlay_hint_responses() {
     let mut server = TestServer::new();
     let uri = "file:///tmp/background-inlay-hints.luau";
@@ -1732,7 +1699,6 @@ local player = makePlayer()
     }));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn current_file_requests_do_not_force_project_snapshot() {
     let temp = TempProject::new("current-file-native-structure");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1787,7 +1753,6 @@ end
     assert!(checked_active_file);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_queues_retained_diagnostics_without_checking_the_project() {
     let project = TempProject::new("open-retained-diagnostics");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1831,7 +1796,6 @@ fn did_open_queues_retained_diagnostics_without_checking_the_project() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
     let temp = TempProject::new("stock-no-legacy-warm");
     let config = "source = 'src'\n";
@@ -1868,36 +1832,6 @@ fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
     assert_eq!(warm["discovered"], 0);
     assert_eq!(warm["warmed"], 0);
     assert_eq!(warm["snapshotReadyRevision"], Value::Null);
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn workspace_warm_queue_prioritizes_an_open_file() {
-    let temp = TempProject::new("warm-open-priority");
-    let main_source = "local main: number = 1\n";
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", main_source);
-    temp.write("src/other.tua", "local other: number = 2\n");
-
-    let main_uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main_source));
-
-    let work = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("open file should be queued for warming");
-
-    match work {
-        WorkspaceWarmWork::Files { files, .. } => {
-            assert_eq!(files[0].0, temp.path.join("src/main.tua"));
-            assert_eq!(files[0].1, tua_core::AnalysisWarmPriority::High);
-        }
-        WorkspaceWarmWork::Snapshot { .. } => panic!("files must warm before the snapshot"),
-    }
 }
 
 #[test]
@@ -2254,7 +2188,6 @@ fn idle_server_builds_and_reports_the_project_pattern_corpus() {
         .is_some_and(|bytes| bytes > 0));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_project_patterns_follow_current_native_module_aliases() {
     let project = TempProject::new("adopted-pattern-alias");
@@ -2355,7 +2288,6 @@ fn adopted_project_patterns_follow_current_native_module_aliases() {
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_statistical_patterns_use_opt_in_background_work() {
     let project = TempProject::new("adopted-statistical-patterns");
@@ -2396,175 +2328,6 @@ fn adopted_statistical_patterns_use_opt_in_background_work() {
 }
 
 #[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn workspace_warm_batches_files_without_starving_open_file_priority() {
-    let temp = TempProject::new("warm-file-batches");
-    let main_source = "local main: number = 1\n";
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", main_source);
-    for index in 0..40 {
-        temp.write(
-            &format!("src/module_{index:02}.tua"),
-            &format!("return {{ value = {index} }}\n"),
-        );
-    }
-
-    let main_uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main_source));
-
-    let first = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("the first warm batch should exist");
-    let WorkspaceWarmWork::Files { files, .. } = first else {
-        panic!("files must warm before the snapshot");
-    };
-
-    assert_eq!(files.len(), WORKSPACE_WARM_BATCH_SIZE);
-    assert_eq!(files[0].0, temp.path.join("src/main.tua"));
-    assert_eq!(files[0].1, tua_core::AnalysisWarmPriority::High);
-
-    let second = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("the remaining warm batch should exist");
-    let WorkspaceWarmWork::Files { files, .. } = second else {
-        panic!("remaining files must warm before the snapshot");
-    };
-    assert_eq!(files.len(), 9);
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn idle_workspace_warm_adopts_files_and_prepares_the_project_snapshot() {
-    let temp = TempProject::new("idle-workspace-warm");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local main: number = 1\n");
-    temp.write("src/other.lua", "local other = 2\nreturn other\n");
-
-    let mut initialize = initialize_with_root(1, temp.uri());
-    initialize["params"]["capabilities"] = json!({
-        "workspace": {
-            "inlayHint": { "refreshSupport": true },
-            "semanticTokens": { "refreshSupport": true }
-        }
-    });
-    let output = run_chunked_messages(vec![
-        (Duration::ZERO, vec![initialize]),
-        (Duration::from_millis(300), vec![cache_stats_request(100)]),
-    ]);
-    let warm = &response_with_id(&output, 100)["result"]["workspaceWarm"];
-
-    assert_eq!(warm["discovered"].as_u64(), Some(2));
-    assert_eq!(warm["warmed"].as_u64(), Some(2));
-    assert_eq!(warm["queuedHigh"].as_u64(), Some(0));
-    assert_eq!(warm["queuedLow"].as_u64(), Some(0));
-    assert!(warm["snapshotReadyRevision"].is_number());
-    assert!(output
-        .iter()
-        .any(|message| message["method"] == "workspace/inlayHint/refresh"));
-    assert!(output
-        .iter()
-        .any(|message| message["method"] == "workspace/semanticTokens/refresh"));
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn cache_stats_reports_a_terminal_workspace_snapshot_failure() {
-    let mut server = TestServer::new();
-    server.server.workspace_warm.enabled = true;
-    let revision = server.server.analysis.revision();
-    let work = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("the workspace snapshot should be queued");
-
-    assert!(matches!(
-        work,
-        WorkspaceWarmWork::Snapshot {
-            revision: work_revision
-        } if work_revision == revision
-    ));
-    server.server.finish_workspace_warm(&work, None, false);
-    server.send(cache_stats_request(100));
-
-    let warm = &response_with_id(server.output(), 100)["result"]["workspaceWarm"];
-    assert_eq!(warm["snapshotReadyRevision"], Value::Null);
-    assert_eq!(warm["snapshotFailedRevision"].as_u64(), Some(revision));
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn edit_rejects_and_requeues_a_stale_workspace_warm_result() {
-    let uri = "file:///tmp/stale-workspace-warm.tua";
-    let before = "local value = 1\n";
-    let after = "local value = 2\n";
-    let mut server = TestServer::new();
-
-    server.send_without_drain(did_open(uri, before));
-    let work = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("opened file should be queued");
-    let warmed = server.server.analysis.clone();
-    let WorkspaceWarmWork::Files { files, .. } = &work else {
-        panic!("opened file should warm before the snapshot");
-    };
-    let (path, priority) = &files[0];
-
-    assert!(warmed.warm_file(path, *priority));
-    server.send_without_drain(did_change(uri, after, 2));
-    server
-        .server
-        .finish_workspace_warm(&work, Some(&warmed), true);
-
-    assert_eq!(server.server.workspace_warm.stale_results, 1);
-    let retried = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("stale file should be requeued");
-    assert!(matches!(
-        retried,
-        WorkspaceWarmWork::Files { ref files, .. }
-            if files.iter().any(|(_, priority)| *priority == tua_core::AnalysisWarmPriority::High)
-    ));
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn shutdown_abandons_internal_background_jobs() {
-    let uri = "file:///tmp/shutdown-workspace-warm.tua";
-    let large_uri = "file:///tmp/shutdown-fast-diagnostics.tua";
-    let mut server = LspServer::default();
-    let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-
-    server.handle_message(did_open(uri, "local value = 1\n"));
-
-    assert!(scheduler.dispatch_next_workspace_warm(&mut server));
-    assert!(scheduler.has_in_flight());
-
-    scheduler.abandon_internal_background();
-
-    assert!(!scheduler.has_in_flight());
-
-    let large = "-- representative source line\n".repeat(3_000);
-    server.handle_message(did_open(large_uri, &large));
-    assert!(scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now()));
-    assert!(scheduler.has_in_flight());
-
-    scheduler.abandon_internal_background();
-
-    assert!(!scheduler.has_in_flight());
-}
-
-#[test]
-#[cfg(feature = "luau-migration-spike")]
 fn shutdown_abandons_adopted_pattern_corpus_work() {
     let project = TempProject::new("shutdown-adopted-pattern-work");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -2676,7 +2439,6 @@ fn reader_preserves_the_document_version_seen_by_each_request() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
     let uri = "file:///tmp/save-responsive.luau";
     let other = "file:///tmp/save-unrelated.luau";
@@ -2703,7 +2465,6 @@ fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn save_diagnostics_are_discarded_after_a_newer_edit() {
     let uri = "file:///tmp/save-stale.luau";
     let mut server = LspServer::default();

@@ -88,7 +88,6 @@ fn document_symbol_unknown_document_returns_empty_array() {
 #[test]
 fn stock_luajit_document_structure_only_uses_current_parse() {
     assert_stock_luajit_document_structure(Some("source = 'src'\n"));
-    #[cfg(feature = "luau-migration-spike")]
     {
         assert_stock_luajit_document_structure(Some("language = 'luau'\nsource = 'src'\n"));
         assert_stock_luajit_document_structure(None);
@@ -175,7 +174,6 @@ return { read = read }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn stock_luajit_document_links_follow_authored_require_sites_and_shadows() {
     let source = r#"local serial = 1ULL
 local modules = { "🧪", require([=[shared.data]=]) }
@@ -229,7 +227,6 @@ return { ready = true }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standalone_luajit_document_links_respect_the_single_buffer_scope() {
     let project = TempProject::new("standalone-luajit-links");
     project.write("workspace/tua.toml", "language = 'luau'\n");

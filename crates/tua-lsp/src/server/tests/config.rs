@@ -121,7 +121,6 @@ fn config_code_action_fixes_unknown_key_suggestions() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_project_configuration_reports_overlay_errors_and_offers_schema_edits() {
     let project = TempProject::new("adopted-configuration-diagnostics");
     let saved = "language = \"luau\"\n";

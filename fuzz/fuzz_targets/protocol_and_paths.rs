@@ -4,7 +4,6 @@ use std::path::{Component, Path};
 
 fuzz_target!(|data: &[u8]| {
     tua_lsp::fuzz_transport(data);
-    #[cfg(feature = "luau-migration-spike")]
     verify_native_cursor(data);
     let root = Path::new("/tua-fuzz-root");
     let name = String::from_utf8_lossy(data);
@@ -17,7 +16,6 @@ fuzz_target!(|data: &[u8]| {
     }
 });
 
-#[cfg(feature = "luau-migration-spike")]
 fn verify_native_cursor(data: &[u8]) {
     use std::path::PathBuf;
     use tua_core::{

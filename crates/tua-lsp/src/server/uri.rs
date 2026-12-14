@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-#[cfg(feature = "luau-migration-spike")]
 use tua_core::analysis::luau_standalone::UNTITLED_SOURCE_ROOT;
 use tua_core::{file_uri_from_path, path_from_file_uri};
 
@@ -56,7 +55,6 @@ fn workspace_folders_from_value(value: &Value) -> Option<Vec<PathBuf>> {
 }
 
 pub(super) fn uri_from_path(path: &Path) -> String {
-    #[cfg(feature = "luau-migration-spike")]
     if let Some(uri) = untitled_uri_from_path(path) {
         return uri;
     }
@@ -64,7 +62,6 @@ pub(super) fn uri_from_path(path: &Path) -> String {
 }
 
 pub(super) fn path_from_uri(uri: &str) -> PathBuf {
-    #[cfg(feature = "luau-migration-spike")]
     if is_untitled_uri(uri) {
         use std::fmt::Write as _;
 
@@ -81,10 +78,9 @@ pub(super) fn path_from_uri(uri: &str) -> PathBuf {
 }
 
 pub(super) fn is_untitled_uri(uri: &str) -> bool {
-    cfg!(feature = "luau-migration-spike") && uri.starts_with("untitled:")
+    uri.starts_with("untitled:")
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn untitled_uri_from_path(path: &Path) -> Option<String> {
     if path.parent()? != Path::new(UNTITLED_SOURCE_ROOT) || path.extension()? != "luau" {
         return None;

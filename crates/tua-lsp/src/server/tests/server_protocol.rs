@@ -254,7 +254,6 @@ fn initialize_advertises_pull_diagnostics_when_supported() {
     assert_eq!(provider["workspaceDiagnostics"], false);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn health_request_reports_server_revision_queues_cache_and_latency() {
     let project = TempProject::new("server-health-native");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -418,7 +417,6 @@ fn trace_summarizes_noisy_editor_background_requests() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn debug_trace_logs_typing_and_completion_state() {
     let project = TempProject::new("debug-trace-native");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

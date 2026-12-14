@@ -1,18 +1,10 @@
 //! Shader compilation has its own idle worker; interactive requests never wait for LOVE.
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::analysis::AnalysisSnapshot;
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::protocol::lsp_diagnostic_from_core;
 use super::protocol::publish_diagnostics;
 use super::scheduler::ServerEvent;
 use super::uri::path_from_uri;
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::uri::uri_from_path;
 use super::LspServer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-#[cfg(not(feature = "luau-migration-spike"))]
-use std::path::PathBuf;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, Instant};
 use tua_core::shader_validation::{validation_diagnostics, ShaderValidator};
@@ -28,17 +20,11 @@ pub(super) struct ShaderState {
     observed_revision: u64,
     diagnostics: BTreeMap<String, Vec<Value>>,
     last_note: Option<String>,
-    #[cfg(feature = "luau-migration-spike")]
     native_cancel: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
 
 struct Job {
     generation: u64,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    legacy: Option<AnalysisSnapshot>,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    overlays: BTreeMap<PathBuf, String>,
-    #[cfg(feature = "luau-migration-spike")]
     adopted: Option<(
         super::analysis::AnalysisHost,
         super::configuration::WorkspaceSettings,
@@ -56,7 +42,6 @@ pub(super) struct ShaderResult {
 pub(super) struct ShaderWorker {
     sender: Option<SyncSender<Job>>,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(feature = "luau-migration-spike")]
     native_cancel: std::sync::Mutex<Option<tua_core::analysis::luau_spike::LuauCancellation>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -78,7 +63,6 @@ impl ShaderWorker {
                     if let Some(error) = &job.error {
                         return Err(error.clone());
                     }
-                    #[cfg(feature = "luau-migration-spike")]
                     let adopted = job
                         .adopted
                         .as_ref()
@@ -86,17 +70,9 @@ impl ShaderWorker {
                             host.complete_shader_batch(settings, cancellation)
                         })
                         .transpose()?;
-                    #[cfg(not(feature = "luau-migration-spike"))]
-                    let requests = match &job.legacy {
-                        Some(snapshot) => snapshot.shader_requests(&job.overlays)?,
-                        None => Vec::new(),
-                    };
-                    #[cfg(feature = "luau-migration-spike")]
                     let requests = adopted
                         .as_ref()
                         .map_or(&[][..], |batch| batch.requests.as_slice());
-                    #[cfg(not(feature = "luau-migration-spike"))]
-                    let requests = requests.as_slice();
                     tua_core::shader_validation::check_request_limits(requests)?;
                     let inputs: Vec<_> = requests
                         .iter()
@@ -125,7 +101,6 @@ impl ShaderWorker {
                         };
                     let mut diagnostics = BTreeMap::<String, Vec<Value>>::new();
                     for diagnostic in validation_diagnostics(requests, &outcomes) {
-                        #[cfg(feature = "luau-migration-spike")]
                         if let Some(adopted) = adopted
                             .as_ref()
                             .filter(|batch| batch.owns(&diagnostic.file))
@@ -134,16 +109,6 @@ impl ShaderWorker {
                                 diagnostics.entry(uri).or_default().push(value);
                             }
                             continue;
-                        }
-                        #[cfg(not(feature = "luau-migration-spike"))]
-                        if let Some(snapshot) = &job.legacy {
-                            for diagnostic in snapshot.apply_shader_policy(vec![diagnostic]) {
-                                let source = snapshot.source(&diagnostic.file).unwrap_or("");
-                                diagnostics
-                                    .entry(uri_from_path(&diagnostic.file))
-                                    .or_default()
-                                    .push(lsp_diagnostic_from_core(diagnostic, source));
-                            }
                         }
                     }
                     Ok(diagnostics)
@@ -179,7 +144,6 @@ impl ShaderWorker {
         Self {
             sender: Some(sender),
             cancelled,
-            #[cfg(feature = "luau-migration-spike")]
             native_cancel: std::sync::Mutex::new(None),
             thread: Some(thread),
         }
@@ -196,13 +160,8 @@ impl ShaderWorker {
         // Adopted projects supply actual checked loader facts from the
         // retained upstream session. No legacy snapshot or second Lua
         // analysis is run to construct their GLSL validation work.
-        #[cfg(feature = "luau-migration-spike")]
         let mut error = None;
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let error = None;
-        #[cfg(feature = "luau-migration-spike")]
         let mut native_cancel = None;
-        #[cfg(feature = "luau-migration-spike")]
         let adopted = if server.analysis.project_model().is_some() {
             match tua_core::analysis::luau_spike::LuauCancellation::new() {
                 Ok(token) => {
@@ -217,37 +176,8 @@ impl ShaderWorker {
         } else {
             None
         };
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let legacy = server.analysis.has_legacy_projects().then(|| {
-            server
-                .analysis
-                .snapshot(&server.workspace_folders, &server.settings)
-        });
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let overlays = server
-            .analysis
-            .open_uris()
-            .into_iter()
-            .filter_map(|uri| {
-                let path = path_from_uri(&uri);
-                let extension = path.extension()?.to_str()?;
-                matches!(extension, "glsl" | "vert" | "frag" | "vs" | "fs")
-                    .then(|| {
-                        server
-                            .analysis
-                            .document_text(&uri)
-                            .map(|source| (path, source.to_owned()))
-                    })
-                    .flatten()
-            })
-            .collect();
         let job = Job {
             generation: server.shaders.generation,
-            #[cfg(not(feature = "luau-migration-spike"))]
-            legacy,
-            #[cfg(not(feature = "luau-migration-spike"))]
-            overlays,
-            #[cfg(feature = "luau-migration-spike")]
             adopted,
             error,
         };
@@ -258,7 +188,6 @@ impl ShaderWorker {
         {
             server.shaders.busy = true;
             server.shaders.due = None;
-            #[cfg(feature = "luau-migration-spike")]
             {
                 if let Ok(mut active) = self.native_cancel.lock() {
                     *active = native_cancel.clone();
@@ -281,7 +210,6 @@ impl LspServer {
 
     pub(super) fn queue_shaders(&mut self) {
         if self.shaders.enabled {
-            #[cfg(feature = "luau-migration-spike")]
             if let Some(cancel) = self.shaders.native_cancel.take() {
                 cancel.cancel();
             }
@@ -312,7 +240,6 @@ impl LspServer {
 
     pub(super) fn finish_shaders(&mut self, result: ShaderResult) -> Vec<Value> {
         self.shaders.busy = false;
-        #[cfg(feature = "luau-migration-spike")]
         {
             self.shaders.native_cancel = None;
         }
@@ -380,7 +307,6 @@ impl Drop for ShaderWorker {
     fn drop(&mut self) {
         self.cancelled
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        #[cfg(feature = "luau-migration-spike")]
         if let Ok(mut active) = self.native_cancel.lock() {
             if let Some(cancel) = active.take() {
                 cancel.cancel();

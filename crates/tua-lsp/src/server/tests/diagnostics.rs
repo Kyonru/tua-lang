@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn parse_error_after_a_prototype_points_to_the_original_document_line() {
     let uri = "file:///tmp/prototype-followed-by-incomplete-edit.luau";
     let source = r#"local Agent = {}
@@ -47,7 +46,6 @@ fn diagnostic_severities_round_trip_through_lsp() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn closed_audio_snapshot_field_error_reaches_pull_diagnostics() {
     let temp = TempProject::new("closed-audio-snapshot-field");
     let source = "local audio = audioSystem({})\nlocal snapshot = audio:snapshot()\nprint(snapshot.musicState)\n";
@@ -140,7 +138,6 @@ fn related_diagnostic_ranges_use_utf16_columns() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_diagnostics_underline_complete_identifier_tokens() {
     let project = TempProject::new("full-diagnostic-range");
     let source = "local unusedPlayer = 1\nprint(missingPlayer)\n";
@@ -167,7 +164,6 @@ fn code_diagnostics_underline_complete_identifier_tokens() {
     assert_eq!(range_text(source, &undefined["range"]), "missingPlayer");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_diagnostic_project(name: &str, source: &str) -> (TempProject, String) {
     let project = TempProject::new(name);
     project.write(
@@ -180,7 +176,6 @@ fn adopted_diagnostic_project(name: &str, source: &str) -> (TempProject, String)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_matching_core_diagnostics() {
     let source = "local hp: number = \"full\"\nprint(hp)\n";
     let (project, uri) = adopted_diagnostic_project("core-diagnostics", source);
@@ -203,7 +198,6 @@ fn did_open_publishes_matching_core_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_reports_a_structural_type_used_outside_its_scope() {
     let project = structural_contract_project("nested-structural-type-scope");
     let uri = project.uri_for("src/main.tua");
@@ -230,7 +224,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_reports_invalid_structural_parameter_types_without_cascade() {
     let project = structural_contract_project("invalid-structural-parameter-type");
     let unknown = r#"export type Missing = { decode: (input) -> () }
@@ -264,7 +257,6 @@ return valid
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_structural_contract_errors_are_published_in_the_implementing_file() {
     let project = structural_contract_project("cross-file-structural-conformance");
     project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -322,7 +314,6 @@ return valid, missing, bad
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_generic_structural_constraint_preserves_the_receiver_type() {
     let project = structural_contract_project("imported-generic-structural-constraint");
     let relay = r#"local contracts = require("./contracts")
@@ -381,7 +372,6 @@ return hp, invalid
     assert_hover_contains(&output, 3, "hp: number");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn diagnostic_range_text<'a>(source: &'a str, range: &Value) -> &'a str {
     use tua_core::analysis::luau_spike::{LuauBytePosition, LuauSpan};
     let byte_position = |point: &Value| {
@@ -396,14 +386,12 @@ fn diagnostic_range_text<'a>(source: &'a str, range: &Value) -> &'a str {
     .unwrap()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn structural_requirement_links(diagnostic: &Value) -> &[Value] {
     diagnostic["relatedInformation"]
         .as_array()
         .unwrap_or_else(|| panic!("missing structural requirements: {diagnostic:#?}"))
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn assert_structural_requirement(
     diagnostic: &Value,
     uri: &str,
@@ -424,7 +412,6 @@ fn assert_structural_requirement(
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_callback_replacement_links_to_the_local_requirement() {
     let project = structural_contract_project("local-structural-replacement");
     let source = r#"type Updatable = {
@@ -456,7 +443,6 @@ return actor
     assert_structural_requirement(&diagnostics[0], &uri, source, "Updatable", "update", 1);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn check_structural_callable_mismatch_matrix(replacement: bool) {
     let project = structural_contract_project("structural-signature-mismatches");
     let cases = [
@@ -552,19 +538,16 @@ fn check_structural_callable_mismatch_matrix(replacement: bool) {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_callback_mismatches_preserve_ranges_and_requirement_links() {
     check_structural_callable_mismatch_matrix(false);
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_callback_replacements_preserve_ranges_and_requirement_links() {
     check_structural_callable_mismatch_matrix(true);
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_intersection_errors_link_to_both_requirements_in_one_import() {
     let project = structural_contract_project("same-file-imported-structural-requirements");
     let contracts = r#"export type Updatable = {
@@ -618,7 +601,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_intersection_errors_link_to_requirements_in_each_import() {
     let project = structural_contract_project("cross-file-structural-requirements");
     let updatable =
@@ -670,7 +652,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn incomplete_structural_contract_keeps_the_checked_consumer_interface() {
     let temp = structural_contract_project("incomplete-structural-contract");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -729,7 +710,6 @@ fn incomplete_structural_contract_keeps_the_checked_consumer_interface() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn unsaved_consumer_contract_and_method_edits_refresh_diagnostics() {
     let temp = structural_contract_project("unsaved-consumer-contract-refresh");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -783,7 +763,6 @@ return particle
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn deleting_a_structural_contract_refreshes_consumer_diagnostics() {
     let temp = structural_contract_project("deleted-structural-contract");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -805,13 +784,10 @@ fn deleting_a_structural_contract_refreshes_consumer_diagnostics() {
     assert_missing_contract(&diagnostics, UPDATE_CONTRACT_CONSUMER, "./contracts");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(super) const NUMBER_UPDATE_CONTRACT: &str =
     "export type Updatable = { update: (number) -> () }\nreturn {}\n";
-#[cfg(feature = "luau-migration-spike")]
 pub(super) const STRING_UPDATE_CONTRACT: &str =
     "export type Updatable = { update: (string) -> () }\nreturn {}\n";
-#[cfg(feature = "luau-migration-spike")]
 pub(super) const UPDATE_CONTRACT_CONSUMER: &str = r#"local contracts = require("./contracts")
 local particle: contracts.Updatable = {
   update = function(dt)
@@ -821,7 +797,6 @@ local particle: contracts.Updatable = {
 return particle
 "#;
 
-#[cfg(feature = "luau-migration-spike")]
 fn assert_missing_update_method(diagnostics: &[Value], source: &str) {
     assert_eq!(diagnostic_codes(diagnostics), ["TL1100"]);
     assert!(
@@ -835,7 +810,6 @@ fn assert_missing_update_method(diagnostics: &[Value], source: &str) {
     assert_eq!(range_text(source, &diagnostics[0]["range"]), "{}");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn structural_contract_project(name: &str) -> TempProject {
     let project = TempProject::new(name);
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -843,7 +817,6 @@ pub(super) fn structural_contract_project(name: &str) -> TempProject {
     project
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn assert_missing_contract(diagnostics: &[Value], source: &str, module: &str) {
     let missing = diagnostics
         .iter()
@@ -863,7 +836,6 @@ pub(super) fn assert_missing_contract(diagnostics: &[Value], source: &str, modul
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn assert_incompatible_update_contract(diagnostics: &[Value], source: &str) {
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0]["code"], "TL1100");
@@ -880,7 +852,6 @@ pub(super) fn assert_incompatible_update_contract(diagnostics: &[Value], source:
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn creating_and_editing_a_structural_contract_refreshes_consumer_diagnostics() {
     let temp = structural_contract_project("created-structural-contract");
     let contracts_uri = temp.uri_for("src/contracts.luau");
@@ -915,7 +886,6 @@ fn creating_and_editing_a_structural_contract_refreshes_consumer_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn deleting_a_cyclic_type_import_discards_stale_diagnostics() {
     let project = structural_contract_project("cyclic-declaration-dependency-refresh");
     let left = r#"type B = index<typeof(require("./b")), "B">
@@ -1015,7 +985,6 @@ return a, b, result
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_requirement_locations_preserve_same_line_utf16_columns() {
     let project = structural_contract_project("structural-requirement-utf16");
     let contracts = "export type Updatable = { --[[😀]] update: (number) -> () }\nreturn {}\n";
@@ -1070,7 +1039,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn renaming_a_structural_contract_refreshes_consumer_diagnostics() {
     let temp = structural_contract_project("renamed-structural-contract");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1138,7 +1106,6 @@ fn renaming_a_structural_contract_refreshes_consumer_diagnostics() {
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn update_contract_interface(ty: &str) -> String {
     format!(
         r#"export type Updatable = {ty}
@@ -1153,7 +1120,6 @@ return interface()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn unsaved_structural_dependency_churn_refreshes_through_declaration_reexports() {
     let temp = structural_contract_project("structural-declaration-dependency-churn");
     let contracts = update_contract_interface("{ update: (number) -> () }");
@@ -1272,7 +1238,6 @@ fn unsaved_structural_dependency_churn_refreshes_through_declaration_reexports()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn restoring_a_structural_contract_cancels_stale_dependent_diagnostics() {
     let temp = structural_contract_project("cancel-stale-structural-diagnostics");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1310,7 +1275,6 @@ fn restoring_a_structural_contract_cancels_stale_dependent_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn closing_an_unsaved_structural_contract_drops_stale_consumer_diagnostics() {
     let temp = structural_contract_project("closed-structural-contract");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1353,7 +1317,6 @@ fn closing_an_unsaved_structural_contract_drops_stale_consumer_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn rapid_structural_contract_edits_publish_the_latest_incompatible_signature() {
     let temp = structural_contract_project("latest-structural-contract-diagnostics");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1395,7 +1358,6 @@ fn rapid_structural_contract_edits_publish_the_latest_incompatible_signature() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_structural_contract_churn_cancels_queued_consumer_diagnostics() {
     let temp = structural_contract_project("watched-structural-contract-churn");
     temp.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
@@ -1446,14 +1408,12 @@ fn watched_structural_contract_churn_cancels_queued_consumer_diagnostics() {
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 const UPDATE_CONTRACT_REEXPORT: &str = r#"local contracts = require("./contracts")
 export type Updatable = contracts.Updatable
 return {}
 "#;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn rapid_contract_and_reexport_edits_do_not_publish_stale_diagnostics() {
     let temp = structural_contract_project("rapid-structural-reexport-edits");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1508,7 +1468,6 @@ fn rapid_contract_and_reexport_edits_do_not_publish_stale_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_contract_diagnostics_follow_type_reexports() {
     let temp = structural_contract_project("structural-contract-type-reexport");
     temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
@@ -1532,7 +1491,6 @@ return particle, broken
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_structural_conformance_diagnostics_resolve_from_declarations() {
     let project = structural_contract_project("declaration-structural-diagnostics");
     let declaration = r#"export type Updatable = { update: (number) -> () }
@@ -1565,7 +1523,6 @@ return valid, missing
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn prototype_method_diagnostics_point_to_the_original_error_expression() {
     let uri = "file:///tmp/prototype-method-diagnostic.luau";
     let source = r#"local Agent = {}
@@ -1592,7 +1549,6 @@ return Agent
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_accepts_luau_continue_in_both_adopted_suffixes() {
     let project = TempProject::new("luau-continue-syntax");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1615,7 +1571,6 @@ fn did_open_accepts_luau_continue_in_both_adopted_suffixes() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_accepts_luau_array_annotations() {
     let uri = "file:///tmp/luau-arrays.luau";
     let mut server = TestServer::new();
@@ -1630,7 +1585,6 @@ fn did_open_accepts_luau_array_annotations() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_rejects_invalid_luau_array_indexed_assignments() {
     let uri = "file:///tmp/luau-array-assignment.luau";
     let source = "local actors: {number} = {}\n\nactors[1] = \"not a number\"\n";
@@ -1654,7 +1608,6 @@ fn did_open_rejects_invalid_luau_array_indexed_assignments() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_nested_type_mismatches_at_leaf_ranges() {
     let uri = "file:///tmp/nested-type-mismatch.luau";
     let source = r#"type Animation = { row: number }
@@ -1684,7 +1637,6 @@ configure({
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_uninitialized_local_arity_and_compound_diagnostics() {
     let uri = "file:///tmp/uninitialized-local.luau";
     let source = r#"local first, missing = 1
@@ -1741,7 +1693,6 @@ print(initialized)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_checks_the_refined_type_of_a_reassigned_local() {
     let uri = "file:///tmp/reassignment.luau";
     let source = r#"local score = 10
@@ -1763,7 +1714,6 @@ print(math.sin(score))
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_conflicting_signal_event_schemas() {
     let project = TempProject::new("signal-schema-diagnostics");
     project.write(
@@ -1795,7 +1745,6 @@ events:on("player.hit", function(_player: string, _damage: string) end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_object_pool_unreleased_acquire_diagnostic() {
     let project = TempProject::new("object-pool-lifecycle-diagnostics");
     project.write(
@@ -1830,7 +1779,6 @@ local leaked = bullets:acquire()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_keeps_ecs_handoff_pool_warning_actionable() {
     let project = TempProject::new("object-pool-ecs-handoff-diagnostics");
     project.write(
@@ -1875,7 +1823,6 @@ local forgotten = effects:acquire()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_callback_diagnostics() {
     let temp = TempProject::new("love-callback-diagnostics");
     temp.write(
@@ -1910,7 +1857,6 @@ end
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_method_argument_diagnostics() {
     let temp = TempProject::new("love-method-argument-diagnostics");
     let source = r#"local player = love.graphics.newImage("assets/player.png")
@@ -1941,7 +1887,6 @@ player:setFilter(123, "nearest")
         .is_some_and(|message| message.contains("number") && message.contains("\"nearest\"")));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_enum_string_argument_diagnostics() {
     let temp = TempProject::new("love-enum-argument-diagnostics");
     temp.write(
@@ -1970,7 +1915,6 @@ end
         .contains(r#""fill" | "line""#));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_conf_field_assignment_diagnostics() {
     let project = TempProject::new("love-conf-field-assignment");
     let source = r#"
@@ -2003,7 +1947,6 @@ end
         .contains("Type 'string' could not be converted into 'number?'"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_asset_path_diagnostics() {
     let temp = TempProject::new("missing-asset-diagnostics");
     let source = r#"
@@ -2038,7 +1981,6 @@ return player
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_asset_path_casing_diagnostics() {
     let temp = TempProject::new("asset-case-diagnostics");
     let source = r#"local player = image "assets/player.png"
@@ -2073,7 +2015,6 @@ return player
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_impossible_comparison_errors() {
     let uri = "file:///tmp/comparison.luau";
     let source = r#"local function recursive(a: string)
@@ -2097,7 +2038,6 @@ recursive("value")
     assert_eq!(range_text(source, &diagnostics[0]["range"]), "a == 1");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_uses_project_diagnostics_config() {
     let temp = TempProject::new("diagnostics-config");
 
@@ -2141,7 +2081,6 @@ undefined_variables = true
     }));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 const INPUT_UPDATE_SOURCE: &str = r#"local controller = input({ controls = { confirm = { "key:space" } } })
 
 function love.update(dt)
@@ -2152,7 +2091,6 @@ end
 "#;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_standard_rules_report_and_preserve_undefined_callback_variables() {
     let temp = TempProject::new("standard-rules-undefined-callback-variable");
 
@@ -2192,7 +2130,6 @@ rules = true
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_standard_rules_report_and_preserve_undefined_callback_variables() {
     let temp = TempProject::new("standard-rules-edited-undefined-callback-variable");
 
@@ -2228,7 +2165,6 @@ rules = true
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_republishes_empty_diagnostics_for_clean_document() {
     let source = "local hp: number = \"full\"\nprint(hp)\n";
     let (project, uri) = adopted_diagnostic_project("cleared-edit-diagnostics", source);
@@ -2252,7 +2188,6 @@ fn did_change_republishes_empty_diagnostics_for_clean_document() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn text_document_diagnostic_returns_same_codes_as_push_diagnostics() {
     let source = "local hp: number = \"full\"\n";
     let (temp, uri) = adopted_diagnostic_project("pull-diagnostics-parity", source);
@@ -2276,10 +2211,8 @@ fn text_document_diagnostic_returns_same_codes_as_push_diagnostics() {
 
     assert_eq!(document_diagnostic_items(server.output(), 2), push);
 }
-#[cfg(feature = "luau-migration-spike")]
 const MISSING_EDITOR_IMAGE: &str = "local sprite = image \"missing.png\"\nreturn sprite\n";
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_asset_diagnostic_project(name: &str, source: &str) -> (TempProject, String) {
     let project = TempProject::new(name);
     project.write(
@@ -2292,7 +2225,6 @@ fn adopted_asset_diagnostic_project(name: &str, source: &str) -> (TempProject, S
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_check_current_source_before_the_debounced_refresh() {
     let open = "return true\n";
     let (project, uri) = adopted_asset_diagnostic_project("pull-current-edit-diagnostics", open);
@@ -2328,7 +2260,6 @@ fn pull_diagnostics_check_current_source_before_the_debounced_refresh() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_after_refresh_are_complete_during_input_backlog() {
     let open = "return true\n";
     let (project, uri) = adopted_asset_diagnostic_project("pull-diagnostics-backlog", open);
@@ -2357,7 +2288,6 @@ fn pull_diagnostics_after_refresh_are_complete_during_input_backlog() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
     let source = "local hp: number = 10\nprint(hp)\n";
     let (project, uri) = adopted_diagnostic_project("incremental-diagnostics", source);
@@ -2405,7 +2335,6 @@ fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_replaces_syntax_diagnostics_with_checked_asset_diagnostics() {
     let incomplete = "local ready = (\n";
     let (project, uri) =
@@ -2470,7 +2399,6 @@ fn sequential_project_opens_do_not_flash_source_only_type_mismatches() {
     }
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_coalesces_diagnostics_until_the_latest_idle_window() {
     let open = "return true\n";
     let (project, uri) = adopted_asset_diagnostic_project("coalesced-native-diagnostics", open);
@@ -2544,7 +2472,6 @@ fn did_change_cancels_stale_slow_diagnostics_for_newer_versions() {
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_save_accepts_text_and_republishes_diagnostics() {
     let source = "local hp: number = 10\nprint(hp)\n";
     let edited = "local hp: number = \"full\"\nprint(hp)\n";
@@ -2605,7 +2532,6 @@ fn did_close_removes_document_and_clears_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn reserved_function_names_publish_specific_keyword_diagnostics() {
     let uri = "file:///tmp/reserved-function-name.luau";
     let mut server = TestServer::new();
@@ -2630,7 +2556,6 @@ fn reserved_function_names_publish_specific_keyword_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn multi_return_assignment_errors_keep_distinct_destination_ranges() {
     let uri = "file:///tmp/return-slots.luau";
     let source = r#"local function values(): (number, string, nil)
@@ -2664,7 +2589,6 @@ print(a, b, c)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn function_contract_diagnostics_publish_context_and_actionable_ranges() {
     let uri = "file:///tmp/contracts.luau";
     let source = r#"local function dimensions(): (number, number)

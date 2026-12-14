@@ -12,15 +12,11 @@ use std::time::Instant;
 use serde_json::json;
 use serde_json::Value;
 
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::analysis::AnalysisHost;
 use super::completion_response_cache::{
     CacheStats as NativeResponseCacheStats, NativeResponseCache, RequestKey as NativeResponseKey,
 };
 use super::handlers::{LocalInlineCompletionWork, RequestTrace};
 use super::protocol::{error_response, response};
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::WorkspaceWarmWork;
 use super::{
     method_is_background_refresh, LspServer, PatternCorpusWork, PendingDiagnostics,
     SharedReceivedInputState,
@@ -30,8 +26,6 @@ const REQUEST_CANCELLED: i64 = -32800;
 const CONTENT_MODIFIED: i64 = -32801;
 const INTERNAL_SLOW_DIAGNOSTICS: &str = "tua/internalSlowDiagnostics";
 const INTERNAL_FAST_DIAGNOSTICS: &str = "tua/internalFastDiagnostics";
-#[cfg(not(feature = "luau-migration-spike"))]
-const INTERNAL_WORKSPACE_WARM: &str = "tua/internalWorkspaceWarm";
 const INTERNAL_PATTERN_CORPUS: &str = "tua/internalPatternCorpus";
 const REQUEST_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 pub(super) const MAX_IN_FLIGHT_JOBS: usize = 16;
@@ -81,17 +75,11 @@ pub(super) struct RequestScheduler {
 pub(super) struct WorkerResult {
     job_id: u64,
     response: Value,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    warm_result: Option<WorkspaceWarmResult>,
     corpus_result: Option<PatternCorpusWorkerResult>,
 }
 
 impl WorkerResult {
     pub(super) fn is_background_adoption(&self) -> bool {
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if self.warm_result.is_some() {
-            return true;
-        }
         self.corpus_result.is_some()
     }
 
@@ -105,8 +93,6 @@ impl WorkerResult {
         Self {
             job_id,
             response: json!({"jsonrpc": "2.0", "id": job_id, "result": null}),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_result: None,
             corpus_result: background_adoption.then(|| PatternCorpusWorkerResult {
                 generation: 0,
                 paths: Vec::new(),
@@ -132,37 +118,25 @@ pub(super) struct PatternCorpusWorkerResult {
     pub(super) disposed: bool,
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-struct WorkspaceWarmResult {
-    work: WorkspaceWarmWork,
-    analysis: Option<AnalysisHost>,
-    succeeded: bool,
-}
-
 /// Bridge existing scheduler cancellation to the cooperative native Luau
 /// token. No polling thread or second project analysis is involved.
 pub(super) struct RequestCancellation {
     flag: AtomicBool,
     native_presentation_qualified: AtomicBool,
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) luau: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
 
 impl RequestCancellation {
     pub(super) fn new(adopted: bool) -> Self {
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let _ = adopted;
         Self {
             flag: AtomicBool::new(false),
             native_presentation_qualified: AtomicBool::new(false),
-            #[cfg(feature = "luau-migration-spike")]
             luau: adopted
                 .then(tua_core::analysis::luau_spike::LuauCancellation::new)
                 .and_then(Result::ok),
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn qualify_native_presentation_memo(&self) {
         self.native_presentation_qualified
             .store(true, Ordering::Release);
@@ -170,7 +144,6 @@ impl RequestCancellation {
 
     fn cancel(&self) {
         self.flag.store(true, Ordering::Release);
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(cancellation) = &self.luau {
             cancellation.cancel();
         }
@@ -193,8 +166,6 @@ struct WorkerJob {
     message: Value,
     method: String,
     cancelled: Arc<RequestCancellation>,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    warm_work: Option<WorkspaceWarmWork>,
     corpus_work: Option<PatternCorpusWork>,
 }
 
@@ -217,16 +188,11 @@ struct InFlightJob {
     waiters: Vec<RequestWaiter>,
     slow_diagnostics: Option<(String, PendingDiagnostics)>,
     fast_diagnostics: Option<(String, PendingDiagnostics)>,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    warm_work: Option<WorkspaceWarmWork>,
     corpus_work: Option<(u64, Vec<std::path::PathBuf>)>,
 }
 
 impl InFlightJob {
     fn is_workspace_warm(&self) -> bool {
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return self.warm_work.is_some();
-        #[cfg(feature = "luau-migration-spike")]
         false
     }
 }
@@ -387,36 +353,33 @@ impl RequestScheduler {
             "textDocument/inlayHint" => Some(NativePresentationKind::InlayHints),
             _ => None,
         };
-        let native_presentation_key = if cfg!(feature = "luau-migration-spike")
-            && adopted
-            && presentation_kind.is_some()
-            && !server.input_backlog_active
-        {
-            uri.as_deref()
-                .zip(generation)
-                .zip(document_version)
-                .and_then(|((uri, generation), version)| {
-                    let path = super::uri::path_from_uri(uri);
-                    if !server.analysis.is_luau_typed_path(&path)
-                        || server.document_versions.get(uri) != Some(&version)
-                        || self.received_document_version_is_stale(uri, Some(version))
-                    {
-                        return None;
-                    }
-                    let kind = presentation_kind?;
-                    let cache = match kind {
-                        NativePresentationKind::Completion => &mut self.native_completion_cache,
-                        NativePresentationKind::Definition => &mut self.native_definition_cache,
-                        NativePresentationKind::InlayHints => &mut self.native_inlay_cache,
-                    };
-                    Some((
-                        kind,
-                        cache.key(server, message.get("params")?, generation, version),
-                    ))
-                })
-        } else {
-            None
-        };
+        let native_presentation_key =
+            if adopted && presentation_kind.is_some() && !server.input_backlog_active {
+                uri.as_deref()
+                    .zip(generation)
+                    .zip(document_version)
+                    .and_then(|((uri, generation), version)| {
+                        let path = super::uri::path_from_uri(uri);
+                        if !server.analysis.is_luau_typed_path(&path)
+                            || server.document_versions.get(uri) != Some(&version)
+                            || self.received_document_version_is_stale(uri, Some(version))
+                        {
+                            return None;
+                        }
+                        let kind = presentation_kind?;
+                        let cache = match kind {
+                            NativePresentationKind::Completion => &mut self.native_completion_cache,
+                            NativePresentationKind::Definition => &mut self.native_definition_cache,
+                            NativePresentationKind::InlayHints => &mut self.native_inlay_cache,
+                        };
+                        Some((
+                            kind,
+                            cache.key(server, message.get("params")?, generation, version),
+                        ))
+                    })
+            } else {
+                None
+            };
         if let Some(result) = native_presentation_key
             .as_ref()
             .and_then(|(kind, key)| match kind {
@@ -514,8 +477,6 @@ impl RequestScheduler {
             message,
             method,
             cancelled: Arc::clone(&cancelled),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_work: None,
             corpus_work: None,
         };
         let in_flight = InFlightJob {
@@ -535,8 +496,6 @@ impl RequestScheduler {
             }],
             slow_diagnostics: None,
             fast_diagnostics: None,
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_work: None,
             corpus_work: None,
         };
 
@@ -618,8 +577,6 @@ impl RequestScheduler {
             message,
             method: INTERNAL_SLOW_DIAGNOSTICS.to_owned(),
             cancelled: Arc::clone(&cancelled),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_work: None,
             corpus_work: None,
         };
         self.jobs.insert(
@@ -636,8 +593,6 @@ impl RequestScheduler {
                 waiters: Vec::new(),
                 slow_diagnostics: Some((uri.clone(), pending)),
                 fast_diagnostics: None,
-                #[cfg(not(feature = "luau-migration-spike"))]
-                warm_work: None,
                 corpus_work: None,
             },
         );
@@ -675,8 +630,6 @@ impl RequestScheduler {
                 "params":{"textDocument":{"uri":uri}}}),
             method: INTERNAL_FAST_DIAGNOSTICS.to_owned(),
             cancelled: Arc::clone(&cancelled),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_work: None,
             corpus_work: None,
         };
         self.jobs.insert(
@@ -693,8 +646,6 @@ impl RequestScheduler {
                 waiters: Vec::new(),
                 slow_diagnostics: None,
                 fast_diagnostics: Some((uri, pending)),
-                #[cfg(not(feature = "luau-migration-spike"))]
-                warm_work: None,
                 corpus_work: None,
             },
         );
@@ -702,57 +653,6 @@ impl RequestScheduler {
             self.remove_job(job_id);
             return false;
         }
-        true
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn dispatch_next_workspace_warm(&mut self, server: &mut LspServer) -> bool {
-        if self.has_in_flight() {
-            return false;
-        }
-        let Some(work) = server.take_next_workspace_warm_work() else {
-            return false;
-        };
-
-        self.next_job_id = self.next_job_id.saturating_add(1);
-        let job_id = self.next_job_id;
-        let cancelled = Arc::new(RequestCancellation::new(false));
-        let worker = WorkerJob {
-            job_id,
-            server: Some(server.clone()),
-            local_inline: None,
-            queued_at: tua_core::profile::enabled().then(Instant::now),
-            message: Value::Null,
-            method: INTERNAL_WORKSPACE_WARM.to_owned(),
-            cancelled: Arc::clone(&cancelled),
-            warm_work: Some(work.clone()),
-            corpus_work: None,
-        };
-
-        self.jobs.insert(
-            job_id,
-            InFlightJob {
-                native_presentation_key: None,
-                native_revision: None,
-                non_interactive: true,
-                uri: None,
-                generation: None,
-                cancelled,
-                coalesce_key: None,
-                newest_wins_key: None,
-                waiters: Vec::new(),
-                slow_diagnostics: None,
-                fast_diagnostics: None,
-                warm_work: Some(work),
-                corpus_work: None,
-            },
-        );
-
-        if self.background_tx.send(worker).is_err() {
-            self.remove_job(job_id);
-            return false;
-        }
-
         true
     }
 
@@ -781,8 +681,6 @@ impl RequestScheduler {
             message: Value::Null,
             method: INTERNAL_PATTERN_CORPUS.to_owned(),
             cancelled: Arc::clone(&cancelled),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            warm_work: None,
             corpus_work: Some(work),
         };
 
@@ -800,8 +698,6 @@ impl RequestScheduler {
                 waiters: Vec::new(),
                 slow_diagnostics: None,
                 fast_diagnostics: None,
-                #[cfg(not(feature = "luau-migration-spike"))]
-                warm_work: None,
                 corpus_work: Some((generation, paths)),
             },
         );
@@ -1016,14 +912,6 @@ impl RequestScheduler {
             && speculative_active
             && finish_kind != "inline")
             .then(|| tua_core::profile::span(format!("inline.coordinator.finish {finish_kind}")));
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if let Some(warm_result) = result.warm_result {
-            return server.finish_workspace_warm(
-                &warm_result.work,
-                warm_result.analysis.as_ref(),
-                warm_result.succeeded,
-            );
-        }
         if let Some(corpus_result) = result.corpus_result {
             server.finish_pattern_corpus(corpus_result);
             return Vec::new();
@@ -1412,16 +1300,10 @@ fn run_worker_job(job: WorkerJob) -> WorkerResult {
         message,
         method,
         cancelled,
-        #[cfg(not(feature = "luau-migration-spike"))]
-        warm_work,
         corpus_work,
     } = job;
     if let Some(queued_at) = queued_at {
         tua_core::profile::record_duration(format!("lsp.queue {method}"), queued_at.elapsed());
-    }
-    #[cfg(not(feature = "luau-migration-spike"))]
-    if let Some(work) = warm_work {
-        return run_workspace_warm_job(job_id, server, &cancelled, work);
     }
     let (response_value, corpus_result) = if let Some(work) = corpus_work {
         let started = Instant::now();
@@ -1533,55 +1415,7 @@ fn run_worker_job(job: WorkerJob) -> WorkerResult {
     WorkerResult {
         job_id,
         response: response_value,
-        #[cfg(not(feature = "luau-migration-spike"))]
-        warm_result: None,
         corpus_result,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn run_workspace_warm_job(
-    job_id: u64,
-    server: Option<LspServer>,
-    cancelled: &RequestCancellation,
-    work: WorkspaceWarmWork,
-) -> WorkerResult {
-    let worker_server = server.expect("workspace warm job should carry a server clone");
-    let succeeded = if cancelled.load(Ordering::Acquire) {
-        false
-    } else {
-        panic::catch_unwind(AssertUnwindSafe(|| match &work {
-            WorkspaceWarmWork::Files { files, .. } => {
-                let mut completed = true;
-                for (path, priority) in files {
-                    if cancelled.load(Ordering::Acquire) {
-                        completed = false;
-                        break;
-                    }
-                    let _ = worker_server.analysis.warm_file(path, *priority);
-                }
-                completed
-            }
-            WorkspaceWarmWork::Snapshot { .. } => {
-                let _ = worker_server
-                    .analysis
-                    .snapshot(&worker_server.workspace_folders, &worker_server.settings);
-                true
-            }
-        }))
-        .unwrap_or(false)
-    };
-    let analysis =
-        matches!(work, WorkspaceWarmWork::Files { .. }).then_some(worker_server.analysis);
-    WorkerResult {
-        job_id,
-        response: Value::Null,
-        warm_result: Some(WorkspaceWarmResult {
-            work,
-            analysis,
-            succeeded,
-        }),
-        corpus_result: None,
     }
 }
 

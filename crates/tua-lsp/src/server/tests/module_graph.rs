@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn stock_module_graph_keeps_checked_luacats_exports_and_overlay_revisions() {
     let temp = TempProject::new("stock-module-graph");

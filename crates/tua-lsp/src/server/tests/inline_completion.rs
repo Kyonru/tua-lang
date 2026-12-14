@@ -42,7 +42,6 @@ fn enable_local_inline_completion(server: &mut TestServer) {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_returns_current_file_recall() {
     let project = TempProject::new("local-inline");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -62,7 +61,6 @@ fn local_inline_completion_returns_current_file_recall() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standalone_inline_completion_reuses_current_buffer_without_project_patterns() {
     let temp = TempProject::new("standalone-local-inline");
     let uri = &temp.uri_for("main.luau");
@@ -96,7 +94,6 @@ fn standalone_inline_completion_reuses_current_buffer_without_project_patterns()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_reuses_the_production_query() {
     let project = TempProject::new("standard-inline-luau");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -120,7 +117,6 @@ fn standard_inline_completion_reuses_the_production_query() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_is_empty_when_disabled() {
     let project = TempProject::new("standard-inline-disabled");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -135,7 +131,6 @@ fn standard_inline_completion_is_empty_when_disabled() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_encodes_snippet_insert_text() {
     let project = TempProject::new("standard-inline-snippet");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -153,7 +148,6 @@ fn standard_inline_completion_encodes_snippet_insert_text() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_honors_selected_completion_info() {
     let project = TempProject::new("standard-inline-selected");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -180,7 +174,6 @@ fn standard_inline_completion_honors_selected_completion_info() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_reads_only_the_adopted_project_corpus() {
     let temp = TempProject::new("inline-project-corpus");
     let source = "local Pattern = require('one.pattern')\ndraw(player,";
@@ -243,7 +236,6 @@ fn local_inline_completion_reads_only_the_adopted_project_corpus() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn statistical_completion_uses_normal_warm_adoption_and_refreshes_after_edits() {
     let temp = TempProject::new("inline-statistical-warm");
     let initial = "local point = 0\npoint =1";
@@ -296,7 +288,6 @@ fn statistical_completion_uses_normal_warm_adoption_and_refreshes_after_edits() 
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_is_empty_when_disabled_or_stale() {
     let project = TempProject::new("local-inline-stale");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -320,7 +311,6 @@ fn local_inline_completion_is_empty_when_disabled_or_stale() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_uses_its_range_and_only_returns_an_extension() {
     let project = TempProject::new("local-inline-selected");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -347,7 +337,6 @@ fn selected_completion_uses_its_range_and_only_returns_an_extension() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_rejects_a_range_that_ends_after_the_cursor() {
     let project = TempProject::new("local-inline-selected-wide");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -374,7 +363,6 @@ fn selected_completion_rejects_a_range_that_ends_after_the_cursor() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_uses_utf16_range_coordinates() {
     let project = TempProject::new("local-inline-selected-utf16");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -411,7 +399,6 @@ fn selected_completion_uses_utf16_range_coordinates() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_preserves_utf16_cursor_ranges() {
     let project = TempProject::new("local-inline-utf16");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -431,7 +418,6 @@ fn local_inline_completion_preserves_utf16_cursor_ranges() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn cache_stats_and_health_report_inline_completion_work() {
     let project = TempProject::new("local-inline-observability");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -469,7 +455,6 @@ fn cache_stats_and_health_report_inline_completion_work() {
     assert!(health["cache"]["inlineCurrentFile"]["misses"].is_number());
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_luau_inline_completion_uses_standard_source_and_both_protocols() {
     let project = TempProject::new("adopted-inline");

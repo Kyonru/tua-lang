@@ -1,5 +1,3 @@
-#![cfg(feature = "luau-migration-spike")]
-
 use super::*;
 
 const AGENT_MODULE: &str = r#"export type Agent = {

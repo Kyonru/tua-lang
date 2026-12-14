@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_preserve_authored_luacats_coordinates() {
     let project = TempProject::new("stock-luacats-semantic-tokens");
     let source = r#"---@class Actor
@@ -88,7 +87,6 @@ return { Actor = Actor, amount = identity(7) }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_return_encoded_token_classes() {
     let project = TempProject::new("native-semantic-token-classes");
     let source = r#"---@class Player playable character
@@ -204,7 +202,6 @@ return { makePlayer = makePlayer, systems, old, x, misleading }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_classify_structural_types_and_colon_methods() {
     let uri = "file:///tmp/semantic-structural-contract.luau";
     let source = r#"type Updatable = {
@@ -235,7 +232,6 @@ tick(Particle)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_range_filters_to_requested_span() {
     let uri = "file:///tmp/semantic-token-range.luau";
     let source = r#"type Player = {
@@ -273,7 +269,6 @@ local MAX_HP = 10
     assert!(!tokens.iter().any(|token| token.text == "MAX_HP"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_delta_returns_edits_matching_next_full_result() {
     let uri = "file:///tmp/semantic-token-delta.luau";
     let before = r#"type Player = { hp: number }
@@ -308,7 +303,6 @@ player.hp = player.hp - damage
     assert_eq!(patched_data, semantic_token_data(next_full));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_delta_falls_back_to_full_for_unknown_result_id() {
     let uri = "file:///tmp/semantic-token-delta-fallback.luau";
     let source = r#"type Player = { hp: number }
@@ -328,7 +322,6 @@ local player: Player = { hp = 10 }
     assert!(response.get("edits").is_none());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_keep_checked_names_during_parser_recovery() {
     let uri = "file:///tmp/semantic-invalid.luau";
     let source = r#"type Player = {
@@ -399,7 +392,6 @@ fn semantic_tokens_unknown_document_returns_empty_data() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn property_chain_modifiers_are_encoded_in_full_and_range_results() {
     let uri = "file:///tmp/property-chain-colors.luau";
     let source = "local x = target.width.a.a.c.b\n";

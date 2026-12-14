@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_adds_exact_code_suppressions() {
     let uri = "file:///tmp/code-action-suppress-diagnostic.luau";
     let source = "local value = flag and false or true\n";
@@ -48,7 +47,6 @@ fn code_action_adds_exact_code_suppressions() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_does_not_offer_suppressions_when_inline_ignores_are_disabled() {
     let temp = TempProject::new("code-action-suppression-disabled");
     let source = "local value = flag and false or true\n";
@@ -94,7 +92,6 @@ inline_ignores = false
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_suppression_preserves_a_multiline_literal() {
     let uri = "file:///tmp/code-action-suppress-multiline.luau";
     let source = "local value = flag and false or [=[\n  -- text to keep\n]=]\n";
@@ -126,7 +123,6 @@ fn code_action_suppression_preserves_a_multiline_literal() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_missing_require_target() {
     let temp = TempProject::new("code-action-missing-require");
     let source = "local player = require(\"player\")\nreturn player\n";
@@ -173,7 +169,6 @@ missing_requires = true
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_relative_module_without_shadowing_existing_identity() {
     let temp = TempProject::new("code-action-relative-module");
     temp.write(
@@ -207,7 +202,7 @@ fn code_action_creates_relative_module_without_shadowing_existing_identity() {
 }
 
 #[test]
-#[cfg(all(feature = "luau-migration-spike", unix))]
+#[cfg(unix)]
 fn code_action_does_not_create_a_module_through_a_directory_outside_the_workspace() {
     let temp = TempProject::new("code-action-symlinked-module");
     let external = TempProject::new("code-action-external-directory");
@@ -243,7 +238,6 @@ fn code_action_does_not_create_a_module_through_a_directory_outside_the_workspac
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_imports_unknown_exported_type() {
     let temp = TempProject::new("code-action-import-type");
     let source = "local player: Player = { name = \"Ada\" }\nreturn player\n";
@@ -298,7 +292,6 @@ return interface()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_reuses_existing_type_namespace() {
     let temp = TempProject::new("code-action-type-namespace");
     let source = r#"local Shared = require("./types")
@@ -351,7 +344,6 @@ return Shared.version, player
     assert_eq!(range_text(source, &edits[0]["range"]), "Player");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_adds_missing_local_annotation() {
     let temp = TempProject::new("code-action-annotation");
     let source = "local hp, name = 10, \"Ada\"\nreturn hp, name\n";
@@ -386,7 +378,6 @@ fn code_action_adds_missing_local_annotation() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_uses_imported_local_annotation_type() {
     let temp = TempProject::new("code-action-imported-annotation");
     temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
@@ -422,7 +413,6 @@ return { make = make }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_generates_type_from_table_literal() {
     let uri = "file:///tmp/code-action-table-type.luau";
     let source = r#"local player = {
@@ -516,7 +506,6 @@ fn code_action_generates_type_from_table_literal() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_extracts_selected_expression() {
     let uri = "file:///tmp/code-action-extract-expression.luau";
     let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\n";
@@ -565,7 +554,6 @@ fn code_action_extracts_selected_expression() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_inlines_simple_local() {
     let uri = "file:///tmp/code-action-inline-local.luau";
     let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\nprint(total)\nprint(total)\n";
@@ -610,7 +598,6 @@ fn code_action_inlines_simple_local() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_rewrites_love_dot_call_and_constructor_helpers() {
     let project = TempProject::new("code-action-love-devex");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -732,7 +719,6 @@ return { raw, hit, theme, annotated }
         .any(|action| { action["title"] == "Rewrite as `image` helper" }));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_unused_local() {
     let temp = TempProject::new("code-action-unused-local");
     let source = "local unused = 1\nlocal used = 2\nprint(used)\n";
@@ -775,7 +761,6 @@ unused_locals = true
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_unused_function() {
     let temp = TempProject::new("code-action-unused-function");
     let source = "local function unused()\nend\nlocal function used()\nend\nused()\n";
@@ -823,7 +808,6 @@ unused_locals = true
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_renames_duplicate_table_key() {
     let temp = TempProject::new("code-action-duplicate-key");
     let source = r#"local config = {
@@ -872,7 +856,6 @@ duplicate_keys = true
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_self_assignment() {
     let temp = TempProject::new("code-action-self-assignment");
     let source = "local hp = 10\r\nhp = hp\r\nreturn hp\r\n";
@@ -914,7 +897,6 @@ self_assignments = true
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_rejects_unsafe_removal_or_rename() {
     let temp = TempProject::new("code-action-unsafe");
     let source = r#"local unused, other = 1, 2
@@ -957,7 +939,6 @@ duplicate_keys = true
             && !title.starts_with("Remove unused local"))));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_source_actions_sort_remove_and_organize_imports() {
     let project = TempProject::new("code-action-source-imports");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1040,7 +1021,6 @@ local Z = require("z") -- keep with Z"#
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn import_source_actions_preserve_shadowed_require_calls() {
     let project = TempProject::new("code-action-shadowed-require");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1077,7 +1057,6 @@ print(Z.name, A.name)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_renames_misspelled_love_callback() {
     let project = TempProject::new("code-action-love-callback-typo");
     project.write(
@@ -1109,7 +1088,6 @@ fn code_action_renames_misspelled_love_callback() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_missing_love_callbacks() {
     let project = TempProject::new("code-action-love-callbacks");
     project.write(
@@ -1178,7 +1156,6 @@ fn code_action_creates_missing_love_callbacks() {
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn implement_record_methods(server: &mut TestServer, uri: &str) -> Value {
     let diagnostics = last_published_diagnostics(server.output(), uri);
     assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
@@ -1201,7 +1178,6 @@ fn implement_record_methods(server: &mut TestServer, uri: &str) -> Value {
     edits[0].clone()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn apply_record_method_edit(server: &mut TestServer, uri: &str, edit: &Value) {
     server.send(json!({
         "jsonrpc": "2.0",
@@ -1214,7 +1190,6 @@ fn apply_record_method_edit(server: &mut TestServer, uri: &str, edit: &Value) {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_implements_missing_methods_from_an_imported_declaration() {
     let project = TempProject::new("imported-record-method-stubs");
     let source = r#"type Updatable = index<typeof(require("./contracts")), "Updatable">
@@ -1262,7 +1237,6 @@ return interface()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn record_method_action_generates_unambiguous_callbacks_in_an_intersection() {
     let project = TempProject::new("record-method-stub-conflict");
     let source = r#"type TextActions = {
@@ -1307,7 +1281,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn record_method_action_preserves_crlf_line_endings() {
     let project = TempProject::new("record-method-stub-crlf");
     let source = "type Renderable = { render: (frame: number) -> () }\r\nlocal panel: Renderable = {\r\n}\r\nreturn panel\r\n";
@@ -1332,7 +1305,6 @@ fn record_method_action_preserves_crlf_line_endings() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_object_pool_for_repeated_constructor_call() {
     let project = TempProject::new("code-action-object-pool");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1376,7 +1348,6 @@ return { first, second }
     assert_eq!(range_text(source, &edits[1]["range"]), "Bullet.new()");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn code_action_source_fix_all_uses_current_safe_diagnostics() {
     let temp = TempProject::new("code-action-fix-all");
     let source = "local unused = 1\nlocal hp = 2\nhp = hp\nprint(hp)\n";
@@ -1460,69 +1431,6 @@ missing_requires = true
     assert_eq!(
         response_with_id(unsafe_server.output(), 2)["result"],
         json!([])
-    );
-}
-
-#[test]
-#[cfg(not(feature = "luau-migration-spike"))]
-fn class_instance_export_action_feeds_type_auto_import_completion() {
-    let fixture = Fixture::parse(
-        r#"-- file: tua.toml
-source = "src"
--- file: src/dialogue.tua
-final class Dialogue {
-  text: string = "Hi"
-}
-return { Dialogue = Dialogue }
--- file: src/main.tua
-local dialogue: Dialog = nil
-"#,
-    );
-    let temp = fixture.write_to_temp("class-instance-export").unwrap();
-    let provider = fixture.source("src/dialogue.tua");
-    let provider_uri = path_uri(&temp.join("src/dialogue.tua"));
-    let main = fixture.source("src/main.tua");
-    let uri = path_uri(&temp.join("src/main.tua"));
-    let mut server = TestServer::new();
-    server.send(initialize_with_root(1, path_uri(temp.path())));
-    server.send(did_open(&provider_uri, provider));
-    server.send(code_action_request(
-        2,
-        &provider_uri,
-        0,
-        15,
-        0,
-        15,
-        Vec::new(),
-    ));
-    let actions = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .unwrap();
-    let action = actions
-        .iter()
-        .find(|item| item["title"] == "Export instance type `DialogueInstance`")
-        .unwrap();
-    let edit = &action["edit"]["changes"][&provider_uri][0];
-    assert_eq!(edit["range"]["start"], json!({"line": 2, "character": 1}));
-    let text = edit["newText"].as_str().unwrap();
-    let edited = provider.replacen("}\nreturn", &format!("}}{text}\nreturn"), 1);
-    server.send(did_change(&provider_uri, &edited, 2));
-    server.send(did_open(&uri, main));
-    server.send(completion_request(3, &uri, main, "dialogue: Dialog"));
-    assert_completion_labels(server.output(), 3, ["DialogueInstance"]);
-    let completions = response_with_id(server.output(), 3)["result"]
-        .as_array()
-        .unwrap();
-    let completion = completions
-        .iter()
-        .find(|item| item["label"] == "DialogueInstance")
-        .unwrap();
-    let completion = completion.clone();
-    server.send(completion_resolve_request(4, completion));
-    let resolved = &response_with_id(server.output(), 4)["result"];
-    assert_eq!(
-        resolved["additionalTextEdits"][0]["newText"],
-        "import type { DialogueInstance } from \"./dialogue\"\n"
     );
 }
 

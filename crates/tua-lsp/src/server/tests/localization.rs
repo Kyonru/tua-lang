@@ -183,7 +183,6 @@ fn localization_catalog_request_reports_static_coverage_without_running_lua() {
     assert_eq!(rows[1]["cells"][1]["status"], "fallback");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn stock_localization_explorer_uses_the_selected_projects_catalog() {
     let first = TempProject::new("stock-localization-first");

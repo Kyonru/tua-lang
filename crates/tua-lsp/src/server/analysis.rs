@@ -1,21 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(not(feature = "luau-migration-spike"))]
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-#[cfg(feature = "luau-migration-spike")]
 use tua_core::ProjectConfig;
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::{
-    require_bindings_for_parsed_source, AnalysisWarmPriority,
-    CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
-    CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
-    CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, DocumentHighlight, InlayHint,
-    ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource, Reference, RenameEdit, RenameTarget,
-    SignatureHelp,
-};
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
     AnalysisSourceKind, AssetInventory, AssetLoaderKind, Completion, CompletionAdaptiveStats,
@@ -31,11 +19,6 @@ use tua_core::project_model::output_ownership::{
     ProjectOutputOwnership, MANIFEST as BUILD_MANIFEST,
 };
 
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::auto_import::{
-    auto_import_completion, identifier_prefix_at, type_auto_import_plan, unique_import_alias,
-    AutoImportCandidate,
-};
 use super::completion_stats::{
     completion_stats_enabled, current_epoch, file_scope_hash, load_completion_stats,
     remove_completion_stats, retain_observed_file_scopes, save_completion_stats,
@@ -43,18 +26,13 @@ use super::completion_stats::{
 use super::configuration::{SourceKind, WorkspaceSettings};
 use super::uri::{is_untitled_uri, path_from_uri};
 
-#[cfg(feature = "luau-migration-spike")]
 use tua_core::analysis::{
     luau_spike::LuauError,
     luau_standalone::{StandaloneLuauDocument, UNTITLED_SOURCE_ROOT},
 };
 
-#[cfg(feature = "luau-migration-spike")]
 #[path = "analysis_file_rename.rs"]
 mod file_rename;
-
-#[cfg(not(feature = "luau-migration-spike"))]
-const MIN_AUTO_IMPORT_PREFIX_CHARS: usize = 2;
 
 #[derive(Clone, Default)]
 pub(super) struct AnalysisHost {
@@ -63,15 +41,11 @@ pub(super) struct AnalysisHost {
     project_model: Option<ProjectModel>,
     project_model_error: Option<Diagnostic>,
     output_ownership: BTreeMap<PathBuf, Arc<Result<ProjectOutputOwnership, Diagnostic>>>,
-    #[cfg(feature = "luau-migration-spike")]
     luau_inputs: BTreeMap<PathBuf, Arc<LuauEditorInputs>>,
-    #[cfg(feature = "luau-migration-spike")]
     standalone_luau: BTreeMap<PathBuf, Result<StandaloneLuauDocument, LuauError>>,
-    #[cfg(feature = "luau-migration-spike")]
     luau_shader_snapshots: Arc<std::sync::Mutex<BTreeMap<PathBuf, LuauShaderSnapshot>>>,
 }
 
-#[cfg(feature = "luau-migration-spike")]
 struct LuauEditorInputs {
     workspace: ProjectWorkspace,
     paths: Vec<PathBuf>,
@@ -82,7 +56,6 @@ struct LuauEditorInputs {
     output_diagnostics: Vec<Diagnostic>,
 }
 
-#[cfg(feature = "luau-migration-spike")]
 struct LuauShaderSnapshot {
     revision: u64,
     complete: bool,
@@ -92,7 +65,6 @@ struct LuauShaderSnapshot {
 
 /// Immutable current-revision GLSL work from already checked native modules.
 /// It owns no general-purpose type graph and never reads a shader from disk.
-#[cfg(feature = "luau-migration-spike")]
 pub(super) struct ShaderBatch {
     pub(super) requests: Vec<tua_core::shader_validation::ShaderValidationRequest>,
     catalogs: Vec<Arc<tua_core::analysis::luau_shader::LuauShaderCatalog>>,
@@ -101,7 +73,6 @@ pub(super) struct ShaderBatch {
     settings: WorkspaceSettings,
 }
 
-#[cfg(feature = "luau-migration-spike")]
 impl ShaderBatch {
     fn add_request(
         &mut self,
@@ -174,50 +145,6 @@ impl ShaderBatch {
 #[derive(Clone, Debug)]
 pub(super) struct AnalysisSnapshot {
     core: CoreAnalysisSnapshot,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    workspace_folders: Vec<PathBuf>,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    settings: WorkspaceSettings,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    project_model: Option<ProjectModel>,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CallHierarchyItem {
-    pub(super) name: String,
-    pub(super) kind: CallHierarchyItemKind,
-    pub(super) path: PathBuf,
-    pub(super) range: SourceSpan,
-    pub(super) selection_range: SourceSpan,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum CallHierarchyItemKind {
-    Function,
-    Method,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CallHierarchyIdentity {
-    pub(super) path: PathBuf,
-    pub(super) selection_range: SourceSpan,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CallHierarchyIncomingCall {
-    pub(super) from: CallHierarchyItem,
-    pub(super) from_ranges: Vec<SourceSpan>,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CallHierarchyOutgoingCall {
-    pub(super) to: CallHierarchyItem,
-    pub(super) from_ranges: Vec<SourceSpan>,
 }
 
 #[derive(Clone, Debug)]
@@ -267,7 +194,6 @@ impl AnalysisHost {
         include_project: bool,
         include_statistical: bool,
     ) -> Option<PreparedInlineCompletion> {
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(document) = self.standalone_luau.get(path) {
             return document.as_ref().ok()?.prepare_local_inline_completion();
         }
@@ -285,12 +211,6 @@ impl AnalysisHost {
     ) -> AnalysisSnapshot {
         AnalysisSnapshot {
             core: self.core.snapshot(),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            workspace_folders: self.effective_workspace_folders(_workspace_folders),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            settings: _settings.clone(),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            project_model: self.project_model.clone(),
         }
     }
 
@@ -302,7 +222,6 @@ impl AnalysisHost {
         self.core.validate_model_completion(path, request)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_model_context(
         &self,
         path: &Path,
@@ -344,7 +263,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_validate_model(
         &self,
         path: &Path,
@@ -390,7 +308,6 @@ impl AnalysisHost {
 
     /// Latest completed native session fact, not synthetic legacy warm counts.
     pub(super) fn luau_session_health(&self) -> serde_json::Value {
-        #[cfg(feature = "luau-migration-spike")]
         {
             match self.core.luau_session_health() {
                 Ok(Some(sessions)) => serde_json::json!({
@@ -407,8 +324,6 @@ impl AnalysisHost {
                 }),
             }
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        serde_json::Value::Null
     }
 
     pub(super) fn file_paths(&self) -> Vec<PathBuf> {
@@ -435,9 +350,8 @@ impl AnalysisHost {
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
         let workspace = self.owning_workspace(path)?;
         (workspace.config().language == tua_core::ProjectLanguage::Luau
-            || (cfg!(feature = "luau-migration-spike")
-                && (admitted_workspace_source_kind(workspace, path) == Some(SourceKind::Dialogue)
-                    || workspace.source_classification(path) == tua_core::ProjectSourceKind::Lua)))
+            || admitted_workspace_source_kind(workspace, path) == Some(SourceKind::Dialogue)
+            || workspace.source_classification(path) == tua_core::ProjectSourceKind::Lua)
             .then_some(workspace)
     }
 
@@ -450,10 +364,7 @@ impl AnalysisHost {
     }
 
     pub(super) fn luau_adoption_diagnostic(&self, path: &Path) -> Option<Diagnostic> {
-        if !cfg!(feature = "luau-migration-spike")
-            || self.is_standalone_luau(path)
-            || self.project_model_error.is_some()
-        {
+        if self.is_standalone_luau(path) || self.project_model_error.is_some() {
             return None;
         }
         if let Some(workspace) = self
@@ -471,15 +382,11 @@ impl AnalysisHost {
             .then(|| tua_core::project_model::luau_adoption_required(path))
     }
 
-    pub(super) fn is_standalone_luau(&self, _path: &Path) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
-        return self.standalone_luau.contains_key(_path);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        false
+    pub(super) fn is_standalone_luau(&self, path: &Path) -> bool {
+        self.standalone_luau.contains_key(path)
     }
 
     fn set_standalone_luau(&mut self, _uri: &str, _settings: &WorkspaceSettings) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
         {
             let Some(document) = self.documents.get(_uri) else {
                 return false;
@@ -523,23 +430,17 @@ impl AnalysisHost {
             self.core.invalidate_luau_project_inputs();
             true
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        false
     }
 
-    pub(super) fn is_standalone_luau_config(&self, _path: &Path) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
-        return is_luaurc_path(_path)
+    pub(super) fn is_standalone_luau_config(&self, path: &Path) -> bool {
+        is_luaurc_path(path)
             && self
                 .standalone_luau
                 .keys()
-                .any(|entry| entry.parent() == _path.parent());
-        #[cfg(not(feature = "luau-migration-spike"))]
-        false
+                .any(|entry| entry.parent() == path.parent())
     }
 
     pub(super) fn invalidate_standalone_luau_settings(&mut self) {
-        #[cfg(feature = "luau-migration-spike")]
         if !self.standalone_luau.is_empty() {
             self.standalone_luau.clear();
             self.core.invalidate_luau_project_inputs();
@@ -551,7 +452,6 @@ impl AnalysisHost {
         _path: &Path,
         _settings: &WorkspaceSettings,
     ) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
         if self.is_standalone_luau_config(_path) {
             let affected = self
                 .documents
@@ -572,9 +472,7 @@ impl AnalysisHost {
     }
 
     fn is_workspace_luaurc(&self, path: &Path) -> bool {
-        cfg!(feature = "luau-migration-spike")
-            && is_luaurc_path(path)
-            && self.owning_workspace(path).is_some()
+        is_luaurc_path(path) && self.owning_workspace(path).is_some()
     }
 
     pub(super) fn is_luau_typed_path(&self, path: &Path) -> bool {
@@ -586,7 +484,7 @@ impl AnalysisHost {
         })
     }
 
-    pub(super) fn has_legacy_projects(&self) -> bool {
+    pub(super) fn has_unmarked_workspaces(&self) -> bool {
         self.project_model.as_ref().is_none_or(|model| {
             model.workspaces().is_empty()
                 || model.workspaces().iter().any(|workspace| {
@@ -602,10 +500,6 @@ impl AnalysisHost {
             .as_ref()
             .into_iter()
             .flat_map(|model| model.workspaces())
-            .filter(|workspace| {
-                cfg!(feature = "luau-migration-spike")
-                    || workspace.config().language == tua_core::ProjectLanguage::Luau
-            })
             .map(|workspace| {
                 let capture = (|| {
                     let ownership = ProjectOutputOwnership::load(workspace)?;
@@ -660,7 +554,6 @@ impl AnalysisHost {
 
     /// Capture configuration at input boundaries, not from a semantic worker.
     /// Source text edits leave this immutable workspace input set unchanged.
-    #[cfg(feature = "luau-migration-spike")]
     fn refresh_luau_inputs(&mut self, force: bool) {
         use tua_core::analysis::luau_definitions::{
             generate_project_definitions, project_luau_settings,
@@ -819,10 +712,6 @@ impl AnalysisHost {
         }
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn refresh_luau_inputs(&mut self, _force: bool) {}
-
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_i18n_catalog(
         &self,
         workspace: &tua_core::ProjectWorkspace,
@@ -833,7 +722,6 @@ impl AnalysisHost {
         self.core.luau_localization_catalog(workspace)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_i18n_references(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -848,7 +736,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_i18n_rename(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -863,7 +750,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_i18n_quick_fixes(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -876,7 +762,6 @@ impl AnalysisHost {
             })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_diagnostics_for_analysis(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -889,7 +774,6 @@ impl AnalysisHost {
             .unwrap_or_default()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_missing_require_actions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -903,7 +787,6 @@ impl AnalysisHost {
             .luau_missing_require_actions(workspace, analysis, selection, diagnostics)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_type_import_actions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -940,7 +823,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_type_import_completions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -971,7 +853,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_value_import_completions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1002,7 +883,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_inspections(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1013,7 +893,6 @@ impl AnalysisHost {
             .unwrap_or_default()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_hover(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1026,7 +905,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_completions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1039,7 +917,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_definition(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1052,7 +929,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_references(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1083,7 +959,6 @@ impl AnalysisHost {
         Ok(Some(references))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_luajit_asset_metadata(
         &self,
         path: &Path,
@@ -1097,7 +972,6 @@ impl AnalysisHost {
             .stock_luajit_asset_metadata(workspace, path, position, Some(cancellation))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn indexed_asset_definition(
         &self,
         metadata: &tua_core::AssetMetadata,
@@ -1105,7 +979,6 @@ impl AnalysisHost {
         self.core.indexed_asset_definition(metadata)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_asset_references(
         &self,
         path: &Path,
@@ -1138,7 +1011,6 @@ impl AnalysisHost {
         Ok(references)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_module_graphs(
         &self,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
@@ -1174,7 +1046,6 @@ impl AnalysisHost {
         Ok(graphs)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_workspace_symbols(
         &self,
         query: &str,
@@ -1204,7 +1075,6 @@ impl AnalysisHost {
         Ok(result)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_dialogue_facts(
         &self,
         path: &Path,
@@ -1248,7 +1118,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_analysis(
         &self,
         path: &Path,
@@ -1376,7 +1245,6 @@ impl AnalysisHost {
         Ok(result)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn collect_luau_game_graphs(
         &self,
         operation: tua_core::analysis::luau_spike::LuauEditorOperation,
@@ -1444,7 +1312,6 @@ impl AnalysisHost {
         Ok(())
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn qualify_asset_workspace(
         &self,
         inputs: &LuauEditorInputs,
@@ -1495,7 +1362,6 @@ impl AnalysisHost {
         Ok(result)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn qualify_idle_shader_assets(
         &self,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
@@ -1524,7 +1390,6 @@ impl AnalysisHost {
         Ok(())
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn retained_asset_inventory(
         &self,
         cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
@@ -1584,7 +1449,6 @@ impl AnalysisHost {
         Ok((result, complete))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn checked_shader_batch(
         &self,
         settings: &WorkspaceSettings,
@@ -1653,7 +1517,6 @@ impl AnalysisHost {
         Ok(Some(batch))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn complete_shader_batch(
         &self,
         settings: &WorkspaceSettings,
@@ -1716,7 +1579,6 @@ impl AnalysisHost {
         Ok(batch)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_diagnostics(
         &self,
         path: &Path,
@@ -1778,7 +1640,6 @@ impl AnalysisHost {
         Ok(diagnostics)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_source_text(&self, path: &Path) -> Option<&str> {
         if let Some(source) = self
             .documents
@@ -1885,12 +1746,10 @@ impl AnalysisHost {
             return false;
         };
 
-        (workspace.config().language == tua_core::ProjectLanguage::Legacy
-            || cfg!(feature = "luau-migration-spike"))
-            && workspace
-                .source_roots()
-                .iter()
-                .any(|root| path.starts_with(root))
+        workspace
+            .source_roots()
+            .iter()
+            .any(|root| path.starts_with(root))
             && !workspace
                 .output_roots()
                 .iter()
@@ -1900,47 +1759,6 @@ impl AnalysisHost {
             && !settings.is_ignored(path, roots)
             && !path_is_vendored(path)
             && workspace.source_kind_for_path(path).is_some()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn open_paths(&self) -> Vec<PathBuf> {
-        self.documents
-            .values()
-            .map(|document| document.path.clone())
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn warm_file(&self, path: &Path, priority: AnalysisWarmPriority) -> bool {
-        !self.is_luau_path(path) && self.core.warm_file(path, priority)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn adopt_warmed_file(&mut self, warmed: &AnalysisHost, path: &Path) -> bool {
-        self.core.adopt_warmed_file(&warmed.core, path)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn warm_related_paths(&self, path: &Path) -> Vec<PathBuf> {
-        if self.is_luau_path(path) {
-            Vec::new()
-        } else {
-            self.core.warm_related_paths(path)
-        }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn cached_snapshot(
-        &self,
-        workspace_folders: &[PathBuf],
-        settings: &WorkspaceSettings,
-    ) -> Option<AnalysisSnapshot> {
-        Some(AnalysisSnapshot {
-            core: self.core.cached_snapshot()?,
-            workspace_folders: self.effective_workspace_folders(workspace_folders),
-            settings: settings.clone(),
-            project_model: self.project_model.clone(),
-        })
     }
 
     pub(super) fn reset_completion_adaptive_stats(
@@ -1963,90 +1781,6 @@ impl AnalysisHost {
             .count()
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn fast_identifier_completion_for_uri(
-        &self,
-        uri: &str,
-        position: SourcePosition,
-    ) -> Option<(SourcePosition, Vec<Completion>)> {
-        let document = self.documents.get(uri)?;
-        if self.is_luau_path(&document.path) {
-            return None;
-        }
-        // Dialogue names need the DSL cursor/ranges and imported contracts, not
-        // Lua identifier-position adjustment or auto-import augmentation.
-        if document
-            .path
-            .extension()
-            .is_some_and(|extension| extension == "tdialogue")
-        {
-            return None;
-        }
-        let source = &document.source;
-        let position = identifier_completion_position(source, position);
-
-        identifier_prefix_at(source, position)?;
-
-        // Field completion has its own fast path above this one. If that path
-        // cannot answer (for example, a member comes from a type-only import
-        // while the current edit is incomplete), let the full project query
-        // resolve it instead of returning an empty identifier list.
-        if is_member_access_completion_prefix(source, position) {
-            return None;
-        }
-
-        if position_is_inside_open_table(source, position) {
-            return None;
-        }
-
-        let completions = self.core.current_file_completion(&document.path, position);
-
-        Some((position, completions))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn fast_field_completion_for_uri(
-        &self,
-        uri: &str,
-        position: SourcePosition,
-    ) -> Option<Vec<Completion>> {
-        let document = self.documents.get(uri)?;
-        if self.is_luau_path(&document.path) {
-            return None;
-        }
-
-        self.core
-            .current_file_field_completion(&document.path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn fast_hover_for_uri(
-        &self,
-        uri: &str,
-        position: SourcePosition,
-    ) -> Option<tua_core::Hover> {
-        let document = self.documents.get(uri)?;
-        if self.is_luau_path(&document.path) {
-            return None;
-        }
-
-        self.core.current_file_hover(&document.path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn fast_inlay_hints_for_uri(
-        &self,
-        uri: &str,
-        range: Option<SourceSpan>,
-    ) -> Option<Vec<InlayHint>> {
-        let document = self.documents.get(uri)?;
-        if self.is_luau_path(&document.path) {
-            return None;
-        }
-
-        Some(self.core.current_file_inlay_hints(&document.path, range))
-    }
-
     pub(super) fn fast_diagnostics_for_uri(&self, uri: &str) -> Vec<Diagnostic> {
         if !self.contains_document(uri) || self.is_luau_path(&path_from_uri(uri)) {
             return Vec::new();
@@ -2055,12 +1789,6 @@ impl AnalysisHost {
         self.core.fast_diagnostics(path_from_uri(uri))
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn document_links(&self, path: &Path) -> Vec<ModuleLink> {
-        self.core.document_links(path)
-    }
-
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
         if source_kind_for_path(path, self.project_model.as_ref()) != Some(SourceKind::Lua) {
             return None;
@@ -2068,7 +1796,6 @@ impl AnalysisHost {
         self.owning_workspace(path)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn standalone_stock_lua(&self, path: &Path) -> Option<&StandaloneLuauDocument> {
         self.standalone_luau
             .get(path)?
@@ -2077,12 +1804,10 @@ impl AnalysisHost {
             .filter(|document| document.is_stock_lua())
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn is_stock_lua_document(&self, path: &Path) -> bool {
         self.standalone_stock_lua(path).is_some() || self.stock_lua_workspace(path).is_some()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_semantic_tokens(&self, path: &Path) -> Option<Vec<SemanticToken>> {
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_semantic_tokens();
@@ -2090,7 +1815,6 @@ impl AnalysisHost {
         self.core.stock_lua_semantic_tokens(path)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_literal_inlay_hints(
         &self,
         path: &Path,
@@ -2102,7 +1826,6 @@ impl AnalysisHost {
         self.core.stock_lua_literal_inlay_hints(path, range)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_document_links(
         &self,
         path: &Path,
@@ -2133,7 +1856,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn documentation_annotation_hover(
         &self,
         path: &Path,
@@ -2145,7 +1867,6 @@ impl AnalysisHost {
         self.core.documentation_annotation_hover(path, position)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn documentation_annotation_completions(
         &self,
         path: &Path,
@@ -2158,7 +1879,6 @@ impl AnalysisHost {
             .documentation_annotation_completions(path, position, self.is_luau_path(path))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_annotation_query(
         &self,
         path: &Path,
@@ -2173,7 +1893,6 @@ impl AnalysisHost {
             .stock_lua_annotation_query(path, position, operation, options)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_luajit_lexical_query(
         &self,
         path: &Path,
@@ -2206,7 +1925,6 @@ impl AnalysisHost {
         ))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_luajit_literal_binding(
         &self,
         path: &Path,
@@ -2226,17 +1944,7 @@ impl AnalysisHost {
             .stock_luajit_literal_binding(workspace, path, position, Some(cancellation))
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn document_highlights(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Vec<DocumentHighlight> {
-        self.core.document_highlights(path, position)
-    }
-
     pub(super) fn document_symbols(&self, path: &Path) -> Vec<DocumentSymbol> {
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_document_symbols();
         }
@@ -2248,7 +1956,6 @@ impl AnalysisHost {
         path: &Path,
         positions: &[SourcePosition],
     ) -> Vec<Option<SelectionRange>> {
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_selection_ranges(positions);
         }
@@ -2256,16 +1963,10 @@ impl AnalysisHost {
     }
 
     pub(super) fn folding_ranges(&self, path: &Path) -> Vec<FoldingRange> {
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_folding_ranges();
         }
         self.core.folding_ranges(path)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn semantic_tokens(&self, path: &Path) -> Vec<SemanticToken> {
-        self.core.semantic_tokens(path)
     }
 
     pub(super) fn open_document(
@@ -2503,7 +2204,6 @@ impl AnalysisHost {
 
     pub(super) fn close_document(&mut self, uri: &str, settings: &WorkspaceSettings) {
         if let Some(document) = self.documents.remove(uri) {
-            #[cfg(feature = "luau-migration-spike")]
             if self.standalone_luau.remove(&document.path).is_some() {
                 self.core.invalidate_luau_project_inputs();
                 return;
@@ -2970,7 +2670,6 @@ impl AnalysisHost {
         let file_scope = file_scope_hash(&root, path);
         let now = current_epoch();
 
-        #[cfg(feature = "luau-migration-spike")]
         if self.is_luau_path(path) {
             if let Some(observations) = self
                 .core
@@ -3121,7 +2820,6 @@ impl AnalysisHost {
             }
             Err(error) => {
                 self.project_model_error = Some(error.to_diagnostic());
-                #[cfg(feature = "luau-migration-spike")]
                 {
                     self.luau_inputs.clear();
                     self.core.invalidate_luau_project_inputs();
@@ -3248,7 +2946,6 @@ impl AnalysisHost {
 
     fn selects_standalone_luau(&self, document: &OpenDocument) -> bool {
         let path = &document.path;
-        #[cfg(feature = "luau-migration-spike")]
         if path.starts_with(UNTITLED_SOURCE_ROOT) {
             return true;
         }
@@ -3263,7 +2960,6 @@ impl AnalysisHost {
                 .is_none_or(|workspace| !workspace.config_found())
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn selects_standalone_stock_source(
         &self,
         document: &OpenDocument,
@@ -3375,154 +3071,6 @@ impl AnalysisHost {
     }
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-fn position_is_inside_open_table(source: &str, position: SourcePosition) -> bool {
-    let Some(cursor) = byte_offset_for_position(source, position) else {
-        return false;
-    };
-    let mut depth = 0usize;
-    let mut quote = None;
-    let mut escaped = false;
-    let bytes = &source.as_bytes()[..cursor.min(source.len())];
-    let mut index = 0usize;
-
-    while index < bytes.len() {
-        let byte = bytes[index];
-
-        if let Some(quote_byte) = quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == quote_byte {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-
-        if byte == b'-' && bytes.get(index + 1) == Some(&b'-') {
-            index += 2;
-            while index < bytes.len() && bytes[index] != b'\n' {
-                index += 1;
-            }
-            continue;
-        }
-
-        match byte {
-            b'\'' | b'"' => quote = Some(byte),
-            b'{' => depth += 1,
-            b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-
-        index += 1;
-    }
-
-    depth > 0
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn byte_offset_for_position(source: &str, position: SourcePosition) -> Option<usize> {
-    let mut offset = 0usize;
-
-    for (index, line) in source.split_inclusive('\n').enumerate() {
-        let line_number = index + 1;
-        let text = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .strip_suffix('\r')
-            .unwrap_or_else(|| line.strip_suffix('\n').unwrap_or(line));
-
-        if line_number == position.line {
-            return Some(offset + byte_for_column(text, position.column));
-        }
-
-        offset += line.len();
-    }
-
-    if position.line == source.lines().count().max(1) {
-        let line = source.lines().last().unwrap_or_default();
-
-        return Some(offset + byte_for_column(line, position.column));
-    }
-
-    None
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn identifier_completion_position(source: &str, position: SourcePosition) -> SourcePosition {
-    let Some(line) = source_line_at(source, position.line) else {
-        return position;
-    };
-    let cursor = byte_for_column(line, position.column).min(line.len());
-    let bytes = line.as_bytes();
-
-    if cursor >= bytes.len() || !is_identifier_continue_byte(bytes[cursor]) {
-        return position;
-    }
-
-    let mut end = cursor;
-
-    while end < bytes.len() && is_identifier_continue_byte(bytes[end]) {
-        end += 1;
-    }
-
-    SourcePosition {
-        line: position.line,
-        column: column_for_byte(line, end),
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn is_member_access_completion_prefix(source: &str, position: SourcePosition) -> bool {
-    let Some(line) = source_line_at(source, position.line) else {
-        return false;
-    };
-    let cursor = byte_for_column(line, position.column).min(line.len());
-    let bytes = line.as_bytes();
-    let mut prefix_start = cursor;
-
-    while prefix_start > 0 && is_identifier_continue_byte(bytes[prefix_start - 1]) {
-        prefix_start -= 1;
-    }
-
-    let mut previous = prefix_start;
-    while previous > 0 && bytes[previous - 1].is_ascii_whitespace() {
-        previous -= 1;
-    }
-
-    previous > 0 && matches!(bytes[previous - 1], b'.' | b':')
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn source_line_at(source: &str, line: usize) -> Option<&str> {
-    source
-        .split('\n')
-        .nth(line.checked_sub(1)?)
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn column_for_byte(line: &str, byte: usize) -> usize {
-    line[..byte.min(line.len())].chars().count() + 1
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn is_identifier_continue_byte(byte: u8) -> bool {
-    byte == b'_' || byte.is_ascii_alphanumeric()
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn byte_for_column(line: &str, column: usize) -> usize {
-    let target = column.saturating_sub(1);
-
-    line.char_indices()
-        .nth(target)
-        .map(|(index, _)| index)
-        .unwrap_or(line.len())
-}
-
 impl AnalysisSnapshot {
     pub(super) fn source(&self, path: &Path) -> Option<&str> {
         self.core.source(path)
@@ -3530,15 +3078,6 @@ impl AnalysisSnapshot {
 
     pub(super) fn revision(&self) -> u64 {
         self.core.revision()
-    }
-
-    pub(super) fn model_completion_context(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        budget: usize,
-    ) -> Option<ModelCompletionContext> {
-        self.core.model_completion_context(path, position, budget)
     }
 
     pub(super) fn diagnostics_for_uri(&self, uri: &str) -> Vec<Diagnostic> {
@@ -3549,154 +3088,6 @@ impl AnalysisSnapshot {
         }
 
         Vec::new()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn file_rename_edits(&self, old_path: &Path, new_path: &Path) -> Vec<TextEdit> {
-        let Some(model) = self.project_model.as_ref() else {
-            return Vec::new();
-        };
-        let Some(old_workspace) = model.workspace_for_path(old_path) else {
-            return Vec::new();
-        };
-        let Some(new_workspace) = model.workspace_for_path(new_path) else {
-            return Vec::new();
-        };
-
-        if old_workspace.root() != new_workspace.root()
-            || old_workspace.is_ignored(old_path)
-            || new_workspace.is_ignored(new_path)
-        {
-            return Vec::new();
-        }
-
-        let asset_edits = self.core.asset_file_rename_edits(old_path, new_path);
-
-        if !asset_edits.is_empty() {
-            return asset_edits;
-        }
-
-        if old_workspace.source_kind_for_path(old_path).is_none()
-            || new_workspace.source_kind_for_path(new_path).is_none()
-        {
-            return Vec::new();
-        }
-
-        self.core.file_rename_edits(old_path, new_path)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn shader_requests(
-        &self,
-        overlays: &std::collections::BTreeMap<PathBuf, String>,
-    ) -> Result<Vec<tua_core::shader_validation::ShaderValidationRequest>, String> {
-        let inventory = self.core.asset_inventory();
-        let mut requests = Vec::new();
-        for asset in inventory.assets {
-            let config = self
-                .project_model
-                .as_ref()
-                .and_then(|model| model.workspace_for_path(&asset.path))
-                .map(|workspace| workspace.config())
-                .unwrap_or_else(|| self.core.config());
-            let inventory = AssetInventory {
-                assets: vec![asset],
-                diagnostics: Vec::new(),
-            };
-            requests.extend(tua_core::shader_validation::shader_validation_requests(
-                &inventory,
-                &config.shaders,
-                |path| {
-                    overlays.get(path).cloned().map(Ok).unwrap_or_else(|| {
-                        tua_core::input_limits::read_source(path)
-                            .map_err(|error| format!("{}: {error}", path.display()))
-                    })
-                },
-            )?);
-            tua_core::shader_validation::check_request_limits(&requests)?;
-        }
-        requests.extend(self.core.inline_shader_validation_requests(|path| {
-            self.project_model
-                .as_ref()
-                .and_then(|model| model.workspace_for_path(path))
-                .map(|workspace| workspace.config())
-                .unwrap_or_else(|| self.core.config())
-                .shaders
-                .clone()
-        })?);
-        tua_core::shader_validation::check_request_limits(&requests)?;
-        Ok(requests)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn apply_shader_policy(&self, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
-        diagnostics
-            .into_iter()
-            .flat_map(|diagnostic| {
-                let config = self
-                    .project_model
-                    .as_ref()
-                    .and_then(|model| model.workspace_for_path(&diagnostic.file))
-                    .map(|workspace| workspace.config())
-                    .unwrap_or_else(|| self.core.config());
-                self.settings
-                    .apply_project_config(config.clone())
-                    .diagnostics
-                    .apply_severity_policy(vec![diagnostic])
-            })
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn asset_inventory(&self) -> AssetInventory {
-        self.core.asset_inventory()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn asset_inventory_diagnostics(&self) -> Vec<Diagnostic> {
-        self.core.asset_inventory_diagnostics()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn localization_page(
-        &self,
-        source_uri: Option<&str>,
-        search: &str,
-        offset: usize,
-        limit: usize,
-    ) -> tua_core::LocalizationPage {
-        source_uri.map_or_else(
-            || self.core.localization_page(search, offset, limit),
-            |uri| {
-                self.core
-                    .localization_page_for_path(&path_from_uri(uri), search, offset, limit)
-            },
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn module_dependency_graph(&self) -> ModuleDependencyGraph {
-        self.core.module_dependency_graph()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn ecs_graph(&self) -> tua_core::EcsGraph {
-        self.core.ecs_graph()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn object_pool_graph(&self) -> tua_core::ObjectPoolGraph {
-        self.core.object_pool_graph()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn audio_graph(&self) -> tua_core::AudioGraph {
-        self.core.audio_graph()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn hover(&self, path: &Path, position: SourcePosition) -> Option<tua_core::Hover> {
-        self.core.hover(path, position)
     }
 
     pub(super) fn dialogue_preview(
@@ -3720,554 +3111,6 @@ impl AnalysisSnapshot {
         position: SourcePosition,
     ) -> Option<TypeExplanation> {
         self.core.explain_type(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn completion(&self, path: &Path, position: SourcePosition) -> Vec<Completion> {
-        if self.core.source(path).is_none() {
-            return Vec::new();
-        }
-
-        let mut completions = self.core.completion(path, position);
-        self.augment_auto_import_completions(path, position, &mut completions);
-        completions
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn augment_auto_import_completions(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        completions: &mut Vec<Completion>,
-    ) {
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "tdialogue")
-        {
-            return;
-        }
-        let existing_labels = completions
-            .iter()
-            .map(|completion| completion.label.clone())
-            .collect::<BTreeSet<_>>();
-
-        if self.core.is_type_completion_position(path, position) {
-            completions.extend(self.type_auto_import_completions(path, position, &existing_labels));
-        } else {
-            completions.extend(self.auto_import_completions(path, position, &existing_labels));
-        }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn type_auto_import_completions(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        existing_labels: &BTreeSet<String>,
-    ) -> Vec<Completion> {
-        let Some(source) = self.core.source(path) else {
-            return Vec::new();
-        };
-        let Some(Ok(parsed)) = self.core.parse(path) else {
-            return Vec::new();
-        };
-        let Some(prefix) = identifier_prefix_at(source, position) else {
-            return Vec::new();
-        };
-        if prefix.chars().count() < MIN_AUTO_IMPORT_PREFIX_CHARS {
-            return Vec::new();
-        }
-        let Some(model) = self.project_model.as_ref() else {
-            return Vec::new();
-        };
-        let Some(workspace) = model.workspace_for_path(path) else {
-            return Vec::new();
-        };
-
-        self.core
-            .type_import_candidates(path, position)
-            .into_iter()
-            .filter(|candidate| {
-                !existing_labels.contains(&candidate.name)
-                    && project_contains_path(Some(model), &candidate.module_path)
-                    && !self
-                        .settings
-                        .is_ignored(&candidate.module_path, &self.workspace_folders)
-            })
-            .filter_map(|candidate| {
-                let import_specifier =
-                    model.import_specifier_for_path(path, &candidate.module_path)?;
-                let module = workspace.module_name_for_path(&candidate.module_path)?;
-                let equivalent_specifiers = equivalent_type_import_specifiers(
-                    &self.core,
-                    path,
-                    parsed,
-                    &candidate.module_path,
-                );
-                let plan = type_auto_import_plan(
-                    path,
-                    parsed,
-                    &import_specifier,
-                    &equivalent_specifiers,
-                    &candidate.name,
-                );
-                Some(Completion {
-                    label: candidate.name.clone(),
-                    kind: tua_core::CompletionKind::TypeAlias,
-                    detail: Some(format!("auto import type from {module}: {}", candidate.ty)),
-                    documentation: None,
-                    deprecation: None,
-                    insert_text: Some(plan.insert_text),
-                    filter_text: Some(prefix.clone()),
-                    is_snippet: false,
-                    module_path: Some(candidate.module_path),
-                    source_module: Some(module),
-                    additional_text_edits: plan.edit.into_iter().collect(),
-                })
-            })
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn multi_token_completion(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        primary_candidate_count: usize,
-    ) -> Vec<Completion> {
-        if self.core.source(path).is_none() {
-            return Vec::new();
-        }
-
-        self.core
-            .multi_token_completion(path, position, primary_candidate_count)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn resolve_completion(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        label: &str,
-        kind: Option<tua_core::CompletionKind>,
-        module_path: Option<&Path>,
-        source_module: Option<&str>,
-    ) -> Option<Completion> {
-        self.core
-            .resolve_completion(path, position, label, kind, module_path, source_module)
-            .or_else(|| {
-                self.completion(path, position)
-                    .into_iter()
-                    .find(|completion| {
-                        completion.label == label
-                            && kind.is_none_or(|kind| completion.kind == kind)
-                            && module_path
-                                .is_none_or(|path| completion.module_path.as_deref() == Some(path))
-                            && source_module.is_none_or(|module| {
-                                completion.source_module.as_deref() == Some(module)
-                            })
-                    })
-            })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn auto_import_completions(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        existing_labels: &BTreeSet<String>,
-    ) -> Vec<Completion> {
-        let Some(source) = self.core.source(path) else {
-            return Vec::new();
-        };
-        let Some(Ok(parsed)) = self.core.parse(path) else {
-            return Vec::new();
-        };
-        let Some(prefix) = identifier_prefix_at(source, position) else {
-            return Vec::new();
-        };
-
-        if prefix.chars().count() < MIN_AUTO_IMPORT_PREFIX_CHARS {
-            return Vec::new();
-        }
-
-        let Some(model) = self.project_model.as_ref() else {
-            return Vec::new();
-        };
-        let Some(workspace) = model.workspace_for_path(path) else {
-            return Vec::new();
-        };
-
-        let require_aliases = require_bindings_for_parsed_source(parsed)
-            .into_iter()
-            .filter_map(|binding| {
-                let module = match binding.kind {
-                    ModuleSpecifierKind::Require => Some(binding.module),
-                    ModuleSpecifierKind::Import => {
-                        model.module_name_for_import(path, &binding.module)
-                    }
-                }?;
-
-                Some((module, binding.alias))
-            })
-            .collect::<BTreeMap<_, _>>();
-        let reserved_aliases = existing_labels
-            .iter()
-            .chain(require_aliases.values())
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let mut completions = Vec::new();
-        for symbol in self.core.importable_symbols(&prefix) {
-            if symbol.module_path == path
-                || !project_contains_path(Some(model), &symbol.module_path)
-                || self
-                    .settings
-                    .is_ignored(&symbol.module_path, &self.workspace_folders)
-            {
-                continue;
-            }
-
-            let Some(export) = symbol.export.as_ref() else {
-                continue;
-            };
-            let module = symbol
-                .module_name
-                .clone()
-                .or_else(|| workspace.module_name_for_path(&symbol.module_path));
-            let Some(module) = module else {
-                continue;
-            };
-            let Some(import_specifier) = model.import_specifier_for_path(path, &symbol.module_path)
-            else {
-                continue;
-            };
-
-            let existing_alias = require_aliases.get(&module).cloned();
-            let alias = existing_alias
-                .clone()
-                .unwrap_or_else(|| unique_import_alias(&module, &reserved_aliases));
-
-            if existing_labels.contains(&symbol.name) {
-                continue;
-            }
-
-            let mut completion = auto_import_completion(AutoImportCandidate {
-                current_path: path,
-                current_source: source,
-                module_path: &symbol.module_path,
-                module: &module,
-                import_specifier: &import_specifier,
-                alias: &alias,
-                already_imported: existing_alias.is_some(),
-                name: &export.public_name,
-                field: &export.field,
-            });
-            completion.filter_text.get_or_insert_with(|| prefix.clone());
-            completions.push(completion);
-        }
-
-        completions
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn signature_help(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Option<SignatureHelp> {
-        self.core.signature_help(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn definitions(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Vec<tua_core::Definition> {
-        self.core.definitions(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn type_definition(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Option<tua_core::Definition> {
-        self.core.type_definition(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn implementation(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Vec<tua_core::Definition> {
-        self.core.implementation(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn prepare_call_hierarchy(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Vec<CallHierarchyItem> {
-        self.core
-            .prepare_call_hierarchy(path, position)
-            .into_iter()
-            .map(|symbol| call_hierarchy_item_from_symbol(&symbol))
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn incoming_calls(
-        &self,
-        identity: &CallHierarchyIdentity,
-    ) -> Vec<CallHierarchyIncomingCall> {
-        self.core
-            .call_hierarchy_incoming(&identity.path, identity.selection_range)
-            .into_iter()
-            .map(call_hierarchy_incoming_from_core)
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn outgoing_calls(
-        &self,
-        identity: &CallHierarchyIdentity,
-    ) -> Vec<CallHierarchyOutgoingCall> {
-        self.core
-            .call_hierarchy_outgoing(&identity.path, identity.selection_range)
-            .into_iter()
-            .map(call_hierarchy_outgoing_from_core)
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn code_actions(
-        &self,
-        path: &Path,
-        range: CodeActionRange,
-        diagnostics: &[Diagnostic],
-        requested_kinds: &[tua_core::AssistKind],
-    ) -> Vec<CodeAction> {
-        let mut actions = self.type_import_code_actions(path, range, diagnostics, requested_kinds);
-        actions.extend(
-            self.core
-                .code_actions(path, range, diagnostics, requested_kinds),
-        );
-        actions
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn type_import_code_actions(
-        &self,
-        path: &Path,
-        range: CodeActionRange,
-        diagnostics: &[Diagnostic],
-        requested_kinds: &[tua_core::AssistKind],
-    ) -> Vec<CodeAction> {
-        if !requested_kinds.is_empty() && !requested_kinds.contains(&tua_core::AssistKind::QuickFix)
-        {
-            return Vec::new();
-        }
-        let Some(Ok(parsed)) = self.core.parse(path) else {
-            return Vec::new();
-        };
-        let Some(model) = self.project_model.as_ref() else {
-            return Vec::new();
-        };
-        let Some(workspace) = model.workspace_for_path(path) else {
-            return Vec::new();
-        };
-        let exported_types = self
-            .core
-            .type_database()
-            .exported_types(self.core.module_graph());
-        let mut actions = Vec::new();
-
-        for diagnostic in diagnostics.iter().filter(|diagnostic| {
-            diagnostic.code == Some(tua_core::DiagnosticCode::TYPE_UNKNOWN_NAME)
-                && range.contains(diagnostic_start(diagnostic))
-        }) {
-            let Some(name) = unknown_type_name(&diagnostic.message) else {
-                continue;
-            };
-            if name.contains('.') {
-                continue;
-            }
-
-            for candidate in exported_types.iter().filter(|candidate| {
-                candidate.name == name
-                    && candidate.module_path != path
-                    && project_contains_path(Some(model), &candidate.module_path)
-                    && !self
-                        .settings
-                        .is_ignored(&candidate.module_path, &self.workspace_folders)
-            }) {
-                let Some(import_specifier) =
-                    model.import_specifier_for_path(path, &candidate.module_path)
-                else {
-                    continue;
-                };
-                let Some(module) = workspace.module_name_for_path(&candidate.module_path) else {
-                    continue;
-                };
-                let equivalent_specifiers = equivalent_type_import_specifiers(
-                    &self.core,
-                    path,
-                    parsed,
-                    &candidate.module_path,
-                );
-                let plan = type_auto_import_plan(
-                    path,
-                    parsed,
-                    &import_specifier,
-                    &equivalent_specifiers,
-                    name,
-                );
-                let mut edits = plan.edit.into_iter().collect::<Vec<_>>();
-                if plan.insert_text != name {
-                    let Some(name_span) = unknown_type_span(&parsed.source, diagnostic, name)
-                    else {
-                        continue;
-                    };
-                    edits.push(TextEdit {
-                        path: path.to_path_buf(),
-                        span: name_span,
-                        new_text: plan.insert_text.clone(),
-                    });
-                }
-                if edits.is_empty() {
-                    continue;
-                }
-
-                actions.push(CodeAction {
-                    title: if plan.insert_text == name {
-                        format!("Import type `{name}` from `{module}`")
-                    } else {
-                        format!("Use `{}` from `{module}`", plan.insert_text)
-                    },
-                    kind: tua_core::AssistKind::QuickFix,
-                    edit: tua_core::CodeActionEdit {
-                        changes: BTreeMap::from([(path.to_path_buf(), edits)]),
-                        create_files: Vec::new(),
-                    },
-                });
-            }
-        }
-
-        actions
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn code_lenses(&self, path: &Path) -> Vec<CodeLens> {
-        self.core.code_lenses(path)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn references(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        include_declaration: bool,
-    ) -> Vec<Reference> {
-        self.core.references(path, position, include_declaration)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn references_cancellable(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        include_declaration: bool,
-        cancelled: &AtomicBool,
-    ) -> Option<Vec<Reference>> {
-        self.core
-            .references_cancellable(path, position, include_declaration, cancelled)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn prepare_rename(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Option<RenameTarget> {
-        self.core.prepare_rename(path, position)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn rename(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        new_name: &str,
-    ) -> Option<RenameEdit> {
-        self.core.rename(path, position, new_name)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn inlay_hints(&self, path: &Path) -> Vec<InlayHint> {
-        self.core.inlay_hints(path)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn inlay_hints_in_range(&self, path: &Path, range: SourceSpan) -> Vec<InlayHint> {
-        self.core.inlay_hints_in_range(path, range)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn workspace_symbols(&self, query: &str) -> Vec<WorkspaceSymbol> {
-        let model = self.project_model.as_ref();
-
-        self.core
-            .workspace_symbols(query)
-            .into_iter()
-            .filter(|symbol| {
-                project_contains_path(model, &symbol.path)
-                    && !self
-                        .settings
-                        .is_ignored(&symbol.path, &self.workspace_folders)
-            })
-            .collect()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    pub(super) fn signal_graph(&self) -> tua_core::SignalGraph {
-        self.core.signal_graph()
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn call_hierarchy_item_from_symbol(symbol: &CallHierarchySymbol) -> CallHierarchyItem {
-    CallHierarchyItem {
-        name: symbol.name.clone(),
-        kind: match symbol.kind {
-            CallHierarchySymbolKind::Function => CallHierarchyItemKind::Function,
-            CallHierarchySymbolKind::Method => CallHierarchyItemKind::Method,
-        },
-        path: symbol.path.clone(),
-        range: symbol.range,
-        selection_range: symbol.selection_range,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn call_hierarchy_incoming_from_core(
-    call: CoreCallHierarchyIncomingCall,
-) -> CallHierarchyIncomingCall {
-    CallHierarchyIncomingCall {
-        from: call_hierarchy_item_from_symbol(&call.from),
-        from_ranges: call.from_ranges,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn call_hierarchy_outgoing_from_core(
-    call: CoreCallHierarchyOutgoingCall,
-) -> CallHierarchyOutgoingCall {
-    CallHierarchyOutgoingCall {
-        to: call_hierarchy_item_from_symbol(&call.to),
-        from_ranges: call.from_ranges,
     }
 }
 
@@ -4302,16 +3145,6 @@ fn project_model_for_roots(
         model.with_analysis_preferences(|diagnostics, ecs| {
             settings.apply_analysis_preferences(diagnostics, ecs);
         })
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn project_contains_path(model: Option<&ProjectModel>, path: &Path) -> bool {
-    model.is_some_and(|model| {
-        model
-            .workspaces()
-            .iter()
-            .any(|workspace| path.starts_with(workspace.root()))
     })
 }
 
@@ -4514,14 +3347,9 @@ fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<Sou
         if let Some(workspace) = workspace_owner_for_path(model, path) {
             return admitted_workspace_source_kind(workspace, path)
                 .or_else(|| {
-                    source_kind_from_extension(path).filter(|kind| {
-                        *kind != SourceKind::Tua || !cfg!(feature = "luau-migration-spike")
-                    })
+                    source_kind_from_extension(path).filter(|kind| *kind != SourceKind::Tua)
                 })
-                .filter(|_| {
-                    !cfg!(feature = "luau-migration-spike")
-                        || workspace.luau_adoption_diagnostic(path).is_none()
-                });
+                .filter(|_| workspace.luau_adoption_diagnostic(path).is_none());
         }
         if model.workspaces().iter().any(|workspace| {
             workspace.config().language == tua_core::ProjectLanguage::Luau
@@ -4543,20 +3371,16 @@ fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<Sou
             })
         })
         .and_then(|workspace| admitted_workspace_source_kind(workspace, path))
-        .or_else(|| {
-            source_kind_from_extension(path)
-                .filter(|kind| *kind != SourceKind::Tua || !cfg!(feature = "luau-migration-spike"))
-        })
+        .or_else(|| source_kind_from_extension(path).filter(|kind| *kind != SourceKind::Tua))
 }
 
 fn admitted_workspace_source_kind(workspace: &ProjectWorkspace, path: &Path) -> Option<SourceKind> {
     let kind = workspace
         .source_kind_for_path(path)
         .map(source_kind_from_vfs)?;
-    if cfg!(feature = "luau-migration-spike")
-        && (workspace.luau_adoption_diagnostic(path).is_some()
-            || (kind == SourceKind::Tua
-                && workspace.config().language != tua_core::ProjectLanguage::Luau))
+    if workspace.luau_adoption_diagnostic(path).is_some()
+        || (kind == SourceKind::Tua
+            && workspace.config().language != tua_core::ProjectLanguage::Luau)
     {
         return None;
     }
@@ -4607,77 +3431,6 @@ fn path_sets_differ(left: &[PathBuf], right: &[PathBuf]) -> bool {
             .any(|path| !right.iter().any(|other| other == path))
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-fn unknown_type_name(message: &str) -> Option<&str> {
-    message
-        .strip_prefix("unknown type `")?
-        .strip_suffix('`')
-        .map(str::trim)
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn equivalent_type_import_specifiers(
-    core: &CoreAnalysisSnapshot,
-    current_path: &Path,
-    parsed: &ParsedSource,
-    target_path: &Path,
-) -> Vec<String> {
-    parsed
-        .type_imports
-        .iter()
-        .filter(|import| !import.reexport)
-        .filter(|import| {
-            core.resolved_type_import_path(current_path, &import.module)
-                .as_deref()
-                == Some(target_path)
-        })
-        .map(|import| import.module.clone())
-        .collect()
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn diagnostic_start(diagnostic: &Diagnostic) -> SourcePosition {
-    SourcePosition {
-        line: diagnostic.line,
-        column: diagnostic.column,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn unknown_type_span(source: &str, diagnostic: &Diagnostic, name: &str) -> Option<SourceSpan> {
-    let line = source.split('\n').nth(diagnostic.line.checked_sub(1)?)?;
-    let (offset, _) = line
-        .match_indices(name)
-        .filter(|(offset, text)| {
-            let before = line[..*offset].chars().next_back();
-            let after = line[*offset + text.len()..].chars().next();
-            before.is_none_or(|character| !is_identifier_character(character))
-                && after.is_none_or(|character| !is_identifier_character(character))
-        })
-        .map(|(offset, _)| {
-            let column = line[..offset].chars().count() + 1;
-            (offset, column.abs_diff(diagnostic.column))
-        })
-        .min_by_key(|(_, distance)| *distance)?;
-    let start_column = line[..offset].chars().count() + 1;
-    let end_column = start_column + name.chars().count();
-    Some(SourceSpan {
-        start: SourcePosition {
-            line: diagnostic.line,
-            column: start_column,
-        },
-        end: SourcePosition {
-            line: diagnostic.line,
-            column: end_column,
-        },
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn is_identifier_character(character: char) -> bool {
-    character == '_' || character.is_ascii_alphanumeric()
-}
-
 fn is_shader_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
@@ -4694,7 +3447,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(feature = "luau-migration-spike")]
     fn changing_one_open_document_checks_only_its_native_module() {
         use tua_core::analysis::luau_spike::{LuauCancellation, LuauStatus};
         use tua_core::fixture::Fixture;

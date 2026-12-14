@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn stock_runtime_modules_in_output_root_use_authored_snapshots() {
     use tua_core::project_model::output_ownership::{fingerprint, MANIFEST};
 
@@ -174,7 +173,6 @@ end
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn workspace_completion_fields(output: &[Value], id: u64) -> Vec<&Value> {
     let result = &response_with_id(output, id)["result"];
     let mut fields = result
@@ -189,7 +187,6 @@ fn workspace_completion_fields(output: &[Value], id: u64) -> Vec<&Value> {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn configured_type_library_drives_expected_table_completion() {
     let temp = TempProject::new("type-library-completion");
     let main = r#"local feel = require("lib.feel")
@@ -280,7 +277,6 @@ return { define = define }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn recursive_type_library_aliases_are_safe_across_editor_queries() {
     let temp = TempProject::new("recursive-type-library");
     let main = r#"local feel = require("lib.feel")
@@ -365,7 +361,6 @@ return { define = define }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn recursive_generic_alias_keeps_editor_types_finite_and_usable() {
     let temp = TempProject::new("recursive-generic-alias");
     let main = r#"local Contracts = require("./aliases")
@@ -503,7 +498,6 @@ fn workspace_folder_changes_update_workspace_symbol_roots() {
     assert_eq!(response_with_id(output, 4)["result"], json!([]));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 const UPDATABLE_ACTOR: &str = r#"local Contracts = require("./contracts")
 local implementation: Contracts.Updatable = {
     update = function(dt: string)
@@ -513,14 +507,12 @@ local implementation: Contracts.Updatable = {
 return implementation
 "#;
 
-#[cfg(feature = "luau-migration-spike")]
 fn write_updatable_project(project: &TempProject, parameter: &str) {
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     write_updatable_contract(project, parameter);
     project.write("src/actor.tua", UPDATABLE_ACTOR);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn write_updatable_contract(project: &TempProject, parameter: &str) {
     project.write(
         "src/contracts.luau",
@@ -529,7 +521,6 @@ fn write_updatable_contract(project: &TempProject, parameter: &str) {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn removing_a_workspace_root_republishes_diagnostics_for_open_documents() {
     let removed = TempProject::new("workspace-folder-diagnostics-removed");
     let remaining = TempProject::new("workspace-folder-diagnostics-remaining");
@@ -566,7 +557,6 @@ fn removing_a_workspace_root_republishes_diagnostics_for_open_documents() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_workspace_folder_change() {
     let temp = TempProject::new("pull-workspace-folder-refresh");
     write_updatable_project(&temp, "number");
@@ -605,7 +595,6 @@ fn pull_diagnostics_refresh_after_workspace_folder_change() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn same_named_contract_types_and_implementations_stay_project_local() {
     let first = TempProject::new("contract-project-local-first");
     let second = TempProject::new("contract-project-local-second");
@@ -659,10 +648,8 @@ fn workspace_symbol_empty_or_unavailable_workspace_returns_empty_array() {
 
     assert_eq!(response["result"], json!([]));
 }
-#[cfg(feature = "luau-migration-spike")]
 const WORKSPACE_ASSET_SOURCE: &str = "local player = image \"assets/player.png\"\nreturn player\n";
 
-#[cfg(feature = "luau-migration-spike")]
 fn write_workspace_player(project: &TempProject, relative: &str) {
     let path = project.path.join(relative);
     fs::create_dir_all(path.parent().unwrap()).expect("asset directory should be created");
@@ -677,7 +664,6 @@ fn write_workspace_player(project: &TempProject, relative: &str) {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_accepts_love_assets_from_configured_output_root() {
     let temp = TempProject::new("configured-output-asset");
     let source = WORKSPACE_ASSET_SOURCE;
@@ -696,7 +682,6 @@ fn did_open_accepts_love_assets_from_configured_output_root() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_asset_changes_refresh_asset_index_and_republish_open_diagnostics() {
     let temp = TempProject::new("watched-asset-index");
     let source = WORKSPACE_ASSET_SOURCE;
@@ -727,7 +712,6 @@ fn watched_asset_changes_refresh_asset_index_and_republish_open_diagnostics() {
     assert_completion_labels(server.output(), 2, ["assets/player.png"]);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_uses_warmed_asset_index_until_watched_asset_refresh() {
     let temp = TempProject::new("asset-index-no-request-scan");
     let source = WORKSPACE_ASSET_SOURCE;
@@ -772,7 +756,6 @@ fn did_change_uses_warmed_asset_index_until_watched_asset_refresh() {
     assert_completion_labels(server.output(), 3, []);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_resolves_imports_from_nested_project_config() {
     let temp = TempProject::new("nested-import-config");
     let source = "local functions = require(\"./functions\")\nreturn functions.hp\n";
@@ -796,7 +779,6 @@ fn did_open_resolves_imports_from_nested_project_config() {
     assert_hover_contains(server.output(), 2, "hp: number");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_open_resolves_imports_from_nearest_config_without_workspace_root() {
     let temp = TempProject::new("open-file-import-config");
     let source = "local functions = require(\"./functions\")\nreturn functions.enabled\n";
@@ -819,7 +801,6 @@ fn did_open_resolves_imports_from_nearest_config_without_workspace_root() {
     assert_hover_contains(server.output(), 2, "enabled: boolean");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_child_import_create_clears_missing_import_diagnostic() {
     let temp = TempProject::new("watched-child-import-create");
     let main = "local functions = require(\"./functions\")\nreturn functions.label\n";
@@ -844,7 +825,6 @@ fn watched_child_import_create_clears_missing_import_diagnostic() {
     assert_hover_contains(server.output(), 2, "label: string");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_configuration_change() {
     let temp = TempProject::new("pull-configuration-refresh");
     let source = "local unused = 1\n";
@@ -885,7 +865,6 @@ unused_locals = false
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_watched_dependency_change() {
     let temp = TempProject::new("pull-watched-dependency-refresh");
     let main = r#"local Player = require("player")
@@ -947,7 +926,6 @@ missing_requires = true
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_file_changes_republish_open_document_diagnostics() {
     let temp = TempProject::new("watched-provider-open-consumer");
     let source = "local stats = require('./stats')\nlocal hp: number = stats.hp\nreturn hp\n";
@@ -977,7 +955,6 @@ fn watched_file_changes_republish_open_document_diagnostics() {
     assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_file_changes_publish_closed_tua_file_diagnostics() {
     let temp = TempProject::new("watched-closed-file");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1017,7 +994,6 @@ fn watched_file_changes_publish_closed_tua_file_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_closed_file_rejects_results_for_an_older_disk_revision() {
     let temp = TempProject::new("watched-closed-file-replacement");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1048,7 +1024,6 @@ fn watched_closed_file_rejects_results_for_an_older_disk_revision() {
     assert!(last_published_diagnostics(&output, &uri).is_empty());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_file_delete_preserves_open_document_and_diagnostics() {
     let temp = TempProject::new("watched-open-file-delete");
     let path = "src/stats.tua";
@@ -1072,7 +1047,6 @@ fn watched_file_delete_preserves_open_document_and_diagnostics() {
     assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_required_module_create_updates_intelligence_and_diagnostics() {
     let temp = TempProject::new("watched-module-create");
     let main = r#"local Player = require("player")
@@ -1139,7 +1113,6 @@ missing_requires = true
     assert_definition_text(server.output(), 4, &player_uri, player, "makePlayer");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn snapshot_backed_requests_work_after_edit_and_watched_file_change() {
     let temp = TempProject::new("snapshot-backed-requests");
     let main = r#"local Player = require("player")
@@ -1331,7 +1304,6 @@ return {
     .contains(&"makeEnemy"));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_required_module_delete_clears_exports_and_reports_missing_require() {
     let temp = TempProject::new("watched-module-delete");
     let main = r#"local Player = require("player")
@@ -1398,7 +1370,6 @@ missing_requires = true
     assert_hover_contains(server.output(), 5, "authoredMember: any");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn watched_config_change_republishes_open_diagnostics_with_new_settings() {
     let temp = TempProject::new("watched-config-change");
     let main = r#"local addon = require("runtime_plugin")
@@ -1462,7 +1433,6 @@ return addon
     assert_hover_contains(server.output(), 3, "addon: { score: number }");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_republishes_diagnostic_overrides() {
     let temp = TempProject::new("configuration-diagnostic-toggle");
     let source = "local unused = 1\n";
@@ -1504,7 +1474,6 @@ unused_locals = false
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_default_rules() {
     let temp = TempProject::new("configuration-lint-rules");
     let source = "local first, first = 1, 2\nreturn first\n";
@@ -1532,7 +1501,6 @@ fn did_change_configuration_can_disable_default_rules() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_enables_lints_alongside_luau_type_errors() {
     let temp = TempProject::new("configuration-lints-and-luau-types");
     let source = r#"--!strict
@@ -1629,7 +1597,6 @@ print(complex(true, false), divided, left, right, mixed)
     }
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn unused_assignments_are_local_and_conservative_in_adopted_projects() {
     let temp = TempProject::new("configuration-unused-assignment-flow");
     let source = r#"local unused = 1
@@ -1761,7 +1728,6 @@ controls(false)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn uncalled_local_function_lints_respect_checked_module_exports() {
     let temp = TempProject::new("configuration-uncalled-function-exports");
     let source = r#"local function direct()
@@ -1867,7 +1833,6 @@ return exports
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_select_assignment_lints_independently() {
     let temp = TempProject::new("configuration-assignment-lint-selection");
     let source = r#"local function pair()
@@ -1929,7 +1894,6 @@ return first, second, left, right
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_optional_source_lints() {
     let temp = TempProject::new("configuration-optional-source-lints");
     let source = r#"local function choose(first: boolean, second: boolean)
@@ -2007,7 +1971,6 @@ print(choose(true, true), divided, intentional, dynamic, left, right, mixed.hp, 
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_jit_guidance() {
     let temp = TempProject::new("configuration-jit-guidance");
     let source = r#"
@@ -2037,7 +2000,6 @@ player.name = "late"
     assert_eq!(diagnostics[0]["code"], "TL4033");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_ecs_domain_support() {
     let temp = TempProject::new("configuration-ecs-domain");
     let source = r#"local Position = ECS.component("Position", { x = "number", y = "number" })
@@ -2105,7 +2067,6 @@ return {
     assert_eq!(diagnostics[0]["code"], "TL5002");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_inline_ignores() {
     let temp = TempProject::new("configuration-inline-ignores");
     let source = r#"-- tua-ignore-next-line TL1100
@@ -2135,7 +2096,6 @@ print(value)
     assert_eq!(diagnostics[0]["code"], "TL1100");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_null_diagnostics_defer_to_project_config() {
     let temp = TempProject::new("configuration-diagnostic-precedence");
     let source = "local unused = 1\n";
@@ -2179,7 +2139,6 @@ unused_locals = true
     assert_eq!(last_published_diagnostics(server.output(), &uri).len(), 0);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_file_associations_index_lua_interop_sources() {
     let temp = TempProject::new("configuration-file-associations");
     let main = "local Legacy = require(\"legacy\")\nreturn Legacy.cl\n";
@@ -2240,7 +2199,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn associated_typed_files_use_checked_signal_callback_types() {
     let temp = TempProject::new("configuration-typed-association");
     temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
@@ -2264,7 +2222,6 @@ return bus
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_ignored_paths_skip_indexing_and_diagnostics() {
     let temp = TempProject::new("configuration-ignored-paths");
     let ignored = r#"local unused = 1
@@ -2320,7 +2277,6 @@ return {
     assert_completion_labels(server.output(), 7, ["generated.ignored"]);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn nested_project_type_aliases_resolve_when_outer_workspace_is_open() {
     let temp = TempProject::new("nested-project-type-aliases");
     let source = r#"local Types = require("types")
@@ -2362,7 +2318,6 @@ return {}
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn same_name_modules_stay_in_the_importing_workspace() {
     let a = TempProject::new("module-ownership-a");
     let b = TempProject::new("module-ownership-b");
@@ -2406,7 +2361,6 @@ fn same_name_modules_stay_in_the_importing_workspace() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn same_named_generic_aliases_stay_in_their_workspace() {
     let first = TempProject::new("generic-alias-workspace-first");
     let second = TempProject::new("generic-alias-workspace-second");
@@ -2463,7 +2417,6 @@ local _observed = box.value
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn multi_workspace_type_library_overlays_are_project_local() {
     let first = TempProject::new("type-overlay-first");
     let second = TempProject::new("type-overlay-second");
@@ -2514,7 +2467,6 @@ fn multi_workspace_type_library_overlays_are_project_local() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn warm_malformed_provider_uses_current_members_across_factory_and_service() {
     let temp = TempProject::new("warm-malformed-provider");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -2636,7 +2588,6 @@ print(agent.health)
     assert!(document_diagnostic_items(server.output(), 9).is_empty());
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn workspace_stats_contract(fields: &str) -> String {
     format!(
         r#"export type Stats = {{ {fields} }}
@@ -2649,7 +2600,6 @@ return interface()
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_declaration_alias_fields_navigate_through_tua_and_lua_facades() {
     let temp = TempProject::new("declaration-alias-field-provenance");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -2682,7 +2632,6 @@ fn imported_declaration_alias_fields_navigate_through_tua_and_lua_facades() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
     let first = TempProject::new("declaration-alias-first");
     let second = TempProject::new("declaration-alias-second");
@@ -2739,7 +2688,6 @@ fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
     let temp = TempProject::new("forwarded-alias-overlay");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -2801,7 +2749,6 @@ fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn same_named_local_alias_export_does_not_inherit_forwarded_type_source() {
     let temp = TempProject::new("local-alias-not-forwarded");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

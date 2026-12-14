@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn side_effect_imported_global_hover_follows_unique_runtime_definition() {
     let temp = TempProject::new("side-effect-global-hover");
     let main = "require('bridge')\nlocal ready = loadAssets()\nreturn ready\n";
@@ -56,7 +55,6 @@ fn side_effect_imported_global_hover_follows_unique_runtime_definition() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn side_effect_imported_global_hover_stops_after_consumer_assignment() {
     let temp = TempProject::new("side-effect-global-override");
     let main = "require('bridge')\nlocal result = loadAssets()\n";
@@ -382,7 +380,6 @@ fn hover_unknown_symbol_returns_null_result() {
     assert!(response.get("error").is_none());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_uses_current_file_fast_path_before_project_snapshot() {
     let temp = TempProject::new("hover-current-file-fast-path");
     let uri = temp.uri_for("src/main.tua");
@@ -430,7 +427,6 @@ fn hover_uses_current_file_fast_path_before_project_snapshot() {
     assert_eq!(warm["usageFactsIncluded"], false);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_lua_and_love_items() {
     let project = TempProject::new("checked-love-hover");
     project.write(
@@ -470,7 +466,6 @@ love.graphics.print("shadow")
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_typed_signal_event_schema() {
     let temp = TempProject::new("adopted-signal-schema-hover");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -496,7 +491,6 @@ events:emit("player.hit", "Ada", 12)
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_identifies_only_authored_requires_to_resolved_modules() {
     let project = TempProject::new("resolved-module-literal-hover");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -528,7 +522,6 @@ return Ship
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_required_module_bindings_and_exports() {
     let temp = TempProject::new("required-module-hover");
     let source = r#"local Player = require("player")
@@ -589,7 +582,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_generic_function_hover_and_signature_keep_the_scheme() {
     let temp = TempProject::new("imported-generic-function-editor");
     let source = r#"local Generic = require("./generic")
@@ -619,7 +611,6 @@ return { identity = identity }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_luadoc_generic_function_editor_surfaces_preserve_instantiation() {
     let temp = TempProject::new("imported-luadoc-generic-function-editor");
     let source = r#"local Generic = require("./generic")
@@ -672,7 +663,6 @@ return { identity = identity }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_preserves_inferred_ecs_types_from_required_module_exports() {
     let temp = TempProject::new("required-ecs-module-hover");
     let source = r#"local Session = require("ecs_state")
@@ -717,7 +707,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_preserves_project_inference_for_locals_copied_from_module_exports() {
     let temp = TempProject::new("required-state-machine-local-hover");
     let source = r#"local Globals = require("./global")
@@ -866,7 +855,6 @@ return {
     assert!(!contents.contains("Plays a source."));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_on_local_derived_from_two_hop_module_field_uses_project_type() {
     let temp = TempProject::new("two-hop-derived-local-hover");
     let provider = "local item = { value = 1, name = \"ready\" }\nreturn { item = item }\n";
@@ -898,7 +886,6 @@ fn hover_on_local_derived_from_two_hop_module_field_uses_project_type() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn hover_and_diagnostics_use_project_type_database_after_edit() {
     let temp = TempProject::new("project-type-hover-after-edit");
     let source = r#"local Types = require("types")
@@ -986,7 +973,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_event_parameter_hover_reaches_project_inference() {
     let temp = TempProject::new("signal-parameter-project-hover");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -1025,7 +1011,6 @@ end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_ecs_component_result_hover_keeps_schema_in_project() {
     let temp = TempProject::new("imported-ecs-component-result-hover");
     temp.write(
@@ -1058,7 +1043,6 @@ end
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_prototype_methods_keep_documentation_types_and_definition() {
     let project = TempProject::new("imported-prototype-methods");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

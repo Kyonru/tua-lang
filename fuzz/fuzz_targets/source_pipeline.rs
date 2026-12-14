@@ -2,13 +2,6 @@
 
 use libfuzzer_sys::fuzz_target;
 use std::sync::Once;
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::{
-    check_tua_source, emit_tua_source, format_tua_source, normalize_tua_source,
-    parse_raw_lua_source, parse_raw_tua_source, FormatOptions,
-};
-
-#[cfg(feature = "luau-migration-spike")]
 use tua_core::{
     emit::luau::{apply_luau_plan, extract_luau_operation_plan, LuauPlanStatus},
     formatter::format_luau_source,
@@ -33,39 +26,9 @@ fuzz_target!(|data: &[u8]| {
     });
 
     let source = String::from_utf8_lossy(data).into_owned();
-    #[cfg(feature = "luau-migration-spike")]
     verify_native(&source);
-    #[cfg(not(feature = "luau-migration-spike"))]
-    verify_legacy(source);
 });
 
-#[cfg(not(feature = "luau-migration-spike"))]
-fn verify_legacy(source: String) {
-    let normalized = normalize_tua_source(source.clone());
-    let parsed = parse_raw_tua_source("fuzz/input.tua", source.clone());
-    let _ = parse_raw_lua_source("fuzz/input.lua", source);
-
-    if parsed.is_ok() {
-        let _ = check_tua_source("fuzz/input.tua", normalized.original.clone());
-        if let Ok(formatted) = format_tua_source(
-            "fuzz/input.tua",
-            normalized.original.clone(),
-            &FormatOptions::default(),
-        ) {
-            assert!(parse_raw_tua_source("fuzz/formatted.tua", formatted.clone()).is_ok());
-            assert_eq!(
-                format_tua_source("fuzz/formatted.tua", &formatted, &FormatOptions::default())
-                    .unwrap(),
-                formatted
-            );
-        }
-        if let Ok(emitted) = emit_tua_source("fuzz/input.tua", &normalized.original) {
-            assert!(parse_raw_lua_source("fuzz/emitted.lua", emitted).is_ok());
-        }
-    }
-}
-
-#[cfg(feature = "luau-migration-spike")]
 fn verify_native(source: &str) {
     let _ = parse_raw_lua_source("fuzz/input.lua", source);
     // The formatter is independently syntax-validated by the native parser.

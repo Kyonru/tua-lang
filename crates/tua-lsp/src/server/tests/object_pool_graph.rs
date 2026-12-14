@@ -58,7 +58,6 @@ bullets:release(released)
     assert_eq!(insights[0]["acquireOperationId"], operations[0]["id"]);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn stock_workspace_game_graphs_follow_current_lua_sources() {
     for marker in ["", "language = 'luau'\n"] {

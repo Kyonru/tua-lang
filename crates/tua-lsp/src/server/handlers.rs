@@ -9,21 +9,8 @@ use tua_core::{
     ModelCompletionRejectionReason, ModelCompletionValidationRequest, PreparedInlineCompletion,
     ProjectModel, SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_CONTEXT_BYTES,
 };
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::{AssetInventory, RenameEdit};
 
 use super::configuration::WorkspaceSettings;
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::protocol::{
-    call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_resolve_data,
-    core_diagnostic_from_lsp_with_snapshot, lsp_asset_inventory_from_core,
-    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
-    lsp_code_action_from_core, lsp_code_lens_from_core, lsp_document_highlight_from_core,
-    lsp_ecs_graph_from_core, lsp_inlay_hint_from_core, lsp_location_from_core,
-    lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core, lsp_reference_location,
-    lsp_resolved_reference_code_lens, lsp_semantic_tokens_from_core, lsp_signal_graph_from_core,
-    lsp_signature_help_from_core, lsp_workspace_edit, lsp_workspace_symbol_from_core,
-};
 use super::protocol::{
     completion_for_client, error_response, lsp_completion_from_core, lsp_diagnostic_from_core,
     lsp_document_link_from_core, lsp_document_symbol_from_core, lsp_folding_range_from_core,
@@ -59,19 +46,15 @@ struct DocumentRequest<'a> {
     path: PathBuf,
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_i18n.rs"]
 mod i18n;
 
-#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_dialogue.rs"]
 mod dialogue;
 
-#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_adopted_module_graph.rs"]
 mod native_module_graph;
 
-#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_file_rename.rs"]
 mod file_rename;
 
@@ -340,7 +323,6 @@ impl LspServer {
     }
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
         if (method == "textDocument/documentLink"
             || RequestKind::from_method(method)
                 .and_then(stock_lua_navigation_operation)
@@ -353,18 +335,16 @@ impl LspServer {
         {
             return true;
         }
-        cfg!(feature = "luau-migration-spike")
-            && matches!(
-                method,
-                "tua/moduleGraph"
-                    | "workspace/symbol"
-                    | "workspace/willRenameFiles"
-                    | "tua/signalGraph"
-                    | "tua/audioGraph"
-                    | "tua/objectPoolGraph"
-                    | "tua/ecsGraph"
-            )
-            || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
+        matches!(
+            method,
+            "tua/moduleGraph"
+                | "workspace/symbol"
+                | "workspace/willRenameFiles"
+                | "tua/signalGraph"
+                | "tua/audioGraph"
+                | "tua/objectPoolGraph"
+                | "tua/ecsGraph"
+        ) || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (matches!(method, "tua/assetInventory" | "tua/localizationCatalog")
                 && self.analysis.has_luau_projects())
     }
@@ -433,17 +413,14 @@ impl LspServer {
             };
             return response(id, result);
         }
-        #[cfg(feature = "luau-migration-spike")]
         if request == RequestKind::LocalizationCatalog {
             return self.localization_catalog_response(id, &message);
         }
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(result) =
             self.documentation_annotation_response(&id, &message, request, cancelled)
         {
             return result;
         }
-        #[cfg(feature = "luau-migration-spike")]
         if let Some(result) =
             self.stock_lua_navigation_response(&id, &message, request, cancelled, tokens)
         {
@@ -451,7 +428,6 @@ impl LspServer {
         }
         let adopted_uri = request_uri.filter(|uri| {
             let path = path_from_uri(uri);
-            #[cfg(feature = "luau-migration-spike")]
             if request == RequestKind::DocumentLink
                 && self.analysis.stock_lua_workspace(&path).is_some()
             {
@@ -489,53 +465,6 @@ impl LspServer {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if request == RequestKind::AssetInventory && self.analysis.has_luau_projects() {
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if request == RequestKind::ModuleGraph && self.analysis.has_luau_projects() {
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if matches!(
-            request,
-            RequestKind::ObjectPoolGraph
-                | RequestKind::EcsGraph
-                | RequestKind::AudioGraph
-                | RequestKind::SignalGraph
-        ) && self.analysis.has_luau_projects()
-        {
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if request == RequestKind::WillRenameFiles && self.analysis.has_luau_projects() {
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        if request == RequestKind::WorkspaceSymbol && self.analysis.has_luau_projects() {
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
         if self.analysis.has_luau_projects()
             && adopted_uri.is_none()
             && !matches!(
@@ -557,7 +486,7 @@ impl LspServer {
                     | RequestKind::WillRenameFiles
                     | RequestKind::ResetCompletionStats
             )
-            && (request_uri.is_none() || !self.analysis.has_legacy_projects())
+            && (request_uri.is_none() || !self.analysis.has_unmarked_workspaces())
             && !(matches!(
                 request,
                 RequestKind::Formatting
@@ -586,28 +515,11 @@ impl LspServer {
                         format!("{}: {}", error.file.display(), error.message),
                     );
                 }
-                #[cfg(not(feature = "luau-migration-spike"))]
-                if self.analysis.has_luau_projects() && !self.analysis.has_legacy_projects() {
-                    return error_response(
-                        id,
-                        -32603,
-                        "This server was built without upstream Luau support".into(),
-                    );
-                }
-                #[cfg(not(feature = "luau-migration-spike"))]
-                self.reset_workspace_warm_queue();
                 self.reset_pattern_corpus_queue();
                 self.client_watched_files_dynamic_registration =
                     client_supports_watched_files_dynamic_registration(&message);
                 self.client_pull_diagnostics = client_supports_pull_diagnostics(&message);
                 self.client_diagnostic_refresh = client_supports_diagnostic_refresh(&message);
-                #[cfg(not(feature = "luau-migration-spike"))]
-                {
-                    self.client_inlay_hint_refresh =
-                        client_supports_workspace_refresh(&message, "inlayHint");
-                    self.client_semantic_tokens_refresh =
-                        client_supports_workspace_refresh(&message, "semanticTokens");
-                }
                 self.client_completion_snippets = message
                     .pointer("/params/capabilities/textDocument/completion/completionItem/snippetSupport")
                     .and_then(Value::as_bool)
@@ -620,7 +532,7 @@ impl LspServer {
                     self.client_completion_label_details,
                     !client_owns_combined_inline_completion_provider(&message),
                 );
-                if self.analysis.has_luau_projects() && !self.analysis.has_legacy_projects() {
+                if self.analysis.has_luau_projects() && !self.analysis.has_unmarked_workspaces() {
                     capabilities::retain_adopted_capabilities(&mut result);
                 }
                 response(id, result)
@@ -637,38 +549,16 @@ impl LspServer {
             RequestKind::CompletionResolve => {
                 response(id, self.completion_resolve_response(message))
             }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::SignatureHelp => response(
-                id,
-                self.signature_help_response(&message)
-                    .unwrap_or(Value::Null),
-            ),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::SignatureHelp => response(id, Value::Null),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::Definition
             | RequestKind::TypeDefinition
             | RequestKind::PrepareRename
             | RequestKind::Rename => response(id, Value::Null),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::Implementation
             | RequestKind::References
             | RequestKind::DocumentLink
             | RequestKind::DocumentHighlight
             | RequestKind::CodeLens => response(id, json!([])),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::Definition => response(
-                id,
-                self.definition_response(&message).unwrap_or(Value::Null),
-            ),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::TypeDefinition => response(
-                id,
-                self.type_definition_response(&message)
-                    .unwrap_or(Value::Null),
-            ),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::Implementation => response(id, self.implementation_response(&message)),
             RequestKind::Diagnostic => response(id, self.document_diagnostic_response(&message)),
             RequestKind::BuiltinDocument => response(
                 id,
@@ -700,71 +590,25 @@ impl LspServer {
             RequestKind::Inspect => response(id, self.inspector_response(&message)),
             RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
             RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::AssetInventory => self.retained_asset_inventory_response(&message, tokens),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::AssetInventory => response(id, self.asset_inventory_response(&message)),
             RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::ModuleGraph => self.retained_module_graph_response(id, tokens),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::ModuleGraph => response(id, self.module_dependency_graph_response()),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::EcsGraph | RequestKind::ObjectPoolGraph => self
                 .retained_game_graph_response(id, request == RequestKind::ObjectPoolGraph, tokens),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::AudioGraph => self.retained_audio_graph_response(id, tokens),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::SignalGraph => self.retained_signal_graph_response(id, tokens),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::EcsGraph => response(id, self.ecs_graph_response()),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::ObjectPoolGraph => response(id, self.object_pool_graph_response()),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::AudioGraph => response(id, self.audio_graph_response()),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::SignalGraph => response(id, self.signal_graph_response()),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::PrepareCallHierarchy
             | RequestKind::IncomingCalls
             | RequestKind::OutgoingCalls => response(id, json!([])),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::PrepareCallHierarchy => {
-                response(id, self.prepare_call_hierarchy_response(&message))
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::IncomingCalls => {
-                response(id, self.call_hierarchy_incoming_response(&message))
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::OutgoingCalls => {
-                response(id, self.call_hierarchy_outgoing_response(&message))
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::DocumentLink => response(id, self.document_link_response(&message)),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::DocumentHighlight => {
-                response(id, self.document_highlight_response(&message))
-            }
             RequestKind::DocumentSymbol => response(id, self.document_symbol_response(&message)),
             RequestKind::SelectionRange => response(id, self.selection_range_response(&message)),
             RequestKind::FoldingRange => response(id, self.folding_range_response(&message)),
             RequestKind::CodeAction => response(id, self.code_action_response(&message)),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::CodeLens => response(id, self.code_lens_response(&message)),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::CodeLensResolve => {
                 if cancelled.load(Ordering::Acquire) {
                     error_response(id, -32800, "request cancelled".to_owned())
                 } else {
                     response(id, message.get("params").cloned().unwrap_or(Value::Null))
-                }
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::CodeLensResolve => {
-                match self.code_lens_resolve_response(message, cancelled) {
-                    Some(lens) => response(id, lens),
-                    None => error_response(id, -32800, "request cancelled".to_owned()),
                 }
             }
             RequestKind::Formatting => response(
@@ -781,23 +625,7 @@ impl LspServer {
                 self.on_type_formatting_response(&message)
                     .unwrap_or(Value::Null),
             ),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::References => response(id, self.references_response(&message)),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::PrepareRename => response(
-                id,
-                self.prepare_rename_response(&message)
-                    .unwrap_or(Value::Null),
-            ),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::Rename => {
-                response(id, self.rename_response(&message).unwrap_or(Value::Null))
-            }
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::InlayHint => response(id, json!([])),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::InlayHint => response(id, self.inlay_hint_response(&message)),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::SemanticTokensFull
             | RequestKind::SemanticTokensDelta
             | RequestKind::SemanticTokensRange => {
@@ -810,28 +638,10 @@ impl LspServer {
                     .unwrap_or_default();
                 self.authored_semantic_token_response(id, &document, request, tokens)
             }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::SemanticTokensFull => {
-                response(id, self.semantic_tokens_full_response(&message))
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::SemanticTokensDelta => {
-                response(id, self.semantic_tokens_delta_response(&message))
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::SemanticTokensRange => {
-                response(id, self.semantic_tokens_range_response(&message))
-            }
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::WorkspaceSymbol => {
                 self.retained_workspace_symbol_response(&message, tokens)
             }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::WorkspaceSymbol => response(id, self.workspace_symbol_response(&message)),
-            #[cfg(feature = "luau-migration-spike")]
             RequestKind::WillRenameFiles => self.retained_file_rename_response(&message, tokens),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            RequestKind::WillRenameFiles => response(id, self.will_rename_files_response(&message)),
         }
     }
 
@@ -846,16 +656,6 @@ impl LspServer {
         if cancelled.load(std::sync::atomic::Ordering::Acquire) {
             return error_response(id, -32800, "request cancelled".into());
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        {
-            let _ = (request, tokens);
-            error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            )
-        }
-        #[cfg(feature = "luau-migration-spike")]
         {
             use tua_core::analysis::luau_spike::{
                 LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauStatus,
@@ -1424,7 +1224,6 @@ impl LspServer {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn native_multi_token_completions(
         &self,
         document: &DocumentRequest<'_>,
@@ -1469,7 +1268,6 @@ impl LspServer {
         .collect()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn documentation_annotation_response(
         &self,
         id: &Value,
@@ -1505,7 +1303,6 @@ impl LspServer {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn stock_lua_navigation_response(
         &self,
         id: &Value,
@@ -1630,7 +1427,6 @@ impl LspServer {
         })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn asset_reference_response(&self, id: Value, references: Vec<tua_core::Reference>) -> Value {
         let locations = references
             .into_iter()
@@ -1648,7 +1444,6 @@ impl LspServer {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_completion_resolve(
         &self,
         message: &Value,
@@ -1753,7 +1548,6 @@ impl LspServer {
         response(id, item)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_resolved_completions(
         &self,
         id: Value,
@@ -1803,7 +1597,6 @@ impl LspServer {
         response(id, json!({"isIncomplete": false, "items": items}))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_document_response(
         &self,
         message: &Value,
@@ -2056,7 +1849,6 @@ impl LspServer {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn authored_semantic_token_response(
         &self,
         id: Value,
@@ -2103,7 +1895,6 @@ impl LspServer {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_code_lens_resolve(
         &self,
         message: &Value,
@@ -2243,7 +2034,6 @@ impl LspServer {
         response(id, lens)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_code_actions_response(
         &self,
         message: &Value,
@@ -2460,7 +2250,6 @@ impl LspServer {
         response(id, json!(items))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_document_links(
         &self,
         message: &Value,
@@ -2525,7 +2314,6 @@ impl LspServer {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_hierarchy_item(
         &self,
         item: &tua_core::analysis::luau_spike::LuauCallHierarchyItem,
@@ -2555,7 +2343,6 @@ impl LspServer {
         }))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_hierarchy_followup(
         &self,
         message: &Value,
@@ -2716,7 +2503,6 @@ impl LspServer {
         response(id, json!(result))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_location(
         &self,
         location: &tua_core::analysis::luau_spike::LuauEditorLocation,
@@ -2733,7 +2519,6 @@ impl LspServer {
             "range":super::protocol::lsp_range_for_source(source, span)}))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn checked_hover_response(
         &self,
         id: Value,
@@ -2815,7 +2600,6 @@ impl LspServer {
         response(id, hover)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_details_response(
         &self,
         id: Value,
@@ -3164,16 +2948,6 @@ impl LspServer {
             };
             return response(id, result);
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        {
-            let _ = (tokens, pull);
-            error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            )
-        }
-        #[cfg(feature = "luau-migration-spike")]
         {
             let Some(uri) = message.get("params").and_then(document_uri) else {
                 return error_response(id, -32602, "Expected text document URI".into());
@@ -3513,12 +3287,6 @@ impl LspServer {
             self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        self.queue_workspace_warm_path(
-            path_from_uri(&uri),
-            tua_core::AnalysisWarmPriority::High,
-            true,
-        );
         if project_inputs_changed {
             self.reset_pattern_corpus_queue();
         } else {
@@ -3569,12 +3337,6 @@ impl LspServer {
             self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        self.queue_workspace_warm_path(
-            path_from_uri(&uri),
-            tua_core::AnalysisWarmPriority::High,
-            true,
-        );
         let generation = self.bump_document_generation(&uri, version);
         let now = Instant::now();
         self.queue_pattern_corpus_path(path_from_uri(&uri), now);
@@ -3769,8 +3531,6 @@ impl LspServer {
             self.pending_pull_fast_diagnostics.clear();
             self.analysis
                 .refresh_open_documents(&self.workspace_folders, &self.settings);
-            #[cfg(not(feature = "luau-migration-spike"))]
-            self.reset_workspace_warm_queue();
         }
 
         if should_reindex {
@@ -3873,8 +3633,6 @@ impl LspServer {
             .reindex_workspace(&self.workspace_folders, &self.settings);
         self.analysis
             .refresh_open_documents(&self.workspace_folders, &self.settings);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        self.reset_workspace_warm_queue();
         self.reset_pattern_corpus_queue();
         self.pending_pull_fast_diagnostics.clear();
 
@@ -3900,8 +3658,6 @@ impl LspServer {
             .reindex_workspace(&self.workspace_folders, &self.settings);
         self.analysis
             .refresh_open_documents(&self.workspace_folders, &self.settings);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        self.reset_workspace_warm_queue();
         self.reset_pattern_corpus_queue();
         self.pending_slow_diagnostics
             .retain(|_, pending| pending.generation.is_none());
@@ -4265,13 +4021,10 @@ impl LspServer {
                 && (pending.version.is_none()
                     || self.document_versions.get(uri).copied() == pending.version);
         }
-        #[cfg(feature = "luau-migration-spike")]
         {
             let path = path_from_uri(uri);
             self.analysis.is_luau_path(&path) && self.analysis.luau_source_text(&path).is_some()
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        false
     }
 
     pub(super) fn drain_all_pending_slow_diagnostics(&mut self) -> Vec<Value> {
@@ -4540,29 +4293,8 @@ impl LspServer {
             return super::config::hover_response(source, position);
         }
 
-        #[cfg(feature = "luau-migration-spike")]
         {
             None
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        {
-            if let Some(hover) = self.analysis.fast_hover_for_uri(request.uri, position) {
-                return Some(lsp_hover_from_core(hover, request.source));
-            }
-
-            let snapshot = {
-                let _profile = tua_core::profile::span("lsp.hover.snapshot");
-
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            };
-            let hover = {
-                let _profile = tua_core::profile::span("lsp.hover.query");
-
-                snapshot.hover(&request.path, position)?
-            };
-
-            Some(lsp_hover_from_core(hover, request.source))
         }
     }
 
@@ -4580,78 +4312,8 @@ impl LspServer {
             return super::config::completion_response(source, position, &request.path);
         }
 
-        #[cfg(feature = "luau-migration-spike")]
         {
             json!([])
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        {
-            if let Some(completions) = self
-                .analysis
-                .fast_field_completion_for_uri(request.uri, position)
-            {
-                if !completions.is_empty() {
-                    return lsp_completion_array(
-                        request.uri,
-                        position,
-                        source,
-                        completions,
-                        self.client_completion_label_details,
-                        self.client_completion_snippets,
-                    );
-                }
-            }
-            if completion_request_is_invoked(message) {
-                if let Some((position, mut completions)) = self
-                    .analysis
-                    .fast_identifier_completion_for_uri(request.uri, position)
-                {
-                    let snapshot = self
-                        .analysis
-                        .snapshot(&self.workspace_folders, &self.settings);
-                    snapshot.augment_auto_import_completions(
-                        &request.path,
-                        position,
-                        &mut completions,
-                    );
-                    return lsp_completion_array(
-                        request.uri,
-                        position,
-                        source,
-                        completions,
-                        self.client_completion_label_details,
-                        self.client_completion_snippets,
-                    );
-                }
-            }
-
-            let snapshot = {
-                let _profile = tua_core::profile::span("lsp.completion.snapshot");
-
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            };
-            let mut completions = {
-                let _profile = tua_core::profile::span("lsp.completion.query");
-
-                snapshot.completion(&request.path, position)
-            };
-            let primary_candidate_count = completions.len();
-
-            completions.extend(snapshot.multi_token_completion(
-                &request.path,
-                position,
-                primary_candidate_count,
-            ));
-
-            lsp_completion_array(
-                request.uri,
-                position,
-                source,
-                completions,
-                self.client_completion_label_details,
-                self.client_completion_snippets,
-            )
         }
     }
 
@@ -4659,144 +4321,9 @@ impl LspServer {
         let Some(item) = message.get("params").cloned() else {
             return Value::Null;
         };
-        #[cfg(feature = "luau-migration-spike")]
         {
             item
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        {
-            let Some(data) = completion_resolve_data(&item) else {
-                return item;
-            };
-
-            let path = path_from_uri(&data.uri);
-            if self.analysis.is_luau_path(&path) {
-                return item;
-            }
-            let snapshot = {
-                let _profile = tua_core::profile::span("lsp.completion.resolve.snapshot");
-
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            };
-            let completion = {
-                let _profile = tua_core::profile::span("lsp.completion.resolve.query");
-
-                snapshot.resolve_completion(
-                    &path,
-                    data.position,
-                    &data.label,
-                    data.kind,
-                    data.module_path.as_deref(),
-                    data.source_module.as_deref(),
-                )
-            };
-
-            lsp_resolved_completion_item(
-                item,
-                completion.and_then(|completion| {
-                    completion_for_client(completion, self.client_completion_snippets)
-                }),
-                snapshot.source(&path).unwrap_or(""),
-            )
-        }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn signature_help_response(&self, message: &Value) -> Option<Value> {
-        let request = self.document_request(message)?;
-        let position = request.position()?;
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.signature_help.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let help = {
-            let _profile = tua_core::profile::span("lsp.signature_help.query");
-
-            snapshot.signature_help(&request.path, position)?
-        };
-
-        Some(lsp_signature_help_from_core(help))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn definition_response(&self, message: &Value) -> Option<Value> {
-        let request = self.document_request(message)?;
-        let position = request.position()?;
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.definition.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let definition = {
-            let _profile = tua_core::profile::span("lsp.definition.query");
-
-            snapshot.definitions(&request.path, position)
-        };
-
-        match definition.len() {
-            0 => None,
-            1 => Some(lsp_location_from_core(
-                definition.into_iter().next()?,
-                &snapshot,
-            )),
-            _ => Some(Value::Array(
-                definition
-                    .into_iter()
-                    .map(|item| lsp_location_from_core(item, &snapshot))
-                    .collect(),
-            )),
-        }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn type_definition_response(&self, message: &Value) -> Option<Value> {
-        let request = self.document_request(message)?;
-        let position = request.position()?;
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.type_definition.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let definition = {
-            let _profile = tua_core::profile::span("lsp.type_definition.query");
-
-            snapshot.type_definition(&request.path, position)?
-        };
-
-        Some(lsp_location_from_core(definition, &snapshot))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn implementation_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let Some(position) = request.position() else {
-            return json!([]);
-        };
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.implementation.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let definitions = {
-            let _profile = tua_core::profile::span("lsp.implementation.query");
-
-            snapshot.implementation(&request.path, position)
-        };
-
-        Value::Array(
-            definitions
-                .into_iter()
-                .map(|item| lsp_location_from_core(item, &snapshot))
-                .collect(),
-        )
     }
 
     fn builtin_document_response(&self, message: &Value) -> Option<Value> {
@@ -5112,7 +4639,6 @@ impl LspServer {
         })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn retained_signal_graph_response(
         &self,
         id: Value,
@@ -5143,16 +4669,6 @@ impl LspServer {
         )
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn signal_graph_response(&self) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        lsp_signal_graph_from_core(snapshot.signal_graph(), &snapshot)
-    }
-
-    #[cfg(feature = "luau-migration-spike")]
     fn retained_asset_inventory_response(
         &self,
         message: &Value,
@@ -5185,106 +4701,6 @@ impl LspServer {
         response(id, result)
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn asset_inventory_response(&self, message: &Value) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let diagnostics_only = message
-            .get("params")
-            .and_then(|params| params.get("diagnosticsOnly"))
-            .and_then(Value::as_bool)
-            == Some(true);
-        let inventory = if diagnostics_only {
-            AssetInventory {
-                assets: Vec::new(),
-                diagnostics: snapshot.asset_inventory_diagnostics(),
-            }
-        } else {
-            snapshot.asset_inventory()
-        };
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "inventory": lsp_asset_inventory_from_core(inventory, &snapshot)
-        })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn module_dependency_graph_response(&self) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "graph": lsp_module_dependency_graph_from_core(snapshot.module_dependency_graph(), &snapshot)
-        })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn localization_catalog_response(&self, id: Value, message: &Value) -> Value {
-        let params = message.get("params");
-        let search = params
-            .and_then(|params| params.get("search"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let offset = params
-            .and_then(|params| params.get("offset"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        let source_uri = params
-            .and_then(|params| params.get("uri"))
-            .and_then(Value::as_str);
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let page = snapshot.localization_page(source_uri, search, offset, 100);
-        let rows = page.rows.into_iter().map(|row| json!({
-            "key": row.key,
-            "source": row.source.map(|cell| {
-                let range = cell.path.as_ref().zip(cell.span).and_then(|(path, span)| snapshot.source(path).map(|source| lsp_range_for_source(source, span)));
-                json!({ "preview": cell.preview, "placeholders": cell.placeholders, "uri": cell.path.as_deref().map(uri_from_path), "range": range })
-            }),
-            "cells": row.cells.into_iter().map(|cell| {
-                let range = cell.path.as_ref().zip(cell.span).and_then(|(path, span)| snapshot.source(path).map(|source| lsp_range_for_source(source, span)));
-                json!({ "locale": cell.locale, "status": cell.status, "preview": cell.preview,
-                    "forms": cell.forms, "placeholders": cell.placeholders,
-                    "uri": cell.path.as_deref().map(uri_from_path), "range": range })
-            }).collect::<Vec<_>>()
-        })).collect::<Vec<_>>();
-        response(
-            id,
-            json!({ "analysisRevision": snapshot.revision(), "enabled": page.enabled,
-            "locales": page.locales, "total": page.total, "offset": offset, "rows": rows }),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn ecs_graph_response(&self) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "graph": lsp_ecs_graph_from_core(snapshot.ecs_graph(), &snapshot)
-        })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn object_pool_graph_response(&self) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "graph": lsp_object_pool_graph_from_core(snapshot.object_pool_graph(), &snapshot)
-        })
-    }
-
-    #[cfg(feature = "luau-migration-spike")]
     fn retained_game_graph_response(
         &self,
         id: Value,
@@ -5374,7 +4790,6 @@ impl LspServer {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn retained_audio_graph_response(
         &self,
         id: Value,
@@ -5418,17 +4833,6 @@ impl LspServer {
         )
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn audio_graph_response(&self) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "graph": crate::server::protocol::lsp_audio_graph_from_core(snapshot.audio_graph(), &snapshot)
-        })
-    }
-
     fn dialogue_preview_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({"analysisRevision": null, "documentVersion": null, "preview": null});
@@ -5462,7 +4866,6 @@ impl LspServer {
         })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_inspector_response(
         &self,
         message: &Value,
@@ -5581,7 +4984,6 @@ impl LspServer {
         })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn adopted_type_explanation_response(
         &self,
         message: &Value,
@@ -5693,7 +5095,6 @@ impl LspServer {
     fn inline_completion_context_response(
         &self,
         message: &Value,
-        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         let Some(request) = self.document_request(message) else {
@@ -5720,28 +5121,12 @@ impl LspServer {
             .map(|value| value as usize)
             .unwrap_or(DEFAULT_MODEL_CONTEXT_BYTES)
             .min(MAX_MODEL_CONTEXT_BYTES);
-        let legacy = || {
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-                .model_completion_context(&request.path, position, budget)
-        };
-        #[cfg(feature = "luau-migration-spike")]
-        let context = if self.analysis.is_luau_path(&request.path) {
-            match self.analysis.adopted_model_context(
-                &request.path,
-                position,
-                budget,
-                tokens.luau.as_ref(),
-            ) {
-                Ok(context) => context,
-                Err(_) => return Value::Null,
-            }
-        } else {
-            legacy()
-        };
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let context = legacy();
-        let Some(context) = context else {
+        let Ok(Some(context)) = self.analysis.adopted_model_context(
+            &request.path,
+            position,
+            budget,
+            tokens.luau.as_ref(),
+        ) else {
             return Value::Null;
         };
 
@@ -5857,7 +5242,6 @@ impl LspServer {
     fn validate_inline_completion_response(
         &self,
         message: &Value,
-        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         let Some(request) = self.document_request(message) else {
@@ -5915,7 +5299,6 @@ impl LspServer {
             position,
             candidate,
         };
-        #[cfg(feature = "luau-migration-spike")]
         let validation = if self.analysis.is_luau_path(&request.path) {
             match self.analysis.adopted_validate_model(
                 &request.path,
@@ -5934,10 +5317,6 @@ impl LspServer {
             self.analysis
                 .validate_model_completion(&request.path, validation_request)
         };
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let validation = self
-            .analysis
-            .validate_model_completion(&request.path, validation_request);
         json!({
             "status": validation.status.as_str(),
             "reason": validation.reason.map(|reason| reason.as_str()),
@@ -5945,108 +5324,6 @@ impl LspServer {
             "range": inline_request_range(request.params),
             "documentVersion": current_version
         })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn prepare_call_hierarchy_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let Some(position) = request.position() else {
-            return json!([]);
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let items = snapshot.prepare_call_hierarchy(&request.path, position);
-
-        Value::Array(
-            items
-                .into_iter()
-                .map(|item| lsp_call_hierarchy_item(item, &snapshot))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn call_hierarchy_incoming_response(&self, message: &Value) -> Value {
-        let Some(item) = message.get("params").and_then(|params| params.get("item")) else {
-            return json!([]);
-        };
-        let Some(identity) = call_hierarchy_identity_from_lsp(item) else {
-            return json!([]);
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let calls = snapshot.incoming_calls(&identity);
-
-        Value::Array(
-            calls
-                .into_iter()
-                .map(|item| lsp_call_hierarchy_incoming_call(item, &snapshot))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn call_hierarchy_outgoing_response(&self, message: &Value) -> Value {
-        let Some(item) = message.get("params").and_then(|params| params.get("item")) else {
-            return json!([]);
-        };
-        let Some(identity) = call_hierarchy_identity_from_lsp(item) else {
-            return json!([]);
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let calls = snapshot.outgoing_calls(&identity);
-
-        Value::Array(
-            calls
-                .into_iter()
-                .map(|call| {
-                    lsp_call_hierarchy_outgoing_call(
-                        call,
-                        &snapshot,
-                        snapshot.source(&identity.path).unwrap_or(""),
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn document_link_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let links = self.analysis.document_links(&request.path);
-
-        Value::Array(
-            links
-                .into_iter()
-                .map(|item| lsp_document_link_from_core(item, request.source))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn document_highlight_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let Some(position) = request.position() else {
-            return json!([]);
-        };
-        let highlights = self.analysis.document_highlights(&request.path, position);
-
-        Value::Array(
-            highlights
-                .into_iter()
-                .map(|item| lsp_document_highlight_from_core(item, request.source))
-                .collect(),
-        )
     }
 
     fn document_symbol_response(&self, message: &Value) -> Value {
@@ -6130,56 +5407,8 @@ impl LspServer {
             (true, Some(_)) => {
                 super::config::code_action_response(request.uri, diagnostics, &requested_kinds)
             }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            (false, Some(range)) => {
-                self.legacy_code_actions(&request, range, diagnostics, &requested_kinds)
-            }
             _ => json!([]),
         }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn legacy_code_actions(
-        &self,
-        request: &DocumentRequest<'_>,
-        range: SourceRange,
-        diagnostics: &[Value],
-        requested_kinds: &[AssistKind],
-    ) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let diagnostics = if requested_kinds.contains(&AssistKind::SourceFixAll) {
-            snapshot.diagnostics_for_uri(request.uri)
-        } else {
-            diagnostics
-                .iter()
-                .filter_map(|diagnostic| {
-                    core_diagnostic_from_lsp_with_snapshot(
-                        &request.path,
-                        diagnostic,
-                        request.source,
-                        Some(&snapshot),
-                    )
-                })
-                .collect()
-        };
-        let actions = snapshot.code_actions(
-            &request.path,
-            tua_core::CodeActionRange {
-                start: range.start,
-                end: range.end,
-            },
-            &diagnostics,
-            requested_kinds,
-        );
-
-        Value::Array(
-            actions
-                .into_iter()
-                .map(|item| lsp_code_action_from_core(item, &snapshot))
-                .collect(),
-        )
     }
 
     fn formatting_response(&self, message: &Value) -> Option<Value> {
@@ -6187,13 +5416,8 @@ impl LspServer {
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
         let formatted = if self.analysis.uses_luau_formatter(request.uri) {
-            #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source(&request.path, source, &options)
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            {
-                return None;
             }
         } else {
             tua_core::format_source(
@@ -6228,7 +5452,6 @@ impl LspServer {
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
         let edits = if self.analysis.uses_luau_formatter(request.uri) {
-            #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source_range(
                     &request.path,
@@ -6239,10 +5462,6 @@ impl LspServer {
                         end: range.end,
                     },
                 )
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            {
-                return None;
             }
         } else {
             tua_core::format_source_range(
@@ -6280,7 +5499,6 @@ impl LspServer {
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
         let edits = if self.analysis.uses_luau_formatter(request.uri) {
-            #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source_on_type(
                     &request.path,
@@ -6289,10 +5507,6 @@ impl LspServer {
                     position,
                     trigger,
                 )
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            {
-                return None;
             }
         } else {
             tua_core::format_source_on_type(
@@ -6312,291 +5526,6 @@ impl LspServer {
                 .map(|edit| lsp_text_edit(edit, source))
                 .collect(),
         ))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn references_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let Some(position) = request.position() else {
-            return json!([]);
-        };
-        let include_declaration = request
-            .params
-            .get("context")
-            .and_then(|context| context.get("includeDeclaration"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.references.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let references = {
-            let _profile = tua_core::profile::span("lsp.references.query");
-
-            snapshot.references(&request.path, position, include_declaration)
-        };
-
-        Value::Array(
-            references
-                .into_iter()
-                .map(|item| lsp_reference_location(item, &snapshot))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn code_lens_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.code_lens.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let lenses = {
-            let _profile = tua_core::profile::span("lsp.code_lens.query");
-
-            snapshot.code_lenses(&request.path)
-        };
-
-        Value::Array(
-            lenses
-                .into_iter()
-                .map(|item| lsp_code_lens_from_core(item, request.source))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn code_lens_resolve_response(&self, message: Value, cancelled: &AtomicBool) -> Option<Value> {
-        if cancelled.load(Ordering::Acquire) {
-            return None;
-        }
-        let Some(lens) = message.get("params").cloned() else {
-            return Some(Value::Null);
-        };
-        let Some(data) = code_lens_resolve_data(&lens) else {
-            return Some(lens);
-        };
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.code_lens.resolve.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let references = {
-            let _profile = tua_core::profile::span("lsp.code_lens.resolve.references");
-
-            snapshot.references_cancellable(
-                &data.target.path,
-                data.target.position,
-                false,
-                cancelled,
-            )?
-        };
-
-        if cancelled.load(Ordering::Acquire) {
-            return None;
-        }
-        let resolved = lsp_resolved_reference_code_lens(lens, &data.target, references, &snapshot);
-        (!cancelled.load(Ordering::Acquire)).then_some(resolved)
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn prepare_rename_response(&self, message: &Value) -> Option<Value> {
-        let request = self.document_request(message)?;
-        let position = request.position()?;
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.prepare_rename.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let target = {
-            let _profile = tua_core::profile::span("lsp.prepare_rename.query");
-
-            snapshot.prepare_rename(&request.path, position)?
-        };
-
-        Some(lsp_prepare_rename_from_core(target, request.source))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn rename_response(&self, message: &Value) -> Option<Value> {
-        let request = self.document_request(message)?;
-        let position = request.position()?;
-        let new_name = request.params.get("newName")?.as_str()?;
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.rename.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let edit = {
-            let _profile = tua_core::profile::span("lsp.rename.query");
-
-            snapshot.rename(&request.path, position, new_name)?
-        };
-
-        Some(lsp_workspace_edit(edit, &snapshot))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn inlay_hint_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!([]);
-        };
-        let range = request
-            .params
-            .get("range")
-            .and_then(|range| source_range_for_source(request.source, range));
-        let core_range = range.map(|range| SourceSpan {
-            start: range.start,
-            end: range.end,
-        });
-        let cached_snapshot = self
-            .analysis
-            .cached_snapshot(&self.workspace_folders, &self.settings);
-        let hints = if let Some(snapshot) = cached_snapshot {
-            let _profile = tua_core::profile::span("lsp.inlay_hints.cached_snapshot");
-
-            core_range
-                .map(|range| snapshot.inlay_hints_in_range(&request.path, range))
-                .unwrap_or_else(|| snapshot.inlay_hints(&request.path))
-        } else if self
-            .recent_document_changes
-            .get(request.uri)
-            .is_some_and(|changed_at| {
-                changed_at.elapsed() < ACTIVE_EDIT_BACKGROUND_REQUEST_COOLDOWN
-            })
-        {
-            let _profile = tua_core::profile::span("lsp.inlay_hints.current_file");
-
-            self.analysis
-                .fast_inlay_hints_for_uri(request.uri, core_range)
-                .unwrap_or_default()
-        } else {
-            let _profile = tua_core::profile::span("lsp.inlay_hints.snapshot");
-            let snapshot = self
-                .analysis
-                .snapshot(&self.workspace_folders, &self.settings);
-
-            core_range
-                .map(|range| snapshot.inlay_hints_in_range(&request.path, range))
-                .unwrap_or_else(|| snapshot.inlay_hints(&request.path))
-        };
-
-        Value::Array(
-            hints
-                .into_iter()
-                .filter(|hint| {
-                    range
-                        .map(|range| range.contains(hint.position))
-                        .unwrap_or(true)
-                })
-                .map(|item| lsp_inlay_hint_from_core(item, request.source))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn semantic_tokens_full_response(&mut self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({ "data": [] });
-        };
-        let uri = request.uri.to_owned();
-        let path = request.path.clone();
-
-        if !self.analysis.contains_document(&uri) {
-            return json!({ "data": [] });
-        }
-
-        let data = self.semantic_token_data(&path, None);
-        let result_id = self.store_semantic_token_result(&uri, &data);
-
-        lsp_semantic_tokens(data, Some(&result_id))
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn semantic_tokens_delta_response(&mut self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({ "data": [] });
-        };
-        let uri = request.uri.to_owned();
-        let path = request.path.clone();
-
-        if !self.analysis.contains_document(&uri) {
-            return json!({ "data": [] });
-        }
-
-        let previous_result_id = request
-            .params
-            .get("previousResultId")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let previous_data = previous_result_id.as_ref().and_then(|result_id| {
-            self.semantic_tokens
-                .lock()
-                .expect("semantic tokens lock poisoned")
-                .results
-                .get(result_id)
-                .filter(|entry| entry.uri == uri)
-                .map(|entry| entry.data.clone())
-        });
-        let data = self.semantic_token_data(&path, None);
-        let result_id = self.store_semantic_token_result(&uri, &data);
-
-        match previous_data {
-            Some(previous_data) => lsp_semantic_token_delta(&previous_data, data, &result_id),
-            None => lsp_semantic_tokens(data, Some(&result_id)),
-        }
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn semantic_tokens_range_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({ "data": [] });
-        };
-
-        let range = request
-            .params
-            .get("range")
-            .and_then(|range| source_range_for_source(request.source, range));
-        lsp_semantic_tokens_from_core(
-            self.semantic_tokens_for_range(&request.path, range),
-            request.source,
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn semantic_token_data(&self, path: &Path, range: Option<SourceRange>) -> Vec<usize> {
-        lsp_semantic_token_data_from_core(
-            self.semantic_tokens_for_range(path, range),
-            self.analysis
-                .document_text(&uri_from_path(path))
-                .unwrap_or(""),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn semantic_tokens_for_range(
-        &self,
-        path: &Path,
-        range: Option<SourceRange>,
-    ) -> Vec<tua_core::SemanticToken> {
-        let mut tokens = self.analysis.semantic_tokens(path);
-
-        if let Some(range) = range {
-            tokens.retain(|token| source_span_intersects_range(token.span, range));
-        }
-
-        tokens
     }
 
     pub(super) fn store_semantic_token_result(&self, uri: &str, data: &[usize]) -> String {
@@ -6657,7 +5586,6 @@ impl LspServer {
             .retain(|_, entry| entry.uri != uri);
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn retained_workspace_symbol_response(
         &self,
         message: &Value,
@@ -6695,49 +5623,6 @@ impl LspServer {
         response(id, json!(items))
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn workspace_symbol_response(&self, message: &Value) -> Value {
-        let Some(params) = message.get("params") else {
-            return json!([]);
-        };
-        let query = params.get("query").and_then(Value::as_str).unwrap_or("");
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let symbols = snapshot.workspace_symbols(query);
-
-        Value::Array(
-            symbols
-                .into_iter()
-                .map(|item| lsp_workspace_symbol_from_core(item, &snapshot))
-                .collect(),
-        )
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn will_rename_files_response(&self, message: &Value) -> Value {
-        let file_renames = file_renames_from_request(message);
-
-        if file_renames.is_empty() {
-            return Value::Null;
-        }
-
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let mut edits = Vec::new();
-
-        for rename in file_renames {
-            edits.extend(snapshot.file_rename_edits(&rename.old_path, &rename.new_path));
-        }
-
-        if edits.is_empty() {
-            return Value::Null;
-        }
-
-        lsp_workspace_edit(RenameEdit { edits }, &snapshot)
-    }
-
     fn document_request<'a>(&'a self, message: &'a Value) -> Option<DocumentRequest<'a>> {
         let params = message.get("params")?;
         let uri = document_uri(params)?;
@@ -6756,7 +5641,6 @@ impl LspServer {
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_symbol_kind(kind: tua_core::analysis::luau_spike::LuauDocumentSymbolKind) -> u8 {
     use tua_core::analysis::luau_spike::LuauDocumentSymbolKind::*;
     match kind {
@@ -6769,7 +5653,6 @@ fn adopted_symbol_kind(kind: tua_core::analysis::luau_spike::LuauDocumentSymbolK
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_document_symbol(
     symbol: &tua_core::analysis::luau_spike::LuauDocumentSymbol,
     source: &str,
@@ -6788,7 +5671,6 @@ fn adopted_document_symbol(
     Some(value)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_error(id: Value, error: tua_core::analysis::luau_spike::LuauError) -> Value {
     use tua_core::analysis::luau_spike::LuauError;
     let code = match error {
@@ -6913,16 +5795,6 @@ fn rejected_inline_completion(
     })
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-fn completion_request_is_invoked(message: &Value) -> bool {
-    message
-        .get("params")
-        .and_then(|params| params.get("context"))
-        .and_then(|context| context.get("triggerKind"))
-        .and_then(Value::as_u64)
-        == Some(1)
-}
-
 fn lsp_completion_array(
     uri: &str,
     position: SourcePosition,
@@ -7005,7 +5877,6 @@ fn watched_file_changes(message: &Value) -> Vec<WatchedFileChange> {
         .unwrap_or_default()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn stock_lua_navigation_operation(
     request: RequestKind,
 ) -> Option<tua_core::analysis::luau_spike::LuauEditorOperation> {
@@ -7156,18 +6027,6 @@ fn client_supports_diagnostic_refresh(message: &Value) -> bool {
         .and_then(|capabilities| capabilities.get("workspace"))
         .and_then(|workspace| workspace.get("diagnostics"))
         .and_then(|diagnostics| diagnostics.get("refreshSupport"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn client_supports_workspace_refresh(message: &Value, capability: &str) -> bool {
-    message
-        .get("params")
-        .and_then(|params| params.get("capabilities"))
-        .and_then(|capabilities| capabilities.get("workspace"))
-        .and_then(|workspace| workspace.get(capability))
-        .and_then(|capability| capability.get("refreshSupport"))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }

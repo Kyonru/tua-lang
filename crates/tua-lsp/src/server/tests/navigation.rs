@@ -1,17 +1,11 @@
 use super::*;
 
 fn standalone_navigation_uri(name: &str) -> String {
-    let suffix = if cfg!(feature = "luau-migration-spike") {
-        "luau"
-    } else {
-        "tua"
-    };
-    format!("file:///tmp/{name}.{suffix}")
+    format!("file:///tmp/{name}.luau")
 }
 use std::fmt::Write as _;
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn retained_import_navigation_uses_current_authored_ranges() {
     let project = TempProject::new("retained-import-navigation");
     let provider = "export type Actor = { hit: number }\nreturn { hit = 4 }\n";
@@ -54,7 +48,6 @@ return strength
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_annotations_reach_local_and_imported_declarations() {
     let temp = TempProject::new("structural-annotation-definition");
     let contracts = "export type Updatable = { update: () -> () }\nreturn {}\n";
@@ -89,7 +82,6 @@ return actor
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn store_state_field_definition_tracks_unsaved_initializer_edit() {
     let temp = TempProject::new("store-state-field-definition");
     let source = "local game = store({ score = 0 })\nlocal state = game:get()\nreturn { score = state.score }\n";
@@ -281,7 +273,6 @@ end
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_resolves_metatable_method_and_self_field() {
     let uri = &standalone_navigation_uri("metatable-definition");
     let source = r#"local Account = {}
@@ -319,7 +310,6 @@ print(account:deposit(25))
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn record_symbols_support_definition_references_and_rename() {
     let uri = "file:///tmp/record-navigation.luau";
     let source = r#"type Entity = {
@@ -374,7 +364,6 @@ typed:damage(1)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signal_graph_returns_typed_calls_and_source_locations() {
     let project = TempProject::new("signal-graph-typed-calls");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -422,7 +411,6 @@ events:emit("player.hit", "Ada", 12)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signal_graph_reports_conflicting_payload_schemas() {
     let project = TempProject::new("signal-graph-conflict");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -451,7 +439,6 @@ events:on("player.hit", function(player: number) end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn adopted_lua_signal_graph_keeps_both_bundled_factory_contracts() {
     let project = TempProject::new("explicit-lua-signal-graph");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -495,7 +482,6 @@ return { player = playerSignals, ui = uiSignals }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn authored_signal_runtime_override_has_no_bundled_bus_identity() {
     let project = TempProject::new("lua-signal-runtime-override");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -530,7 +516,6 @@ events:emit("score", 7)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn signal_event_definition_references_and_rename_share_bus_identity() {
     let project = TempProject::new("signal-bus-navigation");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
@@ -584,7 +569,6 @@ ui:declare("player.hit", function(message: string) end)
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_signal_bus_navigates_between_listener_and_emitter_with_project_hover() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -814,7 +798,6 @@ end
     assert_eq!(shadowed_reference_lines, [8, 9, 10]);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn stock_lua_generic_binders_use_current_comment_spans_without_a_type_check() {
     let source = r#"local serial = 1ULL
@@ -1004,7 +987,6 @@ return { score = 1 }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_and_references_resolve_inferred_local_table_fields() {
     let uri = &standalone_navigation_uri("inferred-table-field");
     let source = r#"local counts = { count = 0 }
@@ -1028,7 +1010,6 @@ print(add(2))
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_and_references_resolve_asset_paths() {
     let project = TempProject::new("asset-navigation");
     let main = r#"local player = image "assets/player.png"
@@ -1205,7 +1186,6 @@ return { portrait, counter }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn stock_luajit_asset_navigation_in_marker_free_project() {
     let project = TempProject::new("stock-luajit-asset-navigation");
     project.write("tua.toml", "source = 'src'\ntarget = 'love11-luajit'\n");
@@ -1275,7 +1255,6 @@ return { texture, frame }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_global_function_location() {
     let uri = &standalone_navigation_uri("global-definition");
     let source = r#"function test(a: boolean)
@@ -1292,7 +1271,6 @@ test(false)
     assert_definition_text(&output, 2, uri, source, "test");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_self_index_instance_method_location() {
     let uri = &standalone_navigation_uri("metatable-method-definition");
     let source = r#"local Account = {}
@@ -1313,7 +1291,6 @@ account:deposit(25)
     assert_definition_text(&output, 2, uri, source, "deposit");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_virtual_love_builtin_locations() {
     let temp = TempProject::new("love-builtin-definition");
     temp.write(
@@ -1375,7 +1352,6 @@ fake.setFilter("nearest")
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn helper_configuration_hover_and_definition_share_semantic_schema_targets() {
     let project = TempProject::new("helper-configuration-navigation");
     let source = r#"local game = store({ score = 0 })
@@ -1448,7 +1424,6 @@ return { Player, other }
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_recovers_when_an_unrelated_line_is_incomplete() {
     let uri = &standalone_navigation_uri("recovered-definition");
     let source = r#"type Player = { hp: number }
@@ -1500,7 +1475,6 @@ print(inspect(false), hp)
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_cross_file_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -1555,7 +1529,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn editor_regression_definition_keeps_disk_backed_required_module_after_close() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -1597,7 +1570,6 @@ return {
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn module_entry_location(uri: &str) -> Value {
     json!({"uri":uri,"range":{
         "start":{"line":0,"character":0},
@@ -1606,7 +1578,6 @@ fn module_entry_location(uri: &str) -> Value {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_imported_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -1648,7 +1619,6 @@ return {
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn type_definition_returns_local_and_cross_file_type_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -1698,7 +1668,6 @@ return {}
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn imported_type_namespaces_agree_across_diagnostics_hover_completion_and_navigation() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -1760,7 +1729,6 @@ return {}
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn stock_luajit_lexical_definitions_follow_the_current_authored_scopes() {
     let source = "local value = 1ULL\n\
                   do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
@@ -1817,7 +1785,6 @@ fn stock_luajit_lexical_definitions_follow_the_current_authored_scopes() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn stock_luajit_local_editor_queries_respect_shadowing_and_capture() {
     let source = "local value = 1ULL\n\
                   do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
@@ -1901,7 +1868,6 @@ fn stock_luajit_local_editor_queries_respect_shadowing_and_capture() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn annotation_type_navigation_and_partial_tag_hover_follow_unsaved_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2001,7 +1967,6 @@ end
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn deep_named_type_reexports_agree_across_editor_surfaces() {
     const DEPTHS: [usize; 5] = [1, 16, 64, 65, 256];
     let mut fixture_source = String::from(
@@ -2114,7 +2079,6 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn implementation_returns_functions_methods_exports_and_empty_for_dynamic_cases() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
@@ -2193,7 +2157,6 @@ return {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_method_navigation_crosses_type_imports() {
     let temp = TempProject::new("structural-method-navigation");
     let contracts = r#"export type Updatable = {
@@ -2317,7 +2280,6 @@ return tick
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn structural_method_completion_hover_and_signature_cross_type_imports() {
     let temp = TempProject::new("structural-method-editor-surfaces");
     let contracts = r#"export type Updatable = {
@@ -2364,7 +2326,6 @@ return tick
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_returns_same_file_and_cross_file_callers() {
     let temp = TempProject::new("call-hierarchy-modules");
     let player = r#"type Player = { name: string }
@@ -2442,7 +2403,6 @@ end
     assert_call_hierarchy_outgoing_range_text(outgoing, "makePlayer", main, "makePlayer");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_resolves_known_receiver_methods_and_ignores_any() {
     let uri = "file:///tmp/call-hierarchy-method.luau";
     let source = r#"--!strict
@@ -2500,7 +2460,6 @@ end
     assert_eq!(stale["error"]["code"], -32801, "{stale}");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_unknown_symbol_returns_empty_array() {
     let uri = "file:///tmp/missing-call-hierarchy.luau";
     let source = "missing()\n";
@@ -2512,7 +2471,6 @@ fn call_hierarchy_unknown_symbol_returns_empty_array() {
     assert_eq!(response_with_id(&output, 2)["result"], json!([]));
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn document_link_returns_resolved_require_targets() {
     let temp = TempProject::new("document-links");
     let main = r#"local Player = require("player")
@@ -2545,7 +2503,6 @@ local Missing = require("missing")
     assert_eq!(range_text(main, &links[1]["range"]), "legacy");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_updates_same_folder_require() {
     let temp = TempProject::new("file-rename-require");
     let main = r#"local Player = require("player")
@@ -2574,7 +2531,6 @@ fn will_rename_files_updates_same_folder_require() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_updates_static_asset_references() {
     let temp = TempProject::new("file-rename-asset");
     let main = r#"local player = image("assets/player.png")
@@ -2605,7 +2561,6 @@ fn will_rename_files_updates_static_asset_references() {
     assert_eq!(edits[0]["newText"], "\"assets/hero.png\"");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_updates_a_relative_require_after_a_module_move() {
     let temp = TempProject::new("file-rename-import");
     let combat = r#"local Enemy = require("./enemy")
@@ -2633,7 +2588,6 @@ fn will_rename_files_updates_a_relative_require_after_a_module_move() {
     assert_eq!(edits[0]["newText"], "../entities/enemy");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_preserves_configured_require_separator() {
     let temp = TempProject::new("file-rename-separator");
     let main = r#"local Player = require("entities/player")
@@ -2665,7 +2619,6 @@ fn will_rename_files_preserves_configured_require_separator() {
     assert_eq!(edits[0]["newText"], "actors/player");
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_skips_ignored_and_ambiguous_modules() {
     let ignored = TempProject::new("file-rename-ignored");
     let ignored_main = r#"local Player = require("generated.player")
@@ -2738,7 +2691,6 @@ return Player, Helper
     assert_eq!(response_with_id(&output, 4)["error"]["code"], -32602);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_skips_dynamic_module_specifiers() {
     let temp = TempProject::new("file-rename-dynamic");
     let main = r#"local moduleName = "player"
@@ -2763,7 +2715,6 @@ return require(moduleName)
     assert_eq!(response_with_id(&output, 2)["result"], Value::Null);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_only_edits_the_affected_workspace_root() {
     let game = TempProject::new("file-rename-game");
     let tools = TempProject::new("file-rename-tools");
@@ -2817,26 +2768,17 @@ player.hp = player.hp - 1
         document_highlight_request(2, uri, source, "damage(player", "damage(".len()),
     ]);
 
-    if cfg!(feature = "luau-migration-spike") {
-        let highlights = response_with_id(&output, 2)["result"].as_array().unwrap();
-        let ranges = highlights
-            .iter()
-            .map(|highlight| range_text(source, &highlight["range"]))
-            .collect::<Vec<_>>();
-        let kinds = highlights
-            .iter()
-            .map(|highlight| highlight["kind"].as_u64().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(ranges, ["player", "player", "player", "player"]);
-        assert_eq!(kinds, [3, 2, 2, 2]);
-    } else {
-        assert_document_highlight_texts(
-            &output,
-            2,
-            source,
-            ["player", "player", "player", "player"],
-        );
-    }
+    let highlights = response_with_id(&output, 2)["result"].as_array().unwrap();
+    let ranges = highlights
+        .iter()
+        .map(|highlight| range_text(source, &highlight["range"]))
+        .collect::<Vec<_>>();
+    let kinds = highlights
+        .iter()
+        .map(|highlight| highlight["kind"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, ["player", "player", "player", "player"]);
+    assert_eq!(kinds, [3, 2, 2, 2]);
 }
 #[test]
 fn document_highlight_unknown_document_returns_empty_array() {
@@ -2894,15 +2836,11 @@ local unresolved = missing
     assert_reference_texts(&output, 2, source, ["Player", "Player", "Player", "Player"]);
     assert_reference_texts(&output, 3, source, ["damage", "damage"]);
     assert_reference_texts(&output, 4, source, ["player", "player", "player", "player"]);
-    if cfg!(feature = "luau-migration-spike") {
-        assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp", "hp"]);
-        let locations = response_with_id(&output, 5)["result"].as_array().unwrap();
-        assert!(locations.iter().any(|location| {
-            location["range"]["start"] == lsp_position_with_offset(source, "hp: number", 0)
-        }));
-    } else {
-        assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp"]);
-    }
+    assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp", "hp"]);
+    let locations = response_with_id(&output, 5)["result"].as_array().unwrap();
+    assert!(locations.iter().any(|location| {
+        location["range"]["start"] == lsp_position_with_offset(source, "hp: number", 0)
+    }));
 }
 #[test]
 fn references_returns_require_alias_usages() {
@@ -2942,7 +2880,6 @@ local unresolved = missing
     assert_reference_texts(&output, 3, source, []);
     assert_reference_texts(&output, 4, source, []);
 
-    #[cfg(feature = "luau-migration-spike")]
     {
         let uri = &standalone_navigation_uri("ambiguous-property-references");
         let source = r#"type Ally = { kind: "ally", hp: number }
@@ -2967,7 +2904,6 @@ return health
     }
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn references_project_wide_include_exported_module_callers() {
     let temp = TempProject::new("project-references-export");
     let player = r#"type Player = { name: string }
@@ -3032,7 +2968,6 @@ local skipped = Player.makePlayer("Outside")
     assert_reference_texts_for_uri(&output, 3, &enemy_uri, enemy, ["makePlayer"]);
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn references_project_wide_update_after_watched_file_changes() {
     let temp = TempProject::new("project-references-watch");
     let player = r#"type Player = { name: string }
@@ -3091,7 +3026,6 @@ local made = Player.makePlayer("Ada")
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn references_project_wide_include_loaded_globals_without_local_shadows() {
     let temp = TempProject::new("project-references-globals");
     let globals = r#"function greet(name: string): string
@@ -3231,7 +3165,6 @@ player.hp = player.hp - 1
     );
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn rename_project_wide_exported_function_from_caller() {
     let temp = TempProject::new("rename-exported-function");
     let player = r#"type Player = { name: string }
@@ -3314,7 +3247,6 @@ local enemy = Player.makePlayer("Bea")
     assert!(workspace_edit_changes_for_uri_optional(&output, 4, &enemy_uri).is_none());
 }
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn rename_project_wide_type_alias_references() {
     let temp = TempProject::new("rename-type-alias");
     let types = r#"export type Player = { hp: number }
@@ -3431,7 +3363,6 @@ fn rename_unknown_document_returns_null() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn definition_resolves_inferred_imported_record_array_receivers() {
     let temp = TempProject::new("gameplay-record-array-navigation");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

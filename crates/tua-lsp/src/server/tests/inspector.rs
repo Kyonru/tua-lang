@@ -1,11 +1,9 @@
 use super::*;
 
-#[cfg(feature = "luau-migration-spike")]
 const INSPECTOR_PROJECT: &str =
     "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n";
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_source_linked_behavior_tree_nodes() {
     let temp = TempProject::new("behavior-tree-inspector");
     let source = r#"local tree = BehaviorTree.new()
@@ -42,7 +40,6 @@ tree:setRoot(BehaviorTree.selector({
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_compiler_backed_sprite_metadata_and_diagnostics() {
     let temp = TempProject::new("sprite-inspector");
     let source = r#"local Player = spriteSheet({
@@ -146,7 +143,6 @@ local selected = Player
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_source_linked_state_machine_graph_metadata() {
     let temp = TempProject::new("state-machine-inspector");
     let source = r#"local flow = stateMachine({
@@ -196,7 +192,6 @@ local selected = flow
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn inspector_can_fall_back_to_all_state_machines_in_one_request() {
     let temp = TempProject::new("state-machine-inspector-fallback");
     let source = r#"local sprite = spriteSheet({})
@@ -450,7 +445,6 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
     let mut open = did_open(&uri, source);
     open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(open);
-    #[cfg(feature = "luau-migration-spike")]
     assert!(server
         .server
         .analysis

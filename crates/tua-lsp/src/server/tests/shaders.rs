@@ -8,11 +8,7 @@ use tua_core::shader_validation::{
 };
 
 fn shader_project_config() -> &'static str {
-    if cfg!(feature = "luau-migration-spike") {
-        "language = \"luau\"\nsource = \".\"\n"
-    } else {
-        "source = \".\"\n"
-    }
+    "language = \"luau\"\nsource = \".\"\n"
 }
 
 struct FakeValidator(Arc<AtomicUsize>);
@@ -472,7 +468,6 @@ fn inline_shader_worker_maps_errors_and_clears_them_after_unsaved_edits() {
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
     let temp = TempProject::new("adopted-shader-worker");

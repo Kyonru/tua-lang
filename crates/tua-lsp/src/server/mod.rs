@@ -1,6 +1,4 @@
 mod analysis;
-#[cfg(not(feature = "luau-migration-spike"))]
-mod auto_import;
 mod capabilities;
 mod completion_response_cache;
 mod completion_stats;
@@ -207,10 +205,6 @@ fn run_with_shader_validator(
             }
             let dispatched_fast =
                 scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now());
-            #[cfg(not(feature = "luau-migration-spike"))]
-            let dispatched_warm =
-                !dispatched_fast && scheduler.dispatch_next_workspace_warm(&mut server);
-            #[cfg(feature = "luau-migration-spike")]
             let dispatched_warm = false;
             if !dispatched_fast && !dispatched_warm {
                 scheduler.dispatch_due_pattern_corpus(&mut server, Instant::now());
@@ -543,18 +537,12 @@ struct LspServer {
     client_watched_files_dynamic_registration: bool,
     client_pull_diagnostics: bool,
     client_diagnostic_refresh: bool,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    client_inlay_hint_refresh: bool,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    client_semantic_tokens_refresh: bool,
     client_completion_label_details: bool,
     client_completion_snippets: bool,
     next_server_request_id: u64,
     trace_config: TraceConfig,
     trace_log_counts: TraceLogCounts,
     input_backlog_active: bool,
-    #[cfg(not(feature = "luau-migration-spike"))]
-    workspace_warm: WorkspaceWarmState,
     pattern_corpus: PatternCorpusBuildState,
     scheduler_health: SchedulerHealthState,
     request_health: RequestHealthState,
@@ -581,45 +569,6 @@ struct RequestHealthState {
 struct RequestLatencySample {
     method: String,
     elapsed_ms: u64,
-}
-
-#[derive(Clone, Debug)]
-#[cfg(not(feature = "luau-migration-spike"))]
-enum WorkspaceWarmWork {
-    Files {
-        files: Vec<(PathBuf, tua_core::AnalysisWarmPriority)>,
-        revision: u64,
-    },
-    Snapshot {
-        revision: u64,
-    },
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-impl WorkspaceWarmWork {
-    fn revision(&self) -> u64 {
-        match self {
-            Self::Files { revision, .. } | Self::Snapshot { revision } => *revision,
-        }
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-const WORKSPACE_WARM_BATCH_SIZE: usize = 32;
-
-#[derive(Clone, Debug, Default)]
-#[cfg(not(feature = "luau-migration-spike"))]
-struct WorkspaceWarmState {
-    enabled: bool,
-    high: VecDeque<PathBuf>,
-    low: VecDeque<PathBuf>,
-    queued: BTreeSet<PathBuf>,
-    warmed: BTreeSet<PathBuf>,
-    failed: BTreeSet<PathBuf>,
-    files_discovered: usize,
-    stale_results: usize,
-    snapshot_ready_revision: Option<u64>,
-    snapshot_failed_revision: Option<u64>,
 }
 
 #[derive(Debug, Default, serde::Serialize)]
@@ -752,60 +701,15 @@ impl LspServer {
         id
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn reset_workspace_warm_queue(&mut self) {
-        let open = self
-            .analysis
-            .open_paths()
-            .into_iter()
-            .collect::<BTreeSet<_>>();
-        let paths = self
-            .analysis
-            .file_paths()
-            .into_iter()
-            .filter(|path| !self.analysis.is_luau_path(path))
-            .collect::<Vec<_>>();
-        let mut state = WorkspaceWarmState {
-            enabled: !paths.is_empty() && self.analysis.has_legacy_projects(),
-            files_discovered: paths.len(),
-            ..WorkspaceWarmState::default()
-        };
-
-        for path in paths {
-            let priority = if open.contains(&path) {
-                tua_core::AnalysisWarmPriority::High
-            } else {
-                tua_core::AnalysisWarmPriority::Low
-            };
-
-            state.queue(path, priority, false);
-        }
-
-        self.workspace_warm = state;
-    }
-
     fn workspace_warm_stats(&self) -> WorkspaceWarmStats {
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return WorkspaceWarmStats {
-            enabled: self.workspace_warm.enabled,
-            discovered: self.workspace_warm.files_discovered,
-            warmed: self.workspace_warm.warmed.len(),
-            failed: self.workspace_warm.failed.len(),
-            queued_high: self.workspace_warm.high.len(),
-            queued_low: self.workspace_warm.low.len(),
-            stale_results: self.workspace_warm.stale_results,
-            snapshot_ready_revision: self.workspace_warm.snapshot_ready_revision,
-            snapshot_failed_revision: self.workspace_warm.snapshot_failed_revision,
-        };
-        #[cfg(feature = "luau-migration-spike")]
         WorkspaceWarmStats::default()
     }
 
     fn reset_pattern_corpus_queue(&mut self) {
         let generation = self.pattern_corpus.generation.saturating_add(1).max(1);
-        let legacy = self.analysis.has_legacy_projects();
-        let adopted = cfg!(feature = "luau-migration-spike") && self.analysis.has_luau_projects();
-        let enabled = (legacy || adopted)
+        let unmarked = self.analysis.has_unmarked_workspaces();
+        let adopted = self.analysis.has_luau_projects();
+        let enabled = (unmarked || adopted)
             && (self.settings.inline_project_enabled()
                 || self.settings.inline_statistical_enabled());
         self.analysis
@@ -1078,122 +982,6 @@ impl LspServer {
         self.pattern_corpus.remerge_pending |= adoption.needs_remerge;
     }
 
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn queue_workspace_warm_path(
-        &mut self,
-        path: PathBuf,
-        priority: tua_core::AnalysisWarmPriority,
-        invalidated: bool,
-    ) {
-        if self.analysis.is_luau_path(&path) {
-            return;
-        }
-        let sources = self.analysis.file_paths();
-        if !sources.contains(&path) {
-            return;
-        }
-        self.workspace_warm.enabled = true;
-        self.workspace_warm.files_discovered = sources
-            .iter()
-            .filter(|path| !self.analysis.is_luau_path(path))
-            .count();
-        self.workspace_warm.snapshot_ready_revision = None;
-        self.workspace_warm.snapshot_failed_revision = None;
-        self.workspace_warm.queue(path, priority, invalidated);
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn take_next_workspace_warm_work(&mut self) -> Option<WorkspaceWarmWork> {
-        if !self.workspace_warm.enabled {
-            return None;
-        }
-
-        let revision = self.analysis.revision();
-        if let Some(first) = self.workspace_warm.pop_file() {
-            let mut files = vec![first];
-            while files.len() < WORKSPACE_WARM_BATCH_SIZE {
-                let Some(next) = self.workspace_warm.pop_file() else {
-                    break;
-                };
-                files.push(next);
-            }
-            return Some(WorkspaceWarmWork::Files { files, revision });
-        }
-
-        (self.workspace_warm.snapshot_ready_revision != Some(revision)
-            && self.workspace_warm.snapshot_failed_revision != Some(revision))
-        .then_some(WorkspaceWarmWork::Snapshot { revision })
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn finish_workspace_warm(
-        &mut self,
-        work: &WorkspaceWarmWork,
-        warmed_analysis: Option<&AnalysisHost>,
-        succeeded: bool,
-    ) -> Vec<Value> {
-        if work.revision() != self.analysis.revision() {
-            self.workspace_warm.stale_results += 1;
-            if let WorkspaceWarmWork::Files { files, .. } = work {
-                for (path, priority) in files {
-                    self.workspace_warm.queue(path.clone(), *priority, false);
-                }
-            }
-            return Vec::new();
-        }
-
-        match work {
-            WorkspaceWarmWork::Files { files, .. } => {
-                for (path, _) in files {
-                    let adopted = succeeded
-                        && warmed_analysis
-                            .is_some_and(|warmed| self.analysis.adopt_warmed_file(warmed, path));
-
-                    if !adopted {
-                        self.workspace_warm.failed.insert(path.clone());
-                        continue;
-                    }
-
-                    self.workspace_warm.warmed.insert(path.clone());
-                    for related in self.analysis.warm_related_paths(path) {
-                        self.workspace_warm.queue(
-                            related,
-                            tua_core::AnalysisWarmPriority::High,
-                            false,
-                        );
-                    }
-                }
-            }
-            WorkspaceWarmWork::Snapshot { revision } if succeeded => {
-                self.workspace_warm.snapshot_ready_revision = Some(*revision);
-                return self.workspace_semantic_refresh_requests();
-            }
-            WorkspaceWarmWork::Snapshot { revision } => {
-                self.workspace_warm.snapshot_failed_revision = Some(*revision);
-            }
-        }
-
-        Vec::new()
-    }
-
-    #[cfg(not(feature = "luau-migration-spike"))]
-    fn workspace_semantic_refresh_requests(&mut self) -> Vec<Value> {
-        let mut requests = Vec::new();
-
-        if self.client_inlay_hint_refresh {
-            requests.push(protocol::workspace_inlay_hint_refresh_request(
-                self.next_request_id(),
-            ));
-        }
-        if self.client_semantic_tokens_refresh {
-            requests.push(protocol::workspace_semantic_tokens_refresh_request(
-                self.next_request_id(),
-            ));
-        }
-
-        requests
-    }
-
     fn update_scheduler_health(
         &mut self,
         coordinator_queue_depth: usize,
@@ -1223,57 +1011,6 @@ impl LspServer {
 
     fn record_stale_request_result(&mut self) {
         self.request_health.stale_results = self.request_health.stale_results.saturating_add(1);
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-impl WorkspaceWarmState {
-    fn queue(
-        &mut self,
-        path: PathBuf,
-        priority: tua_core::AnalysisWarmPriority,
-        invalidated: bool,
-    ) {
-        if invalidated {
-            self.warmed.remove(&path);
-            self.failed.remove(&path);
-        } else if self.warmed.contains(&path) {
-            return;
-        }
-        if self.failed.contains(&path) {
-            return;
-        }
-
-        if self.queued.contains(&path) {
-            if priority == tua_core::AnalysisWarmPriority::High {
-                self.low.retain(|queued| queued != &path);
-                if !self.high.contains(&path) {
-                    self.high.push_back(path);
-                }
-            }
-            return;
-        }
-
-        self.queued.insert(path.clone());
-        match priority {
-            tua_core::AnalysisWarmPriority::High => self.high.push_back(path),
-            tua_core::AnalysisWarmPriority::Low => self.low.push_back(path),
-        }
-    }
-
-    fn pop_file(&mut self) -> Option<(PathBuf, tua_core::AnalysisWarmPriority)> {
-        let (path, priority) = self
-            .high
-            .pop_front()
-            .map(|path| (path, tua_core::AnalysisWarmPriority::High))
-            .or_else(|| {
-                self.low
-                    .pop_front()
-                    .map(|path| (path, tua_core::AnalysisWarmPriority::Low))
-            })?;
-
-        self.queued.remove(&path);
-        Some((path, priority))
     }
 }
 

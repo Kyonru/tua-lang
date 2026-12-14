@@ -71,7 +71,7 @@ legacy deletion is authorized by a partial spike.
   watched asset refresh, mixed Lua declaration facades, and workspace
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
-  inline completion and LuaCATS. The latest isolated editor inventory ran
+  inline completion and LuaCATS. The earlier isolated editor inventory ran
   643 cases with 620 passes, 23 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
@@ -108,9 +108,10 @@ legacy deletion is authorized by a partial spike.
   local binding and expose the same order in the editor sort keys.
   Navigation follows annotated locals, primitive fields, inferred array
   receivers and globals that a checked runtime require brings into scope.
-  The remaining editor fixtures, legacy
-  retirement and exact final host, package and latency qualification
-  are pending. Intel editor qualification stays local.
+  All 643 adopted editor cases passed at `17343505`, including structural
+  implementation lookup, exact related diagnostics and checked method
+  stubs. Legacy infrastructure removal and exact final host, package and
+  latency qualification remain open. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -9663,3 +9664,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `aba8a796ccc3504aae2fc86dfd966e11f50274dc478b6a66039f3d4cd8238c3f`.
   `comparison.json` SHA
   `41e5dd65e0d5b981a2f0522c9e99032a5cc70e681b05179cd651f6fcc70ecfb3`.
+
+### Editor engine retirement
+
+- The editor now always uses the native Luau build. Removed its Cargo
+  selector and the inactive legacy request, scheduling, diagnostic and
+  shader worker branches. Deleted the unused legacy type-import generator
+  and routed model completion context through retained native facts.
+  Marker-free stock Lua and migration diagnostics keep their existing
+  routing. The fuzz workflow now uses the native source, project and
+  protocol targets. All 643 editor cases ran without the retired switch
+  and matched the previous passing inventory exactly. All three fuzz
+  targets compiled offline. The shipping editor passed Clippy.
+  Evidence under `retirement`:
+  `lsp-cutover-test-final.log` SHA
+  `23a1c40673cd40df72d9d5b6753e5c1aab8c9c91b6792487de7c14b05462ec98`.
+  `lsp-cutover-comparison.json` SHA
+  `7ce9f8df82381a8b04ee75945a0944ded9497f9af6da6f7c1cd4fa8ad3dd5a78`.
+  `fuzz-cutover-check.log` SHA
+  `171c6c95cafa4673228c22b1675166d320674d29b16d41970a758225c127df04`.
+  `lsp-cutover-clippy-final.log` SHA
+  `8832af099bcecef0d06bac641db24cf3f5eb1dc814d8989dbb04c122126c0a6b`.

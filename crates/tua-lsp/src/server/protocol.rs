@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-#[cfg(not(feature = "luau-migration-spike"))]
-use std::path::PathBuf;
 
 use serde_json::{json, Value};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use tua_core::DiagnosticCode;
 use tua_core::{
     AssetInventory, CodeAction, CodeActionKind, Completion, CompletionKind, Diagnostic,
@@ -16,21 +14,9 @@ use tua_core::{
     SourceSpan, TextEdit, TypeExplanation, TypeExplanationStepKind, WorkspaceSymbol,
     WorkspaceSymbolKind,
 };
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::{
-    CodeActionEdit, CodeLens, CodeLensReferenceKind, CodeLensReferenceTarget, CodeLensTarget,
-    Definition, DocumentHighlight, DocumentHighlightKind, InlayHint, InlayHintKind,
-    ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, Reference, RenameEdit,
-    RequireResolution, SignatureHelp, SignatureInformation,
-};
 
 use super::analysis::AnalysisSnapshot;
-#[cfg(not(feature = "luau-migration-spike"))]
-use super::analysis::{
-    CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyItemKind,
-    CallHierarchyOutgoingCall,
-};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use super::uri::path_from_uri;
 use super::uri::uri_from_path;
 
@@ -76,26 +62,6 @@ pub(super) fn workspace_diagnostic_refresh_request(id: u64) -> Value {
         "jsonrpc": "2.0",
         "id": id,
         "method": "workspace/diagnostic/refresh",
-        "params": null
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn workspace_inlay_hint_refresh_request(id: u64) -> Value {
-    workspace_refresh_request(id, "workspace/inlayHint/refresh")
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn workspace_semantic_tokens_refresh_request(id: u64) -> Value {
-    workspace_refresh_request(id, "workspace/semanticTokens/refresh")
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn workspace_refresh_request(id: u64, method: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "method": method,
         "params": null
     })
 }
@@ -181,7 +147,7 @@ pub(super) fn core_diagnostic_from_lsp(
     core_diagnostic_from_lsp_with_snapshot(path, diagnostic, source, None)
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(super) fn core_diagnostic_from_lsp_with_snapshot(
     path: &std::path::Path,
     diagnostic: &Value,
@@ -267,14 +233,14 @@ pub(super) fn core_diagnostic_from_lsp_with_snapshot(
     Some(output)
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn parse_diagnostic_code(code: &str) -> Option<DiagnosticCode> {
     let number = code.strip_prefix("TL")?.parse::<u16>().ok()?;
 
     DiagnosticCode::new(number)
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn lsp_diagnostic_severity(severity: u64) -> DiagnosticSeverity {
     match severity {
         1 => DiagnosticSeverity::Error,
@@ -327,11 +293,6 @@ pub(super) fn lsp_hover_from_core(hover: Hover, source: &str) -> Value {
     }
 
     result
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &AnalysisSnapshot) -> Value {
-    lsp_signal_graph_from_sources(graph, |path| snapshot.source(path))
 }
 
 pub(super) fn lsp_signal_graph_from_sources<'a>(
@@ -399,14 +360,6 @@ fn lsp_signal_graph_parameters(
         .unwrap_or(Value::Null)
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_asset_inventory_from_core(
-    inventory: AssetInventory,
-    snapshot: &AnalysisSnapshot,
-) -> Value {
-    lsp_asset_inventory_from_sources(inventory, |path| snapshot.source(path))
-}
-
 pub(super) fn lsp_asset_inventory_from_sources<'a>(
     inventory: AssetInventory,
     source: impl Fn(&std::path::Path) -> Option<&'a str>,
@@ -443,101 +396,6 @@ pub(super) fn lsp_asset_inventory_from_sources<'a>(
             })
         }).collect::<Vec<_>>()
     })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_module_dependency_graph_from_core(
-    graph: ModuleDependencyGraph,
-    snapshot: &AnalysisSnapshot,
-) -> Value {
-    json!({
-        "modules": graph.modules.into_iter().map(|module| {
-            json!({
-                "uri": uri_from_path(&module.path),
-                "sourceKind": match module.source_kind {
-                    tua_core::AnalysisSourceKind::Tua => "tua",
-                    tua_core::AnalysisSourceKind::Lua => "lua",
-                    tua_core::AnalysisSourceKind::Dialogue => "dialogue",
-                },
-                "root": module.is_root,
-                "inCycle": module.in_cycle,
-                "dependencyCount": module.dependency_count,
-                "unresolvedDependencyCount": module.unresolved_dependency_count,
-                "reverseDependencyCount": module.reverse_dependency_count,
-                "exports": module.exports.into_iter().map(|export| {
-                    json!({
-                        "name": export.name,
-                        "type": export.type_label,
-                        "documentation": export.documentation,
-                        "origin": match export.origin {
-                            ModuleExportOrigin::Tua => "tua",
-                            ModuleExportOrigin::Lua => "lua",
-                            ModuleExportOrigin::LuaDoc => "luaDoc",
-                            ModuleExportOrigin::GeneratedBuiltin => "generatedBuiltin",
-                            ModuleExportOrigin::Dialogue => "dialogue",
-                        },
-                        "range": lsp_range_for_source(snapshot.source(&module.path).unwrap_or(""), export.definition_span),
-                        "exportRange": lsp_range_for_source(snapshot.source(&module.path).unwrap_or(""), export.export_span)
-                    })
-                }).collect::<Vec<_>>(),
-                "inclusionPath": module.inclusion_path.map(|path| {
-                    json!({
-                        "rootUri": uri_from_path(&path.root),
-                        "steps": path.steps.into_iter().map(|step| {
-                            json!({
-                                "sourceUri": uri_from_path(&step.source),
-                                "targetUri": uri_from_path(&step.target),
-                                "specifier": step.specifier,
-                                "kind": module_specifier_kind_name(step.kind),
-                                "range": lsp_range_for_source(snapshot.source(&step.source).unwrap_or(""), step.span)
-                            })
-                        }).collect::<Vec<_>>()
-                    })
-                })
-            })
-        }).collect::<Vec<_>>(),
-        "edges": graph.edges.into_iter().map(|edge| {
-            let resolution = match edge.resolution {
-                RequireResolution::Resolved { path } => json!({
-                    "status": "resolved",
-                    "targetUri": uri_from_path(&path)
-                }),
-                RequireResolution::Missing { search_roots } => json!({
-                    "status": "missing",
-                    "searchRootUris": search_roots.into_iter().map(|path| uri_from_path(&path)).collect::<Vec<_>>()
-                }),
-                RequireResolution::Invalid { reason } => json!({
-                    "status": "invalid",
-                    "reason": reason
-                }),
-                RequireResolution::Duplicate { candidates, selected } => json!({
-                    "status": "duplicate",
-                    "targetUri": uri_from_path(&selected),
-                    "candidateUris": candidates.into_iter().map(|path| uri_from_path(&path)).collect::<Vec<_>>()
-                }),
-            };
-
-            json!({
-                "sourceUri": uri_from_path(&edge.source),
-                "specifier": edge.specifier,
-                "kind": module_specifier_kind_name(edge.kind),
-                "range": lsp_range_for_source(snapshot.source(&edge.source).unwrap_or(""), edge.span),
-                "resolution": resolution,
-                "inCycle": edge.in_cycle
-            })
-        }).collect::<Vec<_>>(),
-        "cycles": graph.cycles.into_iter().enumerate().map(|(index, paths)| {
-            json!({
-                "id": format!("cycle:{index}"),
-                "moduleUris": paths.into_iter().map(|path| uri_from_path(&path)).collect::<Vec<_>>()
-            })
-        }).collect::<Vec<_>>()
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapshot) -> Value {
-    lsp_ecs_graph_from_sources(graph, |path| snapshot.source(path))
 }
 
 pub(super) fn lsp_ecs_graph_from_sources<'a>(
@@ -607,14 +465,6 @@ pub(super) fn lsp_ecs_graph_from_sources<'a>(
     })
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_object_pool_graph_from_core(
-    graph: ObjectPoolGraph,
-    snapshot: &AnalysisSnapshot,
-) -> Value {
-    lsp_object_pool_graph_from_sources(graph, |path| snapshot.source(path))
-}
-
 pub(super) fn lsp_object_pool_graph_from_sources<'a>(
     graph: ObjectPoolGraph,
     source: impl Fn(&Path) -> Option<&'a str>,
@@ -663,14 +513,6 @@ pub(super) fn lsp_object_pool_graph_from_sources<'a>(
             })
         }).collect::<Vec<_>>()
     })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_audio_graph_from_core(
-    graph: tua_core::AudioGraph,
-    snapshot: &AnalysisSnapshot,
-) -> Value {
-    lsp_audio_graph_from_sources(graph, |path| snapshot.source(path))
 }
 
 pub(super) fn lsp_audio_graph_from_sources<'a>(
@@ -726,14 +568,6 @@ fn lsp_ecs_component_use(component: EcsComponentUse, source: &str) -> Value {
         },
         "range": lsp_range_for_source(source, component.span)
     })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn module_specifier_kind_name(kind: ModuleSpecifierKind) -> &'static str {
-    match kind {
-        ModuleSpecifierKind::Require => "require",
-        ModuleSpecifierKind::Import => "import",
-    }
 }
 
 pub(super) fn lsp_inspector_items_from_core(items: Vec<InspectorItem>, source: &str) -> Value {
@@ -922,17 +756,6 @@ pub(super) fn lsp_type_explanation_from_core(
     })
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) struct CompletionResolveData {
-    pub(super) uri: String,
-    pub(super) position: SourcePosition,
-    pub(super) label: String,
-    pub(super) kind: Option<CompletionKind>,
-    pub(super) module_path: Option<PathBuf>,
-    pub(super) source_module: Option<String>,
-}
-
 // Snippets are opt-in. Keep callable candidates usable as plain identifiers,
 // but omit template-only candidates when the client cannot expand them.
 pub(super) fn completion_for_client(
@@ -1027,35 +850,6 @@ pub(super) fn lsp_completion_from_core(
     item
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn completion_resolve_data(item: &Value) -> Option<CompletionResolveData> {
-    let data = item.get("data")?;
-    let uri = data.get("uri")?.as_str()?.to_owned();
-    let label = data.get("label")?.as_str()?.to_owned();
-    let position = source_position_from_lsp(data.get("position")?);
-    let kind = data
-        .get("kind")
-        .and_then(Value::as_str)
-        .and_then(CompletionKind::parse_kind);
-    let module_path = data
-        .get("modulePath")
-        .and_then(Value::as_str)
-        .map(PathBuf::from);
-    let source_module = data
-        .get("sourceModule")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-
-    Some(CompletionResolveData {
-        uri,
-        position: position?,
-        label,
-        kind,
-        module_path,
-        source_module,
-    })
-}
-
 pub(super) fn lsp_resolved_completion_item(
     mut item: Value,
     completion: Option<Completion>,
@@ -1131,56 +925,6 @@ pub(super) fn lsp_resolved_completion_item(
     item
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_signature_help_from_core(help: SignatureHelp) -> Value {
-    json!({
-        "signatures": help
-            .signatures
-            .into_iter()
-            .map(lsp_signature_information_from_core)
-            .collect::<Vec<_>>(),
-        "activeSignature": help.active_signature,
-        "activeParameter": help.active_parameter
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_signature_information_from_core(signature: SignatureInformation) -> Value {
-    let mut item = json!({
-        "label": signature.label,
-        "parameters": signature
-            .parameters
-            .into_iter()
-            .map(lsp_parameter_information_from_core)
-            .collect::<Vec<_>>()
-    });
-
-    if let Some(documentation) = signature.documentation {
-        item["documentation"] = json!({
-            "kind": "markdown",
-            "value": documentation
-        });
-    }
-
-    item
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_parameter_information_from_core(parameter: tua_core::ParameterInformation) -> Value {
-    let mut item = json!({
-        "label": parameter.label
-    });
-
-    if let Some(documentation) = parameter.documentation {
-        item["documentation"] = json!({
-            "kind": "markdown",
-            "value": documentation
-        });
-    }
-
-    item
-}
-
 fn lsp_completion_kind(kind: CompletionKind) -> u8 {
     match kind {
         CompletionKind::Snippet => 15,
@@ -1194,217 +938,11 @@ fn lsp_completion_kind(kind: CompletionKind) -> u8 {
     }
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_location_from_core(definition: Definition, sources: &AnalysisSnapshot) -> Value {
-    lsp_location(
-        &uri_from_path(&definition.path),
-        definition.span,
-        sources.source(&definition.path).unwrap_or(""),
-    )
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_call_hierarchy_item(
-    item: CallHierarchyItem,
-    sources: &AnalysisSnapshot,
-) -> Value {
-    json!({
-        "name": item.name,
-        "kind": lsp_call_hierarchy_kind(item.kind),
-        "uri": uri_from_path(&item.path),
-        "range": lsp_range_for_source(sources.source(&item.path).unwrap_or(""), item.range),
-        "selectionRange": lsp_range_for_source(sources.source(&item.path).unwrap_or(""), item.selection_range),
-        "data": {
-            "path": item.path.to_string_lossy().to_string(),
-            "selectionRange": lsp_range(item.selection_range)
-        }
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn call_hierarchy_identity_from_lsp(item: &Value) -> Option<CallHierarchyIdentity> {
-    let data = item.get("data")?;
-    let range = lsp_source_range(data.get("selectionRange")?)?;
-
-    Some(CallHierarchyIdentity {
-        path: PathBuf::from(data.get("path")?.as_str()?),
-        selection_range: SourceSpan {
-            start: range.start,
-            end: range.end,
-        },
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_call_hierarchy_incoming_call(
-    call: CallHierarchyIncomingCall,
-    sources: &AnalysisSnapshot,
-) -> Value {
-    let source = sources.source(&call.from.path).unwrap_or("");
-    json!({
-        "from": lsp_call_hierarchy_item(call.from, sources),
-        "fromRanges": call
-            .from_ranges
-            .into_iter()
-            .map(|range| lsp_range_for_source(source, range))
-            .collect::<Vec<_>>()
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_call_hierarchy_outgoing_call(
-    call: CallHierarchyOutgoingCall,
-    sources: &AnalysisSnapshot,
-    source: &str,
-) -> Value {
-    json!({
-        "to": lsp_call_hierarchy_item(call.to, sources),
-        "fromRanges": call
-            .from_ranges
-            .into_iter()
-            .map(|range| lsp_range_for_source(source, range))
-            .collect::<Vec<_>>()
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_call_hierarchy_kind(kind: CallHierarchyItemKind) -> u8 {
-    match kind {
-        CallHierarchyItemKind::Function => 12,
-        CallHierarchyItemKind::Method => 6,
-    }
-}
-
 pub(super) fn lsp_document_link_from_core(link: ModuleLink, source: &str) -> Value {
     json!({
         "range": lsp_range_for_source(source, link.span),
         "target": uri_from_path(&link.target)
     })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_document_highlight_from_core(
-    highlight: DocumentHighlight,
-    source: &str,
-) -> Value {
-    json!({
-        "range": lsp_range_for_source(source, highlight.span),
-        "kind": lsp_document_highlight_kind(highlight.kind)
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_document_highlight_kind(kind: DocumentHighlightKind) -> u8 {
-    match kind {
-        DocumentHighlightKind::Text => 1,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_reference_location(reference: Reference, sources: &AnalysisSnapshot) -> Value {
-    lsp_location(
-        &uri_from_path(&reference.path),
-        reference.span,
-        sources.source(&reference.path).unwrap_or(""),
-    )
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CodeLensResolveData {
-    pub(super) target: CodeLensReferenceTarget,
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_code_lens_from_core(lens: CodeLens, source: &str) -> Value {
-    match lens.target {
-        CodeLensTarget::References(target) => json!({
-            "range": lsp_range_for_source(source, lens.range),
-            "data": {
-                "kind": "references",
-                "symbolKind": code_lens_reference_kind(target.kind),
-                "uri": uri_from_path(&target.path),
-                "position": lsp_position(target.position),
-                "name": target.name
-            }
-        }),
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn code_lens_resolve_data(lens: &Value) -> Option<CodeLensResolveData> {
-    let data = lens.get("data")?;
-
-    if data.get("kind")?.as_str()? != "references" {
-        return None;
-    }
-
-    let uri = data.get("uri")?.as_str()?;
-    let position = source_position_from_lsp(data.get("position")?)?;
-    let name = data.get("name")?.as_str()?.to_owned();
-    let kind = code_lens_reference_kind_from_str(data.get("symbolKind")?.as_str()?)?;
-
-    Some(CodeLensResolveData {
-        target: CodeLensReferenceTarget {
-            path: super::uri::path_from_uri(uri),
-            position,
-            name,
-            kind,
-        },
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_resolved_reference_code_lens(
-    mut lens: Value,
-    target: &CodeLensReferenceTarget,
-    references: Vec<Reference>,
-    sources: &AnalysisSnapshot,
-) -> Value {
-    let title = reference_code_lens_title(references.len());
-    let locations = references
-        .into_iter()
-        .map(|reference| lsp_reference_location(reference, sources))
-        .collect::<Vec<_>>();
-
-    lens["command"] = json!({
-        "title": title,
-        "command": "tua.hover.references",
-        "arguments": [
-            {
-                "uri": uri_from_path(&target.path),
-                "position": lsp_position_for_source(sources.source(&target.path).unwrap_or(""), target.position)
-            },
-            locations
-        ]
-    });
-
-    lens
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn code_lens_reference_kind(kind: CodeLensReferenceKind) -> &'static str {
-    match kind {
-        CodeLensReferenceKind::ExportedFunction => "exportedFunction",
-        CodeLensReferenceKind::TypeAlias => "typeAlias",
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn code_lens_reference_kind_from_str(kind: &str) -> Option<CodeLensReferenceKind> {
-    match kind {
-        "exportedFunction" => Some(CodeLensReferenceKind::ExportedFunction),
-        "typeAlias" => Some(CodeLensReferenceKind::TypeAlias),
-        _ => None,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn reference_code_lens_title(count: usize) -> String {
-    match count {
-        1 => "1 reference".to_owned(),
-        _ => format!("{count} references"),
-    }
 }
 
 pub(super) fn lsp_prepare_rename_from_core(target: RenameTarget, source: &str) -> Value {
@@ -1414,16 +952,6 @@ pub(super) fn lsp_prepare_rename_from_core(target: RenameTarget, source: &str) -
     })
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_code_action_from_core(action: CodeAction, sources: &AnalysisSnapshot) -> Value {
-    json!({
-        "title": action.title,
-        "kind": lsp_code_action_kind(action.kind),
-        "edit": lsp_code_action_edit(action.edit, sources)
-    })
-}
-
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn lsp_code_action_for_source(
     action: CodeAction,
     path: &std::path::Path,
@@ -1459,19 +987,6 @@ fn lsp_code_action_kind(kind: CodeActionKind) -> &'static str {
     }
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_code_action_edit(edit: CodeActionEdit, sources: &AnalysisSnapshot) -> Value {
-    let changes = lsp_changes(edit.changes, sources);
-    if edit.create_files.is_empty() {
-        return json!({
-            "changes": changes
-        });
-    }
-
-    lsp_file_creation_edit(edit.create_files, changes)
-}
-
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn lsp_new_module_code_action(action: CodeAction) -> Option<Value> {
     let [file] = action.edit.create_files.as_slice() else {
         return None;
@@ -1525,46 +1040,6 @@ fn lsp_file_creation_edit(
     })
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_workspace_edit(edit: RenameEdit, sources: &AnalysisSnapshot) -> Value {
-    json!({
-        "changes": lsp_changes(group_text_edits(edit.edits), sources)
-    })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn group_text_edits(edits: Vec<TextEdit>) -> BTreeMap<std::path::PathBuf, Vec<TextEdit>> {
-    let mut changes = BTreeMap::new();
-
-    for edit in edits {
-        changes
-            .entry(edit.path.clone())
-            .or_insert_with(Vec::new)
-            .push(edit);
-    }
-
-    changes
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_changes(
-    changes: BTreeMap<std::path::PathBuf, Vec<TextEdit>>,
-    sources: &AnalysisSnapshot,
-) -> BTreeMap<String, Vec<Value>> {
-    changes
-        .into_iter()
-        .map(|(path, edits)| {
-            (
-                uri_from_path(&path),
-                edits
-                    .into_iter()
-                    .map(|edit| lsp_text_edit(edit, sources.source(&path).unwrap_or("")))
-                    .collect(),
-            )
-        })
-        .collect()
-}
-
 pub(super) fn lsp_text_edit(edit: TextEdit, source: &str) -> Value {
     let source = if edit
         .path
@@ -1613,15 +1088,6 @@ fn lsp_document_end_position(source: &str) -> (usize, usize) {
     }
 
     (line, character)
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_workspace_symbol_from_core(
-    symbol: WorkspaceSymbol,
-    sources: &AnalysisSnapshot,
-) -> Value {
-    let source = sources.source(&symbol.path).unwrap_or("");
-    lsp_workspace_symbol_for_source(symbol, source)
 }
 
 pub(super) fn lsp_workspace_symbol_for_source(symbol: WorkspaceSymbol, source: &str) -> Value {
@@ -1702,11 +1168,6 @@ pub(super) fn lsp_semantic_token_data_from_core(
     }
 
     data
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_semantic_tokens_from_core(tokens: Vec<SemanticToken>, source: &str) -> Value {
-    lsp_semantic_tokens(lsp_semantic_token_data_from_core(tokens, source), None)
 }
 
 pub(super) fn lsp_semantic_tokens(data: Vec<usize>, result_id: Option<&str>) -> Value {
@@ -1806,37 +1267,6 @@ fn semantic_token_modifier_bit(modifier: SemanticTokenModifier) -> usize {
         SemanticTokenModifier::PropertyChain3 => 1 << 7,
         SemanticTokenModifier::PropertyChain4 => 1 << 8,
     }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_inlay_hint_from_core(hint: InlayHint, source: &str) -> Value {
-    let mut item = json!({
-        "position": lsp_position_for_source(source, hint.position),
-        "label": hint.label,
-        "kind": lsp_inlay_hint_kind(hint.kind)
-    });
-
-    if hint.kind == InlayHintKind::Parameter {
-        item["paddingRight"] = json!(true);
-    }
-
-    item
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_inlay_hint_kind(kind: InlayHintKind) -> u8 {
-    match kind {
-        InlayHintKind::Type => 1,
-        InlayHintKind::Parameter => 2,
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn lsp_location(uri: &str, span: SourceSpan, source: &str) -> Value {
-    json!({
-        "uri": uri,
-        "range": lsp_range_for_source(source, span)
-    })
 }
 
 pub(super) fn lsp_document_symbol_from_core(symbol: DocumentSymbol, source: &str) -> Value {
@@ -1985,20 +1415,6 @@ pub(super) fn source_range_for_source(source: &str, range: &Value) -> Option<Sou
     })
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_range(span: SourceSpan) -> Value {
-    json!({
-        "start": {
-            "line": span.start.line.saturating_sub(1),
-            "character": span.start.column.saturating_sub(1)
-        },
-        "end": {
-            "line": span.end.line.saturating_sub(1),
-            "character": span.end.column.saturating_sub(1)
-        }
-    })
-}
-
 pub(super) fn lsp_inline_completion_from_core(
     candidate: InlineCompletionCandidate,
     range: Value,
@@ -2026,22 +1442,6 @@ pub(super) struct SourceRange {
     pub(super) end: SourcePosition,
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-impl SourceRange {
-    pub(super) fn contains(self, position: SourcePosition) -> bool {
-        position_key(self.start) <= position_key(position)
-            && position_key(position) <= position_key(self.end)
-    }
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(super) fn lsp_source_range(range: &Value) -> Option<SourceRange> {
-    Some(SourceRange {
-        start: source_position_from_lsp(range.get("start")?)?,
-        end: source_position_from_lsp(range.get("end")?)?,
-    })
-}
-
 pub(super) fn source_position_from_lsp(position: &Value) -> Option<SourcePosition> {
     Some(SourcePosition {
         line: usize::try_from(position.get("line")?.as_u64()?)
@@ -2051,11 +1451,6 @@ pub(super) fn source_position_from_lsp(position: &Value) -> Option<SourcePositio
             .ok()?
             .checked_add(1)?,
     })
-}
-
-#[cfg(not(feature = "luau-migration-spike"))]
-fn position_key(position: SourcePosition) -> (usize, usize) {
-    (position.line, position.column)
 }
 
 /// Transport only: the core owns sections, route ownership and target validation.
@@ -2180,7 +1575,6 @@ fn lsp_dialogue_rich_runs(
 /// Adapt only actual native autocomplete metadata. Use upstream's explicit
 /// parentheses recommendation and authored replacement span; the client may
 /// supply its ordinary word-prefix edit for a plain identifier.
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn lsp_native_completion_item(
     label: &str,
     detail: Option<&str>,

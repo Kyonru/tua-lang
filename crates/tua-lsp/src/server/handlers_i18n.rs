@@ -135,7 +135,7 @@ impl LspServer {
         let workspace = if let Some(uri) = message.pointer("/params/uri").and_then(Value::as_str) {
             self.analysis.owning_workspace(&path_from_uri(uri))
         } else {
-            if self.analysis.has_luau_projects() && self.analysis.has_legacy_projects() {
+            if self.analysis.has_luau_projects() && self.analysis.has_unmarked_workspaces() {
                 return error_response(
                     id,
                     -32602,
