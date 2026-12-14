@@ -1314,6 +1314,71 @@ fn stock_lua_numeric_string_literals_use_target_arithmetic() {
 }
 
 #[test]
+fn stock_lua_assert_preserves_argument_packs_and_truthy_types() {
+    let source = r#"--!strict
+local function findPlayer(available)
+    local player = if available then { hp = 7 } else nil
+    local note = if available then "ready" else "missing"
+    return player, note, available
+end
+
+local checked = assert
+local player, note, found = checked(findPlayer(true))
+local health = player.hp
+
+local possiblePlayer = findPlayer(true)
+assert(possiblePlayer)
+local again = possiblePlayer.hp
+
+local value, flag, metadata = assert(8, false, { count = 9 })
+print(health, note, found, again, value, flag, metadata.count)
+"#;
+    for (target, name) in [("lua51", "main.tua"), ("luajit", "main.luau")] {
+        let project = TempProject::new("stock-assert-argument-packs");
+        project.write("tua.toml", &CONFIG.replace("luajit", target));
+        let path = format!("src/{name}");
+        project.write(&path, source);
+        let uri = project.uri_for(&path);
+        let mut server = TestServer::new();
+        server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send(did_open(&uri, source));
+        server.send(pull(2, &uri));
+        let diagnostics = document_diagnostic_items(server.output(), 2);
+        assert!(diagnostics.is_empty(), "{target}: {diagnostics:?}");
+        for (id, needle, ty) in [
+            (3, "local hea", "health: number"),
+            (4, "player, no", "note: string"),
+            (5, "note, fo", "found: boolean"),
+            (6, "local aga", "again: number"),
+            (7, "value, fl", "flag: boolean"),
+        ] {
+            server.send(hover_after(id, &uri, source, needle));
+            assert_native_hover(server.output(), id, ty);
+        }
+
+        let wrong = source.replace("local health = player.hp", "local health = player.hhp");
+        server.send(did_change(&uri, &wrong, 2));
+        server.send(pull(8, &uri));
+        let diagnostics = document_diagnostic_items(server.output(), 8);
+        assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+        assert!(diagnostics[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("'{ hp: number }'"));
+
+        let no_value = format!("{source}local _bad = checked()\n");
+        server.send(did_change(&uri, &no_value, 3));
+        server.send(pull(9, &uri));
+        let diagnostics = document_diagnostic_items(server.output(), 9);
+        assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+        assert!(diagnostics[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("at least 1 argument"));
+    }
+}
+
+#[test]
 fn adopted_luacats_partial_contract_uses_native_body_inference() {
     let project = TempProject::new("adopted-luacats-partial-contract");
     project.write("tua.toml", CONFIG);

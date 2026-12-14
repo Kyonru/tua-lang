@@ -48,7 +48,7 @@ print("protected call stock packs passed")
 def request(source, queries=()):
     result = initial({"main.luau": source}, "main.luau", list(queries))
     result["hostEnvironment"] = {
-        "globals": ["pcall", "error", "print", "tostring", "type", "assert"],
+        "globals": ["pcall", "error", "print", "tostring", "type", "assert", "require"],
         "unavailableGlobals": [],
         "members": {},
         "augmentations": {},

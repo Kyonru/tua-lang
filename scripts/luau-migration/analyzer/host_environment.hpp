@@ -4,11 +4,29 @@
 // aliases. Existing precise Luau signatures are retained where the actual
 // stock runtime supports the same API.
 #include "ecs_magic.hpp"
+#include <Luau/Simplify.h>
 
 namespace tua_host
 {
 using namespace Luau;
 using Json = nlohmann::json;
+
+struct StockAssertion final : tua_ecs_spike::NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext& context) override
+    {
+        auto [arguments, tail] = flatten(context.arguments);
+        if (arguments.empty())
+            return false;
+        auto& solver = *context.solver;
+        const auto first = simplifyIntersection(solver.builtinTypes, solver.arena, arguments.front(), solver.builtinTypes->truthyType);
+        if (!first.blockedTypes.empty())
+            return false;
+        arguments.front() = first.result;
+        asMutable(context.result)->ty.emplace<BoundTypePack>(solver.arena->addTypePack(std::move(arguments), tail));
+        return true;
+    }
+};
 
 // Upstream's normal pcall pack is (boolean, R...). A stock Lua callback
 // with zero results still yields the thrown value on failure, so the
@@ -141,6 +159,24 @@ inline void registerAugmentations(GlobalTypes& globals, const Json& environment)
     if (environment.is_null())
         return;
     unfreeze(globals.globalTypes);
+    if (const auto binding = tryGetGlobalBindingRef(globals, "assert");
+        binding && binding->documentationSymbol == "@luau/global/assert")
+    {
+        // Both stock hosts return every argument after a successful assertion.
+        // Preserve Luau's existing truthy result for the first value.
+        auto function = getMutable<FunctionType>(follow(binding->typeId));
+        if (!function || function->generics.size() != 1 || !function->genericPacks.empty())
+            throw std::runtime_error("Unexpected upstream assertion binding");
+        const auto result = get<TypePack>(follow(function->retTypes));
+        if (!result || result->head.size() != 1 || result->tail)
+            throw std::runtime_error("Unexpected upstream assertion result");
+        auto& arena = globals.globalTypes;
+        const auto rest = arena.addTypePack(GenericTypePack{globals.globalScope.get(), "Rest", Polarity::Mixed});
+        function->genericPacks.push_back(rest);
+        function->argTypes = arena.addTypePack({function->generics.front()}, rest);
+        function->retTypes = arena.addTypePack({result->head.front()}, rest);
+        attachMagicFunction(follow(binding->typeId), std::make_shared<StockAssertion>());
+    }
     if (const auto binding = tryGetGlobalBindingRef(globals, "pcall"))
     {
         const auto function = get<FunctionType>(follow(binding->typeId));

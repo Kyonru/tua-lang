@@ -7755,3 +7755,27 @@ qualification, and M8 requires a replay using its final HEAD.
   `7c0187545c30e6c637b914849e1cb7b689d8ec7b926de2bbba6c7c2dea66f786`.
   `native-unused-assignments/legacy-settings-adopted-native.json` SHA
   `c550e4a8b8ae6dd3f005f7c01e494d7fef67b37b841f924923df98ab4620daf4`.
+- The stock `assert` binding preserves the forwarded argument pack
+  and uses Luau's truthiness refinement for its first result. The
+  native controls verified resolved aliases, typed table members,
+  missing arguments and lexical shadowing. The protected-call replay,
+  four linked editor tests and 83 adopted editor tests passed. The
+  two stock targets agreed through CLI, LSP, API and MCP. Both stock
+  interpreters produced the expected seven values. The asset fixture
+  also passed format, check, build and stock LÖVE with the original
+  `assert(io.open(...))` idiom. The explicitly generic pack forwarding
+  control still needs investigation. The pinned checker also lost
+  call-site precision for the direct generic identity function in
+  that control.
+  `native-stock-assert/native-cases.json` SHA
+  `8ac1c60ae894f633d514ba94566114730fef0d4098c7b6be7082a0bd9545e8c4`.
+  `native-stock-assert/linked.log` SHA
+  `351a9870aef78572586c0f3fdad80d1ca271fa4684f73ca32bfd34756419e406`.
+  `native-stock-assert/adopted-editor.log` SHA
+  `77199321d0f1645b33e2216c91b2c50fc98e3795f7312db2ad248a3c041288c5`.
+  `native-stock-assert/report.json` SHA
+  `b6298b352cde6f8d6f1b16c9f310d2410a0866e817fa3c982522f422a35b0026`.
+  `native-stock-assert/stock-love.log` SHA
+  `7c0187545c30e6c637b914849e1cb7b689d8ec7b926de2bbba6c7c2dea66f786`.
+  `native-stock-assert/upstream-generic-control.json` SHA
+  `e67826e9096917aaa88bbfff7a760faa48d757333e5683fc5b32b661c6520c87`.
