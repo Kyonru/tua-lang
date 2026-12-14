@@ -1679,20 +1679,22 @@ end
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn deep_named_type_reexports_agree_across_editor_surfaces() {
     const DEPTHS: [usize; 5] = [1, 16, 64, 65, 256];
-    let mut fixture_source =
-        String::from("-- file: tua.toml\nsource = \"src\"\n-- file: src/main.tua\n");
+    let mut fixture_source = String::from(
+        "-- file: tua.toml\nlanguage = \"luau\"\nsource = \"src\"\n-- file: src/main.tua\n",
+    );
 
     for depth in DEPTHS {
         writeln!(
             fixture_source,
-            "import type {{ Player{depth} }} from \"./chain_{depth:03}/layer_000\""
+            "local Types{depth} = require(\"./chain_{depth:03}/layer_000\")"
         )
         .unwrap();
         writeln!(
             fixture_source,
-            "local player_{depth}: <|type_ref_{depth}|>Player{depth} = {{ health = {depth}, name = \"player\" }}"
+            "local player_{depth}: Types{depth}.<|type_ref_{depth}|>Player{depth} = {{ health = {depth}, name = \"player\" }}"
         )
         .unwrap();
         writeln!(
@@ -1712,19 +1714,19 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
             };
             writeln!(
                 fixture_source,
-                "-- file: src/chain_{depth:03}/layer_{layer:03}.d.tua"
+                "-- file: src/chain_{depth:03}/layer_{layer:03}.luau"
             )
             .unwrap();
             writeln!(
                 fixture_source,
-                "export type {{ Player{depth} }} from \"{target}\""
+                "local Next = require(\"{target}\")\nexport type Player{depth} = Next.Player{depth}\nreturn {{}}"
             )
             .unwrap();
         }
-        writeln!(fixture_source, "-- file: src/chain_{depth:03}/leaf.d.tua").unwrap();
+        writeln!(fixture_source, "-- file: src/chain_{depth:03}/leaf.luau").unwrap();
         writeln!(
             fixture_source,
-            "export type Player{depth} = {{ health: number, name: string }}"
+            "export type Player{depth} = {{ health: number, name: string }}\nreturn {{}}"
         )
         .unwrap();
     }
@@ -1735,60 +1737,58 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let mut messages = vec![
-        initialize_with_root(1, path_uri(temp.path())),
-        did_open(&main_uri, main),
-    ];
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(
+        1,
+        path_uri(temp.path()),
+        false,
+    ));
+    server.send(did_open(&main_uri, main));
 
     for (index, depth) in DEPTHS.into_iter().enumerate() {
-        let first_id = 2 + index as u64 * 3;
-        messages.push(hover_request(
+        let first_id = 2 + index as u64 * 4;
+        server.send(hover_request(
             first_id,
             &main_uri,
             main,
             &format!("player_{depth}\n"),
         ));
-        messages.push(completion_request(
+        server.send(hover_request(
             first_id + 1,
+            &main_uri,
+            main,
+            &format!("selected_{depth} ="),
+        ));
+        server.send(completion_request(
+            first_id + 2,
             &main_uri,
             main,
             &format!("player_{depth}."),
         ));
-        messages.push(type_definition_request_at(
-            first_id + 2,
+        server.send(type_definition_request_at(
+            first_id + 3,
             &main_uri,
             fixture.position(&format!("type_ref_{depth}")),
         ));
-    }
 
-    let output = run_messages(messages);
+        let output = server.output();
+        assert_hover_contains(output, first_id, &format!("player_{depth}: Player{depth}"));
+        assert_hover_contains(output, first_id + 1, &format!("selected_{depth}: number"));
+        assert_completion_labels(output, first_id + 2, ["health", "name"]);
 
-    for publication in diagnostics_publications(&output, &main_uri) {
-        assert!(
-            publication["params"]["diagnostics"]
-                .as_array()
-                .expect("diagnostics should be an array")
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1001" && diagnostic["code"] != "TL1003"),
-            "deep type re-exports should not lose or mismatch their types: {publication:#?}"
-        );
-    }
-
-    for (index, depth) in DEPTHS.into_iter().enumerate() {
-        let first_id = 2 + index as u64 * 3;
-        assert_hover_contains(&output, first_id, "health: number");
-        assert_eq!(completion_labels(&output, first_id + 1), ["health", "name"]);
-
-        let leaf = fixture.source(format!("src/chain_{depth:03}/leaf.d.tua"));
-        let leaf_uri = path_uri(&temp.join(format!("src/chain_{depth:03}/leaf.d.tua")));
+        let leaf = fixture.source(format!("src/chain_{depth:03}/leaf.luau"));
+        let leaf_uri = path_uri(&temp.join(format!("src/chain_{depth:03}/leaf.luau")));
         assert_definition_text(
-            &output,
-            first_id + 2,
+            output,
+            first_id + 3,
             &leaf_uri,
             leaf,
             &format!("Player{depth}"),
         );
     }
+    let diagnostic_id = 2 + DEPTHS.len() as u64 * 4;
+    server.send(text_document_diagnostic_request(diagnostic_id, &main_uri));
+    assert!(document_diagnostic_items(server.output(), diagnostic_id).is_empty());
 }
 
 #[test]

@@ -47,6 +47,44 @@ def checked(response):
     return {item["id"]: item for item in response["queries"]}
 
 
+def verify_forwarded_types(library):
+    entry = "main.tua"
+    leaf = "leaf.luau"
+    first = "layer_000.luau"
+    source = '''local Types = require("./layer_000")
+local player: Types.Player = { health = 7 }
+local count: Types.Count = player.health
+return count
+'''
+    sources = {entry: source, leaf: 'export type Player = { health: number }\nexport type Count = number\nreturn {}\n'}
+    edges = [{"from": entry, "literal": "./layer_000", "to": first}]
+    for index in range(256):
+        layer = f"layer_{index:03}.luau"
+        target = leaf if index == 255 else f"layer_{index + 1:03}.luau"
+        literal = f"./{target.removesuffix('.luau')}"
+        sources[layer] = (f'local Next = require("{literal}")\nexport type Player = Next.Player\n'
+                          'export type Count = Next.Count\nreturn {}\n')
+        edges.append({"from": layer, "literal": literal, "to": target})
+
+    queries = [query(source, "record", "Types.Player", len("Types."), "type-definition"),
+               query(source, "primitive", "Types.Count", len("Types."), "type-definition"),
+               query(source, "direct", "Types.Player", len("Types."), "definition")]
+    with Session(library) as session:
+        cold = session(initial(sources, entry, queries, edges=edges))
+        results = checked(cold)
+        assert not cold["diagnostics"], cold["diagnostics"]
+        for name, target, line, length in [("record", leaf, 0, 6), ("primitive", leaf, 1, 5), ("direct", first, 1, 6)]:
+            assert results[name]["details"]["locations"] == [{
+                "module": target, "span": {"start": [line, 12], "end": [line, 12 + length]},
+            }], results[name]
+        repeated = delta(1, 1)
+        repeated.update({"entry": entry, "queries": queries, "allowIncomplete": True})
+        warm = session(repeated)
+        assert checked(warm) == results
+        assert not warm["metrics"]["checkedModules"], warm
+    return {"cold": cold, "warm": warm}
+
+
 def verify_store(library):
     entry = "main.tua"
     provider = "state.luau"
@@ -309,6 +347,7 @@ end)
         parameters = signal["signatures"][0]["parameters"]
         assert len(parameters) == 2 and "score" in parameters[0]["label"] and "number" in parameters[1]["label"], signal
     report["store"] = verify_store(library)
+    report["forwardedTypes"] = verify_forwarded_types(library)
     return report
 
 

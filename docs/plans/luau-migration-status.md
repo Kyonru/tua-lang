@@ -8412,3 +8412,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `e416596afbb0e6a373f10888031d15d0a6b7ebe7d01757a599a078dd1f8e1f31`.
   `runtime.log` SHA
   `9b8bd17317c28dc951820154c02a9201db0f1ef1d143164eadc5f052cbdfbe0b`.
+- Go to Type Definition follows transparent Luau aliases through checked
+  scopes to their authored source name. Go to Definition keeps the
+  immediate declaration. The native test reaches the original record
+  and primitive aliases through 256 forwarding modules, with zero
+  checked modules on the repeated query. All 100 selected LSP tests
+  passed. The rebuilt server preserved field completion and hover and
+  reached the original definition at depths 1, 16, 64, 65 and 256. The
+  ordinary source fixture checked all 408 files. A parallel fixture with
+  erased `typeof(require(...))` references formatted and checked all 408
+  files and emitted only `main.lua`. Both stock interpreters printed the
+  five expected values. Three superseded debug copies were reclaimed
+  with digests recorded. Evidence under `native-deep-runtime-type-reexports`:
+  `native-editor.json` SHA
+  `20ed882994c8ba21d5331b6c65099a44c1d24604b963e812f9a7ce87b3b052d5`.
+  `linked.log` SHA
+  `f968c71bef407cd1a7d4eb68dff9283798d72a7a8dbe03889aee343b98255747`.
+  `report.json` SHA
+  `4f92d5e554f9e995b6e72759274f890f97bfc36b108f46162f4a37fecd5ff0b4`.
+  `erased-exact.log` SHA
+  `322cdbd405116b747e42b82b82529e91e9c3a7363f17389925aff86ee30db6ac`.

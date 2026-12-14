@@ -123,6 +123,53 @@ inline AstStatTypeAlias* authoredAliasDeclaration(Frontend& frontend, const Type
     return find.found;
 }
 
+inline std::optional<Json> forwardedTypeDefinition(Frontend& frontend, const Module& module, const SourceModule& source,
+    const ModuleName& entry, Position position, const tua_domain_spike::ProjectionMapping& projection,
+    const std::shared_ptr<FrontendCancellationToken>& cancellation, const Json& request)
+{
+    auto alias = selectedAlias(frontend, module, source, entry, position);
+    if (!alias)
+        return std::nullopt;
+
+    constexpr size_t maxForwardingAliases = 512;
+    std::set<std::pair<ModuleName, Position>> visited;
+    while (visited.size() < maxForwardingAliases && !cancellation->requested())
+    {
+        if (!visited.emplace(alias->module, alias->declaration.begin).second)
+            return std::nullopt;
+
+        const auto owner = frontend.moduleResolver.getModule(alias->module);
+        const auto declaration = authoredAliasDeclaration(frontend, *alias);
+        if (!owner || !declaration)
+            return std::nullopt;
+
+        // Follow only transparent aliases through the checked scopes. A type
+        // expression or a generic specialization owns its declaration.
+        const auto reference = declaration->type->as<AstTypeReference>();
+        std::optional<TypeAliasIdentity> next;
+        if (reference && !reference->hasParameterList && !declaration->generics.size && !declaration->genericPacks.size)
+        {
+            const auto checked = owner->astResolvedTypes.find(reference);
+            if (!checked || get<ErrorType>(follow(*checked)))
+                return std::nullopt;
+            next = resolvedAlias(frontend, *owner, alias->module, *reference);
+        }
+
+        if (!next)
+        {
+            if (visited.size() == 1)
+                return std::nullopt;
+            LocationCollector locations{projection, request.at("sources")};
+            locations.add(alias->module, declaration->nameLocation);
+            if (locations.locations.empty())
+                return std::nullopt;
+            return std::move(locations).finish("type-definition");
+        }
+        alias = std::move(next);
+    }
+    return std::nullopt;
+}
+
 constexpr size_t maxReferenceModules = 256;
 
 inline std::optional<std::set<ModuleName>> reverseReferenceClosure(const ModuleName& owner, const Json& request)

@@ -3713,6 +3713,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);
+            else if (operation == "type-definition")
+            {
+                auto origin = tua_editor::forwardedTypeDefinition(frontend, *module, *source, entry,
+                    position, projection, cancellation, request);
+                result["details"] = origin ? std::move(*origin) : tua_editor::details(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            }
             else if (operation == "definition" && spriteAvailable)
             {
                 auto sprite = tua_sprite::definitionDetails(frontend, entry, position,
