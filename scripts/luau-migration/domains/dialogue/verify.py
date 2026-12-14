@@ -20,13 +20,11 @@ def main():
     parser.add_argument("--native-libs", type=Path, required=True)
     parser.add_argument("--context", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--converter", type=Path)
     parser.add_argument("--cxx", default="c++")
     args = parser.parse_args()
     out = args.evidence.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.converter:
-        subprocess.run([sys.executable, str(HERE / "generate_contract.py"), "--converter", str(args.converter), "--check"], check=True)
+    subprocess.run([sys.executable, str(HERE / "generate_contract.py"), "--check"], check=True)
     luau = source(args.deps.resolve(), PINS["luau"], "luau")
     lsp = source(args.deps.resolve(), PINS["luau_lsp"], "luau-lsp")
     flags = [args.cxx, "-std=c++17", "-frtti", "-O1", "-DNDEBUG",

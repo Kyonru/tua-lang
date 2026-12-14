@@ -136,10 +136,14 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 	$(CARGO) audit $(CARGO_AUDIT_FLAGS)
 
 .PHONY: verify
-verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
+verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+
+.PHONY: dialogue-contract-drift-check
+dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
+	python3 scripts/luau-migration/domains/dialogue/generate_contract.py --check
 
 .PHONY: diff-check
 diff-check: ## Check the git diff for whitespace errors.

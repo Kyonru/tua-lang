@@ -1,12 +1,10 @@
 # Dialogue contracts on the retained upstream checker
 
-The trusted declaration artifact is generated from
-`vendor/runtime/tuadialogue/contract.tua` using the separately pinned offline
-migration planner. Its SHA-256 identifies the source declaration. A small
-explicit transform prefixes public aliases, gives actual receiver types,
-retains optional arguments and return packs, and declares the relational
-factory slots. The production checker does not parse the old declaration or
-execute the runtime.
+The generator loads standard Luau type aliases from
+`vendor/runtime/tuadialogue/contract.tua` and adds the fixed runtime declaration
+and the extension slots for registry factories. The generated header records
+the SHA-256 of the source declarations. Run `generate_contract.py --check`
+to verify the checked-in definition. The generator runs offline with Python.
 
 `dialogue_magic.hpp` projects actual native Save.shape payload TypeIds:
 context facts and locals, typed replacements, recursively read-only views,
@@ -39,7 +37,6 @@ Reproduce the isolated native controls:
     python3 scripts/luau-migration/domains/dialogue/verify.py \
       --deps "$E/m1/deps" --native-libs "$E/m2/native-libs/static" \
       --context "$E/m2/game-catalogs/audio/repro/context" \
-      --converter "$E/m6/standalone-converter/legacy_convert" \
       --evidence "$E/m5/dialogue-repro"
 
 The positive test needs no handler annotations and uses real upstream

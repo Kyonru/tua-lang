@@ -10159,3 +10159,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `671414b2b64bc6e6c4da318ea00a4d0a96125629b6d8888eb6c19768ed07b12e`.
   `solver-cli.log` SHA
   `a8d37017b6d763f5ba371eacc2bafa64e267817c3c43fe567d34f94f1aa0096b`.
+
+### Regenerate the remaining runtime declarations from standard Luau
+
+- The Dialogue declaration source uses standard Luau aliases. The generator
+  combines those aliases with the native registry factory declarations and
+  records the source digest. The drift check runs in `make verify` and
+  `make ci-check` without the historical converter. The emitted runtime
+  implementation is unchanged. BoundedQueue's verified analysis declaration
+  is the contract for the stock Lua implementation, and its old duplicate
+  dialect source has been removed.
+- The Dialogue source passed `tua fmt` and `tua fmt --check`. Both native
+  replays passed checked callback contracts, registry origins, and overlay
+  propagation. The linked CLI passed all 11 Dialogue asset and contract
+  tests and both BoundedQueue runtime and opt-in tests with stock LuaJIT.
+- Evidence under `retirement/contracts-draft`:
+  `checked-adapter.json` SHA
+  `c6fc47f2f9ae594e9487458792d513d962385d47df964b660cf79bdd37de73a0`.
+  `checked-registry.json` SHA
+  `56c743190c63bd068799eee8821ef01e1a4ed4016754ca79a91e46ac74011052`.
+  `cli-dialogue.log` SHA
+  `62d5aeab82d6f04fdbc8ee11ff3d378464076f4846863dba473a0eb4dafb3858`.
+  `cli-bounded-queue.log` SHA
+  `625006a78a8ccf264dc6280d9be6121884223fc4553c4b597c4f94b3f9df6030`.
