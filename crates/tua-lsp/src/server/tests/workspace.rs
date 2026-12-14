@@ -2200,11 +2200,12 @@ return {}
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn same_name_modules_stay_in_the_importing_workspace() {
     let a = TempProject::new("module-ownership-a");
     let b = TempProject::new("module-ownership-b");
     for project in [&a, &b] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
     a.write("src/shared.tua", "return { amount = 7 }\n");
     b.write("src/shared.lua", "return { amount = 'seven' }\n");
@@ -2235,20 +2236,32 @@ fn same_name_modules_stay_in_the_importing_workspace() {
             definitions_b.contains(&b.uri_for("src/shared.lua")),
             "{definitions_b}"
         );
+        server.send(text_document_diagnostic_request(6, &uri_a));
+        server.send(text_document_diagnostic_request(7, &uri_b));
+        assert!(document_diagnostic_items(server.output(), 6).is_empty());
+        assert!(document_diagnostic_items(server.output(), 7).is_empty());
     }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn same_named_generic_aliases_stay_in_their_workspace() {
     let first = TempProject::new("generic-alias-workspace-first");
     let second = TempProject::new("generic-alias-workspace-second");
     for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
-    first.write("src/box.tua", "export type Box<T> = { value: T }\n");
-    second.write("src/box.tua", "export type Box<T> = { value: T | nil }\n");
-    let source = r#"import type { Box } from "./box"
-local box: Box<number> = { value = 1 }
+    first.write(
+        "src/box.tua",
+        "export type Box<T> = { value: T }\nreturn {}\n",
+    );
+    second.write(
+        "src/box.luau",
+        "export type Box<T> = { value: T? }\nreturn {}\n",
+    );
+    let source = r#"--!strict
+local Types = require("./box")
+local box: Types.Box<number> = { value = 1 }
 local _observed = box.value
 "#;
     let first_uri = first.uri_for("src/main.tua");
@@ -2261,25 +2274,27 @@ local _observed = box.value
             did_open(&second_uri, source),
             hover_request(2, &first_uri, source, "observed = box.value"),
             hover_request(3, &second_uri, source, "observed = box.value"),
+            text_document_diagnostic_request(4, &first_uri),
+            text_document_diagnostic_request(5, &second_uri),
         ]);
         let first_hover = hover_contents(&output, 2);
         let second_hover = hover_contents(&output, 3);
         assert!(first_hover.contains("number"), "{first_hover}");
         assert!(
-            !first_hover.contains("nil"),
+            !first_hover.contains("nil") && !first_hover.contains("number?"),
             "the first workspace must keep its non-null Box contract: {first_hover}"
         );
         assert!(second_hover.contains("number"), "{second_hover}");
         assert!(
-            second_hover.contains("nil"),
+            second_hover.contains("nil") || second_hover.contains("number?"),
             "the second workspace must keep its nullable Box contract: {second_hover}"
         );
         assert!(
-            last_published_diagnostics(&output, &first_uri).is_empty(),
+            document_diagnostic_items(&output, 4).is_empty(),
             "the first workspace should use its own generic alias: {output:#?}"
         );
         assert!(
-            last_published_diagnostics(&output, &second_uri).is_empty(),
+            document_diagnostic_items(&output, 5).is_empty(),
             "the second workspace should use its own generic alias: {output:#?}"
         );
     }
@@ -2370,49 +2385,65 @@ fn warm_malformed_provider_uses_current_class_members_across_factory_and_service
     assert_completion_labels(server.output(), 6, ["takeDamage", "health"]);
 }
 
+#[cfg(feature = "luau-migration-spike")]
+fn workspace_stats_contract(fields: &str) -> String {
+    format!(
+        r#"export type Stats = {{ {fields} }}
+local function interface(): {{ Stats: Stats }}
+  error("analysis-only")
+end
+return interface()
+"#
+    )
+}
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_declaration_alias_fields_navigate_through_tua_and_lua_facades() {
     let temp = TempProject::new("declaration-alias-field-provenance");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contract = "export type Stats = { score: number, lives: number }\n";
-    let provider = "import type { Stats } from \"./contract\"\nlocal function make(): Stats\n  return { score = 3, lives = 2 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let contract = workspace_stats_contract("score: number, lives: number");
+    let provider = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 3, lives = 2 }\nend\nreturn { make = make }\n";
     let facade = "local Provider = require(\"provider\")\nreturn { make = Provider.make }\n";
     let bridge = "local Facade = require(\"facade\")\nreturn { make = Facade.make }\n";
-    let main = "import type { Stats } from \"./contract\"\nfinal class Marker { init() {} }\nlocal F = require \"bridge\"\nlocal typed: Stats = F.make()\nlocal inferred = F.make()\nprint(typed.score, inferred.score)\n";
-    temp.write("src/contract.d.tua", contract);
+    let main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal F = require \"bridge\"\nlocal typed: Stats = F.make()\nlocal inferred = F.make()\nprint(typed.score, inferred.score)\n";
+    temp.write("src/contract.d.luau", &contract);
     temp.write("src/provider.tua", provider);
     temp.write("src/facade.lua", facade);
     temp.write("src/bridge.lua", bridge);
     temp.write("src/main.tua", main);
-    let contract_uri = temp.uri_for("src/contract.d.tua");
+    let contract_uri = temp.uri_for("src/contract.d.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
         did_open(&main_uri, main),
         completion_request(2, &main_uri, main, "typed."),
         completion_request(3, &main_uri, main, "inferred."),
         definition_request(4, &main_uri, main, "typed.score", "typed.".len()),
         definition_request(5, &main_uri, main, "inferred.score", "inferred.".len()),
+        text_document_diagnostic_request(6, &main_uri),
     ]);
     assert_completion_labels(&output, 2, ["score", "lives"]);
     assert_completion_labels(&output, 3, ["score", "lives"]);
-    assert_definition_text(&output, 4, &contract_uri, contract, "score");
-    assert_definition_text(&output, 5, &contract_uri, contract, "score");
+    assert_definition_text(&output, 4, &contract_uri, &contract, "score");
+    assert_definition_text(&output, 5, &contract_uri, &contract, "score");
+    assert!(document_diagnostic_items(&output, 6).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
     let first = TempProject::new("declaration-alias-first");
     let second = TempProject::new("declaration-alias-second");
     for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
-    let first_contract = "export type Stats = { score: number }\n";
-    let second_contract = "export type Stats = { mana: number }\n";
-    let first_main = "import type { Stats } from \"./contract\"\nlocal stats: Stats = { score = 1 }\nprint(stats.score)\n";
-    let second_main = "import type { Stats } from \"./contract\"\nlocal stats: Stats = { mana = 1 }\nprint(stats.mana)\n";
-    first.write("src/contract.d.tua", first_contract);
-    second.write("src/contract.d.tua", second_contract);
+    let first_contract = workspace_stats_contract("score: number");
+    let second_contract = workspace_stats_contract("mana: number");
+    let first_main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal stats: Stats = { score = 1 }\nprint(stats.score)\n";
+    let second_main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal stats: Stats = { mana = 1 }\nprint(stats.mana)\n";
+    first.write("src/contract.d.tua", &first_contract);
+    second.write("src/contract.d.luau", &second_contract);
     first.write("src/main.tua", first_main);
     second.write("src/main.tua", second_main);
     let first_main_uri = first.uri_for("src/main.tua");
@@ -2435,39 +2466,44 @@ fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
             "stats.mana",
             "stats.".len(),
         ),
+        text_document_diagnostic_request(4, &first_main_uri),
+        text_document_diagnostic_request(5, &second_main_uri),
     ]);
     assert_definition_text(
         &output,
         2,
         &first.uri_for("src/contract.d.tua"),
-        first_contract,
+        &first_contract,
         "score",
     );
     assert_definition_text(
         &output,
         3,
-        &second.uri_for("src/contract.d.tua"),
-        second_contract,
+        &second.uri_for("src/contract.d.luau"),
+        &second_contract,
         "mana",
     );
+    assert!(document_diagnostic_items(&output, 4).is_empty());
+    assert!(document_diagnostic_items(&output, 5).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
     let temp = TempProject::new("forwarded-alias-overlay");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let score_contract = "export type Stats = { score: number }\n";
-    let mana_contract = "export type Stats = { mana: number }\n";
-    let score_provider = "import type { Stats } from \"./score_contract\"\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
-    let mana_provider = "import type { Stats } from \"./mana_contract\"\nlocal function make(): Stats\n  return { mana = 2 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let score_contract = workspace_stats_contract("score: number");
+    let mana_contract = workspace_stats_contract("mana: number");
+    let score_provider = "type Stats = index<typeof(require(\"./score_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
+    let mana_provider = "type Stats = index<typeof(require(\"./mana_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { mana = 2 }\nend\nreturn { make = make }\n";
     let facade = "local A = require(\"score_provider\")\nlocal B = require(\"mana_provider\")\nreturn { make = A.make }\n";
     let edited_facade = "local A = require(\"score_provider\")\nlocal B = require(\"mana_provider\")\nreturn { make = B.make }\n";
     let main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.score)\n";
     let edited_main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.mana)\n";
-    temp.write("src/score_contract.d.tua", score_contract);
-    temp.write("src/mana_contract.d.tua", mana_contract);
+    temp.write("src/score_contract.d.tua", &score_contract);
+    temp.write("src/mana_contract.d.luau", &mana_contract);
     temp.write("src/score_provider.tua", score_provider);
-    temp.write("src/mana_provider.tua", mana_provider);
+    temp.write("src/mana_provider.luau", mana_provider);
     temp.write("src/facade.lua", facade);
     temp.write("src/main.tua", main);
     let facade_uri = temp.uri_for("src/facade.lua");
@@ -2487,9 +2523,10 @@ fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
         server.output(),
         2,
         &temp.uri_for("src/score_contract.d.tua"),
-        score_contract,
+        &score_contract,
         "score",
     );
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
 
     server.send(did_change(&facade_uri, edited_facade, 2));
     server.send(did_change(&main_uri, edited_main, 2));
@@ -2505,37 +2542,41 @@ fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
     assert_definition_text(
         server.output(),
         4,
-        &temp.uri_for("src/mana_contract.d.tua"),
-        mana_contract,
+        &temp.uri_for("src/mana_contract.d.luau"),
+        &mana_contract,
         "mana",
     );
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn same_named_local_alias_export_does_not_inherit_forwarded_type_source() {
     let temp = TempProject::new("local-alias-not-forwarded");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let provider_contract = "export type Stats = { score: number }\n";
-    let local_contract = "export type Stats = { mana: number }\n";
-    let provider = "import type { Stats } from \"./provider_contract\"\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
-    let facade = "import type { Stats } from \"./local_contract\"\nlocal Provider = require \"provider\"\nlocal function make(): Stats\n  return { mana = 1 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let provider_contract = workspace_stats_contract("score: number");
+    let local_contract = workspace_stats_contract("mana: number");
+    let provider = "type Stats = index<typeof(require(\"./provider_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
+    let facade = "type Stats = index<typeof(require(\"./local_contract\")), \"Stats\">\nlocal Provider = require \"provider\"\nlocal function make(): Stats\n  return { mana = 1 }\nend\nreturn { make = make }\n";
     let main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.mana)\n";
-    temp.write("src/provider_contract.d.tua", provider_contract);
-    temp.write("src/local_contract.d.tua", local_contract);
+    temp.write("src/provider_contract.d.tua", &provider_contract);
+    temp.write("src/local_contract.d.tua", &local_contract);
     temp.write("src/provider.tua", provider);
     temp.write("src/facade.tua", facade);
     temp.write("src/main.tua", main);
     let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
         did_open(&main_uri, main),
         definition_request(2, &main_uri, main, "stats.mana", "stats.".len()),
+        text_document_diagnostic_request(3, &main_uri),
     ]);
     assert_definition_text(
         &output,
         2,
         &temp.uri_for("src/local_contract.d.tua"),
-        local_contract,
+        &local_contract,
         "mana",
     );
+    assert!(document_diagnostic_items(&output, 3).is_empty());
 }

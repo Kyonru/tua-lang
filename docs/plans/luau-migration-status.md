@@ -67,9 +67,11 @@ legacy deletion is authorized by a partial spike.
   export tables. Duplicate key, local self-assignment and Fix All edits
   passed the editor and stock runtime replays. File moves that resolve
   existing runtime ambiguities passed the adopted fixture replays.
-  Remaining editor fixtures, legacy retirement and exact final host,
-  package and latency qualification are pending. Intel editor
-  qualification stays local.
+  Later replays qualified the optional assignment and callback lints,
+  watched asset refresh, mixed Lua declaration facades, and workspace
+  isolation. Remaining editor fixtures, legacy retirement and exact
+  final host, package and latency qualification are pending. Intel
+  editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7779,3 +7781,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `7c0187545c30e6c637b914849e1cb7b689d8ec7b926de2bbba6c7c2dea66f786`.
   `native-stock-assert/upstream-generic-control.json` SHA
   `e67826e9096917aaa88bbfff7a760faa48d757333e5683fc5b32b661c6520c87`.
+- Six more workspace fixtures now use adopted source. Exact declaration
+  fields and their completions survive typed and plain Lua forwarding,
+  an unsaved facade edit with unchanged dependencies, and same-named
+  local contracts. Reversing the workspace root order preserved
+  same-named runtime modules and distinct generic alias types. The
+  linked replay passed seven cases and covered both declaration
+  suffixes. Stdio LSP returned the original field ranges and kept the
+  unsaved facade edit separate from disk. The fixtures formatted, checked and
+  built. Lua 5.1 and LuaJIT ran the forwarded and local project
+  controls. The plain Lua facade files were byte-identical, and the
+  declaration modules and their type-only requires did not emit.
+  `native-declaration-facades/linked-final.log` SHA
+  `c08aae3bc9ea1ae44610d50fafc0c4e1186fe85d82d7900a98d69ed76df4fe2a`.
+  `native-declaration-facades/baseline.json` SHA
+  `1ef753131e0744417a36b286440661e87b25cdf3d708fbe3064b875c01a2cbcc`.
+  `native-declaration-facades/overlay.json` SHA
+  `c56e021c736ae56a94ce70ad25521ce8fa64c92f8c8aa3bc69972843d15755f2`.
+  `native-declaration-facades/workspace-isolation.json` SHA
+  `8e1998dbea4dc7affce6d398bd506dba2ca17bed756ef226eb2a252a62725388`.
