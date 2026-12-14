@@ -44,7 +44,6 @@ mod love_callback;
 mod love_conf;
 mod lua;
 pub mod model_completion;
-pub mod module_graph;
 pub mod module_index;
 pub mod module_link;
 mod module_path_index;
@@ -155,12 +154,6 @@ pub use model_completion::{
     ModelCompletionScope, ModelCompletionStatus, ModelCompletionValidation,
     ModelCompletionValidationRequest, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_COMPLETION_BYTES,
     MAX_MODEL_COMPLETION_LINES, MAX_MODEL_CONTEXT_BYTES,
-};
-pub use module_graph::{
-    ModuleDependencyEdge, ModuleDependencyExport, ModuleDependencyGraph, ModuleDependencyModule,
-    ModuleExportEntry, ModuleExportOrigin, ModuleGraph, ModuleGraphInput, ModuleGraphModule,
-    ModuleGraphOptions, ModuleInclusionPath, ModuleInclusionStep, RequireGraphEdge,
-    RequireResolution,
 };
 pub use module_index::{
     exported_field_for_fields, exported_type_for_fields, infer_module_exports,

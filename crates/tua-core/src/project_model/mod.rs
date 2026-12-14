@@ -589,11 +589,11 @@ impl ProjectWorkspace {
 
     pub fn module_name_for_path(&self, path: impl AsRef<Path>) -> Option<String> {
         let path = path.as_ref();
-        crate::module_graph::runtime_module_key_for_path(
-            path,
-            &self.require_roots,
-            self.require_path_separator,
-        )
+        self.require_roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .and_then(|root| crate::module_name_for_path(root, path, self.require_path_separator))
     }
 
     pub fn resolve_required_module(&self, module: &str) -> Option<PathBuf> {

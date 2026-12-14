@@ -10076,3 +10076,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `957830ef739c368431d029ace797fd44614c6a12cf9b091ea85282d1f8276901`.
   `fixture-inventory.json` SHA
   `304c99a8dd7d8aad347dda31ada07b0365a6f801263a1ef16b7e1811b3a5e11c`.
+
+### Remove the superseded Rust module graph
+
+- Moved the existing deepest-require-root lookup into `ProjectWorkspace`,
+  its remaining caller. The native graph and module path resolver retain
+  checked typed exports, LuaCATS exports, module identities, and provenance.
+  The inventory records the 18 fixtures owned by the retired graph.
+- All 21 focused project model tests and five editor graph tests passed.
+  The exact linked CLI replay passed API, MCP and LSP graph and type
+  explanations. It covered cycles, missing modules, forwarded exports,
+  Sprite asset projections, and unsaved changes that propagate to a
+  consumer and restore its previous type when closed.
+- The previous checker retirement also passed all 10 focused CLI tests for
+  the emission matrix, feature interactions, and domain diagnostic codes.
+  The replay used the linked stock LuaJIT host. `retirement/obsolete-engines-draft/cli-parity.log`
+  SHA `f33104de3ed88488bd57fccb6279463a1ab6e076113d38bbefae86e023064942`.
+- Evidence under `retirement/module-graph-draft`:
+  `project.log` SHA
+  `b66316d536e7ea73791f834383b9520e52319e5d9cdd7a3c637585280be3db7a`.
+  `editor.log` SHA
+  `a3596436e612e55d772bb02939fa848a0ed35f6156655b21d6df7a5def450f11`.
+  `transport/report.json` SHA
+  `c4dca6c08c9186a312736db02b839c4b7b27b87a2abf7bc540e454de87589b77`.
+  Linked CLI SHA
+  `95e666e843b7226c6436018f9b3ba672bdd9bf136074cc66764f5b3b27e9d1c7`.
