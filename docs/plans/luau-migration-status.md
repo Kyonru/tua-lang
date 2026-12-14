@@ -10243,3 +10243,43 @@ qualification, and M8 requires a replay using its final HEAD.
   `9f55a951eb8d66995e366923310aeeb7437b277ad656787f9baba1c8b11908fd`,
   and `apple-silicon/updated-package-smoke.log` SHA
   `d1b3e6a21303eb9657730d449a3caa5aedeb72a902ca658067ffd5f204b040b7`.
+
+### Repeat packaged host, runtime and parser qualification
+
+- Exact `664b8e769a2d2cdcbbfbd27d05533a801ab4726c` passed the extracted
+  Apple silicon and offline Linux x64 packages. Both installed VSIX replays
+  passed native completion, unsaved diagnostics, ECS callback types, and
+  stock LÖVE Run, Restart and Stop. The Apple silicon archive passed
+  standalone and fused execution with 15 frames, 39 samples and all three
+  expected authored origins. The real debugger stopped at the mapped
+  `main.luau:4`. The canonical set passed again.
+- The separate native profiler fixture contained sparse, hand-written
+  anchors against unrelated source text. The corrected fixture writes
+  byte-identical source and runtime with exact line maps, plus a separate
+  authored error fixture. Stock LÖVE passed the unchanged sample/trace
+  assertions with 57 frames and 29 samples. The emitted-package profiler
+  replay independently uses compiler-generated maps.
+- All three fixed-seed AddressSanitizer campaigns passed. In separate
+  61-second runs, source pipeline exercised 6,893 inputs, project config
+  66,180 and protocol/path handling 4,690. The Rust target and FFI caller
+  had sanitizer coverage. The statically linked C++ archives were the
+  qualified optimized build.
+- The translated Intel package's first-launch probe exceeded 15 seconds
+  twice. A second extracted byte-identical copy with explicit x86_64
+  selection reported the exact release revision in 11.629 seconds and
+  passed stock x86_64 LÖVE standalone and fused execution with 15 frames
+  and 40 samples. The original package smoke and installed Intel host
+  checks remain separate.
+- Under `retirement/final-664b8e76`, `canonical/report.json` SHA
+  `768477f3fc2d0af7cf8ec7219510c5170286de5a389f11269d241bd5d074030a`,
+  `apple-silicon/installed.log` SHA
+  `fc238557e1d5801a0d421b92fe34ad652036d4f59bef877cef3a6345a1b408d4`,
+  `linux-x64/installed.log` SHA
+  `98cae813bf67ff569665582b592595bf47ab2b309b33d368fa88587459dfd7ff`,
+  and `apple-silicon/love-profiler-mapped.log` SHA
+  `24f57bee928a56ebbe3f9d879a4ef0048d9bf8e608bd460c57986deb95cee59c`.
+- Continue with the full real-server suite. Its stock sidebar and installed
+  document, range, on-type and save formatting passed after fixture
+  conversion. The native hover for a misspelled member returned
+  a recovered `any` with no definition. Correct the checked recovery at
+  the source before rerunning the remaining editor cases and final matrix.
