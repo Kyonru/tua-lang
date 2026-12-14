@@ -175,6 +175,82 @@ declare function store<S>(initial: S): Store<S>
         return {"initial": first, "overlay": edited}
 
 
+def verify_contextual_record_callbacks(library):
+    entry = "main.tua"
+    leaf = "base.d.luau"
+    relay = "relay.d.tua"
+    base = '''export type Base = { transform: (number) -> number }
+local function interface(): { Base: Base }
+    error("analysis-only type interface")
+end
+return interface()
+'''
+    forwarded = '''type Base = index<typeof(require("./base")), "Base">
+export type Relay = { apply: (Base) -> number }
+local function interface(): { Relay: Relay }
+    error("analysis-only type interface")
+end
+return interface()
+'''
+    body = '''
+local base: Base = {
+    transform = function(value)
+        return value + 1
+    end,
+}
+local relay: Relay = {
+    apply = function(context)
+        return context.transform(1)
+    end,
+}
+return relay.apply(base)
+'''
+    edges = [
+        {"from": entry, "literal": "./base", "to": leaf},
+        {"from": entry, "literal": "./relay", "to": relay},
+        {"from": relay, "literal": "./base", "to": leaf},
+    ]
+    selectors = {
+        "index": 'index<typeof(require("./relay")), "Relay">',
+        "dot": 'typeof(require("./relay").Relay)',
+        "bracket": 'typeof(require("./relay")["Relay"])',
+    }
+    report = {}
+    for name, selector in selectors.items():
+        source = f'type Base = index<typeof(require("./base")), "Base">\ntype Relay = {selector}\n' + body
+        queries = [
+            query(source, "parameter", "value + 1", 1),
+            query(source, "field", "context.transform(1)", len("context.tr")),
+        ]
+        with Session(library) as session:
+            first = session(initial({entry: source, leaf: base, relay: forwarded}, entry, queries, edges=edges))
+            replies = checked(first)
+            assert not first["diagnostics"], first
+            assert replies["parameter"]["type"] == "number", replies
+            assert replies["field"]["type"] == "(number) -> number", replies
+
+            warm = delta(1, 1)
+            warm.update({"entry": entry, "queries": queries, "allowIncomplete": True})
+            repeated = session(warm)
+            assert checked(repeated) == replies, repeated
+            assert not repeated["metrics"]["checkedModules"], repeated
+
+            wrong = source.replace("context.transform(1)", 'context.transform("wrong")')
+            overlay = delta(2, 1)
+            overlay.update({"entry": entry, "queries": queries, "allowIncomplete": True,
+                            "sourceChanges": {entry: {"version": 4, "text": wrong}}})
+            changed = session(overlay)
+            assert changed["status"] == "checked", changed
+            assert changed["metrics"]["checkedModules"] == [entry], changed
+            diagnostic, = changed["diagnostics"]
+            assert diagnostic["message"] == "Type 'string' could not be converted into 'number'", diagnostic
+            span = diagnostic["span"]
+            line = wrong.splitlines()[span["start"][0]]
+            assert line[span["start"][1]:span["end"][1]] == '"wrong"', diagnostic
+            report[name] = {"initial": first, "warm": repeated, "overlay": changed}
+    return report
+
+
 def verify(library):
     dependency = '''--!strict
 export type Actor = { hp: number }
@@ -368,6 +444,7 @@ end)
     report["store"] = verify_store(library)
     report["forwardedTypes"] = verify_forwarded_types(library)
     report["recoveredPropertyDiagnostics"] = verify_recovered_property_diagnostics(library)
+    report["contextualRecordCallbacks"] = verify_contextual_record_callbacks(library)
     return report
 
 
@@ -378,7 +455,7 @@ def main():
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(verify(args.library), indent=2) + "\n")
-    print("Owned native navigation/signature, warm/cancel/invalid, Signal and Store controls passed")
+    print("Native navigation, signatures, contextual callbacks, retained sessions, Signal and Store passed")
 
 
 if __name__ == "__main__":

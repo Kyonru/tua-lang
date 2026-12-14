@@ -839,14 +839,15 @@ pub(super) fn assert_missing_contract(diagnostics: &[Value], source: &str, modul
 pub(super) fn assert_incompatible_update_contract(diagnostics: &[Value], source: &str) {
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0]["code"], "TL1100");
-    assert!(diagnostics[0]["message"].as_str().is_some_and(|message| {
-        message.contains("(number) -> ()") && message.contains("(string) -> ()")
-    }));
+    assert_eq!(
+        diagnostics[0]["message"],
+        "Type 'string' could not be converted into 'number'"
+    );
     assert_eq!(
         diagnostics[0]["range"],
         json!({
-            "start": lsp_position_after(source, "update = "),
-            "end": lsp_position_after(source, "\n  end"),
+            "start": lsp_position_after(source, "math.sin("),
+            "end": lsp_position_after(source, "math.sin(dt"),
         })
     );
 }
@@ -919,7 +920,7 @@ type B = index<typeof(require("./b")), "B">
 
 local a: A = {
   f = function(value)
-    return math.floor(value) + 1
+    return value + 1
   end,
 }
 local b: B = {
@@ -979,9 +980,36 @@ return a, b, result
         assert!(diagnostics.is_empty(), "{diagnostics:#?}");
     }
     server.send(hover_request(8, &consumer_uri, consumer, "f(1)"));
-    assert_hover_contains(server.output(), 8, "f: (number) ->");
+    assert_hover_contains(server.output(), 8, "f: (number) -> number");
     server.send(hover_request(9, &consumer_uri, consumer, "result\n"));
     assert_hover_contains(server.output(), 9, "result: number");
+    server.send(hover_request(10, &consumer_uri, consumer, "value + 1"));
+    assert_hover_contains(server.output(), 10, "value: number");
+
+    let incompatible = consumer.replace("value.f(1)", r#"value.f("wrong")"#);
+    server.send(did_change(&consumer_uri, &incompatible, 2));
+    server.send(text_document_diagnostic_request(11, &consumer_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 11);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert_eq!(
+        diagnostics[0]["message"],
+        "Type 'string' could not be converted into 'number'"
+    );
+    assert_eq!(
+        range_text(&incompatible, &diagnostics[0]["range"]),
+        r#""wrong""#
+    );
+
+    let literal_member = consumer.replace(
+        r#"index<typeof(require("./b")), "B">"#,
+        r#"typeof(require("./b")["B"])"#,
+    );
+    server.send(did_change(&consumer_uri, &literal_member, 3));
+    server.send(text_document_diagnostic_request(12, &consumer_uri));
+    assert!(document_diagnostic_items(server.output(), 12).is_empty());
+    server.send(hover_request(13, &consumer_uri, &literal_member, "f(1)"));
+    assert_hover_contains(server.output(), 13, "f: (number) -> number");
 }
 
 #[test]

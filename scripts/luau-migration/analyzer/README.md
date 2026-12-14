@@ -250,6 +250,16 @@ text and adds related source locations without another subtype check.
 Preparation verifies the exact checker and error header. The native build
 tracks the prepared header as an ABI dependency of the analysis objects.
 
+The production build applies `upstream-54a2ea0-contextual-record-callbacks.patch`
+to the pinned constraint generator after the readonly preparation. A concrete
+sealed record can pass the signature of a named function field into the
+authored callback before Luau checks its body. For type-only imports, a literal
+`typeof(require(...))` can use the checked provider's sealed return record or
+its named readable field. Builtin `index` can reduce a literal property whose
+checked type is a record early enough to supply the same context. The original
+call, structural checks and type functions remain active for their ordinary
+constraints.
+
 The production build applies `upstream-54a2ea0-dataflow-observer.patch`
 to expose Luau's existing dirty-module dataflow graph to a trusted
 read-only observer. Tua uses it to report a first read that can still

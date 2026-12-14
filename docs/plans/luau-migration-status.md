@@ -9782,3 +9782,39 @@ qualification, and M8 requires a replay using its final HEAD.
   `9a23a791e5741edcc4d7f489aae602ea86cce336d44038381320cdb79bf237a4`.
   `holdout-stock-lua51.log` and `holdout-stock-luajit.log` SHA
   `b7f20d5e7226c163897820e1e5e932253fbf91eed144c5018f473373fb2a169f`.
+
+### Qualify annotation-free callbacks from declaration-only imports
+
+- Closed the nested literal `index` case from the diagnostic lifecycle
+  slice. `value + 1` receives `number` from a named record field, and
+  `value.f(1)` receives the concrete upstream parameter and return type
+  through two declaration-only modules with mixed suffixes. Literal member
+  selections inside `typeof`, including a quoted key, preserve the same
+  context. A wrong argument produces one native mismatch on that argument.
+  The lifecycle tests enforce precise spans for current string and boolean
+  argument types through source edits, close, rename and dependency recovery.
+- The pinned generator patch qualifies the literal builtin require identity,
+  verifies the provider's checked sealed record, and supplies a concrete
+  callable field's signature to Luau before checking the callback body.
+  Luau still checks the call and structural compatibility. The raw probe
+  checked zero modules on repeat and only the consumer on its overlay edit.
+  The linked CLI passed strict check, formatted and built the positive case.
+  Lua 5.1 and LuaJIT ran the one emitted file, returning `2`. Stdio API and
+  MCP returned the same checked `(number) -> number` field. All 643 editor
+  tests, shipping Clippy and 53 canonical projects passed.
+- Evidence under `retirement/index-context`:
+  `native-build.log` SHA
+  `96f8311a4f93ad6b5f6dc78d1b87c76c69670b147a518198f5568e2a7b234474`.
+  `linked-lsp-qualified.log` SHA
+  `120a05265e708e3aebc135ead10cb25fb91bb6c8f54ba689c9971e7d891f471f`.
+  `editor-intelligence-qualified.json` SHA
+  `e40c422cbd0a5e133a914bd407a17bdd9c7029c0badd55e00144e37f5118b3ef`.
+  `qualified.json` SHA
+  `631d3d8cc0cd7313acc09fb57da6f628696dfec7a9125f908fa0e4342dec9a27`.
+  `canonical/report.json` SHA
+  `a9c84eb53fb391ec7f06b61dff185dde671050fd9dc86caa0247dbfcd2a26e79`.
+  `clippy-final.log` SHA
+  `0b8e1bf686a9aa6af2e7a6b68d50cf957b895140ff543095ec32455306fe5031`.
+- Preserved digests for a further eight superseded debug CLI copies before
+  reclaiming local build space. `retirement/superseded-debug-cli-dec14.sha256`
+  SHA `2810770e957bb050a225b275b869360a60821d917072ec08210d94474b2a50d5`.

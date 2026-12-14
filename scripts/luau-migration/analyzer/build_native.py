@@ -23,6 +23,7 @@ from prepare_required_operands import prepare_required_operands  # noqa: E402
 from prepare_retained_context import prepare_retained_context  # noqa: E402
 from prepare_contextual_assignment import prepare_contextual_assignment  # noqa: E402
 from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
+from prepare_contextual_record_callbacks import prepare_contextual_record_callbacks  # noqa: E402
 from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
 from prepare_literal_index_recovery import prepare_literal_index_recovery  # noqa: E402
 from prepare_readonly import prepare_readonly  # noqa: E402
@@ -106,6 +107,7 @@ def main():
         prepare_checked_import_interface(luau, observed, context)
         prepare_table_type_recovery(luau, context)
         readonly = prepare_readonly(luau, context, work / "context-readonly")
+        prepare_contextual_record_callbacks(readonly, context)
         options = [
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
             f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}", f"-DTUA_READONLY_DIR={readonly}",

@@ -1451,9 +1451,10 @@ fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
     let current = last_published_diagnostics(&publications, &consumer);
     assert_eq!(diagnostic_codes(&current), ["TL1100"]);
     assert_eq!(current[0]["range"], original_range);
-    assert!(current[0]["message"].as_str().is_some_and(|message| {
-        message.contains("(number) -> ()") && message.contains("(boolean) -> ()")
-    }));
+    assert_eq!(
+        current[0]["message"],
+        "Type 'boolean' could not be converted into 'number'"
+    );
 }
 
 #[test]

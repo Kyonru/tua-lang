@@ -23,6 +23,7 @@ set(TUA_ORIGINAL_TYPE_UTILS "${TUA_PINNED_LUAU}/Analysis/src/TypeUtils.cpp")
 set(TUA_CONTEXT_TYPE_UTILS "${TUA_CONTEXT_DIR}/Analysis/src/TypeUtils.cpp")
 set(TUA_ORIGINAL_FRONTEND "${TUA_PINNED_LUAU}/Analysis/src/Frontend.cpp")
 set(TUA_CONTEXT_FRONTEND "${TUA_CONTEXT_DIR}/Analysis/src/Frontend.cpp")
+set(TUA_CONTEXT_GENERATOR "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintGenerator.cpp")
 file(SHA256 "${TUA_ORIGINAL_PARSER}" original_parser_sha)
 file(SHA256 "${TUA_CONTEXT_PARSER}" context_parser_sha)
 file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
@@ -95,6 +96,10 @@ if(NOT original_subtyping_sha STREQUAL "8198f6cea4054b524440631e0f17b09471df4ab3
    NOT readonly_Unifier2_sha STREQUAL "17db6b5121c2b2575fc05c6d2fcec364c2fa6e5079efd38cfbdc908cd56b3be4" OR
    NOT readonly_ConstraintGenerator_sha STREQUAL "f6bcaeb31a8677b0e6ced885b10a64c2885bba9576de1ef05b686125ec462d19")
     message(FATAL_ERROR "Pinned readonly borrow preparation differs; use build_native.py")
+endif()
+file(SHA256 "${TUA_CONTEXT_GENERATOR}" contextual_generator_sha)
+if(NOT contextual_generator_sha STREQUAL "665ed133a57048825e1d14f0dd35605148638e0cc0317510dd6cb309b14628d3")
+    message(FATAL_ERROR "Pinned contextual record callback preparation differs; use build_native.py")
 endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -184,7 +189,7 @@ set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "
 target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}" "${TUA_CONTEXT_TYPE_FUNCTIONS}" "${TUA_CONTEXT_TYPE_UTILS}" "${TUA_CONTEXT_FRONTEND}"
     "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
-    "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")
+    "${TUA_CONTEXT_GENERATOR}")
 target_include_directories(Luau.Analysis BEFORE PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
 # An existing build can have depfiles naming the original headers. Recompile
 # every Analysis translation unit when the materialized ABI headers change.

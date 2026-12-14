@@ -1,0 +1,105 @@
+--- a/Analysis/src/ConstraintGenerator.cpp
++++ b/Analysis/src/ConstraintGenerator.cpp
+@@ -3487,0 +3488 @@
++    const auto* expectedRecord = expectedType ? get<TableType>(follow(*expectedType)) : nullptr;
+@@ -3489,0 +3491,11 @@
++        std::optional<TypeId> expectedField;
++        if (expectedRecord && expectedRecord->state == TableState::Sealed && item.key && item.value->is<AstExprFunction>())
++        {
++            if (const auto* key = item.key->as<AstExprConstantString>())
++            {
++                auto property = expectedRecord->props.find(std::string(key->value.data, key->value.size));
++                if (property != expectedRecord->props.end() && property->second.readTy &&
++                    get<FunctionType>(follow(*property->second.readTy)))
++                    expectedField = *property->second.readTy;
++            }
++        }
+@@ -3505 +3517 @@
+-                            /* expectedType */ std::nullopt,
++                            expectedField,
+@@ -3926,0 +3939,21 @@
++                }
++            }
++
++            const auto* instance = get<TypeFunctionInstanceType>(follow(alias->type));
++            if (!ref->prefix && ref->name == "index" && instance &&
++                instance->function.get() == &builtinTypes->typeFunctions->indexFunc &&
++                parameters.size() == 2 && packParameters.empty())
++            {
++                // Resolve a readable literal record field when it can supply
++                // immediate context. The solver owns all other reductions.
++                const auto* table = get<TableType>(follow(parameters[0]));
++                const auto* key = get<StringSingleton>(get<SingletonType>(follow(parameters[1])));
++                if (table && table->state == TableState::Sealed && !table->indexer && key)
++                {
++                    auto property = table->props.find(key->value);
++                    if (property != table->props.end() && property->second.readTy)
++                    {
++                        TypeId field = follow(*property->second.readTy);
++                        if (get<TableType>(field))
++                            return field;
++                    }
+@@ -4200,0 +4234,19 @@
++    }
++}
++
++// Only the exact, checked result of a literal builtin require can be
++// threaded into typeof during constraint generation. The ordinary call
++// constraints still run for the original expression.
++static std::optional<TypeId> checkedImportType(
++    AstExpr* expr,
++    const Module& module,
++    const Scope& globalScope,
++    NotNull<ModuleResolver> resolver,
++    const std::vector<RequireCycle>& cycles
++)
++{
++    std::optional<std::string> member;
++    if (auto dot = expr->as<AstExprIndexName>())
++    {
++        member = dot->index.value;
++        expr = dot->expr;
+@@ -4201,0 +4254,40 @@
++    else if (auto bracket = expr->as<AstExprIndexExpr>())
++    {
++        if (auto key = bracket->index->as<AstExprConstantString>())
++        {
++            member = std::string(key->value.data, key->value.size);
++            expr = bracket->expr;
++        }
++    }
++
++    const auto* call = expr->as<AstExprCall>();
++    if (!call)
++        return std::nullopt;
++    const auto path = matchRequire(*call);
++    const auto* global = call->func->as<AstExprGlobal>();
++    const TypeId* actual = module.astOriginalCallTypes.find(call->func);
++    if (!path || !(*path)->is<AstExprConstantString>() || !global || !actual ||
++        globalScope.lookup(global->name) != follow(*actual))
++        return std::nullopt;
++
++    const auto info = resolver->resolveModuleInfo(module.name, *call);
++    if (!info || std::any_of(cycles.begin(), cycles.end(), [&](const RequireCycle& cycle) {
++            return !cycle.path.empty() && cycle.path.front() == info->name;
++        }))
++        return std::nullopt;
++
++    ModulePtr provider = resolver->getModule(info->name);
++    if (!provider || !provider->checkedInNewSolver || provider->type != SourceCode::Type::Module ||
++        provider->cancelled || provider->timeout || !provider->errors.empty() || !provider->returnType ||
++        get<ErrorTypePack>(provider->returnType))
++        return std::nullopt;
++
++    const auto returned = first(provider->returnType);
++    const auto* table = returned ? get<TableType>(follow(*returned)) : nullptr;
++    if (!table || table->state != TableState::Sealed || table->indexer)
++        return std::nullopt;
++    if (!member)
++        return returned;
++
++    auto property = table->props.find(*member);
++    return property != table->props.end() ? property->second.readTy : std::nullopt;
+@@ -4223,0 +4316,2 @@
++        if (auto imported = checkedImportType(tof->expr, *module, *globalScope, moduleResolver, requireCycles))
++            result = *imported;
