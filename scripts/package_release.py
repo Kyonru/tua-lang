@@ -139,7 +139,7 @@ def parser() -> argparse.ArgumentParser:
     archive.add_argument("--version", required=True)
     archive.add_argument("--target", required=True)
     archive.add_argument("--output", type=Path, required=True)
-    archive.add_argument("--native-deps", type=Path, help="Verified pinned archives for a Luau-enabled preview")
+    archive.add_argument("--native-deps", type=Path, help="Verified native source archives for notices and the SBOM")
 
     checksum = subcommands.add_parser("checksum", help="write SHA-256 files")
     checksum.add_argument("paths", type=Path, nargs="+")

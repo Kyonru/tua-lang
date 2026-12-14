@@ -15,7 +15,7 @@ runs:
           --deps internal/qualification/deps \
           --native-out internal/qualification/native \
           --native-work internal/qualification/build --jobs 3
-        echo "TUA_LUAU_SPIKE_NATIVE=$PWD/internal/qualification/native/static" >> "$GITHUB_ENV"
+        echo "TUA_LUAU_NATIVE_DIR=$PWD/internal/qualification/native/static" >> "$GITHUB_ENV"
     - name: Build static native libraries (Windows/MSVC)
       if: runner.os == 'Windows'
       shell: cmd
@@ -24,4 +24,4 @@ runs:
         if errorlevel 1 exit /b 1
         python scripts/luau-migration/analyzer/build_native.py --deps internal/qualification/deps --native-out internal/qualification/native --native-work internal/qualification/build --jobs 3
         if errorlevel 1 exit /b 1
-        echo TUA_LUAU_SPIKE_NATIVE=%CD%\internal\qualification\native\static>> "%GITHUB_ENV%"
+        echo TUA_LUAU_NATIVE_DIR=%CD%\internal\qualification\native\static>> "%GITHUB_ENV%"

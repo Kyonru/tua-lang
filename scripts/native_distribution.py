@@ -1,4 +1,4 @@
-"""Exact notice inventory for a statically linked Luau preview artifact."""
+"""Build the notice inventory for a statically linked Tua artifact."""
 from __future__ import annotations
 
 import argparse
@@ -90,7 +90,7 @@ def compiled_sbom(repo: Path, target: str, native: list[dict]) -> bytes:
         "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "metadata": {"component": component(app),
                      "properties": [{"name": "tua:target", "value": target},
-                                    {"name": "tua:mode", "value": "explicit Luau preview"}]},
+                                    {"name": "tua:mode", "value": "standard Luau"}]},
         "components": sorted(components, key=lambda item: item["bom-ref"]),
         "dependencies": sorted(dependencies, key=lambda item: item["ref"]),
     }

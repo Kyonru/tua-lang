@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the pinned M1 controls or M2 native adapter from verified offline archives."""
+"""Build the pinned Luau frontend from verified offline archives."""
 
 import argparse
 import hashlib
@@ -79,109 +79,55 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deps", required=True, type=Path, help="Directory with the pinned archives")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--adapter-out", type=Path, help="Separate output directory for an M1 adapter comparison")
-    parser.add_argument("--native-out", type=Path,
-                        help="Build M2 native CMake archives/shared adapter/worker in this separate directory")
-    parser.add_argument("--native-work", type=Path, help="Separate M2 CMake build directory")
+    parser.add_argument("--native-out", type=Path, required=True, help="Build static archives in this directory")
+    parser.add_argument("--native-work", type=Path, help="Separate native CMake build directory")
+    parser.add_argument("--with-probes", action="store_true",
+                        help="Also build the shared adapter and worker for qualification")
     args = parser.parse_args()
     deps = args.deps.resolve()
     if platform.system() not in {"Darwin", "Linux", "Windows"}:
         raise SystemExit("Unsupported native host")
     luau = source(deps, PINS["luau"], "luau")
     lsp = source(deps, PINS["luau_lsp"], "luau-lsp")
-    if args.native_out:
-        output = args.native_out.resolve()
-        work = args.native_work.resolve() if args.native_work else deps / "native-build"
-        output.mkdir(parents=True, exist_ok=True)
-        context = prepare_native_context(luau, work, preserve_alias_origins=True)
-        prepare_sequence_literal_context(luau, context)
-        iteration = work / "checker-iteration"
-        prepare_single_binding_iteration(luau, iteration)
-        assignments = work / "checker-assignment-packs"
-        prepare_assignment_packs(iteration, assignments)
-        index_recovery = work / "checker-literal-index-recovery"
-        prepare_literal_index_recovery(luau, assignments, index_recovery)
-        prepare_structural_diagnostic_fields(luau, index_recovery, context)
-        observed = work / "dataflow-observer"
-        prepare_dataflow_observer(luau, observed)
-        prepare_checked_import_interface(luau, observed, context)
-        prepare_table_type_recovery(luau, context)
-        readonly = prepare_readonly(luau, context, work / "context-readonly")
-        prepare_contextual_record_callbacks(readonly, context)
-        options = [
-            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
-            f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}", f"-DTUA_READONLY_DIR={readonly}",
-            f"-DTUA_JSON_INCLUDE={lsp / 'extern/json/include'}", f"-DTUA_OUTPUT_DIR={output}",
-        ]
-        if platform.system() == "Darwin":
-            options.append(f"-DCMAKE_OSX_ARCHITECTURES={platform.machine()}")
-        run("cmake", "-S", str(HERE / "native"), "-B", str(work), "-G", "Ninja", *options)
-        run("cmake", "--build", str(work), "--target", "tua_luau_spike",
-            "tua_luau_shared", "tua-luau-worker", "-j", str(args.jobs))
-        print(f"Native static library directory (TUA_LUAU_SPIKE_NATIVE): {output / 'static'}")
-        print(f"Native shared adapter/worker directory: {output}")
-        for path in sorted(output.rglob("*")):
-            if path.is_file() and (path.parent == output / "static" or path.suffix in {".dylib", ".so", ".dll", ".exe"} or path.name == "tua-luau-worker"):
-                print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
-        return
-
-    if platform.system() == "Windows":
-        raise SystemExit("Use --native-out for the Windows CMake toolchain; M1 controls were macOS/Linux only")
-    link = lsp / "luau"
-    if link.is_dir() and not link.is_symlink():
-        # GitHub's tar archive contains an empty gitlink directory.
-        link.rmdir()
-    if not link.is_symlink():
-        link.symlink_to(luau, target_is_directory=True)
-    if link.resolve() != luau:
-        raise ValueError("Pinned luau-lsp submodule link points to a different revision")
-
-    build = deps / "build"
+    output = args.native_out.resolve()
+    work = args.native_work.resolve() if args.native_work else deps / "native-build"
+    output.mkdir(parents=True, exist_ok=True)
+    context = prepare_native_context(luau, work, preserve_alias_origins=True)
+    prepare_sequence_literal_context(luau, context)
+    iteration = work / "checker-iteration"
+    prepare_single_binding_iteration(luau, iteration)
+    assignments = work / "checker-assignment-packs"
+    prepare_assignment_packs(iteration, assignments)
+    index_recovery = work / "checker-literal-index-recovery"
+    prepare_literal_index_recovery(luau, assignments, index_recovery)
+    prepare_structural_diagnostic_fields(luau, index_recovery, context)
+    observed = work / "dataflow-observer"
+    prepare_dataflow_observer(luau, observed)
+    prepare_checked_import_interface(luau, observed, context)
+    prepare_table_type_recovery(luau, context)
+    readonly = prepare_readonly(luau, context, work / "context-readonly")
+    prepare_contextual_record_callbacks(readonly, context)
     options = [
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
-        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
-        "-DLUAU_BUILD_TESTS=OFF", "-DLUAU_BUILD_CLI=ON",
-        "-DLSP_WERROR=OFF", "-DLSP_BUILD_WITH_SENTRY=OFF",
+        f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}", f"-DTUA_READONLY_DIR={readonly}",
+        f"-DTUA_JSON_INCLUDE={lsp / 'extern/json/include'}", f"-DTUA_OUTPUT_DIR={output}",
     ]
     if platform.system() == "Darwin":
         options.append(f"-DCMAKE_OSX_ARCHITECTURES={platform.machine()}")
-    run("cmake", "-S", str(lsp), "-B", str(build), "-G", "Ninja", *options)
-    run("cmake", "--build", str(build), "--target", "Luau.LanguageServer.CLI",
-        "Luau.Analyze.CLI", "Luau.Repl.CLI", "Luau.Compile.CLI", "-j", str(args.jobs))
-
-    adapter = args.adapter_out.resolve() if args.adapter_out else deps / "adapter-build"
-    adapter.mkdir(parents=True, exist_ok=True)
-    includes = [f"-I{luau / name / 'include'}" for name in ("Ast", "Common", "Analysis", "Compiler", "Config", "VM")]
-    libraries = [str(build / "luau" / f"libLuau.{name}.a")
-                 for name in ("Analysis", "Ast", "Config", "Compiler", "VM", "Common")]
-    context = prepare_native_context(luau, adapter)
-    flags = ["c++", "-std=c++17", "-O2", "-fPIC", "-frtti",
-             f"-I{context / 'Analysis/include'}", *includes,
-             "-isystem", str(lsp / "extern/json/include")]
-    obj = adapter / "adapter.o"
-    solver = adapter / "ConstraintSolver.o"
-    operations = adapter / "native_operations.o"
-    run(*flags, "-O3", "-DNDEBUG", "-c", str(context / "Analysis/src/ConstraintSolver.cpp"), "-o", str(solver))
-    run(*flags, "-c", str(HERE / "adapter.cpp"), "-o", str(obj))
-    run(*flags, "-DTUA_LUAU_OPERATIONS_LIBRARY", "-c",
-        str(HERE.parent / "lowering/native_operations.cpp"), "-o", str(operations))
-    # Keep the unmodified original upstream Analysis archive as M1's
-    # regression control; the isolated adapter replacement is linked first.
-    archive = adapter / "libtua_luau_spike.a"
-    archive.unlink(missing_ok=True)
-    run("ar", "rcs", str(archive), str(obj), str(solver), str(operations))
-    from shutil import copyfile
-    copyfile(archive, build / "luau/libtua_luau_spike.a")
-    if platform.system() == "Darwin":
-        shared_flag, shared_name = "-dynamiclib", "libtua_luau_spike.dylib"
-    else:
-        shared_flag, shared_name = "-shared", "libtua_luau_spike.so"
-    run("c++", shared_flag, str(obj), str(solver), str(operations), *libraries, "-o", str(adapter / shared_name))
-    run(*flags, "-DTUA_LUAU_SPIKE_WORKER", str(HERE / "adapter.cpp"), str(solver), str(operations), *libraries,
-        "-o", str(adapter / "tua-luau-worker"))
-    print(f"Native library directory for the optional core feature: {build / 'luau'}")
-    for path in (build / "luau-lsp", build / "luau/luau-analyze", build / "luau/luau", adapter / shared_name, adapter / "tua-luau-worker"):
-        print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
+    run("cmake", "-S", str(HERE / "native"), "-B", str(work), "-G", "Ninja", *options)
+    targets = ["tua_luau_spike"]
+    if args.with_probes:
+        targets.extend(("tua_luau_shared", "tua-luau-worker"))
+    run("cmake", "--build", str(work), "--target", *targets, "-j", str(args.jobs))
+    print(f"Native static library directory (TUA_LUAU_NATIVE_DIR): {output / 'static'}")
+    if args.with_probes:
+        print(f"Native shared adapter/worker directory: {output}")
+    for path in sorted(output.rglob("*")):
+        probe_output = args.with_probes and (
+            path.suffix in {".dylib", ".so", ".dll", ".exe"} or path.name == "tua-luau-worker"
+        )
+        if path.is_file() and (path.parent == output / "static" or probe_output):
+            print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
 
 
 if __name__ == "__main__":

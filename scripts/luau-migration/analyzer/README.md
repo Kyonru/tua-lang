@@ -50,10 +50,11 @@ build script or native engine. The initial local build used CMake 4.2.1,
 Ninja 1.13.2, Apple Clang 21 on macOS 26.6.1 arm64.
 
 ```sh
-python3 scripts/luau-migration/analyzer/build_native.py --deps "$D"
+N="$D/native"
+python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" --native-out "$N" --with-probes
 python3 scripts/luau-migration/analyzer/verify.py \
-  --library "$D/adapter-build/libtua_luau_spike.dylib" \
-  --worker "$D/adapter-build/tua-luau-worker" --output "$D/contract.json"
+  --library "$N/libtua_luau_spike.dylib" \
+  --worker "$N/tua-luau-worker" --output "$D/contract.json"
 
 # Historical CLI/LSP probe. Run these commands in the pinned preview checkout.
 N="$D/preview-native"
@@ -71,7 +72,7 @@ Cargo feature links the library supplied by `TUA_LUAU_SPIKE_NATIVE` and
 `TUA_LUAU_MIGRATION_SPIKE=1` selects the historical CLI check and
 `tua/luauMigrationProbe` method. That mode exposes text synchronization
 and the probe. Installed use follows the retained V2 contract below. See
-the [execution ledger](../../../docs/plans/luau-migration-status.md) for
+the [execution ledger](../../../archive/luau-migration/luau-migration-status.md) for
 native platform qualification.
 
 ## Contract and results
@@ -195,9 +196,9 @@ subsequent domain edit scans only its connected component. An entry switch
 sees the changed ordinary source, and adding a real import edge includes
 the formerly disconnected subtree. Exact query/source identities survive.
 
-Repro: run the offline native build with
-`--adapter-out "$D/incremental-build"`, then use the new shared library
-with the cache verification and all existing native/shared CLI/LSP contracts.
+The original projection-cache replay used the M1 build with
+`--adapter-out "$D/incremental-build"`. The archived build is described in
+[the migration archive](../../../archive/luau-migration/README.md).
 The report SHA is
 `aeb1b0af3a574f855a0973ea0e19bddcf3ba795e29ca1bf0778d46dcf3099841`
 (`m1/deps/incremental-build/projection-cache.json`).
@@ -322,8 +323,8 @@ preserves the four development host targets; unexecuted hosts remain open.
 
 ## M2 native integration path
 
-The M2 adapter retains the M1 fixture modes and the original digest-checked
-archive/solver pins. For the native production candidate, use a **separate
+The native adapter retains the original digest-checked archive and solver
+pins. For qualification with the shared adapter and worker, use a **separate
 CMake build and output directory**:
 
 ```sh
@@ -331,8 +332,11 @@ D=internal/luau-migration-evidence/m1/deps
 N=internal/luau-migration-evidence/m2/native-libs
 python3 scripts/luau-migration/analyzer/build_native.py \
   --deps "$D" --native-out "$N" \
-  --native-work internal/luau-migration-evidence/m2/native-build --jobs 2
+  --native-work internal/luau-migration-evidence/m2/native-build --jobs 2 --with-probes
 ```
+
+The default `--native-out` build writes the static archives needed by Cargo.
+Set `TUA_LUAU_NATIVE_DIR` to its `static` subdirectory when building Tua.
 
 The preparation step verifies both source archives and their extracted regular
 files. It materializes the independently qualified M1 early-context patch in
@@ -399,7 +403,7 @@ No general solver flag or dependency revision changes were necessary.
 
 All native targets use one configured C/C++ compiler, C++17, and RTTI; MSVC
 uses its dynamic CRT (matching the ordinary Rust Windows MSVC target).
-Set `TUA_LUAU_SPIKE_NATIVE="$N/static"`: the static adapter and Luau
+Set `TUA_LUAU_NATIVE_DIR="$N/static"`: the static adapter and Luau
 archives occupy a static-only subdirectory, distinct from the shared adapter
 and test worker. This prevents Apple's linker from choosing a colocated
 shared library despite a static Cargo link request. CMake/Ninja supports macOS/Linux and the Windows MSVC
@@ -411,12 +415,9 @@ including for Windows. The pinned luau-lsp archive is used only for its
 vendored JSON header in this path; no standalone language server is built or
 run.
 
-The ordinary M1 command without `--native-out` still builds the pinned
-upstream reference CLI/LSP and the current fixture adapter from the isolated
-solver copy; it preserves the original upstream Analysis archive (including
-for the M1 contextual hook and upstream-control reproductions). Use the
-separate M2 path for production linking, rather than mixing the fixture and
-production archives.
+The archived M1 build produced the upstream reference CLI and LSP and a
+fixture adapter from an isolated solver copy. Use its original revision to
+replay those controls.
 
 ### Native domains and owned host types
 

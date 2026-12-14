@@ -100,14 +100,15 @@ build the CLI:
 
 ```sh
 make luau-native
-export TUA_LUAU_SPIKE_NATIVE="$PWD/internal/luau-deps/native/static"
+export TUA_LUAU_NATIVE_DIR="$PWD/internal/luau-deps/native/static"
 cargo build --release --locked -p tua-cli
 ```
 
 `make extension-package` prepares the native libraries automatically and
 bundles the executable, native notices and SBOM in the local VSIX. It also
-requires Node.js and npm. Set `TUA_LUAU_SPIKE_NATIVE` to reuse a prepared
-static library directory.
+requires Node.js and npm. Set `TUA_LUAU_NATIVE_DIR` to reuse a prepared
+static library directory. Existing setups can still use
+`TUA_LUAU_SPIKE_NATIVE`. When both are set, the new variable takes precedence.
 
 For offline native preparation, supply the exact pinned archives and run
 `make luau-native LUAU_PREPARE_FLAGS=`. Use cached Cargo dependencies and

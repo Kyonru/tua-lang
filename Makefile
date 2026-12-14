@@ -521,12 +521,12 @@ luau-native: luau-deps ## Build the pinned Luau libraries for the local toolchai
 		--native-out "$(LUAU_DEPS_DIR)/native" --native-work "$(LUAU_DEPS_DIR)/build"
 
 .PHONY: extension-server
-ifeq ($(strip $(TUA_LUAU_SPIKE_NATIVE)),)
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
 extension-server: luau-native
-extension-server: TUA_LUAU_SPIKE_NATIVE = $(LUAU_DEPS_DIR)/native/static
+extension-server: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
 endif
 extension-server: ## Build and stage the tua server binary for the VS Code extension.
-	TUA_LUAU_SPIKE_NATIVE="$(TUA_LUAU_SPIKE_NATIVE)" $(CARGO) build --release --locked --package tua-cli
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --release --locked --package tua-cli
 	mkdir -p $(VSCODE_DIR)/bin
 	cp $(RELEASE_TUA) $(VSCODE_TUA)
 	python3 scripts/formatter_sources.py $(VSCODE_DIR)
