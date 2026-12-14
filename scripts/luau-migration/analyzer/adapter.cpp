@@ -2767,12 +2767,17 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.signalEditor.capture(session.signalIndex, session.projection, source, module, frontend.builtinTypes,
                 [&](TypeId type, const std::string& method) { return session.signalContracts.editorMethod(type, method); });
     };
+    const bool readsCheckedEntry = reusePrepared && !frontend.isDirty(entry) &&
+        (mode != "signals-index" || !session.signalContracts.hasEvents());
     auto checked = mode == "signals-index"
         ? session.signalContracts.check(frontend, entry, options, projection, metrics)
         : frontend.check(entry, options);
     if (cancellation->requested())
     {
-        session.resetFrontend();
+        // Upstream only read cached check results. No partial check or domain
+        // capture needs repair when the editor supersedes this request.
+        if (!readsCheckedEntry)
+            session.resetFrontend();
         response["status"] = "cancelled";
         return response;
     }
@@ -4101,7 +4106,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     }
     if (cancellation->requested())
     {
-        session.resetFrontend();
+        const auto& queries = request.at("queries");
+        const bool readOnlyInlays = readsCheckedEntry && !queries.empty() &&
+            std::all_of(queries.begin(), queries.end(), [](const Json& query) {
+                return !query.value("complete", false) && query.value("operation", std::string{}) == "inlay-hints";
+            });
+        if (!readOnlyInlays)
+            session.resetFrontend();
         response["status"] = "cancelled";
         response["diagnostics"] = Json::array();
         response["queries"] = Json::array();

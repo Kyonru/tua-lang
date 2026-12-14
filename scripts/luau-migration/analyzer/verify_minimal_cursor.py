@@ -66,6 +66,42 @@ def check_cases(library, sources, queries, definitions="", native_domains=None, 
     return report
 
 
+def verify_cancelled_inlays(library):
+    entry = "main.tua"
+    source = ['local Dep = require("./dep")']
+    for block in range(60):
+        source.append("do")
+        for local in range(30):
+            source.append(f"    local value{local} = Dep.value + {block}")
+            source.append(f"    print(value{local})")
+        source.append("end")
+    source.extend(("return Dep.value", ""))
+    queries = [
+        {
+            "id": f"hint-{line}", "line": 0, "column": 0, "complete": False,
+            "operation": "inlay-hints",
+            "range": {"start": [line, 0], "end": [len(source) - 1, 0]},
+        }
+        for line in range(64)
+    ]
+    seed = initial({entry: "\n".join(source), "dep.luau": "return { value = 42 }\n"},
+                   entry, queries[:1], projection="signals-index",
+                   edges=[{"from": entry, "literal": "./dep", "to": "dep.luau"}])
+    with Session(library) as native:
+        first = native(seed)
+        assert first["status"] == "checked" and first["queries"][0]["details"]["hints"]
+        for delay in (0.020, 0.008, 0.030):
+            cancelled = native(warm(entry, queries, True), cancel_after=delay)
+            if cancelled["status"] != "cancelled" or not cancelled["metrics"].get("preparedSnapshotReused"):
+                continue
+            assert not cancelled["queries"] and not cancelled["diagnostics"], cancelled
+            resumed = native(warm(entry, queries[:1], True))
+            assert resumed["status"] == "checked" and resumed["queries"] == first["queries"]
+            assert not resumed["metrics"]["frontendRebuilt"] and not resumed["metrics"]["checkedModules"], resumed["metrics"]
+            return {"cancelled": cancelled["metrics"], "resumed": resumed["metrics"]}
+    raise AssertionError("did not observe cancellation during retained inlay analysis")
+
+
 def verify(library, definitions_path=None):
     source = """local dep = require("./dep")
 local actor: dep.Actor = dep.actor
@@ -98,6 +134,7 @@ return {actor = actor, attack = attack}
     ]
     report = {"ordinary": check_cases(library, {"main.tua": source, "dep.luau": dep}, queries,
                                      edges=[{"from":"main.tua","literal":"./dep","to":"dep.luau"}])}
+    report["cancelledInlays"] = verify_cancelled_inlays(library)
     facts = {item["id"]: item for item in report["ordinary"]["minimal"]["queries"]}
     assert facts["member"]["completions"] == {"hp": "number", "name": "string"}
     assert facts["hover"]["type"] == "number"
