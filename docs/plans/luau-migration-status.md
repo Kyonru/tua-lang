@@ -72,14 +72,17 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 538 passes, 102 failures and zero timeouts. It
+  all 640 cases with 549 passes, 91 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
   navigation, authored LuaCATS highlighting, checked import source actions
   and LÖVE constructor assists. The latest navigation cases cover exact
   cross-module references and rename, the Object Pool constructor assist
-  and named table type generation.
+  and named table type generation. The latest authoring cases cover
+  expression extraction and inlining, exact identifier completion edits,
+  source documentation refresh and standard completion during incomplete
+  typing.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8870,3 +8873,35 @@ qualification, and M8 requires a replay using its final HEAD.
   `a7df7a64cf4561a78ea4c4f7a3aee1f298b359ac8bb891345a638ca77a83564e`.
   `inventory-comparison.json` SHA
   `f37c2dbe065bf6908f51c6bd4904eb5c789999b7a05964211f168fd0a9e48286`.
+- Standard value, type and module candidates now use complete authored
+  identifier replacements when the Luau AST owns a token at the cursor.
+  Selecting inside a partially written name replaces the whole name.
+  Field, string and auto-import edits retain their existing ownership.
+  The repeat native query checked zero modules and returned identical
+  replacements in both typed suffixes, including CRLF and a non-BMP
+  character preceding the edited token. The existing completion metadata
+  and shadowing controls passed. Nine standard completion fixtures
+  now pass, including keyboard-source replacement, LÖVE member and enum
+  insertion, overlay documentation resolve and incomplete syntax recovery.
+  All 112 selected LSP tests and Clippy passed. The 640-case inventory had
+  zero new failures or timeouts. A separate warm native microbenchmark (160
+  candidates, 50 calls per library during a concurrent build) measured
+  p95 of 0.63 ms before and 0.83 ms with the extra edit metadata. Repeat
+  the final quiet native and installed-editor latency gates as planned.
+  Stdio LSP used UTF-16 positions and API and MCP used Unicode-scalar
+  positions for the same authored substitutions. The resulting sources
+  formatted, checked and built, and stock Lua 5.1 and LuaJIT each
+  printed the preceding multibyte character and both expected values.
+  Evidence under `native-standard-completion-fixtures`:
+  `native-identifier-result.json` SHA
+  `f9dbc66b3390546877dcd3c48c89e32a9d83c06f60b8ef48f39dca79256cf9e9`.
+  `native-completion-controls.json` SHA
+  `164c70d84e0160a3d59a3832ca1c23018cff42a56ccb777c4642c74eb74a8d3d`.
+  `native-warm-identifier.json` SHA
+  `612f6b68734642d6136217a39236cf69b53af1001dc3ba4498df70ba5c6ac68e`.
+  `linked-tests.log` SHA
+  `3a6aa4ab6440be90cc7da0b8578293384410e6e0afa60a8fb9ea72773c7cb4ff`.
+  `identifier-stdio-result.json` SHA
+  `c539552565833012997821d17fd9012be4a4349200cadee23ac0d14d6b6759dd`.
+  `inventory-comparison.json` SHA
+  `738b77905d26fe7be41c52c8d5f35f27edc1970d23429395bbdd96c08a264f2e`.

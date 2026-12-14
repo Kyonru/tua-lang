@@ -180,10 +180,11 @@ fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_replaces_typed_identifier_and_input_source_prefixes() {
-    let uri = "file:///tmp/completion-replacement.tua";
+    let uri = "file:///tmp/completion-replacement.luau";
     let source = r#"local playerName = 1
-local copy = play
+local copy = playSuffix
 local controls = input({
   controls = {
     fire = { "key:" },
@@ -202,7 +203,7 @@ local controls = input({
         json!({
             "range": {
                 "start": { "line": 1, "character": 13 },
-                "end": { "line": 1, "character": 17 }
+                "end": { "line": 1, "character": 23 }
             },
             "newText": "playerName"
         })
@@ -213,10 +214,10 @@ local controls = input({
         input["textEdit"],
         json!({
             "range": {
-                "start": { "line": 4, "character": 14 },
-                "end": { "line": 4, "character": 18 }
+                "start": { "line": 4, "character": 13 },
+                "end": { "line": 4, "character": 19 }
             },
-            "newText": "key:a"
+            "newText": "\"key:a\""
         })
     );
 }
@@ -286,10 +287,11 @@ fn did_change_configuration_can_enable_multi_token_completion() {
     assert!(completion_labels(server.output(), 3).contains(&"vec2(0, 0)"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_type_aliases_and_table_fields() {
-    let uri = "file:///tmp/completion.tua";
-    let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+    let uri = "file:///tmp/completion.luau";
+    let source = r#"type Position = { x: number, y: number }
+type Player = { pos: Position, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -306,15 +308,17 @@ local field = player.hp
         completion_request(3, uri, source, "player."),
     ]);
 
-    assert_completion_labels(&output, 2, ["Player", "SpritePlayer"]);
+    let alias = completion_with_label(&output, 2, "Player");
+    assert_eq!(alias["kind"], 8);
+    assert_eq!(alias["detail"], "Player");
+    assert_eq!(alias["textEdit"]["newText"], "Player");
+    assert_eq!(range_text(source, &alias["textEdit"]["range"]), "Pl");
+    assert_eq!(completion_with_label(&output, 2, "SpritePlayer")["kind"], 8);
+    assert_completion_labels(&output, 3, ["hp", "alive", "pos"]);
+    assert_eq!(completion_with_label(&output, 3, "hp")["detail"], "number");
     assert_eq!(
-        completion_with_label(&output, 2, "Player")["labelDetails"]["description"],
-        "type alias"
-    );
-    assert_completion_labels(&output, 3, ["hp", "pos", "alive"]);
-    assert_eq!(
-        completion_with_label(&output, 3, "hp")["labelDetails"]["description"],
-        "field: number"
+        completion_with_label(&output, 3, "alive")["detail"],
+        "boolean?"
     );
 }
 
@@ -786,16 +790,13 @@ final class Box<T: Readable> implements Readable {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_survives_incomplete_colon_after_valid_open() {
-    let uri = "file:///tmp/recovered-completion.tua";
-    let valid = r#"type Account = {
-  balance: number,
-}
-
-local Account = {}
+    let uri = "file:///tmp/recovered-completion.luau";
+    let valid = r#"local Account = {}
 Account.__index = Account
 
-function Account:deposit(amount: number): number
+function Account.deposit(self: { balance: number }, amount: number): number
   self.balance = self.balance + amount
 
   return self.balance
@@ -814,8 +815,9 @@ local account = setmetatable({ balance = 50 }, Account)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn fast_completion_uses_last_valid_facts_while_an_unrelated_edit_is_incomplete() {
-    let uri = "file:///tmp/recovered-fast-completion.tua";
+    let uri = "file:///tmp/recovered-fast-completion.luau";
     let valid = r#"type Player = {
   hp: number,
   name: string,
@@ -838,8 +840,9 @@ local player: Player = { hp = 100, name = "Ada" }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn type_errors_do_not_suppress_completion() {
-    let uri = "file:///tmp/type-error-completion.tua";
+    let uri = "file:///tmp/type-error-completion.luau";
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = "wrong" }
 player.
@@ -986,8 +989,9 @@ local unknown_field = missing.value
     assert_completion_labels(&output, 3, []);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_lua_and_love_items() {
-    let uri = "file:///tmp/lua-completion.tua";
+    let uri = "file:///tmp/lua-completion.luau";
     let source = r#"local player = image "assets/player.png"
 local value = math.si
 local draw = love.graphics.pr
@@ -1000,17 +1004,19 @@ player:setFilter("")
         completion_request(4, uri, source, "setFilter(\""),
     ]);
 
-    assert_completion_labels(&output, 2, ["sin", "sign", "asin"]);
-    assert_completion_labels(&output, 3, ["print", "printf", "present", "newSpriteBatch"]);
     assert_completion_labels(&output, 4, ["linear", "nearest"]);
-    assert_eq!(
-        completion_with_label(&output, 2, "asin")["filterText"],
-        "si"
-    );
-    assert_eq!(
-        completion_with_label(&output, 3, "newSpriteBatch")["filterText"],
-        "pr"
-    );
+    for name in ["sin", "sign", "asin"] {
+        let math = completion_with_label(&output, 2, name);
+        assert_eq!(math["kind"], 3);
+        assert_eq!(range_text(source, &math["textEdit"]["range"]), "si");
+        assert_eq!(math["textEdit"]["newText"], name);
+    }
+    for name in ["print", "printf", "present", "newSpriteBatch"] {
+        let graphics = completion_with_label(&output, 3, name);
+        assert_eq!(graphics["kind"], 3);
+        assert_eq!(range_text(source, &graphics["textEdit"]["range"]), "pr");
+        assert_eq!(graphics["textEdit"]["newText"], name);
+    }
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -1142,10 +1148,11 @@ events:emit("pla")
     assert_eq!(edit["newText"], "player.hit");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_generated_love_api_enum_and_type_items() {
-    let uri = "file:///tmp/generated-love-api-completion.tua";
+    let uri = "file:///tmp/generated-love-api-completion.luau";
     let source = r#"local file = love.filesystem.newFile("save.txt")
-file.op
+local method = file.op
 love.graphics.setBlendMode("scr")
 "#;
     let output = run_messages(vec![
@@ -1154,8 +1161,15 @@ love.graphics.setBlendMode("scr")
         completion_request(3, uri, source, "\"scr"),
     ]);
 
-    assert_completion_labels(&output, 2, ["open", "isOpen"]);
-    assert_completion_labels(&output, 3, ["screen"]);
+    for label in ["open", "isOpen"] {
+        let method = completion_with_label(&output, 2, label);
+        assert_eq!(method["kind"], 3);
+        assert_eq!(method["textEdit"]["newText"], label);
+        assert_eq!(range_text(source, &method["textEdit"]["range"]), "op");
+    }
+    let screen = completion_with_label(&output, 3, "screen");
+    assert_eq!(screen["textEdit"]["newText"], "\"screen\"");
+    assert_eq!(range_text(source, &screen["textEdit"]["range"]), "\"scr\"");
 }
 #[test]
 fn completion_sort_text_preserves_server_ranking() {
@@ -1317,8 +1331,9 @@ fn adopted_stock_member_prefix_preserves_diagnostics_and_resolves_completion() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_items_can_be_resolved_for_documentation() {
-    let uri = "file:///tmp/resolve-completion.tua";
+    let uri = "file:///tmp/resolve-completion.luau";
     let source = "local value = math.si\n";
     let mut server = TestServer::new();
 
@@ -1326,67 +1341,51 @@ fn completion_items_can_be_resolved_for_documentation() {
     server.send(did_open(uri, source));
     server.send(completion_request(2, uri, source, "math.si"));
 
-    let completions = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array");
-    let sin = completions
-        .iter()
-        .find(|completion| completion["label"] == "sin")
-        .expect("math.sin completion should exist")
-        .clone();
-
+    let sin = completion_with_label(server.output(), 2, "sin");
     assert_eq!(sin["data"]["uri"], uri);
     assert_eq!(sin["data"]["label"], "sin");
-    assert_eq!(sin["data"]["kind"], "function");
-    assert_eq!(
-        sin["labelDetails"]["description"],
-        "function math.sin(x: number): number"
-    );
-    assert!(sin.get("detail").is_none());
+    assert_eq!(sin["data"]["tuaNativeCompletion"], true);
+    assert_eq!(sin["kind"], 3);
+    assert_eq!(sin["detail"], "@checked (number) -> number");
     assert!(sin.get("documentation").is_none());
-    assert!(sin["data"].get("detail").is_none());
     assert!(sin["data"].get("documentation").is_none());
 
-    server.send(completion_resolve_request(3, sin));
-    let response = response_with_id(server.output(), 3);
-
-    assert_eq!(response["result"]["label"], "sin");
+    server.send(completion_resolve_request(3, sin.clone()));
+    let resolved = &response_with_id(server.output(), 3)["result"];
+    for field in ["label", "detail", "sortText", "textEdit", "data"] {
+        assert_eq!(resolved[field], sin[field]);
+    }
     assert_eq!(
-        response["result"]["detail"],
-        "function math.sin(x: number): number"
-    );
-    assert_eq!(response["result"]["documentation"]["kind"], "markdown");
-    assert!(response["result"]["documentation"]["value"]
-        .as_str()
-        .expect("documentation should be a string")
-        .contains("Returns the sine."));
-    assert_eq!(response["result"]["data"]["symbolKind"], "function");
-    assert_eq!(
-        response["result"]["data"]["typeLabel"],
-        "function math.sin(x: number): number"
+        resolved["documentation"],
+        json!({
+            "kind": "markdown",
+            "value": "Returns the sine."
+        })
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_uses_latest_snapshot_after_edits() {
-    let uri = "file:///tmp/resolve-after-edit.tua";
-    let source = "local value = math.si\n";
-    let edited = "local value = math.si\nlocal other = 1\n";
+    let uri = "file:///tmp/resolve-after-edit.luau";
+    let source = "--- First description.\nlocal function damage(amount: number)\n  return amount\nend\nlocal call = dam\n";
+    let edited = source.replace("First description.", "Updated description.");
     let mut server = TestServer::new();
 
     server.send(did_open(uri, source));
-    server.send(completion_request(2, uri, source, "math.si"));
-
-    let sin = response_with_id(server.output(), 2)["result"][0].clone();
-
-    server.send(did_change(uri, edited, 2));
-    server.send(completion_resolve_request(3, sin));
-
-    let response = response_with_id(server.output(), 3);
-
+    server.send(completion_request(2, uri, source, "call = dam"));
+    let old = completion_with_label(server.output(), 2, "damage");
+    server.send(did_change(uri, &edited, 2));
+    server.send(completion_resolve_request(3, old));
     assert_eq!(
-        response["result"]["detail"],
-        "function math.sin(x: number): number"
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32801
     );
+
+    server.send(completion_request(4, uri, &edited, "call = dam"));
+    let fresh = completion_with_label(server.output(), 4, "damage");
+    server.send(completion_resolve_request(5, fresh));
+    let resolved = &response_with_id(server.output(), 5)["result"];
+    assert_eq!(resolved["documentation"]["value"], "Updated description.");
 }
 #[test]
 fn completion_resolve_enriches_project_symbols_and_snippets() {

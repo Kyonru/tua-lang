@@ -131,8 +131,39 @@ inline bool completionTextAllowed(std::string_view text)
     return true;
 }
 
+inline std::optional<Location> identifierCompletionToken(const AutocompleteResult& result, const IndexedEditorSource& view,
+    Position cursor)
+{
+    if (result.ancestry.empty())
+        return std::nullopt;
+    const auto last = result.ancestry.back();
+    Location token;
+    AstName name;
+    if (result.context == AutocompleteContext::Expression || result.context == AutocompleteContext::Statement)
+    {
+        token = last->location;
+        if (const auto local = last->as<AstExprLocal>())
+            name = local->local->name;
+        else if (const auto global = last->as<AstExprGlobal>())
+            name = global->name;
+    }
+    else if (result.context == AutocompleteContext::Type)
+    {
+        if (const auto reference = last->as<AstTypeReference>())
+        {
+            token = reference->nameLocation;
+            name = reference->name;
+        }
+    }
+    if (!name.value || token.begin == token.end || cursor.line != token.begin.line ||
+        !token.containsClosed(cursor) || view.spelling(token) != name.value)
+        return std::nullopt;
+    return view.exact(token);
+}
+
 inline std::optional<Json> completionMetadata(const std::string& name, const AutocompleteEntry& entry,
-    const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor, bool stateCallbackKey)
+    const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor, bool stateCallbackKey,
+    const std::optional<Location>& identifierToken)
 {
     const bool callable = callableCompletion(entry);
     // Keep method completion on the callable members identified by Luau.
@@ -204,6 +235,12 @@ inline std::optional<Json> completionMetadata(const std::string& name, const Aut
         const auto index = last ? last->as<AstExprIndexName>() : nullptr;
         if (index && index->index.value && view.spelling(index->indexLocation) == index->index.value)
             attachEdit(index->indexLocation, entry.insertText.value_or(name));
+    }
+    else if (identifierToken && (entry.kind == AutocompleteEntryKind::Binding || entry.kind == AutocompleteEntryKind::Type ||
+        entry.kind == AutocompleteEntryKind::Module || entry.kind == AutocompleteEntryKind::Keyword))
+    {
+        metadata["replacement"] = span(*identifierToken);
+        metadata["insertText"] = entry.insertText.value_or(name);
     }
     // Upstream String/RequirePath candidates are decoded values. Replace a
     // whole actual simple string token (including quotes) so pathname
@@ -595,6 +632,7 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
+    const auto identifierToken = identifierCompletionToken(result, view, cursor);
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
     std::optional<std::string_view> loveStringFilter;
     if (result.context == AutocompleteContext::String && result.ancestry.size() >= 2)
@@ -639,7 +677,7 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             break;
         const bool stateCallbackKey = callbackTable && item.kind == AutocompleteEntryKind::Property &&
             tua_pool::property(callbackTable, name.c_str()).has_value();
-        if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey))
+        if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey, identifierToken))
         {
             if (loveCallbackReplacement && loveCallbackReplacement->begin < loveCallbackReplacement->end)
                 (*facts)["replacement"] = span(*loveCallbackReplacement);
