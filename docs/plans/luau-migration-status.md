@@ -8383,3 +8383,32 @@ qualification, and M8 requires a replay using its final HEAD.
   `7cae14f4641c3db7fe0d3ac6ea9a4035f5dd7b0577dac6030d5a8267bf55e6bf`.
   The installed VSIX SHA is
   `4e18490a09bd2f49e1344cbc979d51bacc22d553208a48d492ebb14568c6fa32`.
+- Exact `5a8e60cd` passed `make lsp-features-smoke` with the optimized
+  server. All 52 canonical projects also passed with the locally staged
+  debug server and both stock syntax hosts.
+  `native-untitled-editor/lsp-features.log` SHA
+  `09c9c9f48a24688ccff360a4293172a59394af6cdcd2e8712d13338abd1429ee`.
+  `native-untitled-editor/canonical/report.json` SHA
+  `62a2d6c58692a3681e549aad41961d291bc2d7abe8099bde98a25f07bbb38794`.
+- The shipping server now uses the retained route for definition, type
+  definition, implementation, references, rename, highlights, links and
+  reference code lenses. The old handlers remain in the historical build.
+  All 102 selected tests passed. Mixed-suffix, stock LuaCATS and untitled
+  stdio navigation and code-lens responses matched the baseline byte for
+  byte. Standalone Dialogue preserved navigation, rename, refactoring,
+  preview and unsaved diagnostics after normalizing the fixture root.
+  The stock mixed-source fixture formatted, checked, built and printed
+  `7 Ada` under Lua 5.1 and LuaJIT. The historical profile type-checked.
+  Five former semantic snapshot profile markers are absent from the
+  rebuilt CLI. The local debug executable decreased from 157,123,208 to
+  155,420,248 bytes. Evidence under `native-navigation-retirement`:
+  `linked.log` SHA
+  `4dd4961c60e7308f1959c54d89344960119324dbeeb73964f44fba31ddbc393a`.
+  `retained.json` SHA
+  `aea611c230e676e18c5640cc0464b97f41bced7edc9b4c2fed4615e0c67d1a2a`.
+  `dialogue-retained.json` SHA
+  `acd4a1c2deb320e862781bdbfc839295ae22de83146dd8380e581d96d1d03e31`.
+  `binary.json` SHA
+  `e416596afbb0e6a373f10888031d15d0a6b7ebe7d01757a599a078dd1f8e1f31`.
+  `runtime.log` SHA
+  `9b8bd17317c28dc951820154c02a9201db0f1ef1d143164eadc5f052cbdfbe0b`.

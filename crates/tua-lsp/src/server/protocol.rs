@@ -5,21 +5,21 @@ use serde_json::{json, Value};
 #[cfg(any(test, not(feature = "luau-migration-spike")))]
 use tua_core::DiagnosticCode;
 use tua_core::{
-    AssetInventory, CodeAction, CodeActionKind, CodeLens, CodeLensReferenceKind,
-    CodeLensReferenceTarget, CodeLensTarget, Completion, CompletionKind, Definition, Diagnostic,
-    DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
-    DocumentSymbolKind, EcsAccessKind, EcsComponentUse, EcsGraph, EcsInsightKind, EcsQueryKind,
-    FoldingRange, FoldingRangeKind, Hover, InlayHint, InlayHintKind, InlineCompletionCandidate,
-    InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind, ObjectPoolOperationKind,
-    Reference, RenameEdit, RenameTarget, SelectionRange, SemanticToken, SemanticTokenKind,
-    SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SourcePosition,
-    SourceSpan, TextEdit, TypeExplanation, TypeExplanationStepKind, WorkspaceSymbol,
-    WorkspaceSymbolKind,
+    AssetInventory, CodeAction, CodeActionKind, Completion, CompletionKind, Diagnostic,
+    DiagnosticSeverity, DocumentSymbol, DocumentSymbolKind, EcsAccessKind, EcsComponentUse,
+    EcsGraph, EcsInsightKind, EcsQueryKind, FoldingRange, FoldingRangeKind, Hover, InlayHint,
+    InlayHintKind, InlineCompletionCandidate, InspectorItem, ModuleLink, ObjectPoolGraph,
+    ObjectPoolInsightKind, ObjectPoolOperationKind, RenameTarget, SelectionRange, SemanticToken,
+    SemanticTokenKind, SemanticTokenModifier, SignalGraph, SignalGraphCallRole,
+    SignalGraphParameter, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
+    TypeExplanationStepKind, WorkspaceSymbol, WorkspaceSymbolKind,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    CodeActionEdit, ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind,
-    RequireResolution, SignatureHelp, SignatureInformation,
+    CodeActionEdit, CodeLens, CodeLensReferenceKind, CodeLensReferenceTarget, CodeLensTarget,
+    Definition, DocumentHighlight, DocumentHighlightKind, ModuleDependencyGraph,
+    ModuleExportOrigin, ModuleSpecifierKind, Reference, RenameEdit, RequireResolution,
+    SignatureHelp, SignatureInformation,
 };
 
 use super::analysis::{
@@ -1178,6 +1178,7 @@ fn lsp_completion_kind(kind: CompletionKind) -> u8 {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_location_from_core(definition: Definition, sources: &AnalysisSnapshot) -> Value {
     lsp_location(
         &uri_from_path(&definition.path),
@@ -1260,6 +1261,7 @@ pub(super) fn lsp_document_link_from_core(link: ModuleLink, source: &str) -> Val
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_document_highlight_from_core(
     highlight: DocumentHighlight,
     source: &str,
@@ -1270,12 +1272,14 @@ pub(super) fn lsp_document_highlight_from_core(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_document_highlight_kind(kind: DocumentHighlightKind) -> u8 {
     match kind {
         DocumentHighlightKind::Text => 1,
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_reference_location(reference: Reference, sources: &AnalysisSnapshot) -> Value {
     lsp_location(
         &uri_from_path(&reference.path),
@@ -1284,11 +1288,13 @@ pub(super) fn lsp_reference_location(reference: Reference, sources: &AnalysisSna
     )
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct CodeLensResolveData {
     pub(super) target: CodeLensReferenceTarget,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_code_lens_from_core(lens: CodeLens, source: &str) -> Value {
     match lens.target {
         CodeLensTarget::References(target) => json!({
@@ -1304,6 +1310,7 @@ pub(super) fn lsp_code_lens_from_core(lens: CodeLens, source: &str) -> Value {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn code_lens_resolve_data(lens: &Value) -> Option<CodeLensResolveData> {
     let data = lens.get("data")?;
 
@@ -1326,6 +1333,7 @@ pub(super) fn code_lens_resolve_data(lens: &Value) -> Option<CodeLensResolveData
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_resolved_reference_code_lens(
     mut lens: Value,
     target: &CodeLensReferenceTarget,
@@ -1353,6 +1361,7 @@ pub(super) fn lsp_resolved_reference_code_lens(
     lens
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn code_lens_reference_kind(kind: CodeLensReferenceKind) -> &'static str {
     match kind {
         CodeLensReferenceKind::ExportedFunction => "exportedFunction",
@@ -1360,6 +1369,7 @@ fn code_lens_reference_kind(kind: CodeLensReferenceKind) -> &'static str {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn code_lens_reference_kind_from_str(kind: &str) -> Option<CodeLensReferenceKind> {
     match kind {
         "exportedFunction" => Some(CodeLensReferenceKind::ExportedFunction),
@@ -1368,6 +1378,7 @@ fn code_lens_reference_kind_from_str(kind: &str) -> Option<CodeLensReferenceKind
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn reference_code_lens_title(count: usize) -> String {
     match count {
         1 => "1 reference".to_owned(),
@@ -1493,12 +1504,14 @@ fn lsp_file_creation_edit(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_workspace_edit(edit: RenameEdit, sources: &AnalysisSnapshot) -> Value {
     json!({
         "changes": lsp_changes(group_text_edits(edit.edits), sources)
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn group_text_edits(edits: Vec<TextEdit>) -> BTreeMap<std::path::PathBuf, Vec<TextEdit>> {
     let mut changes = BTreeMap::new();
 
@@ -1512,6 +1525,7 @@ fn group_text_edits(edits: Vec<TextEdit>) -> BTreeMap<std::path::PathBuf, Vec<Te
     changes
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_changes(
     changes: BTreeMap<std::path::PathBuf, Vec<TextEdit>>,
     sources: &AnalysisSnapshot,
@@ -1793,6 +1807,7 @@ fn lsp_inlay_hint_kind(kind: InlayHintKind) -> u8 {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_location(uri: &str, span: SourceSpan, source: &str) -> Value {
     json!({
         "uri": uri,

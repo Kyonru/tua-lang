@@ -14,26 +14,27 @@ use tua_core::{AssetInventory, RenameEdit};
 
 use super::configuration::WorkspaceSettings;
 use super::protocol::{
-    call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_for_client,
-    error_response, lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item,
-    lsp_call_hierarchy_outgoing_call, lsp_code_lens_from_core, lsp_completion_from_core,
-    lsp_diagnostic_from_core, lsp_document_highlight_from_core, lsp_document_link_from_core,
+    call_hierarchy_identity_from_lsp, completion_for_client, error_response,
+    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
+    lsp_completion_from_core, lsp_diagnostic_from_core, lsp_document_link_from_core,
     lsp_document_symbol_from_core, lsp_ecs_graph_from_core, lsp_folding_range_from_core,
     lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
-    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_location_from_core,
+    lsp_inline_completion_from_core, lsp_inspector_items_from_core,
     lsp_object_pool_graph_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
-    lsp_range_for_source, lsp_reference_location, lsp_resolved_completion_item,
-    lsp_resolved_reference_code_lens, lsp_selection_range_from_core,
+    lsp_range_for_source, lsp_resolved_completion_item, lsp_selection_range_from_core,
     lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
     lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_text_edit,
-    lsp_type_explanation_from_core, lsp_workspace_edit, publish_diagnostics, response,
-    source_position_for_source, source_position_from_lsp, source_range_for_source,
-    workspace_diagnostic_refresh_request, SourceRange,
+    lsp_type_explanation_from_core, publish_diagnostics, response, source_position_for_source,
+    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
+    SourceRange,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use super::protocol::{
-    completion_resolve_data, core_diagnostic_from_lsp_with_snapshot, lsp_asset_inventory_from_core,
-    lsp_code_action_from_core, lsp_module_dependency_graph_from_core, lsp_signature_help_from_core,
+    code_lens_resolve_data, completion_resolve_data, core_diagnostic_from_lsp_with_snapshot,
+    lsp_asset_inventory_from_core, lsp_code_action_from_core, lsp_code_lens_from_core,
+    lsp_document_highlight_from_core, lsp_location_from_core,
+    lsp_module_dependency_graph_from_core, lsp_reference_location,
+    lsp_resolved_reference_code_lens, lsp_signature_help_from_core, lsp_workspace_edit,
     lsp_workspace_symbol_from_core,
 };
 use super::request_registry::{NotificationKind, RequestKind};
@@ -653,15 +654,29 @@ impl LspServer {
             ),
             #[cfg(feature = "luau-migration-spike")]
             RequestKind::SignatureHelp => response(id, Value::Null),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::Definition
+            | RequestKind::TypeDefinition
+            | RequestKind::PrepareRename
+            | RequestKind::Rename => response(id, Value::Null),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::Implementation
+            | RequestKind::References
+            | RequestKind::DocumentLink
+            | RequestKind::DocumentHighlight
+            | RequestKind::CodeLens => response(id, json!([])),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::Definition => response(
                 id,
                 self.definition_response(&message).unwrap_or(Value::Null),
             ),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::TypeDefinition => response(
                 id,
                 self.type_definition_response(&message)
                     .unwrap_or(Value::Null),
             ),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::Implementation => response(id, self.implementation_response(&message)),
             RequestKind::Diagnostic => response(id, self.document_diagnostic_response(&message)),
             RequestKind::BuiltinDocument => response(
@@ -716,7 +731,9 @@ impl LspServer {
             RequestKind::OutgoingCalls => {
                 response(id, self.call_hierarchy_outgoing_response(&message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::DocumentLink => response(id, self.document_link_response(&message)),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::DocumentHighlight => {
                 response(id, self.document_highlight_response(&message))
             }
@@ -724,7 +741,17 @@ impl LspServer {
             RequestKind::SelectionRange => response(id, self.selection_range_response(&message)),
             RequestKind::FoldingRange => response(id, self.folding_range_response(&message)),
             RequestKind::CodeAction => response(id, self.code_action_response(&message)),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::CodeLens => response(id, self.code_lens_response(&message)),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::CodeLensResolve => {
+                if cancelled.load(Ordering::Acquire) {
+                    error_response(id, -32800, "request cancelled".to_owned())
+                } else {
+                    response(id, message.get("params").cloned().unwrap_or(Value::Null))
+                }
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::CodeLensResolve => {
                 match self.code_lens_resolve_response(message, cancelled) {
                     Some(lens) => response(id, lens),
@@ -745,12 +772,15 @@ impl LspServer {
                 self.on_type_formatting_response(&message)
                     .unwrap_or(Value::Null),
             ),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::References => response(id, self.references_response(&message)),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::PrepareRename => response(
                 id,
                 self.prepare_rename_response(&message)
                     .unwrap_or(Value::Null),
             ),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::Rename => {
                 response(id, self.rename_response(&message).unwrap_or(Value::Null))
             }
@@ -4512,6 +4542,7 @@ impl LspServer {
         Some(lsp_signature_help_from_core(help))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn definition_response(&self, message: &Value) -> Option<Value> {
         let request = self.document_request(message)?;
         let position = request.position()?;
@@ -4542,6 +4573,7 @@ impl LspServer {
         }
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn type_definition_response(&self, message: &Value) -> Option<Value> {
         let request = self.document_request(message)?;
         let position = request.position()?;
@@ -4560,6 +4592,7 @@ impl LspServer {
         Some(lsp_location_from_core(definition, &snapshot))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn implementation_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -5797,6 +5830,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn document_link_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -5811,6 +5845,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn document_highlight_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -6093,6 +6128,7 @@ impl LspServer {
         ))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn references_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -6126,6 +6162,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn code_lens_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -6150,6 +6187,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn code_lens_resolve_response(&self, message: Value, cancelled: &AtomicBool) -> Option<Value> {
         if cancelled.load(Ordering::Acquire) {
             return None;
@@ -6184,6 +6222,7 @@ impl LspServer {
         (!cancelled.load(Ordering::Acquire)).then_some(resolved)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn prepare_rename_response(&self, message: &Value) -> Option<Value> {
         let request = self.document_request(message)?;
         let position = request.position()?;
@@ -6202,6 +6241,7 @@ impl LspServer {
         Some(lsp_prepare_rename_from_core(target, request.source))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn rename_response(&self, message: &Value) -> Option<Value> {
         let request = self.document_request(message)?;
         let position = request.position()?;

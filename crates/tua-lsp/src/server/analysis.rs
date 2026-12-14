@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(feature = "luau-migration-spike"))]
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -9,20 +10,21 @@ use tua_core::ProjectConfig;
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
     require_bindings_for_parsed_source, AnalysisWarmPriority, CodeAction, CodeActionRange,
-    ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource, SignatureHelp,
+    CodeLens, DocumentHighlight, ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource,
+    Reference, RenameEdit, RenameTarget, SignatureHelp,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
     AnalysisSourceKind, AssetInventory, AssetLoaderKind,
     CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
     CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
-    CallHierarchySymbolKind, CodeLens, Completion, CompletionAdaptiveStats, Diagnostic,
-    DocumentHighlight, DocumentSymbol, FoldingRange, FormatOptions, InlayHint, InspectorItem,
-    ModelCompletionContext, ModelCompletionValidation, ModelCompletionValidationRequest,
-    ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats,
-    PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference,
-    RenameEdit, RenameTarget, RetrievalLimits, SelectionRange, SemanticToken, SignalGraph,
-    SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind, WorkspaceSymbol,
+    CallHierarchySymbolKind, Completion, CompletionAdaptiveStats, Diagnostic, DocumentSymbol,
+    FoldingRange, FormatOptions, InlayHint, InspectorItem, ModelCompletionContext,
+    ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
+    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
+    ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits, SelectionRange,
+    SemanticToken, SignalGraph, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
+    VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -1971,6 +1973,7 @@ impl AnalysisHost {
         self.core.fast_diagnostics(path_from_uri(uri))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn document_links(&self, path: &Path) -> Vec<ModuleLink> {
         self.core.document_links(path)
     }
@@ -2121,6 +2124,7 @@ impl AnalysisHost {
             .stock_luajit_literal_binding(workspace, path, position, Some(cancellation))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn document_highlights(
         &self,
         path: &Path,
@@ -3847,6 +3851,7 @@ impl AnalysisSnapshot {
         self.core.signature_help(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn definitions(
         &self,
         path: &Path,
@@ -3855,6 +3860,7 @@ impl AnalysisSnapshot {
         self.core.definitions(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn type_definition(
         &self,
         path: &Path,
@@ -3863,6 +3869,7 @@ impl AnalysisSnapshot {
         self.core.type_definition(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn implementation(
         &self,
         path: &Path,
@@ -4022,10 +4029,12 @@ impl AnalysisSnapshot {
         actions
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn code_lenses(&self, path: &Path) -> Vec<CodeLens> {
         self.core.code_lenses(path)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn references(
         &self,
         path: &Path,
@@ -4035,6 +4044,7 @@ impl AnalysisSnapshot {
         self.core.references(path, position, include_declaration)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn references_cancellable(
         &self,
         path: &Path,
@@ -4046,6 +4056,7 @@ impl AnalysisSnapshot {
             .references_cancellable(path, position, include_declaration, cancelled)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn prepare_rename(
         &self,
         path: &Path,
@@ -4054,6 +4065,7 @@ impl AnalysisSnapshot {
         self.core.prepare_rename(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn rename(
         &self,
         path: &Path,
