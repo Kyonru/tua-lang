@@ -1,21 +1,44 @@
 #!/usr/bin/env python3
-"""Check, format and emit every tracked adopted example/benchmark in clean copies."""
+"""Qualify every tracked adopted example and benchmark in clean copies."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import tomllib
 
 REPO = Path(__file__).resolve().parents[2]
+LINT_EXAMPLE = Path("examples/linter")
 
 
 def tracked(*patterns):
     return [Path(os.fsdecode(raw)) for raw in subprocess.check_output(
         ["git", "ls-files", "-z", "--", *map(str, patterns)], cwd=REPO).split(b"\0") if raw]
+
+
+def lint_example_failures(root, output):
+    reported = Counter()
+    errors = []
+    for line in output.splitlines():
+        diagnostic = re.fullmatch(r"(.+):\d+:\d+ (warning|error) (TL\d+): (.+)", line)
+        if diagnostic:
+            file, severity, code, message = diagnostic.groups()
+            reported[Path(file).resolve(), code] += 1
+            if severity == "error":
+                errors.append((Path(file).name, code, message))
+    expected_error = ("symbols.tua", "TL4002", 'Cannot resolve module "missing_for_linter_example"')
+    if errors != [expected_error]:
+        yield f"unexpected lint errors: {errors}"
+
+    for source in sorted(root.rglob("*.tua")):
+        for code, count in Counter(re.findall(r"^\s*--.*\((TL\d+)\)", source.read_text(), re.M)).items():
+            if reported[source.resolve(), code] < count:
+                yield f"{source.relative_to(root)}: expected {count} {code} diagnostics"
 
 
 def main():
@@ -60,20 +83,25 @@ def main():
                 digest.update(str(item).encode() + b"\0" + source.read_bytes())
             entry["trackedSourceSha256"] = digest.hexdigest()
 
-            def run(command):
+            def run(command, expected_status=0):
                 command = [str(part) for part in command]
                 log.write("$ " + " ".join(command[:3]) + (" …" if len(command) > 3 else "") + "\n")
                 log.flush()
-                result = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=180)
+                result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, timeout=180, text=True)
+                log.write(result.stdout)
                 entry["commands"].append({"command": command[:3], "exitCode": result.returncode})
-                if result.returncode:
+                if result.returncode != expected_status:
                     failures.append(str(relative) + ": " + " ".join(command[:3]))
-                return result.returncode == 0
+                return result
 
-            for command in (["fmt", "--check"], ["check"], ["build"], ["fmt", "--check"]):
-                if not run([tua, *command]):
-                    break
-            else:
+            if relative == LINT_EXAMPLE:
+                entry["kind"] = "lint-fixture"
+                run([tua, "fmt", "--check"])
+                lint = run([tua, "lint"], expected_status=1)
+                failures.extend(f"{relative}: {failure}" for failure in lint_example_failures(root, lint.stdout))
+            elif all(run([tua, *command]).returncode == 0
+                     for command in (["fmt", "--check"], ["check"], ["build"], ["fmt", "--check"])):
                 emitted = sorted((root / config.get("out", "build")).rglob("*.lua"))
                 if not emitted:
                     failures.append(str(relative) + ": no emitted Lua")
@@ -94,7 +122,8 @@ def main():
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     if failures:
         raise SystemExit(f"{len(failures)} qualification failures; see {output}")
-    print(f"PASS {len(report['projects'])} canonical projects; stock target syntax")
+    built = sum(1 for entry in report["projects"] if entry["emittedLuaFiles"])
+    print(f"PASS {built} buildable canonical projects, stock target syntax, and the lint example")
 
 
 if __name__ == "__main__":

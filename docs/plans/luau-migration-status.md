@@ -10015,3 +10015,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `a19757eb3b1bf31ce1f2dacc5786cd3ef7b2a58d1e5812d6401ceb831d0608d9`.
   `retirement/formatter-fork-draft/actual.log` SHA
   `58f5e3672e6c5dba566fc5a93852244d522b7df0bb5329536b7a0ae021207379`.
+
+### Requalify the canonical set and formatter CLI
+
+- The clean canonical replay now checks `examples/linter` against its
+  annotated diagnostic codes and intentional missing-module error. The
+  first replay exposed macOS's alternate spelling of the temporary root.
+  The verifier now compares canonical paths when matching diagnostics to
+  authored files. The other 53 tracked projects follow the existing clean
+  format, check, build and stock syntax validation.
+- The formatter CLI replay exercises explicit rejection without editing
+  unadopted typed source, including stdin. This replaces the old fixture
+  that expected the retired formatter to run. On `fadd295b`, all 11 Rust
+  CLI formatter tests and all 39 replay checks passed. The canonical run
+  passed 53 buildable projects and the lint project, covering 975 emitted
+  files with the applicable Lua 5.1.5 and LuaJIT 2.1.1700008891 gates.
+  The docs build and whitespace gate passed.
+- Evidence under `retirement/formatter-corpus-draft`:
+  `tua-fadd295b` SHA
+  `b0b05e561cf1b2f24b7123192f7df80092306841f7b40624aa1cbb9d3dadbd9e`.
+  `canonical-qualified/report.json` SHA
+  `c89e821daec2ec2a7fbf0ce1d4384357e3b3b874000266a8a4ed973e4870bce0`.
+  `cli-qualified-controls/report.json` SHA
+  `423e7fd515ecdb17f6f33eebcf336912da120c3d8b29457cc19bbd42137d517c`.
+  `cli-format.log` SHA
+  `c4fe4fc1a315867363a3ee9408fddde2f2c4278a7f0b04007a1ce176d37c66a9`.

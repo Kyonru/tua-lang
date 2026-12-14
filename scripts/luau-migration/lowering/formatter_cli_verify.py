@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual CLI formatter adoption, scoped plain-host Lua and stdin controls."""
+"""Actual CLI formatter adoption, stock Lua, and stdin controls."""
 
 import argparse
 import hashlib
@@ -134,15 +134,19 @@ def main():
     assert len({(custom / f"asset.{suffix}").read_bytes()
                 for suffix in ("tua", "luau", "script")}) == 1
 
-    # Legacy remains a distinct opt-in policy, not a filename heuristic.
-    legacy = out / "legacy"
-    legacy.mkdir()
-    (legacy / "tua.toml").write_text('source = "."\n')
-    (legacy / "legacy.tua").write_text("class Actor { value:number }\n")
-    command("legacy-check", ["fmt", "legacy.tua"], cwd=legacy)
-    assert b"class Actor {" in (legacy / "legacy.tua").read_bytes()
-    command("legacy-luau-rejected", ["fmt", "--stdin-filepath", "legacy.luau"], cwd=legacy,
-            data=typed, success=False)
+    unadopted = out / "unadopted"
+    unadopted.mkdir()
+    (unadopted / "tua.toml").write_text('source = "."\n')
+    original = b"class Actor { value:number }\n"
+    source = unadopted / "actor.tua"
+    source.write_bytes(original)
+    for result in (
+        command("unadopted-tua", ["fmt", "actor.tua"], cwd=unadopted, success=False),
+        command("unadopted-luau", ["fmt", "--stdin-filepath", "actor.luau"],
+                cwd=unadopted, data=typed, success=False),
+    ):
+        assert b"TL3001" in result.stderr and not result.stdout
+    assert source.read_bytes() == original and not (unadopted / "actor.luau").exists()
 
     report = {
         "executableSha256": sha(executable.read_bytes()),
@@ -151,7 +155,7 @@ def main():
     }
     report_path = out / "report.json"
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    print(f"PASS {len(checks)} adopted/legacy CLI formatter checks")
+    print(f"PASS {len(checks)} CLI formatter checks")
     print(f"Report SHA-256: {sha(report_path.read_bytes())}")
 
 
