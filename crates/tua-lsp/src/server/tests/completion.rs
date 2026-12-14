@@ -1242,6 +1242,41 @@ end
     assert_eq!(callback["textEdit"]["newText"], "update");
     assert!(callback["insertTextFormat"].is_null());
 }
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_stock_member_prefix_preserves_diagnostics_and_resolves_completion() {
+    let project = TempProject::new("adopted-stock-member-prefix");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let source = "local value = math.si\nreturn value\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(completion_request(2, &uri, source, "math.si"));
+    let sin = completion_with_label(server.output(), 2, "sin");
+    assert_eq!(range_text(source, &sin["textEdit"]["range"]), "si");
+    assert_eq!(sin["textEdit"]["newText"], "sin");
+    server.send(completion_resolve_request(3, sin));
+    let resolved = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(resolved["label"], "sin");
+    assert!(resolved["detail"]
+        .as_str()
+        .is_some_and(|detail| detail.contains("number")));
+
+    server.send(text_document_diagnostic_request(4, &uri));
+    let diagnostics = &response_with_id(server.output(), 4)["result"]["items"];
+    assert!(
+        diagnostics.as_array().unwrap().iter().any(|diagnostic| {
+            diagnostic["code"] == "TL2010" && range_text(source, &diagnostic["range"]) == "si"
+        }),
+        "{diagnostics}"
+    );
+}
+
 #[test]
 fn completion_items_can_be_resolved_for_documentation() {
     let uri = "file:///tmp/resolve-completion.tua";

@@ -828,7 +828,7 @@ struct Preflight : AstVisitor
         return false;
     }
 
-    void validateTableMember(AstExpr* receiver, std::string_view name, const Location& location)
+    void validateTableMember(AstExpr* receiver, std::string_view name, const Location& location, bool namedMember = false)
     {
         if (!environment.is_null())
         {
@@ -836,9 +836,18 @@ struct Preflight : AstVisitor
             {
                 const bool missing = root == "_G" ? unavailable.count(std::string(name)) != 0
                     : !members.at(root).count(std::string(name));
-                if (missing)
-                    diagnostics.push_back(runtimeCapabilityDiagnostic(module, location,
-                        "Unavailable runtime member: " + root + "." + std::string(name)));
+                if (!missing)
+                    continue;
+                auto fact = runtimeCapabilityDiagnostic(module, location,
+                    "Unavailable runtime member: " + root + "." + std::string(name));
+                if (namedMember && root != "_G" && !name.empty())
+                {
+                    const auto& allowed = members.at(root);
+                    const auto candidate = allowed.lower_bound(std::string(name));
+                    if (candidate != allowed.end() && candidate->compare(0, name.size(), name) == 0)
+                        fact["stockMemberPrefix"] = true;
+                }
+                diagnostics.push_back(std::move(fact));
             }
             return;
         }
@@ -929,7 +938,7 @@ struct Preflight : AstVisitor
         // but the synthetic placeholder is not an authored runtime member.
         if (node->indexLocation.begin != node->indexLocation.end ||
             std::string_view(node->index.value) != kParseNameError)
-            validateTableMember(node->expr, node->index.value, node->indexLocation);
+            validateTableMember(node->expr, node->index.value, node->indexLocation, true);
         return true;
     }
 
@@ -1895,7 +1904,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         const auto environment = request.value("hostEnvironment", Json(nullptr));
         const auto editorRecoverable = [](const Json& item) {
             return (item.at("origin") == "syntax" && item.value("code", std::string{}) != "FatalParse") ||
-                (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
+                (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral") ||
+                (isRuntimeCapabilityDiagnostic(item) && item.value("stockMemberPrefix", false));
         };
         auto resolver = resolverFrom(request);
         const auto unreachableOutputs = production ? unreachableRuntimeOutputs(request, resolver) : std::set<std::string>{};

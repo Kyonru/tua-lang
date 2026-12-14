@@ -7329,9 +7329,17 @@ qualification, and M8 requires a replay using its final HEAD.
   SHA `8ee1d82b65a892d3e717690632eeb3ff1c8abe51bfa2711cfabb0d2fc96a6cf0`.
 - The pinned preflight blocked a named stock library prefix such as
   `math.si` before editor completion. The diagnostic and strict rejection
-  are required. The candidate admits catalog-backed prefixes for editor
-  recovery while preserving the target diagnostic and the strict gate.
+  are required. Editor recovery now admits named prefixes that match an
+  actual stock catalog member. It retains the target diagnostic, and
+  strict requests still reject the incomplete source. The native test
+  checked zero modules for a repeated warm cursor. Unsupported computed
+  fields, unavailable globals, unavailable full members and user type
+  functions still reject. Stdio completion resolved `sin` with the exact
+  `si` replacement. After applying it, format, check and build passed and
+  the result ran on Lua 5.1 and LuaJIT.
   `native-stock-member-prefix-baseline/report.json` SHA
   `c37883b48fcef248fb2a51f2d79f3e28c813a74c1f0dd00c68d01a9cbe926898`.
-  `native-stock-member-prefix-baseline/stock-member-prefix.patch` SHA
-  `b55959a68952887ef2a2d52f672556ce2056dfc9f87dd8d2a53a23741e76263b`.
+  `native-editor-completion-candidate/report.json` SHA
+  `75dd610997ed538db5a9d96318d3de99df4e9b2c27dea6ced7a302a26ad4cbbf`.
+  `native-editor-completion-candidate/stdio-report.json` SHA
+  `3d63ba746b3d8a28e21483f711717868f080e771c2aecc8c8dd9fa65ca0fbd7b`.
