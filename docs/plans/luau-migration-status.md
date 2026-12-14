@@ -7955,3 +7955,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `5dccb268d898c3e0628608aa40570704c75a8776bdfdf7c050b7d27e6a29c7c1`.
   `native-legacy-idle-warm-retirement/linked.log` SHA
   `5ec50af264f1fd00bf69136245ffda57bf903e2a4e821ff6c650c2c96bdadc3e`.
+- Two more workspace fixtures now exercise the retained frontend. A
+  watched provider edit and unsaved consumer edit preserve hover,
+  completion and resolve, signatures, definition, links, highlights,
+  symbols, references, rename, inlay hints and semantic tokens. The mixed
+  factory and service fixture keeps the fresh inferred Agent members and
+  their exact origins while its provider has a syntax error. Restoring the
+  original overlay removes the diagnostic and restores the original
+  members. Stdio reproduces the same recovery without changing disk.
+  Both valid source revisions formatted, checked and built. Lua 5.1 and
+  LuaJIT printed `98` from the initial state and `49` after the member
+  change. The two linked fixtures and all 85 adopted editor cases passed.
+  The subsequent debug CLI corpus replay passed all 52 tracked projects
+  and the 971 stock-target Lua files.
+  `native-malformed-provider/linked.log` SHA
+  `8aa660b0638b273faf5b7090e1ac31b4e402ed8fc0c9e0386ba86bd039a2c5b0`.
+  `native-malformed-provider/qualified.json` SHA
+  `b35b413207adc9859dd0abd5bb152eacc540aed18565a3640da6f61f84ea7303`.
+  `native-generic-alias-origins/canonical/report.json` SHA
+  `10cdbfe4828402e25e358713059dead9d2b6502041dd209a214b05041a55684c`.

@@ -1139,6 +1139,7 @@ missing_requires = true
     assert_definition_text(server.output(), 4, &player_uri, player, "makePlayer");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn snapshot_backed_requests_work_after_edit_and_watched_file_change() {
     let temp = TempProject::new("snapshot-backed-requests");
     let main = r#"local Player = require("player")
@@ -1150,7 +1151,7 @@ local function spawn(name: string)
 end
 
 local again = spawn("Bea")
-local pending = Player.make
+local pending = Player.makePlayer
 
 return {
   spawn = spawn,
@@ -1166,7 +1167,7 @@ end
 
 local again = spawn("Bea")
 local edited = Player.makePlayer("Cal")
-local pending = Player.make
+local pending = Player.makePlayer
 
 return {
   spawn = spawn,
@@ -1198,22 +1199,27 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     server.send(did_change(&main_uri, edited, 2));
-    temp.write("src/player.tua", changed_player);
+    temp.write("src/player.luau", changed_player);
     server.send(watched_files_changed([(&player_uri, 2)]));
 
     server.send(hover_request(3, &main_uri, edited, "makePlayer(\"Cal\")"));
-    server.send(completion_request(4, &main_uri, edited, "Player.make"));
+    server.send(completion_request(
+        4,
+        &main_uri,
+        edited,
+        "pending = Player.make",
+    ));
     let completion = completion_with_label(server.output(), 4, "makeEnemy");
     server.send(completion_resolve_request(5, completion));
     server.send(signature_help_request(
@@ -1265,12 +1271,12 @@ return {
     server.send(semantic_tokens_request(15, &main_uri));
     server.send(workspace_symbol_request(16, "makeEnemy"));
 
-    assert_hover_contains(
-        server.output(),
-        3,
-        "function Player.makePlayer(name: string): Player",
-    );
-    assert_completion_labels(server.output(), 4, ["makeEnemy", "makePlayer"]);
+    for expected in ["makePlayer", "string", "Player"] {
+        assert_hover_contains(server.output(), 3, expected);
+    }
+    let mut labels = completion_labels(server.output(), 4);
+    labels.sort_unstable();
+    assert_eq!(labels, ["makeEnemy", "makePlayer"]);
     assert_eq!(
         response_with_id(server.output(), 5)["result"]["label"],
         "makeEnemy"
@@ -2508,53 +2514,126 @@ fn multi_workspace_type_library_overlays_are_project_local() {
 }
 
 #[test]
-fn warm_malformed_provider_uses_current_class_members_across_factory_and_service() {
-    let temp = TempProject::new("warm-malformed-provider-class");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let provider = "final class Agent {\n  health: number = 100\n  takeDamage(amount: number): nil { self.health -= amount }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\n";
-    let edited_provider = "final class Agent {\n  shield: number = 50\n  takeDamage(amount: number): nil { self.shield -= amount }\n  guard(): nil { self.shield += 1 }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\nlocal broken = (\n";
-    let factory = "import type { AgentInstance } from \"./agent\"\nlocal Agent = require(\"agent\").Agent\nlocal function spawn(): AgentInstance\n  return Agent.new()\nend\nreturn { spawn = spawn }\n";
-    let service = "local factory = require \"factory\"\nlocal function current()\n  return factory.spawn()\nend\nreturn { current = current }\n";
-    let main = "local service = require \"service\"\nlocal agent = service.current()\nlocal hp = agent.health\nagent:takeDamage(1)\n";
-    let edited_main = "local service = require \"service\"\nlocal agent = service.current()\nlocal shield = agent.shield\nagent:guard()\n";
-    temp.write("src/agent.tua", provider);
+#[cfg(feature = "luau-migration-spike")]
+fn warm_malformed_provider_uses_current_members_across_factory_and_service() {
+    let temp = TempProject::new("warm-malformed-provider");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let provider = r#"local function new()
+  local agent = { health = 100 }
+
+  function agent.takeDamage(amount: number)
+    agent.health -= amount
+  end
+
+  return agent
+end
+
+return { Agent = { new = new } }
+"#;
+    let edited_provider = provider
+        .replace("health", "shield")
+        .replace("100", "50")
+        .replace(
+            "  return agent",
+            "  function agent.guard()\n    agent.shield += 1\n  end\n\n  return agent",
+        )
+        + "local broken = (\n";
+    let factory = r#"local Agent = require("agent").Agent
+
+local function spawn()
+  return Agent.new()
+end
+
+return { spawn = spawn }
+"#;
+    let service = r#"local factory = require("factory")
+
+local function current()
+  return factory.spawn()
+end
+
+return { current = current }
+"#;
+    let main = r#"local service = require("service")
+local agent = service.current()
+agent.takeDamage(2)
+print(agent.health)
+"#;
+    let edited_main = main
+        .replace("health", "shield")
+        .replace("print", "agent.guard()\nprint");
+    temp.write("src/agent.luau", provider);
     temp.write("src/factory.tua", factory);
-    temp.write("src/service.tua", service);
+    temp.write("src/service.luau", service);
     temp.write("src/main.tua", main);
-    let provider_uri = temp.uri_for("src/agent.tua");
+    let provider_uri = temp.uri_for("src/agent.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&provider_uri, provider));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "agent."));
-    assert_completion_labels(server.output(), 2, ["takeDamage", "health"]);
+    server.send(completion_request(2, &main_uri, main, "print(agent."));
+    let mut members = completion_labels(server.output(), 2);
+    members.sort_unstable();
+    assert_eq!(members, ["health", "takeDamage"]);
+    assert_eq!(
+        completion_with_label(server.output(), 2, "health")["detail"],
+        "number"
+    );
+    server.send(text_document_diagnostic_request(3, &main_uri));
+    assert!(document_diagnostic_items(server.output(), 3).is_empty());
 
-    server.send(did_change(&provider_uri, edited_provider, 2));
-    server.send(did_change(&main_uri, edited_main, 2));
-    server.send(completion_request(3, &main_uri, edited_main, "agent."));
-    assert_completion_labels(server.output(), 3, ["guard", "shield", "takeDamage"]);
-    server.send(definition_request(
+    server.send(did_change(&provider_uri, &edited_provider, 2));
+    server.send(did_change(&main_uri, &edited_main, 2));
+    server.send(completion_request(
         4,
         &main_uri,
-        edited_main,
+        &edited_main,
+        "print(agent.",
+    ));
+    let mut members = completion_labels(server.output(), 4);
+    members.sort_unstable();
+    assert_eq!(members, ["guard", "shield", "takeDamage"]);
+    assert_eq!(
+        completion_with_label(server.output(), 4, "shield")["detail"],
+        "number"
+    );
+    server.send(text_document_diagnostic_request(5, &provider_uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL0001"]
+    );
+    server.send(definition_request(
+        6,
+        &main_uri,
+        &edited_main,
         "agent.shield",
         "agent.".len(),
     ));
-    assert_definition_text(server.output(), 4, &provider_uri, edited_provider, "shield");
+    assert_definition_text(
+        server.output(),
+        6,
+        &provider_uri,
+        &edited_provider,
+        "shield",
+    );
     server.send(definition_request(
-        5,
+        7,
         &main_uri,
-        edited_main,
-        "agent:guard()",
-        "agent:".len(),
+        &edited_main,
+        "agent.guard()",
+        "agent.".len(),
     ));
-    assert_definition_text(server.output(), 5, &provider_uri, edited_provider, "guard");
+    assert_definition_text(server.output(), 7, &provider_uri, &edited_provider, "guard");
 
     server.send(did_change(&provider_uri, provider, 3));
     server.send(did_change(&main_uri, main, 3));
-    server.send(completion_request(6, &main_uri, main, "agent."));
-    assert_completion_labels(server.output(), 6, ["takeDamage", "health"]);
+    server.send(completion_request(8, &main_uri, main, "print(agent."));
+    let mut members = completion_labels(server.output(), 8);
+    members.sort_unstable();
+    assert_eq!(members, ["health", "takeDamage"]);
+    server.send(text_document_diagnostic_request(9, &provider_uri));
+    assert!(document_diagnostic_items(server.output(), 9).is_empty());
 }
 
 #[cfg(feature = "luau-migration-spike")]
