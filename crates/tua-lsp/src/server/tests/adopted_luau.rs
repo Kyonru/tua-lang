@@ -36,6 +36,34 @@ fn native_items(output: &[Value], id: u64) -> &[Value] {
 }
 
 #[test]
+fn adopted_luau_hover_hides_missing_members_and_keeps_authored_dynamic_fields() {
+    let project = TempProject::new("adopted-missing-member-hover");
+    let source = r#"local record = { health = 10 }
+local known = record.health
+local typo = record.healht
+local canvas = love.graphics.newCanvas(2, 2)
+local invalid = canvas:getWidht()
+local dynamic: { note: any } = { note = 1 }
+local authored = dynamic.note
+"#;
+    project.write("tua.toml", &CONFIG.replace("luajit", "love11-luajit"));
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(hover_after(2, &uri, source, "record.hea"));
+    server.send_without_drain(hover_after(3, &uri, source, "record.healh"));
+    server.send_without_drain(hover_after(4, &uri, source, "canvas:getW"));
+    server.send_without_drain(hover_after(5, &uri, source, "dynamic.no"));
+
+    assert_native_hover(server.output(), 2, "health: number");
+    assert_eq!(response_with_id(server.output(), 3)["result"], Value::Null);
+    assert_eq!(response_with_id(server.output(), 4)["result"], Value::Null);
+    assert_native_hover(server.output(), 5, "note: any");
+}
+
+#[test]
 fn untitled_luau_uses_the_original_uri_and_current_buffer_ranges() {
     let project = TempProject::new("untitled-luau");
     project.write("tua.toml", CONFIG);

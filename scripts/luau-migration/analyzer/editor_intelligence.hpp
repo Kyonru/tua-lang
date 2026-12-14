@@ -70,7 +70,22 @@ inline bool isRecoveredHover(const Module& module, AstExpr* expression, TypeId t
         // A failed receiver can recover to `any` at its member use. Keep
         // authored dynamic receivers visible and follow only the checked AST.
         if (const auto member = expression->as<AstExprIndexName>())
+        {
+            // A known receiver can also recover after a typo. Use the
+            // upstream diagnostic at this access so declared `any` fields
+            // and genuinely dynamic keys still produce their real hover.
+            if (std::any_of(module.errors.begin(), module.errors.end(), [&](const TypeError& error) {
+                    if (!error.location.overlaps(member->indexLocation))
+                        return false;
+                    if (const auto missing = get<UnknownProperty>(error))
+                        return missing->key == member->index.value;
+                    if (const auto similar = get<UnknownPropButFoundLikeProp>(error))
+                        return similar->key == member->index.value;
+                    return false;
+                }))
+                return true;
             expression = member->expr;
+        }
         else if (const auto subscript = expression->as<AstExprIndexExpr>())
             expression = subscript->expr;
         else

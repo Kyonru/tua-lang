@@ -10283,3 +10283,21 @@ qualification, and M8 requires a replay using its final HEAD.
   conversion. The native hover for a misspelled member returned
   a recovered `any` with no definition. Correct the checked recovery at
   the source before rerunning the remaining editor cases and final matrix.
+
+### Preserve hover actions through Luau error recovery
+
+- The installed editor exposed a false navigation link on both a misspelled
+  record property and a misspelled LÖVE object method. The retained query now
+  uses upstream missing-property errors at the exact authored member to
+  recognize recovery. Authored dynamic properties keep their checked hover.
+  The editor still makes a single hover request.
+- The native positive and negative control and the linked Rust test passed.
+  The broader direct native gate also passed checked navigation, generic
+  signatures, contextual callbacks, retained sessions, Signal and Store.
+  Under `retirement/installed-hover-qualification`,
+  `missing-member-native.json` SHA
+  `2748a34647a642da395ea8fa11bfbabd6a6c84c64b4c05fe892265874132cd06`,
+  `checked-editor-intelligence.json` SHA
+  `36361fd9724cb2081533d2c8c055c4e00ad3b3a879a575a027abdaf32741c73c`,
+  and `linked-hover.log` SHA
+  `08811e7dc129f2b06e2009cf7af71f2f394d557af7c4a843d0e1bc35e2036d60`.
