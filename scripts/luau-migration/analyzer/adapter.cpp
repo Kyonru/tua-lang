@@ -144,6 +144,23 @@ Json diagnostic(const std::string& module, const std::string& origin, const Loca
     return {{"module", module}, {"origin", origin}, {"span", span(location)}, {"message", message}};
 }
 
+bool recoveredPropertyDiagnostic(Frontend& frontend, const TypeError& error)
+{
+    const auto property = get<UnknownProperty>(error);
+    if (!property || property->key != "%error-id%")
+        return false;
+    const auto source = frontend.getSourceModule(error.moduleName);
+    if (!source)
+        return false;
+    const auto ancestry = findAstAncestryOfPosition(*source, error.location.begin, true);
+    return std::any_of(ancestry.begin(), ancestry.end(), [&](AstNode* node) {
+        const auto index = node->as<AstExprIndexName>();
+        // The parser already reports the incomplete member. Use its AST
+        // recovery node so a real bracketed key still gets checked.
+        return index && index->index == "%error-id%" && index->location == error.location;
+    });
+}
+
 Json parseConfigMetadata(const char* input, size_t length)
 {
     if (!input || length > tua_luau_boundary::maxSourceBytes)
@@ -2923,6 +2940,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         if (production && !get<SyntaxError>(error) &&
             !session.config.getConfig(error.moduleName, {}).typeErrors)
+            continue;
+        if (production && recoveredPropertyDiagnostic(frontend, error))
             continue;
         const auto domainFinding = tua_domain_diagnostics::finding(error);
         auto item = domainFinding

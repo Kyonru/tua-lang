@@ -198,25 +198,41 @@ local player: Player = { hp = 10 }
     assert!(response.get("edits").is_none());
 }
 #[test]
-fn semantic_tokens_fall_back_when_source_does_not_parse() {
-    let uri = "file:///tmp/semantic-invalid.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn semantic_tokens_keep_checked_names_during_parser_recovery() {
+    let uri = "file:///tmp/semantic-invalid.luau";
     let source = r#"type Player = {
   hp: number,
 }
 
-local player: Player =
-function player.damage(amount: number)
-  player.
-"#;
-    let output = run_messages(vec![did_open(uri, source), semantic_tokens_request(2, uri)]);
-    let response = response_with_id(&output, 2);
-    let tokens = decoded_semantic_tokens(source, response);
+local player: Player = { hp = 10 }
 
-    assert_semantic_token(&tokens, "Player", 0, true);
-    assert_semantic_token(&tokens, "hp", 4, false);
-    assert_semantic_token(&tokens, "number", 0, false);
-    assert_semantic_token(&tokens, "player", 2, true);
-    assert_semantic_token(&tokens, "damage", 1, true);
+local function damage(target: Player, amount: number)
+  target.hp -= amount
+end
+
+damage(player, 1)
+"#;
+    let incomplete = source.replace(
+        "\n\nlocal function damage",
+        "\nlocal _unfinished = player.\nlocal function damage",
+    );
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    server.send(semantic_tokens_request(2, uri));
+    server.send(did_change(uri, &incomplete, 2));
+    server.send(semantic_tokens_request(3, uri));
+
+    for (id, text) in [(2, source), (3, incomplete.as_str())] {
+        let response = response_with_id(server.output(), id);
+        let tokens = decoded_semantic_tokens(text, response);
+        assert_semantic_token(&tokens, "Player", 0, true);
+        assert_semantic_token(&tokens, "hp", 4, false);
+        assert_semantic_token(&tokens, "number", 0, false);
+        assert_semantic_token(&tokens, "player", 2, true);
+        assert_semantic_token(&tokens, "damage", 1, true);
+        assert!(tokens.iter().all(|token| token.text != "%error-id%"));
+    }
 }
 #[test]
 fn semantic_tokens_unknown_document_returns_empty_data() {

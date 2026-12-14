@@ -85,6 +85,25 @@ return count
     return {"cold": cold, "warm": warm}
 
 
+def verify_recovered_property_diagnostics(library):
+    entry = "main.tua"
+    source = '''local player = { hp = 10 }
+local bad = player["%error-id%"]
+local incomplete = player.
+local health = player.hp
+return bad, health
+'''
+    with Session(library) as session:
+        result = session(initial({entry: source}, entry, []))
+        checked(result)
+        syntax = [item for item in result["diagnostics"] if item["origin"] == "syntax"]
+        types = [item for item in result["diagnostics"] if item["origin"] == "type"]
+        assert len(syntax) == 1 and syntax[0]["span"]["start"] == [3, 0], syntax
+        assert len(types) == 1 and types[0]["span"] == {"start": [1, 12], "end": [1, 32]}, types
+        assert "%error-id%" in types[0]["message"], types
+    return result
+
+
 def verify_store(library):
     entry = "main.tua"
     provider = "state.luau"
@@ -348,6 +367,7 @@ end)
         assert len(parameters) == 2 and "score" in parameters[0]["label"] and "number" in parameters[1]["label"], signal
     report["store"] = verify_store(library)
     report["forwardedTypes"] = verify_forwarded_types(library)
+    report["recoveredPropertyDiagnostics"] = verify_recovered_property_diagnostics(library)
     return report
 
 

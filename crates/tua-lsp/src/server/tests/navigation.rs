@@ -1184,14 +1184,31 @@ print(inspect(false), hp)
     server.send(definition_request(3, uri, &incomplete, "inspect(false)", 0));
     let output = server.output();
 
-    assert!(diagnostic_codes(&last_published_diagnostics(output, uri))
-        .iter()
-        .any(|code| code == "TL0001"));
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(output, uri)),
+        ["TL0001"]
+    );
     assert_definition_text(output, 2, uri, source, "inspect");
     assert_definition_text(output, 3, uri, &incomplete, "inspect");
     assert_eq!(
         response_with_id(output, 2)["result"],
         response_with_id(output, 3)["result"]
+    );
+
+    let with_real_key = incomplete.replace(
+        "local _unfinished = player.",
+        "local invalid = player[\"%error-id%\"]\nlocal _unfinished = player.",
+    );
+    server.send(did_change(uri, &with_real_key, 3));
+    let diagnostics = last_published_diagnostics(server.output(), uri);
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    let key_error = diagnostics
+        .iter()
+        .find(|item| item["code"] == "TL1100")
+        .unwrap();
+    assert_eq!(
+        range_text(&with_real_key, &key_error["range"]),
+        "player[\"%error-id%\"]"
     );
 }
 #[test]

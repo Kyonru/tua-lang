@@ -8432,3 +8432,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `4f92d5e554f9e995b6e72759274f890f97bfc36b108f46162f4a37fecd5ff0b4`.
   `erased-exact.log` SHA
   `322cdbd405116b747e42b82b82529e91e9c3a7363f17389925aff86ee30db6ac`.
+- The editor now suppresses the secondary unknown-property diagnostic
+  for the exact Luau parser recovery node produced by an unfinished member
+  access. The syntax diagnostic and an actual bracketed key with the same
+  spelling remain visible. All 97 selected tests passed. The linked stdio
+  replay retained the same definition, semantic tokens and restored
+  diagnostics. Only the recovery-node diagnostic changed. The pinned
+  native editor controls also passed. Evidence under
+  `native-recovered-property-diagnostics`:
+  `native-editor.json` SHA
+  `a7df93d362f9f3303d6f9faa7ab93f85ac6873b9f12c808fecdb3bd2813103ec`.
+  `linked.log` SHA
+  `fda047802340b58a40c502e0d1802ff71c96f37d48db0899946faf641cfec4da`.
+  `stdio-baseline.json` SHA
+  `906a7175be0e899484f5b92c931027a16bd5ca40b505a4a4ceaa452d5ee11bf3`.
+  `stdio-retained.json` SHA
+  `78162bed8a825b24cdbafaf4d5726d50033ea85e073cca42c34ccb44f1967c68`.
