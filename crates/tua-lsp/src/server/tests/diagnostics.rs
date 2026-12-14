@@ -65,9 +65,16 @@ const PROTOCOL_SIGNATURE_MISMATCH_CASES: &[ProtocolSignatureMismatchCase] = &[
 ];
 
 #[test]
-fn parse_error_after_a_class_points_to_the_original_document_line() {
-    let uri = "file:///tmp/class-followed-by-incomplete-edit.tua";
-    let source = "final class Agent {\n  health: number = 100\n  takeDamage(amount: number): nil { self.health -= amount }\n}\nlocal agent = Agent.new()\nagent:takeDamage(1)\nlocal hp = agent.health\nlocal broken = (\n";
+#[cfg(feature = "luau-migration-spike")]
+fn parse_error_after_a_prototype_points_to_the_original_document_line() {
+    let uri = "file:///tmp/prototype-followed-by-incomplete-edit.luau";
+    let source = r#"local Agent = {}
+Agent.__index = Agent
+function Agent:update()
+  print("update")
+end
+local current =
+"#;
     let output = run_messages(vec![
         did_open(uri, source),
         text_document_diagnostic_request(2, uri),
@@ -75,24 +82,12 @@ fn parse_error_after_a_class_points_to_the_original_document_line() {
     let diagnostics = response_with_id(&output, 2)["result"]["items"]
         .as_array()
         .expect("pull diagnostics should return items");
-    let parse_errors = diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic["code"] == "TL0001")
-        .collect::<Vec<_>>();
-
-    assert!(!parse_errors.is_empty());
-    assert!(
-        parse_errors
-            .iter()
-            .all(|diagnostic| diagnostic["range"]["start"]["line"] == 7),
-        "class lowering must not move parser errors into generated lines: {parse_errors:#?}"
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert_eq!(diagnostics[0]["code"], "TL0001");
+    assert_eq!(
+        diagnostics[0]["range"],
+        json!({"start": {"line": 6, "character": 0}, "end": {"line": 6, "character": 0}})
     );
-    let mut characters = parse_errors
-        .iter()
-        .map(|diagnostic| diagnostic["range"]["start"]["character"].as_u64().unwrap())
-        .collect::<Vec<_>>();
-    characters.sort_unstable();
-    assert_eq!(characters, [13, 15]);
 }
 
 #[test]
@@ -1817,15 +1812,15 @@ final class Missing implements Contracts.Updatable {}
 }
 
 #[test]
-fn class_method_diagnostics_point_to_the_original_error_expression() {
-    let uri = "file:///tmp/class-method-diagnostic.tua";
-    let source = r#"final class Counter {
-  value: number
-
-  init() {
-    self.value = "wrong"
-  }
-}
+#[cfg(feature = "luau-migration-spike")]
+fn prototype_method_diagnostics_point_to_the_original_error_expression() {
+    let uri = "file:///tmp/prototype-method-diagnostic.luau";
+    let source = r#"local Agent = {}
+Agent.__index = Agent
+function Agent.update(self: { hp: number }, damage: number)
+  self.hp = damage .. "hit"
+end
+return Agent
 "#;
     let mut server = TestServer::new();
 
@@ -1833,13 +1828,14 @@ fn class_method_diagnostics_point_to_the_original_error_expression() {
 
     let diagnostic = last_published_diagnostics(server.output(), uri)
         .into_iter()
-        .find(|diagnostic| diagnostic["code"] == "TL1003")
-        .expect("class body mismatch should be published");
+        .find(|diagnostic| diagnostic["code"] == "TL1100")
+        .expect("prototype method body mismatch should be published");
 
-    assert_eq!(diagnostic["range"]["start"]["line"], 4);
-    assert_eq!(diagnostic["range"]["start"]["character"], 17);
-    assert_eq!(diagnostic["range"]["end"]["line"], 4);
-    assert_eq!(diagnostic["range"]["end"]["character"], 24);
+    assert_eq!(diagnostic["range"]["start"]["line"], 3);
+    assert_eq!(
+        range_text(source, &diagnostic["range"]),
+        r#"damage .. "hit""#
+    );
 }
 
 #[test]
@@ -1905,12 +1901,12 @@ fn did_open_rejects_invalid_luau_array_indexed_assignments() {
 }
 
 #[test]
-fn did_open_publishes_nested_type_mismatch_paths_and_leaf_ranges() {
-    let uri = "file:///tmp/nested-type-mismatch.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_publishes_nested_type_mismatches_at_leaf_ranges() {
+    let uri = "file:///tmp/nested-type-mismatch.luau";
     let source = r#"type Animation = { row: number }
 type Config = { animations: { [string]: Animation } }
-local function configure(config: Config)
-  -- The body is irrelevant to this nested type-mismatch fixture.
+local function configure(_config: Config)
 end
 
 configure({
@@ -1925,16 +1921,13 @@ configure({
 
     let diagnostics = last_published_diagnostics(server.output(), uri);
 
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
-    assert_eq!(
-        diagnostics[0]["message"],
-        "type mismatch at config.animations.green.row: expected number, found string"
-    );
-    assert_eq!(diagnostics[0]["range"]["start"]["line"], 8);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 20);
-    assert_eq!(diagnostics[0]["range"]["end"]["line"], 8);
-    assert_eq!(diagnostics[0]["range"]["end"]["character"], 25);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("string") && message.contains("number")));
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], 7);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), r#""two""#);
 }
 
 #[test]
@@ -1967,22 +1960,25 @@ fn did_open_publishes_uninitialized_local_arity_and_compound_diagnostics() {
 }
 
 #[test]
-fn did_open_publishes_inferred_local_reassignment_diagnostics() {
-    let uri = "file:///tmp/reassignment.tua";
-    let output = run_messages(vec![did_open(
-        uri,
-        r#"local score = 10
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_checks_the_refined_type_of_a_reassigned_local() {
+    let uri = "file:///tmp/reassignment.luau";
+    let source = r#"local score = 10
+print(math.sin(score))
 score = "high"
-"#,
-    )]);
-    let diagnostics = published_diagnostics(&output, uri);
+print(math.sin(score))
+"#;
+    let output = run_messages(vec![did_open(uri, source)]);
+    let diagnostics = last_published_diagnostics(&output, uri);
 
-    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
     assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
     assert!(diagnostics[0]["message"]
         .as_str()
-        .is_some_and(|message| message.contains("expected number, found string")));
+        .is_some_and(|message| message.contains("string") && message.contains("number")));
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], 3);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "score");
 }
 
 #[test]
@@ -2296,26 +2292,28 @@ return player
 }
 
 #[test]
-fn did_open_publishes_impossible_comparison_warnings() {
-    let uri = "file:///tmp/comparison.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_publishes_impossible_comparison_errors() {
+    let uri = "file:///tmp/comparison.luau";
     let source = r#"local function recursive(a: string)
   if a == 1 then
     return 1
   end
-  return nil
+  return 0
 end
 recursive("value")
 "#;
     let output = run_messages(vec![did_open(uri, source)]);
     let diagnostics = last_published_diagnostics(&output, uri);
 
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0]["severity"], 2);
-    assert_eq!(diagnostics[0]["code"], "TL1005");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert_eq!(diagnostics[0]["severity"], 1);
+    assert_eq!(diagnostics[0]["code"], "TL1100");
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")
-        .contains("comparison is always false: string and number do not overlap"));
+        .contains("Cannot compare unrelated types"));
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "a == 1");
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -2820,19 +2818,20 @@ fn did_close_removes_document_and_clears_diagnostics() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn reserved_function_names_publish_specific_keyword_diagnostics() {
-    let uri = "file:///tmp/reserved-function-name.tua";
+    let uri = "file:///tmp/reserved-function-name.luau";
     let mut server = TestServer::new();
-    server.send(did_open(uri, "local function end() return 1 end\n"));
+    let source = "local function end()\n  return 1\nend\n";
+    server.send(did_open(uri, source));
     let diagnostics = last_published_diagnostics(server.output(), uri);
-    let diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"] == "reserved keyword `end` cannot be used as a function name"
-        })
-        .expect("reserved keyword diagnostic should be published");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    let diagnostic = &diagnostics[0];
     assert_eq!(diagnostic["code"], "TL0001");
     assert_eq!(diagnostic["severity"], 1);
+    assert!(diagnostic["message"].as_str().is_some_and(|message| message
+        .contains("Expected identifier")
+        && message.contains("'end'")));
     assert_eq!(
         diagnostic["range"]["start"],
         json!({ "line": 0, "character": 15 })
@@ -2878,27 +2877,47 @@ print(a, b, c)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn function_contract_diagnostics_publish_context_and_actionable_ranges() {
-    let uri = "file:///tmp/contracts.tua";
-    let source = "local function dimensions(): (number, number)\n  return 12, 'tall'\nend\nlocal function move(speed: number = 'fast') end\nlocal function draw(width: number, height: number) end\ndraw(12)\n";
+    let uri = "file:///tmp/contracts.luau";
+    let source = r#"local function dimensions(): (number, number)
+  return 12, "tall"
+end
+local function move(speed: number?)
+  local defaultSpeed: number = "fast"
+  return speed or defaultSpeed
+end
+local function draw(_width: number, _height: number)
+end
+draw(12)
+print(move(), dimensions())
+"#;
     let output = run_messages(vec![did_open(uri, source)]);
-    let diagnostics = published_diagnostics(&output, uri);
-    for (fragment, line, start, end) in [
-        ("return value 2 of `dimensions`", 1, 13, 19),
-        ("default for parameter `speed`", 3, 20, 25),
-        ("missing required parameters: `height`", 5, 0, 8),
+    let diagnostics = last_published_diagnostics(&output, uri);
+    assert_eq!(diagnostics.len(), 3, "{diagnostics:#?}");
+    for (fragment, line, text) in [
+        (
+            "'string' could not be converted into 'number'",
+            1,
+            r#""tall""#,
+        ),
+        (
+            "'string' could not be converted into 'number'",
+            4,
+            r#""fast""#,
+        ),
+        ("Function expects 2 arguments", 9, "draw"),
     ] {
         let error = diagnostics
             .iter()
             .find(|diagnostic| {
-                diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains(fragment))
+                diagnostic["code"] == "TL1100"
+                    && diagnostic["range"]["start"]["line"] == line
+                    && diagnostic["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains(fragment))
             })
-            .unwrap_or_else(|| panic!("missing {fragment}: {diagnostics:#?}"));
-        assert_eq!(
-            error["range"],
-            json!({"start": {"line": line, "character": start}, "end": {"line": line, "character": end}})
-        );
+            .unwrap_or_else(|| panic!("missing {fragment} on line {line}: {diagnostics:#?}"));
+        assert_eq!(range_text(source, &error["range"]), text);
     }
 }

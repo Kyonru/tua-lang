@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 555 passes, 87 failures and zero timeouts. It
+  642 cases with 563 passes, 79 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -82,7 +82,8 @@ legacy deletion is authorized by a partial spike.
   and named table type generation. The latest authoring cases cover
   expression extraction and inlining, exact identifier completion edits,
   source documentation refresh and standard completion during incomplete
-  typing.
+  typing. Assignment result-pack checks and authored parser recovery
+  diagnostics passed their focused replays.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9084,3 +9085,31 @@ qualification, and M8 requires a replay using its final HEAD.
   `8d7db14d59a21dafcde34a0dfe2b8312b4d17cd5f8e88184336f4b780e3af7cc`.
   `inventory-comparison.json` SHA
   `8b5e4cc4faf9291bc9856d6226044c00f9dedd270016130ed101607a2c3ab314`.
+- Parser recovery now suppresses the unused-function lint on a zero-width
+  recovery name and the indentation lint on an empty expression at the
+  same parser-error range. The check uses retained AST nodes and the
+  upstream parser sentinel. An actual unused function and an authored
+  indentation warning still appeared in the stdio replay, including an
+  unused function in a buffer awaiting an expression. Local and global
+  reserved function names kept their authored keyword errors, and the
+  EOF after a prototype kept the correct zero-width position. CLI, API
+  and MCP agreed on the reserved name and EOF errors and both authored
+  lints in valid source. Their strict invalid-source mode emitted the
+  syntax error alone. The docs build passed. Seven
+  standard Luau fixtures cover those locations, prototype methods,
+  nested record leaves, the flow type of a reassigned local, unrelated
+  comparisons and function contracts. These use upstream diagnostic
+  wording and severity. The old nested breadcrumb and parameter-specific
+  wording changed to upstream type messages, with the failing authored
+  expression still selected. All 112 selected LSP tests passed. The
+  isolated inventory recovered the seven cases with zero new failures
+  or timeouts, for 563 passes and 79 failures across 642 cases.
+  Evidence under `native-standard-diagnostics/recovery`:
+  `editor-recovery-results.json` SHA
+  `f8fa2756087c24c48c16b9457d914202409b74d5779a0ccd0c3d447384e05e2a`.
+  `recovery-transports.json` SHA
+  `0d918148f5d468e78e1a7ae1e4dbdcdc4addb281af1ae39e317e9a78b3bbc992`.
+  `linked-focused.log` SHA
+  `c7723a41e0460fd66bc5e0f6c322c534f035e824e2204f7b803f2301fd037264`.
+  `inventory-comparison.json` SHA
+  `b59e144054e0658e847509eac06a2c47362d82b180f93f83b95f43cb5a8ddb1f`.

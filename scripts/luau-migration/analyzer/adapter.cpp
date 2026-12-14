@@ -12,6 +12,7 @@
 #include <Luau/Config.h>
 #include <Luau/ConfigResolver.h>
 #include <Luau/Frontend.h>
+#include <Luau/ParseResult.h>
 #include <Luau/Parser.h>
 #include <Luau/ToString.h>
 #include <Luau/TypeArena.h>
@@ -147,7 +148,7 @@ Json diagnostic(const std::string& module, const std::string& origin, const Loca
 bool recoveredPropertyDiagnostic(Frontend& frontend, const TypeError& error)
 {
     const auto property = get<UnknownProperty>(error);
-    if (!property || property->key != "%error-id%")
+    if (!property || property->key != kParseNameError)
         return false;
     const auto source = frontend.getSourceModule(error.moduleName);
     if (!source)
@@ -157,7 +158,34 @@ bool recoveredPropertyDiagnostic(Frontend& frontend, const TypeError& error)
         const auto index = node->as<AstExprIndexName>();
         // The parser already reports the incomplete member. Use its AST
         // recovery node so a real bracketed key still gets checked.
-        return index && index->index == "%error-id%" && index->location == error.location;
+        return index && index->index == kParseNameError && index->location == error.location;
+    });
+}
+
+bool recoveredSyntaxLint(const SourceModule& source, const LintWarning& lint)
+{
+    if (lint.code == LintWarning::Code_MultiLineStatement && lint.location.begin == lint.location.end)
+        return std::any_of(source.parseErrors.begin(), source.parseErrors.end(), [&](const ParseError& error) {
+            return error.getLocation() == lint.location;
+        });
+
+    if (lint.code != LintWarning::Code_FunctionUnused || lint.location.begin != lint.location.end)
+        return false;
+
+    const auto recovery = std::any_of(source.parseErrors.begin(), source.parseErrors.end(), [&](const ParseError& error) {
+        return error.getLocation().begin == lint.location.begin;
+    });
+    if (!recovery)
+        return false;
+
+    const auto ancestry = findAstAncestryOfPosition(source, lint.location.begin, true);
+    return std::any_of(ancestry.begin(), ancestry.end(), [&](AstNode* node) {
+        if (auto local = node->as<AstStatLocalFunction>())
+            return local->name->name == kParseNameError && local->name->location == lint.location;
+        if (auto function = node->as<AstStatFunction>())
+            if (auto name = function->name->as<AstExprGlobal>())
+                return name->name == kParseNameError && name->location == lint.location;
+        return false;
     });
 }
 
@@ -2985,6 +3013,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         const auto lintSource = frontend.getSourceModule(entry);
         const auto assignmentLints = authoredDiagnosticPolicy(session, entry).value("assignmentLints", std::string{});
         auto addLint = [&](const LintWarning& lint, const char* severity) {
+            if (lintSource && recoveredSyntaxLint(*lintSource, lint))
+                return;
             if (lint.code == LintWarning::Code_ImportUnused && usage != session.typeUsage.end() &&
                 usage->second.usedImports.count(lint.location.begin))
                 return;
