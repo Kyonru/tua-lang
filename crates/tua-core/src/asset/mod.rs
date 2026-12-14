@@ -682,7 +682,6 @@ impl AssetIndex {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn shader_contract_models(
         &self,
         excluded_roots: &[PathBuf],

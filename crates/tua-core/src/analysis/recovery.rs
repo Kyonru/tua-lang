@@ -161,7 +161,7 @@ pub(super) fn degraded_signature_help_fallback(
         .flatten()
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(super) fn degraded_semantic_tokens(path: &Path, file: &AnalysisFile) -> Vec<SemanticToken> {
     file.degraded_semantics
         .as_ref()

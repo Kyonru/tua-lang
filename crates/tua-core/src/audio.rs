@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use full_moon::ast::{Expression, Field, FunctionArgs, FunctionCall, TableConstructor};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use full_moon::node::Node;
 
 use crate::ast_utils::{field_chain_before_first_call, string_literal_runtime_bytes, token_text};
@@ -87,7 +87,7 @@ pub struct AudioGraphSource {
     pub span: SourceSpan,
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(crate) fn audio_graph<'a>(parsed: impl IntoIterator<Item = &'a ParsedSource>) -> AudioGraph {
     let mut graph = AudioGraph::default();
     for source in parsed {
@@ -691,7 +691,7 @@ fn named_keys(table: &TableConstructor) -> Vec<String> {
     named_table_fields(table).map(|(name, _)| name).collect()
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_items(config: &TableConstructor, section: &str, system_id: &str) -> Vec<AudioGraphItem> {
     let Some(table) = named_field(config, section).and_then(table_expression) else {
         return Vec::new();
@@ -727,7 +727,7 @@ fn graph_items(config: &TableConstructor, section: &str, system_id: &str) -> Vec
         .collect()
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_field(field: &Field) -> Option<(String, &Expression, SourceSpan)> {
     match field {
         Field::NameKey { key, value, .. } => {
@@ -743,7 +743,7 @@ fn graph_field(field: &Field) -> Option<(String, &Expression, SourceSpan)> {
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_property(expression: &Expression) -> AudioGraphProperty {
     match expression {
         Expression::String(_) => AudioGraphProperty {
@@ -771,7 +771,7 @@ fn graph_property(expression: &Expression) -> AudioGraphProperty {
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_source(expression: &Expression) -> Option<AudioGraphSource> {
     let (start, end) = expression.range()?;
     let span = SourceSpan::from_range(start, end);
@@ -1040,14 +1040,14 @@ fn audio_error(path: &std::path::Path, message: String) -> Diagnostic {
         .with_code(DiagnosticCode::DOMAIN_AUDIO_CONFIG)
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 struct AudioGraphVisitor<'a, 'b> {
     source: &'a ParsedSource,
     graph: &'b mut AudioGraph,
     next_system: usize,
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 impl full_moon::visitors::Visitor for AudioGraphVisitor<'_, '_> {
     fn visit_function_call(&mut self, call: &FunctionCall) {
         let Some(config) = config_from_call(call) else {

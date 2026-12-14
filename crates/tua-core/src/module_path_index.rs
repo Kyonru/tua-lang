@@ -7,7 +7,6 @@ use crate::project_model::{
 };
 use crate::vfs::{module_name_for_path, normalize_path, ModulePathSeparator};
 
-#[cfg(feature = "luau-migration-spike")]
 mod relocation;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -267,7 +266,6 @@ impl ModulePathIndex {
             .flatten()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn luau_workspace_root(&self, path: &Path) -> Option<&Path> {
         self.workspace_for_luau_importer(path)
             .map(|workspace| workspace.root.as_path())
@@ -428,7 +426,6 @@ impl ModulePathIndex {
         })
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn occupies_luau_module_key(
         &self,
         importer: &Path,

@@ -141,7 +141,6 @@ pub(super) fn preserves_payloads(
     preserved_payloads(source, version, false) == preserved_payloads(edited, version, false)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn preserves_luau_payloads(source: &str, edited: &str) -> bool {
     let version = full_moon::ast::LuaVersion::luau();
     preserved_payloads(source, version, true) == preserved_payloads(edited, version, true)

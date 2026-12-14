@@ -88,7 +88,6 @@ pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
         "Create a world with `Scene3D.world()`. Place a box with `world:addBox({ center = ..., size = ... })`. Y points up, and size gives the full dimensions in world units. Pick a surface with `world:raycast(camera:screenRay(x, y), maxDistance)`. Enable `[scene3d]` in tua.toml to bundle the helper when used.",
 };
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn scene3d_type_documentation(name: &str) -> Option<&'static str> {
     use crate::LuaDocAnnotationKind;
     use std::collections::BTreeMap;

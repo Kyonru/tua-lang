@@ -555,7 +555,7 @@ fn build_analysis_file(
                 .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.scope)),
         ))
     };
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     let ecs_index = {
         let _profile = profile::span_for_path("analysis.index.ecs.file", path);
 
@@ -607,9 +607,9 @@ fn build_analysis_file(
         assets,
         inline_shaders,
         usage_index,
-        #[cfg(any(test, not(feature = "luau-migration-spike")))]
+        #[cfg(test)]
         ecs_index,
-        #[cfg(any(test, not(feature = "luau-migration-spike")))]
+        #[cfg(test)]
         object_pool_index: Arc::new(object_pool_index),
         i18n_key_uses: OnceLock::new(),
         i18n_wrapper_key_uses: OnceLock::new(),

@@ -9685,3 +9685,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `171c6c95cafa4673228c22b1675166d320674d29b16d41970a758225c127df04`.
   `lsp-cutover-clippy-final.log` SHA
   `8832af099bcecef0d06bac641db24cf3f5eb1dc814d8989dbb04c122126c0a6b`.
+
+### Core build selection
+
+- Core, CLI and LSP build the pinned native dependency without a language
+  feature switch. The internal project default represents an unmarked
+  manifest. The `language = "luau"` marker and typed conversion diagnostic
+  keep their existing contract. The workspace test binaries linked. All
+  200 CLI integration cases and 126 active CLI library cases passed. The
+  remaining workspace suites are running in `retirement/core-cutover-tests.log`.
+  The legacy Core query, parser and emitter internals still require separate
+  retirement slices.

@@ -54,7 +54,6 @@ fn apply_inline_ignores_before_policy(
 /// Adopted source comments are exact pinned lexer facts. Do not use the
 /// legacy single-line scanner (which cannot distinguish Luau interpolation
 /// and multiline strings), nor expand ranges supplied by upstream.
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn apply_adopted_inline_ignores<'a>(
     path: &Path,
     source: &str,
@@ -136,7 +135,6 @@ pub(crate) fn active_inline_ignore_count(
         .len()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn active_inline_ignore_comment_count<'a>(
     path: &Path,
     source: &str,

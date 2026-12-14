@@ -169,7 +169,7 @@ mkdir -p "$e/m3/formatter-new"
 TUA_LUAU_SPIKE_NATIVE="$e/m2/native-libs/static" \
 TUA_LUAU_FORMATTER_EVIDENCE="$e/m3/formatter-new" \
 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 \
-cargo test --locked --offline -p tua-core --lib --features luau-migration-spike formatter::
+cargo test --locked --offline -p tua-core --lib formatter::
 python3 scripts/luau-migration/lowering/formatter_verify.py \
   --evidence "$e/m3/formatter-new" \
   --operations "$e/m3/native-operations-verify-07/native-operations" \

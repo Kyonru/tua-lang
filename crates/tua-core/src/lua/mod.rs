@@ -512,7 +512,6 @@ pub(crate) fn hover_item(parts: &[String]) -> Option<LuaItem> {
         .and_then(|items| items.iter().find(|item| item.label == name).copied())
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn love_documentation_item(target: &str) -> Option<LuaItem> {
     if let Some((owner, method)) = target.split_once(':') {
         return love_api_extra::type_field_items(owner, method)
@@ -523,7 +522,6 @@ pub(crate) fn love_documentation_item(target: &str) -> Option<LuaItem> {
     hover_item(&parts)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn love_catalog_definition(target: &str) -> Option<(String, String, crate::SourceSpan)> {
     let item = love_documentation_item(target)?;
     let uri = format!(
@@ -609,7 +607,6 @@ pub fn builtin_definition_document(uri: &str) -> Option<String> {
         return crate::analysis::luau_definitions::luau_object_pool_field_document(field)
             .map(|(source, _)| source);
     }
-    #[cfg(feature = "luau-migration-spike")]
     if let Some((owner, field)) = id
         .strip_suffix(".luau")
         .and_then(|name| name.split_once('.'))

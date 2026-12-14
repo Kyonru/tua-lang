@@ -855,7 +855,6 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
         .is_none());
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_statistical_inline_uses_native_local_spans_and_fresh_training_files() {
     let mut host = AnalysisHost::new();
@@ -1014,7 +1013,6 @@ fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
         .is_none());
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_luau_inline_reuses_source_only_recall_and_native_syntax_validation() {
     let mut host = AnalysisHost::new();

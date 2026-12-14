@@ -510,7 +510,6 @@ mod tests {
         assert_eq!(emission.lua.code.matches("require(\"pkg.key\")").count(), 1);
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_emission_native_ffi_composes_resolved_require_identities() {
         let fixture = fixture();

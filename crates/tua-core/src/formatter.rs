@@ -1,13 +1,11 @@
-#[cfg(feature = "luau-migration-spike")]
 mod adopted_luau;
 mod dialogue;
 mod stylua;
-#[cfg(feature = "luau-migration-spike")]
 pub use adopted_luau::{format_luau_source, format_luau_source_on_type, format_luau_source_range};
 
 use std::path::Path;
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::parse_tua_source;
 use crate::{
     parse_lua_source, Diagnostic, ParsedLanguage, ParsedSource, SourcePosition, SourceSpan,
@@ -224,9 +222,9 @@ fn parse_source(
 ) -> Result<ParsedSource, Vec<Diagnostic>> {
     match language {
         ParsedLanguage::Lua => parse_lua_source(path, source),
-        #[cfg(any(test, not(feature = "luau-migration-spike")))]
+        #[cfg(test)]
         ParsedLanguage::Tua => parse_tua_source(path, source),
-        #[cfg(all(not(test), feature = "luau-migration-spike"))]
+        #[cfg(not(test))]
         ParsedLanguage::Tua => Err(vec![crate::project_model::luau_adoption_required(path)]),
     }
 }

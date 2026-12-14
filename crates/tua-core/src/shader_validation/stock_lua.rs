@@ -67,7 +67,6 @@ impl StockLuaLoaderCache {
         facts
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn asset_at_position(
         &mut self,
         file: &VfsFile,
@@ -207,7 +206,6 @@ pub(crate) fn collect_stock_lua_shader_references(
 
 enum LoaderSelection {
     Shaders,
-    #[cfg(feature = "luau-migration-spike")]
     Assets,
 }
 
@@ -215,7 +213,6 @@ impl LoaderSelection {
     fn may_match(&self, source: &str) -> bool {
         match self {
             Self::Shaders => source.contains("newShader") || source.contains("shader"),
-            #[cfg(feature = "luau-migration-spike")]
             Self::Assets => {
                 source.contains("love")
                     || asset::IMPLICIT_ASSET_LOADERS
@@ -228,13 +225,11 @@ impl LoaderSelection {
     fn includes(&self, kind: AssetLoaderKind) -> bool {
         match self {
             Self::Shaders => kind == AssetLoaderKind::Shader,
-            #[cfg(feature = "luau-migration-spike")]
             Self::Assets => true,
         }
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn collect_stock_lua_asset_facts(
     workspace: &ProjectWorkspace,
     index: &AssetIndex,

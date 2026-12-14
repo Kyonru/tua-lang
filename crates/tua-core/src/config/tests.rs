@@ -10,7 +10,10 @@ struct TempDir {
 
 #[test]
 fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
-    assert_eq!(parse_config("").unwrap().language, ProjectLanguage::Legacy);
+    assert_eq!(
+        parse_config("").unwrap().language,
+        ProjectLanguage::Unmarked
+    );
     let retired = parse_config("language = \"legacy\"").unwrap_err();
     assert_eq!((retired.line, retired.column), (1, 12));
     assert!(retired.message.contains("Tua 0.12.0"));
@@ -55,7 +58,7 @@ fn default_config_matches_spec() {
     assert_eq!(
         ProjectConfig::default(),
         ProjectConfig {
-            language: ProjectLanguage::Legacy,
+            language: ProjectLanguage::Unmarked,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -313,7 +316,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
     assert_eq!(
         config,
         ProjectConfig {
-            language: ProjectLanguage::Legacy,
+            language: ProjectLanguage::Unmarked,
             source: PathBuf::from("game"),
             out: PathBuf::from("dist"),
             main: PathBuf::from("love/boot.tua"),

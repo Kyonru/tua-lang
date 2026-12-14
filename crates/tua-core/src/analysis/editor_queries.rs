@@ -1188,7 +1188,7 @@ impl AnalysisSnapshot {
         candidates
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn inlay_hints(&self, path: impl AsRef<Path>) -> Vec<InlayHint> {
         let _profile = profile::span("analysis.query.inlay_hints");
         let path = path.as_ref();
@@ -1214,7 +1214,7 @@ impl AnalysisSnapshot {
         inlay_hints_parsed_source_with_environment(parsed, &facts.environment)
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn inlay_hints_in_range(
         &self,
         path: impl AsRef<Path>,
@@ -1245,7 +1245,7 @@ impl AnalysisSnapshot {
         inlay_hints_parsed_source_with_environment_in_range(parsed, &facts.environment, Some(range))
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
         let path = path.as_ref();
         if self.is_dialogue(path) {

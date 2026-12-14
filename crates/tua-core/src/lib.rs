@@ -8,7 +8,7 @@ mod bounded_queue;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub mod call_hierarchy;
 pub mod check;
 mod classes;
@@ -37,7 +37,7 @@ mod i18n;
 mod save;
 pub use i18n::{LocalizationCell, LocalizationPage, LocalizationRow};
 pub mod ide_db;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub mod inlay_hint;
 pub mod inline_completion;
 mod inline_ignore;
@@ -106,7 +106,7 @@ pub use bundled_runtime::{
     bundled_runtime, bundled_runtime_requirements, is_bundled_runtime_module, BundledRuntime,
     RUNTIMES as BUNDLED_RUNTIMES,
 };
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub use call_hierarchy::{
     call_hierarchy_calls_parsed_source, call_hierarchy_exports_parsed_source,
     call_hierarchy_prepare_parsed_source, call_hierarchy_symbols_parsed_source,
@@ -188,7 +188,7 @@ pub use hover::{hover_parsed_source, hover_tua_source, Hover};
 pub use ide_db::{
     SymbolIndex, SymbolIndexEntry, SymbolIndexExport, SymbolIndexId, SymbolIndexKind,
 };
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub use inlay_hint::{inlay_hints_parsed_source, inlay_hints_tua_source, InlayHint, InlayHintKind};
 pub use inline_completion::{
     CorpusAdoptionResult, CorpusEntryAdoption, CorpusEntryAdoptionStatus, CorpusFileId,

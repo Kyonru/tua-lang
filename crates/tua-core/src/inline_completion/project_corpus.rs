@@ -166,7 +166,6 @@ impl PatternCorpusBuildInput {
         // modules from the current native resolver. A pattern table alone
         // carries no claims about authored bindings or module identities.
         if self.adopted {
-            #[cfg(feature = "luau-migration-spike")]
             let (statistical, native_scope) = if self.include_statistical
                 && self.kind == AnalysisSourceKind::Tua
                 && self.source.len() <= statistical::MAX_SOURCE_BYTES
@@ -196,8 +195,6 @@ impl PatternCorpusBuildInput {
             } else {
                 (None, None)
             };
-            #[cfg(not(feature = "luau-migration-spike"))]
-            let (statistical, native_scope) = (None, None);
             return PatternCorpusBuildOutcome::Built(PatternFileBuild {
                 path: self.path,
                 version: self.version,

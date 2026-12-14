@@ -18,14 +18,14 @@ use crate::{
 };
 
 mod graph;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 mod inspection;
 
 pub use graph::{
     EcsAccessKind, EcsComponent, EcsComponentField, EcsComponentUse, EcsGraph, EcsInsight,
     EcsInsightKind, EcsQuery, EcsQueryKind, EcsSystem,
 };
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(crate) use inspection::{ecs_file_index, ecs_graph, EcsFileIndex};
 
 pub(crate) const MODULE_NAME: &str = "ecs";

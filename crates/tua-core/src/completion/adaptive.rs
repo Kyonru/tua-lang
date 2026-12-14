@@ -143,7 +143,6 @@ impl CompletionAdaptiveStats {
             .retain(|key, _| key.file_scope_hash != file_scope_hash);
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn from_authored_member_uses(
         file_scope_hash: u64,
         uses: &crate::analysis::luau_spike::LuauMemberUses,
@@ -169,7 +168,6 @@ impl CompletionAdaptiveStats {
         statistics
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub fn replace_file_statistics(&mut self, file_scope_hash: u64, observations: Self, now: u64) {
         self.remove_file_observations(file_scope_hash);
         self.merge(observations);

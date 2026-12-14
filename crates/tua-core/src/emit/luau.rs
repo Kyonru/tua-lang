@@ -491,12 +491,10 @@ fn scalar_span(index: &SourcePositionIndex, range: &Range<usize>) -> SourceSpan 
 /// Pure pinned native AST/CST extraction. The native allocation owns its
 /// complete UTF-8 plan and is released before any semantic qualification or
 /// rendering. This bounded parse/compile-legality call never executes source.
-#[cfg(feature = "luau-migration-spike")]
 pub fn extract_luau_operation_plan(source: &str) -> Result<LuauOperationPlan, LuauLoweringError> {
     extract_luau_operation_plan_with_annotations(source, false)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub fn extract_luau_operation_plan_with_annotations(
     source: &str,
     annotations: bool,
@@ -506,7 +504,6 @@ pub fn extract_luau_operation_plan_with_annotations(
 
 /// Parse-only target syntax composition with optional trusted checked Vec2
 /// recipes. The ordinary upstream semantic session remains their sole source.
-#[cfg(feature = "luau-migration-spike")]
 pub(super) fn extract_luau_operation_plan_with_fusions(
     source: &str,
     annotations: bool,
@@ -1375,7 +1372,6 @@ mod tests {
             .is_none());
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_emission_native_ffi_matches_source_backed_plan_and_helper_identities() {
         let fixture: Value = serde_json::from_str(include_str!(
@@ -1799,7 +1795,6 @@ mod tests {
         assert!(emission.lua.provenance.is_empty());
         assert!(emission.generated_at_source_byte(0).is_empty());
     }
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_emission_optional_luacats_comes_from_the_pinned_ast() {
         let source = r#"--!strict

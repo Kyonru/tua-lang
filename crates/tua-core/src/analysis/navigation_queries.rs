@@ -1088,7 +1088,7 @@ impl AnalysisSnapshot {
         Some(parts.join("/"))
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn prepare_call_hierarchy(
         &self,
         path: impl AsRef<Path>,
@@ -1116,7 +1116,7 @@ impl AnalysisSnapshot {
             .unwrap_or_default()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn call_hierarchy_incoming(
         &self,
         path: impl AsRef<Path>,
@@ -1154,7 +1154,7 @@ impl AnalysisSnapshot {
         calls
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn call_hierarchy_outgoing(
         &self,
         path: impl AsRef<Path>,
@@ -2206,7 +2206,7 @@ impl AnalysisSnapshot {
         (!edits.is_empty()).then_some(RenameEdit { edits })
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn call_hierarchy_symbol_for_identity(
         &self,
         path: &Path,
@@ -2221,7 +2221,7 @@ impl AnalysisSnapshot {
             .cloned()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn call_hierarchy_symbol_for_definition(
         &self,
         definition: &Definition,
@@ -2233,7 +2233,7 @@ impl AnalysisSnapshot {
             .cloned()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn resolve_call_hierarchy_target(
         &self,
         current_path: &Path,
@@ -2254,7 +2254,7 @@ impl AnalysisSnapshot {
         }
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn resolve_local_call_symbol(
         &self,
         path: &Path,
@@ -2270,7 +2270,7 @@ impl AnalysisSnapshot {
             .cloned()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn resolve_qualified_call_symbol(
         &self,
         path: &Path,
@@ -2283,7 +2283,7 @@ impl AnalysisSnapshot {
             .cloned()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn resolve_required_module_call_symbol(
         &self,
         current_path: &Path,
@@ -2309,7 +2309,7 @@ impl AnalysisSnapshot {
         self.exported_call_symbol(path, field)
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn exported_call_symbol(
         &self,
         module_path: &Path,
@@ -2338,7 +2338,7 @@ impl AnalysisSnapshot {
             .cloned()
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn receiver_type_name(
         &self,
         path: &Path,
@@ -2384,7 +2384,7 @@ impl AnalysisSnapshot {
             })
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub(super) fn resolve_method_call_symbol(
         &self,
         current_path: &Path,

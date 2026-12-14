@@ -488,7 +488,7 @@ impl AnalysisHost {
         self.project_model.as_ref().is_none_or(|model| {
             model.workspaces().is_empty()
                 || model.workspaces().iter().any(|workspace| {
-                    workspace.config().language == tua_core::ProjectLanguage::Legacy
+                    workspace.config().language == tua_core::ProjectLanguage::Unmarked
                 })
         })
     }
@@ -3367,7 +3367,7 @@ fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<Sou
     model
         .and_then(|model| {
             model.primary_workspace().filter(|workspace| {
-                workspace.config().language == tua_core::ProjectLanguage::Legacy
+                workspace.config().language == tua_core::ProjectLanguage::Unmarked
             })
         })
         .and_then(|workspace| admitted_workspace_source_kind(workspace, path))

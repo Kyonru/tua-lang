@@ -1,12 +1,8 @@
-#[cfg(feature = "luau-migration-spike")]
 #[path = "support/dialogue_example.rs"]
 mod dialogue_example;
-#[cfg(feature = "luau-migration-spike")]
 use std::io::Write;
-#[cfg(feature = "luau-migration-spike")]
 use std::process::{Command, Stdio};
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn dialogue_context_runtime_lifecycle() {
     let emitted = dialogue_example::emit_example("context", &[]);

@@ -1,9 +1,7 @@
 //! Source-backed Luau emission and independent Dialogue runtime artifacts.
 
-#[cfg(any(test, feature = "luau-migration-spike"))]
 use std::path::Path;
 
-#[cfg(feature = "luau-migration-spike")]
 pub mod adopted;
 mod dialogue;
 #[cfg(test)]
@@ -12,13 +10,11 @@ pub(crate) mod lowering;
 pub mod luau;
 
 pub use dialogue::emit_dialogue_source;
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) use dialogue::{emit_dialogue_document, emit_dialogue_document_with_reader};
 #[cfg(test)]
 pub use legacy::*;
 pub use lowering::{LoweringKind, LuaEmission, LuaLineProvenance};
 
-#[cfg(any(test, feature = "luau-migration-spike"))]
 fn luacats_export_class_name(path: &Path) -> String {
     let stem = path
         .file_stem()

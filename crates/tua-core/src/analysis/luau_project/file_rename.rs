@@ -683,7 +683,7 @@ impl super::ProjectSession {
                 (is_runtime_lua && !has_body_scan).then_some(path.to_path_buf())
             })
             .collect::<BTreeSet<_>>();
-        let stock_opaque = if workspace.config().language == crate::ProjectLanguage::Legacy {
+        let stock_opaque = if workspace.config().language == crate::ProjectLanguage::Unmarked {
             opaque.clone()
         } else {
             BTreeSet::new()

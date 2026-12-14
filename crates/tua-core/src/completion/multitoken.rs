@@ -71,7 +71,6 @@ pub(crate) fn complete_multi_token_source(
 }
 
 /// Offer local multi-token edits after validating the edited source with Luau.
-#[cfg(feature = "luau-migration-spike")]
 pub fn complete_luau_multi_token_source(
     source: &str,
     position: SourcePosition,

@@ -18,7 +18,6 @@ pub struct ScopeMap {
     globals: BTreeMap<String, ScopeGlobal>,
     global_writes: BTreeMap<String, Vec<GlobalWrite>>,
     unknown_global_writes: Vec<GlobalWrite>,
-    #[cfg(feature = "luau-migration-spike")]
     stock_local_literals: BTreeMap<ScopeSymbolId, &'static str>,
 }
 
@@ -81,12 +80,10 @@ pub enum ScopeGlobalKind {
 }
 
 impl ScopeMap {
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn stock_local_literal(&self, symbol: ScopeSymbolId) -> Option<&'static str> {
         self.stock_local_literals.get(&symbol).copied()
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn symbol_span_at_position(
         &self,
         symbol: ScopeSymbolId,
@@ -238,7 +235,6 @@ pub(crate) fn stock_lua_scope_map(parsed: &ParsedSource) -> ScopeMap {
     analyze_file_scope(ScopeBuilder::new(parsed, std::iter::empty::<String>()))
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn stock_lua_scope_map_with_literals(parsed: &ParsedSource) -> ScopeMap {
     let mut builder = ScopeBuilder::new(parsed, std::iter::empty::<String>());
     builder.stock_local_literals = Some(BTreeMap::new());
@@ -347,7 +343,6 @@ impl<'a> ScopeBuilder<'a> {
             globals: self.globals,
             global_writes: self.global_writes,
             unknown_global_writes: self.unknown_global_writes,
-            #[cfg(feature = "luau-migration-spike")]
             stock_local_literals: self.stock_local_literals.unwrap_or_default(),
         }
     }

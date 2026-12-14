@@ -197,7 +197,6 @@ pub(crate) fn score_completion_sequence(
     result.unwrap_or_default()
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn rank_checked_completion_sequence(
     query: &mut crate::analysis::luau_spike::LuauQueryResult,
     source: &str,

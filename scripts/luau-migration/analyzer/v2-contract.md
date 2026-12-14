@@ -190,7 +190,7 @@ run the focused core tests under the existing native feature:
 
 ```sh
 TUA_LUAU_SPIKE_NATIVE=<absolute-static-only-library-directory> \
-  cargo test -p tua-core --lib --features luau-migration-spike luau_session_
+  cargo test -p tua-core --lib luau_session_
 ```
 
 Use the static-only directory emitted by the native build. Keeping the shared
@@ -267,7 +267,7 @@ Focused core verification:
 
 ```sh
 TUA_LUAU_SPIKE_NATIVE=<absolute-static-only-library-directory> \
-  cargo test -p tua-core --lib --features luau-migration-spike luau_project_config_
+  cargo test -p tua-core --lib luau_project_config_
 ```
 
 ## Analysis-only imported interfaces

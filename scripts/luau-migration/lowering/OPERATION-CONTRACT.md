@@ -115,7 +115,7 @@ cargo test -p tua-core --lib luau_emission_ --offline
 cargo test -p tua-cli --lib source_map::tests --offline
 # After building the pinned native static libraries:
 TUA_LUAU_SPIKE_NATIVE=<absolute-static-only-library-directory> \
-  cargo test -p tua-core --lib --features luau-migration-spike luau_emission_ --offline
+  cargo test -p tua-core --lib luau_emission_ --offline
 ```
 
 The checked-in `fixtures/native-provenance-plan.json` captures an actual

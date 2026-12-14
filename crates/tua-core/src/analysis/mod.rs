@@ -33,7 +33,7 @@ use crate::folding_range::folding_ranges_source;
 use crate::hir::{HirExportValue, HirModule, HirRequireBinding, HirSymbol, HirSymbolKind};
 use crate::hover::hover_parsed_source_with_environment;
 use crate::ide_db::{SymbolIndexEntry, SymbolIndexKind};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::inlay_hint::{
     inlay_hints_parsed_source_with_environment, inlay_hints_parsed_source_with_environment_in_range,
 };
@@ -49,7 +49,7 @@ use crate::scope::{ScopeDeclarationKind, ScopeGlobalKind, ScopeResolution};
 use crate::selection_range::selection_ranges_source;
 use crate::semantic::{resolve_aliases, SemanticModel};
 use crate::signal::SignalEventIndex;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::signal::{
     bus_label, graph_call_from_mention, graph_event_id, graph_schema_summary, SignalGraph,
     SignalGraphEvent,
@@ -67,9 +67,9 @@ use crate::vfs::{
     module_name_for_path, module_path_without_runtime_suffix, normalize_path, ModulePathSeparator,
     VfsSnapshot, VfsSourceKind, VirtualFileSystem,
 };
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::InlayHint;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::{
     call_hierarchy_calls_parsed_source, call_hierarchy_prepare_parsed_source,
     call_hierarchy_symbols_parsed_source, CallHierarchyCallSite, CallHierarchyCallTarget,
@@ -102,11 +102,11 @@ use crate::{
     TypeExplanationStep, TypeExplanationStepKind, TypedFunction, WorkspaceSymbol,
 };
 use crate::{scope_map_parsed_source, scope_map_parsed_source_with_globals};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::{semantic_tokens_parsed_source, semantic_tokens_tua_source};
 
 mod asset_queries;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 mod audio_queries;
 mod database;
 mod dialogue_conditions;
@@ -116,55 +116,36 @@ mod dialogue_preview;
 mod dialogue_queries;
 mod dialogue_rich;
 mod dialogue_voice;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 mod ecs_queries;
 mod editor_queries;
 mod host;
 mod inspector_queries;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_assets;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_audio;
 pub mod luau_definitions;
-#[cfg(feature = "luau-migration-spike")]
 mod luau_diagnostic_policy;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_dialogue_contracts;
-#[cfg(feature = "luau-migration-spike")]
 mod luau_dialogue_source;
-#[cfg(feature = "luau-migration-spike")]
 mod luau_game_graph;
 pub mod luau_host_modules;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_i18n;
-#[cfg(feature = "luau-migration-spike")]
 mod luau_inspectors;
 pub mod luau_luacats;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_module_graph;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_project;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_project_config;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_shader;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_signal;
-#[cfg(feature = "luau-migration-spike")]
 mod luau_sources;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_spike;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_sprite;
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) mod luau_sprite_schema;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_standalone;
-#[cfg(feature = "luau-migration-spike")]
 pub mod luau_test_discovery;
 mod module_queries;
 mod navigation_queries;
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 mod object_pool_queries;
 mod project_queries;
 mod recovery;
@@ -172,9 +153,7 @@ mod shader_paths;
 mod shader_queries;
 mod shader_unsent;
 mod snapshot;
-#[cfg(feature = "luau-migration-spike")]
 mod stock_lua_navigation;
-#[cfg(feature = "luau-migration-spike")]
 pub use stock_lua_navigation::StockLuaLiteralBinding;
 mod type_explanation_queries;
 
@@ -216,14 +195,11 @@ struct InlineStatisticalScopeEntry {
     pinned_open_document: bool,
 }
 
-#[cfg(feature = "luau-migration-spike")]
 type CachedLuauVfsSnapshot = Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>;
 
 #[derive(Clone, Debug, Default)]
 pub struct AnalysisHost {
-    #[cfg(feature = "luau-migration-spike")]
     luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
-    #[cfg(feature = "luau-migration-spike")]
     luau_vfs_snapshot: CachedLuauVfsSnapshot,
     shader_overlays: BTreeMap<PathBuf, String>,
     stock_lua_loaders: Arc<Mutex<crate::shader_validation::StockLuaLoaderCache>>,
@@ -301,9 +277,9 @@ pub struct AnalysisSnapshot {
     workspace_catalog_indexes: Arc<OnceLock<BTreeMap<PathBuf, crate::i18n::CatalogIndex>>>,
     i18n_result_types: Arc<OnceLock<Arc<BTreeMap<String, Type>>>>,
     workspace_i18n_result_types: Arc<OnceLock<WorkspaceI18nResultTypes>>,
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     call_hierarchy_symbols: Arc<BTreeMap<PathBuf, Vec<CallHierarchySymbol>>>,
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     call_hierarchy_calls: Arc<BTreeMap<PathBuf, Vec<CallHierarchyCallSite>>>,
 }
 
@@ -353,9 +329,9 @@ struct AnalysisFileData {
     assets: Vec<AssetMetadata>,
     inline_shaders: Vec<asset::InlineShader>,
     usage_index: Arc<FileUsageIndex>,
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     ecs_index: Arc<crate::ecs::EcsFileIndex>,
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     object_pool_index: Arc<crate::object_pool::ObjectPoolFileIndex>,
     i18n_key_uses: OnceLock<Vec<crate::i18n::KeyUse>>,
     i18n_wrapper_key_uses: OnceLock<Vec<crate::i18n::WrapperKeyUse>>,
@@ -2540,7 +2516,7 @@ fn byte_for_position_column(line: &str, column: usize) -> usize {
         .unwrap_or(line.len())
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn push_incoming_call(
     calls: &mut Vec<CallHierarchyIncomingCall>,
     from: CallHierarchySymbol,
@@ -2560,7 +2536,7 @@ fn push_incoming_call(
     });
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn push_outgoing_call(
     calls: &mut Vec<CallHierarchyOutgoingCall>,
     to: CallHierarchySymbol,
@@ -2580,7 +2556,7 @@ fn push_outgoing_call(
     });
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn sort_incoming_calls(calls: &mut [CallHierarchyIncomingCall]) {
     for call in calls.iter_mut() {
         sort_source_ranges(&mut call.from_ranges);
@@ -2589,7 +2565,7 @@ fn sort_incoming_calls(calls: &mut [CallHierarchyIncomingCall]) {
     calls.sort_by_key(|call| call_hierarchy_symbol_key(&call.from));
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn sort_outgoing_calls(calls: &mut [CallHierarchyOutgoingCall]) {
     for call in calls.iter_mut() {
         sort_source_ranges(&mut call.from_ranges);
@@ -2598,12 +2574,12 @@ fn sort_outgoing_calls(calls: &mut [CallHierarchyOutgoingCall]) {
     calls.sort_by_key(|call| call_hierarchy_symbol_key(&call.to));
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn sort_source_ranges(ranges: &mut [SourceSpan]) {
     ranges.sort_by_key(source_span_key);
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn source_span_key(span: &SourceSpan) -> (usize, usize, usize, usize) {
     (
         span.start.line,
@@ -2613,17 +2589,17 @@ fn source_span_key(span: &SourceSpan) -> (usize, usize, usize, usize) {
     )
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn same_call_hierarchy_symbol(left: &CallHierarchySymbol, right: &CallHierarchySymbol) -> bool {
     left.path == right.path && left.selection_range == right.selection_range
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn definition_matches_call_symbol(definition: &Definition, symbol: &CallHierarchySymbol) -> bool {
     definition.path == symbol.path && definition.span == symbol.selection_range
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn call_symbol_targets_name(symbol: &CallHierarchySymbol, name: &str) -> bool {
     match &symbol.target {
         CallHierarchySymbolTarget::Local(candidate) => candidate == name,
@@ -2634,7 +2610,7 @@ fn call_symbol_targets_name(symbol: &CallHierarchySymbol, name: &str) -> bool {
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn type_name_from_tua_type(ty: &TuaType) -> Option<String> {
     match ty {
         TuaType::Named(name) if name == "any" => None,
@@ -2661,7 +2637,7 @@ fn type_name_from_tua_type(ty: &TuaType) -> Option<String> {
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn call_hierarchy_symbol_key(
     symbol: &CallHierarchySymbol,
 ) -> (PathBuf, usize, usize, usize, usize) {

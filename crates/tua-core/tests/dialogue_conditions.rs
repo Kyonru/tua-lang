@@ -1,24 +1,18 @@
-#[cfg(feature = "luau-migration-spike")]
 #[path = "support/dialogue_example.rs"]
 mod dialogue_example;
-#[cfg(feature = "luau-migration-spike")]
 use std::io::Write;
-#[cfg(feature = "luau-migration-spike")]
 use std::process::{Command, Stdio};
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn dialogue_conditions_emitted_runtime() {
     run_conditions(false);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn dialogue_conditions_with_identified_events_emitted_runtime() {
     run_conditions(true);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn run_conditions(identified: bool) {
     let source = concat!(
         include_str!("fixtures/dialogue-conditions/lifecycle.lua"),

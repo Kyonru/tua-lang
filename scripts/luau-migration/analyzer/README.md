@@ -202,21 +202,20 @@ The report SHA is
 `aeb1b0af3a574f855a0973ea0e19bddcf3ba795e29ca1bf0778d46dcf3099841`
 (`m1/deps/incremental-build/projection-cache.json`).
 
-## Explicit native preview
+## Pinned native integration
 
 The M1 experiments above remain as feasibility controls. Adopted projects
 use the pinned integration below for checking, portable emission, and
 shared editor, API and MCP queries. Unmarked typed projects receive the
-conversion diagnostic. The migration ledger tracks the remaining stock
-Lua editor and historical test paths.
+conversion diagnostic. The migration ledger tracks retirement and exact
+host qualification.
 
 For a new development machine, prepare the exact archives with
 `prepare_deps.py --deps PATH --fetch`; without `--fetch` the command only
 verifies existing archives. The native build verifies source bytes and
 applies the recorded narrow upstream patches. The resulting static-only
-library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE`. A bare
-`cargo build -p tua-cli` links the pinned frontend. A Core-only or LSP-only
-build still selects its `luau-migration-spike` feature during retirement.
+library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE`. Core,
+LSP and CLI builds all link the pinned frontend.
 
 The production build also applies the pinned generic-for arity correction
 in `upstream-54a2ea0-single-binding-iteration.patch`. The existing solver V2

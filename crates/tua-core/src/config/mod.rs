@@ -158,7 +158,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
-            language: ProjectLanguage::Legacy,
+            language: ProjectLanguage::Unmarked,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),

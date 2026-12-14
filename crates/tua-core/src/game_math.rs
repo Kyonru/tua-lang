@@ -87,12 +87,10 @@ pub(crate) fn all_items() -> impl Iterator<Item = LuaItem> {
         .flat_map(|namespace| items(namespace, ""))
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn qualified_helper(label: &str) -> Option<GameMathHelper> {
     HELPERS.iter().copied().find(|helper| helper.label == label)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn qualified_helper_names() -> impl Iterator<Item = &'static str> {
     HELPERS.iter().map(|helper| helper.label)
 }

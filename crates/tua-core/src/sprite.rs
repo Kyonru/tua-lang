@@ -1,4 +1,3 @@
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) mod luau;
 
 use std::collections::BTreeSet;

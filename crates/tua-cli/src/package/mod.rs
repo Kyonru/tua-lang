@@ -937,13 +937,13 @@ mod tests {
             "tua.toml",
         ] {
             assert!(
-                is_excluded_file(excluded, "tua", tua_core::ProjectLanguage::Legacy),
+                is_excluded_file(excluded, "tua", tua_core::ProjectLanguage::Unmarked),
                 "{excluded}"
             );
         }
         for kept in ["main.lua", "conf.lua", "player.png", "map.json"] {
             assert!(
-                !is_excluded_file(kept, "tua", tua_core::ProjectLanguage::Legacy),
+                !is_excluded_file(kept, "tua", tua_core::ProjectLanguage::Unmarked),
                 "{kept}"
             );
         }
@@ -960,7 +960,7 @@ mod tests {
             &root,
             &root,
             "tua",
-            tua_core::ProjectLanguage::Legacy,
+            tua_core::ProjectLanguage::Unmarked,
             &root.join("dist"),
             &mut entries,
         )

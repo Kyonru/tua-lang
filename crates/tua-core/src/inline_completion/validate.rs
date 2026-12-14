@@ -31,10 +31,7 @@ pub(crate) fn validate(
         baseline_parse_errors,
         &mut |kind, path, source| {
             if input.adopted && kind == AnalysisSourceKind::Tua {
-                #[cfg(feature = "luau-migration-spike")]
                 return native_parse_errors(path, &source);
-                #[cfg(not(feature = "luau-migration-spike"))]
-                return vec![Diagnostic::error(path, 1, 1, NATIVE_VALIDATION_UNAVAILABLE)];
             }
             parse_errors(kind, path, source)
         },
@@ -149,7 +146,6 @@ fn can_parse(input: &InlineCompletionInput<'_>, budget: &InlineCompletionBudget)
         && budget.has_time_for(PARSE_BUDGET.mul_f64(input.source.len() as f64 / cap as f64))
 }
 
-#[cfg(feature = "luau-migration-spike")]
 fn native_parse_errors(path: &std::path::Path, source: &str) -> Vec<Diagnostic> {
     use crate::emit::luau::{
         extract_luau_operation_plan, LuauLoweringDiagnosticOrigin, LuauPlanStatus,

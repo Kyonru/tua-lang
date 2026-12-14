@@ -366,7 +366,6 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub fn record_luau_completion_observations(
         &mut self,
         workspace_root: &Path,
@@ -542,7 +541,6 @@ impl AnalysisHost {
     /// Resolve the bounded set of runtime modules whose packaging depends on
     /// authored stock Lua imports. Use the same admitted path index and stock
     /// literal scanner as native tooling, with no Lua execution or type check.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_lua_required_targets(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -785,7 +783,6 @@ impl AnalysisHost {
     /// Preview static module-reference edits against a hypothetical relocated
     /// module index. The checked project and VFS revision must still be current;
     /// this method cannot run project code or apply edits.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_file_rename_edits(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -830,7 +827,6 @@ impl AnalysisHost {
             )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_module_graph_paths(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -849,7 +845,6 @@ impl AnalysisHost {
 
     /// Parse-only workspace symbol facts from the same retained source
     /// scans as upstream require discovery, with no legacy semantic warm.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_workspace_symbols(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -877,7 +872,6 @@ impl AnalysisHost {
     }
 
     /// Module creation previews from the current retained require resolution.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_missing_require_actions(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -905,7 +899,6 @@ impl AnalysisHost {
     /// parse-only export candidate index and explicit native contract check
     /// share the retained project session; only checked export/return TypeId
     /// identity can authorize a standard erased import.
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
     pub fn luau_type_import_actions(
         &self,
@@ -976,7 +969,6 @@ impl AnalysisHost {
         ))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
     pub fn luau_type_import_completions(
         &self,
@@ -1020,7 +1012,6 @@ impl AnalysisHost {
         ))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
     pub fn luau_value_import_completions(
         &self,
@@ -1073,7 +1064,6 @@ impl AnalysisHost {
         ))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
     fn qualify_luau_type_imports(
         &self,
@@ -1109,7 +1099,6 @@ impl AnalysisHost {
         Ok((targets, contracts))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)]
     fn qualify_luau_imports(
         &self,
@@ -1200,7 +1189,6 @@ impl AnalysisHost {
     /// Project-wide upstream semantic query, with one retained session per
     /// configured workspace. The caller supplies trusted generated catalog
     /// definitions and effective project settings, never legacy type facts.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_project_analysis(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -1225,7 +1213,6 @@ impl AnalysisHost {
     /// Editor recovery is still the same retained upstream Frontend. It
     /// admits upstream parser recovery ASTs after the nonexecution/target
     /// preflight; compiler/build requests retain the strict legality gate.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_editor_analysis(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -1250,7 +1237,6 @@ impl AnalysisHost {
     /// Narrow read-only cursor/document facts without the entry-wide
     /// usage and import/erasure inventory. Domain capture, diagnostics,
     /// source mapping and actual upstream queries are unchanged.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_editor_cursor_analysis(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -1272,7 +1258,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[allow(clippy::too_many_arguments)] // Explicit immutable shared snapshot inputs and query policy.
     fn luau_project_analysis_impl(
         &self,
@@ -1345,7 +1330,6 @@ impl AnalysisHost {
         Ok(analysis)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     fn luau_vfs_snapshot(&self) -> Result<Arc<VfsSnapshot>, super::luau_spike::LuauError> {
         use super::luau_spike::LuauError;
         let versions = self.vfs.source_identity();
@@ -1373,7 +1357,6 @@ impl AnalysisHost {
 
     /// Read-only health from actual completed native requests. No parsing,
     /// type-checking or legacy semantic warm-up is triggered by this call.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_session_health(
         &self,
     ) -> Result<
@@ -1406,7 +1389,6 @@ impl AnalysisHost {
     /// project module index and retained upstream Frontend. Incomplete
     /// dialogue buffers use only their valid recovery imports; no synthetic
     /// document is constructed and no legacy semantic snapshot is involved.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_dialogue_editor_facts(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -1553,7 +1535,6 @@ impl AnalysisHost {
         Ok(result)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_project_semantic_diagnostics(
         &self,
         analysis: &super::luau_project::LuauProjectAnalysis,
@@ -1592,7 +1573,6 @@ impl AnalysisHost {
     /// Standard Luau and hard stock-runtime qualification have a shared
     /// source owner. Build uses semantic diagnostics plus its emitted plan,
     /// avoiding a second extraction just to check target requirements.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn luau_project_diagnostics(
         &self,
         analysis: &super::luau_project::LuauProjectAnalysis,
@@ -1645,7 +1625,7 @@ impl AnalysisHost {
         let live_paths = vfs
             .files()
             .filter(|file| {
-                self.config_for_path(file.path()).language == crate::ProjectLanguage::Legacy
+                self.config_for_path(file.path()).language == crate::ProjectLanguage::Unmarked
             })
             .map(|file| file.path().to_path_buf())
             .collect::<BTreeSet<_>>();
@@ -1783,7 +1763,7 @@ impl AnalysisHost {
             )
         };
         let module_path_index = self.module_path_index(&vfs);
-        #[cfg(any(test, not(feature = "luau-migration-spike")))]
+        #[cfg(test)]
         let (call_hierarchy_symbols, call_hierarchy_calls) = {
             let _profile = profile::span("analysis.index.call_hierarchy");
             let symbols = files
@@ -1860,9 +1840,9 @@ impl AnalysisHost {
             workspace_catalog_indexes: Arc::new(OnceLock::new()),
             i18n_result_types: Arc::new(OnceLock::new()),
             workspace_i18n_result_types: Arc::new(OnceLock::new()),
-            #[cfg(any(test, not(feature = "luau-migration-spike")))]
+            #[cfg(test)]
             call_hierarchy_symbols: Arc::new(call_hierarchy_symbols),
-            #[cfg(any(test, not(feature = "luau-migration-spike")))]
+            #[cfg(test)]
             call_hierarchy_calls: Arc::new(call_hierarchy_calls),
         };
 
@@ -1894,7 +1874,6 @@ impl AnalysisHost {
 
     pub(crate) fn detached_clone_for_ephemeral_analysis(&self) -> Self {
         let mut detached = self.clone();
-        #[cfg(feature = "luau-migration-spike")]
         {
             detached.luau_projects = Arc::new(Mutex::new(Default::default()));
             detached.luau_vfs_snapshot = Arc::new(Mutex::new(None));
@@ -2505,7 +2484,7 @@ impl AnalysisHost {
             .map(|facts| facts.as_ref().clone())
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn current_file_inlay_hints(
         &self,
         path: impl AsRef<Path>,
@@ -2557,7 +2536,6 @@ impl AnalysisHost {
     }
 
     /// Resolve authored stock Lua require links without checking the project.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_lua_document_links(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -2591,7 +2569,6 @@ impl AnalysisHost {
     }
 
     /// Cursor queries on source-backed LuaCATS type names and generic binders.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_lua_annotation_query(
         &self,
         path: &Path,
@@ -2611,7 +2588,6 @@ impl AnalysisHost {
         )
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_lua_semantic_tokens(&self, path: &Path) -> Option<Vec<SemanticToken>> {
         let (_, parsed) = self.stock_lua_document(path)?;
         Some(super::stock_lua_navigation::semantic_tokens(
@@ -2620,7 +2596,6 @@ impl AnalysisHost {
     }
 
     /// Literal local hints for an authored Lua body outside Luau's grammar.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_lua_literal_inlay_hints(
         &self,
         path: &Path,
@@ -2633,7 +2608,6 @@ impl AnalysisHost {
     }
 
     /// Authored lexical names in stock LuaJIT syntax outside Luau's grammar.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_luajit_lexical_query(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -2660,7 +2634,6 @@ impl AnalysisHost {
 
     /// Exact scalar initializers of unreassigned locals in stock LuaJIT
     /// documents that need the stock syntax parser.
-    #[cfg(feature = "luau-migration-spike")]
     pub fn stock_luajit_literal_binding(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -2684,7 +2657,6 @@ impl AnalysisHost {
         Ok(binding)
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn needs_stock_luajit_lexical_facts(
         &self,
         workspace: &crate::ProjectWorkspace,
@@ -2853,7 +2825,7 @@ impl AnalysisHost {
         }
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
         let path = normalize_path(path.as_ref());
         let Some(file) = self.current_analysis_file(&path) else {
@@ -3069,9 +3041,6 @@ impl AnalysisHost {
     }
 
     fn native_inline_pattern_targets(&self, _path: &Path) -> Option<BTreeSet<PathBuf>> {
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return None;
-        #[cfg(feature = "luau-migration-spike")]
         {
             let path = _path;
             let version = self.vfs.source_version(path)?;
@@ -3097,9 +3066,6 @@ impl AnalysisHost {
     ) -> Option<crate::PreparedInlineCompletion> {
         let path = normalize_path(path.as_ref());
         let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
-        if adopted && !cfg!(feature = "luau-migration-spike") {
-            return None;
-        }
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
         let baseline_parse_errors = (!adopted)

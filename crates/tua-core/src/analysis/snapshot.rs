@@ -677,7 +677,7 @@ impl AnalysisSnapshot {
         self.symbol_index.workspace_symbols(query)
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn signal_graph(&self) -> SignalGraph {
         let mut events = self
             .usage_index

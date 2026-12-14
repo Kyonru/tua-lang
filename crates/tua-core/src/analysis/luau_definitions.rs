@@ -729,7 +729,6 @@ fn generate_vec2(source: &mut String) -> Result<(), String> {
 
 /// Busted's test-only upstream environment uses the existing authoritative
 /// LuaAssert/test host catalog. The production global scope stays unchanged.
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn generate_busted_definitions() -> Result<String, String> {
     use crate::Type;
     let substitutions = BTreeMap::new();
@@ -1878,7 +1877,6 @@ pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<Str
     Ok(source)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub fn project_luau_settings(config: &crate::ProjectConfig) -> super::luau_spike::LuauSettings {
     use super::luau_spike::{LuauDomainProjection, LuauNativeDomain, LuauSettings};
     let mut native_domains = BTreeSet::from([LuauNativeDomain::Store, LuauNativeDomain::Game]);
@@ -1937,7 +1935,6 @@ mod tests {
         assert!(!source.contains("declare love:"));
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_native_ordinary_helpers() {
         use crate::analysis::luau_spike::{LuauDiagnosticSeverity, LuauStatus};
@@ -2087,7 +2084,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_object_pool_actual_context_and_cross_module_overlay() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -2206,7 +2202,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert_eq!(metrics.received_sources, 1, "{metrics:?}");
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_save_actual_context_and_historical_overlay() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -2339,7 +2334,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert_eq!(metrics.received_sources, 1, "{metrics:?}");
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_state_machine_actual_context_and_overlay() {
         use crate::analysis::luau_spike::{
@@ -2526,7 +2520,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert_eq!(metrics.received_sources, 1, "{metrics:?}");
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_behavior_tree_actual_context_ecs_and_overlay() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -2669,7 +2662,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_input_actual_names_packs_and_overlay() {
         use crate::analysis::luau_spike::{
@@ -2814,7 +2806,6 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert_eq!(metrics.received_sources, 1, "{metrics:?}");
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_love_keyboard_and_input_joystick_actual_contracts() {
         use crate::analysis::luau_spike::LuauStatus;
@@ -2887,7 +2878,6 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_stock_overloads_and_read_only_scene_inputs() {
         use crate::analysis::luau_spike::{LuauDiagnosticOrigin, LuauStatus};
@@ -3009,7 +2999,6 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
         );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_audio_actual_context_and_overlay() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -3195,7 +3184,6 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_shaderscan_actual_callbacks_and_nullable_overlay() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -3379,7 +3367,6 @@ return wave
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_project_checks_generated_catalog_with_actual_native_engine() {
         use crate::analysis::luau_spike::LuauStatus;
@@ -3487,7 +3474,6 @@ return point
         assert_eq!(warm.analysis.diagnostics, facts.analysis.diagnostics);
         assert_eq!(warm.requires, facts.requires);
     }
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_game_catalog_love_conf_actual_initial_state_and_disable() {
         use crate::analysis::luau_spike::{LuauQuery, LuauStatus};

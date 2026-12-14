@@ -1,12 +1,9 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=TUA_LUAU_SPIKE_NATIVE");
-    if std::env::var_os("CARGO_FEATURE_LUAU_MIGRATION_SPIKE").is_none() {
-        return;
-    }
     // Link the explicitly prepared pinned frontend. Cargo does not download
-    // or compile Luau, and the CLI always enables this dependency.
+    // or compile Luau.
     let directory = std::env::var("TUA_LUAU_SPIKE_NATIVE")
-        .expect("prepare the pinned M1 libraries and set TUA_LUAU_SPIKE_NATIVE");
+        .expect("prepare the pinned Luau libraries and set TUA_LUAU_SPIKE_NATIVE");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
     let archive_names = [
         "tua_luau_spike",

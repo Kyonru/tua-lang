@@ -20,7 +20,6 @@ pub const LANGUAGE_CONTRACT: &str = include_str!("../../../llms.txt");
 // The normal Luau contract is generated from docs/llms.txt.
 const LEGACY_LANGUAGE_CONTRACT: &str =
     include_str!("../../../docs/plans/legacy-model-contract.txt");
-#[cfg(feature = "luau-migration-spike")]
 mod adopted;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

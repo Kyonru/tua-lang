@@ -565,7 +565,7 @@ impl SignalEventIndex {
         diagnostics
     }
 
-    #[cfg(any(test, not(feature = "luau-migration-spike")))]
+    #[cfg(test)]
     pub fn grouped_events(&self) -> Vec<Vec<&IndexedSignalEvent>> {
         self.groups
             .keys()
@@ -709,7 +709,7 @@ pub struct SignalGraph {
     pub events: Vec<SignalGraphEvent>,
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(crate) fn graph_call_from_mention(
     path: PathBuf,
     mention: SignalEventMention,
@@ -747,7 +747,7 @@ pub(crate) fn graph_call_from_mention(
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(crate) fn graph_schema_summary(
     events: &[&IndexedSignalEvent],
 ) -> (Option<Vec<SignalGraphParameter>>, bool) {
@@ -804,7 +804,7 @@ pub(crate) fn graph_schema_summary(
     )
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_parameters(parameters: Vec<TypedParameter>) -> Vec<SignalGraphParameter> {
     parameters
         .into_iter()
@@ -816,7 +816,7 @@ fn graph_parameters(parameters: Vec<TypedParameter>) -> Vec<SignalGraphParameter
         .collect()
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn graph_call_role(method: &str) -> SignalGraphCallRole {
     match method {
         "declare" => SignalGraphCallRole::Declaration,
@@ -1544,7 +1544,7 @@ pub(crate) fn bus_label(identity: &SignalBusIdentity, receiver_parts: &[String])
     }
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 pub(crate) fn graph_event_id(identity: &SignalBusIdentity, name: &str) -> String {
     let definition = identity
         .root_definition

@@ -1,6 +1,6 @@
 [package]
 name = "tua-core"
-description = "Compiler, semantic analysis, and editor intelligence for the Tua typed Lua language"
+description = "Luau analysis, editor intelligence, and Lua emission for Tua"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,7 +15,6 @@ path = "src/lib.rs"
 
 [features]
 default = []
-luau-migration-spike = []
 test-fixture = ["dep:sha2"]
 
 [[example]]

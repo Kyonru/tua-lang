@@ -91,7 +91,6 @@ pub struct LuaCatsProjection {
     pub origins: Vec<LuaCatsOrigin>,
     pub annotations: Vec<LuaDocAnnotation>,
     pub annotation_diagnostics: Vec<Diagnostic>,
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) requires: Vec<super::luau_spike::LuauProjectedRequire>,
     pub(crate) body_insertions: Arc<Vec<LuauGeneratedDataInsertion>>,
 }
@@ -364,7 +363,6 @@ struct Alias {
 
 struct ImportedNamespace {
     literal: String,
-    #[cfg(feature = "luau-migration-spike")]
     literal_source: Range<usize>,
     call_source: Range<usize>,
     visible: usize,
@@ -442,7 +440,6 @@ fn imported_namespaces(extractor: &Extractor<'_>) -> BTreeMap<String, ImportedNa
                 name,
                 ImportedNamespace {
                     literal,
-                    #[cfg(feature = "luau-migration-spike")]
                     literal_source: extractor.coordinates.node(token)?,
                     call_source: extractor.coordinates.node(call)?,
                     visible: extractor.coordinates.node(assignment)?.end,
@@ -2381,7 +2378,6 @@ fn project_parsed_interface(
     writer.text("Module()\n");
     let mut source = String::from("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
     let mut require_origins = Vec::new();
-    #[cfg(feature = "luau-migration-spike")]
     let mut requires = Vec::new();
     for prefix in &writer.used_imports {
         let import = &writer.imported_namespaces[prefix];
@@ -2389,10 +2385,8 @@ fn project_parsed_interface(
         write!(source, "local {} = ", import.generated_name).expect("write to string");
         let call_start = source.len();
         source.push_str("require(");
-        #[cfg(feature = "luau-migration-spike")]
         let literal_start = source.len();
         source.push_str(&string_literal(&import.literal));
-        #[cfg(feature = "luau-migration-spike")]
         requires.push(super::luau_spike::LuauProjectedRequire {
             literal: import.literal.clone(),
             authored: import.literal_source.clone(),
@@ -2428,7 +2422,6 @@ fn project_parsed_interface(
         origins: require_origins,
         annotations: parsed.lua_doc_annotations.clone(),
         annotation_diagnostics: parsed.lua_doc_diagnostics.clone(),
-        #[cfg(feature = "luau-migration-spike")]
         requires,
         body_insertions: Arc::new(body_insertions),
     })
@@ -3466,7 +3459,6 @@ return Module
         ));
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luacats_generated_interfaces_drive_actual_upstream_checking() {
         use crate::analysis::luau_spike::{

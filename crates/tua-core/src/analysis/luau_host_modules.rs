@@ -1220,7 +1220,6 @@ mod tests {
         assert!(find(&jit, "io").members["read"].ty.contains("\"*L\""));
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn luau_host_modules_actual_native_signatures_and_require_identity() {
         use crate::analysis::luau_spike::{

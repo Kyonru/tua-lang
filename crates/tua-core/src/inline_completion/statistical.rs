@@ -79,7 +79,6 @@ impl StatisticalScopeFacts {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn from_native_scope(locals: Vec<[usize; 2]>, valid_through: usize) -> Self {
         Self {
             native_spans: Some(Arc::new(locals)),

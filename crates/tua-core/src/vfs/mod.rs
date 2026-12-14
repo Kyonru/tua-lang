@@ -58,7 +58,6 @@ pub struct VfsSnapshot {
     files: BTreeMap<PathBuf, VfsFile>,
     /// Identity of the exact immutable effective-source version map. Cloned
     /// VFS instances share it until a mutation creates a new COW map.
-    #[cfg(feature = "luau-migration-spike")]
     source_identity: Arc<BTreeMap<PathBuf, VfsSourceVersion>>,
 }
 
@@ -479,7 +478,6 @@ impl VirtualFileSystem {
         VfsSnapshot {
             options: self.options.clone(),
             files,
-            #[cfg(feature = "luau-migration-spike")]
             source_identity,
         }
     }
@@ -541,7 +539,6 @@ impl VirtualFileSystem {
 }
 
 impl VfsSnapshot {
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn source_identity(&self) -> &Arc<BTreeMap<PathBuf, VfsSourceVersion>> {
         &self.source_identity
     }

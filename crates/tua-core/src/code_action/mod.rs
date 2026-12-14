@@ -10,7 +10,7 @@ use full_moon::tokenizer::{TokenReference, TokenType};
 use full_moon::visitors::Visitor;
 
 use crate::ast_utils::{plain_field_chain_from_expression, plain_field_chain_from_var};
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 use crate::inlay_hints_parsed_source;
 use crate::inline_ignore::{active_inline_ignore_count, line_comment_start, parse_code};
 use crate::love_callback;
@@ -140,7 +140,7 @@ pub(crate) fn code_actions_parsed_source_with_kinds_and_diagnostics_config(
             actions.extend(extract_expression_actions(parsed, range));
             actions.extend(inline_simple_local_actions(parsed, range));
             actions.extend(table_type_generation_actions(parsed, range));
-            #[cfg(any(test, not(feature = "luau-migration-spike")))]
+            #[cfg(test)]
             actions.extend(add_missing_local_annotation_actions(parsed, range));
         }
     }
@@ -344,7 +344,6 @@ fn diagnostic_suppression_actions(
     actions
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn checked_diagnostic_suppression_actions<'a>(
     path: &Path,
     source: &str,
@@ -2148,7 +2147,7 @@ fn export_class_instance_type_actions(parsed: &ParsedSource, range: AssistRange)
         .collect()
 }
 
-#[cfg(any(test, not(feature = "luau-migration-spike")))]
+#[cfg(test)]
 fn add_missing_local_annotation_actions(parsed: &ParsedSource, range: AssistRange) -> Vec<Assist> {
     inlay_hints_parsed_source(parsed)
         .unwrap_or_default()

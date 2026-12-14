@@ -1,8 +1,7 @@
 //! Shared source classification for the project and analysis model.
 //!
-//! Language selection belongs to the project, not filename heuristics. The
-//! explicit Luau classifier is additive during the migration; unconverted
-//! projects retain their existing configured extension and Lua behavior.
+//! The project marker controls typed source admission. Unmarked projects
+//! use their configured extension to identify files that need conversion.
 
 use std::path::Path;
 
@@ -14,7 +13,7 @@ use crate::vfs::VfsSourceKind;
 pub enum ProjectLanguage {
     #[default]
     #[serde(skip_deserializing)]
-    Legacy,
+    Unmarked,
     Luau,
 }
 
@@ -150,19 +149,27 @@ mod tests {
     }
 
     #[test]
-    fn legacy_classification_does_not_implicitly_adopt_luau() {
+    fn unmarked_classification_identifies_configured_conversion_inputs() {
         assert_eq!(
-            classify_source_path(Path::new("src/player.luau"), ProjectLanguage::Legacy, "tua"),
+            classify_source_path(
+                Path::new("src/player.luau"),
+                ProjectLanguage::Unmarked,
+                "tua"
+            ),
             ProjectSourceKind::Other
         );
         assert_eq!(
-            classify_source_path(Path::new("src/player.lua"), ProjectLanguage::Legacy, "lua"),
+            classify_source_path(
+                Path::new("src/player.lua"),
+                ProjectLanguage::Unmarked,
+                "lua"
+            ),
             ProjectSourceKind::Typed
         );
         assert_eq!(
             classify_source_path(
                 Path::new("src/player.d.tua"),
-                ProjectLanguage::Legacy,
+                ProjectLanguage::Unmarked,
                 "tua"
             ),
             ProjectSourceKind::Declaration
