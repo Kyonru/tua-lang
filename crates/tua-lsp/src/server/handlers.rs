@@ -4367,6 +4367,7 @@ impl LspServer {
                 );
             }
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         if completion_request_is_invoked(message) {
             if let Some((position, mut completions)) = self
                 .analysis
@@ -6655,6 +6656,7 @@ fn rejected_inline_completion(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn completion_request_is_invoked(message: &Value) -> bool {
     message
         .get("params")

@@ -1287,6 +1287,7 @@ missing_requires = true
 }
 
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn class_instance_export_action_feeds_type_auto_import_completion() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml

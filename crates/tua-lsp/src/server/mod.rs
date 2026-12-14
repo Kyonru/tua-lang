@@ -1,4 +1,5 @@
 mod analysis;
+#[cfg(not(feature = "luau-migration-spike"))]
 mod auto_import;
 mod capabilities;
 mod completion_response_cache;

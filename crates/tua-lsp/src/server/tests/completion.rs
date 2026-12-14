@@ -1872,6 +1872,7 @@ return Functions
     assert!(!completion_labels(server.output(), 7).contains(&"makeEnemy"));
 }
 #[test]
+#[cfg(not(feature = "luau-migration-spike"))]
 fn completion_reuses_existing_import_alias_for_auto_import() {
     let temp = TempProject::new("auto-import-existing-import-alias");
     let main = r#"local Functions = import("./player")

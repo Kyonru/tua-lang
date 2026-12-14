@@ -8117,3 +8117,33 @@ qualification, and M8 requires a replay using its final HEAD.
   `d8d45422e8fa6229a659ca51bea905fa44630f94f1acf7a334a963d98cb37c90`.
   `native-standalone-deterministic-inline/qualified.json` SHA
   `165828bbca0bd2e92033bb6fbe3b0eb0dfc8d01932431c390821f34826b695cd`.
+- The shipping language server now uses the checked Core import queries
+  for value and type completions and import fixes. Its snapshots no longer
+  copy workspace state for the old auto-import adapter. Seventeen native
+  editor cases passed, including completion and resolve for an existing
+  runtime alias and re-exported types, a new import, exact type quick fixes,
+  and the separate TOML and Dialogue routes. The two historical fixtures
+  for `import` and `final class` stay in the featureless reference suite.
+  The standard Luau controls use `require` to reuse a namespace and a
+  checked export contract for the equivalent erased type import. The
+  featureless tests type-checked. Linking their debug build hit the local
+  disk limit. Stdio applied the new and existing namespace edits and
+  the type-only fix. Both projects formatted, checked and built, and
+  Lua 5.1 and LuaJIT each observed `7`. The type-only project emits no
+  require for its declaration module. Two superseded debug executables
+  were removed after preserving their digests and qualification reports.
+  `native-auto-import-retirement/linked-retry.log` SHA
+  `b88b0b629717503c58993455d05d982fc27758f10e4f95725bcc445da60e23b6`.
+  `native-auto-import-retirement/qualified/stdio-and-runtime.json` SHA
+  `5a5996d71ec0e88db075def23defb22fec75dd2389f97ca27f20b56f59e370f3`.
+  `native-auto-import-retirement/historical-check.log` SHA
+  `b40d3785076710425c2e90b2d32331d4248730238fbcc8e88d95433216283f02`.
+- The imported LuaCATS generic editor fixture now has a standard Luau
+  stdio control. Generic function hover, the instantiated `string` local,
+  source navigation into the Lua provider and `label: string` completion
+  after an unsaved incomplete edit all pass. Signature help still shows
+  the general `<T>(value: T) -> T` declaration at the concrete call. The
+  historical signature fixture expects the checked call's string
+  instantiation, which needs a separate qualification.
+  `native-imported-luacats-generic/baseline.json` SHA
+  `ee1eb30c5cf59d092eaa622edf07e85eedb735526cba284264644e079a082752`.

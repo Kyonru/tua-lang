@@ -4,29 +4,32 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::ModuleDependencyGraph;
 #[cfg(feature = "luau-migration-spike")]
 use tua_core::ProjectConfig;
+#[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    require_bindings_for_parsed_source, AnalysisCacheStats, AnalysisHost as CoreAnalysisHost,
-    AnalysisSnapshot as CoreAnalysisSnapshot, AnalysisSourceKind, AnalysisWarmPriority,
-    AssetInventory, AssetLoaderKind, CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
+    require_bindings_for_parsed_source, ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource,
+};
+use tua_core::{
+    AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
+    AnalysisSourceKind, AnalysisWarmPriority, AssetInventory, AssetLoaderKind,
+    CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
     CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
     CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, Completion,
     CompletionAdaptiveStats, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange,
     FormatOptions, InlayHint, InspectorItem, ModelCompletionContext, ModelCompletionValidation,
-    ModelCompletionValidationRequest, ModuleLink, ModuleSpecifierKind, ParsedSource,
-    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
-    ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference, RenameEdit, RenameTarget,
-    RetrievalLimits, SelectionRange, SemanticToken, SignalGraph, SignatureHelp, SourcePosition,
-    SourceSpan, TextEdit, TypeExplanation, VfsSourceKind, WorkspaceSymbol,
+    ModelCompletionValidationRequest, ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput,
+    PatternCorpusStats, PreparedInlineCompletion, ProjectModel, ProjectModelOptions,
+    ProjectWorkspace, Reference, RenameEdit, RenameTarget, RetrievalLimits, SelectionRange,
+    SemanticToken, SignalGraph, SignatureHelp, SourcePosition, SourceSpan, TextEdit,
+    TypeExplanation, VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
     ProjectOutputOwnership, MANIFEST as BUILD_MANIFEST,
 };
 
+#[cfg(not(feature = "luau-migration-spike"))]
 use super::auto_import::{
     auto_import_completion, identifier_prefix_at, type_auto_import_plan, unique_import_alias,
     AutoImportCandidate,
@@ -45,6 +48,7 @@ use tua_core::analysis::{luau_spike::LuauError, luau_standalone::StandaloneLuauD
 #[path = "analysis_file_rename.rs"]
 mod file_rename;
 
+#[cfg(not(feature = "luau-migration-spike"))]
 const MIN_AUTO_IMPORT_PREFIX_CHARS: usize = 2;
 
 #[derive(Clone, Default)]
@@ -165,8 +169,11 @@ impl ShaderBatch {
 #[derive(Clone, Debug)]
 pub(super) struct AnalysisSnapshot {
     core: CoreAnalysisSnapshot,
+    #[cfg(not(feature = "luau-migration-spike"))]
     workspace_folders: Vec<PathBuf>,
+    #[cfg(not(feature = "luau-migration-spike"))]
     settings: WorkspaceSettings,
+    #[cfg(not(feature = "luau-migration-spike"))]
     project_model: Option<ProjectModel>,
 }
 
@@ -263,13 +270,16 @@ impl AnalysisHost {
 
     pub(super) fn snapshot(
         &self,
-        workspace_folders: &[PathBuf],
-        settings: &WorkspaceSettings,
+        _workspace_folders: &[PathBuf],
+        _settings: &WorkspaceSettings,
     ) -> AnalysisSnapshot {
         AnalysisSnapshot {
             core: self.core.snapshot(),
-            workspace_folders: self.effective_workspace_folders(workspace_folders),
-            settings: settings.clone(),
+            #[cfg(not(feature = "luau-migration-spike"))]
+            workspace_folders: self.effective_workspace_folders(_workspace_folders),
+            #[cfg(not(feature = "luau-migration-spike"))]
+            settings: _settings.clone(),
+            #[cfg(not(feature = "luau-migration-spike"))]
             project_model: self.project_model.clone(),
         }
     }
@@ -1820,13 +1830,16 @@ impl AnalysisHost {
 
     pub(super) fn cached_snapshot(
         &self,
-        workspace_folders: &[PathBuf],
-        settings: &WorkspaceSettings,
+        _workspace_folders: &[PathBuf],
+        _settings: &WorkspaceSettings,
     ) -> Option<AnalysisSnapshot> {
         Some(AnalysisSnapshot {
             core: self.core.cached_snapshot()?,
-            workspace_folders: self.effective_workspace_folders(workspace_folders),
-            settings: settings.clone(),
+            #[cfg(not(feature = "luau-migration-spike"))]
+            workspace_folders: self.effective_workspace_folders(_workspace_folders),
+            #[cfg(not(feature = "luau-migration-spike"))]
+            settings: _settings.clone(),
+            #[cfg(not(feature = "luau-migration-spike"))]
             project_model: self.project_model.clone(),
         })
     }
@@ -1851,6 +1864,7 @@ impl AnalysisHost {
             .count()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn fast_identifier_completion_for_uri(
         &self,
         uri: &str,
@@ -3157,6 +3171,7 @@ impl AnalysisHost {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn position_is_inside_open_table(source: &str, position: SourcePosition) -> bool {
     let Some(cursor) = byte_offset_for_position(source, position) else {
         return false;
@@ -3203,6 +3218,7 @@ fn position_is_inside_open_table(source: &str, position: SourcePosition) -> bool
     depth > 0
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn byte_offset_for_position(source: &str, position: SourcePosition) -> Option<usize> {
     let mut offset = 0usize;
 
@@ -3230,6 +3246,7 @@ fn byte_offset_for_position(source: &str, position: SourcePosition) -> Option<us
     None
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn identifier_completion_position(source: &str, position: SourcePosition) -> SourcePosition {
     let Some(line) = source_line_at(source, position.line) else {
         return position;
@@ -3253,6 +3270,7 @@ fn identifier_completion_position(source: &str, position: SourcePosition) -> Sou
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn is_member_access_completion_prefix(source: &str, position: SourcePosition) -> bool {
     let Some(line) = source_line_at(source, position.line) else {
         return false;
@@ -3273,6 +3291,7 @@ fn is_member_access_completion_prefix(source: &str, position: SourcePosition) ->
     previous > 0 && matches!(bytes[previous - 1], b'.' | b':')
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn source_line_at(source: &str, line: usize) -> Option<&str> {
     source
         .split('\n')
@@ -3280,14 +3299,17 @@ fn source_line_at(source: &str, line: usize) -> Option<&str> {
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn column_for_byte(line: &str, byte: usize) -> usize {
     line[..byte.min(line.len())].chars().count() + 1
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn is_identifier_continue_byte(byte: u8) -> bool {
     byte == b'_' || byte.is_ascii_alphanumeric()
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn byte_for_column(line: &str, column: usize) -> usize {
     let target = column.saturating_sub(1);
 
@@ -3497,11 +3519,17 @@ impl AnalysisSnapshot {
             return Vec::new();
         }
 
-        let mut completions = self.core.completion(path, position);
-        self.augment_auto_import_completions(path, position, &mut completions);
+        let completions = self.core.completion(path, position);
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let completions = {
+            let mut completions = completions;
+            self.augment_auto_import_completions(path, position, &mut completions);
+            completions
+        };
         completions
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn augment_auto_import_completions(
         &self,
         path: &Path,
@@ -3526,6 +3554,7 @@ impl AnalysisSnapshot {
         }
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn type_auto_import_completions(
         &self,
         path: &Path,
@@ -3635,6 +3664,7 @@ impl AnalysisSnapshot {
             })
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn auto_import_completions(
         &self,
         path: &Path,
@@ -3806,14 +3836,20 @@ impl AnalysisSnapshot {
         diagnostics: &[Diagnostic],
         requested_kinds: &[tua_core::AssistKind],
     ) -> Vec<CodeAction> {
-        let mut actions = self.type_import_code_actions(path, range, diagnostics, requested_kinds);
-        actions.extend(
-            self.core
-                .code_actions(path, range, diagnostics, requested_kinds),
-        );
+        let actions = self
+            .core
+            .code_actions(path, range, diagnostics, requested_kinds);
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let actions = {
+            let mut imports =
+                self.type_import_code_actions(path, range, diagnostics, requested_kinds);
+            imports.extend(actions);
+            imports
+        };
         actions
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn type_import_code_actions(
         &self,
         path: &Path,
@@ -4049,6 +4085,7 @@ fn project_model_for_roots(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn project_contains_path(model: Option<&ProjectModel>, path: &Path) -> bool {
     model.is_some_and(|model| {
         model
@@ -4350,6 +4387,7 @@ fn path_sets_differ(left: &[PathBuf], right: &[PathBuf]) -> bool {
             .any(|path| !right.iter().any(|other| other == path))
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn unknown_type_name(message: &str) -> Option<&str> {
     message
         .strip_prefix("unknown type `")?
@@ -4357,6 +4395,7 @@ fn unknown_type_name(message: &str) -> Option<&str> {
         .map(str::trim)
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn equivalent_type_import_specifiers(
     core: &CoreAnalysisSnapshot,
     current_path: &Path,
@@ -4376,6 +4415,7 @@ fn equivalent_type_import_specifiers(
         .collect()
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn diagnostic_start(diagnostic: &Diagnostic) -> SourcePosition {
     SourcePosition {
         line: diagnostic.line,
@@ -4383,6 +4423,7 @@ fn diagnostic_start(diagnostic: &Diagnostic) -> SourcePosition {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn unknown_type_span(source: &str, diagnostic: &Diagnostic, name: &str) -> Option<SourceSpan> {
     let line = source.split('\n').nth(diagnostic.line.checked_sub(1)?)?;
     let (offset, _) = line
@@ -4412,6 +4453,7 @@ fn unknown_type_span(source: &str, diagnostic: &Diagnostic, name: &str) -> Optio
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn is_identifier_character(character: char) -> bool {
     character == '_' || character.is_ascii_alphanumeric()
 }
