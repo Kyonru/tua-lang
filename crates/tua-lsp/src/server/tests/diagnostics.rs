@@ -925,98 +925,120 @@ final class Particle implements Updatable {
 }
 
 #[test]
-fn deleting_a_protocol_dependency_refreshes_importing_class_diagnostics() {
-    let temp = TempProject::new("deleted-protocol-dependency-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    temp.write("src/contracts.tua", contracts);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn deleting_a_structural_contract_refreshes_consumer_diagnostics() {
+    let temp = structural_contract_project("deleted-structural-contract");
+    temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&contracts_uri, contracts));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
+    server.send(did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT));
+    server.send(did_open(&consumer_uri, UPDATE_CONTRACT_CONSUMER));
+    server.send(text_document_diagnostic_request(2, &consumer_uri));
     assert!(document_diagnostic_items(server.output(), 2).is_empty());
 
     server.send(did_close(&contracts_uri));
-    temp.remove("src/contracts.tua");
+    temp.remove("src/contracts.luau");
     server.send(watched_files_changed([(&contracts_uri, 3)]));
-    server.send(text_document_diagnostic_request(3, &actors_uri));
+    server.send(text_document_diagnostic_request(3, &consumer_uri));
     let diagnostics = document_diagnostic_items(server.output(), 3);
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL4002"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("import file not found: `./contracts`"))
-        }),
-        "deleting a protocol file should report the missing import: {diagnostics:#?}"
+    assert_missing_contract(&diagnostics, UPDATE_CONTRACT_CONSUMER, "./contracts");
+}
+
+#[cfg(feature = "luau-migration-spike")]
+const NUMBER_UPDATE_CONTRACT: &str =
+    "export type Updatable = { update: (number) -> () }\nreturn {}\n";
+#[cfg(feature = "luau-migration-spike")]
+const STRING_UPDATE_CONTRACT: &str =
+    "export type Updatable = { update: (string) -> () }\nreturn {}\n";
+#[cfg(feature = "luau-migration-spike")]
+const UPDATE_CONTRACT_CONSUMER: &str = r#"local contracts = require("./contracts")
+local particle: contracts.Updatable = {
+  update = function(dt)
+    print(math.sin(dt))
+  end,
+}
+return particle
+"#;
+
+#[cfg(feature = "luau-migration-spike")]
+fn structural_contract_project(name: &str) -> TempProject {
+    let project = TempProject::new(name);
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/particles.tua", UPDATE_CONTRACT_CONSUMER);
+    project
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn assert_missing_contract(diagnostics: &[Value], source: &str, module: &str) {
+    let missing = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4002")
+        .unwrap_or_else(|| panic!("missing require diagnostic: {diagnostics:#?}"));
+    assert_eq!(
+        range_text(source, &missing["range"]),
+        format!("\"{module}\"")
     );
     assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic["code"] != "TL1008"),
-        "consumers must not keep checking against the deleted last-good protocol contract: {diagnostics:#?}"
+        diagnostics.iter().all(|diagnostic| {
+            diagnostic["message"]
+                .as_str()
+                .is_some_and(|message| !message.contains("could not be converted"))
+        }),
+        "the deleted contract left a stale type mismatch: {diagnostics:#?}"
+    );
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn assert_incompatible_update_contract(diagnostics: &[Value], source: &str) {
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert!(diagnostics[0]["message"].as_str().is_some_and(|message| {
+        message.contains("(number) -> ()") && message.contains("(string) -> ()")
+    }));
+    assert_eq!(
+        diagnostics[0]["range"],
+        json!({
+            "start": lsp_position_after(source, "update = "),
+            "end": lsp_position_after(source, "\n  end"),
+        })
     );
 }
 
 #[test]
-fn creating_and_editing_a_protocol_dependency_refreshes_import_diagnostics() {
-    let temp = TempProject::new("created-protocol-dependency-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let compatible = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn creating_and_editing_a_structural_contract_refreshes_consumer_diagnostics() {
+    let temp = structural_contract_project("created-structural-contract");
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 2);
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL4002"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("import file not found: `./contracts`"))
-        }),
-        "the unresolved type-only protocol import should be diagnosed: {diagnostics:#?}"
+    server.send(did_open(&consumer_uri, UPDATE_CONTRACT_CONSUMER));
+    server.send(text_document_diagnostic_request(2, &consumer_uri));
+    assert_missing_contract(
+        &document_diagnostic_items(server.output(), 2),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
     );
 
-    temp.write("src/contracts.tua", compatible);
+    temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
     server.send(watched_files_changed([(&contracts_uri, 1)]));
-    server.send(text_document_diagnostic_request(3, &actors_uri));
+    server.send(text_document_diagnostic_request(3, &consumer_uri));
     let diagnostics = document_diagnostic_items(server.output(), 3);
     assert!(
         diagnostics.is_empty(),
-        "creating a compatible protocol module should clear import errors: {diagnostics:#?}"
+        "creating a compatible contract should clear import errors: {diagnostics:#?}"
     );
 
-    temp.write("src/contracts.tua", incompatible);
+    temp.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
     server.send(watched_files_changed([(&contracts_uri, 2)]));
-    server.send(text_document_diagnostic_request(4, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 4);
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Particle.update") && message.contains("does not satisfy protocol")
-            })
-        }),
-        "editing the created contract should refresh conformance: {diagnostics:#?}"
+    server.send(text_document_diagnostic_request(4, &consumer_uri));
+    assert_incompatible_update_contract(
+        &document_diagnostic_items(server.output(), 4),
+        UPDATE_CONTRACT_CONSUMER,
     );
 }
 
@@ -1122,158 +1144,72 @@ final class Child extends Parent {
 }
 
 #[test]
-fn renaming_a_protocol_dependency_refreshes_importing_class_diagnostics() {
-    let temp = TempProject::new("renamed-protocol-dependency-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let changed_contracts = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", contracts);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let renamed_uri = temp.uri_for("src/api.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn renaming_a_structural_contract_refreshes_consumer_diagnostics() {
+    let temp = structural_contract_project("renamed-structural-contract");
+    temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let renamed_uri = temp.uri_for("src/renamed.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&contracts_uri, contracts));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
+    server.send(did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT));
+    server.send(did_open(&consumer_uri, UPDATE_CONTRACT_CONSUMER));
+    server.send(text_document_diagnostic_request(2, &consumer_uri));
     assert!(document_diagnostic_items(server.output(), 2).is_empty());
 
     server.send(did_close(&contracts_uri));
-    temp.remove("src/contracts.tua");
-    temp.write("src/api.tua", changed_contracts);
+    temp.remove("src/contracts.luau");
+    temp.write("src/renamed.luau", STRING_UPDATE_CONTRACT);
     server.send(watched_files_changed([
         (&contracts_uri, 3),
         (&renamed_uri, 1),
     ]));
-    server.send(did_open(&renamed_uri, changed_contracts));
-    server.send(text_document_diagnostic_request(3, &actors_uri));
-    let unresolved = document_diagnostic_items(server.output(), 3);
-    assert!(
-        unresolved
-            .iter()
-            .any(|diagnostic| diagnostic["code"] == "TL4002"),
-        "the old path should become unresolved immediately after the rename: {unresolved:#?}"
+    server.send(text_document_diagnostic_request(3, &consumer_uri));
+    assert_missing_contract(
+        &document_diagnostic_items(server.output(), 3),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
     );
 
-    let renamed_actors = actors.replace("./contracts", "./api");
-    server.send(did_change(&actors_uri, &renamed_actors, 2));
-    let due = server
-        .next_slow_diagnostics_due()
-        .expect("edited-document diagnostics should be scheduled");
-    server.drain_due_diagnostics(due);
-    server.send(text_document_diagnostic_request(4, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 4);
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Particle.update")
-                    && message.contains("does not satisfy protocol `Updatable.update`")
-                    && message.contains("expected")
-                    && message.contains("found")
-            })
-        }),
-        "the renamed dependency's changed contract should be used after watcher and consumer edits: {diagnostics:#?}"
-    );
-    assert!(
-        diagnostics.iter().all(|diagnostic| {
-            !diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("import file not found"))
-        }),
-        "the consumer should no longer resolve the old dependency path: {diagnostics:#?}"
+    let renamed_consumer = UPDATE_CONTRACT_CONSUMER.replace("./contracts", "./renamed");
+    server.send(did_change(&consumer_uri, &renamed_consumer, 2));
+    server.send(text_document_diagnostic_request(4, &consumer_uri));
+    assert_incompatible_update_contract(
+        &document_diagnostic_items(server.output(), 4),
+        &renamed_consumer,
     );
 
-    // After the consumer adopts the new path, remove and recreate that target
-    // on disk. The deleted file must not leave its last-good contract active;
-    // recreation restores the changed contract, and a compatible edit clears
-    // the dependent conformance diagnostic.
-    server.send(did_close(&renamed_uri));
-    temp.remove("src/api.tua");
-    server.send(watched_files_changed([(&renamed_uri, 3)]));
-    server.send(text_document_diagnostic_request(5, &actors_uri));
-    let deleted = document_diagnostic_items(server.output(), 5);
-    assert!(
-        deleted
-            .iter()
-            .any(|diagnostic| diagnostic["code"] == "TL4002"),
-        "deleting the renamed target should make the new import unresolved: {deleted:#?}"
-    );
-    assert!(
-        deleted
-            .iter()
-            .all(|diagnostic| diagnostic["code"] != "TL1008"),
-        "the deleted target must not leave stale conformance errors: {deleted:#?}"
-    );
+    for first_id in [5, 8] {
+        temp.remove("src/renamed.luau");
+        server.send(watched_files_changed([(&renamed_uri, 3)]));
+        server.send(text_document_diagnostic_request(first_id, &consumer_uri));
+        assert_missing_contract(
+            &document_diagnostic_items(server.output(), first_id),
+            &renamed_consumer,
+            "./renamed",
+        );
 
-    temp.write("src/api.tua", changed_contracts);
-    server.send(watched_files_changed([(&renamed_uri, 1)]));
-    server.send(text_document_diagnostic_request(6, &actors_uri));
-    let recreated = document_diagnostic_items(server.output(), 6);
-    assert!(
-        recreated.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Particle.update") && message.contains("Updatable.update")
-                })
-        }),
-        "recreating the renamed target should restore its incompatible contract: {recreated:#?}"
-    );
+        temp.write("src/renamed.luau", STRING_UPDATE_CONTRACT);
+        server.send(watched_files_changed([(&renamed_uri, 1)]));
+        server.send(text_document_diagnostic_request(
+            first_id + 1,
+            &consumer_uri,
+        ));
+        assert_incompatible_update_contract(
+            &document_diagnostic_items(server.output(), first_id + 1),
+            &renamed_consumer,
+        );
 
-    temp.write("src/api.tua", contracts);
-    server.send(watched_files_changed([(&renamed_uri, 2)]));
-    server.send(text_document_diagnostic_request(7, &actors_uri));
-    let corrected = document_diagnostic_items(server.output(), 7);
-    assert!(
-        corrected.is_empty(),
-        "correcting the recreated target should clear dependent diagnostics: {corrected:#?}"
-    );
-
-    // Repeat the delete/create cycle after the path migration has settled.
-    // This guards against a stale generation being restored from either the
-    // old path or the first incarnation of the new path.
-    temp.remove("src/api.tua");
-    server.send(watched_files_changed([(&renamed_uri, 3)]));
-    server.send(text_document_diagnostic_request(8, &actors_uri));
-    let deleted_again = document_diagnostic_items(server.output(), 8);
-    assert!(
-        deleted_again.iter().any(|diagnostic| diagnostic["code"] == "TL4002")
-            && deleted_again
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1008"),
-        "the second deletion should discard the first incarnation's conformance facts: {deleted_again:#?}"
-    );
-
-    temp.write("src/api.tua", changed_contracts);
-    server.send(watched_files_changed([(&renamed_uri, 1)]));
-    server.send(text_document_diagnostic_request(9, &actors_uri));
-    let recreated_again = document_diagnostic_items(server.output(), 9);
-    assert!(
-        recreated_again.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Particle.update") && message.contains("Updatable.update")
-                })
-        }) && recreated_again
-            .iter()
-            .all(|diagnostic| diagnostic["code"] != "TL4002"),
-        "the second incarnation should expose only its incompatible protocol contract: {recreated_again:#?}"
-    );
-
-    temp.write("src/api.tua", contracts);
-    server.send(watched_files_changed([(&renamed_uri, 2)]));
-    server.send(text_document_diagnostic_request(10, &actors_uri));
-    let restored_again = document_diagnostic_items(server.output(), 10);
-    assert!(
-        restored_again.is_empty(),
-        "restoring a compatible contract after repeated churn should clear all errors: {restored_again:#?}"
-    );
+        temp.write("src/renamed.luau", NUMBER_UPDATE_CONTRACT);
+        server.send(watched_files_changed([(&renamed_uri, 2)]));
+        server.send(text_document_diagnostic_request(
+            first_id + 2,
+            &consumer_uri,
+        ));
+        assert!(document_diagnostic_items(server.output(), first_id + 2).is_empty());
+    }
 }
 
 #[test]
@@ -1461,59 +1397,46 @@ final class Particle implements Updatable {
 }
 
 #[test]
-fn closing_an_unsaved_protocol_edit_drops_stale_consumer_diagnostics() {
-    let temp = TempProject::new("close-unsaved-protocol-edit-diagnostics");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let compatible = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", compatible);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+#[cfg(feature = "luau-migration-spike")]
+fn closing_an_unsaved_structural_contract_drops_stale_consumer_diagnostics() {
+    let temp = structural_contract_project("closed-structural-contract");
+    temp.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let consumer_uri = temp.uri_for("src/particles.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&contracts_uri, compatible));
-    server.send(did_open(&actors_uri, actors));
-    assert!(diagnostics_publications(server.output(), &actors_uri)
-        .iter()
-        .all(|publication| publication["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.is_empty())));
+    server.send(did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT));
+    server.send(did_open(&consumer_uri, UPDATE_CONTRACT_CONSUMER));
+    assert!(last_published_diagnostics(server.output(), &consumer_uri).is_empty());
 
-    server.send_without_drain(did_change(&contracts_uri, incompatible, 2));
+    server.send(did_change(&contracts_uri, STRING_UPDATE_CONTRACT, 2));
+    assert_incompatible_update_contract(
+        &last_published_diagnostics(server.output(), &consumer_uri),
+        UPDATE_CONTRACT_CONSUMER,
+    );
+    server.send(did_close(&contracts_uri));
+    assert!(last_published_diagnostics(server.output(), &consumer_uri).is_empty());
+
+    server.send(did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT));
+    let before_close = server.output().len();
+    server.send_without_drain(did_change(&contracts_uri, STRING_UPDATE_CONTRACT, 2));
     let due = server
         .next_slow_diagnostics_due()
-        .expect("the incompatible unsaved contract should queue dependent diagnostics");
+        .expect("an unsaved contract edit should queue dependent diagnostics");
     server.send_without_drain(did_close(&contracts_uri));
-    server.drain_due_diagnostics(due);
+    server.drain_due_diagnostics(due + Duration::from_secs(1));
 
-    let publications = diagnostics_publications(server.output(), &actors_uri);
+    let publications = diagnostics_publications(&server.output()[before_close..], &consumer_uri);
     assert!(
-        publications.iter().all(|publication| publication["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.iter().all(|diagnostic| {
-                diagnostic["code"] != "TL1008"
-                    || !diagnostic["message"].as_str().is_some_and(|message| {
-                        message.contains("Particle.update")
-                            && message.contains("does not satisfy protocol")
-                    })
-            }))),
-        "closing the dependency must not publish conformance errors from its discarded unsaved overlay: {publications:#?}"
-    );
-    assert!(
-        publications.last().is_some_and(|publication| {
-            publication["params"]["diagnostics"]
+        publications
+            .iter()
+            .all(|publication| publication["params"]["diagnostics"]
                 .as_array()
-                .is_some_and(|diagnostics| diagnostics.is_empty())
-        }),
-        "consumer diagnostics should reflect the compatible on-disk contract after close: {publications:#?}"
+                .is_some_and(Vec::is_empty)),
+        "consumer diagnostics should follow the saved contract after close: {publications:#?}"
     );
+    assert!(last_published_diagnostics(server.output(), &consumer_uri).is_empty());
 }
 
 #[test]

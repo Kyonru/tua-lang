@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 567 passes, 75 failures and zero timeouts. It
+  642 cases with 571 passes, 71 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -87,7 +87,8 @@ legacy deletion is authorized by a partial spike.
   ranker and saved adaptive statistics now reorder checked Luau completions
   in the retained session. Optional multi-token menu suggestions use the
   upstream parser to validate their authored edits. Uninitialized-local
-  diagnostics use the existing Luau dataflow graph.
+  diagnostics use the existing Luau dataflow graph. Standard structural
+  contracts now cover dependency lifecycle regressions in the editor suite.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9255,3 +9256,28 @@ qualification, and M8 requires a replay using its final HEAD.
   current buffer. The recorded replay is
   `native-structural-contract-refresh/contract-refresh-before.json`, SHA
   `053b8c0150737abf5a0c4304be6df8e491e4287be0d14382ebac5c23fe45c864`.
+- Four former protocol lifecycle fixtures now exercise a mixed-suffix
+  structural contract with an annotation-free consumer callback. They
+  verify authored diagnostic ranges, deletion, creation, repeated rename
+  churn, and closing an incompatible overlay before or after diagnosis.
+  All 108 selected LSP tests passed. Those four cases passed in the
+  642-case inventory with zero other changes or timeouts. The actual
+  stdio lifecycle replay matched the prior native artifact. The mixed
+  fixture formatted, checked, built and printed `0` under Lua 5.1 and
+  LuaJIT. The type-only require erased from the entry. Strict CLI
+  checking and building rejected an incomplete provider, and the
+  prior emitted entry kept its bytes.
+  An independent pinned-resolver probe supplied the provider's last
+  checked module to both value and type imports. The consumer retained
+  its `number` return with zero diagnostics, while the current provider
+  retained its syntax error. This verifies the interface strategy
+  before integrating it with the retained Frontend and source lifetime.
+  Evidence under `native-structural-contract-refresh`:
+  `final-linked.log` SHA
+  `4a75b1c6a3334f3053b4a391e3560a982ff4a02a952f4071bcbd3d74ccc6f011`.
+  `inventory-comparison.json` SHA
+  `acb4af4707e04394ec351b550782d0af70dba45cf9223d5ea7a516dcdd6db774`.
+  `stock-contract.json` SHA
+  `94eedb1bf062382069c80ca10428faa8df0b69fed797b7cec234c532f9a9dfc3`.
+  `retain-interface-result.txt` SHA
+  `606009a9b014110deccd82b95ffcba96d7c9bd887ea89beba3453ea8ddd6570e`.
