@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 639 cases with 523 passes, 116 failures and zero timeouts. It
+  all 639 cases with 525 passes, 114 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset and Sprite navigation.
@@ -8656,3 +8656,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `35c5c7aef2f313157e6e16a46a58b0c8be81fbd4164656ca675ee2479804f761`.
   `inventory-comparison.json` SHA
   `13810e49873dfa412f014707a090f87e85bb636909bbbc10f1329dcef3bc35f3`.
+- Native semantic tokens now identify actual annotation comments,
+  deprecated aliases and their checked uses, direct builtin
+  `require` literals, and checked colon calls. The two migrated
+  fixtures preserve exact authored ranges, readonly properties,
+  modification and default-library modifiers, and structural type
+  declarations. The native replay excludes annotation lookalikes
+  inside a string or block comment, ignores a shadowed `require`,
+  and checks zero modules on repeat. All 109 selected linked tests,
+  the pinned editor controls, docs build, and formatting of the
+  three typed replay sources passed. The 639-case inventory now
+  has 525 passes and 114 failures with zero new failures or
+  timeouts. Source highlighting for stock LuaCATS interface
+  projections remains open and the ordinary Lua replay preserves
+  its exact prior error. The artifacts are in
+  `native-semantic-token-parity`.
+  `native-semantic-cases.json` SHA
+  `5ef5ea336626f1f95362cd4bcb87f43fc0c3a15be280c8a536019999082458c1`.
+  `linked-tests.log` SHA
+  `e7b968466d9e396cb8a2aaf349fd1668e1a677c1074d7d66a02ad866687b8d0a`.
+  `retained.json` SHA
+  `171f2152f63264f00a40345a047d4e3dcc4d6c0a4f36b00e45c86b711607be92`.
+  `stock-baseline.json` SHA
+  `be12c6c94e4a6b333a135516cf58a9b6baeaf399c190d221c153bbd2e6ef2d90`.
+  `inventory-comparison.json` SHA
+  `769c3b43c84364ae2275eb7c3d2a48b61cb89defb4a3ccf973284317d39a1700`.

@@ -24,6 +24,7 @@ pub enum LuauSemanticTokenKind {
     Class,
     Namespace,
     Event,
+    AnnotationTag,
 }
 
 impl LuauSemanticTokenKind {
@@ -42,6 +43,7 @@ impl LuauSemanticTokenKind {
             Class => SemanticTokenKind::Class,
             Namespace => SemanticTokenKind::Namespace,
             Event => SemanticTokenKind::Event,
+            AnnotationTag => SemanticTokenKind::AnnotationTag,
         }
     }
 }

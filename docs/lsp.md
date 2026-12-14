@@ -464,7 +464,9 @@ The extension combines immediate TextMate highlighting with compiler semantic
 tokens. Semantic tokens distinguish types, classes, enums, functions, methods,
 parameters, variables, properties, namespaces, events, labels, and annotations,
 including declaration, readonly, deprecated, modification, and default-library
-modifiers.
+modifiers. Standard Luau structural aliases receive type highlighting,
+checked colon calls receive method highlighting, and direct `require` paths
+receive namespace highlighting.
 
 Resolved `---@deprecated` declarations and uses receive the deprecated modifier.
 Required-module completion items use the standard LSP deprecated tag, and hover

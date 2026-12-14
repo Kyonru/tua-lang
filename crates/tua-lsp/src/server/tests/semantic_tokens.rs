@@ -1,19 +1,35 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_return_encoded_token_classes() {
-    let uri = "file:///tmp/semantic-tokens.tua";
+    let project = TempProject::new("native-semantic-token-classes");
     let source = r#"---@class Player playable character
 ---@field armor number
----@deprecated
-type Player = {
+---@deprecated Use CurrentState.
+type PlayerState = {
+  read maxHp: number,
   hp: number,
   name: string,
+  stats: { position: { x: number } },
 }
 
-local function makePlayer(): Player
-  return { hp = 10, name = "Ada" }
+local Prototype = {}
+
+function Prototype:heal()
 end
+
+local function makePlayer()
+  local state: PlayerState = {
+    maxHp = 10,
+    hp = 10,
+    name = "Ada",
+    stats = { position = { x = 0 } },
+  }
+  return setmetatable(state, { __index = Prototype })
+end
+
+type Player = typeof(makePlayer())
 
 local function damage(player: Player, amount: number): Player
   player.hp -= amount
@@ -21,20 +37,27 @@ local function damage(player: Player, amount: number): Player
   return player
 end
 
-function Player:heal()
-end
-
-local MAX_HP = 10
 local hero = makePlayer()
 local x = hero.stats.position.x
 damage(hero, 10)
 missing(hero)
-require("systems.player")
-return {
-  makePlayer = makePlayer,
-}
+local systems = require("systems.player")
+local old: systems.LegacySettings = { enabled = true }
+local misleading = "---@deprecated"
+return { makePlayer = makePlayer, systems, old, x, misleading }
 "#;
-    let output = run_messages(vec![did_open(uri, source), semantic_tokens_request(2, uri)]);
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.tua", source);
+    project.write(
+        "src/systems/player.luau",
+        "---@deprecated Use Settings.\nexport type LegacySettings = { enabled: boolean }\nreturn {}\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        semantic_tokens_request(2, uri),
+    ]);
     let response = response_with_id(&output, 2);
     let tokens = decoded_semantic_tokens(source, response);
 
@@ -63,13 +86,28 @@ return {
         .any(|token| token.text == "require" && token.default_library));
     assert!(tokens
         .iter()
-        .any(|token| token.text == "makePlayer" && token.token_type == 4 && token.declaration));
-    assert!(tokens
+        .any(|token| token.text == "maxHp" && token.token_type == 4 && token.readonly));
+    let deprecated_aliases = tokens
         .iter()
-        .any(|token| token.text == "MAX_HP" && token.token_type == 2 && token.readonly));
-    assert!(tokens
-        .iter()
-        .any(|token| token.text == "Player" && token.token_type == 0 && token.deprecated));
+        .filter(|token| token.deprecated && token.token_type == 0)
+        .map(|token| (token.text, token.declaration))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        deprecated_aliases,
+        [
+            ("PlayerState", true),
+            ("PlayerState", false),
+            ("LegacySettings", false)
+        ]
+    );
+    assert_eq!(
+        tokens
+            .iter()
+            .filter(|token| token.text == "@deprecated")
+            .count(),
+        1,
+        "annotation-like text inside a string should not be a semantic token"
+    );
     assert!(tokens
         .iter()
         .any(|token| token.text == "@deprecated" && token.token_type == 12 && token.deprecated));
@@ -79,31 +117,36 @@ return {
 }
 
 #[test]
-fn semantic_tokens_classify_protocol_contracts_as_interfaces() {
-    let uri = "file:///tmp/semantic-protocol.tua";
-    let source = r#"protocol Updatable {
-  update(dt: number): nil
+#[cfg(feature = "luau-migration-spike")]
+fn semantic_tokens_classify_structural_types_and_colon_methods() {
+    let uri = "file:///tmp/semantic-structural-contract.luau";
+    let source = r#"type Updatable = {
+  update: (Updatable, number) -> (),
 }
 
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
+local Particle = {}
+
+function Particle:update(dt: number)
+  print(dt)
+end
 
 local function tick(value: Updatable)
   value:update(0.1)
 end
+
+tick(Particle)
 "#;
     let output = run_messages(vec![did_open(uri, source), semantic_tokens_request(2, uri)]);
     let response = response_with_id(&output, 2);
     let tokens = decoded_semantic_tokens(source, response);
 
-    assert_semantic_token(&tokens, "Updatable", 13, true);
-    assert!(tokens
-        .iter()
-        .any(|token| token.text == "Updatable" && token.token_type == 13 && !token.declaration));
+    assert_semantic_token(&tokens, "Updatable", 0, true);
+    assert_semantic_token(&tokens, "Updatable", 0, false);
+    assert_semantic_token(&tokens, "update", 4, true);
     assert_semantic_token(&tokens, "update", 5, true);
     assert_semantic_token(&tokens, "update", 5, false);
 }
+
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_range_filters_to_requested_span() {

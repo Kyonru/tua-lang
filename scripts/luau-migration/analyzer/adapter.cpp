@@ -3637,7 +3637,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["details"] = tua_editor::documentDetails(*module, *source, entry, position,
                     operation, projection, cancellation, request, query);
             else if (operation == "semantic-tokens")
-                result["details"] = tua_editor::semanticTokensDetails(*module, *source, entry,
+                result["details"] = tua_editor::semanticTokensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request, query, response, frontend.globals.globalScope, session.documentAnnotations);
             else if (operation == "document-highlights")
                 result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,

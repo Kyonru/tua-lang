@@ -5,6 +5,7 @@
 // name locations replace its punctuation assumptions. No inference pass.
 #include "editor_source_index.hpp"
 #include "editor_property_references.hpp"
+#include "editor_type_references.hpp"
 #include "document_annotations.hpp"
 
 #include <Luau/GlobalTypes.h>
@@ -113,6 +114,7 @@ struct SemanticTokenFact
 
 struct SemanticVisitor : AstVisitor
 {
+    Frontend& frontend;
     const Module& module;
     const IndexedEditorSource& view;
     const tua_doc::Index& annotations;
@@ -123,13 +125,13 @@ struct SemanticVisitor : AstVisitor
     std::map<std::string, const Binding*> builtins;
     std::set<std::pair<Position, Position>> imports;
     std::set<AstLocal*> parameters;
-    std::set<const AstExpr*> writes;
+    std::map<const AstExpr*, unsigned> writes;
     size_t visited = 0;
 
-    SemanticVisitor(const Module& module, const IndexedEditorSource& view, const ScopePtr& globalScope,
+    SemanticVisitor(Frontend& frontend, const Module& module, const IndexedEditorSource& view, const ScopePtr& globalScope,
         std::shared_ptr<FrontendCancellationToken> cancellation, std::optional<Location> requested,
         const Json& facts, const std::map<std::string, Location>* projectedMethods, const tua_doc::Index& annotations)
-        : module(module), view(view), annotations(annotations), cancellation(std::move(cancellation)), requested(requested),
+        : frontend(frontend), module(module), view(view), annotations(annotations), cancellation(std::move(cancellation)), requested(requested),
           projectedMethods(projectedMethods)
     {
         for (auto scope = globalScope; scope; scope = scope->parent)
@@ -163,6 +165,18 @@ struct SemanticVisitor : AstVisitor
         if (auto type = module.astTypes.find(expression))
             return *type;
         return nullptr;
+    }
+
+    unsigned writeModifiers(const AstExpr* expression) const
+    {
+        auto write = writes.find(expression);
+        return write == writes.end() ? 0 : write->second;
+    }
+
+    unsigned deprecatedDeclaration(const ModuleName& owner, Position position) const
+    {
+        const auto* annotation = annotations.at(owner, position);
+        return annotation && annotation->deprecated ? TokenDeprecated : 0;
     }
 
     void addAuthored(const Location& location, std::string kind, unsigned modifiers = 0)
@@ -273,17 +287,17 @@ struct SemanticVisitor : AstVisitor
     bool visit(AstStatAssign* node) override
     {
         for (auto variable : node->vars)
-            writes.insert(variable);
+            writes[variable] = TokenModification;
         return step();
     }
     bool visit(AstStatCompoundAssign* node) override
     {
-        writes.insert(node->var);
+        writes[node->var] = TokenModification;
         return step();
     }
     bool visit(AstStatFunction* node) override
     {
-        writes.insert(node->name);
+        writes[node->name] = TokenDeclaration | TokenModification;
         return step();
     }
     bool visit(AstExprLocal* node) override
@@ -292,7 +306,7 @@ struct SemanticVisitor : AstVisitor
             return false;
         const auto ty = type(node);
         exactName(node->location, node->local->name.value, localKind(node->local, ty),
-            deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0));
+            deprecatedType(ty, annotations) | writeModifiers(node));
         return true;
     }
     bool visit(AstExprGlobal* node) override
@@ -303,7 +317,7 @@ struct SemanticVisitor : AstVisitor
             return true;
         const auto ty = type(node);
         auto kind = callableKind(ty, "global");
-        unsigned modifiers = deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0);
+        unsigned modifiers = deprecatedType(ty, annotations) | writeModifiers(node);
         if (auto builtin = builtins.find(node->name.value); builtin != builtins.end())
         {
             kind = callableKind(builtin->second->typeId, kind);
@@ -315,14 +329,16 @@ struct SemanticVisitor : AstVisitor
         return true;
     }
 
-    void member(const Location& location, const Name& name, AstExpr* receiver, AstExpr* node, size_t depth)
+    void member(const Location& location, const Name& name, AstExpr* receiver, AstExpr* node, size_t depth, bool self = false)
     {
         auto exact = view.property(location, name);
         if (!exact)
             return;
         const TypeId ty = type(node);
         auto kind = callableKind(ty, "property");
-        unsigned modifiers = deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0);
+        if (self && kind == "function")
+            kind = "method";
+        unsigned modifiers = deprecatedType(ty, annotations) | writeModifiers(node);
         if (const auto* tags = annotations.forProperty(type(receiver), name); tags && tags->deprecated)
             modifiers |= TokenDeprecated;
         if (auto property = semanticProperty(type(receiver), name))
@@ -344,7 +360,7 @@ struct SemanticVisitor : AstVisitor
         if (!step())
             return false;
         if (node->index.value)
-            member(node->indexLocation, node->index.value, node->expr, node, propertyDepth(node));
+            member(node->indexLocation, node->index.value, node->expr, node, propertyDepth(node), node->op == ':');
         return true;
     }
     bool visit(AstExprIndexExpr* node) override
@@ -359,6 +375,13 @@ struct SemanticVisitor : AstVisitor
     {
         if (!step())
             return false;
+        if (auto global = node->func->as<AstExprGlobal>(); global && global->name.value &&
+            std::string_view(global->name.value) == "require" && builtins.count("require") &&
+            !node->self && node->args.size == 1)
+            if (auto literal = node->args.data[0]->as<AstExprConstantString>())
+                if (auto exact = view.property(literal->location, std::string_view(literal->value.data, literal->value.size)))
+                    add(*exact, "module");
+
         if (!projectedMethods || view.exact(node->func->location))
             return true;
         std::string name;
@@ -392,7 +415,8 @@ struct SemanticVisitor : AstVisitor
     {
         if (!step())
             return false;
-        exactName(node->nameLocation, node->name.value, "type-alias", TokenDeclaration);
+        exactName(node->nameLocation, node->name.value, "type-alias",
+            TokenDeclaration | deprecatedDeclaration(module.name, node->location.begin));
         return true;
     }
     bool visit(AstTypeTable* node) override
@@ -422,6 +446,9 @@ struct SemanticVisitor : AstVisitor
                         kind = "builtin-type";
                         break;
                     }
+        if (annotations.hasGuidance() && kind == "type-alias")
+            if (auto alias = resolvedAlias(frontend, module, module.name, *node))
+                modifiers |= deprecatedDeclaration(alias->module, alias->declaration.begin);
         exactName(node->nameLocation, node->name.value, kind, modifiers);
         return true;
     }
@@ -447,6 +474,28 @@ struct SemanticVisitor : AstVisitor
         return true;
     }
 
+    void addAnnotationTags(const SourceModule& source)
+    {
+        for (const auto& comment : source.commentLocations)
+        {
+            if (!step())
+                return;
+            if (comment.type != Lexeme::Comment || comment.location.begin.line != comment.location.end.line)
+                continue;
+            auto spelling = view.spelling(comment.location);
+            if (spelling.substr(0, 4) != "---@")
+                continue;
+            spelling.remove_prefix(4);
+            const auto end = spelling.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+            auto name = spelling.substr(0, end);
+            if (name.empty())
+                continue;
+            const Position marker(comment.location.begin.line, comment.location.begin.column + 3);
+            add(Location(marker, unsigned(name.size() + 1)), "annotation-tag",
+                name == "deprecated" ? TokenDeprecated : 0);
+        }
+    }
+
     Json finish()
     {
         Json result = Json::array();
@@ -468,7 +517,7 @@ struct SemanticVisitor : AstVisitor
     }
 };
 
-inline Json semanticTokensDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
+inline Json semanticTokensDetails(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& query, const Json& facts, const ScopePtr& globalScope, const tua_doc::Index& annotations)
 {
@@ -481,9 +530,10 @@ inline Json semanticTokensDetails(const Module& module, const SourceModule& sour
     const auto methods = projection.editorMethods.find(entry);
     const auto methodNames = projection.applied && projection.sourceAwareSignalIndex &&
         methods != projection.editorMethods.end() ? &methods->second : nullptr;
-    SemanticVisitor visitor{module, view, globalScope, cancellation, range, facts, methodNames, annotations};
+    SemanticVisitor visitor{frontend, module, view, globalScope, cancellation, range, facts, methodNames, annotations};
     if (source.root)
         source.root->visit(&visitor);
+    visitor.addAnnotationTags(source);
     return visitor.finish();
 }
 } // namespace tua_editor
