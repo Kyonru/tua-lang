@@ -6,8 +6,8 @@ and editor builds. The remaining qualification gates are tracked in the
 [execution ledger](plans/luau-migration-status.md).
 
 The explicit `language = "legacy"` selector requires the 0.12.0 toolchain.
-When the 0.13 candidate reports that selector, use the conversion workflow
-below before changing it to `language = "luau"`.
+When `1.0.0-alpha` reports that selector, use the conversion workflow below
+before changing it to `language = "luau"`.
 
 Tua adopts standard Luau syntax and upstream type analysis, with generated
 LÖVE and Tua helper contracts and trusted game-domain rules. The emitted

@@ -6,7 +6,37 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
-### Luau migration (0.13.0 candidate)
+## [1.0.0-alpha] - 2026-12-14
+
+### Release summary
+
+Tua 1.0.0-alpha brings standard Luau to new and adopted Tua projects.
+Both `.tua` and `.luau` use the upstream Luau parser and type checker.
+The compiler emits ordinary Lua that runs in stock LÖVE and LuaJIT, and
+the extension uses the same project analysis as the CLI, API, and MCP.
+The alpha includes the migrated examples and tutorials so projects can
+try the full workflow from editing and checking through packaging and
+debugging.
+
+#### Highlights
+
+- Mix `.tua` and `.luau` files in a project and use upstream Luau types,
+  narrowing, generics, and editor queries.
+- Keep inferred ECS callback parameters, Signal payloads, Store watchers,
+  Save contracts, and shader uniforms across imports and unsaved edits.
+- Build and run games with stock LÖVE, including hot reload, source-mapped
+  debugging, and the runtime profiler.
+
+#### Upgrade notes
+
+Update the CLI and editor extension together. Keep the 0.12.0 tools and a
+checkpoint of your original project for rollback. Projects using legacy
+classes, enums, array syntax, or default arguments need source conversion
+before adopting `language = "luau"`. The [migration guide](docs/luau-migration.md)
+covers the independent conversion planner and the checks to run before
+switching your project.
+
+### Luau migration
 
 - Use standard Luau for both typed source suffixes in new and adopted projects,
   using a retained upstream checker and stock Lua/LÖVE-compatible emitted
@@ -3223,7 +3253,8 @@ from 0.3.0:
 - Project source and `tua.toml` files require no migration for this coordinated
   release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v1.0.0-alpha...HEAD
+[1.0.0-alpha]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...v1.0.0-alpha
 [0.12.0]: https://github.com/Kyonru/tua-lang/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Kyonru/tua-lang/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Kyonru/tua-lang/compare/v0.9.0...v0.10.0
