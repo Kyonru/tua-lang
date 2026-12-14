@@ -545,20 +545,42 @@ fn code_action_inlines_simple_local() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_rewrites_love_dot_call_and_constructor_helpers() {
-    let uri = "file:///tmp/code-action-love-devex.tua";
+    let project = TempProject::new("code-action-love-devex");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/assets/player.png", "");
+    project.write("src/assets/jump.wav", "");
+    project.write("src/assets/theme.ogg", "");
     let source = r#"local player = image "assets/player.png"
 player.setFilter("nearest")
 local raw = love.graphics.newImage("assets/player.png")
+local hit = love.audio.newSource("assets/jump.wav", "static")
+local theme = love.audio.newSource("assets/theme.ogg", "stream")
+local annotated = love.graphics.newImage(-- preserve this comment
+  "assets/player.png"
+)
+return { raw, hit, theme, annotated }
 "#;
+    project.write("src/main.tua", source);
+    let uri = &project.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
+    server.send(initialize_with_root(1, project.uri()));
     server.send(did_open(uri, source));
 
     let diagnostics = last_published_diagnostics(server.output(), uri);
 
-    server.send(code_action_request(2, uri, 1, 0, 1, 32, diagnostics));
-    server.send(code_action_request(3, uri, 2, 0, 2, 60, Vec::new()));
+    let dot_call_len = source.lines().nth(1).unwrap().len();
+    server.send(code_action_request(
+        2,
+        uri,
+        1,
+        0,
+        1,
+        dot_call_len,
+        diagnostics,
+    ));
 
     let colon_action = response_with_id(server.output(), 2)["result"]
         .as_array()
@@ -574,22 +596,75 @@ local raw = love.graphics.newImage("assets/player.png")
         "."
     );
 
-    let helper_actions = response_with_id(server.output(), 3)["result"]
-        .as_array()
-        .expect("constructor code actions should be an array");
-    let helper_action = helper_actions
-        .iter()
-        .find(|action| action["title"] == "Rewrite as `image` helper")
-        .expect("image helper action should be present");
+    for (line, helper, original, replacement) in [
+        (
+            2,
+            "image",
+            r#"love.graphics.newImage("assets/player.png")"#,
+            r#"image "assets/player.png""#,
+        ),
+        (
+            3,
+            "sound",
+            r#"love.audio.newSource("assets/jump.wav", "static")"#,
+            r#"sound "assets/jump.wav""#,
+        ),
+        (
+            4,
+            "music",
+            r#"love.audio.newSource("assets/theme.ogg", "stream")"#,
+            r#"music "assets/theme.ogg""#,
+        ),
+    ] {
+        let id = line as u64 + 2;
+        let column = source.lines().nth(line).unwrap().find(original).unwrap();
+        server.send(code_action_request(
+            id,
+            uri,
+            line,
+            column,
+            line,
+            column + original.len(),
+            Vec::new(),
+        ));
+        let response = response_with_id(server.output(), id);
+        let action = response["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{response}"))
+            .iter()
+            .find(|action| action["title"] == format!("Rewrite as `{helper}` helper"))
+            .unwrap_or_else(|| panic!("missing {helper}: {response}"));
+        let edit = &action["edit"]["changes"][uri][0];
+        assert_eq!(edit["newText"], replacement);
+        assert_eq!(range_text(source, &edit["range"]), original);
+    }
 
-    assert_eq!(
-        helper_action["edit"]["changes"][uri][0]["newText"],
-        "image \"assets/player.png\""
-    );
-    assert_eq!(
-        range_text(source, &helper_action["edit"]["changes"][uri][0]["range"]),
-        "love.graphics.newImage(\"assets/player.png\")"
-    );
+    server.send(code_action_request(7, uri, 5, 0, 7, 1, Vec::new()));
+    let annotated = response_with_id(server.output(), 7);
+    assert!(!annotated["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|action| { action["title"] == "Rewrite as `image` helper" }));
+
+    let shadowed = format!("local image = function(path)\n  return path\nend\n{source}");
+    let shadowed_call_len = shadowed.lines().nth(5).unwrap().len();
+    server.send(did_change(uri, &shadowed, 2));
+    server.send(code_action_request(
+        8,
+        uri,
+        5,
+        0,
+        5,
+        shadowed_call_len,
+        Vec::new(),
+    ));
+    let shadow = response_with_id(server.output(), 8);
+    assert!(!shadow["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|action| { action["title"] == "Rewrite as `image` helper" }));
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

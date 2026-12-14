@@ -5,6 +5,7 @@
 // CodeAction implementation is the precedent; this narrower stock Lua
 // target deliberately does not sort runtime requires or delete call effects.
 #include "authored_expression.hpp"
+#include "asset_helper_rewrites.hpp"
 #include "editor_source_index.hpp"
 #include "editor_references.hpp"
 #include "editor_type_imports.hpp"
@@ -136,6 +137,7 @@ struct CodeActionNames : AstVisitor
     std::set<CodeActionLocationKey> tableWarnings;
     std::map<CodeActionLocationKey, std::string> duplicateRecordReplacements;
     std::vector<const AstStatLocal*> localDeclarations;
+    std::vector<const AstExprCall*> assetCalls;
     size_t visited = 0;
 
     explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation)
@@ -189,6 +191,15 @@ struct CodeActionNames : AstVisitor
         for (auto argument : node->args)
             local(argument);
         return step();
+    }
+    bool visit(AstExprCall* node) override
+    {
+        if (!step())
+            return false;
+        if (const auto index = node->func->as<AstExprIndexName>();
+            index && (index->index == "newImage" || index->index == "newSource"))
+            assetCalls.push_back(node);
+        return true;
     }
     bool visit(AstExprTable* node) override
     {
@@ -638,7 +649,17 @@ inline Json codeActionDetails(Frontend& frontend, const Module& module, const So
     if (includeLoveCallbacks)
         details["missingLoveCallbacks"] = loveCallbackInsertions(source, view, *cancellation);
     if (includeLocalAnnotations)
+    {
         details["localAnnotations"] = localAnnotationDetails(collector.names, module, view, query, *cancellation);
+        if (includeLoveCallbacks && !collector.names.assetCalls.empty())
+        {
+            std::set<std::string_view> shadowed;
+            for (const auto& [_, local] : collector.names.locals)
+                shadowed.emplace(local->name.value);
+            details["assetHelperRewrites"] = assetHelperRewrites(frontend, module,
+                collector.names.assetCalls, shadowed, view, query, facts, *cancellation, maxCodeActions);
+        }
+    }
     return details;
 }
 } // namespace tua_editor

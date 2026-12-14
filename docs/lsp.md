@@ -529,6 +529,8 @@ Quick fixes and source actions include:
 - sorting adjacent, compiler-resolved static imports and removing unused
   import bindings;
 - changing known LOVE object calls from `.` to `:`;
+- rewriting checked LOVE image, static audio, and streaming audio calls to
+  the `image`, `sound`, and `music` helpers in typed source;
 - generating missing core LOVE callbacks in their runtime order;
 - for legacy projects, generating missing protocol methods from related requirement locations. Each
   generated body throws with a `TODO` message so the stub cannot silently act

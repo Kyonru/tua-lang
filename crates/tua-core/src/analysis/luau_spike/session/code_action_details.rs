@@ -230,6 +230,57 @@ pub struct LuauLocalAnnotation {
     ty: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LuauAssetHelper {
+    Image,
+    Sound,
+    Music,
+}
+
+impl LuauAssetHelper {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Sound => "sound",
+            Self::Music => "music",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauAssetHelperRewrite {
+    helper: LuauAssetHelper,
+    call: LuauSpan,
+    literal: LuauSpan,
+}
+
+pub(super) fn validate_asset_helper_rewrites(
+    rewrites: &[LuauAssetHelperRewrite],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    if rewrites.is_empty() {
+        return Ok(());
+    }
+    let lines = AuthoredLines::new(source);
+    if omission.is_some()
+        || rewrites.len() > 512
+        || rewrites.iter().any(|rewrite| {
+            !lines.contains(rewrite.call)
+                || !lines.contains(rewrite.literal)
+                || rewrite.call.start >= rewrite.literal.start
+                || rewrite.literal.end > rewrite.call.end
+                || !rewrite.literal.source_slice(source).is_some_and(|literal| {
+                    literal.len() >= 2 && literal.starts_with(['"', '\'', '['])
+                })
+        })
+    {
+        return Err(transport("Invalid native asset helper rewrite"));
+    }
+    Ok(())
+}
+
 pub(super) fn validate_local_annotations(
     annotations: &[LuauLocalAnnotation],
     omission: Option<&str>,
@@ -426,7 +477,11 @@ pub fn adopted_editor_code_actions(
     let mut result = Vec::new();
     let mut fix_all = Vec::new();
     let mut unused_imports = Vec::new();
-    let Some(LuauQueryDetails::CodeActions { actions, .. }) = analysis
+    let Some(LuauQueryDetails::CodeActions {
+        actions,
+        asset_helper_rewrites,
+        ..
+    }) = analysis
         .queries
         .first()
         .and_then(|query| query.details.as_ref())
@@ -435,6 +490,24 @@ pub fn adopted_editor_code_actions(
     };
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
+        result.extend(asset_helper_rewrites.iter().filter_map(|rewrite| {
+            let span = lines.span(rewrite.call)?;
+            if !overlaps(span, selection) {
+                return None;
+            }
+            let helper = rewrite.helper.name();
+            let literal = rewrite.literal.source_slice(source)?;
+            Some(action(
+                format!("Rewrite as `{helper}` helper"),
+                AssistKind::QuickFix,
+                path,
+                vec![TextEdit {
+                    path: path.to_path_buf(),
+                    span,
+                    new_text: format!("{helper} {literal}"),
+                }],
+            ))
+        }));
         let diagnostic_range = |diagnostic: &Diagnostic| SourceSpan {
             start: SourcePosition {
                 line: diagnostic.line,

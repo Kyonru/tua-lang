@@ -72,11 +72,12 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 528 passes, 112 failures and zero timeouts. It
+  all 640 cases with 529 passes, 111 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
-  navigation, authored LuaCATS highlighting and checked import source actions.
+  navigation, authored LuaCATS highlighting, checked import source actions
+  and LÖVE constructor assists.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8766,3 +8767,28 @@ qualification, and M8 requires a replay using its final HEAD.
   open LÖVE constructor rewrites, named table type generation, expression
   extraction and inlining of stable bindings. `baseline.json` SHA
   `087c2c8bfeead6ee032b3183f63dedab5deae86f92d7a4284ea0ce6856fbc96f`.
+- Checked stock LÖVE image and audio constructor calls now have shared
+  `image`, `sound` and `music` assists in typed source. The native adapter
+  qualifies the actual constructor and helper identities, the mode literal
+  and copied source ranges. The shadowing and comment controls passed, and
+  the repeated native code-action request checked zero modules. LSP, API
+  and MCP returned identical authored edits. Both formatted fixture copies
+  checked, built and parsed under Lua 5.1 and LuaJIT. Stock LÖVE printed
+  `LOVE_HELPER_REWRITE_OK` with `902`, `902`, `static` and `stream` for the
+  original calls and the generated helpers. The runtime fixture uses the
+  playable WAV and Ogg files from `examples/love-full`. The feature tour's
+  documented static audio placeholders could not be decoded by stock LÖVE.
+  All 115 selected LSP tests and 22 API tests passed, along with Clippy,
+  the pinned native code-action control and the docs build. The 640-case
+  inventory recovered the constructor-assist fixture with zero new failures
+  or timeouts. Evidence under `native-love-asset-helper-actions`:
+  `native-asset-actions.json` SHA
+  `670f52b1d3ccbbc851311df2a0ebaf7637abde962b4eb87bf56e2be4d11285e5`.
+  `love-helper-report.json` SHA
+  `a8fd9bf082d78408e592a73df61ab59e40b92132daf9ddd560fa25aaa0b06840`.
+  `stock-love.json` SHA
+  `5c3db70a743ca8a8cab25fc48ef158a8268ed5be45fdcf9020946d857853938d`.
+  `love-linked-tests.log` SHA
+  `4e7b12f19e6a9b955a5776dfd5e63d24dfab51c48d29509b374ff6345738dcd6`.
+  `inventory-comparison.json` SHA
+  `7a8ee922a0fe6e06dbc608ea361811e398ab7e61ae7ff586e2babc57795ffea1`.
