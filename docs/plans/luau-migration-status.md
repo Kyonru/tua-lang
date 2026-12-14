@@ -7840,3 +7840,24 @@ qualification, and M8 requires a replay using its final HEAD.
   setting in the retained frontend next.
   `native-upstream-pack-inference/native-cross-module-prototype.json` SHA
   `8dce9cb8f6fb9b4139f87f8730ad6de1ff86b27c187f947ef79b22dfcd78d9c1`.
+- The linked frontend now enables that existing flag on the pinned Luau
+  revision. Mixed `.tua` and `.luau` calls infer `number, string, boolean`
+  through generic identity and `number, string` through generic assertion
+  forwarding. The negative edit requires `number` from the inferred
+  `string` and the checker rejects it. Native repetition checked and
+  validated zero modules. Only the edited module was checked and
+  validated for the negative. Three focused editor tests, all 84 adopted
+  editor tests, and the native protected-call replay passed.
+  `native-upstream-pack-inference/native-final.json` SHA
+  `96063a74e263f779b381c28c7f83ee931a818f1b2601d45c1eaf775b4f9bfa57`.
+  `native-upstream-pack-inference/linked.log` SHA
+  `aeed64fce9e00e3235c597a5d381f1541af9a22e3b7c45a08c60bdeae6e0aa8f`.
+  `native-upstream-pack-inference/adopted-editor.log` SHA
+  `fa970654fc939d152572f23bbc0ad11f3695ecfaba83bd945370c0b68fd291b3`.
+- The corpus replay after precise stock `assert` inference stopped first
+  on a local disk write error. Removing six superseded reproducible debug
+  executable copies reclaimed about 944 MiB while keeping the pinned
+  artifacts and their reports. The full retry qualified 50 of 52
+  projects. `authored-level` and `scene3d-relay-room` failed `tua check` in
+  functions that returned the full assertion pack where a single result
+  is expected. A corrected corpus replay remains pending.

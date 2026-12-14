@@ -94,6 +94,7 @@
 
 LUAU_FASTFLAG(LuauSolverV2)
 LUAU_FASTFLAG(LuauSubtypingMissingPropertiesAsNil)
+LUAU_FASTFLAG(LuauUnifier2HandleMismatchedPacks)
 
 using Json = nlohmann::json;
 using namespace Luau;
@@ -111,6 +112,9 @@ void initializeSolver()
         // Standard optional read properties accept absent table members
         // as nil without permitting an unsafe write through that view.
         FFlag::LuauSubtypingMissingPropertiesAsNil.value = true;
+        // Match the pinned upstream command's handling of fixed arguments
+        // followed by a generic type pack.
+        FFlag::LuauUnifier2HandleMismatchedPacks.value = true;
     });
 }
 

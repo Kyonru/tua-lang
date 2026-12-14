@@ -1314,6 +1314,59 @@ fn stock_lua_numeric_string_literals_use_target_arithmetic() {
 }
 
 #[test]
+fn adopted_luau_infers_heterogeneous_generic_packs_across_modules() {
+    let project = TempProject::new("adopted-generic-return-packs");
+    let provider = r#"--!strict
+local function pass<T, Rest...>(first: T, ...: Rest...)
+    return first, ...
+end
+
+local function requireValue<T, Rest...>(first: T, ...: Rest...)
+    return assert(first, ...)
+end
+
+return { pass = pass, requireValue = requireValue }
+"#;
+    let source = r#"--!strict
+local Packing = require("./packing")
+local count, word, ready = Packing.pass(4, "ready", true)
+local pressed, message = Packing.requireValue(count + 1, word)
+print(pressed, #message, ready)
+"#;
+    project.write("tua.toml", CONFIG);
+    project.write("src/packing.luau", provider);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    for (id, needle, ty) in [
+        (3, "local cou", "count: number"),
+        (4, "count, wo", "word: string"),
+        (5, "word, rea", "ready: boolean"),
+        (6, "local pres", "pressed: number"),
+        (7, "pressed, mess", "message: string"),
+    ] {
+        server.send(hover_after(id, &uri, source, needle));
+        assert_native_hover(server.output(), id, ty);
+    }
+
+    let wrong = format!("{source}local _mustBeNumber: number = message\n");
+    server.send(did_change(&uri, &wrong, 2));
+    server.send(pull(8, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 8);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("'string'") && message.contains("'number'"),
+        "{message}"
+    );
+}
+
+#[test]
 fn stock_lua_assert_preserves_argument_packs_and_truthy_types() {
     let source = r#"--!strict
 local function findPlayer(available)

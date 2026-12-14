@@ -245,6 +245,12 @@ workspace tests cover completion, the completed sequence, and rejection
 of an incompatible element field. The build verifies the input, patch,
 and prepared source digests.
 
+The embedded solver enables `LuauUnifier2HandleMismatchedPacks`, matching
+the pinned upstream analyzer's default. This preserves the types in a
+generic return pack when concrete calls supply a fixed prefix and a
+heterogeneous tail. The adopted editor tests cover that result across
+module boundaries and through stock Lua's `assert`.
+
 For a local non-publishing preview, `scripts/package_release.py archive
 --native-deps PATH ...` includes the pinned notices, target-filtered compiled
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices
