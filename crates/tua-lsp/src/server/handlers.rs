@@ -15,25 +15,26 @@ use tua_core::{AssetInventory, RenameEdit};
 use super::configuration::WorkspaceSettings;
 use super::protocol::{
     call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_for_client,
-    core_diagnostic_from_lsp_with_snapshot, error_response, lsp_call_hierarchy_incoming_call,
-    lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call, lsp_code_action_from_core,
-    lsp_code_lens_from_core, lsp_completion_from_core, lsp_diagnostic_from_core,
-    lsp_document_highlight_from_core, lsp_document_link_from_core, lsp_document_symbol_from_core,
-    lsp_ecs_graph_from_core, lsp_folding_range_from_core, lsp_full_document_text_edit,
-    lsp_hover_from_core, lsp_inlay_hint_from_core, lsp_inline_completion_from_core,
-    lsp_inspector_items_from_core, lsp_location_from_core, lsp_object_pool_graph_from_core,
-    lsp_position_for_source, lsp_prepare_rename_from_core, lsp_range_for_source,
-    lsp_reference_location, lsp_resolved_completion_item, lsp_resolved_reference_code_lens,
-    lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
-    lsp_semantic_tokens, lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_text_edit,
+    error_response, lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item,
+    lsp_call_hierarchy_outgoing_call, lsp_code_lens_from_core, lsp_completion_from_core,
+    lsp_diagnostic_from_core, lsp_document_highlight_from_core, lsp_document_link_from_core,
+    lsp_document_symbol_from_core, lsp_ecs_graph_from_core, lsp_folding_range_from_core,
+    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
+    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_location_from_core,
+    lsp_object_pool_graph_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
+    lsp_range_for_source, lsp_reference_location, lsp_resolved_completion_item,
+    lsp_resolved_reference_code_lens, lsp_selection_range_from_core,
+    lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
+    lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_text_edit,
     lsp_type_explanation_from_core, lsp_workspace_edit, publish_diagnostics, response,
     source_position_for_source, source_position_from_lsp, source_range_for_source,
     workspace_diagnostic_refresh_request, SourceRange,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use super::protocol::{
-    completion_resolve_data, lsp_asset_inventory_from_core, lsp_module_dependency_graph_from_core,
-    lsp_signature_help_from_core, lsp_workspace_symbol_from_core,
+    completion_resolve_data, core_diagnostic_from_lsp_with_snapshot, lsp_asset_inventory_from_core,
+    lsp_code_action_from_core, lsp_module_dependency_graph_from_core, lsp_signature_help_from_core,
+    lsp_workspace_symbol_from_core,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -5893,53 +5894,54 @@ impl LspServer {
         let Some(request) = self.document_request(message) else {
             return json!([]);
         };
-        let Some(range) = request
+        let range = request
             .params
             .get("range")
-            .and_then(|range| source_range_for_source(request.source, range))
-        else {
-            return json!([]);
-        };
+            .and_then(|range| source_range_for_source(request.source, range));
+        let diagnostics = request
+            .params
+            .pointer("/context/diagnostics")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let requested_kinds = code_action_kinds_from_request(message);
+        match (is_config_uri(request.uri), range) {
+            (true, Some(_)) => {
+                super::config::code_action_response(request.uri, diagnostics, &requested_kinds)
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
+            (false, Some(range)) => {
+                self.legacy_code_actions(&request, range, diagnostics, &requested_kinds)
+            }
+            _ => json!([]),
+        }
+    }
+
+    #[cfg(not(feature = "luau-migration-spike"))]
+    fn legacy_code_actions(
+        &self,
+        request: &DocumentRequest<'_>,
+        range: SourceRange,
+        diagnostics: &[Value],
+        requested_kinds: &[AssistKind],
+    ) -> Value {
         let snapshot = self
             .analysis
             .snapshot(&self.workspace_folders, &self.settings);
-        let diagnostics = request
-            .params
-            .get("context")
-            .and_then(|context| context.get("diagnostics"))
-            .and_then(Value::as_array)
-            .map(|diagnostics| {
-                diagnostics
-                    .iter()
-                    .filter_map(|diagnostic| {
-                        core_diagnostic_from_lsp_with_snapshot(
-                            &request.path,
-                            diagnostic,
-                            if is_config_uri(request.uri) {
-                                ""
-                            } else {
-                                request.source
-                            },
-                            Some(&snapshot),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let requested_kinds = code_action_kinds_from_request(message);
-        if is_config_uri(request.uri) {
-            return super::config::code_action_response(
-                &request.path,
-                diagnostics,
-                &requested_kinds,
-                &snapshot,
-            );
-        }
-
         let diagnostics = if requested_kinds.contains(&AssistKind::SourceFixAll) {
             snapshot.diagnostics_for_uri(request.uri)
         } else {
             diagnostics
+                .iter()
+                .filter_map(|diagnostic| {
+                    core_diagnostic_from_lsp_with_snapshot(
+                        &request.path,
+                        diagnostic,
+                        request.source,
+                        Some(&snapshot),
+                    )
+                })
+                .collect()
         };
         let actions = snapshot.code_actions(
             &request.path,
@@ -5948,7 +5950,7 @@ impl LspServer {
                 end: range.end,
             },
             &diagnostics,
-            &requested_kinds,
+            requested_kinds,
         );
 
         Value::Array(

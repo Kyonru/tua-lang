@@ -2,10 +2,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
+use tua_core::DiagnosticCode;
 use tua_core::{
-    AssetInventory, CodeAction, CodeActionEdit, CodeActionKind, CodeLens, CodeLensReferenceKind,
+    AssetInventory, CodeAction, CodeActionKind, CodeLens, CodeLensReferenceKind,
     CodeLensReferenceTarget, CodeLensTarget, Completion, CompletionKind, Definition, Diagnostic,
-    DiagnosticCode, DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
+    DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
     DocumentSymbolKind, EcsAccessKind, EcsComponentUse, EcsGraph, EcsInsightKind, EcsQueryKind,
     FoldingRange, FoldingRangeKind, Hover, InlayHint, InlayHintKind, InlineCompletionCandidate,
     InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind, ObjectPoolOperationKind,
@@ -16,15 +18,17 @@ use tua_core::{
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, RequireResolution,
-    SignatureHelp, SignatureInformation,
+    CodeActionEdit, ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind,
+    RequireResolution, SignatureHelp, SignatureInformation,
 };
 
 use super::analysis::{
     AnalysisSnapshot, CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem,
     CallHierarchyItemKind, CallHierarchyOutgoingCall,
 };
-use super::uri::{path_from_uri, uri_from_path};
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
+use super::uri::path_from_uri;
+use super::uri::uri_from_path;
 
 pub(super) fn response(id: Value, result: Value) -> Value {
     json!({
@@ -165,6 +169,7 @@ pub(super) fn core_diagnostic_from_lsp(
     core_diagnostic_from_lsp_with_snapshot(path, diagnostic, source, None)
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub(super) fn core_diagnostic_from_lsp_with_snapshot(
     path: &std::path::Path,
     diagnostic: &Value,
@@ -250,12 +255,14 @@ pub(super) fn core_diagnostic_from_lsp_with_snapshot(
     Some(output)
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn parse_diagnostic_code(code: &str) -> Option<DiagnosticCode> {
     let number = code.strip_prefix("TL")?.parse::<u16>().ok()?;
 
     DiagnosticCode::new(number)
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 fn lsp_diagnostic_severity(severity: u64) -> DiagnosticSeverity {
     match severity {
         1 => DiagnosticSeverity::Error,
@@ -1375,6 +1382,7 @@ pub(super) fn lsp_prepare_rename_from_core(target: RenameTarget, source: &str) -
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_code_action_from_core(action: CodeAction, sources: &AnalysisSnapshot) -> Value {
     json!({
         "title": action.title,
@@ -1419,6 +1427,7 @@ fn lsp_code_action_kind(kind: CodeActionKind) -> &'static str {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_code_action_edit(edit: CodeActionEdit, sources: &AnalysisSnapshot) -> Value {
     let changes = lsp_changes(edit.changes, sources);
     if edit.create_files.is_empty() {

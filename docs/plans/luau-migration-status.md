@@ -8271,3 +8271,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `4f2811ab483eed95849b23a5f841afff435c2ab1ebb366a9f39747455dea675a`.
   `mixed-fixture-runtime.json` SHA
   `659d7624ddb4b77e62ef9cdf221d235815d84f79b0dff00a3384cfa44b493189`.
+- The shipping code-action dispatcher uses retained language queries and
+  direct TOML fixes. The TOML path uses the reported diagnostic's UTF-16
+  coordinates and no longer creates a legacy semantic snapshot. The old
+  general code-action handler remains in the historical reference build.
+  All 97 selected editor tests passed. The rebuilt executable reproduced
+  the original `TL3001` diagnostic and exact edit after an emoji, honored
+  the requested action kind, and cleared the diagnostic on an unsaved
+  correction. The stdio report matched the baseline byte for byte. The
+  historical profile type-checked. Two superseded local debug copies were
+  reclaimed after recording their digests. Evidence under
+  `native-config-code-actions`:
+  `linked-final.log` SHA
+  `0687b5b9e1752fe49abfd6f593848f20d77fe3b1487cb48ab64c937cc55601aa`.
+  `retained.json` SHA
+  `57923c30839d6bcd9e936ff25b86001ecfdf329302aedfa8d682fce2b632ca8b`.
+  `historical-check.log` SHA
+  `014b6c56931b86275c61d04e72c0aa236be132c110b2a30a92cfcf9720a42cd2`.
+  `reclaimed-debug-artifacts.sha256` SHA
+  `9ab5c2194b534a62a8df3a5556607a5097d216a253087f1c5eea5f2e65ca26cf`.

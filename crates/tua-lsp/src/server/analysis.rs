@@ -8,22 +8,21 @@ use std::sync::Arc;
 use tua_core::ProjectConfig;
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    require_bindings_for_parsed_source, AnalysisWarmPriority, ModuleDependencyGraph,
-    ModuleSpecifierKind, ParsedSource, SignatureHelp,
+    require_bindings_for_parsed_source, AnalysisWarmPriority, CodeAction, CodeActionRange,
+    ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource, SignatureHelp,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
     AnalysisSourceKind, AssetInventory, AssetLoaderKind,
     CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
     CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
-    CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, Completion,
-    CompletionAdaptiveStats, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange,
-    FormatOptions, InlayHint, InspectorItem, ModelCompletionContext, ModelCompletionValidation,
-    ModelCompletionValidationRequest, ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput,
-    PatternCorpusStats, PreparedInlineCompletion, ProjectModel, ProjectModelOptions,
-    ProjectWorkspace, Reference, RenameEdit, RenameTarget, RetrievalLimits, SelectionRange,
-    SemanticToken, SignalGraph, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
-    VfsSourceKind, WorkspaceSymbol,
+    CallHierarchySymbolKind, CodeLens, Completion, CompletionAdaptiveStats, Diagnostic,
+    DocumentHighlight, DocumentSymbol, FoldingRange, FormatOptions, InlayHint, InspectorItem,
+    ModelCompletionContext, ModelCompletionValidation, ModelCompletionValidationRequest,
+    ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats,
+    PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference,
+    RenameEdit, RenameTarget, RetrievalLimits, SelectionRange, SemanticToken, SignalGraph,
+    SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -3844,6 +3843,7 @@ impl AnalysisSnapshot {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn code_actions(
         &self,
         path: &Path,
@@ -3851,16 +3851,11 @@ impl AnalysisSnapshot {
         diagnostics: &[Diagnostic],
         requested_kinds: &[tua_core::AssistKind],
     ) -> Vec<CodeAction> {
-        let actions = self
-            .core
-            .code_actions(path, range, diagnostics, requested_kinds);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let actions = {
-            let mut imports =
-                self.type_import_code_actions(path, range, diagnostics, requested_kinds);
-            imports.extend(actions);
-            imports
-        };
+        let mut actions = self.type_import_code_actions(path, range, diagnostics, requested_kinds);
+        actions.extend(
+            self.core
+                .code_actions(path, range, diagnostics, requested_kinds),
+        );
         actions
     }
 
