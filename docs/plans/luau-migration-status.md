@@ -72,11 +72,11 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 526 passes, 114 failures and zero timeouts. It
+  all 640 cases with 528 passes, 112 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
-  navigation and authored LuaCATS highlighting.
+  navigation, authored LuaCATS highlighting and checked import source actions.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8741,3 +8741,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `65c4a5f5ecca85f0707475a740de060a895b4ef922da458dc390fe1969420651`.
   `inventory-comparison.json` SHA
   `e7a7e6da2cca5185a3dad7e62492538f70d98b10ff9ebbb62d9a256f5b2b2af9`.
+- Sort Imports and Organize Imports now use the retained single-file import
+  identities. Sort applies to adjacent plain static bindings. Organize
+  sorts eligible groups and keeps unused runtime `require` calls in their
+  original locations as standalone calls. The source edits preserve inline
+  comments and CRLF, and the fixture verifies that long comments and shadowed
+  calls keep their ranges. Stdio LSP, API and MCP returned identical edits.
+  The applied fixture copies formatted, checked and built. Lua 5.1 and LuaJIT
+  agreed on initialization order and return values for all three source
+  actions. All 114 selected LSP tests and 22 API tests passed, along with
+  Clippy, the docs build and the AI tooling check. Two editor cases moved from
+  fail to pass in the 640-case isolated inventory, with zero new failures or
+  timeouts. Evidence under `native-standard-code-action-parity`:
+  `import-qualification.json` SHA
+  `cd55bcd16d481966d46f948a7d36befec6b873f09251f74e8fa947ac927f2874`.
+  `import-linked-tests.log` SHA
+  `ed05d1ddf1b5459353808233b748fdf42b88f879886a05fb3d6b3bba615244e0`.
+  `import-api-tests.log` SHA
+  `9101e84509d30599af2395cf5eb535396ff14261024985eedc99346dbb0b6dc0`.
+  `import-inventory-comparison.json` SHA
+  `a7b8706fc7497112d0214ef4081078971f529ab336e3286f3a1b8fab35e1a9c8`.
+  The earlier stdio fixture also established two positive controls, the
+  Object Pool constructor assist and the LÖVE colon-call fix. It identified
+  open LÖVE constructor rewrites, named table type generation, expression
+  extraction and inlining of stable bindings. `baseline.json` SHA
+  `087c2c8bfeead6ee032b3183f63dedab5deae86f92d7a4284ea0ce6856fbc96f`.

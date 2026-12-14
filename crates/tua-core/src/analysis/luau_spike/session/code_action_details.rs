@@ -3,14 +3,16 @@
 //! policy filters ignored or disabled rules before the editor exposes them.
 
 use super::super::{
-    transport, AuthoredLines, LuauBytePosition, LuauDiagnosticOrigin, LuauError, LuauSpan,
+    transport, AuthoredLines, LuauAnalysis, LuauBytePosition, LuauDiagnosticOrigin, LuauError,
+    LuauSpan,
 };
+use super::{import_source::sorted_import_edits, LuauQueryDetails};
 use crate::{
     AssistEdit, AssistKind, CodeAction, Diagnostic, DiagnosticCode, SourcePosition, SourceSpan,
     TextEdit,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -408,11 +410,11 @@ fn disjoint(mut edits: Vec<TextEdit>) -> Vec<TextEdit> {
 }
 
 /// Compose actual native edit proposals only after the shared diagnostic
-/// owner applied the project's inline-ignore/severity policy. Runtime
-/// requires are never sorted or removed; unused bindings can be removed
-/// while retaining the original call in place.
+/// owner applied the project's inline-ignore/severity policy. Explicit
+/// source actions can sort checked require groups and remove an unused binding
+/// while keeping its runtime call.
 pub fn adopted_editor_code_actions(
-    actions: &[LuauCodeAction],
+    analysis: &LuauAnalysis,
     path: &Path,
     source: &str,
     selection: SourceSpan,
@@ -424,6 +426,13 @@ pub fn adopted_editor_code_actions(
     let mut result = Vec::new();
     let mut fix_all = Vec::new();
     let mut unused_imports = Vec::new();
+    let Some(LuauQueryDetails::CodeActions { actions, .. }) = analysis
+        .queries
+        .first()
+        .and_then(|query| query.details.as_ref())
+    else {
+        return result;
+    };
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
         let diagnostic_range = |diagnostic: &Diagnostic| SourceSpan {
@@ -511,19 +520,46 @@ pub fn adopted_editor_code_actions(
         }
     }
     let unused_imports = disjoint(unused_imports);
-    if !unused_imports.is_empty() {
-        for kind in [
-            AssistKind::SourceOrganizeImports,
+    if requested_kinds.contains(&AssistKind::SourceSortImports) {
+        let sorted = sorted_import_edits(analysis, path, source, &BTreeSet::new());
+        if !sorted.is_empty() {
+            result.push(action(
+                "Sort imports".into(),
+                AssistKind::SourceSortImports,
+                path,
+                sorted,
+            ));
+        }
+    }
+    if requested_kinds.contains(&AssistKind::SourceRemoveUnusedImports)
+        && !unused_imports.is_empty()
+    {
+        result.push(action(
+            "Remove unused import bindings (preserve require calls and order)".into(),
             AssistKind::SourceRemoveUnusedImports,
-        ] {
-            if requested_kinds.contains(&kind) {
-                result.push(action(
-                    "Remove unused import bindings (preserve require calls and order)".into(),
-                    kind,
-                    path,
-                    unused_imports.clone(),
-                ));
-            }
+            path,
+            unused_imports.clone(),
+        ));
+    }
+    if requested_kinds.contains(&AssistKind::SourceOrganizeImports) {
+        let barriers = unused_imports
+            .iter()
+            .map(|edit| edit.span.start.line)
+            .collect();
+        let sorted = sorted_import_edits(analysis, path, source, &barriers);
+        let title = if sorted.is_empty() {
+            "Remove unused import bindings (preserve require calls and order)"
+        } else {
+            "Organize imports"
+        };
+        let edits = disjoint(unused_imports.into_iter().chain(sorted).collect());
+        if !edits.is_empty() {
+            result.push(action(
+                title.into(),
+                AssistKind::SourceOrganizeImports,
+                path,
+                edits,
+            ));
         }
     }
     let fix_all = disjoint(fix_all);

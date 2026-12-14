@@ -817,77 +817,123 @@ duplicate_keys = true
             && !title.starts_with("Remove unused local"))));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_source_actions_sort_remove_and_organize_imports() {
-    let uri = "file:///tmp/code-action-source-imports.tua";
-    let source = r#"local Z = require("z")
+    let project = TempProject::new("code-action-source-imports");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/a.luau", "return { value = 10 }\n");
+    project.write("src/z.tua", "return { value = 20 }\n");
+    project.write("src/unused.lua", "print('init')\nreturn {}\n");
+    let source = r#"local Z = require("z") -- keep with Z
 local A = require("a")
-local Unused = import("unused")
-print(A, Z)
+local Unused = require("unused")
+print(A.value, Z.value)
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        code_action_request_with_only(2, uri, &["source.sortImports"], Vec::new()),
-        code_action_request_with_only(3, uri, &["source.removeUnusedImports"], Vec::new()),
-        code_action_request_with_only(4, uri, &["source.organizeImports"], Vec::new()),
-    ]);
-    let sort = code_action_result(&output, 2, 0);
-    let remove = code_action_result(&output, 3, 0);
-    let organize = code_action_result(&output, 4, 0);
+    project.write("src/main.tua", source);
+    let uri = &project.uri_for("src/main.tua");
+    let block_comment = source.replace("-- keep with Z", "--[=[attached\ncomment]=]");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(uri, source));
+    server.send(code_action_request_with_only(
+        2,
+        uri,
+        &["source.sortImports"],
+        Vec::new(),
+    ));
+    server.send(code_action_request_with_only(
+        3,
+        uri,
+        &["source.removeUnusedImports"],
+        Vec::new(),
+    ));
+    server.send(code_action_request_with_only(
+        4,
+        uri,
+        &["source.organizeImports"],
+        Vec::new(),
+    ));
+    let sort = code_action_result(server.output(), 2, 0);
+    let remove = code_action_result(server.output(), 3, 0);
+    let organize = code_action_result(server.output(), 4, 0);
 
     assert_eq!(sort["kind"], "source.sortImports");
     assert_eq!(sort["title"], "Sort imports");
+    let sort_edit = &sort["edit"]["changes"][uri][0];
     assert_eq!(
-        sort["edit"]["changes"][uri][0]["newText"],
+        sort_edit["range"],
+        json!({
+            "start": { "line": 0, "character": 0 },
+            "end": { "line": 2, "character": "local Unused = require(\"unused\")".len() }
+        })
+    );
+    assert_eq!(
+        sort_edit["newText"],
         r#"local A = require("a")
-local Unused = import("unused")
-local Z = require("z")
-print(A, Z)
-"#
+local Unused = require("unused")
+local Z = require("z") -- keep with Z"#
     );
+
     assert_eq!(remove["kind"], "source.removeUnusedImports");
-    assert_eq!(remove["title"], "Remove unused imports");
-    assert_eq!(
-        remove["edit"]["changes"][uri][0]["newText"],
-        r#"local Z = require("z")
-local A = require("a")
-print(A, Z)
-"#
-    );
+    let remove_edit = &remove["edit"]["changes"][uri][0];
+    assert_eq!(range_text(source, &remove_edit["range"]), "local Unused = ");
+    assert_eq!(remove_edit["newText"], "");
+
     assert_eq!(organize["kind"], "source.organizeImports");
     assert_eq!(organize["title"], "Organize imports");
+    let edits = organize["edit"]["changes"][uri].as_array().unwrap();
+    assert_eq!(edits.len(), 2);
+    assert_eq!(edits[1], *remove_edit);
     assert_eq!(
-        organize["edit"]["changes"][uri][0]["newText"],
+        edits[0]["newText"],
         r#"local A = require("a")
-local Z = require("z")
-print(A, Z)
-"#
+local Z = require("z") -- keep with Z"#
     );
+    server.send(did_change(uri, &block_comment, 2));
+    server.send(code_action_request_with_only(
+        5,
+        uri,
+        &["source.sortImports"],
+        Vec::new(),
+    ));
+    assert_eq!(response_with_id(server.output(), 5)["result"], json!([]));
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn import_source_actions_preserve_shadowed_require_calls() {
-    let uri = "file:///tmp/code-action-shadowed-require.tua";
-    let source = r#"local function require(name)
+    let project = TempProject::new("code-action-shadowed-require");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/a.luau", "return {}\n");
+    project.write("src/z.luau", "return {}\n");
+    project.write("src/unused.luau", "print('init')\nreturn {}\n");
+    let source = r#"local Unused = require("unused")
+
+local function require(name)
   return { name = name }
 end
-local Custom = require("custom")
-local Unused = import("unused")
+
+local Z = require("z")
+local A = require("a")
+print(Z.name, A.name)
 "#;
-    let expected = r#"local function require(name)
-  return { name = name }
-end
-local Custom = require("custom")
-"#;
+    project.write("src/main.luau", source);
+    let uri = &project.uri_for("src/main.luau");
     let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
         did_open(uri, source),
         code_action_request_with_only(2, uri, &["source.removeUnusedImports"], Vec::new()),
         code_action_request_with_only(3, uri, &["source.organizeImports"], Vec::new()),
+        code_action_request_with_only(4, uri, &["source.sortImports"], Vec::new()),
     ]);
     let remove = code_action_result(&output, 2, 0);
     let organize = code_action_result(&output, 3, 0);
-
-    assert_eq!(remove["edit"]["changes"][uri][0]["newText"], expected);
-    assert_eq!(organize["edit"]["changes"][uri][0]["newText"], expected);
+    let edits = remove["edit"]["changes"][uri].as_array().unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(range_text(source, &edits[0]["range"]), "local Unused = ");
+    assert_eq!(edits[0]["newText"], "");
+    assert_eq!(organize["edit"], remove["edit"]);
+    assert_eq!(response_with_id(&output, 4)["result"], json!([]));
 }
 
 #[test]

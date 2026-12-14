@@ -70,7 +70,6 @@ impl AdoptedInputs {
             )));
         }
         let Some(LuauQueryDetails::CodeActions {
-            actions,
             omission,
             pool_wraps,
             missing_love_callbacks,
@@ -89,13 +88,14 @@ impl AdoptedInputs {
         }
         let diagnostics = host.luau_project_diagnostics(&analysis, workspace);
         let mut actions = adopted_editor_code_actions(
-            actions,
+            &analysis.analysis,
             path,
             source,
             selection,
             &[
                 AssistKind::QuickFix,
                 AssistKind::SourceOrganizeImports,
+                AssistKind::SourceSortImports,
                 AssistKind::SourceRemoveUnusedImports,
                 AssistKind::SourceFixAll,
             ],

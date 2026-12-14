@@ -13,6 +13,8 @@ use super::require_completion_details::validate_require_completion_context;
 mod call_hierarchy_details;
 #[path = "code_action_details.rs"]
 mod code_action_details;
+#[path = "import_source.rs"]
+mod import_source;
 pub use code_action_details::*;
 use code_action_details::{
     validate_code_actions, validate_local_annotations, validate_missing_love_callbacks,

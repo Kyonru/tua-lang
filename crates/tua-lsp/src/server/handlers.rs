@@ -2294,7 +2294,6 @@ impl LspServer {
             );
         }
         let Some(LuauQueryDetails::CodeActions {
-            actions,
             omission,
             pool_wraps,
             missing_love_callbacks,
@@ -2320,7 +2319,7 @@ impl LspServer {
                 &workspace.config().diagnostics
             });
         let mut actions = adopted_editor_code_actions(
-            actions,
+            &analysis.analysis,
             &document.path,
             document.source,
             selection,

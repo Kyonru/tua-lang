@@ -526,8 +526,8 @@ Quick fixes and source actions include:
   known; this intent-dependent edit is excluded from safe fix-all;
 - removing unused local values and function declarations when their complete
   source range is compiler-proven;
-- organizing, sorting, and removing compiler-resolved unused static imports
-  while preserving dynamic and shadowed calls;
+- sorting adjacent, compiler-resolved static imports and removing unused
+  import bindings;
 - changing known LOVE object calls from `.` to `:`;
 - generating missing core LOVE callbacks in their runtime order;
 - for legacy projects, generating missing protocol methods from related requirement locations. Each
@@ -543,11 +543,10 @@ Quick fixes and source actions include:
 Tua only offers a transformation when the compiler can establish a safe source
 range and identity. Dynamic cases remain unchanged.
 
-Import organization and removal are explicit source actions, excluded from safe
-fix-all. Removing an unused runtime `require` can remove module initialization
-side effects; sorting imports can change their initialization order. Keep imports
-whose order or initialization matters, or review the proposed edits before
-applying these actions.
+Import source actions are explicit edits. Removing an unused binding leaves
+its `require` at the same location so the module still initializes. Organize
+Imports sorts eligible groups around those calls. Sorting can change the
+initialization order within a group. Dynamic and shadowed calls separate groups.
 
 On stock Lua targets, an unconditional literal `require` can supply a global
 function to the calling module. When the checker can establish one provider and
