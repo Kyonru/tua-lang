@@ -459,6 +459,37 @@ inline std::optional<StoreKey> storeKey(const Module& module, const std::vector<
     return std::nullopt;
 }
 
+inline void checkedPropertyTargets(const Module& module, const std::vector<AstNode*>& chain,
+    Position position, LocationCollector& locations)
+{
+    // Dot/colon and literal bracket keys share the checked receiver type.
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    {
+        const AstExpr* receiver = nullptr;
+        Name name;
+        if (auto index = (*it)->as<AstExprIndexName>(); index && index->indexLocation.containsClosed(position))
+        {
+            receiver = index->expr;
+            name = index->index.value;
+        }
+        else if (auto index = (*it)->as<AstExprIndexExpr>())
+            if (auto literal = index->index->as<AstExprConstantString>(); literal && literal->location.containsClosed(position))
+            {
+                receiver = index->expr;
+                name.assign(literal->value.data, literal->value.size);
+            }
+        if (receiver)
+        {
+            if (auto ty = module.astTypes.find(receiver))
+            {
+                std::set<TypeId> seen;
+                propertyTargets(*ty, name, locations, seen);
+            }
+            return;
+        }
+    }
+}
+
 inline Json navigation(Frontend& frontend, const Module& module, const SourceModule& source,
     const ModuleName& entry, Position position, const std::string& operation,
     const tua_domain_spike::ProjectionMapping& projection, const Json& request)
@@ -494,23 +525,27 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
 
     if (typeDefinition)
     {
-        if (auto ty = findTypeAtPosition(module, source, position))
+        auto selected = findExprOrLocalAtPosition(source, position);
+        const auto declaration = selected.getLocal();
+        const AstLocal* local = declaration;
+        if (!local)
+            if (auto expr = selected.getExpr())
+                if (auto binding = expr->as<AstExprLocal>())
+                    local = binding->local;
+        const auto ty = findTypeAtPosition(module, source, position);
+        if (local && local->annotation)
+            if (const auto reference = local->annotation->as<AstTypeReference>())
+                if (const auto annotated = module.astResolvedTypes.find(reference);
+                    annotated && (declaration || (ty && follow(*annotated) == follow(*ty))) &&
+                    typeAliasTarget(frontend, module, entry, *reference, reference->location.begin, locations))
+                    return std::move(locations).finish(operation);
+        if (ty)
         {
-            auto selected = findExprOrLocalAtPosition(source, position);
-            const AstLocal* local = selected.getLocal();
-            if (!local)
-                if (auto expr = selected.getExpr())
-                    if (auto binding = expr->as<AstExprLocal>())
-                        local = binding->local;
-            if (local && local->annotation)
-                if (auto reference = local->annotation->as<AstTypeReference>())
-                    if (const auto annotated = module.astResolvedTypes.find(reference);
-                        annotated && follow(*annotated) == follow(*ty) &&
-                        typeAliasTarget(frontend, module, entry, *reference, reference->location.begin, locations))
-                        return std::move(locations).finish(operation);
             std::set<TypeId> seen;
             typeTargets(*ty, locations, seen);
         }
+        if (locations.locations.empty() && locations.omissions.empty())
+            checkedPropertyTargets(module, chain, position, locations);
         return std::move(locations).finish(operation);
     }
 
@@ -581,32 +616,7 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
                     }
             }
 
-    // Dot/colon and literal bracket keys share the checked receiver type.
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-    {
-        const AstExpr* receiver = nullptr;
-        Name name;
-        if (auto index = (*it)->as<AstExprIndexName>(); index && index->indexLocation.containsClosed(position))
-        {
-            receiver = index->expr;
-            name = index->index.value;
-        }
-        else if (auto index = (*it)->as<AstExprIndexExpr>())
-            if (auto literal = index->index->as<AstExprConstantString>(); literal && literal->location.containsClosed(position))
-            {
-                receiver = index->expr;
-                name.assign(literal->value.data, literal->value.size);
-            }
-        if (receiver)
-        {
-            if (auto ty = module.astTypes.find(receiver))
-            {
-                std::set<TypeId> seen;
-                propertyTargets(*ty, name, locations, seen);
-            }
-            break;
-        }
-    }
+    checkedPropertyTargets(module, chain, position, locations);
     return std::move(locations).finish(operation);
 }
 

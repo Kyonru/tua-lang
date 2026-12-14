@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 612 passes, 31 failures and zero timeouts. It
+  643 cases with 620 passes, 23 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -106,6 +106,8 @@ legacy deletion is authorized by a partial spike.
   generic structural constraints, LuaCATS files and incomplete imports.
   Equally ranked completion candidates prioritize the nearest checked
   local binding and expose the same order in the editor sort keys.
+  Navigation follows annotated locals, primitive fields, inferred array
+  receivers and globals that a checked runtime require brings into scope.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9522,3 +9524,24 @@ qualification, and M8 requires a replay using its final HEAD.
   cross-module references to runtime globals loaded through a require.
   Keep those behaviors open before retiring the corresponding legacy
   fixtures. Evidence under `native-navigation-parity/navigation-probe.json`.
+- Native type definition now resolves a local declaration's checked alias
+  and the authored property declaration for a primitive member. Function
+  references follow a global with a checked runtime import and an exact
+  authored function body. The actual stdio server followed an unconditional
+  loader, excluded local shadows and conditional loaders, and restored the
+  saved reference set on close. The emitted loader ran under Lua 5.1
+  and LuaJIT and printed `Ada`. The focused adopted suite also checked
+  renamed record fields, inferred array receivers, imported method docs
+  and signatures, and direct function implementation locations. All 113
+  selected editor tests passed. The full inventory recovered eight cases
+  with zero other changes or timeouts. Implementation lookup across a
+  structural method declaration remains open.
+  Evidence under `native-navigation-parity`:
+  `native-navigation-probe.json` SHA
+  `c4fe1128fc740a28d394462a927ea435e9e46ec9b35e8b6faed482cf43f3a190`.
+  `qualified-navigation.json` SHA
+  `2c9bc95d9cab847af1bde17b5154ccc65153490b26420afd08d09fa173837bbe`.
+  `linked-final.log` SHA
+  `aee802ed25b62232a098ea16f0f5f3177b6b9b86b37977d0d87e98ebcd4cc3fe`.
+  `comparison.json` SHA
+  `7a0d0cd413c1c5e922382b26d5a224546a4da7fc949130bf6aaf3718023c351f`.

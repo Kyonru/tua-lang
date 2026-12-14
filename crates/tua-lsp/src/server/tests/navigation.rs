@@ -54,15 +54,23 @@ return strength
 }
 
 #[test]
-fn implements_protocol_definition_reaches_local_and_imported_declarations() {
-    let temp = TempProject::new("implements-definition");
-    let contracts = "export protocol Updatable { update(): nil }\n";
-    let source = "import type { Updatable } from \"./contracts\"\nprotocol Drawable { draw(): nil }\nfinal class Actor implements Updatable, Drawable {\n  update(): nil {}\n  draw(): nil {}\n}\n";
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
-    temp.write("src/main.tua", source);
+#[cfg(feature = "luau-migration-spike")]
+fn structural_annotations_reach_local_and_imported_declarations() {
+    let temp = TempProject::new("structural-annotation-definition");
+    let contracts = "export type Updatable = { update: () -> () }\nreturn {}\n";
+    let source = r#"local contracts = require("./contracts")
+type Drawable = { draw: () -> () }
+
+local actor: contracts.Updatable & Drawable = {
+  update = function() end,
+  draw = function() end,
+}
+return actor
+"#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
     let main_uri = temp.uri_for("src/main.tua");
-    let contracts_uri = temp.uri_for("src/contracts.tua");
+    let contracts_uri = temp.uri_for("src/contracts.luau");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, source),
@@ -71,10 +79,10 @@ fn implements_protocol_definition_reaches_local_and_imported_declarations() {
             2,
             &main_uri,
             source,
-            "implements Updatable",
-            "implements ".len(),
+            "contracts.Updatable",
+            "contracts.".len(),
         ),
-        definition_request(3, &main_uri, source, ", Drawable", 2),
+        definition_request(3, &main_uri, source, "& Drawable", 2),
     ]);
     assert_definition_text(&output, 2, &contracts_uri, contracts, "Updatable");
     assert_definition_text(&output, 3, &main_uri, source, "Drawable");
@@ -311,40 +319,39 @@ print(account:deposit(25))
 }
 
 #[test]
-fn class_symbols_support_definition_references_and_rename() {
-    let uri = "file:///tmp/class-navigation.tua";
-    let source = r#"open class Entity {
-  health: number = 10
-
-  damage(amount: number) {
-    self.health -= amount
-  }
+#[cfg(feature = "luau-migration-spike")]
+fn record_symbols_support_definition_references_and_rename() {
+    let uri = "file:///tmp/record-navigation.luau";
+    let source = r#"type Entity = {
+  health: number,
+  damage: (Entity, number) -> (),
 }
 
-local entity = Entity.new()
+local function damage(entity: Entity, amount: number)
+  entity.health -= amount
+end
+
+local function new(): Entity
+  return { health = 10, damage = damage }
+end
+
+local entity = new()
 local typed: Entity = entity
-print(entity.health)
-entity:damage(1)
+print(typed.health)
+typed:damage(1)
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        definition_request(2, uri, source, "entity.health", "entity.".len()),
-        references_request(3, uri, source, "entity.health", "entity.".len(), true),
-        prepare_rename_request(4, uri, source, "entity.health", "entity.".len()),
-        rename_request(
-            5,
-            uri,
-            source,
-            "entity.health",
-            "entity.".len(),
-            "hitPoints",
-        ),
-        references_request(6, uri, source, "Entity.new", 0, true),
-        references_request(7, uri, source, "entity:damage", "entity:".len(), true),
+        definition_request(2, uri, source, "typed.health", "typed.".len()),
+        references_request(3, uri, source, "typed.health", "typed.".len(), true),
+        prepare_rename_request(4, uri, source, "typed.health", "typed.".len()),
+        rename_request(5, uri, source, "typed.health", "typed.".len(), "hitPoints"),
+        references_request(6, uri, source, "typed: Entity", "typed: ".len(), true),
+        references_request(7, uri, source, "typed:damage", "typed:".len(), true),
     ]);
 
     assert_definition_text(&output, 2, uri, source, "health");
-    assert_reference_texts(&output, 3, source, ["health", "health", "health"]);
+    assert_reference_texts(&output, 3, source, ["health", "health", "health", "health"]);
     assert_eq!(
         response_with_id(&output, 4)["result"]["placeholder"],
         "health"
@@ -354,11 +361,16 @@ entity:damage(1)
         5,
         uri,
         source,
-        ["health", "health", "health"],
+        ["health", "health", "health", "health"],
         "hitPoints",
     );
-    assert_reference_texts(&output, 6, source, ["Entity", "Entity", "Entity"]);
-    assert_reference_texts(&output, 7, source, ["damage", "damage"]);
+    assert_reference_texts(
+        &output,
+        6,
+        source,
+        ["Entity", "Entity", "Entity", "Entity", "Entity"],
+    );
+    assert_reference_texts(&output, 7, source, ["damage", "damage", "damage"]);
 }
 
 #[test]
@@ -1636,9 +1648,11 @@ return {
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn type_definition_returns_local_and_cross_file_type_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Types = require("types")
@@ -1651,7 +1665,7 @@ local <|local_decl|>player: <|local_annotation|>Player = { hp = 10 }
 local copied = <|local_usage|>player
 player.<|local_hp_ref|>hp = 12
 local imported: Types.<|remote_type|>Enemy = { hp = 20 }
--- file: src/types.tua
+-- file: src/types.luau
 export type Enemy = {
   hp: number,
 }
@@ -1663,9 +1677,9 @@ return {}
         .write_to_temp("type-definition-lsp")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let types = fixture.source("src/types.tua");
+    let types = fixture.source("src/types.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let types_uri = path_uri(&temp.join("src/types.tua"));
+    let types_uri = path_uri(&temp.join("src/types.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1684,30 +1698,34 @@ return {}
 }
 
 #[test]
-fn named_type_imports_agree_across_diagnostics_hover_completion_and_navigation() {
+#[cfg(feature = "luau-migration-spike")]
+fn imported_type_namespaces_agree_across_diagnostics_hover_completion_and_navigation() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
-import type { Player } from "./types"
+local Types = require("./types")
 
-local player: <|type_ref|>Player = { health = 100, name = "Ada" }
+local player: Types.<|type_ref|>Player = { health = 100, name = "Ada" }
 local selected = player.health
 local copied = <|hover|>player
--- file: src/types.tua
+-- file: src/types.luau
 export type <|type_def|>Player<|/type_def|> = {
   health: number,
   name: string,
 }
+
+return {}
 "#,
     );
     let temp = fixture
         .write_to_temp("named-type-import-lsp-surfaces")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let types = fixture.source("src/types.tua");
+    let types = fixture.source("src/types.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let types_uri = path_uri(&temp.join("src/types.tua"));
+    let types_uri = path_uri(&temp.join("src/types.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1717,21 +1735,27 @@ export type <|type_def|>Player<|/type_def|> = {
     ]);
 
     for publication in diagnostics_publications(&output, &main_uri) {
-        assert!(
-            publication["params"]["diagnostics"]
+        assert!(publication["params"]["diagnostics"]
                 .as_array()
                 .expect("diagnostics should be an array")
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1001"),
+                .is_empty(),
             "imported type should not produce a transient unknown-type diagnostic: {publication:#?}"
         );
     }
     assert!(
-        hover_contents(&output, 2).contains("local player: { health: number, name: string }"),
+        hover_contents(&output, 2).contains("player: Player"),
         "hover should use the imported type: {}",
         hover_contents(&output, 2)
     );
     assert_eq!(completion_labels(&output, 3), ["health", "name"]);
+    assert_eq!(
+        completion_with_label(&output, 3, "health")["detail"],
+        "number"
+    );
+    assert_eq!(
+        completion_with_label(&output, 3, "name")["detail"],
+        "string"
+    );
     assert_definition_text(&output, 4, &types_uri, types, "Player");
 }
 
@@ -2090,41 +2114,48 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn implementation_returns_functions_methods_exports_and_empty_for_dynamic_cases() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Functions = require("functions")
 
-type Account = { balance: number }
+type AccountState = { balance: number }
+local Account = {}
+Account.__index = Account
 
-local function damage(player: Account)
+local function damage(player: AccountState)
   return player.balance
 end
 
 function Account:deposit(amount: number)
-  self.balance = self.balance + amount
+  return amount + 1
 end
 
-local account: Account = { balance = 1 }
+local account = setmetatable({ balance = 1 }, Account)
 <|local_call|>damage(account)
 account:<|method_call|>deposit(1)
 Functions.<|module_call|>makePlayer()
 
-local payload: any = {}
-payload.<|any_call|>missing()
+local payload: unknown = {}
+if type(payload) == "table" then
+  payload.<|any_call|>missing()
+end
 
-local Meta = {}
-Meta.__index = Meta
-function Meta:onlyRuntime() end
-local runtime = setmetatable({}, Meta)
+local runtime = setmetatable({}, {
+  __index = function()
+    return function() end
+  end,
+})
 runtime:<|meta_call|>onlyRuntime()
 
 function run() end
 function run() end
 <|global_call|>run()
--- file: src/functions.tua
+-- file: src/functions.luau
 local function makePlayer()
   return {}
 end
@@ -2139,9 +2170,9 @@ return {
         .write_to_temp("implementation-lsp")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let functions = fixture.source("src/functions.tua");
+    let functions = fixture.source("src/functions.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let functions_uri = path_uri(&temp.join("src/functions.tua"));
+    let functions_uri = path_uri(&temp.join("src/functions.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -2154,7 +2185,7 @@ return {
     ]);
 
     assert_first_location_text(&output, 2, &main_uri, main, "damage");
-    assert_first_location_text(&output, 3, &main_uri, main, "Account:deposit");
+    assert_first_location_text(&output, 3, &main_uri, main, "deposit");
     assert_first_location_text(&output, 4, &functions_uri, functions, "makePlayer");
     assert_empty_locations(&output, 5);
     assert_empty_locations(&output, 6);
@@ -2268,73 +2299,50 @@ end
 }
 
 #[test]
-fn protocol_method_completion_hover_and_signature_cross_type_imports() {
-    let temp = TempProject::new("protocol-editor-surfaces");
-    let contracts = r#"export protocol Updatable {
-  update(dt: number): nil
+#[cfg(feature = "luau-migration-spike")]
+fn structural_method_completion_hover_and_signature_cross_type_imports() {
+    let temp = TempProject::new("structural-method-editor-surfaces");
+    let contracts = r#"export type Updatable = {
+  --- advances the actor by one frame
+  ---@param dt elapsed seconds
+  update: (self: Updatable, dt: number) -> (),
 }
+return {}
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
     let main_uri = temp.uri_for("src/main.tua");
-    let valid_completion_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
+    let valid = r#"local contracts = require("./contracts")
+local function tick(value: contracts.Updatable, dt: number)
   value:update(dt)
 end
+return tick
 "#;
-    let incomplete_completion_source =
-        valid_completion_source.replace("value:update(dt)", "value:up");
-    temp.write("src/main.tua", valid_completion_source);
-    let mut completion_server = TestServer::new();
-    completion_server.send(initialize_with_root(1, temp.uri()));
-    completion_server.send(did_open(&main_uri, valid_completion_source));
-    completion_server.send(completion_request(
-        2,
-        &main_uri,
-        valid_completion_source,
-        "value:up",
-    ));
-    completion_server.send(did_change(&main_uri, &incomplete_completion_source, 2));
-    completion_server.send(completion_request(
-        3,
-        &main_uri,
-        &incomplete_completion_source,
-        "value:up",
-    ));
-    let completion_output = completion_server.output().to_vec();
-    let hover_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
-  value:update(dt)
-end
-"#;
-    temp.write("src/main.tua", hover_source);
-    let hover_output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, hover_source),
-        hover_request(2, &main_uri, hover_source, "update(dt)"),
-    ]);
-    let valid_signature_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
-  value:update(dt)
-end
-"#;
-    let signature_source = valid_signature_source.replace("value:update(dt)", "value:update(");
-    temp.write("src/main.tua", valid_signature_source);
-    let signature_output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, valid_signature_source),
-        did_change(&main_uri, &signature_source, 2),
-        signature_help_request(2, &main_uri, &signature_source, "value:update("),
-    ]);
+    let incomplete = valid.replace("value:update(dt)", "value:up");
+    let signature = valid.replace("value:update(dt)", "value:update(");
+    temp.write("src/main.tua", valid);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&main_uri, valid));
 
-    assert_completion_labels(&completion_output, 2, ["update"]);
-    assert_completion_labels(&completion_output, 3, ["update"]);
-    assert_hover_contains(&hover_output, 2, "(method) update: (dt: number) -> nil");
-    assert_signature_label(
-        &signature_output,
-        2,
-        "function value:update(dt: number): nil",
-    );
+    server.send(completion_request(2, &main_uri, valid, "value:up"));
+    server.send(hover_request(3, &main_uri, valid, "update(dt)"));
+    server.send(did_change(&main_uri, &incomplete, 2));
+    server.send(completion_request(4, &main_uri, &incomplete, "value:up"));
+    server.send(did_change(&main_uri, &signature, 3));
+    server.send(signature_help_request(
+        5,
+        &main_uri,
+        &signature,
+        "value:update(",
+    ));
+
+    assert_completion_labels(server.output(), 2, ["update"]);
+    assert_completion_labels(server.output(), 4, ["update"]);
+    assert_hover_contains(server.output(), 3, "update: (Updatable, number) -> ()");
+    assert_hover_contains(server.output(), 3, "advances the actor by one frame");
+    assert_hover_contains(server.output(), 3, "elapsed seconds");
+    assert_signature_label(server.output(), 5, "(dt: number) -> ()");
 }
 
 #[test]
@@ -3065,7 +3073,8 @@ local made = Player.makePlayer("Ada")
     );
 }
 #[test]
-fn references_project_wide_include_globals_without_local_shadows() {
+#[cfg(feature = "luau-migration-spike")]
+fn references_project_wide_include_loaded_globals_without_local_shadows() {
     let temp = TempProject::new("project-references-globals");
     let globals = r#"function greet(name: string): string
   return name
@@ -3073,36 +3082,47 @@ end
 
 local own = greet("Local")
 "#;
-    let main = r#"local message = greet("Ada")
+    let main = r#"require("./globals")
+local message = greet("Ada")
 "#;
-    let shadow = r#"local function greet()
+    let shadow = r#"require("./globals")
+local function greet()
   return "shadow"
 end
 
 local value = greet()
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/globals.tua", globals);
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/globals.luau", globals);
     temp.write("src/main.tua", main);
     temp.write("src/shadow.tua", shadow);
+    let unloaded = "local message = greet(\"Ada\")\nreturn message\n";
+    temp.write("src/unloaded.tua", unloaded);
 
-    let globals_uri = temp.uri_for("src/globals.tua");
+    let globals_uri = temp.uri_for("src/globals.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let shadow_uri = temp.uri_for("src/shadow.tua");
+    let unloaded_uri = temp.uri_for("src/unloaded.tua");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&globals_uri, globals),
         references_request(2, &globals_uri, globals, "greet(name", 0, true),
         references_request(3, &globals_uri, globals, "greet(name", 0, false),
+        did_open(&main_uri, main),
+        references_request(4, &main_uri, main, "greet(\"Ada\")", 0, false),
     ]);
 
     assert_reference_texts_for_uri(&output, 2, &globals_uri, globals, ["greet", "greet"]);
     assert_reference_texts_for_uri(&output, 2, &main_uri, main, ["greet"]);
     assert_reference_texts_for_uri(&output, 2, &shadow_uri, shadow, []);
+    assert_reference_texts_for_uri(&output, 2, &unloaded_uri, unloaded, []);
 
     assert_reference_texts_for_uri(&output, 3, &globals_uri, globals, ["greet"]);
     assert_reference_texts_for_uri(&output, 3, &main_uri, main, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &globals_uri, globals, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &main_uri, main, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &shadow_uri, shadow, []);
 }
 #[test]
 fn references_unknown_document_returns_empty_array() {
@@ -3393,17 +3413,40 @@ fn rename_unknown_document_returns_null() {
 }
 
 #[test]
-fn definition_resolves_inferred_imported_class_array_receivers() {
-    let actors_uri = "file:///tmp/gameplay-array-nav/actors.tua";
-    let main_uri = "file:///tmp/gameplay-array-nav/main.tua";
-    let actors = "open class Actor {\n  damage(amount: number): boolean {\n    return amount > 100\n  }\n}\nexport type ActorInstance = Actor\nreturn { Actor = Actor }\n";
-    let main = "import type { ActorInstance } from \"./actors\"\nlocal actors: ActorInstance[] = {}\nlocal target = actors[1]\ntarget:damage(1)\nfor _, actor in ipairs(actors) do\n  actor:damage(2)\nend\n";
+#[cfg(feature = "luau-migration-spike")]
+fn definition_resolves_inferred_imported_record_array_receivers() {
+    let temp = TempProject::new("gameplay-record-array-navigation");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let actors = r#"local function new()
+  local actor = {}
+
+  function actor.damage(amount: number)
+    return amount > 100
+  end
+
+  return actor
+end
+
+return { new = new }
+"#;
+    let main = r#"local Actors = require("./actors")
+local actors = { Actors.new() }
+local target = actors[1]
+target.damage(1)
+for _, actor in ipairs(actors) do
+  actor.damage(2)
+end
+"#;
+    temp.write("src/actors.luau", actors);
+    temp.write("src/main.tua", main);
+    let actors_uri = temp.uri_for("src/actors.luau");
+    let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        did_open(actors_uri, actors),
-        did_open(main_uri, main),
-        definition_request(2, main_uri, main, "target:damage", "target:".len()),
-        definition_request(3, main_uri, main, "actor:damage", "actor:".len()),
+        initialize_with_root(1, temp.uri()),
+        did_open(&main_uri, main),
+        definition_request(2, &main_uri, main, "target.damage", "target.".len()),
+        definition_request(3, &main_uri, main, "actor.damage", "actor.".len()),
     ]);
-    assert_definition_text(&output, 2, actors_uri, actors, "damage");
-    assert_definition_text(&output, 3, actors_uri, actors, "damage");
+    assert_definition_text(&output, 2, &actors_uri, actors, "damage");
+    assert_definition_text(&output, 3, &actors_uri, actors, "damage");
 }

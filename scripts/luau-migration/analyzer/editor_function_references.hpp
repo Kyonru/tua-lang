@@ -104,13 +104,24 @@ struct ExportedFunctions
     }
 };
 
-inline std::optional<FunctionIdentity> selectedExportedFunction(FunctionValueProvenance& provenance,
+inline std::optional<FunctionIdentity> selectedProjectFunction(FunctionValueProvenance& provenance,
     const Module& module, const SourceModule& source, Position position)
 {
     const auto selected = selectedFunctions(module, source, position, provenance);
     if (selected.size() != 1 || !provenance.authored(selected.begin()->module))
         return std::nullopt;
     const auto target = *selected.begin();
+    if (const auto owner = provenance.index(target.module))
+        for (auto statement : owner->source.root->body)
+        {
+            if (provenance.cancellation->requested())
+                return std::nullopt;
+            const auto declaration = statement->as<AstStatFunction>();
+            const auto global = declaration ? declaration->name->as<AstExprGlobal>() : nullptr;
+            if (global && declaration->func->location == target.definition &&
+                provenance.expression(target.module, global) == target)
+                return target;
+        }
     auto exported = ExportedFunctions{provenance, target.module}.collect();
     return exported.count(target) ? std::optional<FunctionIdentity>(target) : std::nullopt;
 }
@@ -120,7 +131,7 @@ inline std::set<ModuleName> functionReferenceCheckTargets(Frontend& frontend, co
     const std::shared_ptr<FrontendCancellationToken>& cancellation)
 {
     FunctionValueProvenance provenance{frontend, request, cancellation};
-    const auto target = selectedExportedFunction(provenance, module, source, position);
+    const auto target = selectedProjectFunction(provenance, module, source, position);
     if (!target)
         return {};
     return reverseReferenceClosure(target->module, request).value_or(std::set<ModuleName>{});
@@ -152,7 +163,7 @@ inline std::optional<Json> exportedFunctionReferences(Frontend& frontend, const 
     const Json& request, const Json& query)
 {
     HierarchyCollector hierarchy{frontend, request, projection, cancellation, false};
-    const auto target = selectedExportedFunction(hierarchy.provenance, module, source, position);
+    const auto target = selectedProjectFunction(hierarchy.provenance, module, source, position);
     if (!target)
         return std::nullopt;
     const auto unqualified = [](const std::string& reason) {

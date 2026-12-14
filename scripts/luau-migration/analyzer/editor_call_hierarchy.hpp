@@ -399,9 +399,32 @@ struct FunctionValueProvenance
         if (auto value = expr->as<AstExprGlobal>(); value && value->name.value)
         {
             const auto writes = facts->globalWrites.find(value->name.value);
-            const auto origin = facts->globals.find(value->name.value);
-            return writes != facts->globalWrites.end() && writes->second == 1 && origin != facts->globals.end() ?
-                expression(name, origin->second, depth + 1) : std::nullopt;
+            if (writes != facts->globalWrites.end())
+            {
+                const auto origin = facts->globals.find(value->name.value);
+                return writes->second == 1 && origin != facts->globals.end() ?
+                    expression(name, origin->second, depth + 1) : std::nullopt;
+            }
+
+            // The retained module scope owns checked globals that a
+            // qualified runtime require makes available to this source.
+            const auto scope = facts->module.getModuleScope();
+            const auto binding = scope->bindings.find(Symbol(value->name));
+            if (binding == scope->bindings.end())
+                return std::nullopt;
+            const auto identity = functionIdentity(expressionType(facts->module, expr));
+            if (!identity || identity->module == name || !(functionIdentity(binding->second.typeId) == identity))
+                return std::nullopt;
+            const auto provider = index(identity->module);
+            if (!provider)
+                return std::nullopt;
+            const auto providerWrites = provider->globalWrites.find(value->name.value);
+            const auto providerOrigin = provider->globals.find(value->name.value);
+            if (providerWrites == provider->globalWrites.end() || providerWrites->second != 1 ||
+                providerOrigin == provider->globals.end())
+                return std::nullopt;
+            const auto actual = expression(identity->module, providerOrigin->second, depth + 1);
+            return actual == identity ? actual : std::nullopt;
         }
         if (auto member = expr->as<AstExprIndexName>(); member && member->index.value)
             return property(name, member->expr, member->index.value, depth + 1);

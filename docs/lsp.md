@@ -413,10 +413,10 @@ In standard Luau, generic types and type packs navigate to their own
 declarations. References and rename keep nested declarations with the same
 name independent.
 
-Definition navigation can also find a global function introduced by a static
-runtime `require`, including transitive imports. It follows a unique reachable
-declaration, respects local shadows, and declines competing definitions.
-Computed imports and dynamic `_G` writes are not inferred by this lookup.
+Definition and references follow global functions introduced by a static
+runtime `require`, including transitive imports. A use must resolve to a
+unique reachable declaration through unconditional loaders. Local
+shadows retain their own references.
 
 Cross-file navigation uses the project module graph for `.tua`, `.luau` and
 indexed `.lua` modules. Known aliases, exported types, members, LuaDoc symbols,
@@ -424,10 +424,10 @@ LOVE builtins, and static asset strings navigate to their source or generated
 stub. Dynamic dispatch through `any`, runtime-built tables, or unresolved
 modules returns no speculative location.
 
-Go to Definition on a named type-import binding or a type annotation follows
-the exported type to its declaration, including renamed imports and namespaced
-uses through re-exports. In legacy projects the protocol name in a class `implements` clause also
-navigates to its declaration.
+Go to Definition on a type annotation follows its alias to the authored
+declaration, including namespaced types reached through re-exports. Go to
+Type Definition follows an annotated local to that type. On a primitive
+member such as `player.hp`, it can open the field that declares the type.
 
 In standard Luau projects, Go to Implementation follows a checked function
 value to its authored body, including local aliases, methods, and module
