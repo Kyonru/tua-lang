@@ -3417,8 +3417,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
                             request, projection, response))
                         result["requireContext"] = std::move(*context);
-                    if (auto context = tua_editor::ownedTypeImportCompletionContext(*source, items, entry, position,
-                            request, projection, response))
+                    if (auto context = tua_editor::ownedTypeImportCompletionContext(frontend, *module, *source, items,
+                            entry, position, request, projection, response, *cancellation))
                         result["typeImportContext"] = std::move(*context);
                 }
                 for (const auto& [name, item] : items.entryMap)
@@ -3606,7 +3606,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 const auto guidance = session.documentGuidance.find(entry);
                 const auto usage = session.typeUsage.find(entry);
                 const bool authored = roles.value(entry, "authored") == "authored";
-                auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
+                auto details = tua_editor::codeActionDetails(frontend, *module, *source, entry, projection, cancellation,
                     request, query, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
                     guidance == session.documentGuidance.end() ? nullptr : &guidance->second,
                     usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports,

@@ -24,6 +24,21 @@ pub struct LuauMissingType {
     pub name: String,
     pub diagnostic: LuauCodeActionDiagnostic,
     pub insertion: LuauBytePosition,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub existing: Vec<LuauExistingTypeImport>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct LuauExistingTypeImport {
+    pub module: PathBuf,
+    pub name: String,
+    pub namespace: String,
+}
+
+impl LuauExistingTypeImport {
+    pub(crate) fn qualified_name(&self) -> String {
+        format!("{}.{}", self.namespace, self.name)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -31,6 +46,37 @@ pub struct LuauTypeImportCompletionContext {
     pub prefix: String,
     pub replace: LuauSpan,
     pub insertion: LuauBytePosition,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub existing: Vec<LuauExistingTypeImport>,
+    #[serde(default, rename = "existingIncomplete")]
+    pub existing_incomplete: bool,
+}
+
+pub(super) fn validate_existing_type_imports(
+    candidates: &[LuauExistingTypeImport],
+    accepts_name: impl Fn(&str) -> bool,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if candidates.len() > MAX_TYPE_IMPORT_CANDIDATES
+        || candidates.iter().collect::<BTreeSet<_>>().len() != candidates.len()
+        || candidates.iter().any(|candidate| {
+            !identifier(&candidate.name)
+                || !identifier(&candidate.namespace)
+                || !accepts_name(&candidate.name)
+                || candidate.module == input.entry
+                || stamp.source_version(&candidate.module).is_none()
+                || stamp.source_version(&candidate.module)
+                    != input.snapshot.source_version(&candidate.module)
+                || input
+                    .source_overrides
+                    .iter()
+                    .any(|source| source.module == candidate.module)
+        })
+    {
+        return Err(transport("Invalid native existing type namespace"));
+    }
+    Ok(())
 }
 
 pub(super) fn validate_type_import_completion_context(

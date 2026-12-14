@@ -13,6 +13,59 @@ namespace tua_editor
 constexpr size_t maxTypeImportCandidates = 16;
 constexpr size_t maxMissingTypes = 64;
 
+struct ExistingTypeImports
+{
+    Json matches = Json::array();
+    bool incomplete = false;
+};
+
+inline ExistingTypeImports existingTypeImports(Frontend& frontend, const Module& module, Position position,
+    std::string_view prefix, bool exact, const Json& request, FrontendCancellationToken& cancellation)
+{
+    using Key = std::pair<Name, Name>;
+    std::set<Key> seen;
+    std::map<Key, ModuleName> matches;
+    ExistingTypeImports result;
+    const auto roles = request.find("sourceRoles");
+    for (auto scope = findScopeAtPosition(module, position); scope; scope = scope->parent)
+        for (const auto& [alias, types] : scope->importedTypeBindings)
+        {
+            if (cancellation.requested())
+                return {};
+            const auto target = scope->importedModules.find(alias);
+            if (target == scope->importedModules.end() || !validRenameIdentifier(alias))
+                continue;
+            for (const auto& [name, binding] : types)
+            {
+                if (cancellation.requested())
+                    return {};
+                if ((exact ? name != prefix : name.compare(0, prefix.size(), prefix) != 0) ||
+                    !seen.emplace(alias, name).second || !validRenameIdentifier(name) ||
+                    !binding.typeParams.empty() || !binding.typePackParams.empty())
+                    continue;
+                if (target->second == module.name || !request.at("sources").contains(target->second) ||
+                    (roles != request.end() && roles->value(target->second, "authored") != "authored"))
+                    continue;
+                const auto imported = frontend.moduleResolver.getModule(target->second);
+                const auto type = follow(binding.type);
+                if (!imported || !imported->errors.empty() || get<AnyType>(type) || get<ErrorType>(type))
+                    continue;
+                const auto exported = imported->exportedTypeBindings.find(name);
+                if (exported == imported->exportedTypeBindings.end() || follow(exported->second.type) != type)
+                    continue;
+                matches.emplace(Key{name, alias}, target->second);
+                if (matches.size() > maxTypeImportCandidates)
+                {
+                    result.incomplete = true;
+                    matches.erase(std::prev(matches.end()));
+                }
+            }
+        }
+    for (const auto& [key, target] : matches)
+        result.matches.push_back({{"name", key.first}, {"namespace", key.second}, {"module", target}});
+    return result;
+}
+
 inline std::optional<Position> typeImportInsertion(const SourceModule& source, const IndexedEditorSource& view)
 {
     // Header directives must remain header directives, and source-owned
@@ -64,9 +117,10 @@ inline std::optional<Json> typeImportCompletionContext(const SourceModule& sourc
         {"replace", span(*replacement)}, {"insertion", Json::array({insertion->line, insertion->column})}};
 }
 
-inline std::optional<Json> ownedTypeImportCompletionContext(const SourceModule& source, const AutocompleteResult& result,
+inline std::optional<Json> ownedTypeImportCompletionContext(Frontend& frontend, const Module& module,
+    const SourceModule& source, const AutocompleteResult& result,
     const ModuleName& entry, Position cursor, const Json& request,
-    const tua_domain_spike::ProjectionMapping& projection, const Json& facts)
+    const tua_domain_spike::ProjectionMapping& projection, const Json& facts, FrontendCancellationToken& cancellation)
 {
     if (result.context != AutocompleteContext::Type ||
         request.value("sourceRoles", Json::object()).value(entry, "authored") != "authored")
@@ -75,11 +129,19 @@ inline std::optional<Json> ownedTypeImportCompletionContext(const SourceModule& 
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
-    return typeImportCompletionContext(source, result, cursor, view, facts);
+    auto context = typeImportCompletionContext(source, result, cursor, view, facts);
+    if (context)
+    {
+        auto current = existingTypeImports(frontend, module, cursor,
+            context->at("prefix").get_ref<const std::string&>(), false, request, cancellation);
+        (*context)["existing"] = std::move(current.matches);
+        (*context)["existingIncomplete"] = current.incomplete;
+    }
+    return context;
 }
 
-inline Json missingTypeImports(const Module& module, const SourceModule& source,
-    const IndexedEditorSource& view, const Json& facts,
+inline Json missingTypeImports(Frontend& frontend, const Module& module, const SourceModule& source,
+    const IndexedEditorSource& view, const Json& facts, const Json& request,
     const std::shared_ptr<FrontendCancellationToken>& cancellation)
 {
     Json missing = Json::array();
@@ -127,9 +189,10 @@ inline Json missingTypeImports(const Module& module, const SourceModule& source,
             continue;
         if (missing.size() >= maxMissingTypes)
             throw std::runtime_error("Missing type-import facts exceed bound");
+        auto current = existingTypeImports(frontend, module, type->nameLocation.begin, unknown->name, true, request, *cancellation);
         missing.push_back({{"name", unknown->name}, {"diagnostic", {{"origin","type"},{"code",nullptr},
             {"span",span(*actual)},{"message",message}}},
-            {"insertion",Json::array({insertion->line,insertion->column})}});
+            {"insertion",Json::array({insertion->line,insertion->column})}, {"existing", std::move(current.matches)}});
     }
     return missing;
 }

@@ -230,23 +230,48 @@ pub(in crate::analysis) fn completions(
     let Some(insertion) = context.insertion.to_source_position(source) else {
         return Vec::new();
     };
-    targets
+    let mut completions = context
+        .existing
         .iter()
-        .filter(|target| contracts.contains(&target.candidate))
-        .map(|target| Completion {
-            label: target.candidate.name.clone(),
+        .map(|import| Completion {
+            label: import.name.clone(),
             kind: CompletionKind::TypeAlias,
-            detail: Some(format!("Import type from {}", target.literal)),
+            detail: Some(format!("Use {}", import.qualified_name())),
             documentation: None,
             deprecation: None,
-            insert_text: Some(target.candidate.name.clone()),
+            insert_text: Some(import.qualified_name()),
             filter_text: None,
             is_snippet: false,
-            module_path: Some(target.candidate.module.clone()),
-            source_module: Some(target.literal.clone()),
-            additional_text_edits: vec![alias_edit(entry, target, source, insertion)],
+            module_path: Some(import.module.clone()),
+            source_module: None,
+            additional_text_edits: Vec::new(),
         })
-        .collect()
+        .collect::<Vec<_>>();
+    completions.extend(
+        targets
+            .iter()
+            .filter(|target| contracts.contains(&target.candidate))
+            .filter(|target| {
+                !context.existing.iter().any(|existing| {
+                    existing.module == target.candidate.module
+                        && existing.name == target.candidate.name
+                })
+            })
+            .map(|target| Completion {
+                label: target.candidate.name.clone(),
+                kind: CompletionKind::TypeAlias,
+                detail: Some(format!("Import type from {}", target.literal)),
+                documentation: None,
+                deprecation: None,
+                insert_text: Some(target.candidate.name.clone()),
+                filter_text: None,
+                is_snippet: false,
+                module_path: Some(target.candidate.module.clone()),
+                source_module: Some(target.literal.clone()),
+                additional_text_edits: vec![alias_edit(entry, target, source, insertion)],
+            }),
+    );
+    completions
 }
 
 pub(in crate::analysis) fn compose(
@@ -256,28 +281,55 @@ pub(in crate::analysis) fn compose(
     targets: &[TypeImportTarget],
     contracts: &[LuauTypeImportCandidate],
 ) -> Vec<CodeAction> {
-    targets
+    let mut actions = missing
         .iter()
-        .filter(|target| contracts.contains(&target.candidate))
-        .filter_map(|target| {
-            let fact = missing
-                .iter()
-                .find(|fact| fact.name == target.candidate.name)?;
-            let position = fact.insertion.to_source_position(source)?;
-            let name = &fact.name;
-            Some(CodeAction {
-                title: format!("Import type '{name}' from {}", target.literal),
+        .filter_map(|fact| Some((fact.diagnostic.span.to_source_span(source)?, &fact.existing)))
+        .flat_map(|(span, existing)| {
+            existing.iter().map(move |import| CodeAction {
+                title: format!("Use type '{}'", import.qualified_name()),
                 kind: AssistKind::QuickFix,
                 edit: AssistEdit {
                     changes: BTreeMap::from([(
                         entry.to_path_buf(),
-                        vec![alias_edit(entry, target, source, position)],
+                        vec![TextEdit {
+                            path: entry.to_path_buf(),
+                            span,
+                            new_text: import.qualified_name(),
+                        }],
                     )]),
                     create_files: Vec::new(),
                 },
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+    actions.extend(
+        targets
+            .iter()
+            .filter(|target| contracts.contains(&target.candidate))
+            .filter_map(|target| {
+                let fact = missing.iter().find(|fact| {
+                    fact.name == target.candidate.name
+                        && !fact
+                            .existing
+                            .iter()
+                            .any(|import| import.module == target.candidate.module)
+                })?;
+                let position = fact.insertion.to_source_position(source)?;
+                let name = &fact.name;
+                Some(CodeAction {
+                    title: format!("Import type '{name}' from {}", target.literal),
+                    kind: AssistKind::QuickFix,
+                    edit: AssistEdit {
+                        changes: BTreeMap::from([(
+                            entry.to_path_buf(),
+                            vec![alias_edit(entry, target, source, position)],
+                        )]),
+                        create_files: Vec::new(),
+                    },
+                })
+            }),
+    );
+    actions
 }
 
 #[cfg(test)]

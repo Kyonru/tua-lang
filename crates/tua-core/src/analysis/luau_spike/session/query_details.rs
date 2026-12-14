@@ -21,8 +21,8 @@ use code_action_details::{
 mod type_import_details;
 pub use type_import_details::*;
 use type_import_details::{
-    valid_type_import_candidates, validate_missing_types, validate_type_import_completion_context,
-    validate_type_import_contracts,
+    valid_type_import_candidates, validate_existing_type_imports, validate_missing_types,
+    validate_type_import_completion_context, validate_type_import_contracts,
 };
 #[path = "code_lens_details.rs"]
 mod code_lens_details;
@@ -820,6 +820,14 @@ pub(super) fn validate_and_remap(
             expected.position,
             source,
         )?;
+        if let Some(context) = &query.type_import_context {
+            validate_existing_type_imports(
+                &context.existing,
+                |name| name.starts_with(&context.prefix),
+                input,
+                stamp,
+            )?;
+        }
         if let Some(selection) = query.hover_selection {
             let cursor = LuauBytePosition::from_source_position(source, expected.position)
                 .ok_or_else(|| transport("invalid native hover cursor"))?;
@@ -1177,6 +1185,14 @@ pub(super) fn validate_and_remap(
             }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?;
                 validate_missing_types(missing_types, omission.as_deref(), source)?;
+                for fact in missing_types {
+                    validate_existing_type_imports(
+                        &fact.existing,
+                        |name| name == fact.name,
+                        input,
+                        stamp,
+                    )?;
+                }
                 pool_editor_details::validate_pool_wraps(pool_wraps, omission.as_deref(), source)?;
                 validate_missing_love_callbacks(
                     missing_love_callbacks,

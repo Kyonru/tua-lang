@@ -7376,3 +7376,46 @@ qualification, and M8 requires a replay using its final HEAD.
   `2ee7f73ee24041a6a5ec1278a2188e2761c1574dee36413d5d8a55d14233690f`.
   `native-domain-diagnostic-fixtures/linked.log` SHA
   `f940f5207b7c8d3965bfba21ee9fd00314ed532825e0ff96b7dfcb775e917649`.
+- The linked candidate with the LuaCATS diagnostic and checked global
+  navigation repairs passed clean-copy formatting, type checking, build
+  and applicable Lua 5.1 and LuaJIT syntax checks for all 52 canonical
+  projects. The report recorded `1b2fc9d1` while the navigation change was
+  still uncommitted. This is an interim compiler qualification.
+  `native-checked-global-navigation/canonical-replay/report.json` SHA
+  `5a3b38301293370e0fd7538c81b01501399d4c6b72f7f17e9d8be2df505ecf9f`.
+- A 636-fixture editor inventory ran each fixture in isolation with a
+  15-second per-case cutoff. It recorded 364 passes, 169 assertion or
+  process failures and 103 timeouts. Compared with the earlier serial
+  inventory, 22 prior failures and all nine new fixtures passed. Every
+  prior pass that completed passed again, and 49 prior passes reached
+  the cutoff. Those 49 are in a lower-concurrency replay with a longer
+  limit. The broad editor gate remains open.
+  `native-checked-global-navigation/isolated-lsp.jsonl` SHA
+  `360eed30524f0468c8f42b5854ed082363cfc6d7fdef5bc081e8cdc2797a2ba3`.
+  `native-checked-global-navigation/isolated-lsp-summary.json` SHA
+  `f68f03edf75297c4a5f73a452ddb25aaa4b056524167deb028590b3712f55d2c`.
+- The stdio baseline returned `Player` after `Shared.Pla`, while the
+  unqualified prefix and unknown-type quick fix omitted the already
+  checked namespace. The pinned upstream probe found the exact exported
+  type in each scope and followed a nested namespace binding to a
+  different provider. The linked completion and quick-fix controls now
+  pass using that scope fact. Stdio completion selected the corresponding
+  providers in both scopes, and the quick fix replaced only the unknown
+  type token. Format, check and build passed after the editors' changes.
+  The emitted source kept the two authored requires and both Lua hosts
+  produced the expected result.
+  `native-existing-type-namespace/baseline.json` SHA
+  `162020a61aa14c622b8affd9ea071b0c5bc65cea04e414a01e065845364a1a51`.
+  `native-existing-type-namespace/scope.log` SHA
+  `53e7500d628aaf05582884fe0097bcb74e566a2e0d0da1c6d5f2c9a6e6968d01`.
+  `native-existing-type-namespace/linked.log` SHA
+  `68854714d9aa95be0fbef22d42f149ba4c7c847bb24ba0d97ea2dfbf4a00f02a`.
+  `native-existing-type-namespace/report.json` SHA
+  `d134d3fb0f0c9ab0c901cf43b4c08c2d8825f094f7f73ec9234bc07aa8f71eba`.
+- The complete linked Core suite passed 2,360 active tests with one
+  existing optional test ignored. Rust formatting, version and schema
+  drift, strict JSON, the embedded language contract and docs passed.
+  `native-existing-type-namespace/full-core.log` SHA
+  `f3d54db9b2d8dd1640048a2ef2353c886046413fcf28b34c8d2efe7ce07bcd97`.
+  `native-existing-type-namespace/static-checks.log` SHA
+  `1978e02831c9b4d814d1e26af7fbfca50dcb803a2146ee743649851fedefb3ac`.

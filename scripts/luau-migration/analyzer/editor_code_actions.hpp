@@ -507,7 +507,7 @@ struct CodeActionCollector
     }
 };
 
-inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
+inline Json codeActionDetails(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& query, const Json& facts, bool typeErrorsEnabled,
     const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports,
@@ -534,7 +534,7 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
     if (typeErrorsEnabled)
         for (const auto& error : module.errors)
             collector.typeError(error);
-    Json missing = typeErrorsEnabled ? missingTypeImports(module, source, view, facts, cancellation) : Json::array();
+    Json missing = typeErrorsEnabled ? missingTypeImports(frontend, module, source, view, facts, request, cancellation) : Json::array();
     Json details{{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
     if (includeLoveCallbacks)
         details["missingLoveCallbacks"] = loveCallbackInsertions(source, view, *cancellation);

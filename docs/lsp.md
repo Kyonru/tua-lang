@@ -188,8 +188,10 @@ Completion combines syntax context with local and project semantics. It covers:
 - statement snippets for `if`/`then`/`end`, loops, `repeat`/`until`, `do`/`end`,
   functions and common game-helper workflows.
 
-In an adopted `.tua` or `.luau` file, selecting an exported project type in
-a type annotation can insert an erased alias such as
+In an adopted `.tua` or `.luau` file, completion and quick fixes can qualify
+an exported type with an in-scope namespace such as `Types.Player`. They
+reuse the existing `require`. For a separate declaration module, selecting an
+exported project type in a type annotation can insert an erased alias such as
 `type Player = index<typeof(require("./types")), "Player">`. The checked
 module must export the type and the corresponding contract field. The alias
 and its `require` are erased when Tua emits Lua.

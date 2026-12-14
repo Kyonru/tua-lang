@@ -979,7 +979,7 @@ impl AnalysisHost {
         )?;
         Ok((
             type_imports::completions(path, source, context, &targets.candidates, &contracts),
-            targets.incomplete,
+            targets.incomplete || context.existing_incomplete,
         ))
     }
 

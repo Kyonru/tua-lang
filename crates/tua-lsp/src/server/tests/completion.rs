@@ -1514,20 +1514,37 @@ fn completion_auto_imports_exported_types_in_type_positions() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_extends_or_reuses_existing_type_imports() {
     let temp = TempProject::new("type-auto-import-existing");
-    let named = r#"import type { Room } from "types"
-local player: Pla = nil
+    let named = r#"type Room = index<typeof(require("./rooms")), "Room">
+local room: Room = { number = 7 }
+local player: Pla = { name = "Ada" }
+return room, player
 "#;
-    let namespaced = r#"import type Shared from "./types"
-local player: Pla = nil
+    let namespaced = r#"local Shared = require("./models")
+local player: Pla = { name = "Ada" }
+return Shared.version, player
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write(
+        "src/rooms.d.luau",
+        "export type Room = { number: number }\nlocal function interface(): { Room: Room }\n  error('analysis-only')\nend\nreturn interface()\n",
+    );
     temp.write(
         "src/types.d.tua",
-        "export type Player = { name: string }\nexport type Room = { name: string }\n",
+        "export type Player = { name: string }\nlocal function interface(): { Player: Player }\n  error('analysis-only')\nend\nreturn interface()\n",
     );
+    temp.write(
+        "src/models.luau",
+        "export type Player = { name: string }\nreturn { version = 1 }\n",
+    );
+    temp.write("src/named.tua", named);
+    temp.write("src/namespaced.tua", namespaced);
 
     let named_uri = temp.uri_for("src/named.tua");
     let namespace_uri = temp.uri_for("src/namespaced.tua");
@@ -1538,18 +1555,29 @@ local player: Pla = nil
     let named_completion = completion_with_label(server.output(), 2, "Player");
     server.send(completion_resolve_request(3, named_completion));
     let named_resolved = &response_with_id(server.output(), 3)["result"];
-    assert_eq!(named_resolved["insertText"], "Player");
+    assert_eq!(named_resolved["textEdit"]["newText"], "Player");
     assert_eq!(
         named_resolved["additionalTextEdits"][0]["newText"],
-        ", Player"
+        "type Player = index<typeof(require(\"./types\")), \"Player\">\n"
     );
 
     server.send(did_open(&namespace_uri, namespaced));
     server.send(completion_request(4, &namespace_uri, namespaced, "Pla"));
-    let namespace_completion = completion_with_label(server.output(), 4, "Player");
+    let reply = &response_with_id(server.output(), 4)["result"]["items"];
+    let namespace_completion = reply
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "Player" && item["textEdit"]["newText"] == "Shared.Player")
+        .unwrap()
+        .clone();
     server.send(completion_resolve_request(5, namespace_completion));
     let namespace_resolved = &response_with_id(server.output(), 5)["result"];
-    assert_eq!(namespace_resolved["insertText"], "Shared.Player");
+    assert_eq!(namespace_resolved["textEdit"]["newText"], "Shared.Player");
+    assert_eq!(
+        range_text(namespaced, &namespace_resolved["textEdit"]["range"]),
+        "Pla"
+    );
     assert!(namespace_resolved.get("additionalTextEdits").is_none());
 }
 
