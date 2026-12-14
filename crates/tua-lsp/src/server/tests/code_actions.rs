@@ -1475,6 +1475,8 @@ fn adopted_workspace_advertises_dialogue_formatting_actions() {
     let kinds = reply["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"]
         .as_array()
         .unwrap_or_else(|| panic!("{reply}"));
-    assert!(kinds.iter().any(|kind| kind == "refactor.rewrite.dialogueText"));
+    assert!(kinds
+        .iter()
+        .any(|kind| kind == "refactor.rewrite.dialogueText"));
     assert!(kinds.iter().any(|kind| kind == "source.sortImports"));
 }
