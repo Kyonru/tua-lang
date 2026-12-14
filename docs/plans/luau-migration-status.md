@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 602 passes, 41 failures and zero timeouts. It
+  643 cases with 611 passes, 32 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -102,6 +102,8 @@ legacy deletion is authorized by a partial spike.
   checks, save freshness and interactive request capacity. A missing
   literal key in a declaration re-export now reports only the primary
   error, and watched deletion and restoration keep consumer types current.
+  Completion and hover use checked receiver types across inferred factories,
+  generic structural constraints, LuaCATS files and incomplete imports.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9468,3 +9470,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `4a625b8b7e7a4a762cd0c5a6510b6e5cc9ce0f9a3ffb425e21f83bca2d98eb08`.
   `qualified-canonical/report.json` SHA
   `ea83b6b2edd2596ecbe8822c93f8ab5f2900e8b923e4134b5bb76cd97aca4149`.
+  Shipping all-targets Clippy passed. `qualified-clippy.log` SHA
+  `746dc3b285b9373f9b8f4cbfc9d8f2dc90447c34e6e1163c9fc71a5a9b38b7be`.
+- Nine older completion fixtures now cover standard Luau receivers,
+  imported structural methods, generic constraints and type arguments,
+  and checked LuaCATS fields in incomplete buffers. They assert authored
+  replacement ranges, exact types and reuse of the current native snapshot.
+  The actual stdio server completed inferred receiver methods, followed a
+  factory result through three mixed-suffix edges, and picked up the new
+  provider field from an unsaved edit. A separate warm hover checked zero
+  modules. The formatted factory emitted Lua that printed `98` under
+  Lua 5.1 and LuaJIT. The raw generic editor control checked both a
+  structural intersection and a generic interface, including incomplete
+  function bodies and initializers. All nine selected tests passed.
+  The full inventory recovered those nine cases with zero other changes
+  or timeouts. Evidence under `remaining-completion-parity`:
+  `linked-final.log` SHA
+  `a35353f3f0d2bf699e99b3baf723d28190d645b6ea1d8e16f85110ebc16c567a`.
+  `qualified-completion.json` SHA
+  `edcc18ec6689e9d6642941bf94aaa3566490a01fedb84553d1b91ba7fd82ce35`.
+  `generic-completion-probe.json` SHA
+  `ca2fead3dc72401ddccc51c28bd40cd1324ce2b3b836c8102ef42edf3556126e`.
+  `comparison.json` SHA
+  `58886ed4dd07054db5a5b32d65196dc594a0446b0a5ff75f26111aec0ab91dc9`.

@@ -54,27 +54,39 @@ local _value = thing.value
 }
 
 #[test]
-fn completion_returns_class_members_for_self_inside_methods() {
-    let uri = "file:///tmp/class-self-completion.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn completion_returns_inferred_receiver_members_inside_methods() {
+    let uri = "file:///tmp/receiver-completion.luau";
     let source = r#"
-final class Counter {
-  value: number
+local function counter()
+  local self = { value = 0 }
 
-  add(amount: number): number {
-    return self.value + amount
-  }
+  function self.add(amount: number)
+    self.value += amount
+    return self.value
+  end
 
-  reset() {
+  function self.reset()
     self.
-  }
-}
+  end
+
+  return self
+end
+
+return counter
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        completion_request(2, uri, source, "self."),
+        completion_request(2, uri, source, "\n    self."),
     ]);
 
-    assert_completion_labels(&output, 2, ["value", "add", "reset"]);
+    let mut labels = completion_labels(&output, 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["add", "reset", "value"]);
+    assert_eq!(
+        completion_with_label(&output, 2, "value")["detail"],
+        "number"
+    );
 }
 
 #[test]
@@ -685,17 +697,17 @@ fn closing_an_unsaved_document_removes_its_module_completion() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn identifier_completion_reuses_current_file_and_project_facts() {
     let temp = TempProject::new("identifier-completion-fast-path");
     let uri = temp.uri_for("src/main.tua");
     let source = "local outside_function = 1\nprint(ou)\nprint(out)\n";
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/other.tua", "return { value = 1 }\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/other.luau", "return { value = 1 }\n");
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
-    server.send(cache_stats_request(2));
     server.send(invoked_completion_request(3, &uri, source, "print(o"));
     server.send(invoked_completion_request(4, &uri, source, "print(out"));
     server.send(cache_stats_request(5));
@@ -711,25 +723,27 @@ fn identifier_completion_reuses_current_file_and_project_facts() {
         "longer plain prefix matches should keep label-based client filtering"
     );
 
-    let before = &response_with_id(server.output(), 2)["result"];
-    let after = &response_with_id(server.output(), 5)["result"];
-
-    assert_eq!(
-        after["parse"]["misses"].as_u64(),
-        Some(before["parse"]["misses"].as_u64().unwrap_or_default() + 2),
-        "identifier completion indexes project exports once and reuses both files while typing"
-    );
+    assert_eq!(outside_function["detail"], "number");
+    let cache = &response_with_id(server.output(), 5)["result"]["nativeLuau"]["sessions"];
+    let metrics = &cache.as_object().unwrap().values().next().unwrap()["metrics"];
+    assert_eq!(metrics["checkedModules"], json!([]));
+    assert_eq!(metrics["validatedModules"], 0);
+    assert_eq!(metrics["preparedSnapshotReused"], true);
 }
 
 #[test]
-fn triggered_field_completion_uses_open_document_fast_path() {
+#[cfg(feature = "luau-migration-spike")]
+fn triggered_field_completion_checks_only_the_open_document() {
     let temp = TempProject::new("field-completion-fast-path");
     let uri = temp.uri_for("src/main.tua");
     let source = "local value = table.\n";
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/other.tua", "return { value = 1 }\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write("src/other.luau", "return { value = 1 }\n");
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
     server.send(cache_stats_request(2));
@@ -742,34 +756,40 @@ fn triggered_field_completion_uses_open_document_fast_path() {
         completion_with_label(server.output(), 3, label);
     }
 
-    let before = &response_with_id(server.output(), 2)["result"];
-    let after = &response_with_id(server.output(), 4)["result"];
-
+    let before = &response_with_id(server.output(), 2)["result"]["nativeLuau"]["sessions"];
+    assert_eq!(before, &json!({}));
+    let after = &response_with_id(server.output(), 4)["result"]["nativeLuau"]["sessions"];
+    let metrics = &after.as_object().unwrap().values().next().unwrap()["metrics"];
     assert_eq!(
-        after["parse"]["misses"].as_u64(),
-        Some(before["parse"]["misses"].as_u64().unwrap_or_default() + 1),
-        "known current-file receivers should parse only the active document"
+        metrics["checkedModules"],
+        json!([temp.path.join("src/main.tua")])
     );
 }
 
 #[test]
-fn invoked_protocol_completion_falls_back_after_incomplete_import_edit() {
-    let temp = TempProject::new("protocol-incomplete-invoked-completion");
+#[cfg(feature = "luau-migration-spike")]
+fn invoked_structural_completion_survives_an_incomplete_provider_edit() {
+    let temp = TempProject::new("contract-incomplete-invoked-completion");
     let main_uri = temp.uri_for("src/main.tua");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let valid = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
+    let contracts_uri = temp.uri_for("src/contracts.luau");
+    let contracts = "export type Updatable = { update: (Updatable, number) -> () }\nreturn {}\n";
+    let broken = "export type Updatable = { update: (Updatable, string) ->\n";
+    let valid = r#"local contracts = require("./contracts")
+local function tick(value: contracts.Updatable, dt: number)
   value:update(dt)
 end
+return tick
 "#;
     let incomplete = valid.replace("value:update(dt)", "value:up");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
 
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&contracts_uri, contracts));
     server.send(did_open(&main_uri, valid));
     server.send(invoked_completion_request(2, &main_uri, valid, "value:up"));
+    server.send(did_change(&contracts_uri, broken, 2));
     server.send(did_change(&main_uri, &incomplete, 2));
     server.send(invoked_completion_request(
         3,
@@ -781,20 +801,38 @@ end
 
     assert_completion_labels(server.output(), 4, ["update"]);
     assert_completion_labels(server.output(), 3, ["update"]);
+    for id in [2, 3, 4] {
+        let item = completion_with_label(server.output(), id, "update");
+        assert!(
+            item["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains("number")),
+            "{item}"
+        );
+    }
 }
 
 #[test]
-fn protocol_names_complete_in_an_incomplete_class_implements_clause() {
-    let temp = TempProject::new("protocol-implements-type-completion");
+#[cfg(feature = "luau-migration-spike")]
+fn imported_type_names_complete_in_annotations_and_incomplete_generic_arguments() {
+    let temp = TempProject::new("structural-type-completion");
     let main_uri = temp.uri_for("src/main.tua");
     let bound_uri = temp.uri_for("src/bound.tua");
-    let contracts = "export protocol Readable {\n  read(): nil\n}\n";
-    let valid = "import type { Readable } from \"./contracts\"\nfinal class Box implements Readable {\n  read(): nil {}\n}\n";
-    let incomplete = valid.replace("implements Readable", "implements Re");
-    let incomplete_bound =
-        "import type { Readable } from \"./contracts\"\nfinal class Box<\n  T: Re";
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
+    let contracts = "export type Readable = { read: (Readable) -> string }\nreturn {}\n";
+    let valid = r#"local contracts = require("./contracts")
+local box: contracts.Readable = {
+  read = function()
+    return "box"
+  end,
+}
+return box
+"#;
+    let incomplete = valid.replace("contracts.Readable", "contracts.Re");
+    let incomplete_generic = r#"local contracts = require("./contracts")
+type Wrapper<T> = { value: T }
+type Box = Wrapper<contracts.Re"#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
 
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
@@ -804,45 +842,68 @@ fn protocol_names_complete_in_an_incomplete_class_implements_clause() {
         2,
         &main_uri,
         &incomplete,
-        "final class Box implements Re",
+        "local box: contracts.Re",
     ));
-    server.send(did_open(&bound_uri, incomplete_bound));
-    server.send(completion_request(3, &bound_uri, incomplete_bound, "T: Re"));
+    server.send(did_open(&bound_uri, incomplete_generic));
+    server.send(completion_request(
+        3,
+        &bound_uri,
+        incomplete_generic,
+        "Wrapper<contracts.Re",
+    ));
 
     assert_completion_labels(server.output(), 2, ["Readable"]);
     assert_completion_labels(server.output(), 3, ["Readable"]);
 }
 
 #[test]
-fn generic_class_bound_completion_survives_incomplete_class_edits() {
-    let temp = TempProject::new("generic-class-bound-incomplete-completion");
+#[cfg(feature = "luau-migration-spike")]
+fn generic_structural_constraint_survives_incomplete_function_edits() {
+    let temp = TempProject::new("generic-contract-incomplete-completion");
     let main_uri = temp.uri_for("src/main.tua");
-    let fresh_uri = temp.uri_for("src/fresh.tua");
-    let valid = r#"protocol Readable {
-  read(): string
-}
+    let fresh_uri = temp.uri_for("src/fresh.luau");
+    let valid = r#"type Readable = { read: (Readable) -> string }
 
-final class Box<T: Readable> implements Readable {
-  read(): string { return "box" }
-  inspect(value: T) {
-    value:read()
-  }
-}
+local function inspect<T>(value: T & Readable)
+  local output = value:read()
+  return output
+end
+
+return inspect
 "#;
-    let incomplete = valid.replace("value:read()", "value:");
-    let incomplete = incomplete[..incomplete.rfind("}\n").unwrap()].to_owned();
-    temp.write("tua.toml", "source = \"src\"\n");
+    let incomplete = r#"type Readable = { read: (Readable) -> string }
+
+local function inspect<T>(value: T & Readable)
+  local output = value:
+"#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, valid));
-    server.send(did_change(&main_uri, &incomplete, 2));
-    server.send(completion_request(2, &main_uri, &incomplete, "value:"));
-    server.send(did_open(&fresh_uri, &incomplete));
-    server.send(completion_request(3, &fresh_uri, &incomplete, "value:"));
+    server.send(did_change(&main_uri, incomplete, 2));
+    server.send(completion_request(
+        2,
+        &main_uri,
+        incomplete,
+        "output = value:",
+    ));
+    server.send(did_open(&fresh_uri, incomplete));
+    server.send(completion_request(
+        3,
+        &fresh_uri,
+        incomplete,
+        "output = value:",
+    ));
 
     assert_completion_labels(server.output(), 2, ["read"]);
     assert_completion_labels(server.output(), 3, ["read"]);
+    for id in [2, 3] {
+        assert_eq!(
+            completion_with_label(server.output(), id, "read")["detail"],
+            "(Readable) -> string"
+        );
+    }
 }
 
 #[test]
@@ -2106,6 +2167,7 @@ fn triggered_required_module_completion_uses_open_export_snapshot() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_and_local_hover_use_project_types_in_incomplete_documents() {
     let temp = TempProject::new("project-type-completion-incomplete");
     let source = r#"local LuaDocTypes = require("lua_doc_types")
@@ -2129,7 +2191,7 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write("src/lua_doc_types.lua", lua_doc_types);
 
@@ -2142,13 +2204,22 @@ return {
     server.send(completion_request(3, &uri, source, "a."));
     server.send(hover_request(4, &uri, source, "enemyFromLuaDocModule\n"));
 
-    assert_completion_labels(server.output(), 2, ["hp"]);
+    let key = completion_with_label(server.output(), 2, "hp");
+    assert_eq!(completion_labels(server.output(), 2)[0], "hp");
+    assert_eq!(range_text(source, &key["textEdit"]["range"]), "h");
+    assert_eq!(key["detail"], "number");
     assert_completion_labels(server.output(), 3, ["hp", "name", "type"]);
-    assert_hover_contains(
-        server.output(),
-        4,
-        "local enemyFromLuaDocModule: {\n  hp: number,\n  name: string,\n  type: \"friendly\" | \"mad\"\n}",
-    );
+    assert_hover_contains(server.output(), 4, "enemyFromLuaDocModule: Enemy");
+    for (member, expected) in [
+        ("hp", "number"),
+        ("name", "string"),
+        ("type", "\"friendly\" | \"mad\""),
+    ] {
+        assert_eq!(
+            completion_with_label(server.output(), 3, member)["detail"],
+            expected
+        );
+    }
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -2375,55 +2446,62 @@ return Player
 }
 
 #[test]
-fn inferred_factory_forwarder_keeps_class_members_across_files_and_edits() {
+#[cfg(feature = "luau-migration-spike")]
+fn inferred_factory_forwarder_keeps_record_members_across_files_and_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/agent.tua
-final class Agent {
-  health: number = 100
-  takeDamage(amount: number): nil { self.health -= amount }
-}
-export type AgentInstance = Agent
+-- file: src/agent.luau
+local Agent = {}
+
+function Agent.new()
+  local agent = { health = 100 }
+
+  function agent.takeDamage(amount: number)
+    agent.health -= amount
+  end
+
+  return agent
+end
+
 return { Agent = Agent }
 -- file: src/factory.tua
-import type { AgentInstance } from "./agent"
 local Agent = require("agent").Agent
-local function spawn(): AgentInstance
+local function spawn()
   return Agent.new()
 end
 return { spawn = spawn }
--- file: src/service.tua
-local factory = require "factory"
+-- file: src/service.luau
+local factory = require("./factory")
 local function current()
   return factory.spawn()
 end
 return { current = current }
 -- file: src/main.tua
-local service = require "service"
+local service = require("./service")
 local agent = service.current()
 agent.
 "#,
     );
     let temp = fixture
-        .write_to_temp("inferred-class-forwarder-lsp")
+        .write_to_temp("inferred-record-forwarder-lsp")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let agent = fixture.source("src/agent.tua");
-    let updated_agent = agent.replace(
-        "health: number = 100",
-        "health: number = 100\n  name: string = \"pilot\"",
-    );
+    let agent = fixture.source("src/agent.luau");
+    let updated_agent = agent.replace("health = 100", "health = 100, name = \"pilot\"");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let agent_uri = path_uri(&temp.join("src/agent.tua"));
+    let agent_uri = path_uri(&temp.join("src/agent.luau"));
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, path_uri(temp.path())));
     server.send(did_open(&agent_uri, agent));
     server.send(did_open(&main_uri, main));
     server.send(hover_request(2, &main_uri, main, "agent ="));
     server.send(completion_request(3, &main_uri, main, "agent."));
-    assert_hover_contains(server.output(), 2, "Agent");
-    assert_completion_labels(server.output(), 3, ["health", "takeDamage"]);
+    assert_hover_contains(server.output(), 2, "health: number");
+    let mut initial = completion_labels(server.output(), 3);
+    initial.sort_unstable();
+    assert_eq!(initial, ["health", "takeDamage"]);
 
     server.send(did_change(&agent_uri, &updated_agent, 2));
     server.send(completion_request(4, &main_uri, main, "agent."));
@@ -2431,6 +2509,10 @@ agent.
     for member in ["health", "name", "takeDamage"] {
         assert!(after_edit.contains(&member), "{after_edit:?}");
     }
+    assert_eq!(
+        completion_with_label(server.output(), 4, "name")["detail"],
+        "string"
+    );
 }
 
 #[test]
@@ -2610,9 +2692,17 @@ end)
 }
 
 #[test]
-fn port_audit_class_parameter_completion_survives_unsaved_partial_access() {
-    let uri = "file:///tmp/port-audit-class-parameter.tua";
-    let source = "final class Item {\n  dead: boolean = false\n}\nfinal class Inspector {\n  inspect(item: Item) {\n    print(item.dead)\n  }\n}\n";
+#[cfg(feature = "luau-migration-spike")]
+fn structural_parameter_completion_survives_unsaved_partial_access() {
+    let uri = "file:///tmp/structural-parameter.luau";
+    let source = r#"type Item = { dead: boolean }
+
+local function inspect(item: Item)
+  print(item.dead)
+end
+
+return inspect
+"#;
     let edited = source.replace("item.dead", "item.");
     let output = run_messages(vec![
         did_open(uri, source),
@@ -2620,6 +2710,10 @@ fn port_audit_class_parameter_completion_survives_unsaved_partial_access() {
         completion_request(2, uri, &edited, "item."),
     ]);
     assert_completion_labels(&output, 2, ["dead"]);
+    assert_eq!(
+        completion_with_label(&output, 2, "dead")["detail"],
+        "boolean"
+    );
 }
 
 #[test]
