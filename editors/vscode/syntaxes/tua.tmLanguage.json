@@ -4,19 +4,10 @@
   "scopeName": "source.tua",
   "patterns": [
     {
-      "include": "#shebang"
-    },
-    {
       "include": "#documentation-comments"
     },
     {
       "include": "#comments"
-    },
-    {
-      "include": "#enum-declarations"
-    },
-    {
-      "include": "#class-declarations"
     },
     {
       "include": "#type-alias-declarations"
@@ -44,9 +35,6 @@
     },
     {
       "include": "#strings"
-    },
-    {
-      "include": "#labels"
     },
     {
       "include": "#type-assertions"
@@ -154,7 +142,7 @@
       "patterns": [
         {
           "name": "support.function.tua",
-          "match": "\\b(?:assert|collectgarbage|dofile|error|getfenv|getmetatable|ipairs|load|loadfile|loadstring|module|next|pairs|pcall|print|rawequal|rawget|rawlen|rawset|require|import|select|setfenv|setmetatable|tonumber|tostring|type|unpack|xpcall|vec2|signal|store|input|objectPool|spriteSheet)\\b"
+          "match": "\\b(?:assert|collectgarbage|dofile|error|getfenv|getmetatable|ipairs|load|loadfile|loadstring|module|next|pairs|pcall|print|rawequal|rawget|rawlen|rawset|require|select|setfenv|setmetatable|tonumber|tostring|type|unpack|xpcall|vec2|signal|store|input|objectPool|spriteSheet)\\b"
         },
         {
           "name": "support.variable.namespace.tua",
@@ -163,175 +151,6 @@
         {
           "name": "support.constant.tua",
           "match": "\\b(?:_ENV|_G|_VERSION)\\b"
-        }
-      ]
-    },
-    "class-declarations": {
-      "patterns": [
-        {
-          "name": "meta.class.tua",
-          "begin": "^\\s*(?:(open|final)\\s+)?(class)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(<)([A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*)(>))?(?:\\s+(extends)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(<)((?:[^<>]|<[^<>]*>)*)>)?)?(?:\\s+(implements)\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\.)*[A-Za-z_][A-Za-z0-9_]*(?:\\s*,\\s*(?:[A-Za-z_][A-Za-z0-9_]*\\.)*[A-Za-z_][A-Za-z0-9_]*)*))?\\s*(\\{)",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.modifier.class.tua"
-            },
-            "2": {
-              "name": "storage.type.class.tua"
-            },
-            "3": {
-              "name": "entity.name.type.class.tua"
-            },
-            "4": {
-              "name": "punctuation.definition.generic.begin.tua"
-            },
-            "5": {
-              "name": "entity.name.type.tua"
-            },
-            "6": {
-              "name": "punctuation.definition.generic.end.tua"
-            },
-            "7": {
-              "name": "storage.modifier.extends.tua"
-            },
-            "8": {
-              "name": "entity.other.inherited-class.tua"
-            },
-            "9": {
-              "name": "punctuation.definition.generic.begin.tua"
-            },
-            "10": {
-              "name": "meta.type.arguments.tua"
-            },
-            "11": {
-              "name": "storage.modifier.implements.tua"
-            },
-            "12": {
-              "name": "entity.other.inherited-class.tua"
-            },
-            "13": {
-              "name": "punctuation.section.class.begin.tua"
-            }
-          },
-          "end": "^(\\})",
-          "endCaptures": {
-            "1": {
-              "name": "punctuation.section.class.end.tua"
-            }
-          },
-          "patterns": [
-            {
-              "include": "#documentation-comments"
-            },
-            {
-              "include": "#comments"
-            },
-            {
-              "include": "#class-methods"
-            },
-            {
-              "include": "#class-fields"
-            },
-            {
-              "include": "#anonymous-functions"
-            },
-            {
-              "include": "#local-declarations"
-            },
-            {
-              "include": "#signal-event-calls"
-            },
-            {
-              "include": "#module-calls"
-            },
-            {
-              "include": "#asset-calls"
-            },
-            {
-              "include": "#strings"
-            },
-            {
-              "include": "#type-annotations"
-            },
-            {
-              "include": "#keywords"
-            },
-            {
-              "include": "#builtin-globals"
-            },
-            {
-              "include": "#function-calls"
-            },
-            {
-              "include": "#member-access"
-            },
-            {
-              "include": "#numbers"
-            },
-            {
-              "include": "#operators"
-            },
-            {
-              "include": "#punctuation"
-            }
-          ]
-        }
-      ]
-    },
-    "class-fields": {
-      "patterns": [
-        {
-          "name": "meta.class.field.tua",
-          "begin": "^\\s*([A-Za-z_][A-Za-z0-9_]*)(\\?)?\\s*(:)",
-          "beginCaptures": {
-            "1": {
-              "name": "variable.other.property.declaration.tua"
-            },
-            "2": {
-              "name": "punctuation.definition.optional.tua"
-            },
-            "3": {
-              "name": "punctuation.definition.type-annotation.tua"
-            }
-          },
-          "end": "(?==|$)",
-          "patterns": [
-            {
-              "include": "#types"
-            },
-            {
-              "include": "#type-punctuation"
-            }
-          ]
-        }
-      ]
-    },
-    "class-methods": {
-      "patterns": [
-        {
-          "name": "meta.method.declaration.tua",
-          "begin": "^\\s*((?:(?:override|final)\\s+)*)([A-Za-z_][A-Za-z0-9_]*)\\s*(\\()",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.modifier.method.tua"
-            },
-            "2": {
-              "name": "entity.name.function.member.tua"
-            },
-            "3": {
-              "name": "punctuation.definition.parameters.begin.tua"
-            }
-          },
-          "end": "(\\))",
-          "endCaptures": {
-            "1": {
-              "name": "punctuation.definition.parameters.end.tua"
-            }
-          },
-          "patterns": [
-            {
-              "include": "#parameters"
-            }
-          ]
         }
       ]
     },
@@ -412,66 +231,6 @@
             }
           },
           "end": "$"
-        }
-      ]
-    },
-    "enum-declarations": {
-      "patterns": [
-        {
-          "name": "meta.enum.tua",
-          "begin": "^\\s*(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*$",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.type.enum.tua"
-            },
-            "2": {
-              "name": "entity.name.type.enum.tua"
-            }
-          },
-          "end": "^\\s*(end)\\b",
-          "endCaptures": {
-            "1": {
-              "name": "keyword.control.end.tua"
-            }
-          },
-          "patterns": [
-            {
-              "include": "#documentation-comments"
-            },
-            {
-              "include": "#comments"
-            },
-            {
-              "name": "string.quoted.double.enum-member.tua",
-              "match": "(\")((?:\\\\.|[^\"\\\\])*)(\")",
-              "captures": {
-                "1": {
-                  "name": "punctuation.definition.string.begin.tua"
-                },
-                "2": {
-                  "name": "variable.other.enummember.tua"
-                },
-                "3": {
-                  "name": "punctuation.definition.string.end.tua"
-                }
-              }
-            },
-            {
-              "name": "string.quoted.single.enum-member.tua",
-              "match": "(')((?:\\\\.|[^'\\\\])*)(')",
-              "captures": {
-                "1": {
-                  "name": "punctuation.definition.string.begin.tua"
-                },
-                "2": {
-                  "name": "variable.other.enummember.tua"
-                },
-                "3": {
-                  "name": "punctuation.definition.string.end.tua"
-                }
-              }
-            }
-          ]
         }
       ]
     },
@@ -596,41 +355,6 @@
         {
           "name": "constant.language.tua",
           "match": "\\b(?:false|nil|true)\\b"
-        },
-        {
-          "name": "keyword.operator.word.tua",
-          "match": "\\bis\\b(?=\\s+[A-Z][A-Za-z_0-9.]*(?:\\s+(?:then|and|or)\\b|\\s*$))"
-        }
-      ]
-    },
-    "labels": {
-      "patterns": [
-        {
-          "name": "meta.label.tua",
-          "match": "(::)\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(::)",
-          "captures": {
-            "1": {
-              "name": "punctuation.definition.label.begin.tua"
-            },
-            "2": {
-              "name": "entity.name.label.tua"
-            },
-            "3": {
-              "name": "punctuation.definition.label.end.tua"
-            }
-          }
-        },
-        {
-          "name": "meta.goto.tua",
-          "match": "\\b(goto)\\s+([A-Za-z_][A-Za-z0-9_]*)",
-          "captures": {
-            "1": {
-              "name": "keyword.control.goto.tua"
-            },
-            "2": {
-              "name": "entity.name.label.tua"
-            }
-          }
         }
       ]
     },
@@ -681,7 +405,7 @@
       "patterns": [
         {
           "name": "meta.function-call.module.tua",
-          "match": "\\b(require|import)\\b(\\s*)(\\(?)\\s*(\")((?:\\\\.|[^\"\\\\])*)(\")",
+          "match": "\\b(require)\\b(\\s*)(\\(?)\\s*(\")((?:\\\\.|[^\"\\\\])*)(\")",
           "captures": {
             "1": {
               "name": "support.function.tua"
@@ -702,7 +426,7 @@
         },
         {
           "name": "meta.function-call.module.tua",
-          "match": "\\b(require|import)\\b(\\s*)(\\(?)\\s*(')((?:\\\\.|[^'\\\\])*)(')",
+          "match": "\\b(require)\\b(\\s*)(\\(?)\\s*(')((?:\\\\.|[^'\\\\])*)(')",
           "captures": {
             "1": {
               "name": "support.function.tua"
@@ -882,14 +606,6 @@
         {
           "name": "punctuation.section.block.end.tua",
           "match": "\\}"
-        }
-      ]
-    },
-    "shebang": {
-      "patterns": [
-        {
-          "name": "comment.line.shebang.tua",
-          "match": "\\A#!.*$"
         }
       ]
     },
