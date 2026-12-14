@@ -234,6 +234,15 @@ reports errors at their destination expressions and uses Luau's existing
 subtype and assignment checks. Preparation verifies the patch against the
 already prepared generic-for checker.
 
+The production build applies `upstream-54a2ea0-dataflow-observer.patch`
+to expose Luau's existing dirty-module dataflow graph to a trusted
+read-only observer. Tua uses it to report a first read that can still
+reach an implicitly nil declaration, including reads before a later
+assignment. The analyzer keeps only lint results and releases the graph
+with the upstream check. The patch preparation verifies its exact
+Frontend sources and output. The standalone M1 control keeps the
+original Frontend API.
+
 The native build applies `upstream-54a2ea0-table-type-recovery.patch` to the
 pinned parser. On a new line, a following `type` or `export type` declaration
 ends recovery for a record whose closing brace is missing. The parser keeps

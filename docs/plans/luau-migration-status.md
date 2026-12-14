@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 566 passes, 76 failures and zero timeouts. It
+  642 cases with 567 passes, 75 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -86,7 +86,8 @@ legacy deletion is authorized by a partial spike.
   diagnostics passed their focused replays. The optional sequence
   ranker and saved adaptive statistics now reorder checked Luau completions
   in the retained session. Optional multi-token menu suggestions use the
-  upstream parser to validate their authored edits.
+  upstream parser to validate their authored edits. Uninitialized-local
+  diagnostics use the existing Luau dataflow graph.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9213,3 +9214,44 @@ qualification, and M8 requires a replay using its final HEAD.
   Evidence under `native-standard-diagnostics/uninitialized-dfg`.
   The probe's `result.txt` SHA is
   `b2e3fae1277e0b82add97bb53d7cffa0a7e9f957ec7443695fed4efce6b96289`.
+- The pinned production Frontend now offers a read-only observer on its
+  existing dirty-module dataflow graph. The retained analyzer publishes
+  `TL4045` at the first authored read that can reach an implicitly nil
+  declaration. Result-pack filling, explicit nil, full branch assignment,
+  lexical shadowing and captures were covered by the probe and replays.
+  CLI, LSP, API and MCP reported the same eight ranges in the Unicode
+  and CRLF fixture. The warning, fatal and disabled policies passed,
+  along with `--!nolint UninitializedLocal` and a subsequent unsaved fix.
+  The warm replay checked zero modules. The unsaved fix checked only
+  the changed module. The positive program emitted identical Lua and
+  printed `7 nil` under Lua 5.1 and LuaJIT. All 105 selected LSP tests,
+  shipping Clippy, the docs build and the auxiliary release, schema and
+  model-contract drift checks passed. The inventory recovered this one
+  case with zero other changes or timeouts.
+  The 52 canonical projects passed formatting, checking, building and
+  stock target syntax validation with candidate CLI SHA
+  `58cb4cda476bf328c0cbc9b12242956fef6e35875bc2de3fcd71ce39741fc0c9`.
+  Evidence under `native-standard-diagnostics/uninitialized-dfg`:
+  `native-diagnostic-replay.json` SHA
+  `bb3ce7c34f2196f95a46cb40dc1e243e115e1d44d5a890e5ea0b8c61f5ac7a38`.
+  `diagnostic-replay.json` SHA
+  `2b42c1043d2e8ae646ce4491dec6735e12674927d70124192ca773ef0fed9836`.
+  `policy.json` SHA
+  `1325c4a9b5fa75f3d9af1bba1b7223b1491d5f8816e3e06999ffae3e7ba45324`.
+  `qualified-linked.log` SHA
+  `77f254300903f521b63c5ae6d4d9ad2f6f15b73ac87d1acee3805b7dac6e5528`.
+  `inventory-comparison.json` SHA
+  `f4b65de8a00e99d3c2c3ddb89d606cc74e2a68096ac298bd399ea54b7e5a3770`.
+  `canonical/report.json` SHA
+  `a8dc8413fee476100160b3a3b14c84984331bd74009c7ace830b5a9be3a772f0`.
+- The mixed-suffix contract replay confirmed that checked structural
+  callbacks follow compatible and incompatible dependency edits,
+  closing a buffer restores the saved contract, and watched deletion,
+  creation and rename refresh resolution and types. An incomplete
+  provider changed the consumer's checked signature and produced
+  spurious return and require diagnostics. Keep the incomplete-contract
+  parity case open until the retained frontend can preserve the last
+  checked interface for importers and still diagnose the provider's
+  current buffer. The recorded replay is
+  `native-structural-contract-refresh/contract-refresh-before.json`, SHA
+  `053b8c0150737abf5a0c4304be6df8e491e4287be0d14382ebac5c23fe45c864`.

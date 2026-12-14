@@ -31,6 +31,7 @@
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
 #include "optional_source_lints.hpp"
+#include "uninitialized_locals.hpp"
 #include "runtime_type_lint.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
@@ -1539,6 +1540,10 @@ struct SnapshotConfigResolver : ConfigResolver
 void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockRuntime)
 {
     config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
+#ifdef TUA_LUAU_DATAFLOW_OBSERVER
+    // Publish the forward-dataflow rule through the authored diagnostic policy.
+    config.enabledLint.disableWarning(LintWarning::Code_UninitializedLocal);
+#endif
     // These rules have stock-runtime catalogs and source-backed checks.
     // Skip the Luau VM versions for stock projects.
     if (stockRuntime)
@@ -1610,6 +1615,7 @@ struct Session
     tua_doc::Index documentAnnotations;
     std::map<ModuleName, Json> documentGuidance;
     std::map<ModuleName, std::vector<tua_runtime_type::Finding>> runtimeTypeFindings;
+    std::map<ModuleName, tua_local_reads::Findings> initializationReads;
     std::map<ModuleName, tua_editor::TypeUsageFacts> typeUsage;
     std::map<ModuleName, tua_editor::ValueImportBindings> valueImportBindings;
     tua_audio::GraphIndex audioGraph;
@@ -1647,6 +1653,7 @@ struct Session
         documentAnnotations.clear();
         documentGuidance.clear();
         runtimeTypeFindings.clear();
+        initializationReads.clear();
         typeUsage.clear();
         valueImportBindings.clear();
         audioGraph.reset();
@@ -2450,6 +2457,22 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
     }
     auto& frontend = *session.frontend;
+#ifdef TUA_LUAU_DATAFLOW_OBSERVER
+    frontend.options.dataFlowGraphObserver = nullptr;
+    if (production)
+        frontend.options.dataFlowGraphObserver = [&session, cancellation](const SourceModule& source, const DataFlowGraph& graph) {
+            session.initializationReads.erase(source.name);
+            const auto authored = session.delta.sources.find(source.name);
+            if (cancellation->requested() || !source.parseErrors.empty() ||
+                authored == session.delta.sources.end() || authored->second.role != "authored" ||
+                !stockLintSeverity(session, source, LintWarning::Code_UninitializedLocal))
+                return;
+            tua_local_reads::UninitializedReads reads(graph, *cancellation);
+            source.root->visit(&reads);
+            if (!reads.findings.reads.empty() || reads.findings.limited)
+                session.initializationReads.emplace(source.name, std::move(reads.findings));
+        };
+#endif
     if (!session.resolver.runtimeRequireEdges.empty())
         frontend.prepareModuleScope = [&session, &frontend, cancellation](const ModuleName& name, const ScopePtr& scope, bool) {
             const auto lookup = [&session](const ModuleName& module) -> const tua_runtime_globals::SourceFacts* {
@@ -2486,6 +2509,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     for (auto it = session.typeUsage.begin(); it != session.typeUsage.end();)
         if (!session.resolver.sources.count(it->first))
             it = session.typeUsage.erase(it);
+        else
+            ++it;
+    for (auto it = session.initializationReads.begin(); it != session.initializationReads.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.initializationReads.erase(it);
         else
             ++it;
     if (production)
@@ -3037,6 +3065,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // classification. Publish the entry's retained exact lint facts.
         const auto usage = session.typeUsage.find(entry);
         const auto lintSource = frontend.getSourceModule(entry);
+        const auto initialization = session.initializationReads.find(entry);
         const auto assignmentLints = authoredDiagnosticPolicy(session, entry).value("assignmentLints", std::string{});
         auto addLint = [&](const LintWarning& lint, const char* severity) {
             if (lintSource && recoveredSyntaxLint(*lintSource, lint))
@@ -3078,6 +3107,32 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "error");
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
+        if (lintSource && initialization != session.initializationReads.end())
+            if (const char* severity = stockLintSeverity(session, *lintSource, LintWarning::Code_UninitializedLocal))
+            {
+                std::optional<tua_editor::IndexedEditorSource> sourceView;
+                if (const auto mapped = projection.modules.find(entry); projection.applied && mapped != projection.modules.end())
+                    sourceView.emplace(session.resolver.sources.at(entry), &mapped->second);
+                for (const auto& finding : initialization->second.reads)
+                {
+                    const auto declaration = sourceView ? sourceView->exact(finding.declaration) : std::optional{finding.declaration};
+                    if (!declaration || (sourceView && !sourceView->exact(finding.use)))
+                        continue;
+                    auto item = diagnostic(entry, "lint", finding.use,
+                        "local `" + finding.name + "` defined at line " + std::to_string(declaration->begin.line + 1) +
+                            " may be read before it is initialized; initialize with `nil` to silence");
+                    item["code"] = "UninitializedLocal";
+                    item["severity"] = severity;
+                    diagnostics.push_back(std::move(item));
+                }
+                if (initialization->second.limited)
+                {
+                    auto item = diagnostic(entry, "lint", Location{}, "Uninitialized local diagnostics exceeded the per-file limit");
+                    item["code"] = "TuaSourceLintLimit";
+                    item["severity"] = severity;
+                    diagnostics.push_back(std::move(item));
+                }
+            }
         if (!session.hostEnvironment.is_null() && roles.value(entry, "authored") == "authored")
         {
             const auto source = frontend.getSourceModule(entry);

@@ -1931,10 +1931,30 @@ configure({
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_uninitialized_local_arity_and_compound_diagnostics() {
-    let uri = "file:///tmp/uninitialized-local.tua";
-    let source =
-        "local first, missing = 1\nprint(missing)\nlocal total\ntotal += 1\nprint(total)\n";
+    let uri = "file:///tmp/uninitialized-local.luau";
+    let source = r#"local first, missing = 1
+print(first, missing)
+local total
+total += 1
+print(total)
+
+local forward
+print(forward)
+forward = nil
+
+local complete
+if first == 1 then
+  complete = 1
+else
+  complete = 2
+end
+print(complete)
+
+local initialized = nil
+print(initialized)
+"#;
     let mut server = TestServer::new();
 
     server.send(did_open(uri, source));
@@ -1944,19 +1964,27 @@ fn did_open_publishes_uninitialized_local_arity_and_compound_diagnostics() {
         .filter(|diagnostic| diagnostic["code"] == "TL4045")
         .collect::<Vec<_>>();
 
-    assert_eq!(diagnostics.len(), 2, "{diagnostics:#?}");
+    assert_eq!(diagnostics.len(), 3, "{diagnostics:#?}");
     assert_eq!(diagnostics[0]["range"]["start"]["line"], 1);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 6);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "missing");
     assert_eq!(
         diagnostics[0]["message"],
         "local `missing` defined at line 1 may be read before it is initialized; initialize with `nil` to silence"
     );
     assert_eq!(diagnostics[1]["range"]["start"]["line"], 3);
-    assert_eq!(diagnostics[1]["range"]["start"]["character"], 0);
+    assert_eq!(range_text(source, &diagnostics[1]["range"]), "total");
     assert_eq!(
         diagnostics[1]["message"],
         "local `total` defined at line 3 may be read before it is initialized; initialize with `nil` to silence"
     );
+    assert_eq!(diagnostics[2]["range"]["start"]["line"], 7);
+    assert_eq!(range_text(source, &diagnostics[2]["range"]), "forward");
+
+    let ignored = format!("--!nolint UninitializedLocal\n{source}");
+    server.send(did_change(uri, &ignored, 2));
+    assert!(last_published_diagnostics(server.output(), uri)
+        .iter()
+        .all(|diagnostic| diagnostic["code"] != "TL4045"));
 }
 
 #[test]

@@ -19,6 +19,8 @@ set(TUA_ORIGINAL_PARSER "${TUA_PINNED_LUAU}/Ast/src/Parser.cpp")
 set(TUA_CONTEXT_PARSER "${TUA_CONTEXT_DIR}/Ast/src/Parser.cpp")
 set(TUA_ORIGINAL_TYPE_UTILS "${TUA_PINNED_LUAU}/Analysis/src/TypeUtils.cpp")
 set(TUA_CONTEXT_TYPE_UTILS "${TUA_CONTEXT_DIR}/Analysis/src/TypeUtils.cpp")
+set(TUA_ORIGINAL_FRONTEND "${TUA_PINNED_LUAU}/Analysis/src/Frontend.cpp")
+set(TUA_CONTEXT_FRONTEND "${TUA_CONTEXT_DIR}/Analysis/src/Frontend.cpp")
 file(SHA256 "${TUA_ORIGINAL_PARSER}" original_parser_sha)
 file(SHA256 "${TUA_CONTEXT_PARSER}" context_parser_sha)
 file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
@@ -32,6 +34,16 @@ file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArgume
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionContextualAssignment.h" assignment_header_sha)
 file(SHA256 "${TUA_ORIGINAL_TYPE_UTILS}" original_type_utils_sha)
 file(SHA256 "${TUA_CONTEXT_TYPE_UTILS}" context_type_utils_sha)
+file(SHA256 "${TUA_ORIGINAL_FRONTEND}" original_frontend_sha)
+file(SHA256 "${TUA_CONTEXT_FRONTEND}" context_frontend_sha)
+file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Frontend.h" original_frontend_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Frontend.h" context_frontend_header_sha)
+if(NOT original_frontend_sha STREQUAL "40f524be83bb3c150262cf2e137c795e326bd399dfc0015e75d57ca37bcdde9f" OR
+   NOT context_frontend_sha STREQUAL "8c9471f4fd057d9e39a85cff19a2eb58ceb75a20eb0c72754b1775da84707368" OR
+   NOT original_frontend_header_sha STREQUAL "621e4146c33d2ed0ff5b18cdd47f3c4514be37a9e9d9d27d9cc6b3aa46f6f50c" OR
+   NOT context_frontend_header_sha STREQUAL "06b489ec228e26d3b139e6ddb7d446d8647d2825a32992b137906afbdcaa339d")
+    message(FATAL_ERROR "Pinned dataflow observer source differs; use verified preparation")
+endif()
 if(NOT original_type_utils_sha STREQUAL "b105bc9a6d764cc7d5a0b5d74b5019139d2687894128115cd272b0ca72d60967" OR
    NOT context_type_utils_sha STREQUAL "b1dbd2c99bc033b0f5f67b069385b657b39b09351452b65320de072112d7aee4")
     message(FATAL_ERROR "Pinned sequence literal context source differs; use verified preparation")
@@ -119,6 +131,7 @@ set(original_unifier_count 0)
 set(original_subtyping_count 0)
 set(original_generator_count 0)
 set(original_type_utils_count 0)
+set(original_frontend_count 0)
 foreach(source IN LISTS analysis_sources)
     if(source STREQUAL "Analysis/src/ConstraintSolver.cpp" OR source STREQUAL "${TUA_ORIGINAL_SOLVER}")
         math(EXPR original_count "${original_count}+1")
@@ -138,19 +151,23 @@ foreach(source IN LISTS analysis_sources)
     if(source STREQUAL "Analysis/src/TypeUtils.cpp" OR source STREQUAL "${TUA_ORIGINAL_TYPE_UTILS}")
         math(EXPR original_type_utils_count "${original_type_utils_count}+1")
     endif()
+    if(source STREQUAL "Analysis/src/Frontend.cpp" OR source STREQUAL "${TUA_ORIGINAL_FRONTEND}")
+        math(EXPR original_frontend_count "${original_frontend_count}+1")
+    endif()
 endforeach()
 if(NOT original_count EQUAL 1 OR NOT original_checker_count EQUAL 1 OR NOT original_unifier_count EQUAL 1 OR
-   NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1 OR NOT original_type_utils_count EQUAL 1)
+   NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1 OR NOT original_type_utils_count EQUAL 1 OR
+   NOT original_frontend_count EQUAL 1)
     message(FATAL_ERROR "Pinned Luau.Analysis layout changed")
 endif()
-set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}" "${TUA_ORIGINAL_TYPE_UTILS}"
+set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}" "${TUA_ORIGINAL_TYPE_UTILS}" "${TUA_ORIGINAL_FRONTEND}"
     "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp"
     DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
-target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}" "${TUA_CONTEXT_TYPE_UTILS}"
+target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}" "${TUA_CONTEXT_TYPE_UTILS}" "${TUA_CONTEXT_FRONTEND}"
     "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")
-target_include_directories(Luau.Analysis PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+target_include_directories(Luau.Analysis BEFORE PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
 
 set(native_libraries Luau.Analysis Luau.Ast Luau.Config Luau.Compiler Luau.VM Luau.Common)
 set(adapter "${CMAKE_CURRENT_SOURCE_DIR}/../adapter.cpp")
@@ -158,6 +175,7 @@ set(operations "${CMAKE_CURRENT_SOURCE_DIR}/../../lowering/native_operations.cpp
 
 function(tua_adapter_options target)
     target_compile_features(${target} PRIVATE cxx_std_17)
+    target_compile_definitions(${target} PRIVATE TUA_LUAU_DATAFLOW_OBSERVER)
     if(MSVC)
         # The adapter's instantiated templates exceed standard COFF section limits.
         target_compile_options(${target} PRIVATE /bigobj)
