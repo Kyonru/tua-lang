@@ -9,7 +9,6 @@ use crate::folding_range::folding_ranges_source;
 use crate::module_path_index::{ModulePathIndex, ProjectModuleWorkspace};
 use crate::profile;
 use crate::selection_range::selection_ranges_source;
-use crate::source_text::{byte_for_column, line_at};
 use crate::vfs::{
     normalize_path, ModulePathSeparator, VfsSnapshot, VfsSourceKind, VirtualFileSystem,
 };
@@ -190,7 +189,6 @@ fn sort_and_dedup_references(references: &mut Vec<Reference>) {
 }
 
 struct LuaDocFunctionAnnotationGroup<'a> {
-    name: String,
     annotations: Vec<&'a crate::LuaDocAnnotation>,
 }
 
@@ -222,13 +220,11 @@ fn lua_doc_function_annotation_groups(
         if !pending.is_empty() {
             if pending.iter().any(|annotation| {
                 matches!(annotation.kind, crate::LuaDocAnnotationKind::Generic(_))
-            }) {
-                if let Some(name) = lua_doc_annotated_function_name(trimmed) {
-                    groups.push(LuaDocFunctionAnnotationGroup {
-                        name,
-                        annotations: std::mem::take(&mut pending),
-                    });
-                }
+            }) && lua_doc_annotated_function_name(trimmed).is_some()
+            {
+                groups.push(LuaDocFunctionAnnotationGroup {
+                    annotations: std::mem::take(&mut pending),
+                });
             }
             pending.clear();
         }
@@ -288,15 +284,6 @@ pub(crate) fn lua_doc_annotation_type_spans(
         _ => Vec::new(),
     };
     spans.into_iter()
-}
-
-fn unknown_type_name(message: &str) -> Option<&str> {
-    Some(
-        message
-            .strip_prefix("unknown type `")?
-            .strip_suffix('`')?
-            .trim(),
-    )
 }
 
 pub(crate) fn span_contains_position(span: SourceSpan, position: SourcePosition) -> bool {

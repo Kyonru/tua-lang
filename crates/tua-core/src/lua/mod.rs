@@ -27,159 +27,6 @@ pub(crate) fn scalar_literal_type(expression: &full_moon::ast::Expression) -> Op
     })
 }
 
-pub(crate) fn global_name_is_assigned(parsed: &crate::ParsedSource, name: &str) -> bool {
-    use full_moon::ast::{self, Index, Prefix, Suffix, Var};
-    use full_moon::visitors::Visitor;
-    struct Writes<'a> {
-        name: &'a str,
-        found: bool,
-    }
-    impl Visitor for Writes<'_> {
-        fn visit_assignment(&mut self, assignment: &ast::Assignment) {
-            self.found |= assignment.variables().iter().any(|var| match var {
-                Var::Name(name) => crate::ast_utils::token_text(name) == self.name,
-                Var::Expression(expression) if matches!(expression.prefix(), Prefix::Name(name) if matches!(crate::ast_utils::token_text(name).as_str(), "_G" | "_ENV")) => {
-                    match expression.suffixes().next() {
-                        Some(Suffix::Index(Index::Dot { name, .. })) => crate::ast_utils::token_text(name) == self.name,
-                        Some(Suffix::Index(Index::Brackets { .. })) => true,
-                        _ => false,
-                    }
-                }
-                _ => false,
-            });
-        }
-        fn visit_function_declaration(&mut self, function: &ast::FunctionDeclaration) {
-            self.found |= function.name().to_string().trim() == self.name;
-        }
-    }
-    let mut writes = Writes { name, found: false };
-    writes.visit_ast(&parsed.ast);
-    writes.found
-}
-
-/// Writes anywhere in the source make specialization of this mutable Lua
-/// builtin unsafe. Keep this conservative across branches and nested functions;
-/// ordinary user-call inference remains responsible for the replacement.
-pub(crate) fn table_remove_is_overridden(parsed: &crate::ParsedSource) -> bool {
-    table_member_is_overridden(parsed, "remove")
-}
-
-pub(crate) fn table_member_is_overridden(parsed: &crate::ParsedSource, member: &str) -> bool {
-    use crate::ast_utils::token_text;
-    use full_moon::ast::{self, Index, Prefix, Suffix, Var};
-    use full_moon::visitors::Visitor;
-
-    struct Writes<'a> {
-        member: &'a str,
-        overridden: bool,
-    }
-    impl Visitor for Writes<'_> {
-        fn visit_assignment(&mut self, assignment: &ast::Assignment) {
-            for variable in assignment.variables() {
-                self.overridden |= match variable {
-                    Var::Name(name) => token_text(name) == "table",
-                    Var::Expression(expression) if matches!(expression.prefix(), Prefix::Name(name) if token_text(name) == "table") =>
-                    {
-                        match expression.suffixes().next() {
-                            Some(Suffix::Index(Index::Dot { name, .. })) => {
-                                token_text(name) == self.member
-                            }
-                            // An indexed write may replace this member, including a
-                            // computed string key. Do not assume its identity.
-                            Some(Suffix::Index(Index::Brackets { .. })) => true,
-                            _ => false,
-                        }
-                    }
-                    _ => false,
-                };
-            }
-        }
-        fn visit_function_declaration(&mut self, function: &ast::FunctionDeclaration) {
-            let names = function
-                .name()
-                .names()
-                .iter()
-                .map(token_text)
-                .collect::<Vec<_>>();
-            self.overridden |= names == ["table", self.member] || names == ["table"];
-        }
-    }
-    let mut writes = Writes {
-        member,
-        overridden: false,
-    };
-    writes.visit_ast(&parsed.ast);
-    writes.overridden
-}
-
-/// The two standard `table.insert` forms share the collection's value contract.
-/// Other table shapes and explicit dynamic values retain ordinary Lua behavior.
-pub(crate) fn table_insert_signature(
-    collection: Type,
-    argument_count: usize,
-) -> Option<crate::FunctionType> {
-    let Type::Array(item) = collection else {
-        return None;
-    };
-    let mut parameters = vec![crate::FunctionParameter::named(
-        "list",
-        Type::array((*item).clone()),
-    )];
-    if argument_count >= 3 {
-        parameters.push(crate::FunctionParameter::named("position", Type::number()));
-    }
-    parameters.push(crate::FunctionParameter::named("value", *item));
-    let count = parameters.len();
-    Some(crate::FunctionType::new_signature(
-        parameters,
-        count,
-        None,
-        [Type::nil()],
-    ))
-}
-
-/// Sorting preserves the array and contextualizes both comparator parameters.
-pub(crate) fn table_sort_signature(collection: Type) -> Option<crate::FunctionType> {
-    let Type::Array(item) = collection else {
-        return None;
-    };
-    let comparator = Type::Function(crate::FunctionType::new_signature(
-        [
-            crate::FunctionParameter::named("a", (*item).clone()),
-            crate::FunctionParameter::named("b", (*item).clone()),
-        ],
-        2,
-        None,
-        [Type::boolean()],
-    ));
-    Some(crate::FunctionType::new_signature(
-        [
-            crate::FunctionParameter::named("list", Type::array(*item)),
-            crate::FunctionParameter::named("comp", Type::union([comparator, Type::nil()])),
-        ],
-        1,
-        None,
-        [Type::nil()],
-    ))
-}
-
-/// Argument-dependent standard-library facts shared by editor and body inference.
-pub(crate) fn first_call_argument(
-    call: &full_moon::ast::FunctionCall,
-) -> Option<&full_moon::ast::Expression> {
-    use full_moon::ast::{Call, FunctionArgs, Suffix};
-    let first_call = call
-        .suffixes()
-        .find(|suffix| matches!(suffix, Suffix::Call(_)))?;
-    let Suffix::Call(Call::AnonymousCall(boxed_arguments)) = first_call else {
-        return None;
-    };
-    let FunctionArgs::Parentheses { arguments, .. } = boxed_arguments.as_ref() else {
-        return None;
-    };
-    arguments.iter().next()
-}
-
 pub(crate) const OS_DATE_TABLE_TYPE: &str = "OsDateTable";
 pub(crate) const OS_DATE_INPUT_TYPE: &str = "OsDateInput";
 
@@ -209,46 +56,6 @@ pub(crate) fn os_date_input_type() -> Type {
     ])
 }
 
-/// Lua returns a date table only for the exact *t format (with an optional UTC
-/// prefix). Other literal formats return strings; unknown formats may do either.
-pub(crate) fn os_date_return_type(call: &full_moon::ast::FunctionCall) -> Type {
-    use full_moon::ast::Expression;
-
-    let Some(format) = first_call_argument(call) else {
-        return Type::string();
-    };
-    if matches!(format, Expression::Symbol(token) if crate::ast_utils::token_text(token) == "nil") {
-        return Type::string();
-    }
-    if let Expression::String(token) = format {
-        if let Some(value) = crate::ast_utils::string_literal_runtime_bytes(token) {
-            return if value == b"*t" || value == b"!*t" {
-                Type::alias(OS_DATE_TABLE_TYPE)
-            } else {
-                Type::string()
-            };
-        }
-    }
-    Type::union([Type::string(), Type::alias(OS_DATE_TABLE_TYPE)])
-}
-
-pub(crate) fn table_remove_return_type(collection: Type) -> Option<Type> {
-    let item = match collection {
-        Type::Any => return Some(Type::Any),
-        Type::Array(item) => *item,
-        Type::Tuple(items) => Type::union(items),
-        Type::Union(collections) => {
-            let items = collections
-                .into_iter()
-                .map(table_remove_return_type)
-                .collect::<Option<Vec<_>>>()?;
-            Type::union(items)
-        }
-        _ => return None,
-    };
-    Some(Type::union([item, Type::nil()]))
-}
-
 pub(crate) const BUILTIN_DEFINITION_URI_PREFIX: &str = "tua:/builtins/";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,17 +82,8 @@ pub(crate) struct LuaSignatureParameter {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum LuaItemKind {
     Function,
-    Keyword,
     Module,
     Value,
-}
-
-pub(crate) fn keyword_items(prefix: &str) -> Vec<LuaItem> {
-    KEYWORDS
-        .iter()
-        .copied()
-        .filter(|item| item.label.starts_with(prefix))
-        .collect()
 }
 
 pub(crate) fn top_level_items(prefix: &str) -> Vec<LuaItem> {
@@ -303,10 +101,6 @@ pub(crate) fn top_level_items(prefix: &str) -> Vec<LuaItem> {
         .copied()
         .filter(|item| item.label.starts_with(prefix))
         .collect()
-}
-
-pub(crate) fn busted_items(prefix: &str) -> impl Iterator<Item = LuaItem> + '_ {
-    crate::busted::top_level_items(prefix)
 }
 
 pub(crate) fn is_protected_global(name: &str) -> bool {
@@ -377,40 +171,6 @@ pub(crate) fn field_items(receiver_parts: &[String], prefix: &str) -> Vec<LuaIte
     results
 }
 
-/// Reject impossible catalog lookups before resolving a potentially expensive
-/// user receiver. This is a superset of type members, derived from the same
-/// catalogs as navigation rather than a hand-maintained method-name list.
-pub(crate) fn could_be_builtin_member(name: &str) -> bool {
-    static NAMES: std::sync::OnceLock<std::collections::BTreeSet<&'static str>> =
-        std::sync::OnceLock::new();
-    NAMES
-        .get_or_init(|| {
-            all_builtin_items()
-                .into_iter()
-                .chain(SIGNAL_BUS_ITEMS.iter().copied())
-                .filter(|item| item.kind == LuaItemKind::Function)
-                .map(|item| item.label)
-                .collect()
-        })
-        .contains(name)
-}
-
-pub(crate) fn type_field_items(type_name: &str, prefix: &str) -> Vec<LuaItem> {
-    let mut results = love_api_extra::type_field_items(type_name, prefix);
-
-    if let Some(items) = items_for_type(type_name) {
-        for item in items
-            .iter()
-            .copied()
-            .filter(|item| item.label.starts_with(prefix))
-        {
-            push_unique_lua_item(&mut results, item);
-        }
-    }
-
-    results
-}
-
 pub(crate) fn enum_value_items(type_name: &str, prefix: &str) -> Vec<LuaItem> {
     let mut results = love_api_extra::enum_value_items(type_name, prefix);
 
@@ -429,10 +189,6 @@ pub(crate) fn enum_value_items(type_name: &str, prefix: &str) -> Vec<LuaItem> {
 
 pub(crate) fn love_type_names() -> &'static [&'static str] {
     love_api_extra::type_names()
-}
-
-pub(crate) fn love_type_supertypes() -> &'static [(&'static str, &'static str)] {
-    love_api_extra::type_supertypes()
 }
 
 pub(crate) fn documentation_with_love_wiki_link(item: LuaItem) -> String {
@@ -571,33 +327,6 @@ fn function_target(item: LuaItem) -> Option<&'static str> {
         .filter(|target| !target.is_empty())
 }
 
-pub(crate) fn builtin_definition_for_item(item: LuaItem) -> Option<BuiltinDefinition> {
-    let source = builtin_definition_source_for_item(item);
-    let span = span_for_label(&source, item.label)?;
-
-    Some(BuiltinDefinition {
-        path: builtin_definition_path(item),
-        span,
-    })
-}
-
-pub(crate) fn builtin_type_field_definition(
-    type_name: &str,
-    field_name: &str,
-) -> Option<BuiltinDefinition> {
-    let source = builtin_type_field_definition_source(type_name, field_name)?;
-    let field_declaration = format!("  {field_name}");
-    let mut span = span_for_label(&source, &field_declaration)?;
-    span.start.column += 2;
-
-    Some(BuiltinDefinition {
-        path: std::path::PathBuf::from(format!(
-            "{BUILTIN_DEFINITION_URI_PREFIX}{type_name}.{field_name}.tua"
-        )),
-        span,
-    })
-}
-
 pub fn builtin_definition_document(uri: &str) -> Option<String> {
     let id = uri.strip_prefix(BUILTIN_DEFINITION_URI_PREFIX)?;
     if let Some(field) = id
@@ -628,33 +357,6 @@ pub fn builtin_definition_document(uri: &str) -> Option<String> {
             builtin_type_field_definition_source(type_name, field_name)
         })
         .or_else(|| love_api::builtin_definition_document(id))
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct BuiltinDefinition {
-    pub path: std::path::PathBuf,
-    pub span: crate::SourceSpan,
-}
-
-fn items_for_type(type_name: &str) -> Option<&'static [LuaItem]> {
-    match type_name {
-        "Body" => Some(BODY_ITEMS),
-        "Canvas" => Some(CANVAS_ITEMS),
-        "Font" => Some(FONT_ITEMS),
-        "Image" => Some(IMAGE_ITEMS),
-        "ImageData" => Some(IMAGE_DATA_ITEMS),
-        "Quad" => Some(QUAD_ITEMS),
-        "Shader" => Some(SHADER_ITEMS),
-        signal::TYPE_NAME => Some(SIGNAL_BUS_ITEMS),
-        object_pool::TYPE_NAME => Some(OBJECT_POOL_METHOD_ITEMS),
-        state_machine::TYPE_NAME => Some(STATE_MACHINE_METHOD_ITEMS),
-        store::TYPE_NAME => Some(STORE_METHOD_ITEMS),
-        input::TYPE_NAME => Some(INPUT_METHOD_ITEMS),
-        "Source" => Some(SOURCE_ITEMS),
-        "SpriteBatch" => Some(SPRITE_BATCH_ITEMS),
-        "World" => Some(WORLD_ITEMS),
-        _ => None,
-    }
 }
 
 fn all_builtin_items() -> Vec<LuaItem> {
@@ -714,13 +416,6 @@ fn push_unique_lua_item(items: &mut Vec<LuaItem>, item: LuaItem) {
     items.push(item);
 }
 
-fn builtin_definition_path(item: LuaItem) -> std::path::PathBuf {
-    std::path::PathBuf::from(format!(
-        "{BUILTIN_DEFINITION_URI_PREFIX}{}.tua",
-        builtin_definition_id(item)
-    ))
-}
-
 pub(crate) fn builtin_definition_id(item: LuaItem) -> String {
     item.detail
         .strip_prefix("function ")
@@ -756,12 +451,16 @@ fn builtin_type_field_definition_source(type_name: &str, field_name: &str) -> Op
 
         table.field(field_name).cloned()
     })?;
-    let optional = if field.optional { "?" } else { "" };
+    let ty = crate::analysis::luau_definitions::static_type(&field.ty, &Default::default()).ok()?;
+    let ty = if field.optional {
+        format!("({ty})?")
+    } else {
+        ty
+    };
 
     Some(format!(
         "-- Tua builtin schema\n-- This virtual document is generated from Tua's builtin domain types.\n\n\
-type {type_name} = {{\n  {field_name}{optional}: {},\n}}\n",
-        field.ty
+type {type_name} = {{\n  {field_name}: {ty},\n}}\n"
     ))
 }
 
@@ -841,110 +540,6 @@ const fn item(
         documentation,
     }
 }
-
-const KEYWORDS: &[LuaItem] = &[
-    item("and", LuaItemKind::Keyword, "Lua keyword", "logical and"),
-    item(
-        "break",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "leave the current loop",
-    ),
-    item("do", LuaItemKind::Keyword, "Lua keyword", "start a block"),
-    item(
-        "else",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "alternate branch",
-    ),
-    item(
-        "elseif",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "alternate conditional branch",
-    ),
-    item("end", LuaItemKind::Keyword, "Lua keyword", "close a block"),
-    item(
-        "false",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "boolean false",
-    ),
-    item(
-        "for",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "start a for loop",
-    ),
-    item(
-        "function",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "declare a function",
-    ),
-    item(
-        "if",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "start a conditional",
-    ),
-    item(
-        "in",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "iterator separator",
-    ),
-    item(
-        "local",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "declare a local binding",
-    ),
-    item(
-        "nil",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "absence of a value",
-    ),
-    item(
-        "not",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "logical negation",
-    ),
-    item("or", LuaItemKind::Keyword, "Lua keyword", "logical or"),
-    item(
-        "repeat",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "start a repeat loop",
-    ),
-    item(
-        "return",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "return from a function or chunk",
-    ),
-    item(
-        "then",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "start an if branch body",
-    ),
-    item("true", LuaItemKind::Keyword, "Lua keyword", "boolean true"),
-    item(
-        "until",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "close a repeat loop",
-    ),
-    item(
-        "while",
-        LuaItemKind::Keyword,
-        "Lua keyword",
-        "start a while loop",
-    ),
-];
 
 const TOP_LEVEL: &[LuaItem] = &[
     item(
@@ -1350,105 +945,6 @@ const fn sprite_item() -> LuaItem {
         documentation: sprite::documentation(),
     }
 }
-
-const SIGNAL_BUS_ITEMS: &[LuaItem] = &[
-    item(
-        "on",
-        LuaItemKind::Function,
-        "function SignalBus:on(name: string, handler: function): function",
-        "Register a handler for a named signal and return the handler for later removal.",
-    ),
-    item(
-        "once",
-        LuaItemKind::Function,
-        "function SignalBus:once(name: string, handler: function): function",
-        "Register a handler that removes itself after the next matching emit.",
-    ),
-    item(
-        "declare",
-        LuaItemKind::Function,
-        "function SignalBus:declare(name: string, handler?: function): any",
-        "Declare a typed event payload schema without registering runtime behavior.",
-    ),
-    item(
-        "emit",
-        LuaItemKind::Function,
-        "function SignalBus:emit(name: string, ...: any): nil",
-        "Emit a named signal and pass any payload values to each handler.",
-    ),
-    item(
-        "off",
-        LuaItemKind::Function,
-        "function SignalBus:off(name: string, handler?: function): nil",
-        "Remove one handler from a signal, or clear the signal when no handler is provided.",
-    ),
-    item(
-        "clear",
-        LuaItemKind::Function,
-        "function SignalBus:clear(name?: string): nil",
-        "Clear one named signal, or every signal when no name is provided.",
-    ),
-    item(
-        "has",
-        LuaItemKind::Function,
-        "function SignalBus:has(name: string): boolean",
-        "Return true when a named signal has at least one handler.",
-    ),
-    item(
-        "listeners",
-        LuaItemKind::Function,
-        "function SignalBus:listeners(name: string): table",
-        "Return a copy of handlers currently registered for a signal.",
-    ),
-    item(
-        "register",
-        LuaItemKind::Function,
-        "function SignalBus:register(name: string, handler: function): function",
-        "Alias for on, kept for Hump-style signal familiarity.",
-    ),
-    item(
-        "remove",
-        LuaItemKind::Function,
-        "function SignalBus:remove(name: string, handler?: function): nil",
-        "Alias for off, kept for Hump-style signal familiarity.",
-    ),
-    item(
-        "onPattern",
-        LuaItemKind::Function,
-        "function SignalBus:onPattern(pattern: string, handler: function): function",
-        "Register a handler for existing signal names that match a Lua pattern.",
-    ),
-    item(
-        "registerPattern",
-        LuaItemKind::Function,
-        "function SignalBus:registerPattern(pattern: string, handler: function): function",
-        "Alias for onPattern.",
-    ),
-    item(
-        "emitPattern",
-        LuaItemKind::Function,
-        "function SignalBus:emitPattern(pattern: string, ...: any): nil",
-        "Emit every existing signal whose name matches a Lua pattern.",
-    ),
-    item(
-        "offPattern",
-        LuaItemKind::Function,
-        "function SignalBus:offPattern(pattern: string, handler?: function): nil",
-        "Remove a handler from every signal whose name matches a Lua pattern.",
-    ),
-    item(
-        "removePattern",
-        LuaItemKind::Function,
-        "function SignalBus:removePattern(pattern: string, handler?: function): nil",
-        "Alias for offPattern.",
-    ),
-    item(
-        "clearPattern",
-        LuaItemKind::Function,
-        "function SignalBus:clearPattern(pattern: string): nil",
-        "Clear every signal whose name matches a Lua pattern.",
-    ),
-];
 
 const OBJECT_POOL_METHOD_ITEMS: &[LuaItem] = &[
     item(

@@ -1675,15 +1675,6 @@ fn returns_type(returns: Vec<String>) -> String {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn render_type(
-    ty: &TuaType,
-    receiver: Option<&str>,
-    depth: usize,
-) -> Result<String, String> {
-    render_type_with_views(ty, receiver, depth, &BTreeSet::new(), false, &mut |_| None)
-}
-
 // A qualified host input record is read by the runtime, not written
 // through the caller's reference. Use its readonly view in parameter
 // positions, while the original public alias and all returned records

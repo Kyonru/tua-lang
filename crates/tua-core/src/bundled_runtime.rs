@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use full_moon::ast::{Call, Expression, FunctionArgs, FunctionCall, Prefix, Suffix};
 use full_moon::tokenizer::TokenType;
 
 use crate::module_link::lua_required_modules;
@@ -554,33 +553,6 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
 
 pub fn is_bundled_runtime_module(module: &str) -> bool {
     bundled_runtime(module).is_some()
-}
-
-pub(crate) fn required_module_from_call(call: &FunctionCall) -> Option<String> {
-    let Prefix::Name(name) = call.prefix() else {
-        return None;
-    };
-    if name.token().to_string().trim() != "require" {
-        return None;
-    }
-    let Suffix::Call(Call::AnonymousCall(arguments)) = call.suffixes().next()? else {
-        return None;
-    };
-    let token = match &**arguments {
-        FunctionArgs::Parentheses { arguments, .. } => {
-            let Expression::String(token) = arguments.iter().next()? else {
-                return None;
-            };
-            token
-        }
-        FunctionArgs::String(token) => token,
-        FunctionArgs::TableConstructor(_) => return None,
-        _ => return None,
-    };
-    match token.token_type() {
-        TokenType::StringLiteral { literal, .. } => Some(literal.to_string()),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

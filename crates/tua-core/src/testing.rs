@@ -45,12 +45,11 @@ pub fn discover_test_cases(parsed: &ParsedSource) -> Vec<TestCase> {
 
 /// Discover suite and case locations together from the same registration tree.
 pub fn discover_tests(parsed: &ParsedSource) -> TestDiscovery {
-    struct Calls<'a> {
-        parsed: &'a ParsedSource,
+    struct Calls {
         scope: crate::ScopeMap,
         registrations: Vec<Registration>,
     }
-    impl Visitor for Calls<'_> {
+    impl Visitor for Calls {
         fn visit_function_call(&mut self, call: &FunctionCall) {
             let Prefix::Name(token) = call.prefix() else {
                 return;
@@ -94,7 +93,6 @@ pub fn discover_tests(parsed: &ParsedSource) -> TestDiscovery {
         }
     }
     let mut calls = Calls {
-        parsed,
         scope: crate::scope_map_parsed_source(parsed),
         registrations: Vec::new(),
     };

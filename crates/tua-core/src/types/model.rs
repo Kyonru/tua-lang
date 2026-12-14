@@ -63,15 +63,6 @@ pub struct GenericAliasDefinition {
     pub body: Box<Type>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct GenericClassDefinition {
-    pub id: GenericDeclarationId,
-    pub parameters: Vec<TypeParameterId>,
-    pub generic_parameters: Vec<GenericParameter>,
-    pub parent: Option<Type>,
-    pub body: Box<Type>,
-}
-
 impl Type {
     pub fn readonly(ty: Type) -> Self {
         match ty {
@@ -83,43 +74,6 @@ impl Type {
             Type::Union(types) => Type::union(types.into_iter().map(Self::readonly)),
             _ => Type::Readonly(Box::new(ty)),
         }
-    }
-
-    /// Whether flow refinement must retain a read-only edge in this contract.
-    /// Aliases should be resolved by the caller. A bounded walk errs on the
-    /// side of preserving the declared contract for unusually large types.
-    pub(crate) fn contains_readonly(&self) -> bool {
-        let mut pending = vec![self];
-        let mut work = 0;
-        while let Some(ty) = pending.pop() {
-            work += 1;
-            if work >= 4096 {
-                return true;
-            }
-            match ty {
-                Type::Readonly(_) => return true,
-                Type::Table(table) => pending.extend(table.fields().map(|(_, field)| &field.ty)),
-                Type::Array(item) => pending.push(item),
-                Type::Dictionary { key, value } => {
-                    pending.push(key);
-                    pending.push(value);
-                }
-                Type::Union(types) | Type::Tuple(types) => pending.extend(types),
-                Type::Function(function) => {
-                    pending.extend(function.parameters.iter().map(|parameter| &parameter.ty));
-                    pending.extend(function.return_types_or_any());
-                    pending.extend(function.vararg_type.as_deref());
-                }
-                Type::GenericAliasApplication { arguments, .. }
-                | Type::GenericClassApplication { arguments, .. } => pending.extend(arguments),
-                Type::Any
-                | Type::Primitive(_)
-                | Type::StringLiteral(_)
-                | Type::Alias(_)
-                | Type::GenericParameter { .. } => {}
-            }
-        }
-        false
     }
 
     pub fn named(name: impl Into<String>) -> Self {
@@ -426,29 +380,6 @@ impl TableShape {
         self.fields.insert(name.into(), field);
     }
 
-    /// Record a statically named field write without recursive path traversal.
-    pub(crate) fn insert_field_path(&mut self, path: &[String], value: Type) {
-        let mut table = self;
-        for (index, name) in path.iter().enumerate() {
-            if index + 1 == path.len() {
-                table.insert(name.clone(), TableField::required(value));
-                return;
-            }
-            let field = table
-                .fields
-                .entry(name.clone())
-                .or_insert_with(|| TableField::required(Type::empty_table()));
-            field.optional = false;
-            if !matches!(field.ty, Type::Table(_)) {
-                field.ty = Type::empty_table();
-            }
-            let Type::Table(nested) = &mut field.ty else {
-                unreachable!()
-            };
-            table = nested;
-        }
-    }
-
     pub fn field(&self, name: &str) -> Option<&TableField> {
         self.fields.get(name)
     }
@@ -554,33 +485,8 @@ impl TableShape {
         self.nominal_supertypes = supertypes.into_iter().collect();
     }
 
-    /// A finite back-edge for recursive native class types.
-    pub(crate) fn nominal_reference(&self) -> Option<Self> {
-        self.nominal_identity()?;
-        let mut reference = Self::new();
-        reference.copy_semantic_metadata_from(self);
-        Some(reference)
-    }
-
-    pub(crate) fn nominal_identity(&self) -> Option<&str> {
-        self.nominal_identity.as_deref()
-    }
-
     pub(crate) fn nominal_name(&self) -> Option<&str> {
         self.nominal_name.as_deref()
-    }
-
-    pub(crate) fn is_nominal_subtype_of(&self, identity: &str) -> bool {
-        self.nominal_identity() == Some(identity) || self.nominal_supertypes.contains(identity)
-    }
-
-    pub(crate) fn copy_semantic_metadata_from(&mut self, source: &Self) {
-        self.metatable = source.metatable.clone();
-        self.self_index = source.self_index;
-        self.constructor_methods = source.constructor_methods.clone();
-        self.nominal_identity = source.nominal_identity.clone();
-        self.nominal_name = source.nominal_name.clone();
-        self.nominal_supertypes = source.nominal_supertypes.clone();
     }
 }
 
@@ -603,14 +509,6 @@ pub struct TableField {
 }
 
 impl TableField {
-    pub(crate) fn value_type(&self) -> Type {
-        if self.optional {
-            Type::union([self.ty.clone(), Type::nil()])
-        } else {
-            self.ty.clone()
-        }
-    }
-
     pub fn required(ty: Type) -> Self {
         Self {
             ty,

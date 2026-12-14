@@ -113,6 +113,21 @@ impl ProjectModuleWorkspace {
 }
 
 impl ModulePathIndex {
+    #[cfg(test)]
+    pub(crate) fn project_modules_for_path(
+        &self,
+        path: &Path,
+    ) -> Option<&BTreeMap<String, PathBuf>> {
+        let path = normalize_path(path);
+
+        self.workspaces
+            .iter()
+            .filter(|workspace| path.starts_with(&workspace.root))
+            .max_by_key(|workspace| workspace.root.components().count())
+            .or_else(|| self.workspaces.first())
+            .map(|workspace| &workspace.modules)
+    }
+
     pub(crate) fn build<'a>(
         configured_workspaces: &[ProjectModuleWorkspace],
         indexed_paths: impl IntoIterator<Item = &'a Path>,
@@ -170,20 +185,6 @@ impl ModulePathIndex {
             .range::<Path, _>((Included(directory), Unbounded))
             .map(PathBuf::as_path)
             .take_while(move |path| path.starts_with(directory))
-    }
-
-    pub(crate) fn project_modules_for_path(
-        &self,
-        path: &Path,
-    ) -> Option<&BTreeMap<String, PathBuf>> {
-        let path = normalize_path(path);
-
-        self.workspaces
-            .iter()
-            .filter(|workspace| path.starts_with(&workspace.root))
-            .max_by_key(|workspace| workspace.root.components().count())
-            .or_else(|| self.workspaces.first())
-            .map(|workspace| &workspace.modules)
     }
 
     /// Resolve an actual literal require site, supplied by upstream analysis,

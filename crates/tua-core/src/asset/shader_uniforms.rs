@@ -3,7 +3,6 @@ use super::shader_includes::ShaderSourceLocation;
 use crate::{SourcePosition, SourceSpan};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
-use std::path::Path;
 use std::sync::Arc;
 
 pub(crate) const MAX_SHADER_BYTES: usize = 1024 * 1024;
@@ -135,16 +134,6 @@ impl ShaderSource {
                 Some(source)
             }
         }
-    }
-    pub(crate) fn read(path: &Path, previous: Option<&Self>) -> Option<Self> {
-        use std::io::Read;
-        let mut source = String::new();
-        std::fs::File::open(crate::input_limits::observe_read(path))
-            .ok()?
-            .take(MAX_SHADER_BYTES as u64 + 1)
-            .read_to_string(&mut source)
-            .ok()?;
-        Self::from_source(source, previous)
     }
 }
 

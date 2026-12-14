@@ -34,15 +34,6 @@ pub(crate) enum CompletionContext {
     RequirePath {
         prefix: String,
     },
-    ImportPath {
-        prefix: String,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CompletionPrefix {
-    pub prefix: String,
-    pub base_position: SourcePosition,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,43 +59,6 @@ pub(crate) fn completion_context(
         .or_else(|| identifier_context(line, cursor, position))
 }
 
-pub(crate) fn string_argument_is_method(source: &str, position: SourcePosition) -> bool {
-    let Some(cursor) = byte_offset_for_position(source, position) else {
-        return false;
-    };
-    let Some(open) = active_call_open(source, cursor) else {
-        return false;
-    };
-    let prefix = source[..open].trim_end();
-    prefix
-        .trim_end_matches(|c: char| c.is_ascii() && is_identifier_continue(c as u8))
-        .trim_end()
-        .ends_with(':')
-}
-
-pub(crate) fn completion_prefix(
-    source: &str,
-    position: SourcePosition,
-) -> Option<CompletionPrefix> {
-    let context = completion_context(source, position)?;
-    let prefix = context.reusable_prefix()?;
-
-    if prefix.is_empty() {
-        return None;
-    }
-
-    Some(CompletionPrefix {
-        prefix: prefix.to_owned(),
-        base_position: SourcePosition {
-            line: position.line,
-            column: position
-                .column
-                .saturating_sub(prefix.chars().count())
-                .max(1),
-        },
-    })
-}
-
 impl CompletionContext {
     pub(crate) fn filter_prefix(&self) -> Option<&str> {
         match self {
@@ -113,22 +67,8 @@ impl CompletionContext {
             | CompletionContext::FieldAccess { prefix, .. }
             | CompletionContext::StringArgument { prefix, .. }
             | CompletionContext::RequirePath { prefix }
-            | CompletionContext::ImportPath { prefix }
             | CompletionContext::Identifier { prefix, .. } => Some(prefix),
             CompletionContext::DocumentationSnippet { .. } => None,
-        }
-    }
-
-    fn reusable_prefix(&self) -> Option<&str> {
-        match self {
-            CompletionContext::AnnotationTag { prefix }
-            | CompletionContext::TypeAnnotation { prefix, .. }
-            | CompletionContext::FieldAccess { prefix, .. }
-            | CompletionContext::Identifier { prefix, .. } => Some(prefix),
-            CompletionContext::DocumentationSnippet { .. }
-            | CompletionContext::StringArgument { .. }
-            | CompletionContext::RequirePath { .. }
-            | CompletionContext::ImportPath { .. } => None,
         }
     }
 }
@@ -310,15 +250,6 @@ fn module_path_context(line: &str, cursor: usize) -> Option<CompletionContext> {
 
     if before_quote.ends_with("require(") || before_quote.ends_with("require") {
         return Some(CompletionContext::RequirePath {
-            prefix: prefix[quote_start + 1..].to_owned(),
-        });
-    }
-
-    if before_quote.ends_with("import(")
-        || (before_quote.starts_with("import type ") || before_quote.starts_with("export type "))
-            && before_quote.split_whitespace().next_back() == Some("from")
-    {
-        return Some(CompletionContext::ImportPath {
             prefix: prefix[quote_start + 1..].to_owned(),
         });
     }

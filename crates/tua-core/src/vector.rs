@@ -3,8 +3,6 @@ use crate::types::{FunctionType, IndexFallback, MetatableFacts, TableField, Tabl
 pub(crate) const TYPE_NAME: &str = "Vec2";
 pub(crate) const CONSTRUCTOR_NAME: &str = "vec2";
 pub(crate) const RUNTIME_MODULE: &str = "brinevector";
-#[cfg(test)]
-pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_vec2";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[TYPE_NAME];
 
@@ -21,31 +19,6 @@ pub(crate) fn vec2_type() -> Type {
     shape.set_metatable_facts(brinevector_metatable_facts());
 
     Type::Table(shape)
-}
-
-pub(crate) fn constructor_type() -> FunctionType {
-    FunctionType::new([Type::number(), Type::number()], Type::alias(TYPE_NAME))
-}
-
-pub(crate) fn is_constructor(name: &str) -> bool {
-    name == CONSTRUCTOR_NAME
-}
-
-/// The `.length` form of `#operand`, for the `TL4060` message and quick fix.
-/// Returns `None` when the operand spans lines or contains a comment, where a
-/// textual rewrite could change its meaning.
-pub(crate) fn length_replacement(operand: &str) -> Option<String> {
-    let operand = operand.trim();
-    if operand.is_empty() || operand.contains('\n') || operand.contains("--") {
-        return None;
-    }
-
-    // `.length` binds tighter than unary minus, so `#-v` becomes `(-v).length`.
-    Some(if operand.starts_with('-') {
-        format!("({operand}).length")
-    } else {
-        format!("{operand}.length")
-    })
 }
 
 pub(crate) const fn detail() -> &'static str {

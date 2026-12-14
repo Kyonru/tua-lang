@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crate::source_text::{byte_for_column, is_identifier_continue, line_at};
-use crate::{Completion, SourcePosition};
+use crate::SourcePosition;
 
 const DEFAULT_TIMEOUT_MS: u64 = 4;
 const DEFAULT_MAX_CANDIDATES: usize = 64;
@@ -82,17 +82,7 @@ pub struct CompletionSequenceCandidate {
     pub has_documentation: bool,
 }
 
-impl CompletionSequenceCandidate {
-    pub(crate) fn from_completion(index: usize, completion: &Completion) -> Self {
-        Self {
-            index,
-            label: completion.label.clone(),
-            kind: completion.kind.as_str().to_owned(),
-            detail: completion.detail.clone(),
-            has_documentation: completion.documentation.is_some(),
-        }
-    }
-}
+impl CompletionSequenceCandidate {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompletionSequenceScore {

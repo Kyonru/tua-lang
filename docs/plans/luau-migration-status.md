@@ -17,10 +17,11 @@ legacy deletion is authorized by a partial spike.
   clean source replay passed 53 buildable projects and the diagnostic-only
   lint example. See [the current formatter qualification](#requalify-the-canonical-set-and-formatter-cli).
   The old checker, linter, emitter, type solver, module export index, and
-  custom grammar have been removed. The latest linked parser replay passed
-  634 Core tests and all 643 editor tests. M8 still needs the remaining dead
-  adapters and contract sources cleaned up, followed by final release
-  qualification. The recorded platform replays below are preview results.
+  custom grammar have been removed. Dialogue declarations now regenerate
+  from standard Luau. The linked replay after dormant adapter removal
+  passed 622 Core tests and all 643 editor tests. M8 still needs the full
+  clean-revision and packaged release qualification. The recorded platform
+  replays below are preview results.
 - M7's fresh-project marker and 0.13.0 metadata are committed. The
   independent conversion and rollback path passed. M8 began by removing
   the former M1 transport mode and retaining the pinned proof binary.
@@ -10182,3 +10183,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `62d5aeab82d6f04fdbc8ee11ff3d378464076f4846863dba473a0eb4dafb3858`.
   `cli-bounded-queue.log` SHA
   `625006a78a8ccf264dc6280d9be6121884223fc4553c4b597c4f94b3f9df6030`.
+
+### Remove dormant language and game adapters
+
+- Removed the inactive alternate Sprite, Save and I18n inference and the
+  retired source scans, import grammar adapters, runtime type-test lowering
+  and checker helpers. The retained routes use native Luau facts with the
+  shared project module index, static catalogs, overlay-aware asset metadata,
+  stock-Lua structural parsing and Dialogue metadata. Save's historical
+  schema signatures still have targeted fixture coverage. Builtin schema
+  documents render optional fields and arrays in standard Luau.
+- Removed generated LÖVE completion-case fixtures for the old editor.
+  All 1,154,275 bytes of the shipped signature table matched the previous
+  table. A stock Lua 5.1 generator replay including an enum argument and
+  object method also preserved the signature section byte for byte.
+- The linked replay passed 622 Core tests with one ignored and all 643
+  LSP tests. The retained tests exercise native game typing, historical Save
+  schema navigation, stock Lua and adopted shader paths, unsaved overlays,
+  module resolution and asset casing. Both pinned stock interpreters passed
+  the bundled runtime suite.
+- Under `retirement/structure-draft`, `retained-adapters-linked.log` SHA
+  `a79620f88f4af53728ca98ef73c66b3bc031cf3a15558baf4c585a597c7ce485`,
+  `retained-adapters-lua51-runtime.log` SHA
+  `b0a0fdba4a1278cf5fb2764437098cf263ec72906707a029264da69ff237e2a7`,
+  and `retained-adapters-luajit-runtime.log` SHA
+  `0650c8c2d49067bf33df51883cbd675ffa18cb5ff4a7d38f69ecfe13623d8747`.

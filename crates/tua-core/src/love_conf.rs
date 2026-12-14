@@ -1,13 +1,4 @@
-use full_moon::ast;
-use full_moon::node::Node;
-use full_moon::tokenizer::TokenReference;
-
 use crate::types::{TableField, Type};
-use crate::{ParsedSource, SourcePosition, SourceSpan};
-
-pub(crate) fn config_type() -> Type {
-    config_type_with_window(Type::union([window_type(), Type::nil()]))
-}
 
 // LOVE enters love.conf with an enabled window table. Keep its configurable
 // fields discoverable while editing even though assigning nil disables creation.
@@ -26,65 +17,6 @@ fn config_type_with_window(window: Type) -> Type {
         ("version", TableField::optional(Type::string())),
         ("window", TableField::optional(window)),
     ])
-}
-
-pub(crate) fn parameter_name_at(parsed: &ParsedSource, position: SourcePosition) -> Option<String> {
-    for stmt in parsed.ast.nodes().stmts() {
-        let ast::Stmt::FunctionDeclaration(function) = stmt else {
-            continue;
-        };
-
-        let Some(body_span) = node_span(function.body()) else {
-            continue;
-        };
-        if !span_contains(body_span, position) {
-            continue;
-        }
-
-        return parameter_name_for_function(function);
-    }
-
-    None
-}
-
-pub(crate) fn parameter_type_for_function(
-    function: &ast::FunctionDeclaration,
-) -> Option<(String, Type)> {
-    parameter_name_for_function(function).map(|name| (name, config_type()))
-}
-
-pub(crate) fn is_window_disabled_by_literal_false(
-    parsed: &ParsedSource,
-    variable: &ast::Var,
-    expression: &ast::Expression,
-) -> bool {
-    if !matches!(expression, ast::Expression::Symbol(token) if token.token().to_string() == "false")
-    {
-        return false;
-    }
-    let Some(variable_span) = node_span(variable) else {
-        return false;
-    };
-    parsed.ast.nodes().stmts().any(|statement| {
-        let ast::Stmt::FunctionDeclaration(function) = statement else {
-            return false;
-        };
-        let Some(name) = parameter_name_for_function(function) else {
-            return false;
-        };
-        node_span(function.body()).is_some_and(|body| {
-            span_contains(body, variable_span.start)
-                && variable.to_string().trim() == format!("{name}.window")
-        })
-    })
-}
-
-pub(crate) fn parameter_type_at_position(
-    parsed: &ParsedSource,
-    name: &str,
-    position: SourcePosition,
-) -> Option<Type> {
-    (parameter_name_at(parsed, position).as_deref() == Some(name)).then(config_type)
 }
 
 fn audio_type() -> Type {
@@ -147,38 +79,4 @@ fn window_type() -> Type {
         ("x", TableField::optional(Type::number())),
         ("y", TableField::optional(Type::number())),
     ])
-}
-
-fn parameter_name_for_function(function: &ast::FunctionDeclaration) -> Option<String> {
-    let name = function
-        .name()
-        .to_string()
-        .split_whitespace()
-        .collect::<String>();
-    if name != "love.conf" {
-        return None;
-    }
-
-    let Some(ast::Parameter::Name(name)) = function.body().parameters().iter().next() else {
-        return None;
-    };
-
-    Some(token_text(name))
-}
-
-fn node_span(node: &impl Node) -> Option<SourceSpan> {
-    node.range()
-        .map(|(start, end)| SourceSpan::from_range(start, end))
-}
-
-fn span_contains(span: SourceSpan, position: SourcePosition) -> bool {
-    let start = (span.start.line, span.start.column);
-    let end = (span.end.line, span.end.column);
-    let position = (position.line, position.column);
-
-    start <= position && position < end
-}
-
-fn token_text(token: &TokenReference) -> String {
-    token.token().to_string().trim().to_owned()
 }

@@ -86,18 +86,6 @@ pub(crate) fn stock_lua_declared_callbacks(parsed: &ParsedSource) -> BTreeSet<St
         .collect()
 }
 
-pub(crate) fn missing_core_declarations(parsed: &ParsedSource) -> Vec<String> {
-    let declared = stock_lua_declared_callbacks(parsed);
-
-    CORE_CALLBACKS
-        .iter()
-        .filter(|label| !declared.contains(**label))
-        .filter_map(|label| {
-            declaration_suffix(label, "").map(|declaration| format!("function love.{declaration}"))
-        })
-        .collect()
-}
-
 fn parameter_names(item: LuaItem) -> Option<Vec<&'static str>> {
     let signature = lua::signature_variants(item)?.first()?;
 
@@ -148,26 +136,11 @@ fn token_text(token: &TokenReference) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse_lua_source;
 
     #[test]
     fn finds_close_callback_names_without_flagging_unrelated_extensions() {
         assert_eq!(closest_name("udpate"), Some("update"));
         assert_eq!(closest_name("keypresed"), Some("keypressed"));
         assert_eq!(closest_name("custom"), None);
-    }
-
-    #[test]
-    fn renders_only_missing_core_callback_declarations() {
-        let parsed = parse_lua_source("src/main.lua", "function love.update(dt)\nend\n")
-            .expect("source should parse");
-
-        assert_eq!(
-            missing_core_declarations(&parsed),
-            vec![
-                "function love.load(arg, unfilteredArg)\nend",
-                "function love.draw()\nend",
-            ]
-        );
     }
 }

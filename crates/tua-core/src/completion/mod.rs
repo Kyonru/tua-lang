@@ -59,9 +59,7 @@ pub fn completion_replacement_span(
     let cursor = crate::source_text::byte_for_column(line, position.column);
     let string_context = matches!(
         context,
-        CompletionContext::StringArgument { .. }
-            | CompletionContext::RequirePath { .. }
-            | CompletionContext::ImportPath { .. }
+        CompletionContext::StringArgument { .. } | CompletionContext::RequirePath { .. }
     );
     let suffix_length = if string_context {
         let quote = completion_string_quote(source, position)?;

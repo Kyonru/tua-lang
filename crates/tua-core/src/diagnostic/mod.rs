@@ -418,6 +418,22 @@ impl Diagnostic {
     }
 }
 
+pub fn format_diagnostics_for_cli(diagnostics: &[Diagnostic]) -> String {
+    diagnostics
+        .iter()
+        .map(Diagnostic::format_cli)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn display_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
 pub(crate) fn expand_identifier_ranges(source: &str, diagnostics: &mut [Diagnostic]) {
     if !diagnostics.iter().any(|diagnostic| {
         diagnostic.line == diagnostic.end_line
@@ -452,18 +468,3 @@ pub(crate) fn expand_identifier_ranges(source: &str, diagnostics: &mut [Diagnost
         diagnostic.end_column = end.column;
     }
 }
-
-pub fn format_diagnostics_for_cli(diagnostics: &[Diagnostic]) -> String {
-    diagnostics
-        .iter()
-        .map(Diagnostic::format_cli)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn display_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-#[cfg(test)]
-mod tests;

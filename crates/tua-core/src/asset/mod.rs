@@ -4,7 +4,7 @@ mod shader_uniforms;
 pub(crate) use inline_shaders::{inline_shader_call, map_position, InlineShader};
 #[cfg(test)]
 use shader_uniforms::shader_uniforms;
-pub(crate) use shader_uniforms::{ShaderSource, ShaderUniform, ShaderUniformSet};
+pub(crate) use shader_uniforms::{ShaderSource, ShaderUniform};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -14,10 +14,9 @@ use std::sync::Arc;
 use full_moon::ast::{Call, Expression, FunctionArgs, FunctionCall, Index, Prefix, Suffix};
 use full_moon::node::Node;
 use full_moon::tokenizer::TokenReference;
-use full_moon::visitors::Visitor;
 
-use crate::types::{FunctionType, Type};
-use crate::{Diagnostic, ParsedSource, SourcePosition, SourceSpan};
+use crate::types::Type;
+use crate::{Diagnostic, SourcePosition, SourceSpan};
 
 #[derive(
     Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize, serde::Serialize,
@@ -79,24 +78,6 @@ impl AssetLoaderKind {
         }
     }
 
-    pub(crate) fn return_type(self) -> Type {
-        match self {
-            Self::Image => Type::alias("Image"),
-            Self::Sound | Self::Music => Type::alias("Source"),
-            Self::Font => Type::alias("Font"),
-            Self::Shader => Type::alias("Shader"),
-            Self::ImageData => Type::alias("ImageData"),
-            Self::ImageFont => Type::alias("Font"),
-            Self::SoundData => Type::alias("SoundData"),
-            Self::Video => Type::alias("Video"),
-            Self::VideoStream => Type::alias("VideoStream"),
-            Self::Canvas => Type::alias("Canvas"),
-            Self::Quad => Type::alias("Quad"),
-            Self::SpriteBatch => Type::alias("SpriteBatch"),
-            Self::Particles => Type::alias("ParticleSystem"),
-        }
-    }
-
     pub const fn return_type_name(self) -> &'static str {
         match self {
             Self::Image => "Image",
@@ -113,10 +94,6 @@ impl AssetLoaderKind {
             Self::SpriteBatch => "SpriteBatch",
             Self::Particles => "ParticleSystem",
         }
-    }
-
-    pub(crate) fn function_type(self) -> FunctionType {
-        FunctionType::new(self.parameter_types(), self.return_type())
     }
 
     pub(crate) fn parameter_types(self) -> Vec<Type> {
@@ -161,14 +138,6 @@ impl AssetLoaderKind {
             Self::Font | Self::Canvas | Self::SpriteBatch | Self::Particles => 2,
             Self::Quad => 6,
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) const fn supports_string_sugar(self) -> bool {
-        matches!(
-            self,
-            Self::Image | Self::Sound | Self::Music | Self::Shader | Self::ImageData
-        )
     }
 
     pub(crate) const fn detail(self) -> &'static str {
@@ -841,105 +810,6 @@ pub(crate) fn builtin_type_names() -> &'static [&'static str] {
     ]
 }
 
-pub(crate) fn asset_loader_kind_for_callee_parts(parts: &[String]) -> Option<AssetLoaderKind> {
-    asset_loader_spec_for_callee_parts(parts).map(|spec| spec.kind)
-}
-
-pub(crate) fn asset_source_type_label(path: &str) -> Option<&'static str> {
-    asset_extension(path)
-        .as_deref()
-        .and_then(source_type_label_for_extension)
-}
-
-#[cfg(test)]
-pub(crate) fn collect_asset_metadata(
-    parsed: &ParsedSource,
-    asset_roots: &[PathBuf],
-) -> Vec<AssetMetadata> {
-    collect_asset_metadata_with_index(parsed, asset_roots, None)
-}
-
-#[cfg(test)]
-pub(crate) fn collect_asset_metadata_with_index(
-    parsed: &ParsedSource,
-    asset_roots: &[PathBuf],
-    asset_index: Option<&AssetIndex>,
-) -> Vec<AssetMetadata> {
-    let scope = crate::scope::scope_map_parsed_source(parsed);
-    collect_asset_metadata_with_scope(parsed, asset_roots, asset_index, &scope)
-}
-
-pub(crate) fn collect_asset_metadata_with_scope(
-    parsed: &ParsedSource,
-    asset_roots: &[PathBuf],
-    asset_index: Option<&AssetIndex>,
-    scope: &crate::scope::ScopeMap,
-) -> Vec<AssetMetadata> {
-    let mut visitor = AssetVisitor {
-        scope,
-        assets: Vec::new(),
-        roots: if asset_index.is_some() {
-            normalize_asset_roots_without_fs(asset_roots)
-        } else {
-            normalize_asset_roots(asset_roots)
-        },
-        index: asset_index,
-    };
-
-    visitor.visit_ast(&parsed.ast);
-    visitor.assets
-}
-
-pub(crate) fn asset_at_position(
-    assets: &[AssetMetadata],
-    position: SourcePosition,
-) -> Option<&AssetMetadata> {
-    assets
-        .iter()
-        .find(|asset| contains_position(asset.span, position))
-}
-
-#[cfg(test)]
-pub(crate) fn complete_asset_paths(
-    roots: &[PathBuf],
-    kind: AssetLoaderKind,
-    prefix: &str,
-) -> Vec<AssetPathCandidate> {
-    complete_asset_paths_excluding(roots, &[], kind, prefix)
-}
-
-pub(crate) fn complete_asset_paths_excluding(
-    roots: &[PathBuf],
-    excluded_roots: &[PathBuf],
-    kind: AssetLoaderKind,
-    prefix: &str,
-) -> Vec<AssetPathCandidate> {
-    let mut candidates = BTreeMap::new();
-    let roots = normalize_asset_roots(roots);
-    for root in &roots {
-        collect_asset_path_candidates(
-            root,
-            root,
-            &roots,
-            excluded_roots,
-            kind,
-            prefix,
-            &mut candidates,
-        );
-    }
-
-    candidates.into_values().collect()
-}
-
-pub(crate) fn validate_asset(
-    kind: AssetLoaderKind,
-    relative_path: &str,
-    span: SourceSpan,
-    asset_roots: &[PathBuf],
-) -> AssetMetadata {
-    validate_asset_with_index(kind, relative_path, span, asset_roots, None)
-}
-
 pub(crate) fn validate_asset_with_index(
     kind: AssetLoaderKind,
     relative_path: &str,
@@ -1045,72 +915,6 @@ pub(crate) fn resolved_asset_path(
         .or_else(|| resolve_asset_path(&metadata.relative_path, asset_roots))
 }
 
-pub(crate) fn renamed_asset_reference_path(
-    metadata: &AssetMetadata,
-    old_path: &Path,
-    new_path: &Path,
-    asset_roots: &[PathBuf],
-    asset_index: Option<&AssetIndex>,
-) -> Option<String> {
-    let old_path = normalize_path_components(old_path);
-    let new_path = normalize_path_components(new_path);
-
-    if resolved_asset_path(metadata, asset_roots, asset_index)? != old_path {
-        return None;
-    }
-
-    let canonical_path = metadata
-        .canonical_path
-        .as_deref()
-        .unwrap_or(&metadata.relative_path);
-
-    asset_roots.iter().find_map(|root| {
-        let old_relative = old_path
-            .strip_prefix(root)
-            .ok()
-            .map(normalize_relative_path)?;
-
-        if old_relative != canonical_path {
-            return None;
-        }
-
-        new_path
-            .strip_prefix(root)
-            .ok()
-            .map(normalize_relative_path)
-    })
-}
-
-struct AssetVisitor<'a> {
-    scope: &'a crate::scope::ScopeMap,
-    assets: Vec<AssetMetadata>,
-    roots: Vec<PathBuf>,
-    index: Option<&'a AssetIndex>,
-}
-
-impl Visitor for AssetVisitor<'_> {
-    fn visit_function_call(&mut self, function_call: &FunctionCall) {
-        if !loader_binding_is_builtin(self.scope, function_call) {
-            return;
-        }
-        if let Some(call) = asset_loader_call(function_call) {
-            let metadata = if let Some(index) = self.index {
-                validate_asset_with_index(
-                    call.kind,
-                    &call.path,
-                    call.path_span,
-                    &self.roots,
-                    Some(index),
-                )
-            } else {
-                validate_asset(call.kind, &call.path, call.path_span, &self.roots)
-            };
-
-            self.assets.push(metadata);
-        }
-    }
-}
-
 /// Loader recognition requires the callee's lexical root to remain builtin.
 pub(crate) fn loader_binding_is_builtin(
     scope: &crate::scope::ScopeMap,
@@ -1134,51 +938,6 @@ pub(crate) fn loader_binding_is_builtin(
                     })
             )
     })
-}
-
-pub(crate) fn builtin_loader_at_position(
-    parsed: &ParsedSource,
-    scope: &crate::scope::ScopeMap,
-    position: SourcePosition,
-    root: &str,
-) -> bool {
-    struct Loader<'a> {
-        scope: &'a crate::scope::ScopeMap,
-        position: SourcePosition,
-        best: Option<(SourceSpan, bool)>,
-    }
-    impl Visitor for Loader<'_> {
-        fn visit_function_call(&mut self, call: &FunctionCall) {
-            let Some(span) = node_span(call) else {
-                return;
-            };
-            let key = |p: SourcePosition| (p.line, p.column);
-            if key(span.start) <= key(self.position)
-                && key(self.position) <= key(span.end)
-                && self.best.is_none_or(|(best, _)| {
-                    key(best.start) <= key(span.start) && key(span.end) <= key(best.end)
-                })
-                && field_chain_before_first_call(call)
-                    .is_some_and(|(parts, _)| asset_loader_kind_for_callee_parts(&parts).is_some())
-            {
-                self.best = Some((span, loader_binding_is_builtin(self.scope, call)));
-            }
-        }
-    }
-    let position = parsed
-        .raw
-        .parser_position_for_source(position)
-        .unwrap_or(position);
-    let mut loader = Loader {
-        scope,
-        position,
-        best: None,
-    };
-    loader.visit_ast(&parsed.ast);
-    loader
-        .best
-        .map(|(_, builtin)| builtin)
-        .unwrap_or_else(|| !scope.has_non_builtin_binding_at(root, position))
 }
 
 #[derive(Debug)]
@@ -1317,70 +1076,6 @@ fn parts_match(parts: &[String], expected: &[&str]) -> bool {
             .iter()
             .zip(expected.iter())
             .all(|(actual, expected)| actual.as_str() == *expected)
-}
-
-fn collect_asset_path_candidates(
-    root: &Path,
-    dir: &Path,
-    roots: &[PathBuf],
-    excluded_roots: &[PathBuf],
-    kind: AssetLoaderKind,
-    prefix: &str,
-    candidates: &mut BTreeMap<String, AssetPathCandidate>,
-) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-
-        if path.is_dir() {
-            if !excluded_roots
-                .iter()
-                .any(|excluded| path.starts_with(excluded))
-                && !roots
-                    .iter()
-                    .any(|nested| nested.as_path() != root && path == *nested)
-            {
-                collect_asset_path_candidates(
-                    root,
-                    &path,
-                    roots,
-                    excluded_roots,
-                    kind,
-                    prefix,
-                    candidates,
-                );
-            }
-            continue;
-        }
-
-        let Some(extension) = path.extension().and_then(|extension| extension.to_str()) else {
-            continue;
-        };
-        let extension = extension.to_ascii_lowercase();
-
-        if !kind.supported_extensions().contains(&extension.as_str()) {
-            continue;
-        }
-
-        let Some(relative) = path.strip_prefix(root).ok().map(normalize_relative_path) else {
-            continue;
-        };
-
-        if asset_path_is_visible(&path, &relative, roots, excluded_roots)
-            && asset_path_matches(&relative, prefix)
-        {
-            candidates
-                .entry(relative.clone())
-                .or_insert(AssetPathCandidate {
-                    path: relative,
-                    kind,
-                    extension: Some(extension),
-                });
-        }
-    }
 }
 
 fn asset_path_matches(path: &str, prefix: &str) -> bool {
@@ -1600,14 +1295,6 @@ fn normalize_asset_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn normalize_asset_roots_without_fs(roots: &[PathBuf]) -> Vec<PathBuf> {
-    roots
-        .iter()
-        .filter(|root| !root.as_os_str().is_empty())
-        .map(|root| root.components().collect::<PathBuf>())
-        .collect()
-}
-
 fn normalize_relative_path(path: &Path) -> String {
     path.components()
         .map(|component| component.as_os_str().to_string_lossy())
@@ -1683,179 +1370,6 @@ pub(crate) fn asset_category_for_extension(extension: &str) -> Option<AssetCateg
 
 fn fold_asset_path(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ShaderUniformReference {
-    Exact(String),
-    /// A name built around one runtime value, as in `"light" .. index`,
-    /// `"light" .. tostring(index) .. "Color"`, or
-    /// `string.format("light%d", index)`. `variable` names the value when it
-    /// is a plain local, so a constant loop range can expand it.
-    Pattern {
-        prefix: String,
-        suffix: String,
-        variable: Option<String>,
-    },
-}
-
-impl ShaderUniformReference {
-    pub(crate) fn describe(&self) -> String {
-        match self {
-            Self::Exact(name) => format!("`{name}`"),
-            Self::Pattern { prefix, suffix, .. } => format!("`{prefix}…{suffix}`"),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ShaderSendCall {
-    pub(crate) receiver: String,
-    pub(crate) uniform: ShaderUniformReference,
-    pub(crate) span: SourceSpan,
-}
-
-/// Recognizes `receiver:send("name", ...)` and `receiver:sendColor(...)`.
-pub(crate) fn shader_send_call(function_call: &FunctionCall) -> Option<ShaderSendCall> {
-    let Prefix::Name(receiver) = function_call.prefix() else {
-        return None;
-    };
-    let mut suffixes = function_call.suffixes();
-    let Some(Suffix::Call(Call::MethodCall(method))) = suffixes.next() else {
-        return None;
-    };
-    if suffixes.next().is_some()
-        || !matches!(token_text(method.name()).as_str(), "send" | "sendColor")
-    {
-        return None;
-    }
-    let first = match method.args() {
-        FunctionArgs::Parentheses { arguments, .. } => arguments.iter().next()?,
-        _ => return None,
-    };
-    let uniform = match first {
-        Expression::String(token) => ShaderUniformReference::Exact(string_literal_value(token)?),
-        Expression::BinaryOperator {
-            binop: full_moon::ast::BinOp::TwoDots(_),
-            ..
-        } => concatenated_uniform_name(first)?,
-        Expression::FunctionCall(call) => formatted_uniform_name(call)?,
-        _ => return None,
-    };
-
-    Some(ShaderSendCall {
-        receiver: token_text(receiver),
-        uniform,
-        span: node_span(first)?,
-    })
-}
-
-/// `"prefix" .. value .. "suffix"` with exactly one runtime operand.
-fn concatenated_uniform_name(expression: &Expression) -> Option<ShaderUniformReference> {
-    let mut operands = Vec::new();
-    flatten_concatenation(expression, &mut operands);
-
-    let mut prefix = String::new();
-    let mut suffix = String::new();
-    let mut variable = None;
-    let mut seen_value = false;
-    for operand in operands {
-        if let Expression::String(token) = operand {
-            let text = string_literal_value(token)?;
-            if seen_value {
-                suffix.push_str(&text);
-            } else {
-                prefix.push_str(&text);
-            }
-            continue;
-        }
-        if seen_value {
-            return None;
-        }
-        seen_value = true;
-        variable = uniform_name_variable(operand);
-    }
-
-    (seen_value && !(prefix.is_empty() && suffix.is_empty())).then_some(
-        ShaderUniformReference::Pattern {
-            prefix,
-            suffix,
-            variable,
-        },
-    )
-}
-
-fn flatten_concatenation<'a>(expression: &'a Expression, operands: &mut Vec<&'a Expression>) {
-    match expression {
-        Expression::BinaryOperator {
-            lhs,
-            binop: full_moon::ast::BinOp::TwoDots(_),
-            rhs,
-        } => {
-            flatten_concatenation(lhs, operands);
-            flatten_concatenation(rhs, operands);
-        }
-        Expression::Parentheses { expression, .. } => flatten_concatenation(expression, operands),
-        _ => operands.push(expression),
-    }
-}
-
-/// `string.format("prefix%dsuffix", value)` with a single conversion.
-fn formatted_uniform_name(call: &FunctionCall) -> Option<ShaderUniformReference> {
-    let (parts, Call::AnonymousCall(boxed_arguments)) = field_chain_before_first_call(call)? else {
-        return None;
-    };
-    let FunctionArgs::Parentheses { arguments, .. } = boxed_arguments.as_ref() else {
-        return None;
-    };
-    if parts != ["string", "format"] {
-        return None;
-    }
-    let mut arguments = arguments.iter();
-    let Some(Expression::String(format)) = arguments.next() else {
-        return None;
-    };
-    let value = arguments.next()?;
-    if arguments.next().is_some() {
-        return None;
-    }
-
-    let format = string_literal_value(format)?;
-    let mut pieces = format.split("%d").collect::<Vec<_>>();
-    if pieces.len() != 2 {
-        pieces = format.split("%i").collect();
-    }
-    if pieces.len() != 2 || pieces.iter().any(|piece| piece.contains('%')) {
-        return None;
-    }
-
-    Some(ShaderUniformReference::Pattern {
-        prefix: pieces[0].to_owned(),
-        suffix: pieces[1].to_owned(),
-        variable: uniform_name_variable(value),
-    })
-}
-
-/// The local behind `index` or `tostring(index)`.
-fn uniform_name_variable(expression: &Expression) -> Option<String> {
-    match expression {
-        Expression::Var(full_moon::ast::Var::Name(name)) => Some(token_text(name)),
-        Expression::FunctionCall(call) => {
-            let (parts, Call::AnonymousCall(boxed_arguments)) =
-                field_chain_before_first_call(call)?
-            else {
-                return None;
-            };
-            let FunctionArgs::Parentheses { arguments, .. } = boxed_arguments.as_ref() else {
-                return None;
-            };
-            if parts != ["tostring"] || arguments.len() != 1 {
-                return None;
-            }
-            uniform_name_variable(arguments.iter().next()?)
-        }
-        _ => None,
-    }
 }
 
 pub(crate) fn string_literal_value(token: &TokenReference) -> Option<String> {

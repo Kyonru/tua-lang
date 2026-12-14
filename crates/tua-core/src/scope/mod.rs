@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use full_moon::ast::{
     self, Call, Expression, Field, FunctionArgs, FunctionCall, Index, LastStmt, Parameter, Prefix,
@@ -104,21 +103,6 @@ impl ScopeMap {
         self.global_writes.contains_key(name) || !self.unknown_global_writes.is_empty()
     }
 
-    /// A write in this file can supersede a global supplied by a side-effect
-    /// import. Nested writes may execute before a use regardless of source order.
-    pub(crate) fn may_override_imported_global(
-        &self,
-        name: &str,
-        position: SourcePosition,
-    ) -> bool {
-        let key = |position: SourcePosition| (position.line, position.column);
-        let may_precede =
-            |write: &GlobalWrite| write.conditional || key(write.span.start) <= key(position);
-        self.global_writes
-            .get(name)
-            .is_some_and(|writes| writes.iter().any(may_precede))
-            || self.unknown_global_writes.iter().any(may_precede)
-    }
     /// Fallback for incomplete edits and separately parsed default expressions.
     /// Complete call sites should prefer their exact reference resolution.
     pub(crate) fn has_non_builtin_binding_at(&self, name: &str, position: SourcePosition) -> bool {
@@ -587,9 +571,7 @@ impl<'a> ScopeBuilder<'a> {
         for (index, name) in names.iter().enumerate() {
             let kind = expressions
                 .get(index)
-                .and_then(|expression| {
-                    module_specifier_from_expression(expression, names.len(), expressions.len())
-                })
+                .and_then(|expression| module_specifier_from_expression(expression))
                 .map(|module| ScopeDeclarationKind::ModuleAlias { module })
                 .unwrap_or(ScopeDeclarationKind::Local);
 
@@ -955,23 +937,15 @@ struct ScopeDeclarationInput {
     parent: Option<ScopeSymbolId>,
 }
 
-fn module_specifier_from_expression(
-    expression: &Expression,
-    name_count: usize,
-    expression_count: usize,
-) -> Option<String> {
+fn module_specifier_from_expression(expression: &Expression) -> Option<String> {
     let Expression::FunctionCall(call) = expression else {
         return None;
     };
     let Prefix::Name(name) = call.prefix() else {
         return None;
     };
-    let call_name = token_text(name);
-
-    match call_name.as_str() {
-        "require" => {}
-        "import" if name_count == 1 && expression_count == 1 => {}
-        _ => return None,
+    if token_text(name) != "require" {
+        return None;
     }
 
     let Some(Suffix::Call(Call::AnonymousCall(args))) = call.suffixes().next() else {
@@ -984,38 +958,12 @@ fn module_specifier_from_expression(
                 return None;
             };
 
-            let module = unquote_string(&token.to_string());
-
-            if call_name == "import" && !is_static_import_specifier(&module) {
-                return None;
-            }
-
-            Some(module)
-        }
-        FunctionArgs::String(token) if call_name == "require" => {
             Some(unquote_string(&token.to_string()))
         }
+        FunctionArgs::String(token) => Some(unquote_string(&token.to_string())),
         FunctionArgs::TableConstructor(_) => None,
         _ => None,
     }
-}
-
-fn is_static_import_specifier(module: &str) -> bool {
-    is_child_relative_import_specifier(module) || is_project_import_specifier(module)
-}
-
-fn is_child_relative_import_specifier(module: &str) -> bool {
-    module.starts_with("./") && !has_parent_path_component(module)
-}
-
-fn is_project_import_specifier(module: &str) -> bool {
-    !module.is_empty() && !module.starts_with('.') && !has_parent_path_component(module)
-}
-
-fn has_parent_path_component(module: &str) -> bool {
-    Path::new(module)
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
 }
 
 fn unquote_string(raw: &str) -> String {

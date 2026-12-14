@@ -60,30 +60,6 @@ pub(crate) fn method_names() -> Vec<&'static str> {
     ]
 }
 
-pub(crate) fn method_documentation(method: &str) -> &'static str {
-    match method {
-        "on" => "Register a handler for a named signal and return the handler for later removal.",
-        "once" => "Register a handler that removes itself after the next matching emit.",
-        "declare" => "Declare a typed event payload schema without registering runtime behavior.",
-        "emit" => "Emit a named signal and pass any payload values to each handler.",
-        "off" => {
-            "Remove one handler from a signal, or clear the signal when no handler is provided."
-        }
-        "clear" => "Clear one named signal, or every signal when no name is provided.",
-        "has" => "Return true when a named signal has at least one handler.",
-        "listeners" => "Return a copy of handlers currently registered for a signal.",
-        "register" => "Alias for on, kept for Hump-style signal familiarity.",
-        "remove" => "Alias for off, kept for Hump-style signal familiarity.",
-        "onPattern" => "Register a handler for existing signal names that match a Lua pattern.",
-        "registerPattern" => "Alias for onPattern.",
-        "emitPattern" => "Emit every existing signal whose name matches a Lua pattern.",
-        "offPattern" => "Remove a handler from every signal whose name matches a Lua pattern.",
-        "removePattern" => "Alias for offPattern.",
-        "clearPattern" => "Clear every signal whose name matches a Lua pattern.",
-        _ => "SignalBus method.",
-    }
-}
-
 fn method_function_type(method: &str) -> FunctionType {
     let name = if method.ends_with("Pattern") {
         "pattern"

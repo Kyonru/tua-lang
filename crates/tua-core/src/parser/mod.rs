@@ -10,7 +10,6 @@ use full_moon::ast::LuaVersion;
 use full_moon::node::Node;
 
 use crate::{Diagnostic, DiagnosticCode};
-pub(crate) use doc::parse_type_text as parse_lua_doc_type_text;
 pub(crate) use doc::{is_documentation_comment, retain_stock_lua_doc_comments};
 pub use doc::{parse_lua_doc_annotations, parse_lua_doc_annotations_with_options};
 pub use model::{

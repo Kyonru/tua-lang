@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[cfg(test)]
 use crate::profile::{self, DiagnosticsTraceCategory};
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity, DiagnosticsConfig};
 
@@ -18,6 +19,7 @@ struct InlineIgnore {
     codes: Vec<DiagnosticCode>,
 }
 
+#[cfg(test)]
 pub(crate) fn apply_inline_ignores(
     path: &Path,
     source: &str,
@@ -32,6 +34,7 @@ pub(crate) fn apply_inline_ignores(
     config.apply_severity_policy(diagnostics)
 }
 
+#[cfg(test)]
 fn apply_inline_ignores_before_policy(
     path: &Path,
     source: &str,
@@ -115,26 +118,6 @@ fn apply_parsed_ignores(
     sort_diagnostics(kept)
 }
 
-pub(crate) fn active_inline_ignore_count(
-    path: &Path,
-    source: &str,
-    config: &DiagnosticsConfig,
-) -> usize {
-    if !config.inline_ignores {
-        return 0;
-    }
-
-    let allowed_scopes = config
-        .inline_ignore_scopes
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-
-    parse_inline_ignores(path, source, config, &allowed_scopes)
-        .0
-        .len()
-}
-
 pub(crate) fn active_inline_ignore_comment_count<'a>(
     path: &Path,
     source: &str,
@@ -151,6 +134,7 @@ pub(crate) fn active_inline_ignore_comment_count<'a>(
         .len()
 }
 
+#[cfg(test)]
 fn parse_inline_ignores(
     path: &Path,
     source: &str,
@@ -272,6 +256,7 @@ fn parse_inline_ignores_in_comments<'a>(
     (ignores, warnings)
 }
 
+#[cfg(test)]
 fn line_comment(line: &str) -> Option<&str> {
     let index = line_comment_start(line)?;
     let comment = &line[index + 2..];
@@ -279,6 +264,7 @@ fn line_comment(line: &str) -> Option<&str> {
     (!comment.starts_with("[[")).then(|| comment.trim())
 }
 
+#[cfg(test)]
 pub(crate) fn line_comment_start(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut index = 0;

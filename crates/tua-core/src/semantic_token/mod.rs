@@ -218,7 +218,6 @@ pub(crate) fn builtin_global_kind(name: &str) -> Option<SemanticTokenKind> {
             lua::LuaItemKind::Function => SemanticTokenKind::Function,
             lua::LuaItemKind::Module => SemanticTokenKind::Namespace,
             lua::LuaItemKind::Value => SemanticTokenKind::Global,
-            lua::LuaItemKind::Keyword => SemanticTokenKind::UnresolvedReference,
         })
 }
 

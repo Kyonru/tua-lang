@@ -11,10 +11,6 @@ pub(crate) const PREFERRED_MODULE_NAME: &str = "ECS";
 
 pub(crate) const RUNTIME_MODULE: &str = "tuaecs";
 
-pub(crate) const fn module_documentation() -> &'static str {
-    "Built-in data-oriented ECS helpers. Define components, create a world, then update matching entities through queries or systems."
-}
-
 pub(crate) const fn workflow_snippet() -> &'static str {
     "local ${1:Position} = ECS.component(\"${1:Position}\", { ${2:x} = \"${3:number}\" })\nlocal ${4:world} = ECS.world()\nlocal ${5:entity} = ${4:world}:create()\n${4:world}:add(${5:entity}, ${1:Position}, { ${2:x} = ${6:0} })\n${0}"
 }

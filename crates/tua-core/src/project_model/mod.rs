@@ -194,38 +194,6 @@ impl ProjectModel {
             .and_then(|workspace| workspace.resolve_required_module(module))
     }
 
-    pub fn resolve_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        let current_path = current_path.as_ref();
-
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.resolve_imported_module(current_path, specifier))
-    }
-
-    pub fn resolve_type_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        let current_path = current_path.as_ref();
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.resolve_type_imported_module(current_path, specifier))
-    }
-
-    pub fn module_name_for_import(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<String> {
-        let current_path = current_path.as_ref();
-
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.module_name_for_import(current_path, specifier))
-    }
-
     pub fn import_specifier_for_path(
         &self,
         current_path: impl AsRef<Path>,
@@ -611,105 +579,6 @@ impl ProjectWorkspace {
         None
     }
 
-    pub fn resolve_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        if is_child_relative_import_specifier(specifier) {
-            return self.resolve_child_imported_module(current_path, specifier);
-        }
-
-        if is_parent_relative_import_specifier(specifier) {
-            return None;
-        }
-
-        if is_project_import_specifier(specifier) {
-            self.resolve_required_module(specifier)
-        } else {
-            None
-        }
-    }
-
-    pub fn resolve_type_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        if is_child_relative_import_specifier(specifier) {
-            return self.resolve_child_imported_module_with_declarations(
-                current_path,
-                specifier,
-                true,
-            );
-        }
-        if !is_project_import_specifier(specifier) {
-            return None;
-        }
-        let relative = module_relative_path(specifier, self.require_path_separator);
-        let extensions = module_extensions(&self.config.extension);
-        for root in &self.require_roots {
-            for candidate in module_candidates_with_declarations(root, &relative, &extensions, true)
-            {
-                if candidate.is_file() {
-                    return Some(normalize_path(candidate));
-                }
-            }
-        }
-        None
-    }
-
-    fn resolve_child_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        self.resolve_child_imported_module_with_declarations(current_path, specifier, false)
-    }
-
-    fn resolve_child_imported_module_with_declarations(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-        include_declarations: bool,
-    ) -> Option<PathBuf> {
-        let base = child_relative_import_base(current_path.as_ref(), specifier)?;
-        let extensions = module_extensions(&self.config.extension);
-
-        if let Some(extension) = base.extension().and_then(|extension| extension.to_str()) {
-            if extension != "lua" && extension != "tdialogue" && extension != self.config.extension
-            {
-                return None;
-            }
-        }
-
-        let candidates = if base.extension().is_some() {
-            vec![base]
-        } else {
-            import_module_candidates_with_declarations(&base, &extensions, include_declarations)
-        };
-
-        for candidate in candidates {
-            let candidate = normalize_path(candidate);
-
-            if candidate.is_file() && self.module_name_for_path(&candidate).is_some() {
-                return Some(candidate);
-            }
-        }
-
-        None
-    }
-
-    pub fn module_name_for_import(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<String> {
-        let path = self.resolve_imported_module(current_path, specifier)?;
-
-        self.module_name_for_path(path)
-    }
-
     pub fn import_specifier_for_path(
         &self,
         current_path: impl AsRef<Path>,
@@ -818,69 +687,10 @@ pub(crate) fn module_extensions(project_extension: &str) -> Vec<&str> {
 }
 
 fn module_candidates(root: &Path, relative: &Path, extensions: &[&str]) -> Vec<PathBuf> {
-    module_candidates_with_declarations(root, relative, extensions, false)
-}
-
-fn module_candidates_with_declarations(
-    root: &Path,
-    relative: &Path,
-    extensions: &[&str],
-    include_declarations: bool,
-) -> Vec<PathBuf> {
     let base = root.join(relative);
     let mut candidates = Vec::new();
 
     for extension in extensions {
-        if include_declarations && !matches!(*extension, "lua" | "tdialogue") {
-            candidates.push(base.with_extension(format!("d.{extension}")));
-            candidates.push(base.join(format!("init.d.{extension}")));
-        }
-        candidates.push(base.with_extension(extension));
-        candidates.push(base.join(format!("init.{extension}")));
-    }
-
-    candidates
-}
-
-fn child_relative_import_base(current_path: &Path, specifier: &str) -> Option<PathBuf> {
-    if !is_child_relative_import_specifier(specifier) {
-        return None;
-    }
-
-    Some(normalize_path(current_path.parent()?.join(specifier)))
-}
-
-fn is_child_relative_import_specifier(specifier: &str) -> bool {
-    specifier.starts_with("./") && !has_parent_path_component(specifier)
-}
-
-fn is_project_import_specifier(specifier: &str) -> bool {
-    !specifier.is_empty() && !specifier.starts_with('.') && !has_parent_path_component(specifier)
-}
-
-fn is_parent_relative_import_specifier(specifier: &str) -> bool {
-    specifier.starts_with("../")
-        || specifier.starts_with("./") && has_parent_path_component(specifier)
-}
-
-fn has_parent_path_component(specifier: &str) -> bool {
-    Path::new(specifier)
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
-}
-
-fn import_module_candidates_with_declarations(
-    base: &Path,
-    extensions: &[&str],
-    include_declarations: bool,
-) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    for extension in extensions {
-        if include_declarations && !matches!(*extension, "lua" | "tdialogue") {
-            candidates.push(base.with_extension(format!("d.{extension}")));
-            candidates.push(base.join(format!("init.d.{extension}")));
-        }
         candidates.push(base.with_extension(extension));
         candidates.push(base.join(format!("init.{extension}")));
     }

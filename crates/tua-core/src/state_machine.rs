@@ -282,22 +282,6 @@ fn literal_union_or_string(values: &[String]) -> Type {
     }
 }
 
-fn without_nil(ty: Type) -> Type {
-    let Type::Union(types) = ty else {
-        return ty;
-    };
-    let types = types
-        .into_iter()
-        .filter(|ty| *ty != Type::nil())
-        .collect::<Vec<_>>();
-
-    match types.as_slice() {
-        [] => Type::string(),
-        [ty] => ty.clone(),
-        _ => Type::union(types),
-    }
-}
-
 fn callback_names(spec: &StateMachineSpec) -> Vec<String> {
     let mut names = BTreeSet::from(["onstatechange".to_owned()]);
 

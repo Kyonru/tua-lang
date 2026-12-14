@@ -602,7 +602,10 @@ fn generate_love_conf(source: &mut String) -> Result<(), String> {
 
 /// Translate static Tua library-catalog types, not inferred project types.
 /// Unsupported catalog encodings are explicit generator errors.
-fn static_type(ty: &crate::Type, substitutions: &BTreeMap<&str, &str>) -> Result<String, String> {
+pub(crate) fn static_type(
+    ty: &crate::Type,
+    substitutions: &BTreeMap<&str, &str>,
+) -> Result<String, String> {
     use crate::Type;
     Ok(match ty {
         Type::Primitive(_) => ty.to_string(),

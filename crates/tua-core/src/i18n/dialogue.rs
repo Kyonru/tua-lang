@@ -149,7 +149,7 @@ fn check_text(text: &str, expected: &BTreeSet<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AnalysisHost, AnalysisSourceKind, I18nCatalogConfig, ProjectConfig};
+    use crate::I18nCatalogConfig;
 
     #[test]
     fn dialogue_percent_escaping_and_each_plural_form_are_checked() {
@@ -199,7 +199,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod rich_catalog_tests {
-    use super::*;
-    use crate::{AnalysisHost, AnalysisSourceKind, I18nCatalogConfig, ProjectConfig};
-}
+mod rich_catalog_tests {}

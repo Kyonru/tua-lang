@@ -7,8 +7,6 @@
 use crate::lua::{LuaItem, LuaItemKind};
 use crate::types::{FunctionParameter, FunctionType, MetatableFacts, TableField, TableShape};
 use crate::Type;
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &[
     "after_each",
@@ -78,34 +76,8 @@ fn items() -> Vec<LuaItem> {
     ]
 }
 
-pub(crate) fn top_level_items(prefix: &str) -> impl Iterator<Item = LuaItem> {
-    let prefix = prefix.to_owned();
-    items()
-        .into_iter()
-        .filter(move |item| !item.label.contains('.') && item.label.starts_with(&prefix))
-}
-
 pub(crate) fn all_items() -> impl Iterator<Item = LuaItem> + 'static {
     items().into_iter()
-}
-
-pub(crate) fn hover_item(parts: &[String]) -> Option<LuaItem> {
-    let name = parts.join(".");
-    items().into_iter().find(|item| item.label == name)
-}
-
-pub(crate) fn global_types() -> Arc<BTreeMap<String, Type>> {
-    static GLOBAL_TYPES: OnceLock<Arc<BTreeMap<String, Type>>> = OnceLock::new();
-    GLOBAL_TYPES
-        .get_or_init(|| {
-            Arc::new(
-                GLOBAL_NAMES
-                    .iter()
-                    .filter_map(|name| global_type(name).map(|ty| ((*name).to_owned(), ty)))
-                    .collect(),
-            )
-        })
-        .clone()
 }
 
 pub(crate) fn global_type(name: &str) -> Option<Type> {

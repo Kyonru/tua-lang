@@ -49,6 +49,7 @@ pub(crate) fn require_module_at_position(source: &str, position: SourcePosition)
     module_specifier_at_position(source, position).map(|literal| literal.module)
 }
 
+#[cfg(test)]
 pub(crate) fn module_specifier_at_position(
     source: &str,
     position: SourcePosition,
@@ -335,11 +336,13 @@ fn char_len_at(line: &str, index: usize) -> usize {
         .unwrap_or(1)
 }
 
+#[cfg(test)]
 fn contains_position(span: SourceSpan, position: SourcePosition) -> bool {
     position_key(span.start) <= position_key(position)
         && position_key(position) <= position_key(span.end)
 }
 
+#[cfg(test)]
 fn position_key(position: SourcePosition) -> (usize, usize) {
     (position.line, position.column)
 }
