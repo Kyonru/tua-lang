@@ -3384,10 +3384,12 @@ register()
         response_with_id(server.output(), 7)["error"]["code"],
         -32801
     );
+    let provider =
+        &response_with_id(server.output(), 1)["result"]["capabilities"]["completionProvider"];
+    assert_eq!(provider["resolveProvider"], true);
     assert_eq!(
-        response_with_id(server.output(), 1)["result"]["capabilities"]["completionProvider"]
-            ["resolveProvider"],
-        true
+        provider["triggerCharacters"],
+        json!([".", ":", "\"", "'", "@", "/"])
     );
 }
 

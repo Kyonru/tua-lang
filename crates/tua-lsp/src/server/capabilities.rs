@@ -40,8 +40,9 @@ pub(super) fn initialize_result(
     client_pull_diagnostics: bool,
     client_completion_label_details: bool,
     advertise_inline_completion: bool,
+    adopted_only: bool,
 ) -> Value {
-    let completion_trigger_characters = completion_trigger_characters();
+    let completion_trigger_characters = completion_trigger_characters(adopted_only);
     let mut result = json!({
         "capabilities": {
             "positionEncoding": "utf-16",
@@ -155,50 +156,11 @@ pub(super) fn initialize_result(
     result
 }
 
-/// Advertise only implemented operations for an adopted-only migration
-/// workspace. Mixed roots retain legacy capability support with explicit
-/// method routing at each document.
-pub(super) fn retain_adopted_capabilities(result: &mut Value) {
-    if let Some(capabilities) = result["capabilities"].as_object_mut() {
-        capabilities.retain(|name, _| {
-            matches!(
-                name.as_str(),
-                "positionEncoding"
-                    | "textDocumentSync"
-                    | "hoverProvider"
-                    | "completionProvider"
-                    | "inlineCompletionProvider"
-                    | "signatureHelpProvider"
-                    | "definitionProvider"
-                    | "typeDefinitionProvider"
-                    | "implementationProvider"
-                    | "referencesProvider"
-                    | "renameProvider"
-                    | "documentSymbolProvider"
-                    | "workspaceSymbolProvider"
-                    | "semanticTokensProvider"
-                    | "documentHighlightProvider"
-                    | "callHierarchyProvider"
-                    | "documentLinkProvider"
-                    | "codeActionProvider"
-                    | "codeLensProvider"
-                    | "foldingRangeProvider"
-                    | "selectionRangeProvider"
-                    | "inlayHintProvider"
-                    | "diagnosticProvider"
-                    | "documentFormattingProvider"
-                    | "documentRangeFormattingProvider"
-                    | "documentOnTypeFormattingProvider"
-                    | "workspace"
-            )
-        });
+fn completion_trigger_characters(adopted_only: bool) -> Vec<String> {
+    if adopted_only {
+        return [".", ":", "\"", "'", "@", "/"].map(str::to_owned).to_vec();
     }
-    result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
-    result["capabilities"]["completionProvider"]["triggerCharacters"] =
-        json!([".", ":", "\"", "'", "@", "/"]);
-}
 
-fn completion_trigger_characters() -> Vec<String> {
     let mut characters = [":", ".", "\"", "'", "@", "/", "-", "_"]
         .into_iter()
         .map(str::to_owned)

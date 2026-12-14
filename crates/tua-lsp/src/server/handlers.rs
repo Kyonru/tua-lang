@@ -527,14 +527,14 @@ impl LspServer {
                 self.client_completion_label_details =
                     client_supports_completion_label_details(&message);
 
-                let mut result = capabilities::initialize_result(
+                let adopted_only =
+                    self.analysis.has_luau_projects() && !self.analysis.has_unmarked_workspaces();
+                let result = capabilities::initialize_result(
                     self.client_pull_diagnostics,
                     self.client_completion_label_details,
                     !client_owns_combined_inline_completion_provider(&message),
+                    adopted_only,
                 );
-                if self.analysis.has_luau_projects() && !self.analysis.has_unmarked_workspaces() {
-                    capabilities::retain_adopted_capabilities(&mut result);
-                }
                 response(id, result)
             }
             RequestKind::Shutdown => {
