@@ -17,8 +17,8 @@ mod code_action_details;
 mod import_source;
 pub use code_action_details::*;
 use code_action_details::{
-    validate_asset_helper_rewrites, validate_code_actions, validate_local_annotations,
-    validate_missing_love_callbacks, validate_named_table_aliases,
+    validate_asset_helper_rewrites, validate_code_actions, validate_expression_refactors,
+    validate_local_annotations, validate_missing_love_callbacks, validate_named_table_aliases,
 };
 #[path = "type_import_details.rs"]
 mod type_import_details;
@@ -441,6 +441,8 @@ pub enum LuauQueryDetails {
         asset_helper_rewrites: Vec<LuauAssetHelperRewrite>,
         #[serde(rename = "namedTableAliases", default)]
         named_table_aliases: Vec<LuauNamedTableAlias>,
+        #[serde(rename = "expressionRefactors", default)]
+        expression_refactors: Vec<LuauExpressionRefactor>,
     },
     TypeImports {
         contracts: Vec<LuauImportCandidate>,
@@ -1225,10 +1227,12 @@ pub(super) fn validate_and_remap(
                 local_annotations,
                 asset_helper_rewrites,
                 named_table_aliases,
+                expression_refactors,
             }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?;
                 validate_asset_helper_rewrites(asset_helper_rewrites, omission.as_deref(), source)?;
                 validate_named_table_aliases(named_table_aliases, omission.as_deref(), source)?;
+                validate_expression_refactors(expression_refactors, omission.as_deref(), source)?;
                 validate_missing_types(missing_types, omission.as_deref(), source)?;
                 for fact in missing_types {
                     validate_existing_type_imports(

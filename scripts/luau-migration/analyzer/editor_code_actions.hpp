@@ -8,6 +8,7 @@
 #include "asset_helper_rewrites.hpp"
 #include "editor_source_index.hpp"
 #include "editor_references.hpp"
+#include "expression_refactors.hpp"
 #include "editor_type_imports.hpp"
 #include "document_annotations.hpp"
 #include "editor_semantic.hpp"
@@ -139,10 +140,12 @@ struct CodeActionNames : AstVisitor
     std::map<CodeActionLocationKey, std::string> duplicateRecordReplacements;
     std::vector<const AstStatLocal*> localDeclarations;
     std::vector<const AstExprCall*> assetCalls;
+    bool collectRefactors;
+    RefactorBindings refactorBindings;
     size_t visited = 0;
 
-    explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation)
-        : cancellation(cancellation)
+    explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation, bool collectRefactors = false)
+        : cancellation(cancellation), collectRefactors(collectRefactors)
     {
     }
 
@@ -171,6 +174,8 @@ struct CodeActionNames : AstVisitor
         const auto key = std::make_pair(local->location.begin, local->location.end);
         names.emplace(local->name.value);
         locals.emplace(key, local);
+        if (collectRefactors)
+            ++refactorBindings.names[local->name.value];
         if (statement)
             singleStatements.emplace(key, statement);
     }
@@ -201,6 +206,31 @@ struct CodeActionNames : AstVisitor
             index && (index->index == "newImage" || index->index == "newSource"))
             assetCalls.push_back(node);
         return true;
+    }
+    bool visit(AstExprLocal* node) override
+    {
+        if (collectRefactors)
+            refactorBindings.uses[node->local].push_back(node);
+        return step();
+    }
+    bool visit(AstStatAssign* node) override
+    {
+        if (collectRefactors)
+            for (auto target : node->vars)
+                refactorBindings.write(target);
+        return step();
+    }
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        if (collectRefactors)
+            refactorBindings.write(node->var);
+        return step();
+    }
+    bool visit(AstStatFunction* node) override
+    {
+        if (collectRefactors)
+            refactorBindings.write(node->name);
+        return step();
     }
     bool visit(AstExprTable* node) override
     {
@@ -374,8 +404,9 @@ struct CodeActionCollector
     Json actions = Json::array();
 
     CodeActionCollector(const SourceModule& source, const Module& module, const IndexedEditorSource& view,
-        const Json& facts, std::shared_ptr<FrontendCancellationToken> cancellation)
-        : source(source), module(module), view(view), facts(facts), cancellation(std::move(cancellation)), names(this->cancellation)
+        const Json& facts, std::shared_ptr<FrontendCancellationToken> cancellation, bool collectRefactors)
+        : source(source), module(module), view(view), facts(facts), cancellation(std::move(cancellation)),
+          names(this->cancellation, collectRefactors)
     {
         names.collectTableWarnings(module.lintResult);
         source.root->visit(&names);
@@ -618,11 +649,12 @@ struct CodeActionCollector
     }
 };
 
-inline Json codeActionDetails(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
+inline Json codeActionDetails(Frontend& frontend, const Module& module, const SourceModule& source,
+    const ModuleName& entry, Position position,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& query, const Json& facts, bool typeErrorsEnabled,
     const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports,
-    bool includeLoveCallbacks, bool includeLocalAnnotations)
+    bool includeLoveCallbacks, bool includeLocalAnnotations, bool authored)
 {
     if (!source.parseErrors.empty())
         return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
@@ -630,7 +662,9 @@ inline Json codeActionDetails(Frontend& frontend, const Module& module, const So
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
-    CodeActionCollector collector{source, module, view, facts, cancellation};
+    const auto range = query.find("range");
+    const bool collectRefactors = authored && range != query.end();
+    CodeActionCollector collector{source, module, view, facts, cancellation, collectRefactors};
     const auto addLint = [&](const LintWarning& warning) {
         if (!usedImports || warning.code != LintWarning::Code_ImportUnused || !usedImports->count(warning.location.begin))
             collector.lint(warning);
@@ -647,6 +681,22 @@ inline Json codeActionDetails(Frontend& frontend, const Module& module, const So
             collector.typeError(error);
     Json missing = typeErrorsEnabled ? missingTypeImports(frontend, module, source, view, facts, request, cancellation) : Json::array();
     Json details{{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
+    if (collectRefactors)
+    {
+        const auto selection = readEditorSpan(*range);
+        const std::string newline = view.authored.text.find("\r\n") == std::string::npos ? "\n" : "\r\n";
+        auto expressionEdits = extractExpressionActions(source, module, position, selection, view,
+            collector.names.refactorBindings, collector.names.names, newline);
+        auto inlineEdits = inlineLocalActions(module, collector.names.localDeclarations, view,
+            selection, collector.names.refactorBindings, *cancellation);
+        for (auto& action : inlineEdits)
+        {
+            if (expressionEdits.size() >= maxCodeActions)
+                break;
+            expressionEdits.push_back(std::move(action));
+        }
+        details["expressionRefactors"] = std::move(expressionEdits);
+    }
     if (includeLoveCallbacks)
         details["missingLoveCallbacks"] = loveCallbackInsertions(source, view, *cancellation);
     if (includeLocalAnnotations)

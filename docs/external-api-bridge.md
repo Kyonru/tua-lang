@@ -45,7 +45,7 @@ The session supports:
 | `tua.api/completionContext` | Bounded FIM prompt, suffix, revision, fingerprint, local/function scope, and candidate limits |
 | `tua.api/validateCompletion` | Normalized candidate or stable rejection reason |
 | `tua.api/formatPreview` | Formatted text preview; never applied |
-| `tua.api/codeActions` | Compiler-proven edit previews; never applied |
+| `tua.api/codeActions` | Read-only compiler-proven edit previews with an optional source range |
 
 Send `tua.api/shutdown` to end the session. Paths may be workspace-relative or
 absolute but cannot escape the selected workspace.
@@ -116,6 +116,11 @@ does not call a model, execute project Lua, open a socket, authenticate remote
 clients, or apply edits.
 
 Source-bearing MCP tools remain explicit tool calls.
+
+`tua.api/codeActions` and `tua_code_actions` accept a `range` with `start`
+and `end` positions. Use zero-based lines and Unicode-scalar columns. Pass
+the selected expression range for Extract Local or Extract Function. Pass
+the declaration name range for Inline Local.
 
 ### Agents using the VS Code extension
 

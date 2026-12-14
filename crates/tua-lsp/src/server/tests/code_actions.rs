@@ -516,8 +516,9 @@ fn code_action_generates_type_from_table_literal() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_extracts_selected_expression() {
-    let uri = "file:///tmp/code-action-extract-expression.tua";
+    let uri = "file:///tmp/code-action-extract-expression.luau";
     let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -564,12 +565,17 @@ fn code_action_extracts_selected_expression() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_inlines_simple_local() {
-    let uri = "file:///tmp/code-action-inline-local.tua";
-    let source = "local total = score + bonus\nprint(total)\nprint(total)\n";
+    let uri = "file:///tmp/code-action-inline-local.luau";
+    let source = "local score = 10\nlocal bonus = 2\nlocal total = score + bonus\nprint(total)\nprint(total)\n";
+    let changed = source.replace(
+        "print(total)\nprint(total)",
+        "score += 3\nprint(total)\nprint(total)",
+    );
     let output = run_messages(vec![
         did_open(uri, source),
-        code_action_request(2, uri, 0, 6, 0, 11, Vec::new()),
+        code_action_request(2, uri, 2, 6, 2, 11, Vec::new()),
     ]);
     let action = response_with_id(&output, 2)["result"]
         .as_array()
@@ -584,14 +590,23 @@ fn code_action_inlines_simple_local() {
     assert_eq!(action["kind"], "quickfix");
     assert_eq!(edits.len(), 3);
     assert_eq!(edits[0]["newText"], "");
-    assert_eq!(edits[0]["range"]["start"]["line"], 0);
+    assert_eq!(edits[0]["range"]["start"]["line"], 2);
     assert_eq!(edits[0]["range"]["start"]["character"], 0);
-    assert_eq!(edits[0]["range"]["end"]["line"], 1);
+    assert_eq!(edits[0]["range"]["end"]["line"], 3);
     assert_eq!(edits[0]["range"]["end"]["character"], 0);
     assert_eq!(edits[1]["newText"], "(score + bonus)");
     assert_eq!(range_text(source, &edits[1]["range"]), "total");
     assert_eq!(edits[2]["newText"], "(score + bonus)");
     assert_eq!(range_text(source, &edits[2]["range"]), "total");
+
+    let output = run_messages(vec![
+        did_open(uri, &changed),
+        code_action_request(3, uri, 2, 6, 2, 11, Vec::new()),
+    ]);
+    let actions = response_with_id(&output, 3)["result"].as_array().unwrap();
+    assert!(actions
+        .iter()
+        .all(|action| action["title"] != "Inline local `total`"));
 }
 
 #[test]

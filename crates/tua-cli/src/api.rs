@@ -876,7 +876,20 @@ fn mcp_tools() -> Vec<Value> {
             "type": "object", "properties": {"path": {"type": "string"}, "language": {"const": "luau"}},
             "required": ["path"], "additionalProperties": false
         })),
-        ("tua_code_actions", "Preview compiler-proven code actions without applying them.", path_schema(true)),
+        ("tua_code_actions", "Return read-only code action previews for a file or selected range.", json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "range": {
+                    "type": "object",
+                    "properties": {"start": position_schema(), "end": position_schema()},
+                    "required": ["start", "end"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        })),
         ("tua_hover", "Return the actual upstream Luau type at a zero-based source position.", positioned_schema()),
         ("tua_completion", "Return actual upstream Luau completion candidates at a zero-based source position.", positioned_schema()),
     ]

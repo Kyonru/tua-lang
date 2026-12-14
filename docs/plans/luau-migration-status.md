@@ -8846,3 +8846,27 @@ qualification, and M8 requires a replay using its final HEAD.
   `7603d0afed8d83138043a1865ad4cd0eb3af7ec8904ae865a7a46b2ff25a93bc`.
   `reclaimed-trial-binaries.sha256` SHA
   `6d2b397149734d2260039f0b88688839d1d70ff5938bb126b53a05a5508cbc08`.
+- Expression extraction and stable local inlining now use the retained
+  Luau AST, exact authored selections, checked scalar operators and
+  lexical binding identities. Extract Local handles a complete single
+  initializer and stable subexpressions. Extract Function captures inputs
+  as parameters. Inline Local checks every authored use and refuses writes
+  and potentially shadowed inputs. The mutation overlay produced no inline
+  preview, and a repeated native query checked zero modules. LSP, API and
+  MCP returned identical read-only edits for all three actions. Each
+  applied fixture formatted, checked and built, then printed `12` twice
+  in stock Lua 5.1 and LuaJIT, matching the original. The 117 selected LSP
+  tests, 22 API tests, Clippy, docs build and AI tooling check passed. Two
+  cases moved to pass in the 640-case inventory, with zero new failures or
+  timeouts.
+  Evidence under `native-expression-refactors`:
+  `expression-result.json` SHA
+  `e6e56cb5cd48ef397db48cdcd847ca2cd019d32d92ddc3a72c7e1bbda394c953`.
+  `native-expression.json` SHA
+  `1912b7c0fa3f3692c9b918d4cf37acbe56444011b1c24eea84b6c3bd8054bbc0`.
+  `linked-tests.log` SHA
+  `24b359fec02edbe7ce062080fa1a225a47cbde5ca7b4e9aebe58c5b741a9ef83`.
+  `api-tests.log` SHA
+  `a7df7a64cf4561a78ea4c4f7a3aee1f298b359ac8bb891345a638ca77a83564e`.
+  `inventory-comparison.json` SHA
+  `f37c2dbe065bf6908f51c6bd4904eb5c789999b7a05964211f168fd0a9e48286`.

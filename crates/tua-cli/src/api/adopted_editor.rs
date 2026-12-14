@@ -53,7 +53,7 @@ impl AdoptedInputs {
             path,
             &[LuauQuery {
                 id: "actions".into(),
-                position: SourcePosition { line: 1, column: 1 },
+                position: range.map_or(SourcePosition { line: 1, column: 1 }, |range| range.start),
                 complete: false,
                 operation: Some(LuauEditorOperation::CodeActions),
                 options: range.map(|range| LuauEditorOptions {

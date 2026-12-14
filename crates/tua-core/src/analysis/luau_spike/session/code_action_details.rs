@@ -55,6 +55,97 @@ pub struct LuauCodeAction {
     pub edits: Vec<LuauCodeActionEdit>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum LuauExpressionRefactorKind {
+    ExtractLocal,
+    ExtractFunction,
+    InlineLocal,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauExpressionRefactor {
+    kind: LuauExpressionRefactorKind,
+    name: String,
+    edits: Vec<LuauCodeActionEdit>,
+}
+
+pub(super) fn validate_expression_refactors(
+    refactors: &[LuauExpressionRefactor],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    if refactors.is_empty() {
+        return Ok(());
+    }
+    if omission.is_some() || refactors.len() > 512 {
+        return Err(transport("Unqualified native expression refactors"));
+    }
+    let lines = AuthoredLines::new(source);
+    for refactor in refactors {
+        let valid_edit = |edit: &LuauCodeActionEdit| {
+            lines.contains(edit.span)
+                && edit.new_text.len() <= 8192
+                && !edit.new_text.contains('\0')
+        };
+        if !identifier(&refactor.name)
+            || !(2..=512).contains(&refactor.edits.len())
+            || !refactor.edits.iter().all(valid_edit)
+        {
+            return Err(transport("Invalid native expression refactor edit"));
+        }
+        let first = &refactor.edits[0];
+        let second = &refactor.edits[1];
+        let valid = match refactor.kind {
+            LuauExpressionRefactorKind::ExtractLocal => {
+                refactor.edits.len() == 2
+                    && first.span.start == first.span.end
+                    && first.span.end < second.span.start
+                    && second.span.start < second.span.end
+                    && first
+                        .new_text
+                        .trim_start()
+                        .starts_with(&format!("local {} = ", refactor.name))
+                    && second.new_text == refactor.name
+            }
+            LuauExpressionRefactorKind::ExtractFunction => {
+                refactor.edits.len() == 2
+                    && first.span.start == first.span.end
+                    && first.span.end < second.span.start
+                    && second.span.start < second.span.end
+                    && first
+                        .new_text
+                        .trim_start()
+                        .starts_with(&format!("local function {}(", refactor.name))
+                    && second.new_text.starts_with(&format!("{}(", refactor.name))
+                    && second.new_text.ends_with(')')
+            }
+            LuauExpressionRefactorKind::InlineLocal => {
+                first.span.start < first.span.end
+                    && first.span.start.1 == 0
+                    && first.new_text.is_empty()
+                    && second.new_text.starts_with('(')
+                    && second.new_text.ends_with(')')
+                    && refactor.edits[1..].iter().all(|edit| {
+                        first.span.end <= edit.span.start
+                            && edit.new_text == second.new_text
+                            && edit.span.source_slice(source) == Some(refactor.name.as_str())
+                    })
+            }
+        };
+        let mut spans = refactor
+            .edits
+            .iter()
+            .map(|edit| edit.span)
+            .collect::<Vec<_>>();
+        spans.sort_unstable();
+        if !valid || spans.windows(2).any(|pair| pair[0].end > pair[1].start) {
+            return Err(transport("Invalid native expression refactor shape"));
+        }
+    }
+    Ok(())
+}
+
 fn encloses(outer: LuauSpan, inner: LuauSpan) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
@@ -559,6 +650,7 @@ pub fn adopted_editor_code_actions(
         actions,
         asset_helper_rewrites,
         named_table_aliases,
+        expression_refactors,
         ..
     }) = analysis
         .queries
@@ -569,6 +661,30 @@ pub fn adopted_editor_code_actions(
     };
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
+        result.extend(expression_refactors.iter().filter_map(|refactor| {
+            let title = match refactor.kind {
+                LuauExpressionRefactorKind::ExtractLocal => "Extract local",
+                LuauExpressionRefactorKind::ExtractFunction => "Extract function",
+                LuauExpressionRefactorKind::InlineLocal => "Inline local",
+            };
+            let edits = refactor
+                .edits
+                .iter()
+                .map(|edit| {
+                    Some(TextEdit {
+                        path: path.to_path_buf(),
+                        span: lines.span(edit.span)?,
+                        new_text: edit.new_text.clone(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(action(
+                format!("{title} `{}`", refactor.name),
+                AssistKind::QuickFix,
+                path,
+                edits,
+            ))
+        }));
         result.extend(
             named_table_aliases
                 .iter()
