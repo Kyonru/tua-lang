@@ -298,8 +298,10 @@ Builtin loaders keep path suggestions while their strings are unfinished.
 
 Asset-path completion works in helpers such as `image "..."` and native LÖVE
 constructors such as `love.graphics.newImage("...")`. Suggestions are filtered
-by loader kind. Hover shows asset metadata, and diagnostics report missing
-files, unsupported formats, and loader mismatches. See
+by loader kind. Hover shows asset metadata, Go to Definition opens the
+indexed asset, and Find All References locates checked loader calls in the
+owning project. Diagnostics report missing files, unsupported formats, and
+loader mismatches. See
 [Language Server](lsp.md) for editor behavior and limitations.
 
 A local that holds a shader asset also checks the uniform names it is sent.

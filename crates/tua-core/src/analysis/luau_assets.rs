@@ -16,7 +16,8 @@ use crate::asset::{self, AssetLoaderKind, AssetMetadata, AssetValidationStatus};
 use crate::completion::context::{completion_context, CompletionContext};
 use crate::{
     Completion, CompletionKind, Definition, DefinitionKind, Diagnostic, DiagnosticCode,
-    DiagnosticSeverity, Hover, ProjectWorkspace, SourcePosition, SourceSpan,
+    DiagnosticSeverity, Hover, ProjectWorkspace, Reference, ReferenceKind, SourcePosition,
+    SourceSpan,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -223,16 +224,38 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<Definition> {
         let metadata = self.adopted_asset_metadata(analysis, workspace, position)?;
-        let path = self
-            .asset_index
-            .as_ref()?
-            .resolved_indexed_path(&metadata)?;
+        let path = self.indexed_asset_path(&metadata)?;
         let start = SourcePosition { line: 1, column: 1 };
         Some(Definition {
             path,
             kind: DefinitionKind::Asset,
             span: SourceSpan { start, end: start },
         })
+    }
+
+    pub fn indexed_asset_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
+        self.asset_index.as_ref()?.resolved_indexed_path(metadata)
+    }
+
+    /// Resolve source uses from the same checked loader facts as the asset inventory.
+    pub fn adopted_asset_references(
+        &self,
+        analysis: &LuauProjectAnalysis,
+        workspace: &ProjectWorkspace,
+        target: &Path,
+    ) -> Vec<Reference> {
+        let mut references = self
+            .adopted_asset_facts(analysis, workspace)
+            .into_iter()
+            .filter(|(_, _, asset)| asset == target)
+            .map(|(path, metadata, _)| Reference {
+                path,
+                span: metadata.span,
+                kind: ReferenceKind::Asset,
+            })
+            .collect();
+        super::sort_and_dedup_references(&mut references);
+        references
     }
 
     pub fn adopted_asset_completions(

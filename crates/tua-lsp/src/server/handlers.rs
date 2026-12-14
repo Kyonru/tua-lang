@@ -1212,6 +1212,33 @@ impl LspServer {
                                 );
                             }
                         }
+                        RequestKind::References => {
+                            match self.analysis.adopted_asset_references(
+                                &analysis,
+                                position,
+                                cancellation,
+                            ) {
+                                Ok(Some(references)) => {
+                                    let locations = references.into_iter().map(|reference| {
+                                        let source = self.analysis.luau_source_text(&reference.path)?;
+                                        Some(json!({
+                                            "uri": uri_from_path(&reference.path),
+                                            "range": lsp_range_for_source(source, reference.span),
+                                        }))
+                                    }).collect::<Option<Vec<_>>>();
+                                    return match locations {
+                                        Some(locations) => response(id, json!(locations)),
+                                        None => error_response(
+                                            id,
+                                            -32603,
+                                            "Missing current asset reference source".into(),
+                                        ),
+                                    };
+                                }
+                                Ok(None) => {}
+                                Err(error) => return adopted_error(id, error),
+                            }
+                        }
                         _ => {}
                     }
                     let Some(query) = analysis

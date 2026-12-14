@@ -8543,3 +8543,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `59fbd3377b33fd3b9528b8c04fcdda771871486e8013ee5cac693e7648e248d9`.
   `inventory-comparison.json` SHA
   `c6ac868f2ab4f555c9d2b64f0df15a05877b659594f3aabf53406e0e68a636ce`.
+- Find All References for a checked asset literal now uses the retained
+  project's asset loader facts and captured asset index. The adopted
+  stdio replay reaches the exact Sprite config, typed helper and stock
+  LÖVE caller spans. It preserves every other response in the domain
+  audit. The unmarked stock Lua control also reaches the unopened
+  caller. A repeat request checked zero modules. The linked coverage
+  excludes a shadowed helper and follows a plain Lua overlay through
+  edit and close. All 102 selected tests, focused Clippy and the docs
+  build passed. Asset navigation from a stock LuaJIT module containing
+  an opaque `1ULL` literal still needs its structural route. Sprite
+  field schema navigation also remains open.
+  Evidence under `native-stock-domain-navigation`:
+  `retained-assets.json` SHA
+  `9a184fddebab6bdec637e78130654ba06743d2d5bbd4a8a5618b8a5db9a82143`.
+  `unmarked-stock-references.json` SHA
+  `5e5d0379fb3a8f71113c2a6ac40fc19ffa0b6544a09caf3b5eed71b0ee11208e`.
+  `warm-references.json` SHA
+  `f5c6bc3b27bd800ffdc7a6d4707545787dd5c1cfe562792ec241171ee8286e96`.
+  `linked-tests.log` SHA
+  `4ff9ad26a2a51a6990729b30abd144b6d22f01273dda0f24f5c3b08bd58c39a9`.
+  `luajit-asset-navigation-open.json` SHA
+  `4942f6002b2422b86756f4547e0a97329e90e8cc0c644f14579b548bdd3214e6`.

@@ -973,38 +973,124 @@ print(add(2))
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_and_references_resolve_asset_paths() {
     let project = TempProject::new("asset-navigation");
     let main = r#"local player = image "assets/player.png"
+
+do
+  local function image(path)
+    return path
+  end
+  print(image("assets/player.png"))
+end
+
+return player
 "#;
     let ui = r#"local portrait = love.graphics.newImage("assets/player.png")
+return portrait
 "#;
 
-    project.write("tua.toml", "source = \".\"\n");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = '.'\ntarget = 'love11-luajit'\n",
+    );
     project.write("main.tua", main);
     project.write("ui.lua", ui);
     project.write("assets/player.png", "");
+    project.write("assets/other.png", "");
 
     let main_uri = project.uri_for("main.tua");
     let ui_uri = project.uri_for("ui.lua");
     let asset_uri = project.uri_for("assets/player.png");
-    let output = run_messages(vec![
-        initialize_with_root(1, project.uri()),
-        did_open(&main_uri, main),
-        definition_request(2, &main_uri, main, "assets/player.png", 0),
-        references_request(3, &main_uri, main, "assets/player.png", 0, true),
-    ]);
-    let definition = &response_with_id(&output, 2)["result"];
-    let references = response_with_id(&output, 3)["result"]
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(definition_request(
+        2,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+    ));
+    server.send(references_request(
+        3,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        true,
+    ));
+    let definition = &response_with_id(server.output(), 2)["result"];
+    let references = response_with_id(server.output(), 3)["result"]
         .as_array()
         .expect("asset references should be an array");
 
     assert_eq!(definition["uri"], asset_uri);
-    assert_eq!(definition["range"]["start"]["line"], 0);
-    assert_eq!(definition["range"]["start"]["character"], 0);
+    assert_eq!(
+        definition["range"]["start"],
+        json!({"line": 0, "character": 0})
+    );
     assert_eq!(references.len(), 2);
-    assert_reference_texts_for_uri(&output, 3, &main_uri, main, ["\"assets/player.png\""]);
-    assert_reference_texts_for_uri(&output, 3, &ui_uri, ui, ["\"assets/player.png\""]);
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(server.output(), 3, &ui_uri, ui, [r#""assets/player.png""#]);
+
+    let edited = ui.replace("assets/player.png", "assets/other.png");
+    server.send(did_open(&ui_uri, &edited));
+    server.send(references_request(
+        4,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 4);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(1), "{reply}");
+    assert_reference_texts_for_uri(
+        server.output(),
+        4,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    server.send(references_request(
+        5,
+        &ui_uri,
+        &edited,
+        "assets/other.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 5);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(1), "{reply}");
+    assert_reference_texts_for_uri(
+        server.output(),
+        5,
+        &ui_uri,
+        &edited,
+        [r#""assets/other.png""#],
+    );
+
+    server.send(did_close(&ui_uri));
+    server.send(references_request(
+        6,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"],
+        response_with_id(server.output(), 3)["result"]
+    );
 }
 
 #[test]

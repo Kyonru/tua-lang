@@ -1053,6 +1053,46 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_asset_references(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        position: SourcePosition,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Option<Vec<tua_core::Reference>>, LuauError> {
+        let Some(workspace) = self.luau_workspace_for_path(&analysis.analysis.entry) else {
+            return Ok(None);
+        };
+        let Some(metadata) = self
+            .core
+            .adopted_asset_metadata(analysis, workspace, position)
+        else {
+            return Ok(None);
+        };
+        let Some(target) = self.core.indexed_asset_path(&metadata) else {
+            return Ok(Some(Vec::new()));
+        };
+        let inputs = self
+            .luau_inputs
+            .get(workspace.root())
+            .ok_or_else(|| LuauError::Transport("Missing adopted asset workspace inputs".into()))?;
+        let qualified = self.qualify_asset_workspace(inputs, cancellation)?;
+        let references = qualified.map_or_else(Vec::new, |analysis| {
+            let mut references = self
+                .core
+                .adopted_asset_references(&analysis, workspace, &target);
+            references.retain(|reference| {
+                self.owning_workspace(&reference.path)
+                    .is_some_and(|owner| owner.root() == workspace.root())
+            });
+            references
+        });
+        if cancellation.is_cancelled() {
+            return Err(LuauError::Cancelled);
+        }
+        Ok(Some(references))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_module_graphs(
         &self,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
