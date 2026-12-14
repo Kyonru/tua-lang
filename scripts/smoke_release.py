@@ -8,16 +8,21 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 
 
-def smoke(binary: Path, version: str, project: Path, luau: bool = False) -> None:
+def smoke(binary: Path, version: str, project: Path) -> None:
     binary.chmod(0o755)
     result = subprocess.run([str(binary), "--version"], check=True, capture_output=True, text=True, timeout=15)
     if result.stdout.strip() != f"tua {version}":
         raise ValueError("packaged server version mismatch")
     project.mkdir()
     subprocess.run([str(binary), "init"], cwd=project, check=True, timeout=15)
+    config = project / "tua.toml"
+    with config.open("rb") as handle:
+        if tomllib.load(handle).get("language") != "luau":
+            raise ValueError("packaged server did not initialize a Luau project")
     (project / "src/main.tua").write_text("local count: number = 1\nprint(count)\n", encoding="utf-8")
     for command in ["check", "build"]:
         subprocess.run([str(binary), command], cwd=project, check=True, timeout=30)
@@ -25,15 +30,15 @@ def smoke(binary: Path, version: str, project: Path, luau: bool = False) -> None
         raise ValueError("packaged server did not produce Lua")
     (project / "src/main.tua").write_text('local count: number = "wrong"\n', encoding="utf-8")
     result = subprocess.run([str(binary), "check"], cwd=project, capture_output=True, timeout=30)
-    if result.returncode == 0 or b"TL1003" not in result.stderr:
-        raise ValueError("packaged server failed to diagnose an invalid program")
+    if result.returncode == 0 or b"TL1100" not in result.stderr:
+        raise ValueError("packaged server failed to report an upstream type error")
 
-    if not luau:
-        return
+    config.write_text('source = "src"\nout = "build"\n', encoding="utf-8")
+    result = subprocess.run([str(binary), "check"], cwd=project, capture_output=True, timeout=30)
+    if result.returncode == 0 or b"requires explicit Luau adoption" not in result.stderr:
+        raise ValueError("packaged server did not require adoption for unmarked typed source")
 
-    # The preview retains explicit legacy compatibility, but the same
-    # installed binary must actually select the upstream backend by marker.
-    (project / "tua.toml").write_text(
+    config.write_text(
         'language = "luau"\nsource = "src"\nout = "build"\ntarget = "lua51"\n',
         encoding="utf-8",
     )
@@ -59,7 +64,7 @@ def smoke(binary: Path, version: str, project: Path, luau: bool = False) -> None
     )
     result = subprocess.run([str(binary), "check"], cwd=project, capture_output=True, timeout=30)
     if result.returncode == 0 or b"TL1100" not in result.stderr:
-        raise ValueError("packaged preview failed actual upstream type checking")
+        raise ValueError("packaged server failed cross-module type checking")
 
 
 def verify_native_notices(read, prefix: str) -> dict[str, bytes]:
@@ -92,7 +97,6 @@ def main() -> None:
     parser.add_argument("--vsix", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--target", required=True)
-    parser.add_argument("--luau", action="store_true", help="exercise explicitly adopted native programs and notices")
     args = parser.parse_args()
     executable = "tua.exe" if os.name == "nt" else "tua"
     member = f"tua-{args.version}-{args.target}/{executable}"
@@ -101,7 +105,7 @@ def main() -> None:
             if archive.testzip() is not None:
                 raise ValueError("corrupt server archive")
             standalone = archive.read(member)
-            standalone_notices = verify_native_notices(archive.read, f"tua-{args.version}-{args.target}/") if args.luau else {}
+            standalone_notices = verify_native_notices(archive.read, f"tua-{args.version}-{args.target}/")
     else:
         with tarfile.open(args.archive) as archive:
             info = archive.getmember(member)
@@ -113,7 +117,7 @@ def main() -> None:
                 if not info.isfile():
                     raise ValueError(f"invalid native notice member {name}")
                 return archive.extractfile(info).read()
-            standalone_notices = verify_native_notices(read_member, f"tua-{args.version}-{args.target}/") if args.luau else {}
+            standalone_notices = verify_native_notices(read_member, f"tua-{args.version}-{args.target}/")
     with zipfile.ZipFile(args.vsix) as archive:
         if archive.testzip() is not None:
             raise ValueError("corrupt VSIX")
@@ -122,7 +126,7 @@ def main() -> None:
             raise ValueError("VSIX version mismatch")
         archive.getinfo("extension/" + manifest["main"].removeprefix("./"))
         bundled = archive.read("extension/bin/" + executable)
-        bundled_notices = verify_native_notices(archive.read, "extension/") if args.luau else {}
+        bundled_notices = verify_native_notices(archive.read, "extension/")
     if standalone_notices != bundled_notices:
         raise ValueError("standalone and VSIX native notices differ")
     if standalone != bundled:
@@ -135,7 +139,7 @@ def main() -> None:
             folder.mkdir()
             binary = folder / executable
             binary.write_bytes(contents)
-            smoke(binary, args.version, folder / "project", args.luau)
+            smoke(binary, args.version, folder / "project")
     print("Packaged standalone and VSIX servers passed")
 
 

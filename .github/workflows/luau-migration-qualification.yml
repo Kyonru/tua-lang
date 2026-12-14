@@ -205,7 +205,7 @@ jobs:
           python3 scripts/smoke_release.py \
             --archive "dist/tua-$version-$TARGET.$SUFFIX" \
             --vsix "dist/tua-$version-$VSCE_TARGET.vsix" \
-            --version "$version" --target "$TARGET" --luau
+            --version "$version" --target "$TARGET"
 
       - name: Prepare pinned VS Code for the installed test
         id: prepare-editor

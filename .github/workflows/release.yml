@@ -146,7 +146,7 @@ jobs:
           python3 scripts/smoke_release.py \
             --archive "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.target }}.${suffix}" \
             --vsix "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix" \
-            --version "${{ needs.validate.outputs.version }}" --target "${{ matrix.target }}" --luau
+            --version "${{ needs.validate.outputs.version }}" --target "${{ matrix.target }}"
       - name: Install and exercise packaged VSIX
         if: runner.os == 'Linux'
         env:

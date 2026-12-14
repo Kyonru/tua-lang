@@ -315,7 +315,7 @@ For a local non-publishing preview, `scripts/package_release.py archive
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices
 with `scripts/native_distribution.py` and the MPL formatter sources with
 `scripts/formatter_sources.py` in the corresponding platform VSIX.
-`scripts/smoke_release.py --luau` compares identical native notice and
+`scripts/smoke_release.py` compares identical native notice and
 binary bytes and checks an actual mixed-suffix standard project in each
 extracted artifact. The manual non-publishing qualification workflow
 preserves the four development host targets; unexecuted hosts remain open.

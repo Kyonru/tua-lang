@@ -10225,3 +10225,21 @@ qualification, and M8 requires a replay using its final HEAD.
   `5a7791973445c811bf807e525ab6dab2addabed9561295c67d830643425d04f6`,
   and `rustsec-updated-fuzz.log` SHA
   `cbc0ad1513cca183885a472e67d858b13d2eeb064448b069f0f37f0b2e7db67f`.
+
+### Qualify the release smoke against the retired engine
+
+- Exact `631a2acf` passed all 53 buildable canonical projects and the
+  diagnostic-only lint project. The release smoke harness exposed a stale
+  `TL1003` expectation for a fresh project, which now selects Luau from
+  `tua init`. Both distribution workflows now require native inventories
+  and exercise the same standard-Luau paths.
+- The corrected harness passed on the extracted Apple silicon standalone
+  archive and VSIX from that revision. It checks the fresh Luau marker,
+  native type errors, unmarked typed-source refusal, mixed-suffix build and
+  formatting, stock Lua emission, module identity, and checked types from
+  the required module. The release tooling tests, version drift, screenshot
+  integrity and docs validation passed.
+- Under `retirement/final-631a2acf`, `canonical/report.json` SHA
+  `9f55a951eb8d66995e366923310aeeb7437b277ad656787f9baba1c8b11908fd`,
+  and `apple-silicon/updated-package-smoke.log` SHA
+  `d1b3e6a21303eb9657730d449a3caa5aedeb72a902ca658067ffd5f204b040b7`.
