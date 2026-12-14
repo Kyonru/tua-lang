@@ -1,6 +1,4 @@
-use std::path::Path;
-
-use crate::{folding_ranges_tua_source, FoldingRangeKind};
+use super::{folding_ranges_source, FoldingRangeKind};
 
 #[test]
 fn folding_ranges_include_nested_functions_and_table_constructors() {
@@ -17,8 +15,7 @@ local function outer()
   end
 end
 "#;
-    let ranges = folding_ranges_tua_source(Path::new("src/main.tua"), source)
-        .expect("folding ranges should be recoverable");
+    let ranges = folding_ranges_source(source, &[]);
 
     assert!(ranges.iter().any(|range| {
         range.kind == FoldingRangeKind::Table
@@ -52,8 +49,7 @@ if typing ~= "" then
   end
 end
 "#;
-    let ranges = folding_ranges_tua_source(Path::new("src/main.tua"), source)
-        .expect("folding ranges should be recoverable");
+    let ranges = folding_ranges_source(source, &[]);
 
     assert!(ranges.iter().any(|range| {
         range.kind == FoldingRangeKind::Function
@@ -77,8 +73,7 @@ type Player = {
   name: string,
 }
 "#;
-    let ranges = folding_ranges_tua_source(Path::new("src/main.tua"), source)
-        .expect("folding ranges should be recoverable");
+    let ranges = folding_ranges_source(source, &[]);
 
     assert!(ranges.iter().any(|range| {
         range.kind == FoldingRangeKind::Comment
@@ -100,8 +95,7 @@ fn folding_ranges_are_stable_for_incomplete_sources() {
 local config = {
   hp = 10,
 "#;
-    let ranges = folding_ranges_tua_source(Path::new("src/main.tua"), source)
-        .expect("incomplete source should still produce best-effort folds");
+    let ranges = folding_ranges_source(source, &[]);
 
     assert!(ranges.iter().any(|range| {
         range.kind == FoldingRangeKind::Comment

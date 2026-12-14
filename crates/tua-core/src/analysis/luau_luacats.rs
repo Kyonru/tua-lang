@@ -2304,14 +2304,7 @@ fn parse_luacats_source(
     if require_annotations && !has_type_contract(&docs) {
         return Err(LuaCatsIssue::NoContract);
     }
-    Ok(ParsedSource::from_raw_and_typed(
-        raw,
-        crate::TypedSourceModel {
-            lua_doc_annotations: docs.annotations,
-            lua_doc_diagnostics: docs.diagnostics,
-            ..crate::TypedSourceModel::default()
-        },
-    ))
+    Ok(ParsedSource::with_docs(raw, docs))
 }
 
 fn project_parsed_interface(
@@ -2748,14 +2741,7 @@ pub(crate) fn project_generated_data(
     if !has_data_type(&docs) {
         return Ok(Vec::new());
     }
-    let parsed = ParsedSource::from_raw_and_typed(
-        raw,
-        crate::TypedSourceModel {
-            lua_doc_annotations: docs.annotations,
-            lua_doc_diagnostics: docs.diagnostics,
-            ..crate::TypedSourceModel::default()
-        },
-    );
+    let parsed = ParsedSource::with_docs(raw, docs);
     let mut extractor = Extractor::new(&parsed, source);
     extractor.collect_declarations()?;
     let mut insertions = BTreeMap::<usize, String>::new();
@@ -2838,14 +2824,7 @@ pub(crate) fn project_builtin_luacats_definitions(
         },
     );
     let raw = crate::parse_raw_lua_source(path, source).map_err(LuaCatsIssue::Parse)?;
-    let parsed = ParsedSource::from_raw_and_typed(
-        raw,
-        crate::TypedSourceModel {
-            lua_doc_annotations: docs.annotations,
-            lua_doc_diagnostics: docs.diagnostics,
-            ..crate::TypedSourceModel::default()
-        },
-    );
+    let parsed = ParsedSource::with_docs(raw, docs);
     let mut extractor = Extractor::new(&parsed, source);
     // Collect declarations and source-backed top-level bindings. No body
     // type inference, environment construction or project solver is used.

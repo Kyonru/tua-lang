@@ -610,7 +610,7 @@ fn plain_catalog(path: &Path, source: &str) -> Option<ParsedSource> {
     (source.len() <= 1_048_576)
         .then(|| crate::parse_raw_lua_source(path, source).ok())
         .flatten()
-        .map(|raw| ParsedSource::from_raw_and_typed(raw, crate::TypedSourceModel::default()))
+        .map(|raw| ParsedSource::with_docs(raw, crate::LuaDocParseResult::default()))
 }
 
 fn shape(value: &CatalogValue) -> LuauI18nShape {

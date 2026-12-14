@@ -869,27 +869,6 @@ pub(crate) fn argument_field_context(
     Some((key, active.to_owned(), used))
 }
 
-pub(crate) fn function_accepts_key(parsed: &ParsedSource, name: &str, parameter: usize) -> bool {
-    if parsed
-        .type_aliases
-        .iter()
-        .any(|alias| alias.name == KEY_TYPE)
-    {
-        return false;
-    }
-    parsed.function_annotations.iter().any(|function| {
-        function
-            .name
-            .as_deref()
-            .is_some_and(|candidate| candidate == name || candidate.ends_with(&format!(".{name}")))
-            && function
-                .signature_parameters
-                .get(parameter)
-                .and_then(|parameter| parameter.ty.as_ref())
-                .is_some_and(|ty| matches!(ty, crate::TuaType::Named(alias) if alias == KEY_TYPE))
-    })
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct KeyUse {
     pub key: String,

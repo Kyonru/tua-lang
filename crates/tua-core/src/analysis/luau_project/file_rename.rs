@@ -27,7 +27,7 @@ fn stock_lua_require_sites(path: &Path, text: &str) -> Result<Vec<LuauRequireSit
             path.display()
         ))
     })?;
-    let parsed = crate::ParsedSource::from_raw_and_typed(raw, crate::TypedSourceModel::default());
+    let parsed = crate::ParsedSource::with_docs(raw, crate::LuaDocParseResult::default());
     stock_require_sites_from_parsed(&parsed, text)
 }
 

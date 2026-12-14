@@ -84,21 +84,12 @@ pub fn discover_tests(parsed: &ParsedSource) -> TestDiscovery {
                         .ok()?;
                 (!name.is_empty()).then_some(name)
             });
-            let Some(origin) = self.parsed.raw.parser_position_origin(start) else {
-                return;
-            };
-            let Some(end) = self
-                .parsed
-                .raw
-                .parser_position_origin(SourcePosition::from_full_moon(end))
-            else {
-                return;
-            };
+            let end = SourcePosition::from_full_moon(end);
             self.registrations.push(Registration {
                 name,
                 kind,
-                start: origin.source_position,
-                end: end.source_position,
+                start,
+                end,
             });
         }
     }
@@ -170,7 +161,7 @@ describe(dynamic_name, function() it('unknown parent', function() end) end)
 local it = function(...) end
 it('shadow', function() end)
 "#;
-        let parsed = crate::parse_tua_source("spec.tua", source).unwrap();
+        let parsed = crate::parse_lua_source("spec.lua", source).unwrap();
         let cases = super::discover_test_cases(&parsed);
         assert_eq!(cases.len(), 2);
         assert_eq!(cases[0].full_name, "math #unit positive works [1]");
@@ -193,13 +184,8 @@ end)
 local describe = function(...) end
 describe("shadowed", function() end)
 "#;
-        for lua in [false, true] {
-            let parsed = if lua {
-                crate::parse_lua_source("spec.lua", source)
-            } else {
-                crate::parse_tua_source("spec.tua", source)
-            }
-            .unwrap();
+        {
+            let parsed = crate::parse_lua_source("spec.lua", source).unwrap();
             let discovery = super::discover_tests(&parsed);
             assert_eq!(discovery.suites.len(), 3);
             assert_eq!(discovery.suites[0].full_name, "outer [x]");
@@ -224,7 +210,7 @@ describe("shadowed", function() end)
   it("works\065", function() end)
 end)
 "#;
-        let parsed = crate::parse_tua_source("spec.tua", source).unwrap();
+        let parsed = crate::parse_lua_source("spec.lua", source).unwrap();
         let cases = super::discover_test_cases(&parsed);
         assert_eq!(cases.len(), 1);
         assert_eq!(cases[0].full_name, "math\n worksA");

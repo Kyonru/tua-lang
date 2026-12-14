@@ -1187,7 +1187,7 @@ mod tests {
         let rendered = render(&output, &output);
         assert_eq!(rendered, "local value = not ready and fallback or nil");
         assert_eq!(tokenize(&rendered).unwrap(), output);
-        crate::parse_tua_source("renderer.tua", format!("{rendered}\nreturn value\n"))
+        crate::parse_lua_source("renderer.lua", format!("{rendered}\nreturn value\n"))
             .expect("rendered keyword statement should parse");
 
         let returns = vec![

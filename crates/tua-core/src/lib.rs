@@ -7,7 +7,6 @@ mod builtin_catalog;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
-mod classes;
 pub mod code_action;
 pub mod code_lens;
 pub mod completion;
@@ -104,10 +103,7 @@ pub use diagnostic::{
     format_diagnostics_for_cli, Diagnostic, DiagnosticCategory, DiagnosticCode,
     DiagnosticRelatedInformation, DiagnosticSeverity,
 };
-pub use document_symbol::{
-    document_symbols_parsed_source, document_symbols_parsed_source_with_hir,
-    document_symbols_tua_source, DocumentSymbol, DocumentSymbolKind,
-};
+pub use document_symbol::{document_symbols_parsed_source, DocumentSymbol, DocumentSymbolKind};
 pub use ecs::{
     EcsAccessKind, EcsComponent, EcsComponentField, EcsComponentUse, EcsGraph, EcsInsight,
     EcsInsightKind, EcsQuery, EcsQueryKind, EcsSystem,
@@ -115,9 +111,7 @@ pub use ecs::{
 pub use emit::{LoweringKind, LuaEmission, LuaLineProvenance};
 #[cfg(any(test, feature = "test-fixture"))]
 pub use fixture::{Fixture, FixtureExpectation, FixtureFile, FixtureMarker, FixtureTempDir};
-pub use folding_range::{
-    folding_ranges_parsed_source, folding_ranges_tua_source, FoldingRange, FoldingRangeKind,
-};
+pub use folding_range::{folding_ranges_parsed_source, FoldingRange, FoldingRangeKind};
 pub use formatter::{
     format_source, format_source_on_type, format_source_range, FormatOptions, IndentStyle,
     LineEnding, QuoteStyle,
@@ -148,24 +142,20 @@ pub use model_completion::{
     ModelCompletionValidationRequest, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_COMPLETION_BYTES,
     MAX_MODEL_COMPLETION_LINES, MAX_MODEL_CONTEXT_BYTES,
 };
-pub use module_link::{module_links_tua_source, ModuleLink, ModuleSpecifierKind};
+pub use module_link::ModuleLink;
 pub use module_path_index::ProjectModuleWorkspace;
 pub use object_pool::{
     ObjectPoolGraph, ObjectPoolGraphInsight, ObjectPoolGraphOperation, ObjectPoolGraphPool,
     ObjectPoolInsightKind, ObjectPoolOperationKind,
 };
 pub use parser::{
-    extract_lua_source_model, extract_tua_source_model, normalize_tua_source,
     parse_lua_doc_annotations, parse_lua_doc_annotations_with_options, parse_lua_source,
-    parse_raw_lua_source, parse_raw_tua_source, parse_tua_source, CompoundAssignment,
-    CompoundAssignmentTarget, CompoundOperator, FunctionAnnotation, FunctionTypeParameter,
-    LocalAnnotation, LuaDocAlias, LuaDocAnnotation, LuaDocAnnotationKind, LuaDocAs, LuaDocCast,
-    LuaDocClass, LuaDocDeprecated, LuaDocDiagnostic, LuaDocEnum, LuaDocField, LuaDocGeneric,
-    LuaDocGenericParameter, LuaDocMeta, LuaDocModule, LuaDocNoDiscard, LuaDocParam,
-    LuaDocParseOptions, LuaDocParseResult, LuaDocReturn, LuaDocReturnType, LuaDocTypeAnnotation,
-    LuaDocVersion, NormalizedSource, ParameterAnnotation, ParameterDefault, ParameterOptional,
-    ParsedLanguage, ParsedSource, RawParsedSource, SourcePosition, SourceSpan, TableFieldType,
-    TuaType, TypeAlias, TypeAliasKind, TypeImport, TypeImportBinding, TypedSourceModel,
+    parse_raw_lua_source, FunctionTypeParameter, LuaDocAlias, LuaDocAnnotation,
+    LuaDocAnnotationKind, LuaDocAs, LuaDocCast, LuaDocClass, LuaDocDeprecated, LuaDocDiagnostic,
+    LuaDocEnum, LuaDocField, LuaDocGeneric, LuaDocGenericParameter, LuaDocMeta, LuaDocModule,
+    LuaDocNoDiscard, LuaDocParam, LuaDocParseOptions, LuaDocParseResult, LuaDocReturn,
+    LuaDocReturnType, LuaDocTypeAnnotation, LuaDocVersion, ParsedLanguage, ParsedSource,
+    RawParsedSource, SourcePosition, SourceSpan, TableFieldType, TuaType,
 };
 pub use project::project_description;
 pub use project_model::ProjectTypeLibrary;
@@ -183,9 +173,7 @@ pub use scope::{
     ScopeDeclarationKind, ScopeGlobal, ScopeGlobalKind, ScopeMap, ScopeReference, ScopeResolution,
     ScopeSymbolId,
 };
-pub use selection_range::{
-    selection_ranges_parsed_source, selection_ranges_tua_source, SelectionRange,
-};
+pub use selection_range::{selection_ranges_parsed_source, SelectionRange};
 pub use semantic_token::{SemanticToken, SemanticTokenKind, SemanticTokenModifier};
 pub use signal::{
     SignalGraph, SignalGraphCall, SignalGraphCallRole, SignalGraphEvent, SignalGraphParameter,
@@ -196,9 +184,7 @@ pub use vfs::{
     ModulePathSeparator, VfsFile, VfsFileId, VfsOptions, VfsSnapshot, VfsSourceKind,
     VfsSourceVersion, VirtualFileSystem,
 };
-pub use workspace_symbol::{
-    workspace_symbols_from_dir, workspace_symbols_from_files, WorkspaceSymbol, WorkspaceSymbolKind,
-};
+pub use workspace_symbol::{WorkspaceSymbol, WorkspaceSymbolKind};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

@@ -5,7 +5,7 @@ use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::parse_tua_source;
+use crate::parse_lua_source;
 
 struct TempProject {
     path: PathBuf,
@@ -63,7 +63,7 @@ local fontImage = love.graphics.newImageFont("assets/font.png", "abc")
 local soundData = love.sound.newSoundData("assets/jump.wav")
 local video = love.graphics.newVideo("assets/intro.ogv")
 "#;
-    let path = temp.write("src/main.tua", source);
+    let path = temp.write("src/main.lua", source);
 
     temp.write("assets/player.png", png_header(32, 16));
     temp.write("assets/font.png", png_header(8, 8));
@@ -74,7 +74,7 @@ local video = love.graphics.newVideo("assets/intro.ogv")
     temp.write("assets/ui.ttf", b"placeholder");
     temp.write("assets/wave.glsl", b"placeholder");
 
-    let parsed = parse_tua_source(&path, source).expect("source should parse");
+    let parsed = parse_lua_source(&path, source).expect("source should parse");
     let assets = collect_asset_metadata(&parsed, std::slice::from_ref(&temp.path));
 
     assert_eq!(assets.len(), 13);
@@ -187,11 +187,11 @@ fn finds_asset_metadata_at_source_position() {
     let temp = TempProject::new("position");
     let source = r#"local player = image "assets/player.png"
 "#;
-    let path = temp.write("src/main.tua", source);
+    let path = temp.write("src/main.lua", source);
 
     temp.write("assets/player.png", b"placeholder");
 
-    let parsed = parse_tua_source(&path, source).expect("source should parse");
+    let parsed = parse_lua_source(&path, source).expect("source should parse");
     let assets = collect_asset_metadata(&parsed, std::slice::from_ref(&temp.path));
     let asset = asset_at_position(
         &assets,
@@ -210,11 +210,11 @@ fn indexed_validation_reports_canonical_path_casing() {
     let temp = TempProject::new("path-case");
     let source = r#"local player = image "Assets/Player.PNG"
 "#;
-    let path = temp.write("src/main.tua", source);
+    let path = temp.write("src/main.lua", source);
 
     temp.write("assets/player.png", b"placeholder");
 
-    let parsed = parse_tua_source(&path, source).expect("source should parse");
+    let parsed = parse_lua_source(&path, source).expect("source should parse");
     let index = AssetIndex::from_roots(std::slice::from_ref(&temp.path));
     let assets =
         collect_asset_metadata_with_index(&parsed, std::slice::from_ref(&temp.path), Some(&index));
@@ -225,44 +225,6 @@ fn indexed_validation_reports_canonical_path_casing() {
     assert_eq!(
         resolved_asset_path(asset, std::slice::from_ref(&temp.path), Some(&index)),
         Some(temp.path.join("assets/player.png"))
-    );
-}
-
-#[test]
-fn collects_sprite_image_asset_metadata() {
-    let temp = TempProject::new("sprite-metadata");
-    let source = r#"local Player = spriteSheet({
-  image = "assets/player.png",
-  frame = { width = 16, height = 16 },
-  animations = {
-    idle = { from = 0, to = 3, fps = 8 },
-  },
-})
-"#;
-    let path = temp.write("src/sprites.tua", source);
-
-    temp.write("assets/player.png", png_header(32, 16));
-
-    let parsed = parse_tua_source(&path, source).expect("sprite source should parse");
-    let assets = collect_asset_metadata(&parsed, std::slice::from_ref(&temp.path));
-    let asset = assets
-        .iter()
-        .find(|asset| asset.relative_path == "assets/player.png")
-        .expect("sprite image should be collected as asset metadata");
-
-    assert_eq!(asset.kind, AssetLoaderKind::Image);
-    assert_eq!(asset.status, AssetValidationStatus::Valid);
-    assert_eq!(asset.dimensions, Some((32, 16)));
-    assert_eq!(
-        asset_at_position(
-            &assets,
-            SourcePosition {
-                line: 2,
-                column: 11
-            },
-        )
-        .map(|asset| asset.relative_path.as_str()),
-        Some("assets/player.png")
     );
 }
 

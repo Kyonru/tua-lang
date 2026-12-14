@@ -1,18 +1,17 @@
-use std::path::Path;
-
+use super::selection_ranges_parsed_source;
 use crate::source_text::position_at;
-use crate::{selection_ranges_tua_source, SelectionRange, SourceSpan};
+use crate::{SelectionRange, SourceSpan};
 
 #[test]
 fn selection_range_grows_from_identifier_to_field_chain_statement_and_block() {
     let source = r#"
-local function update(player: Player)
+local function update(player)
   player.hp = player.hp - 1
 end
 "#;
     let position = position_at(source, "hp =");
-    let ranges = selection_ranges_tua_source(Path::new("src/main.tua"), source, &[position])
-        .expect("selection ranges should be recoverable");
+    let parsed = crate::parse_lua_source("src/main.lua", source).unwrap();
+    let ranges = selection_ranges_parsed_source(&parsed, &[position]);
     let range = ranges[0]
         .as_ref()
         .expect("position should have a selection range");
@@ -30,8 +29,8 @@ end
 fn selection_range_returns_line_scope_for_non_identifier_positions() {
     let source = "local value = {\n  hp = 10,\n}\n";
     let position = position_at(source, "= 10");
-    let ranges = selection_ranges_tua_source(Path::new("src/main.tua"), source, &[position])
-        .expect("selection ranges should be recoverable");
+    let parsed = crate::parse_lua_source("src/main.lua", source).unwrap();
+    let ranges = selection_ranges_parsed_source(&parsed, &[position]);
     let range = ranges[0]
         .as_ref()
         .expect("position should have a selection range");

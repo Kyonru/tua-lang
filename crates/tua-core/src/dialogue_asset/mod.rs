@@ -217,20 +217,6 @@ pub(crate) fn character_imports(source: &str) -> Vec<CharacterImport> {
         .collect()
 }
 
-pub(crate) fn character_module_specifiers(
-    source: &str,
-) -> Vec<crate::module_link::ModuleSpecifierLiteral> {
-    character_imports(source)
-        .into_iter()
-        .map(|import| crate::module_link::ModuleSpecifierLiteral {
-            module: import.module.value,
-            span: import.module.span,
-            kind: crate::module_link::ModuleSpecifierKind::Require,
-            type_only: false,
-        })
-        .collect()
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogueSource {
     pub rich_text: bool,
@@ -1123,18 +1109,4 @@ impl Parser<'_> {
             Err(self.diagnostics)
         }
     }
-}
-
-// A validated asset has a typed export but no Lua symbols or executable body.
-// Dedicated dialogue queries will use the authored model, never generated offsets.
-pub(crate) fn parse_module_source(
-    path: &Path,
-    source: &str,
-) -> Result<crate::ParsedSource, Vec<Diagnostic>> {
-    // Syntax diagnostics and the authored model are cached separately by analysis.
-    // Keep an opaque Lua body even during incomplete edits, so dependency edges
-    // and typed asset exports remain available without inventing Lua symbols.
-    let mut parsed = crate::parse_lua_source(path, "return {}")?;
-    parsed.dialogue_imports = character_imports(source);
-    Ok(parsed)
 }

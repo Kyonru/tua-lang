@@ -10,30 +10,9 @@ pub struct ModuleLink {
     pub target: PathBuf,
 }
 
-pub fn module_links_tua_source(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-) -> Vec<ModuleLink> {
-    let path = path.as_ref();
-    let source = source.into();
-    let Ok(project_model) = ProjectModel::load_for_path(path) else {
-        return Vec::new();
-    };
-    let literals = if path.extension().is_some_and(|ext| ext == "tdialogue") {
-        crate::dialogue_asset::character_module_specifiers(&source)
-    } else {
-        module_specifier_literals(&source)
-    };
-
-    resolve_module_specifier_literals(path, &literals, &project_model).links
-}
-
 /// Resolves already-extracted literals against a caller-owned project model.
 ///
-/// Unlike [`module_links_tua_source`], this never discovers or loads project
-/// configuration. Resolution through the supplied model may still probe the
-/// filesystem, so background callers should store this result and request-time
-/// code should consume that stored value rather than call this function.
+/// The model supplies the source and require roots for stock Lua.
 pub(crate) fn resolve_module_specifier_literals(
     path: &Path,
     literals: &[ModuleSpecifierLiteral],
@@ -42,18 +21,7 @@ pub(crate) fn resolve_module_specifier_literals(
     let links = literals
         .iter()
         .filter_map(|literal| {
-            let target = if literal.type_only {
-                project_model.resolve_type_imported_module(path, &literal.module)
-            } else {
-                match literal.kind {
-                    ModuleSpecifierKind::Require => {
-                        project_model.resolve_required_module(path, &literal.module)
-                    }
-                    ModuleSpecifierKind::Import => {
-                        project_model.resolve_imported_module(path, &literal.module)
-                    }
-                }
-            }?;
+            let target = project_model.resolve_required_module(path, &literal.module)?;
 
             Some(ModuleLink {
                 span: literal.span,
@@ -78,9 +46,7 @@ pub(crate) struct ResolvedModuleSpecifiers {
 
 #[cfg(test)]
 pub(crate) fn require_module_at_position(source: &str, position: SourcePosition) -> Option<String> {
-    module_specifier_at_position(source, position)
-        .filter(|literal| literal.kind == ModuleSpecifierKind::Require)
-        .map(|literal| literal.module)
+    module_specifier_at_position(source, position).map(|literal| literal.module)
 }
 
 pub(crate) fn module_specifier_at_position(
@@ -92,30 +58,9 @@ pub(crate) fn module_specifier_at_position(
         .find(|literal| contains_position(literal.span, position))
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum ModuleSpecifierKind {
-    Require,
-    Import,
-}
-
-impl ModuleSpecifierKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Require => "require",
-            Self::Import => "import",
-        }
-    }
-
-    fn call_name(self) -> &'static str {
-        self.label()
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ModuleSpecifierLiteral {
     pub module: String,
-    pub kind: ModuleSpecifierKind,
-    pub type_only: bool,
     pub span: SourceSpan,
 }
 
@@ -123,8 +68,6 @@ impl ModuleSpecifierLiteral {
     fn identity(&self) -> ModuleSpecifierIdentity {
         ModuleSpecifierIdentity {
             module: self.module.clone(),
-            kind: self.kind,
-            type_only: self.type_only,
         }
     }
 }
@@ -132,8 +75,6 @@ impl ModuleSpecifierLiteral {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct ModuleSpecifierIdentity {
     pub module: String,
-    pub kind: ModuleSpecifierKind,
-    pub type_only: bool,
 }
 
 pub(crate) fn module_specifier_identities(source: &str) -> Vec<ModuleSpecifierIdentity> {
@@ -150,7 +91,6 @@ pub(crate) fn module_specifier_identities(source: &str) -> Vec<ModuleSpecifierId
 pub fn lua_required_modules(source: &str) -> impl Iterator<Item = String> {
     module_specifier_literals(source)
         .into_iter()
-        .filter(|literal| literal.kind == ModuleSpecifierKind::Require && !literal.type_only)
         .map(|literal| literal.module)
 }
 
@@ -166,21 +106,8 @@ pub(crate) fn module_specifier_literals(source: &str) -> Vec<ModuleSpecifierLite
             module_specifier_literals_on_line(line, line_number, &mut state)
         })
         .collect::<Vec<_>>();
-    let (type_imports, _) = crate::parser::scan_type_imports(Path::new(""), source);
-    literals.extend(
-        type_imports
-            .into_iter()
-            .map(|import| ModuleSpecifierLiteral {
-                module: import.module,
-                kind: ModuleSpecifierKind::Import,
-                type_only: true,
-                span: import.module_span,
-            }),
-    );
     literals.sort_by_key(|literal| (literal.span.start.line, literal.span.start.column));
-    literals.dedup_by(|left, right| {
-        left.span == right.span && left.kind == right.kind && left.type_only == right.type_only
-    });
+    literals.dedup_by_key(|literal| literal.span);
     literals
 }
 
@@ -195,7 +122,6 @@ pub(crate) struct RequireModuleLiteral {
 pub(crate) fn require_module_literals(source: &str) -> Vec<RequireModuleLiteral> {
     module_specifier_literals(source)
         .into_iter()
-        .filter(|literal| literal.kind == ModuleSpecifierKind::Require)
         .map(|literal| RequireModuleLiteral {
             module: literal.module,
             span: literal.span,
@@ -247,16 +173,8 @@ fn module_specifier_literals_on_line(
                     _ => {}
                 }
 
-                if let Some(kind) = module_specifier_kind_at(line, index) {
-                    if kind == ModuleSpecifierKind::Import
-                        && !looks_like_local_import_binding(line, index)
-                    {
-                        index += char_len_at(line, index);
-                        continue;
-                    }
-
-                    if let Some(literal) =
-                        module_specifier_literal_after(line, line_number, index, kind)
+                if starts_call_name_at(line, index, "require") {
+                    if let Some(literal) = module_specifier_literal_after(line, line_number, index)
                     {
                         index = (byte_for_column(line, literal.span.end.column) + 1).max(index + 1);
                         literals.push(literal);
@@ -284,18 +202,15 @@ fn module_specifier_literal_after(
     line: &str,
     line_number: usize,
     call_start: usize,
-    kind: ModuleSpecifierKind,
 ) -> Option<ModuleSpecifierLiteral> {
     let bytes = line.as_bytes();
-    let mut index = call_start + kind.call_name().len();
+    let mut index = call_start + "require".len();
 
     index = skip_spaces(line, index);
     let has_parens = bytes.get(index) == Some(&b'(');
     if has_parens {
         index += 1;
         index = skip_spaces(line, index);
-    } else if kind == ModuleSpecifierKind::Import {
-        return None;
     }
 
     let quote = *bytes.get(index)?;
@@ -312,8 +227,6 @@ fn module_specifier_literal_after(
     .ok()?;
     Some(ModuleSpecifierLiteral {
         module,
-        kind,
-        type_only: false,
         span: SourceSpan {
             start: SourcePosition {
                 line: line_number,
@@ -325,18 +238,6 @@ fn module_specifier_literal_after(
             },
         },
     })
-}
-
-fn module_specifier_kind_at(line: &str, index: usize) -> Option<ModuleSpecifierKind> {
-    if starts_call_name_at(line, index, "require") {
-        return Some(ModuleSpecifierKind::Require);
-    }
-
-    if starts_call_name_at(line, index, "import") {
-        return Some(ModuleSpecifierKind::Import);
-    }
-
-    None
 }
 
 fn starts_call_name_at(line: &str, index: usize, name: &str) -> bool {
@@ -351,36 +252,6 @@ fn starts_call_name_at(line: &str, index: usize, name: &str) -> bool {
     let after = line.as_bytes().get(index + name.len()).copied();
 
     !before.is_some_and(is_identifier_byte) && !after.is_some_and(is_identifier_byte)
-}
-
-fn looks_like_local_import_binding(line: &str, import_start: usize) -> bool {
-    let prefix = line[..import_start].trim_start();
-    let Some(before_import) = prefix.strip_prefix("local ") else {
-        return false;
-    };
-    let before_import = before_import.trim_end();
-    let Some(lhs) = before_import.strip_suffix('=') else {
-        return false;
-    };
-    let lhs = lhs.trim();
-
-    if lhs.contains(',') {
-        return false;
-    }
-
-    let alias = lhs.split(':').next().map(str::trim).unwrap_or(lhs);
-
-    !alias.is_empty() && is_identifier(alias)
-}
-
-fn is_identifier(input: &str) -> bool {
-    let mut chars = input.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-
-    (first == '_' || first.is_ascii_alphabetic())
-        && chars.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
 fn is_identifier_byte(byte: u8) -> bool {
@@ -476,9 +347,7 @@ fn position_key(position: SourcePosition) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project_model::ProjectModelOptions;
     use crate::source_text::position_at;
-    use crate::vfs::ModulePathSeparator;
     use std::fs;
     use std::path::PathBuf;
     use std::process;
@@ -534,38 +403,6 @@ local First = require("first"); local Second = require("second")
     }
 
     #[test]
-    fn import_literals_only_match_static_local_bindings() {
-        let source = r#"
-local Player = import("./player")
-local Typed: any = import("./typed")
-print(import("./runtime"))
-"#;
-        let modules = module_specifier_literals(source)
-            .into_iter()
-            .filter(|literal| literal.kind == ModuleSpecifierKind::Import)
-            .map(|literal| literal.module)
-            .collect::<Vec<_>>();
-
-        assert_eq!(modules, vec!["./player", "./typed"]);
-    }
-
-    #[test]
-    fn type_import_literals_participate_in_module_navigation() {
-        let source = r#"import type Shared from "./shared_types"
-local text = "import type Fake from './fake'"
-"#;
-        let literals = module_specifier_literals(source);
-
-        assert_eq!(literals.len(), 1);
-        assert_eq!(literals[0].module, "./shared_types");
-        assert_eq!(literals[0].kind, ModuleSpecifierKind::Import);
-        assert_eq!(
-            literals[0].span.start,
-            position_at(source, "./shared_types")
-        );
-    }
-
-    #[test]
     fn creates_document_links_for_resolved_require_modules() {
         let temp = TempProject::new("module-links");
         let source = r#"local Player = require("player")
@@ -575,12 +412,16 @@ local Missing = require("missing")
 "#;
 
         temp.write("tua.toml", "source = \"src\"\n");
-        temp.write("src/main.tua", source);
+        temp.write("src/main.lua", source);
         temp.write("src/player.tua", "return {}\n");
         temp.write("src/legacy.lua", "return {}\n");
         temp.write("src/pkg/nested.tua", "return {}\n");
 
-        let links = module_links_tua_source(temp.path.join("src/main.tua"), source);
+        let model = ProjectModel::load([temp.path.clone()]).unwrap();
+        let main = temp.path.join("src/main.lua");
+        let links =
+            resolve_module_specifier_literals(&main, &module_specifier_literals(source), &model)
+                .links;
 
         assert_eq!(links.len(), 3);
         assert_eq!(links[0].target, temp.path.join("src/player.tua"));
@@ -589,37 +430,17 @@ local Missing = require("missing")
     }
 
     #[test]
-    fn creates_document_links_for_resolved_import_modules() {
-        let temp = TempProject::new("import-module-links");
-        let source = r#"local Player = import("./player")
-local Shared = import("./shared")
-local Missing = import("./missing")
-"#;
-
-        temp.write("tua.toml", "source = \"src\"\n");
-        temp.write("src/main.tua", source);
-        temp.write("src/player.tua", "return {}\n");
-        temp.write("src/shared/init.lua", "return {}\n");
-
-        let links = module_links_tua_source(temp.path.join("src/main.tua"), source);
-
-        assert_eq!(links.len(), 2);
-        assert_eq!(links[0].target, temp.path.join("src/player.tua"));
-        assert_eq!(links[1].target, temp.path.join("src/shared/init.lua"));
-    }
-
-    #[test]
-    fn supplied_project_model_matches_compatibility_module_resolution() {
+    fn stock_require_resolution_tracks_changed_targets() {
         let temp = TempProject::new("shared-module-resolution");
         let source = r#"local Player = require("player")
-local Shared = import("./shared")
-import type Types from "./types"
+local Shared = require("shared")
+local Types = import("./types")
 local Missing = require("missing")
 "#;
-        let main = temp.path.join("src/main.tua");
+        let main = temp.path.join("src/main.lua");
 
         temp.write("tua.toml", "source = \"src\"\n");
-        temp.write("src/main.tua", source);
+        temp.write("src/main.lua", source);
         temp.write("src/player.tua", "return {}\n");
         temp.write("src/enemy.tua", "return {}\n");
         temp.write("src/shared/init.lua", "return {}\n");
@@ -628,9 +449,6 @@ local Missing = require("missing")
         let project_model = ProjectModel::load([temp.path.clone()]).expect("project model");
         let literals = module_specifier_literals(source);
         let supplied = resolve_module_specifier_literals(&main, &literals, &project_model);
-        let compatibility = module_links_tua_source(&main, source);
-
-        assert_eq!(supplied.links, compatibility);
         assert_eq!(
             supplied
                 .links
@@ -640,10 +458,9 @@ local Missing = require("missing")
             vec![
                 temp.path.join("src/player.tua"),
                 temp.path.join("src/shared/init.lua"),
-                temp.path.join("src/types.d.tua"),
             ]
         );
-        assert!(literals[2].type_only);
+        assert_eq!(literals.len(), 3);
 
         let changed_source = source.replace("require(\"player\")", "require(\"enemy\")");
         let changed = resolve_module_specifier_literals(
@@ -657,76 +474,18 @@ local Missing = require("missing")
     }
 
     #[test]
-    fn supplied_model_honors_project_roots_separator_and_declaration_only_imports() {
-        let temp = TempProject::new("configured-shared-module-resolution");
-        let source = r#"local Player = require("entities/player")
-local WrongSeparator = require("entities.player")
-local RuntimeContract = import("./contract")
-import type Contract from "./contract"
-import type Missing from "./missing"
-"#;
-        let main = temp.path.join("game/systems/main.tua");
-
-        temp.write("tua.toml", "source = \"game\"\n");
-        temp.write("game/systems/main.tua", source);
-        temp.write("game/entities/player.tua", "return {}\n");
-        temp.write(
-            "game/systems/contract.d.tua",
-            "export type Contract = { id: number }\n",
-        );
-
-        let project_model = ProjectModel::load_with_options(ProjectModelOptions {
-            workspace_folders: vec![temp.path.clone()],
-            require_path_separator: ModulePathSeparator::Slash,
-            ..ProjectModelOptions::default()
-        })
-        .expect("configured project model");
-        let resolved = resolve_module_specifier_literals(
-            &main,
-            &module_specifier_literals(source),
-            &project_model,
-        );
-
-        assert_eq!(
-            resolved
-                .links
-                .iter()
-                .map(|link| link.target.clone())
-                .collect::<Vec<_>>(),
-            vec![
-                temp.path.join("game/entities/player.tua"),
-                temp.path.join("game/systems/contract.d.tua"),
-            ]
-        );
-        assert_eq!(
-            resolved
-                .identities
-                .iter()
-                .map(|identity| { (identity.module.as_str(), identity.kind, identity.type_only,) })
-                .collect::<Vec<_>>(),
-            vec![
-                ("./contract", ModuleSpecifierKind::Import, false),
-                ("./contract", ModuleSpecifierKind::Import, true),
-                ("./missing", ModuleSpecifierKind::Import, true),
-                ("entities.player", ModuleSpecifierKind::Require, false),
-                ("entities/player", ModuleSpecifierKind::Require, false),
-            ]
-        );
-    }
-
-    #[test]
     fn specifier_identity_changes_only_with_module_semantics() {
         let original = r#"local Player = require("player")
-import type Types from "./types"
+local Types = require("types")
 "#;
         let shifted_and_reordered = r#"-- an unrelated edit moves both literals
-import type Types from "./types"
+local Types = require("types")
 
 local Player = require("player")
 "#;
         let duplicated = r#"local Player = require("player")
 local SamePlayer = require("player")
-import type Types from "./types"
+local Types = require("types")
 "#;
         let changed_target = original.replace("player", "enemy");
         let changed_import_kind = r#"local Player = require("player")

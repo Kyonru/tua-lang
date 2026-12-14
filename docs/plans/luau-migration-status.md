@@ -16,10 +16,11 @@ legacy deletion is authorized by a partial spike.
   editor tests, 11 CLI tests, and the 39-command direct replay. The latest
   clean source replay passed 53 buildable projects and the diagnostic-only
   lint example. See [the current formatter qualification](#requalify-the-canonical-set-and-formatter-cli).
-  The old checker, linter, emitter, type solver, and module export index
-  have been removed. M8 still needs the legacy parser cleanup and final
-  release qualification. The recorded platform replays below are preview
-  results.
+  The old checker, linter, emitter, type solver, module export index, and
+  custom grammar have been removed. The latest linked parser replay passed
+  634 Core tests and all 643 editor tests. M8 still needs the remaining dead
+  adapters and contract sources cleaned up, followed by final release
+  qualification. The recorded platform replays below are preview results.
 - M7's fresh-project marker and 0.13.0 metadata are committed. The
   independent conversion and rollback path passed. M8 began by removing
   the former M1 transport mode and retaining the pinned proof binary.
@@ -10127,3 +10128,34 @@ qualification, and M8 requires a replay using its final HEAD.
   `beacc8677cce4f2c53d6f647a62af467cd070df5ad404b8891f80f34ad069605`.
   `obsolete-solver-tests.json` SHA
   `bdb8dfd88b818796275bdd3015530e5384d1d1798cd8e205abcd383b62067948`.
+
+### Retire the old grammar and source normalization
+
+- Deleted the custom class, protocol and normalization parser, its dialect
+  validator, and the old lowering implementation used by normalization.
+  Typed files use the pinned upstream parser. Stock Lua retains a separate
+  bounded structural parser for its LuaJIT syntax and LuaCATS declarations.
+  LuaCATS extraction, source-owned stock navigation, test discovery, and
+  the compiler's source-map result types remain on the supported paths.
+- The first linked replay found a stock Lua lexer panic on a malformed
+  backtick while running the input bound check. The bound check now reports
+  the unsupported backtick token at its original location while preserving
+  backticks inside stock strings and comments. Deterministic controls and
+  the bounded Unicode property test passed. The bundled LÖVE completion
+  sample now uses a standard Luau prototype and passes the formatter and
+  the pinned parser. The stock annotation fixture uses LuaCATS callable
+  declarations and still verifies optional, variadic, and multiple-return
+  contracts.
+- The linked replay passed 634 active Core tests, with one ignored, and all
+  643 editor tests. The exact prior solver retirement passed 20 CLI and
+  stock LuaJIT tests for Behavior Tree, Dialogue, feature composition, game
+  diagnostics, and Rot. The parser CLI replay is a separate follow-up.
+- Evidence under `retirement/structure-draft`:
+  `parser-linked-fixed.log` SHA
+  `bef22554043bfc0da74bbef73e6a58a5009f433d5d31b55e276e927b3c8a6f5f`.
+  `obsolete-parser-tests.json` SHA
+  `c36cd4f027625ff2cd8a55fb88f38bb01841a35ad2bb71a1c4ffcada0e2c1f78`.
+  `corpus-format.log` SHA
+  `671414b2b64bc6e6c4da318ea00a4d0a96125629b6d8888eb6c19768ed07b12e`.
+  `solver-cli.log` SHA
+  `a8d37017b6d763f5ba371eacc2bafa64e267817c3c43fe567d34f94f1aa0096b`.

@@ -1720,7 +1720,7 @@ fn parse_source(file: &EvalFile, source: String) -> bool {
         ),
         AnalysisSourceKind::Lua => crate::parse_raw_lua_source(&file.path, source).is_ok(),
         AnalysisSourceKind::Dialogue => {
-            crate::dialogue_asset::parse_module_source(&file.path, &source).is_ok()
+            crate::dialogue_asset::parse_dialogue_source(&file.path, &source).is_ok()
         }
     }
 }

@@ -244,7 +244,7 @@ pub(crate) fn stock_lua_scope_map_with_literals(parsed: &ParsedSource) -> ScopeM
 fn analyze_file_scope(mut builder: ScopeBuilder<'_>) -> ScopeMap {
     let parsed = builder.parsed;
     // File locals remain visible in trailing whitespace and recovered edits.
-    let mut lines = parsed.raw.parser_source.split('\n');
+    let mut lines = parsed.source.split('\n');
     let first = lines.next().unwrap_or("");
     let mut end = SourcePosition {
         line: 1,
@@ -688,20 +688,6 @@ impl<'a> ScopeBuilder<'a> {
             }
         }
 
-        let defaults = self
-            .parsed
-            .parameter_default_references
-            .iter()
-            .filter(|reference| reference.function_span == span)
-            .map(|reference| (reference.name.clone(), reference.position))
-            .collect::<Vec<_>>();
-        for (name, start) in defaults {
-            let end = SourcePosition {
-                column: start.column + name.chars().count(),
-                ..start
-            };
-            self.read_reference(name, SourceSpan { start, end });
-        }
         self.analyze_block_contents_without_new_scope(body.block(), parent);
         self.exit_scope();
     }

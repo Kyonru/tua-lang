@@ -332,12 +332,12 @@ const HELPERS: &[GameMathHelper] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse_tua_source;
+    use crate::parse_lua_source;
 
     #[test]
     fn discovers_helpers_through_trivia_and_static_bracket_members() {
         let source = "local a = math -- comment\n .clamp(4,0,2)\nlocal b = math[\"lerp\"](0,1,.5)\nlocal c = love[\"math\"][\"rgba\"](1,2,3,4)\n";
-        let parsed = parse_tua_source("src/main.tua", source).unwrap();
+        let parsed = parse_lua_source("src/main.lua", source).unwrap();
         let used = used_helpers(&parsed);
         assert_eq!(
             used.iter()
@@ -349,8 +349,8 @@ mod tests {
 
     #[test]
     fn finds_unshadowed_helpers_in_both_namespaces_once() {
-        let parsed = parse_tua_source(
-            "src/main.tua",
+        let parsed = parse_lua_source(
+            "src/main.lua",
             r#"local angle = math.tau
 local value = math.clamp(12, 0, 10) + math.clamp(4, 0, 10)
 local color = love.math.rgba(255, 128, 0, 255)
@@ -373,8 +373,8 @@ local color = love.math.rgba(255, 128, 0, 255)
 
     #[test]
     fn ignores_shadowed_math_and_love_tables() {
-        let parsed = parse_tua_source(
-            "src/main.tua",
+        let parsed = parse_lua_source(
+            "src/main.lua",
             r#"local math = { clamp = function(value) return value end }
 local love = { math = { rgb = function() return {} end } }
 return math.clamp(1), love.math.rgb()

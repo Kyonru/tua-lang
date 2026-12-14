@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use crate::{parse_tua_source, Diagnostic, ParsedSource, SourcePosition, SourceSpan};
+use crate::{ParsedSource, SourcePosition, SourceSpan};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FoldingRange {
@@ -23,26 +22,8 @@ enum BlockKind {
     Other,
 }
 
-pub fn folding_ranges_tua_source(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-) -> Result<Vec<FoldingRange>, Vec<Diagnostic>> {
-    let source = source.into();
-
-    match parse_tua_source(path, source.clone()) {
-        Ok(parsed) => Ok(folding_ranges_parsed_source(&parsed)),
-        Err(_) => Ok(folding_ranges_source(&source, &[])),
-    }
-}
-
 pub fn folding_ranges_parsed_source(parsed: &ParsedSource) -> Vec<FoldingRange> {
-    let type_alias_spans = parsed
-        .type_aliases
-        .iter()
-        .filter_map(|alias| alias.span)
-        .collect::<Vec<_>>();
-
-    folding_ranges_source(&parsed.source, &type_alias_spans)
+    folding_ranges_source(&parsed.source, &[])
 }
 
 pub(crate) fn folding_ranges_source(

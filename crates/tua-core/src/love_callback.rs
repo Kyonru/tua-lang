@@ -72,19 +72,6 @@ pub(crate) fn parameter_documentation(callback: LuaItem) -> Option<String> {
         .then(|| format!("**Callback parameters**\n\n{}", parameters.join("\n")))
 }
 
-/// Canonical names of the LÖVE callbacks a file declares as top-level
-/// `love.<callback>` functions, from its parsed declaration facts. Menu and
-/// inline completion share this exact query instead of matching symbol labels.
-pub(crate) fn declared_love_callbacks(parsed: &ParsedSource) -> BTreeSet<&str> {
-    parsed
-        .function_annotations
-        .iter()
-        .filter_map(|function| function.name.as_deref())
-        .filter_map(|name| name.strip_prefix("love."))
-        .filter(|label| item(label).is_some())
-        .collect()
-}
-
 pub(crate) fn stock_lua_declared_callbacks(parsed: &ParsedSource) -> BTreeSet<String> {
     parsed
         .ast
@@ -100,7 +87,7 @@ pub(crate) fn stock_lua_declared_callbacks(parsed: &ParsedSource) -> BTreeSet<St
 }
 
 pub(crate) fn missing_core_declarations(parsed: &ParsedSource) -> Vec<String> {
-    let declared = declared_love_callbacks(parsed);
+    let declared = stock_lua_declared_callbacks(parsed);
 
     CORE_CALLBACKS
         .iter()
@@ -161,7 +148,7 @@ fn token_text(token: &TokenReference) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse_tua_source;
+    use crate::parse_lua_source;
 
     #[test]
     fn finds_close_callback_names_without_flagging_unrelated_extensions() {
@@ -172,7 +159,7 @@ mod tests {
 
     #[test]
     fn renders_only_missing_core_callback_declarations() {
-        let parsed = parse_tua_source("src/main.tua", "function love.update(dt: number)\nend\n")
+        let parsed = parse_lua_source("src/main.lua", "function love.update(dt)\nend\n")
             .expect("source should parse");
 
         assert_eq!(

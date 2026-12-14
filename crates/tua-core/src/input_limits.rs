@@ -72,9 +72,11 @@ mod tests {
             .message
             .contains("limit"));
         let source = " ".repeat(MAX_SOURCE_BYTES + 1);
-        assert!(crate::parse_tua_source("large.tua", source).unwrap_err()[0]
-            .message
-            .contains("limit"));
+        assert!(
+            crate::parse_raw_lua_source("large.lua", source).unwrap_err()[0]
+                .message
+                .contains("limit")
+        );
     }
 
     #[test]
