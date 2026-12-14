@@ -21,8 +21,8 @@ use super::protocol::{
     lsp_code_action_from_core, lsp_code_lens_from_core, lsp_document_highlight_from_core,
     lsp_ecs_graph_from_core, lsp_location_from_core, lsp_module_dependency_graph_from_core,
     lsp_object_pool_graph_from_core, lsp_reference_location, lsp_resolved_reference_code_lens,
-    lsp_signal_graph_from_core, lsp_signature_help_from_core, lsp_workspace_edit,
-    lsp_workspace_symbol_from_core,
+    lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_signature_help_from_core,
+    lsp_workspace_edit, lsp_workspace_symbol_from_core,
 };
 use super::protocol::{
     completion_for_client, error_response, lsp_completion_from_core, lsp_diagnostic_from_core,
@@ -31,10 +31,9 @@ use super::protocol::{
     lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_position_for_source,
     lsp_prepare_rename_from_core, lsp_range_for_source, lsp_resolved_completion_item,
     lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
-    lsp_semantic_tokens, lsp_semantic_tokens_from_core, lsp_text_edit,
-    lsp_type_explanation_from_core, publish_diagnostics, response, source_position_for_source,
-    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
-    SourceRange,
+    lsp_semantic_tokens, lsp_text_edit, lsp_type_explanation_from_core, publish_diagnostics,
+    response, source_position_for_source, source_position_from_lsp, source_range_for_source,
+    workspace_diagnostic_refresh_request, SourceRange,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -789,12 +788,28 @@ impl LspServer {
                 response(id, self.rename_response(&message).unwrap_or(Value::Null))
             }
             RequestKind::InlayHint => response(id, self.inlay_hint_response(&message)),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::SemanticTokensFull
+            | RequestKind::SemanticTokensDelta
+            | RequestKind::SemanticTokensRange => {
+                let Some(document) = self.document_request(&message) else {
+                    return response(id, json!({"data": []}));
+                };
+                let tokens = self
+                    .analysis
+                    .stock_lua_semantic_tokens(&document.path)
+                    .unwrap_or_default();
+                self.authored_semantic_token_response(id, &document, request, tokens)
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SemanticTokensFull => {
                 response(id, self.semantic_tokens_full_response(&message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SemanticTokensDelta => {
                 response(id, self.semantic_tokens_delta_response(&message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SemanticTokensRange => {
                 response(id, self.semantic_tokens_range_response(&message))
             }
@@ -1866,16 +1881,7 @@ impl LspServer {
                         diagnostic.file == document.path
                             && diagnostic.code == Some(tua_core::DiagnosticCode::TYPE_UNPARSED_MODULE)));
                 if operation == LuauEditorOperation::SemanticTokens && runtime_source {
-                    if let Some(mut tokens) =
-                        self.analysis.stock_lua_semantic_tokens(&document.path)
-                    {
-                        if let Some(span) = options.as_ref().and_then(|options| options.range) {
-                            let range = SourceRange {
-                                start: span.start,
-                                end: span.end,
-                            };
-                            tokens.retain(|token| source_span_intersects_range(token.span, range));
-                        }
+                    if let Some(tokens) = self.analysis.stock_lua_semantic_tokens(&document.path) {
                         if cancellation.is_cancelled() {
                             return adopted_error(id, LuauError::Cancelled);
                         }
@@ -2008,12 +2014,20 @@ impl LspServer {
         id: Value,
         document: &DocumentRequest<'_>,
         request: RequestKind,
-        tokens: Vec<tua_core::SemanticToken>,
+        mut tokens: Vec<tua_core::SemanticToken>,
     ) -> Value {
-        let data = lsp_semantic_token_data_from_core(tokens, document.source);
         if request == RequestKind::SemanticTokensRange {
+            if let Some(range) = document
+                .params
+                .get("range")
+                .and_then(|range| source_range_for_source(document.source, range))
+            {
+                tokens.retain(|token| source_span_intersects_range(token.span, range));
+            }
+            let data = lsp_semantic_token_data_from_core(tokens, document.source);
             return response(id, lsp_semantic_tokens(data, None));
         }
+        let data = lsp_semantic_token_data_from_core(tokens, document.source);
         let previous_data = if request == RequestKind::SemanticTokensDelta {
             document
                 .params
@@ -6437,6 +6451,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn semantic_tokens_full_response(&mut self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({ "data": [] });
@@ -6454,6 +6469,7 @@ impl LspServer {
         lsp_semantic_tokens(data, Some(&result_id))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn semantic_tokens_delta_response(&mut self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({ "data": [] });
@@ -6488,6 +6504,7 @@ impl LspServer {
         }
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn semantic_tokens_range_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({ "data": [] });
@@ -6503,6 +6520,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn semantic_token_data(&self, path: &Path, range: Option<SourceRange>) -> Vec<usize> {
         lsp_semantic_token_data_from_core(
             self.semantic_tokens_for_range(path, range),
@@ -6512,6 +6530,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn semantic_tokens_for_range(
         &self,
         path: &Path,

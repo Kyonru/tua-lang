@@ -1243,6 +1243,7 @@ impl AnalysisSnapshot {
         inlay_hints_parsed_source_with_environment_in_range(parsed, &facts.environment, Some(range))
     }
 
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
         let path = path.as_ref();
         if self.is_dialogue(path) {

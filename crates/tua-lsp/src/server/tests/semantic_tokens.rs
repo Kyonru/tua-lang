@@ -367,10 +367,35 @@ damage(player, 1)
 #[test]
 fn semantic_tokens_unknown_document_returns_empty_data() {
     let uri = "file:///tmp/missing-semantic-tokens.tua";
-    let output = run_messages(vec![semantic_tokens_request(2, uri)]);
-    let response = response_with_id(&output, 2);
-
+    let mut server = TestServer::new();
+    server.send(semantic_tokens_request(2, uri));
+    let response = response_with_id(server.output(), 2);
     assert_eq!(response["result"], json!({ "data": [] }));
+
+    let uri = "file:///tmp/unrelated-semantic-tokens.txt";
+    let source = "local value = 7\n";
+    let mut open = did_open(uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("plaintext");
+    server.send(open);
+    server.send(semantic_tokens_request(3, uri));
+    let result = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(result["data"], json!([]));
+    let previous = semantic_tokens_result_id(result);
+
+    server.send(semantic_tokens_delta_request(4, uri, &previous));
+    server.send(semantic_tokens_range_request(
+        5,
+        uri,
+        json!({"line": 0, "character": 0}),
+        json!({"line": 1, "character": 0}),
+    ));
+    let delta = &response_with_id(server.output(), 4)["result"];
+    assert_eq!(delta["edits"], json!([]));
+    assert_ne!(semantic_tokens_result_id(delta), previous);
+    assert_eq!(
+        response_with_id(server.output(), 5)["result"],
+        json!({ "data": [] })
+    );
 }
 
 #[test]

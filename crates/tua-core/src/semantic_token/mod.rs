@@ -82,6 +82,7 @@ pub fn semantic_tokens_parsed_source(
     semantic_tokens_parsed_source_with_optional_environment(parsed, None)
 }
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub(crate) fn semantic_tokens_parsed_source_with_environment(
     parsed: &ParsedSource,
     environment: &TypeEnvironment,

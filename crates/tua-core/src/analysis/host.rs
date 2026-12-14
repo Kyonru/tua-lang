@@ -2800,6 +2800,7 @@ impl AnalysisHost {
         }
     }
 
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
         let path = normalize_path(path.as_ref());
         let Some(file) = self.current_analysis_file(&path) else {

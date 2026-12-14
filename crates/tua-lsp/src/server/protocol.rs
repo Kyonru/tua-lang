@@ -1696,6 +1696,7 @@ pub(super) fn lsp_semantic_token_data_from_core(
     data
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_semantic_tokens_from_core(tokens: Vec<SemanticToken>, source: &str) -> Value {
     lsp_semantic_tokens(lsp_semantic_token_data_from_core(tokens, source), None)
 }

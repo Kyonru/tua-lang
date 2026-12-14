@@ -8723,3 +8723,21 @@ qualification, and M8 requires a replay using its final HEAD.
   `1a6f6f163906a5e53062a2374d3b51b8a760e45f606867bb3639247439af33f3`.
   `historical-check.log` SHA
   `06e063aa6b7d14db0e16c536fdf8c237463db59ae9fec54717fdaec318fa7423`.
+- The shipping editor and Core omit the legacy semantic-token query paths.
+  The retained typed and authored stock Lua routes share range filtering and
+  delta encoding. Actual stdio responses matched for mixed typed sources,
+  four stock Lua scopes, a missing buffer, unrelated text, both configuration
+  formats and a typed file awaiting adoption. All 112 focused LSP tests,
+  including property coloring and UTF-16 deltas, and 15 Core semantic-token
+  tests passed. Clippy and the historical check passed. The 640-case isolated
+  inventory matched the previous result for every test. The debug executable
+  decreased from 153,642,312 to 152,837,800 bytes. Evidence under
+  `native-legacy-semantic-route-retirement`:
+  `retained.json` SHA
+  `c822b1cc2a8fd4b342dec2788f9018fbccd4a8f0fcbbde6d95636f266276a9b5`.
+  `linked-tests.log` SHA
+  `0f0d0d5ceeb71ab1f1a109c5e5bb704727c8219e5ebf3e0a73bbf3b8e2213ddf`.
+  `core-tests.log` SHA
+  `65c4a5f5ecca85f0707475a740de060a895b4ef922da458dc390fe1969420651`.
+  `inventory-comparison.json` SHA
+  `e7a7e6da2cca5185a3dad7e62492538f70d98b10ff9ebbb62d9a256f5b2b2af9`.

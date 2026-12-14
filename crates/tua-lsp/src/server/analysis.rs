@@ -2252,6 +2252,7 @@ impl AnalysisHost {
         self.core.folding_ranges(path)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn semantic_tokens(&self, path: &Path) -> Vec<SemanticToken> {
         self.core.semantic_tokens(path)
     }

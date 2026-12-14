@@ -85,8 +85,7 @@ use crate::{
     global_type_alias_references_to_definition_parsed_source_with_hir, is_valid_rename_identifier,
     lower_parsed_source, module_links_tua_source, parse_lua_source, parse_tua_source,
     reference_kind_for_rename, references_to_definition_parsed_source_with_artifacts,
-    rename_target_for_definition, require_bindings_for_parsed_source,
-    semantic_tokens_parsed_source, semantic_tokens_tua_source, signature_help_tua_source,
+    rename_target_for_definition, require_bindings_for_parsed_source, signature_help_tua_source,
     type_alias_definition_count, Assist, AssistKind, AssistRange, CodeLens, CodeLensReferenceKind,
     CodeLensReferenceTarget, CodeLensTarget, Completion, CompletionKind, Definition,
     DefinitionKind, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange, Hover, InlayHint,
@@ -100,6 +99,8 @@ use crate::{
     TypeExplanationStep, TypeExplanationStepKind, TypedFunction, WorkspaceSymbol,
 };
 use crate::{scope_map_parsed_source, scope_map_parsed_source_with_globals};
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
+use crate::{semantic_tokens_parsed_source, semantic_tokens_tua_source};
 
 mod asset_queries;
 #[cfg(any(test, not(feature = "luau-migration-spike")))]
