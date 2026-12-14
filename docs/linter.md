@@ -195,11 +195,10 @@ assignments.
 and keyed fields. Mixed tables are valid and common Lua, so this is a
 project-policy warning rather than a standard rule.
 
-`UnknownRecordField` reports writes such as `game.socre = 10` when the
-receiver has a known non-empty record shape without that field. Empty tables,
-dictionaries, dynamic `__index` tables, classes, and exact module exports keep
-their existing semantics. Enable `unknown_record_fields` when a project treats
-record-shaped tables as closed for mutation.
+`UnknownRecordField` is a legacy warning for writes such as `game.socre = 10`
+when the receiver has a known record shape without that field. In adopted
+projects, Luau checks these writes against the receiver's type. For example,
+it reports an error when `game` has the closed type `{ score: number }`.
 
 `LoveCallbackOrder` reports a top-level `love.load`, `love.update`, or
 `love.draw` defined after a callback that LÖVE runs later. `love.run` calls

@@ -598,8 +598,9 @@ intentional.
   branches, loop exits, and captured locals.
 
 `binary_operator_type_mismatches`
-: Reports binary operators used with statically incompatible operand types, such
-as `1 + "hp"`. Dynamic or `any` operands remain permissive.
+: Controls the legacy warning for incompatible operands. In adopted projects,
+  Luau reports errors for incompatible operands such as `1 + "hp"` during
+  type checking.
 
 `uncalled_local_functions`
 : Reports local functions that are referenced as values but never directly

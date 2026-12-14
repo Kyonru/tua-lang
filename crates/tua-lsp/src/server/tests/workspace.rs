@@ -390,154 +390,149 @@ fn workspace_folder_changes_update_workspace_symbol_roots() {
     assert_eq!(response_with_id(output, 4)["result"], json!([]));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+const UPDATABLE_ACTOR: &str = r#"local Contracts = require("./contracts")
+local implementation: Contracts.Updatable = {
+    update = function(dt: string)
+        return #dt
+    end,
+}
+return implementation
+"#;
+
+#[cfg(feature = "luau-migration-spike")]
+fn write_updatable_project(project: &TempProject, parameter: &str) {
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    write_updatable_contract(project, parameter);
+    project.write("src/actor.tua", UPDATABLE_ACTOR);
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn write_updatable_contract(project: &TempProject, parameter: &str) {
+    project.write(
+        "src/contracts.luau",
+        &format!("export type Updatable = {{ update: ({parameter}) -> number }}\nreturn {{}}\n"),
+    );
+}
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn removing_a_workspace_root_republishes_diagnostics_for_open_documents() {
     let removed = TempProject::new("workspace-folder-diagnostics-removed");
     let remaining = TempProject::new("workspace-folder-diagnostics-remaining");
-    for project in [&removed, &remaining] {
-        project.write("tua.toml", "source = \"src\"\n");
-    }
-    let contract = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let source = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {}
-}
-"#;
-    removed.write("src/contracts.tua", contract);
-    let contract_uri = removed.uri_for("src/contracts.tua");
-    let actor_uri = removed.uri_for("src/actor.tua");
-    let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [removed.uri(), remaining.uri()]),
-        did_open(&contract_uri, contract),
-        did_open(&actor_uri, source),
-        workspace_folders_changed([], [removed.uri()]),
-    ]);
+    write_updatable_project(&removed, "number");
+    write_updatable_project(&remaining, "string");
 
-    let publications = output
-        .iter()
-        .filter(|message| {
-            message["method"] == "textDocument/publishDiagnostics"
-                && message["params"]["uri"] == actor_uri
-        })
-        .collect::<Vec<_>>();
+    let uri = removed.uri_for("src/actor.tua");
+    let remaining_uri = remaining.uri_for("src/actor.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [removed.uri(), remaining.uri()],
+    ));
+    server.send(did_open(&uri, UPDATABLE_ACTOR));
+    server.send(did_open(&remaining_uri, UPDATABLE_ACTOR));
     assert_eq!(
-        publications.len(),
-        3,
-        "the open document must receive fresh diagnostics after its project root is removed: {output:#?}"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
-    assert!(
-        publications[1]["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic["code"] == "TL1008")),
-        "initial conformance diagnostics should be present: {publications:#?}"
-    );
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
+
+    write_updatable_contract(&removed, "string");
+    server.send(workspace_folders_changed([], [removed.uri()]));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
+
+    write_updatable_contract(&removed, "number");
+    server.send(workspace_folders_changed([removed.uri()], []));
     assert_eq!(
-        publications[2]["params"]["diagnostics"],
-        publications[1]["params"]["diagnostics"],
-        "the post-reindex result should replace the initial fast diagnostics with the current project result"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_workspace_folder_change() {
     let temp = TempProject::new("pull-workspace-folder-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/contracts.tua",
-        "export protocol Updatable {\n  update(dt: number): nil\n}\n",
-    );
-    let source = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {}
-}
-"#;
+    write_updatable_project(&temp, "number");
     let uri = temp.uri_for("src/actor.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&uri, source));
+    server.send(did_open(&uri, UPDATABLE_ACTOR));
     server.send(text_document_diagnostic_request(2, &uri));
-    assert!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 2))
-            .iter()
-            .any(|code| code == "TL1008")
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
+        ["TL1100"]
     );
 
+    let refreshes = diagnostic_refresh_requests(server.output()).len();
+    write_updatable_contract(&temp, "string");
     server.send(workspace_folders_changed([], [temp.uri()]));
-
-    assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
+    assert_eq!(
+        diagnostic_refresh_requests(server.output()).len(),
+        refreshes + 1
+    );
     assert!(server
         .output()
         .iter()
         .all(|message| message["method"] != "textDocument/publishDiagnostics"));
     server.send(text_document_diagnostic_request(3, &uri));
-    assert!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 3))
-            .iter()
-            .any(|code| code == "TL1008")
+    assert!(document_diagnostic_items(server.output(), 3).is_empty());
+
+    write_updatable_contract(&temp, "number");
+    server.send(workspace_folders_changed([temp.uri()], []));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 4)),
+        ["TL1100"]
     );
 }
 
 #[test]
-fn same_named_protocols_and_conformance_stay_project_local() {
-    let first = TempProject::new("protocol-project-local-first");
-    let second = TempProject::new("protocol-project-local-second");
-    for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+#[cfg(feature = "luau-migration-spike")]
+fn same_named_contract_types_and_implementations_stay_project_local() {
+    let first = TempProject::new("contract-project-local-first");
+    let second = TempProject::new("contract-project-local-second");
+    write_updatable_project(&first, "number");
+    write_updatable_project(&second, "string");
+
+    let first_uri = first.uri_for("src/actor.tua");
+    let second_uri = second.uri_for("src/actor.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [first.uri(), second.uri()],
+    ));
+    server.send(did_open(&first_uri, UPDATABLE_ACTOR));
+    server.send(did_open(&second_uri, UPDATABLE_ACTOR));
+    let diagnostics = last_published_diagnostics(server.output(), &first_uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let mismatch = diagnostics[0]["message"].as_str().unwrap();
+    assert!(
+        mismatch.contains("(string) -> number") && mismatch.contains("(number) -> number"),
+        "{mismatch}"
+    );
+    assert!(last_published_diagnostics(server.output(), &second_uri).is_empty());
+
+    for (id, uri, root) in [(2, &first_uri, first), (3, &second_uri, second)] {
+        server.send(definition_request(
+            id,
+            uri,
+            UPDATABLE_ACTOR,
+            "Contracts.Updatable",
+            "Contracts.".len() + 1,
+        ));
+        let definition = &response_with_id(server.output(), id)["result"];
+        assert_eq!(definition["uri"], root.uri_for("src/contracts.luau"));
+        assert_eq!(
+            definition["range"]["start"],
+            json!({"line":0,"character":12})
+        );
+        assert_eq!(definition["range"]["end"], json!({"line":0,"character":21}));
     }
-    let first_contract = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let second_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let first_actors = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {
-  }
-}
-"#;
-    let second_actors = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {
-  }
-}
-"#;
-    first.write("src/contracts.tua", first_contract);
-    first.write("src/actors.tua", first_actors);
-    second.write("src/contracts.tua", second_contract);
-    second.write("src/actors.tua", second_actors);
-
-    let first_contract_uri = first.uri_for("src/contracts.tua");
-    let first_actors_uri = first.uri_for("src/actors.tua");
-    let second_contract_uri = second.uri_for("src/contracts.tua");
-    let second_actors_uri = second.uri_for("src/actors.tua");
-    let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [first.uri(), second.uri()]),
-        did_open(&first_contract_uri, first_contract),
-        did_open(&first_actors_uri, first_actors),
-        did_open(&second_contract_uri, second_contract),
-        did_open(&second_actors_uri, second_actors),
-    ]);
-    let first_diagnostics = last_published_diagnostics(&output, &first_actors_uri);
-    let second_diagnostics = last_published_diagnostics(&output, &second_actors_uri);
-
-    let mismatch = first_diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic["code"] == "TL1008")
-        .expect("the first project's number contract should reject its string implementation");
-    assert!(
-        mismatch["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("Updatable.update")),
-        "the mismatch should name the first project's protocol requirement: {mismatch:#?}"
-    );
-    assert_eq!(
-        mismatch["relatedInformation"][0]["location"]["uri"],
-        first_contract_uri
-    );
-    assert!(
-        second_diagnostics.is_empty(),
-        "the second project's string contract should remain independent: {second_diagnostics:#?}"
-    );
 }
 
 #[test]
@@ -551,36 +546,49 @@ fn workspace_symbol_empty_or_unavailable_workspace_returns_empty_array() {
 
     assert_eq!(response["result"], json!([]));
 }
+#[cfg(feature = "luau-migration-spike")]
+const WORKSPACE_ASSET_SOURCE: &str = "local player = image \"assets/player.png\"\nreturn player\n";
+
+#[cfg(feature = "luau-migration-spike")]
+fn write_workspace_player(project: &TempProject, relative: &str) {
+    let path = project.path.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).expect("asset directory should be created");
+    fs::write(
+        path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/features/src/assets/player.png"
+        )),
+    )
+    .expect("valid PNG should be written");
+}
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_accepts_love_assets_from_configured_output_root() {
     let temp = TempProject::new("configured-output-asset");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
-
-    temp.write("tua.toml", "source = \"src\"\nout = \"game\"\n");
+    let source = WORKSPACE_ASSET_SOURCE;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'game'\n",
+    );
     temp.write("src/assets.tua", source);
-    temp.write("game/assets/player.png", "");
+    write_workspace_player(&temp, "game/assets/player.png");
 
     let uri = temp.uri_for("src/assets.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, source),
-    ]);
-    let diagnostics = last_published_diagnostics(&output, &uri);
-
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_asset_changes_refresh_asset_index_and_republish_open_diagnostics() {
     let temp = TempProject::new("watched-asset-index");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
+    let source = WORKSPACE_ASSET_SOURCE;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
@@ -594,7 +602,7 @@ return player
         "TL2004"
     );
 
-    temp.write("assets/player.png", "placeholder");
+    write_workspace_player(&temp, "assets/player.png");
     server.send(watched_files_changed([(&asset_uri, 1)]));
     server.send(completion_request(2, &uri, source, "assets/p"));
     let diagnostics = last_published_diagnostics(server.output(), &uri);
@@ -606,18 +614,16 @@ return player
     assert_completion_labels(server.output(), 2, ["assets/player.png"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_uses_warmed_asset_index_until_watched_asset_refresh() {
     let temp = TempProject::new("asset-index-no-request-scan");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
+    let source = WORKSPACE_ASSET_SOURCE;
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", source);
-    temp.write("assets/player.png", "placeholder");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.luau", source);
+    write_workspace_player(&temp, "assets/player.png");
 
-    let uri = temp.uri_for("src/main.tua");
+    let uri = temp.uri_for("src/main.luau");
     let asset_uri = temp.uri_for("assets/player.png");
     let mut server = TestServer::new();
 
@@ -1388,9 +1394,10 @@ fn did_change_configuration_can_disable_default_rules() {
 }
 
 #[test]
-fn did_change_configuration_can_enable_luahelper_parity_lints() {
-    let temp = TempProject::new("configuration-luahelper-parity-lints");
-    let source = r#"
+#[cfg(feature = "luau-migration-spike")]
+fn did_change_configuration_enables_lints_alongside_luau_type_errors() {
+    let temp = TempProject::new("configuration-lints-and-luau-types");
+    let source = r#"--!strict
 local a, b = 1
 a = 1, 2
 
@@ -1423,17 +1430,31 @@ print(complex(true, false), divided, left, right, mixed)
 
     temp.write(
         "tua.toml",
-        "source = \"src\"\n\n[diagnostics]\nrules = false\n",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
     );
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
     server.send(did_open(&uri, source));
-    let initial = last_published_diagnostics(server.output(), &uri);
-    assert_eq!(initial.len(), 1);
-    assert_eq!(initial[0]["code"], "TL1003");
+    server.send(text_document_diagnostic_request(2, &uri));
+    let initial = document_diagnostic_items(server.output(), 2);
+    assert_eq!(
+        diagnostic_codes(&initial),
+        ["TL1100", "TL1100"],
+        "{initial:?}"
+    );
+    let messages = initial
+        .iter()
+        .map(|item| item["message"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(messages
+        .iter()
+        .any(|message| message.contains("operand") && message.contains("number and string")));
+    assert!(messages
+        .iter()
+        .any(|message| message.contains("socre") && message.contains("score: number")));
 
     server.send(did_change_configuration(json!({
         "diagnostics": {
@@ -1450,22 +1471,24 @@ print(complex(true, false), divided, left, right, mixed)
         }
     })));
 
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-    let codes = diagnostics
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    let errors = diagnostics
         .iter()
-        .map(|diagnostic| diagnostic["code"].as_str().unwrap_or_default())
+        .filter(|diagnostic| diagnostic["severity"] == 1)
+        .cloned()
         .collect::<Vec<_>>();
+    assert_eq!(errors, initial);
 
-    assert!(codes.contains(&"TL4027"));
-    assert!(codes.contains(&"TL4028"));
-    assert!(codes.contains(&"TL4029"));
-    assert!(codes.contains(&"TL4030"));
-    assert!(codes.contains(&"TL4031"));
-    assert!(codes.contains(&"TL4070"));
-    assert!(codes.contains(&"TL4071"));
-    assert!(codes.contains(&"TL4072"));
-    assert!(codes.contains(&"TL4073"));
-    assert!(codes.contains(&"TL4074"));
+    let codes = diagnostic_codes(&diagnostics);
+    for expected in [
+        "TL4027", "TL4028", "TL4029", "TL4031", "TL4070", "TL4071", "TL4072", "TL4073",
+    ] {
+        assert!(
+            codes.iter().any(|code| code == expected),
+            "{expected}: {codes:?}"
+        );
+    }
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

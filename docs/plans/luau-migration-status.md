@@ -7733,3 +7733,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `57d056676e08f1bae24153718f526f8b7e8cdb7437774a9686b1e3226ef9f565`.
   `native-unused-assignments/report.json` SHA
   `2dde442105a42ae5456c2e0c55f95fc692b58ebfa0ed02b3e136682e462524a7`.
+- Seven original workspace fixtures now use adopted source. The mixed
+  suffix contract checks keep same-named types independent, with exact
+  definition ranges in each root. The stdio replay verified diagnostic
+  clearing and recovery on root removal and re-addition in push and
+  pull modes. Configured output assets resolved, watched creation and
+  deletion updated diagnostics and completions, and an ordinary edit
+  reused the warmed asset index. The asset project passed formatting,
+  checking and building. Installed stock LÖVE loaded the 902 × 902
+  image from the configured output directory. The lint configuration
+  fixture preserved eight optional warnings while Luau reported the
+  arithmetic and closed-record errors at the same ranges and severity
+  before and after changing settings. The docs build passed.
+  `native-workspace-ownership/linked.log` SHA
+  `500873ef61efd8f6f8a39cbbf24eb8a538ff5013c007f73e0409d44f72b5927e`.
+  `native-workspace-ownership/disk-refresh.json` SHA
+  `b8faabd7c82985506c9b3bff5979d4335f5ca8b6fdf3499623d35af1d4640044`.
+  `native-watched-assets/baseline.json` SHA
+  `787e32b0476cd8d61068d1e6ac45be2cfef4ef667437639505941b46a54825d2`.
+  `native-watched-assets/stock-love.log` SHA
+  `7c0187545c30e6c637b914849e1cb7b689d8ec7b926de2bbba6c7c2dea66f786`.
+  `native-unused-assignments/legacy-settings-adopted-native.json` SHA
+  `c550e4a8b8ae6dd3f005f7c01e494d7fef67b37b841f924923df98ab4620daf4`.
