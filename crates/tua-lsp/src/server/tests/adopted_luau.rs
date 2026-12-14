@@ -931,7 +931,28 @@ return result.hp
     let diagnostics = document_diagnostic_items(server.output(), 6);
     assert!(
         diagnostics.iter().any(|diagnostic| {
-            range_text(&missing, &diagnostic["range"]) == r#""missing_types""#
+            diagnostic["code"] == "TL4002"
+                && range_text(&missing, &diagnostic["range"]) == r#""missing_types""#
+        }),
+        "{diagnostics:?}"
+    );
+    assert!(diagnostics.iter().all(|diagnostic| {
+        diagnostic["code"] != "TL3001"
+            && !diagnostic["message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("__TuaLuaCatsImport")
+    }));
+
+    let unknown = provider.replace("Types.Payload", "Types.Missing");
+    server.send(did_change(&provider_uri, &unknown, 3));
+    server.send(pull(7, &provider_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 7);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && diagnostic["message"] == "Unknown type 'Types.Missing'"
+                && range_text(&unknown, &diagnostic["range"]) == "Types.Missing<number>"
         }),
         "{diagnostics:?}"
     );

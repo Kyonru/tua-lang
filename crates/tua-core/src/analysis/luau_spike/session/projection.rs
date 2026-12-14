@@ -29,6 +29,8 @@ pub(crate) struct LuauProjectedRequire {
     pub(crate) authored: Range<usize>,
     pub(crate) generated: Range<usize>,
     pub(crate) runtime_in_authored_source: bool,
+    pub(crate) authored_namespace: String,
+    pub(crate) generated_namespace: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -58,6 +60,23 @@ pub struct LuauAnalysisSourceOverride {
 }
 
 impl LuauAnalysisSourceOverride {
+    fn restore_authored_namespace(&self, message: &mut String) {
+        let Some((namespace, _)) = message
+            .strip_prefix("Unknown type '")
+            .and_then(|name| name.split_once('.'))
+        else {
+            return;
+        };
+        if let Some(site) = self
+            .requires
+            .iter()
+            .find(|site| site.generated_namespace == namespace)
+        {
+            let start = "Unknown type '".len();
+            message.replace_range(start..start + namespace.len(), &site.authored_namespace);
+        }
+    }
+
     pub(super) fn map_interface_requires(
         &self,
         snapshot: &VfsSnapshot,
@@ -403,6 +422,9 @@ pub(super) fn remap_diagnostics(
         {
             diagnostic.module = projection.authored_path.clone();
             diagnostic.span = span;
+            if diagnostic.origin == LuauDiagnosticOrigin::Type {
+                projection.restore_authored_namespace(&mut diagnostic.message);
+            }
             authored.push(diagnostic);
         } else {
             generated.push(LuauProjectionDiagnostic {

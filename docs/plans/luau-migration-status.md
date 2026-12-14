@@ -7266,6 +7266,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `d5c630aef71f5071036b2b4667b856994946530c0ed1cb43582a0e97cc0c2059`.
   `native-luacats-qualified-interface-proof/report.json` SHA
   `c8fadd6aef3ad98e3e39fb9b8c0a89209b7f23fa7c9b8a46860e5c8822ee6d67`.
+- A missing LuaCATS interface import previously exposed the generated
+  namespace and a secondary project-level error. The interface now maps
+  the generated require to the authored call and reports unknown types
+  with their authored namespace. The linked test checks the unresolved
+  literal and the missing exported type at their original ranges. The
+  same slice keeps the structural LuaCATS code usable when the internal
+  Luau Cargo feature is disabled.
+  `native-luacats-qualified-interface-missing/check.log` SHA
+  `804922faef1a5d0643abc64d7ec110a36a6e9c4ae454f21724f9c74c68b71093`.
+  `native-checked-global-navigation/focused-tests.log` SHA
+  `4abd0ed9acf893b5587c8b9844663e964096b36b7ea68d5ac20968cacfa03dbc`.
+  `native-luacats-qualified-interface-proof/featureless-check.log` SHA
+  `510dba265f6159fce02f690412276772abb90671a068f2aa21011115c1189e0b`.
 - The marker-free stock Lua ObjectPool graph timed out in the retained
   inventory candidate with both 30- and 180-second stdio request limits.
   The workspace graph route still used a legacy snapshot for that project.

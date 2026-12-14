@@ -54,7 +54,6 @@ const MAX_DEFINITION_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DELTA_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
-const MAX_IDENTIFIER_BYTES: usize = 4096;
 
 unsafe extern "C" {
     fn tua_luau_session_apply(
@@ -1935,7 +1934,7 @@ pub(crate) fn scan_inline_scope(source: &str) -> Option<InlineLexicalScope> {
 }
 
 fn validate_id(value: &str) -> Result<(), LuauError> {
-    if value.is_empty() || value.contains('\0') || value.len() > MAX_IDENTIFIER_BYTES {
+    if !crate::analysis::valid_luau_analysis_id(value) {
         return Err(invalid("invalid module ID, require literal, or query ID"));
     }
     Ok(())

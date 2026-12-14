@@ -3005,6 +3005,10 @@ fn position_key(position: SourcePosition) -> (usize, usize) {
     (position.line, position.column)
 }
 
+fn valid_luau_analysis_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 4096 && !value.contains('\0')
+}
+
 fn symbol_entries_for_parsed(
     parsed: &ParsedSource,
     hir: Option<&HirModule>,

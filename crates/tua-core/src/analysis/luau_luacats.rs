@@ -46,6 +46,7 @@ pub struct LuaCatsOrigin {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LuaCatsOriginKind {
+    Require,
     Alias,
     Class,
     Parent,
@@ -90,6 +91,7 @@ pub struct LuaCatsProjection {
     pub origins: Vec<LuaCatsOrigin>,
     pub annotations: Vec<LuaDocAnnotation>,
     pub annotation_diagnostics: Vec<Diagnostic>,
+    #[cfg(feature = "luau-migration-spike")]
     pub(crate) requires: Vec<super::luau_spike::LuauProjectedRequire>,
     pub(crate) body_insertions: Arc<Vec<LuauGeneratedDataInsertion>>,
 }
@@ -362,7 +364,9 @@ struct Alias {
 
 struct ImportedNamespace {
     literal: String,
-    source: Range<usize>,
+    #[cfg(feature = "luau-migration-spike")]
+    literal_source: Range<usize>,
+    call_source: Range<usize>,
     visible: usize,
     generated_name: String,
 }
@@ -431,12 +435,16 @@ fn imported_namespaces(extractor: &Extractor<'_>) -> BTreeMap<String, ImportedNa
                 return None;
             }
             let literal = crate::asset::string_literal_value(token)?;
-            super::luau_spike::validate_require_literal(&literal).ok()?;
+            if !super::valid_luau_analysis_id(&literal) {
+                return None;
+            }
             Some((
                 name,
                 ImportedNamespace {
                     literal,
-                    source: extractor.coordinates.node(token)?,
+                    #[cfg(feature = "luau-migration-spike")]
+                    literal_source: extractor.coordinates.node(token)?,
+                    call_source: extractor.coordinates.node(call)?,
                     visible: extractor.coordinates.node(assignment)?.end,
                     generated_name: format!("{GENERATED_PREFIX}Import{index}"),
                 },
@@ -2372,37 +2380,55 @@ fn project_parsed_interface(
     writer.text(GENERATED_PREFIX);
     writer.text("Module()\n");
     let mut source = String::from("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
+    let mut require_origins = Vec::new();
+    #[cfg(feature = "luau-migration-spike")]
     let mut requires = Vec::new();
     for prefix in &writer.used_imports {
         let import = &writer.imported_namespaces[prefix];
         use std::fmt::Write as _;
-        write!(source, "local {} = require(", import.generated_name).expect("write to string");
-        let start = source.len();
+        write!(source, "local {} = ", import.generated_name).expect("write to string");
+        let call_start = source.len();
+        source.push_str("require(");
+        #[cfg(feature = "luau-migration-spike")]
+        let literal_start = source.len();
         source.push_str(&string_literal(&import.literal));
+        #[cfg(feature = "luau-migration-spike")]
         requires.push(super::luau_spike::LuauProjectedRequire {
             literal: import.literal.clone(),
-            authored: import.source.clone(),
-            generated: start..source.len(),
+            authored: import.literal_source.clone(),
+            generated: literal_start..source.len(),
             runtime_in_authored_source: input.library.is_none(),
+            authored_namespace: prefix.clone(),
+            generated_namespace: import.generated_name.clone(),
         });
-        source.push_str(")\n");
+        source.push(')');
+        require_origins.push(LuaCatsOrigin {
+            kind: LuaCatsOriginKind::Require,
+            name: prefix.clone(),
+            source: import.call_source.clone(),
+            projected: call_start..source.len(),
+            documentation: None,
+        });
+        source.push('\n');
     }
-    if !requires.is_empty() {
+    if !writer.used_imports.is_empty() {
         source.push('\n');
     }
     for origin in &mut writer.origins {
         origin.projected.start += source.len();
         origin.projected.end += source.len();
     }
+    require_origins.extend(writer.origins);
     source.push_str(&writer.source);
     Ok(LuaCatsProjection {
         module: input.module.clone(),
         declaration_path: input.declaration_path.into(),
         mapping,
         analysis_source: source,
-        origins: writer.origins,
+        origins: require_origins,
         annotations: parsed.lua_doc_annotations.clone(),
         annotation_diagnostics: parsed.lua_doc_diagnostics.clone(),
+        #[cfg(feature = "luau-migration-spike")]
         requires,
         body_insertions: Arc::new(body_insertions),
     })
