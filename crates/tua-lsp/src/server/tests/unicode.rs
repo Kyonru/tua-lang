@@ -8,25 +8,26 @@ fn standard_requests_and_rename_edits_use_utf16_columns() {
     for prefix in ["ascii", "日本語", "😀", "😀😀😀😀😀😀😀😀"] {
         let source =
             format!("local label = \"{prefix}\"; local score: number = 7; print(score, label)\r\n");
-        let output = run_messages(vec![
-            did_open(uri, &source),
-            hover_request(2, uri, &source, "score, label"),
-            definition_request(3, uri, &source, "score, label", 1),
-            rename_request(4, uri, &source, "score, label", 1, "points"),
-            semantic_tokens_request(5, uri),
-        ]);
-        assert_hover_contains(&output, 2, "score: number");
+        let mut server = TestServer::new();
+        server.send(initialize_with_root(1, project.uri()));
+        server.send(did_open(uri, &source));
+        server.send(hover_request(2, uri, &source, "score, label"));
+        server.send(definition_request(3, uri, &source, "score, label", 1));
+        server.send(rename_request(4, uri, &source, "score, label", 1, "points"));
+        server.send(semantic_tokens_request(5, uri));
+        let output = server.output();
+        assert_hover_contains(output, 2, "score: number");
         let declaration = lsp_position_of(&source, "score:");
         let usage = lsp_position_of(&source, "score, label");
         assert_eq!(
-            response_with_id(&output, 2)["result"]["range"]["start"],
+            response_with_id(output, 2)["result"]["range"]["start"],
             usage
         );
         assert_eq!(
-            response_with_id(&output, 3)["result"]["range"]["start"],
+            response_with_id(output, 3)["result"]["range"]["start"],
             declaration
         );
-        let edits = response_with_id(&output, 4)["result"]["changes"][uri]
+        let edits = response_with_id(output, 4)["result"]["changes"][uri]
             .as_array()
             .expect("rename edits");
         assert_eq!(edits.len(), 2);
@@ -43,7 +44,7 @@ fn standard_requests_and_rename_edits_use_utf16_columns() {
             changed.replace_range(start..end, edit["newText"].as_str().unwrap());
         }
         assert_eq!(changed, source.replace("score", "points"));
-        let data = response_with_id(&output, 5)["result"]["data"]
+        let data = response_with_id(output, 5)["result"]["data"]
             .as_array()
             .unwrap();
         let mut character = 0;

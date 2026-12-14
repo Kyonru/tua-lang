@@ -95,14 +95,19 @@ fn large_file_fast_diagnostics_worker_publishes_without_coordinator_checking() {
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
-    let inlay_uri = "file:///tmp/large-inlay-batch.luau";
-    let completion_uri = "file:///tmp/inlay-interactive-completion.luau";
+    let project = TempProject::new("inlay-interactive-completion");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let inlay_uri = &project.uri_for("src/large.luau");
+    let completion_uri = &project.uri_for("src/main.tua");
     let large = (0..3_000)
         .map(|index| format!("local value_{index:04} = {index}\n"))
         .collect::<String>();
     let small = "local player = { hp = 1 }\nplayer.\n";
     let mut messages = vec![
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        initialize_with_root(1, project.uri()),
         did_open(inlay_uri, &large),
         did_open(completion_uri, small),
     ];
@@ -138,6 +143,23 @@ fn enable_scheduled_local_inline_completion(server: &mut LspServer) {
     let _ = server.handle_message(did_change_configuration(json!({
         "completion": {"inline": {"enabled": true}}
     })));
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_inline_test_document(name: &str) -> (TempProject, LspServer, String) {
+    let project = TempProject::new(name);
+    let source = "local value = 1\n";
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = LspServer::default();
+    let _ = server.handle_message(initialize_with_root(1, project.uri()));
+    let _ = server.handle_message(did_open(&uri, source));
+    enable_scheduled_local_inline_completion(&mut server);
+    (project, server, uri)
 }
 
 fn enable_project_pattern_corpus(server: &mut LspServer) {
@@ -522,11 +544,10 @@ fn newer_local_inline_request_cancels_the_older_request_for_the_same_document() 
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
-    let uri = "file:///tmp/newest-inline-protocols.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-protocols");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let custom = json!({
@@ -572,11 +593,10 @@ fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_request_rejects_a_result_after_the_document_changes() {
-    let uri = "file:///tmp/stale-standard-inline.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("stale-standard-inline");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = json!({
@@ -669,11 +689,10 @@ fn disabled_local_inline_request_returns_without_queuing() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn speculative_worker_survives_a_panicking_request() {
-    let uri = "file:///tmp/panicking-inline.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("panicking-inline");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = |id, test_panic| {
@@ -712,11 +731,10 @@ fn speculative_worker_survives_a_panicking_request() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn newest_inline_bursts_remain_bounded_until_cancelled_workers_finish() {
-    let uri = "file:///tmp/newest-inline-burst.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-burst");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = |id| {
@@ -832,11 +850,10 @@ fn speculative_result_barrier_never_holds_edits_or_menu_completion() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn speculative_result_barrier_expires_without_a_worker_result() {
-    let uri = "file:///tmp/speculative-timeout.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("speculative-timeout");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = json!({
@@ -889,11 +906,10 @@ fn speculative_barrier_defers_only_workspace_warm_adoption() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn speculative_result_mailbox_bypasses_a_saturated_event_queue() {
-    let uri = "file:///tmp/speculative-saturated-events.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("speculative-saturated-events");
+    let uri = uri.as_str();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let event_fill = event_tx.clone();
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());

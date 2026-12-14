@@ -7496,3 +7496,16 @@ qualification, and M8 requires a replay using its final HEAD.
   `2d5d7ce3ddbcb361e3e40d04ea5a08cdc1447f376848aa0e546341a855de3f16`.
   `native-adopted-type-import-fixtures/format.json` SHA
   `3561e0bea25ab4ead0000941e2f61c6a0b011e47017ea718cb87ae74920a90b1`.
+- Seven scheduler fixtures that previously reached the longer cutoff
+  passed with isolated adopted projects. The controls cover cancellation
+  across both inline request protocols, document revision changes,
+  bounded queues, panic recovery, result delivery with a saturated event
+  queue, the priority cutoff and completion during a large inlay batch.
+  The UTF-16 fixture also passed. Its separate stdio replay checked exact
+  hover, definition, rename and semantic-token positions after ASCII,
+  Japanese text and non-BMP emoji in CRLF sources. Three earlier passing
+  fixtures still need follow-up on the reported timeouts.
+  `native-scheduler-and-unicode/linked.log` SHA
+  `a698a8b33c648b28ec569eb11eeab690fdd46d057e3cb6f66d61a3bbced1f176`.
+  `native-utf16-replay/report.json` SHA
+  `7df2aa584ccc6f1696b718e4da2b53843a53cf0d67164ac450f78139bc264fc2`.
