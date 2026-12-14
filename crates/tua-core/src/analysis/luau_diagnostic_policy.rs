@@ -88,14 +88,10 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         duplicate_parameters_only: config.duplicate_parameters && !config.rules,
         ..LuauDiagnosticPolicy::default()
     };
-    if !config.rules {
-        return result;
-    }
     for (enabled, warning) in [
         (config.undefined_variables, 1),
         (config.unused_locals || config.unused_parameters, 7),
-        (config.uncalled_local_functions, 8),
-        (config.unused_locals, 9),
+        (config.unused_locals || config.uncalled_local_functions, 8),
         (
             config.assignment_arity || config.local_declaration_arity,
             15,

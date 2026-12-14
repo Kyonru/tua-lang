@@ -505,7 +505,8 @@ VS Code can override them with `tua.format.indentWidth`,
 
 Quick fixes and source actions include:
 
-- fixing safe diagnostics in the current file;
+- fixing safe diagnostics in the current file, including isolated
+  self-assignments to local variables;
 - suppressing one exact diagnostic code for its line or for the file; these
   explicit actions are excluded from safe fix-all;
 - manually renaming a duplicate table key when the intended replacement is

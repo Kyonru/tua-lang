@@ -64,9 +64,10 @@ legacy deletion is authorized by a partial spike.
   replay. Native type-import and namespace suggestions are qualified, and
   the compiler passed all 52 canonical projects. Value completion passed
   the checked existing-namespace and new-import replays for authored
-  export tables. Remaining editor fixture coverage, lint quick fixes,
-  legacy retirement and exact final host, package and latency
-  qualification are pending. Intel editor qualification stays local.
+  export tables. Duplicate key, local self-assignment and Fix All edits
+  passed the editor and stock runtime replays. Remaining editor fixtures,
+  legacy retirement and exact final host, package and latency qualification
+  are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7584,3 +7585,26 @@ qualification, and M8 requires a replay using its final HEAD.
   legacy actions.
   `native-checked-lint-actions/baseline.json` SHA
   `de1a3456baa16892b8a516dc9e1f873afeb988bd0893fb71378dbb8ba0f61af3`.
+- The duplicate record key fix now uses Luau's table-literal diagnostic
+  and the recorded key's AST location. It finds a free suffix in the same
+  table and stays out of Fix All. The local self-assignment fix uses the
+  same authored binding identity as the lint. It removes the complete
+  isolated statement, including its line ending, and participates in
+  Fix All. Explicit diagnostic options work with standard rules
+  disabled. The native replay passed exact CRLF ranges, disabled policy
+  and warm checks. The existing native code-action suite passed again.
+  The linked editor passed eight focused fixtures and all 62 cases in
+  the adopted Luau editor suite. The stdio replay verified that the edits
+  clear the diagnostics, preserve excluded statements and respect source
+  suppression. The edited project passed format, format check, check and
+  build. Lua 5.1 and LuaJIT printed `10 30 20` for the three table fields.
+  `native-checked-lint-actions/native-cases.json` SHA
+  `5da85b3aa082396ea3545391047b41d20f0a511406280fd3155f77113b205fae`.
+  `native-checked-lint-actions/previous-native-actions.json` SHA
+  `d0f64a87294dd04b879f8b96f1e9cc4a580cca94af9db15f4976efa3fd06f3e8`.
+  `native-checked-lint-actions/adopted-editor.log` SHA
+  `01ec2f861fbdc0167229c5ec3146787f0dc155939bd911db7922d7cde326f4db`.
+  `native-checked-lint-actions/linked.log` SHA
+  `710fecbe63aab2ea5d4fe91db5bfc207e0a32081e62e0d32813c3e6a4491ad70`.
+  `native-checked-lint-actions/report.json` SHA
+  `0186bab469aa3d217d3ddeec58865f2ad3dfb19705d8f6a96252f0bb62a8d3f0`.

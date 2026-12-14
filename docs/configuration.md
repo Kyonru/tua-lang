@@ -517,9 +517,10 @@ annotation_mode = "luacats"
 
 `rules`
 : Controls the standard lint rules for `tua check` and language server
-diagnostics. They are enabled by default. `tua lint` enables these rules for
-its own run regardless of the configured value. See [Linter](linter.md) for
-the rule map and target-specific exclusions.
+diagnostics. They are enabled by default. Individual options can enable
+their rules when the standard group is disabled. `tua lint` always enables
+the standard rules for its run. See [Linter](linter.md) for the rule map and
+target-specific exclusions.
 
 `missing_requires`
 : Reports literal `require("module")` and static `import(...)` bindings that Tua

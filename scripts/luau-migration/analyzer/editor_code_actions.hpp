@@ -19,6 +19,43 @@ namespace tua_editor
 {
 constexpr size_t maxCodeActions = 512;
 
+struct AuthoredSelfAssignment
+{
+    Location target;
+    std::string name;
+    std::optional<Location> localStatement;
+
+    std::string message() const { return "self-assignment of `" + name + "`"; }
+};
+
+inline std::optional<Json> selfAssignmentAction(const EditorLineIndex& text, const AuthoredSelfAssignment& assignment)
+{
+    if (!assignment.localStatement)
+        return std::nullopt;
+    const auto statement = *assignment.localStatement;
+    if (statement.begin.line != statement.end.line)
+        return std::nullopt;
+    const unsigned line = statement.begin.line;
+    const auto first = text.offset(statement.begin);
+    const auto last = text.offset(statement.end);
+    if (!first || !last || *last <= *first)
+        return std::nullopt;
+    const auto lineStart = text.starts[line];
+    const auto lineEnd = text.offset(Position(line + 1, 0)).value_or(text.text.size());
+    const auto before = std::string_view(text.text).substr(lineStart, *first - lineStart);
+    const auto after = std::string_view(text.text).substr(*last, lineEnd - *last);
+    if (before.find_first_not_of(" \t") != std::string_view::npos ||
+        after.find_first_not_of(" \t\r\n;") != std::string_view::npos)
+        return std::nullopt;
+    const auto end = text.position(lineEnd);
+    if (!end)
+        return std::nullopt;
+    return Json{{"title", "Remove self-assignment"}, {"category", "self-assignment"}, {"safeForFixAll", true},
+        {"diagnostic", {{"origin", "lint"}, {"code", "TuaSelfAssignment"}, {"span", span(assignment.target)},
+            {"message", assignment.message()}}},
+        {"edits", Json::array({{{"span", span(Location(Position(line, 0), *end))}, {"newText", ""}}})}};
+}
+
 inline Json loveCallbackInsertions(const SourceModule& source, const IndexedEditorSource& view,
     FrontendCancellationToken& cancellation)
 {
@@ -96,12 +133,22 @@ struct CodeActionNames : AstVisitor
     std::set<std::string> names;
     std::map<CodeActionLocationKey, AstLocal*> locals;
     std::map<CodeActionLocationKey, AstStat*> singleStatements;
+    std::set<CodeActionLocationKey> tableWarnings;
+    std::map<CodeActionLocationKey, std::string> duplicateRecordReplacements;
     std::vector<const AstStatLocal*> localDeclarations;
     size_t visited = 0;
 
     explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation)
         : cancellation(cancellation)
     {
+    }
+
+    void collectTableWarnings(const LintResult& lint)
+    {
+        for (const auto warnings : {&lint.warnings, &lint.errors})
+            for (const auto& warning : *warnings)
+                if (warning.code == LintWarning::Code_TableLiteral)
+                    tableWarnings.emplace(warning.location.begin, warning.location.end);
     }
 
     bool step()
@@ -142,6 +189,48 @@ struct CodeActionNames : AstVisitor
         for (auto argument : node->args)
             local(argument);
         return step();
+    }
+    bool visit(AstExprTable* node) override
+    {
+        if (!step())
+            return false;
+        const auto warning = tableWarnings.lower_bound({node->location.begin, node->location.begin});
+        if (warning == tableWarnings.end() || warning->first >= node->location.end)
+            return true;
+        std::set<std::string_view> keys;
+        std::vector<const AstExprConstantString*> duplicateRecords;
+        for (const auto& item : node->items)
+        {
+            if (cancellation->requested())
+                return false;
+            if (const auto key = item.key ? item.key->as<AstExprConstantString>() : nullptr)
+            {
+                const std::string_view name{key->value.data, key->value.size};
+                const auto inserted = keys.insert(name).second;
+                if (!inserted && item.kind == AstExprTable::Item::Record &&
+                    tableWarnings.count({key->location.begin, key->location.end}) &&
+                    validRenameIdentifier(std::string(name)))
+                    duplicateRecords.push_back(key);
+            }
+        }
+        std::map<std::string_view, size_t> suffixes;
+        for (const auto key : duplicateRecords)
+        {
+            if (cancellation->requested())
+                return false;
+            if (duplicateRecordReplacements.size() >= maxCodeActions)
+                throw std::runtime_error("Duplicate key fixes exceed the code action bound");
+            const std::string_view name{key->value.data, key->value.size};
+            auto& suffix = suffixes.try_emplace(name, 2).first->second;
+            std::string replacement;
+            do
+            {
+                replacement = std::string(name) + std::to_string(suffix++);
+            } while (keys.count(replacement));
+            duplicateRecordReplacements.emplace(CodeActionLocationKey{key->location.begin, key->location.end},
+                std::move(replacement));
+        }
+        return true;
     }
     bool visit(AstStatFor* node) override
     {
@@ -276,6 +365,7 @@ struct CodeActionCollector
         const Json& facts, std::shared_ptr<FrontendCancellationToken> cancellation)
         : source(source), module(module), view(view), facts(facts), cancellation(std::move(cancellation)), names(this->cancellation)
     {
+        names.collectTableWarnings(module.lintResult);
         source.root->visit(&names);
         for (const char* field : {"valueUses", "typeUses"})
             for (const auto& use : facts.at(field))
@@ -394,6 +484,15 @@ struct CodeActionCollector
             if (auto actual = view.exact(lint.location))
                 add("Remove unreachable statement", "unreachable", *reason, *actual, "", false);
             break;
+        case LintWarning::Code_TableLiteral:
+        {
+            const auto key = names.duplicateRecordReplacements.find({lint.location.begin, lint.location.end});
+            if (key != names.duplicateRecordReplacements.end())
+                if (auto actual = view.exact(lint.location); actual && validRenameIdentifier(std::string(view.spelling(lint.location))))
+                    add("Rename duplicate key to `" + key->second + "`", "duplicate-record-key", *reason,
+                        *actual, key->second, false);
+            break;
+        }
         default:
             break;
         }

@@ -20,6 +20,8 @@ pub enum LuauCodeActionCategory {
     UnusedDeclaration,
     UnusedImportBinding,
     Unreachable,
+    SelfAssignment,
+    DuplicateRecordKey,
     PropertyTypo,
     VectorLength,
     DeprecatedReplacement,
@@ -125,6 +127,38 @@ pub(super) fn validate_code_actions(
                     && !action.safe_for_fix_all
                     && edit.new_text.is_empty()
                     && edit.span == diagnostic.span
+            }
+            SelfAssignment => {
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaSelfAssignment")
+                    && action.safe_for_fix_all
+                    && edit.new_text.is_empty()
+                    && encloses(edit.span, diagnostic.span)
+                    && edit.span.start.0 == diagnostic.span.start.0
+                    && edit.span.start.1 == 0
+                    && (edit.span.end.0 == edit.span.start.0
+                        || edit.span.end == LuauBytePosition(edit.span.start.0 + 1, 0))
+            }
+            DuplicateRecordKey => {
+                let original = (edit.span.start.0 == edit.span.end.0)
+                    .then(|| lines.0.get(edit.span.start.0 as usize))
+                    .flatten()
+                    .and_then(|line| {
+                        line.get(edit.span.start.1 as usize..edit.span.end.1 as usize)
+                    });
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TableLiteral")
+                    && !action.safe_for_fix_all
+                    && edit.span == diagnostic.span
+                    && identifier(&edit.new_text)
+                    && original.is_some_and(|name| {
+                        identifier(name)
+                            && edit
+                                .new_text
+                                .strip_prefix(name)
+                                .and_then(|suffix| suffix.parse::<usize>().ok())
+                                .is_some_and(|suffix| suffix >= 2)
+                    })
             }
             VectorLength => {
                 let current = (edit.span.start.0 == edit.span.end.0)
@@ -495,7 +529,7 @@ pub fn adopted_editor_code_actions(
     let fix_all = disjoint(fix_all);
     if requested_kinds.contains(&AssistKind::SourceFixAll) && !fix_all.is_empty() {
         result.push(action(
-            "Silence qualified unused local warnings".into(),
+            "Fix all safe diagnostics".into(),
             AssistKind::SourceFixAll,
             path,
             fix_all,

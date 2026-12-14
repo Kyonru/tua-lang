@@ -465,7 +465,7 @@ struct Preflight : AstVisitor
     std::set<std::string> preferredModules;
     std::map<const AstLocal*, bool> preferredBindings;
     std::vector<PreferredModuleShadow> preferredShadows;
-    std::vector<std::pair<Location, std::string>> selfAssignments;
+    std::vector<tua_editor::AuthoredSelfAssignment> selfAssignments;
     size_t functionDepth = 0;
     std::vector<tua_stock_string::Call> stockStringCalls;
     bool runtimeTypeCalls = false;
@@ -814,7 +814,12 @@ struct Preflight : AstVisitor
                 const auto target = node->vars.data[i];
                 if (tua_source::sameNamedSlot(target, tua_assets::staticExpression(node->values.data[i])))
                     if (auto name = tua_source::fieldPath(target))
-                        selfAssignments.emplace_back(target->location, std::move(*name));
+                    {
+                        const std::optional<Location> localStatement =
+                            node->vars.size == 1 && node->values.size == 1 && target->is<AstExprLocal>()
+                                ? std::optional<Location>(node->location) : std::nullopt;
+                        selfAssignments.push_back({target->location, std::move(*name), localStatement});
+                    }
             }
         std::vector<LibraryRoots> identities;
         for (auto value : node->values)
@@ -975,7 +980,7 @@ struct ValidatedSource
     std::set<std::string> globalWrites;
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
-    std::shared_ptr<const std::vector<std::pair<Location, std::string>>> selfAssignments;
+    std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
     bool runtimeTypeCalls = false;
@@ -1028,7 +1033,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     if (!visitor.preferredShadows.empty())
         validated.preferredShadows = std::make_shared<const std::vector<PreferredModuleShadow>>(std::move(visitor.preferredShadows));
     if (!visitor.selfAssignments.empty())
-        validated.selfAssignments = std::make_shared<const std::vector<std::pair<Location, std::string>>>(std::move(visitor.selfAssignments));
+        validated.selfAssignments = std::make_shared<const std::vector<tua_editor::AuthoredSelfAssignment>>(std::move(visitor.selfAssignments));
     if (!visitor.stockStringCalls.empty())
         validated.stockStringCalls = std::make_shared<const std::vector<tua_stock_string::Call>>(std::move(visitor.stockStringCalls));
     if (!definition && !environment.is_null() && result.errors.empty() &&
@@ -3658,6 +3663,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                         auto action = tua_vector_length::action(fact);
                         if (!action.is_null()) details["actions"].push_back(std::move(action));
                     }
+                if (authored && !details.contains("omission") &&
+                    authoredDiagnosticPolicy(session, entry).value("selfAssignments", false))
+                    if (const auto validated = session.validated.find("authored:" + entry);
+                        validated != session.validated.end() && validated->second.selfAssignments)
+                    {
+                        const tua_editor::EditorLineIndex authoredLines{session.resolver.sources.at(entry)};
+                        for (const auto& assignment : *validated->second.selfAssignments)
+                        {
+                            if (details["actions"].size() >= tua_editor::maxCodeActions || cancellation->requested())
+                                break;
+                            if (auto action = tua_editor::selfAssignmentAction(authoredLines, assignment))
+                                details["actions"].push_back(std::move(*action));
+                        }
+                    }
                 if (!details.contains("omission") && poolGraphAvailable &&
                     roles.value(entry, "authored") == "authored" && !cancellation->requested())
                 {
@@ -3819,9 +3838,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         authoredDiagnosticPolicy(session, entry).value("selfAssignments", false))
         if (const auto validated = session.validated.find("authored:" + entry);
             validated != session.validated.end() && validated->second.selfAssignments)
-            for (const auto& [location, name] : *validated->second.selfAssignments)
+            for (const auto& assignment : *validated->second.selfAssignments)
             {
-                auto item = diagnostic(entry, "lint", location, "self-assignment of `" + name + "`");
+                auto item = diagnostic(entry, "lint", assignment.target, assignment.message());
                 item["code"] = "TuaSelfAssignment";
                 item["severity"] = "warning";
                 response.at("diagnostics").push_back(std::move(item));

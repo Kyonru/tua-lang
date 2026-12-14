@@ -592,18 +592,21 @@ local raw = love.graphics.newImage("assets/player.png")
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_unused_local() {
     let temp = TempProject::new("code-action-unused-local");
     let source = "local unused = 1\nlocal used = 2\nprint(used)\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 unused_locals = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -616,35 +619,38 @@ unused_locals = true
         .filter(|diagnostic| diagnostic["code"] == "TL4005")
         .collect::<Vec<_>>();
 
-    server.send(code_action_request(2, &uri, 0, 0, 0, 30, diagnostics));
-
-    let action = code_action_result(server.output(), 2, 0);
-
-    assert_eq!(action["title"], "Remove unused local");
+    assert_eq!(diagnostics.len(), 1);
+    server.send(code_action_request(2, &uri, 0, 0, 1, 0, diagnostics));
+    let action = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["title"] == "Remove unused local 'unused'")
+        .expect("expected qualified unused local removal");
     assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "");
     assert_eq!(
-        action["edit"]["changes"][&uri][0]["range"],
-        json!({
-            "start": { "line": 0, "character": 0 },
-            "end": { "line": 1, "character": 0 }
-        })
+        range_text(source, &action["edit"]["changes"][&uri][0]["range"]),
+        "local unused = 1"
     );
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_unused_function() {
     let temp = TempProject::new("code-action-unused-function");
     let source = "local function unused()\nend\nlocal function used()\nend\nused()\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
 unused_locals = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -660,32 +666,44 @@ unused_locals = true
     assert_eq!(diagnostics.len(), 1);
     server.send(code_action_request(2, &uri, 0, 0, 1, 3, diagnostics));
 
-    let action = code_action_result(server.output(), 2, 0);
-
-    assert_eq!(action["title"], "Remove unused function");
+    let action = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["title"] == "Remove unused function 'unused'")
+        .expect("expected qualified unused function removal");
     assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "");
     assert_eq!(
         action["edit"]["changes"][&uri][0]["range"],
         json!({
             "start": { "line": 0, "character": 0 },
-            "end": { "line": 2, "character": 0 }
+            "end": { "line": 1, "character": 3 }
         })
     );
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_renames_duplicate_table_key() {
     let temp = TempProject::new("code-action-duplicate-key");
-    let source = "local config = { hp = 10, hp = 20 }\nreturn config\n";
+    let source = r#"local config = {
+    hp = 10,
+    hp = 20,
+    hp2 = 30,
+}
+return config
+"#;
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 duplicate_keys = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -695,30 +713,40 @@ duplicate_keys = true
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    server.send(code_action_request(2, &uri, 0, 0, 0, 60, diagnostics));
+    server.send(code_action_request(2, &uri, 2, 0, 3, 0, diagnostics));
 
-    let action = code_action_result(server.output(), 2, 0);
-
-    assert_eq!(action["title"], "Rename duplicate key to `hp2`");
-    assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "hp2");
+    let action = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["title"] == "Rename duplicate key to `hp3`")
+        .expect("expected qualified duplicate record key rename");
+    assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "hp3");
+    assert_eq!(
+        action["edit"]["changes"][&uri][0]["range"]["start"]["line"],
+        2
+    );
     assert_eq!(
         range_text(source, &action["edit"]["changes"][&uri][0]["range"]),
         "hp"
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_removes_self_assignment() {
     let temp = TempProject::new("code-action-self-assignment");
-    let source = "hp = hp\nlocal ok = 1\n";
+    let source = "local hp = 10\r\nhp = hp\r\nreturn hp\r\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 self_assignments = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -728,22 +756,26 @@ self_assignments = true
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    server.send(code_action_request(2, &uri, 0, 0, 0, 20, diagnostics));
+    server.send(code_action_request(2, &uri, 1, 0, 2, 0, diagnostics));
 
-    let action = code_action_result(server.output(), 2, 0);
-
-    assert_eq!(action["title"], "Remove self-assignment");
+    let action = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["title"] == "Remove self-assignment")
+        .expect("expected qualified self-assignment removal");
     assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "");
     assert_eq!(
         action["edit"]["changes"][&uri][0]["range"],
         json!({
-            "start": { "line": 0, "character": 0 },
-            "end": { "line": 1, "character": 0 }
+            "start": { "line": 1, "character": 0 },
+            "end": { "line": 2, "character": 0 }
         })
     );
 }
 #[test]
-fn code_action_only_offers_suppression_for_unsafe_edits() {
+#[cfg(feature = "luau-migration-spike")]
+fn code_action_rejects_unsafe_removal_or_rename() {
     let temp = TempProject::new("code-action-unsafe");
     let source = r#"local unused, other = 1, 2
 local config = { ["hp"] = 10, ["hp"] = 20 }
@@ -752,13 +784,15 @@ print(config)
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 unused_locals = true
 duplicate_keys = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -768,16 +802,19 @@ duplicate_keys = true
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    server.send(code_action_request(2, &uri, 0, 0, 1, 80, diagnostics));
+    server.send(code_action_request(2, &uri, 0, 0, 2, 0, diagnostics));
 
     let actions = response_with_id(server.output(), 2)["result"]
         .as_array()
         .expect("code actions should be an array");
 
-    assert!(!actions.is_empty());
+    assert!(actions.iter().any(|action| action["title"]
+        .as_str()
+        .is_some_and(|title| title.starts_with("Suppress TL4001"))));
     assert!(actions.iter().all(|action| action["title"]
         .as_str()
-        .is_some_and(|title| title.starts_with("Suppress TL"))));
+        .is_none_or(|title| !title.starts_with("Rename duplicate key")
+            && !title.starts_with("Remove unused local"))));
 }
 #[test]
 fn code_action_source_actions_sort_remove_and_organize_imports() {
@@ -1162,19 +1199,22 @@ local second = Bullet.new()
     assert_eq!(range_text(source, &edits[1]["range"]), "Bullet.new()");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_source_fix_all_uses_current_safe_diagnostics() {
     let temp = TempProject::new("code-action-fix-all");
-    let source = "local unused = 1\nhp = hp\nlocal used = 2\nprint(used)\n";
+    let source = "local unused = 1\nlocal hp = 2\nhp = hp\nprint(hp)\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 unused_locals = true
 self_assignments = true
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -1196,25 +1236,43 @@ self_assignments = true
     assert_eq!(action["kind"], "source.fixAll");
     assert_eq!(action["title"], "Fix all safe diagnostics");
     assert_eq!(edits.len(), 2);
-    assert!(edits.iter().all(|edit| edit["newText"] == ""));
+    let removal = edits
+        .iter()
+        .find(|edit| edit["newText"] == "")
+        .expect("expected a self-assignment deletion");
+    assert_eq!(
+        removal["range"],
+        json!({
+            "start": { "line": 2, "character": 0 },
+            "end": { "line": 3, "character": 0 }
+        })
+    );
+    assert!(edits.iter().any(|edit| edit["newText"] == "_"));
 
     let missing = TempProject::new("code-action-fix-all-unsafe");
-    let missing_source = "local Player = require(\"player\")\n";
+    let missing_source = "local Player = require(\"player\")\nreturn Player\n";
 
     missing.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
 "#,
     );
+    missing.write("src/main.tua", missing_source);
 
     let missing_uri = missing.uri_for("src/main.tua");
     let mut unsafe_server = TestServer::new();
 
     unsafe_server.send(initialize_with_root(1, missing.uri()));
     unsafe_server.send(did_open(&missing_uri, missing_source));
+    assert!(
+        last_published_diagnostics(unsafe_server.output(), &missing_uri)
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "TL4002")
+    );
     unsafe_server.send(code_action_request_with_only(
         2,
         &missing_uri,
