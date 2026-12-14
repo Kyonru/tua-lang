@@ -9033,6 +9033,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `229b5413a25859b438a2468ce997ad41331679aa050c3cfa761ea017100e8af2`.
   `core-compatibility-tests.log` SHA
   `8a9c00b4730a5affd2283a0d764b841c35ac99d3f93ee869736bc7002b03500f`.
+  The optimized `make editor-regression-smoke` also passed. The
+  post-retirement inventory had 555 passes and 87 failures across 642
+  isolated cases, with zero timeouts and no case changes from the
+  pre-retirement inventory. `editor-regression-smoke.log` SHA
+  `0c58e3070d1fb61107c724af2e9d50cb0f930ea8ceec1634013935ba42ac0428`
+  and `retired-inventory/inventory-summary.json` SHA
+  `168c69369694e39d6d8cbcb1022ab8d73c333777d2a56c87653ec6a723a45de0`.
 - The ordinary diagnostic replay found native leaf ranges for nested
   record errors and prototype method assignments. It also found a missing
   checked multi-return assignment error. The pinned `TypeChecker2`
@@ -9046,3 +9053,34 @@ qualification, and M8 requires a replay using its final HEAD.
   `3f05d28d5672a7bc5b61cae6c553a4c51ed169b07d9d0860af162253db19d5af`.
   `typed-slots.json` SHA
   `5bd22632cea298045f33a0610b042a5569053a02e4f71861cde0bf74acf5b625`.
+- The pinned assignment checker correction passed the native replay and
+  the linked LSP regression. It checks later slots from the final
+  unparenthesized call or vararg with the upstream resolved pack and
+  subtype checks. A finite exhausted pack supplies Lua's implicit nil.
+  Parenthesized calls and discarded results retain their previous
+  behavior. The direct replay covers finite and variadic packs, prefix
+  expressions, valid nullable destinations and a warm request with zero
+  checked modules. CLI, LSP, API and MCP all reported the string and nil
+  mismatches at their two distinct authored targets. Valid code formatted,
+  checked and built with both artifacts, emitted byte-identical Lua
+  and printed `1 ready nil 1` in Lua 5.1 and LuaJIT, including the
+  counter for a single call. All 52 canonical projects passed formatting,
+  checking, building and stock target syntax validation with the candidate
+  linked CLI. Its binary SHA was
+  `7477a1100d52499ade9e93dbc821c852ccc67664af2fb62c52b42e70990ae81f`.
+  The 105 selected LSP cases, shipping Clippy and docs build passed.
+  The isolated inventory recovered the assignment regression alone,
+  with 556 passes, 86 failures and zero timeouts out of 642.
+  Evidence under `native-standard-diagnostics/assignment-packs`:
+  `native-build-replay.log` SHA
+  `bac4dd457ff1f2bccf706044ae0e9381dea2632d9b90fd88e010b8661690f4f5`.
+  `assignment-pack-results.json` SHA
+  `f682fc496b9e2c2932ab263315408c02fe68135ad1885ddb018c77af3d1dad93`.
+  `assignment-stdio-result.json` SHA
+  `a670cba6c3907e765216ce3cb49dddfbd13afe5482db4659a19119c80042056c`.
+  `canonical/report.json` SHA
+  `6788dd155f4f24610832c1ad7707a1579cbd822e7901e703b1683d8dea64e30e`.
+  `linked-tests.log` SHA
+  `8d7db14d59a21dafcde34a0dfe2b8312b4d17cd5f8e88184336f4b780e3af7cc`.
+  `inventory-comparison.json` SHA
+  `8b5e4cc4faf9291bc9856d6226044c00f9dedd270016130ed101607a2c3ab314`.

@@ -227,6 +227,13 @@ while preserving checks for missing iterator arguments and result types.
 numeric inference, a missing iterator state, and emitted Lua on a stock
 interpreter. Unmodified upstream sources remain available for comparison.
 
+The pinned checker also applies `upstream-54a2ea0-assignment-packs.patch`.
+After checking the written expressions, it checks the remaining assignment
+destinations against the final call or vararg's resolved type pack. It
+reports errors at their destination expressions and uses Luau's existing
+subtype and assignment checks. Preparation verifies the patch against the
+already prepared generic-for checker.
+
 The native build applies `upstream-54a2ea0-table-type-recovery.patch` to the
 pinned parser. On a new line, a following `type` or `export type` declaration
 ends recovery for a record whose closing brace is missing. The parser keeps

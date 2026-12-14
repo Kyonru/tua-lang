@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "pins.json").read_text())
 sys.path.insert(0, str(HERE / "native"))
 from prepare_context import prepare  # noqa: E402
+from prepare_assignment_packs import prepare_assignment_packs  # noqa: E402
 from prepare_ordered import prepare_ordered  # noqa: E402
 from prepare_required_operands import prepare_required_operands  # noqa: E402
 from prepare_retained_context import prepare_retained_context  # noqa: E402
@@ -89,7 +90,9 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
         context = prepare_native_context(luau, work, preserve_alias_origins=True)
         prepare_sequence_literal_context(luau, context)
-        prepare_single_binding_iteration(luau, context)
+        iteration = work / "checker-iteration"
+        prepare_single_binding_iteration(luau, iteration)
+        prepare_assignment_packs(iteration, context)
         prepare_table_type_recovery(luau, context)
         readonly = prepare_readonly(luau, context, work / "context-readonly")
         options = [

@@ -45,8 +45,8 @@ if(NOT original_unifier_sha STREQUAL "2c4daf2695580ee26f79072b7255fbd266bc8a1874
     message(FATAL_ERROR "Pinned late generic-bound unifier source differs; use verified preparation")
 endif()
 if(NOT original_checker_sha STREQUAL "819df578e4eed68cc013c997baa5ae57bacd0701f53b8671d85fa8b94e577ff5" OR
-   NOT context_checker_sha STREQUAL "e514f7703f5f9821246f05e6aaede9ddba5a61379968e752d0865a57c3c3c4e7")
-    message(FATAL_ERROR "Pinned generic-for checker source differs; use verified preparation")
+   NOT context_checker_sha STREQUAL "695398d06e6e389366b02aedb1a5ed3489d3259d5c119fc3e9fc2f244dfdc7b8")
+    message(FATAL_ERROR "Pinned generic-for and assignment checker source differs; use verified preparation")
 endif()
 if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
    NOT context_sha STREQUAL "bc1e1036e85bf824db2d87329fdbde9af24ebc61f314af91418df48801f0ad04" OR
