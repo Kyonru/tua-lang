@@ -14,6 +14,7 @@
 #include "editor_semantic.hpp"
 #include "love_callback_order.hpp"
 #include "named_table_type_actions.hpp"
+#include "structural_method_stubs.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
 #include <Luau/Parser.h>
@@ -541,10 +542,14 @@ struct CodeActionCollector
         }
     }
 
-    void typeError(const TypeError& error)
+    void typeError(const TypeError& error, const tua_doc::Index& annotations)
     {
         if (cancellation->requested() || error.moduleName != source.name)
             return;
+        if (auto stub = missingStructuralMethods(source, module, error, view, annotations))
+            if (const auto reason = diagnostic(error.location, "type", toString(error)))
+                add("Implement missing record methods", "structural-method-stubs", *reason, stub->range,
+                    std::move(stub->text), false);
         const auto suggestion = get<UnknownPropButFoundLikeProp>(error);
         if (!suggestion)
             return;
@@ -678,7 +683,7 @@ inline Json codeActionDetails(Frontend& frontend, const Module& module, const So
             collector.documented(warning, annotations);
     if (typeErrorsEnabled)
         for (const auto& error : module.errors)
-            collector.typeError(error);
+            collector.typeError(error, annotations);
     Json missing = typeErrorsEnabled ? missingTypeImports(frontend, module, source, view, facts, request, cancellation) : Json::array();
     Json details{{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
     if (collectRefactors)

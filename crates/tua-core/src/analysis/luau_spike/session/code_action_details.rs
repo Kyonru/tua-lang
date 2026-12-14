@@ -25,6 +25,7 @@ pub enum LuauCodeActionCategory {
     SelfAssignment,
     DuplicateRecordKey,
     PropertyTypo,
+    StructuralMethodStubs,
     VectorLength,
     DeprecatedReplacement,
     CaptureResult,
@@ -296,6 +297,20 @@ pub(super) fn validate_code_actions(
                     && !edit.new_text.is_empty()
                     && edit.span.start < edit.span.end
                     && encloses(diagnostic.span, edit.span)
+            }
+            StructuralMethodStubs => {
+                property
+                    && !action.safe_for_fix_all
+                    && encloses(diagnostic.span, edit.span)
+                    && diagnostic
+                        .span
+                        .source_slice(source)
+                        .is_some_and(|table| table.starts_with('{') && table.ends_with('}'))
+                    && edit
+                        .span
+                        .source_slice(source)
+                        .is_some_and(|text| text.trim().is_empty())
+                    && edit.new_text.contains(" = function(")
             }
         };
         if !valid {

@@ -1178,178 +1178,157 @@ fn code_action_creates_missing_love_callbacks() {
     }
 }
 
-#[test]
-fn code_action_implements_missing_imported_protocol_methods_for_inheriting_class() {
-    let temp = TempProject::new("code-action-protocol-stubs");
-    let source = r#"import type { Updatable } from "./contracts"
-open class Base {
-  update(dt: number): nil {}
-}
-final class Actor extends Base implements Updatable {
-}
-"#;
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/contracts.d.tua",
-        "export protocol Updatable {\n  update(dt: number): nil\n  --- draws the actor to the screen\n  draw(): nil\n}\n",
-    );
-
-    let uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&uri, source));
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-    let actor_diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("class `Actor`") && message.contains("missing method `draw`")
-            })
-        })
-        .cloned()
-        .unwrap_or_else(|| panic!("the inheriting class should receive its unimplemented protocol requirement: {diagnostics:#?}"));
-
+#[cfg(feature = "luau-migration-spike")]
+fn implement_record_methods(server: &mut TestServer, uri: &str) -> Value {
+    let diagnostics = last_published_diagnostics(server.output(), uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
     server.send(code_action_request_with_only(
         2,
-        &uri,
+        uri,
         &["quickfix"],
-        vec![actor_diagnostic],
+        diagnostics,
     ));
-    let actions = response_with_id(server.output(), 2)["result"]
+    let response = response_with_id(server.output(), 2);
+    let action = response["result"]
         .as_array()
-        .expect("code actions should be an array");
-    let action = actions
+        .unwrap_or_else(|| panic!("missing code actions: {response:#?}"))
         .iter()
-        .find(|action| action["title"] == "Implement missing protocol methods")
-        .expect("the protocol stub quick fix should be available");
-
+        .find(|action| action["title"] == "Implement missing record methods")
+        .unwrap_or_else(|| panic!("missing record implementation action: {response:#?}"));
     assert_eq!(action["kind"], "quickfix");
-    let edit = &action["edit"]["changes"][&uri][0];
-    assert_eq!(range_text(source, &edit["range"]), "");
+    let edits = action["edit"]["changes"][uri].as_array().unwrap();
+    assert_eq!(edits.len(), 1);
+    edits[0].clone()
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn apply_record_method_edit(server: &mut TestServer, uri: &str, edit: &Value) {
+    server.send(json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"range": edit["range"], "text": edit["newText"]}],
+        },
+    }));
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn code_action_implements_missing_methods_from_an_imported_declaration() {
+    let project = TempProject::new("imported-record-method-stubs");
+    let source = r#"type Updatable = index<typeof(require("./contracts")), "Updatable">
+local base = {
+  update = function(dt: number)
+    print(math.sin(dt))
+  end,
+}
+local actor: Updatable = {
+  update = base.update
+}
+return actor
+"#;
+    let contracts = r#"export type Updatable = {
+  update: (number) -> (),
+  --- draws the actor to the screen
+  draw: () -> number,
+}
+
+local function interface(): { Updatable: Updatable }
+  error("analysis-only type interface")
+end
+
+return interface()
+"#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/contracts.d.luau", contracts);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+
+    let edit = implement_record_methods(&mut server, &uri);
+    assert_eq!(
+        edit["range"],
+        json!({"start": {"line": 7, "character": 22}, "end": {"line": 8, "character": 0}})
+    );
     assert_eq!(
         edit["newText"],
-        "  --- draws the actor to the screen\n  draw(): nil {\n    error(\"TODO: implement Actor.draw\")\n  }\n"
+        ",\n  --- draws the actor to the screen\n  draw = function()\n    return error(\"TODO: implement actor.draw\")\n  end,\n"
     );
-
-    let mut implemented_source = source.to_owned();
-    implemented_source.insert_str(
-        implemented_source
-            .rfind('}')
-            .expect("class closing brace exists"),
-        edit["newText"].as_str().expect("stub edit is text"),
-    );
-    server.send(did_change(&uri, &implemented_source, 2));
-    assert!(
-        last_published_diagnostics(server.output(), &uri)
-            .iter()
-            .all(|diagnostic| diagnostic["code"] != "TL1008"),
-        "the TODO-throwing stub should satisfy the imported protocol signature"
-    );
+    apply_record_method_edit(&mut server, &uri, &edit);
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 }
 
 #[test]
-fn protocol_stub_action_generates_multiple_methods_but_skips_conflicting_obligations() {
-    let uri = "file:///tmp/code-action-protocol-conflict.tua";
-    let source = r#"protocol TextActions {
-  act(value: string): nil
-  ready(): nil
+#[cfg(feature = "luau-migration-spike")]
+fn record_method_action_generates_unambiguous_callbacks_in_an_intersection() {
+    let project = TempProject::new("record-method-stub-conflict");
+    let source = r#"type TextActions = {
+  act: (value: string) -> (),
+  ready: () -> (),
 }
-protocol NumberActions {
-  act(value: number): nil
-  done(): nil
+type NumberActions = {
+  act: (value: number) -> (),
+  done: () -> (number, string),
 }
-final class Actor implements TextActions, NumberActions {
-}
+local actor: TextActions & NumberActions = {}
+return actor
 "#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
     let mut server = TestServer::new();
-    server.send(did_open(uri, source));
-    let diagnostics = last_published_diagnostics(server.output(), uri);
-    assert!(
-        diagnostics.len() >= 4,
-        "each protocol requirement should produce an actionable missing-method diagnostic: {diagnostics:#?}"
-    );
-    server.send(code_action_request_with_only(
-        2,
-        uri,
-        &["quickfix"],
-        diagnostics,
-    ));
-    let actions = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("code actions should be an array");
-    let action = actions
-        .iter()
-        .find(|action| action["title"] == "Implement missing protocol methods")
-        .expect("unambiguous protocol requirements should still be generated");
-    let new_text = action["edit"]["changes"][uri][0]["newText"]
-        .as_str()
-        .expect("protocol stubs should be inserted as source text");
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
 
+    let edit = implement_record_methods(&mut server, &uri);
+    let stub = edit["newText"].as_str().unwrap();
+    assert!(stub.contains("ready = function(): ()"), "{stub:?}");
     assert!(
-        new_text.contains("ready(): nil"),
-        "generated source: {new_text:?}"
+        stub.contains("done = function(): (never, never)"),
+        "{stub:?}"
     );
+    assert!(!stub.contains("act ="), "{stub:?}");
+    apply_record_method_edit(&mut server, &uri, &edit);
+    let remaining = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&remaining), ["TL1100"]);
+    let message = remaining[0]["message"].as_str().unwrap();
+    assert!(message.contains("act"), "{message}");
     assert!(
-        new_text.contains("done(): nil"),
-        "generated source: {new_text:?}"
-    );
-    assert!(
-        !new_text.contains("act("),
-        "conflicting signatures must not be guessed"
-    );
-
-    let mut partially_implemented = source.to_owned();
-    partially_implemented.insert_str(
-        partially_implemented
-            .rfind('}')
-            .expect("class closing brace exists"),
-        new_text,
-    );
-    server.send(did_change(uri, &partially_implemented, 2));
-    let remaining = last_published_diagnostics(server.output(), uri);
-    assert_eq!(
-        remaining.len(),
-        2,
-        "both conflicting `act` requirements should remain visible: {remaining:#?}"
+        message.contains("done =") || message.contains("done:"),
+        "{message}"
     );
     assert!(
-        remaining
-            .iter()
-            .filter_map(|diagnostic| diagnostic["message"].as_str())
-            .all(|message| message.contains("missing method `act`")),
-        "only the genuinely ambiguous requirement should remain: {remaining:#?}"
+        message.contains("ready =") || message.contains("ready:"),
+        "{message}"
     );
 }
 
 #[test]
-fn protocol_stub_action_preserves_crlf_line_endings() {
-    let uri = "file:///tmp/code-action-protocol-crlf.tua";
-    let source = "protocol Renderable {\r\n  render(): nil\r\n}\r\nfinal class Panel implements Renderable {\r\n}\r\n";
+#[cfg(feature = "luau-migration-spike")]
+fn record_method_action_preserves_crlf_line_endings() {
+    let project = TempProject::new("record-method-stub-crlf");
+    let source = "type Renderable = { render: (frame: number) -> () }\r\nlocal panel: Renderable = {\r\n}\r\nreturn panel\r\n";
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    server.send(did_open(uri, source));
-    let diagnostics = last_published_diagnostics(server.output(), uri);
-    server.send(code_action_request_with_only(
-        2,
-        uri,
-        &["quickfix"],
-        diagnostics,
-    ));
-    let actions = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("code actions should be an array");
-    let action = actions
-        .iter()
-        .find(|action| action["title"] == "Implement missing protocol methods")
-        .expect("the protocol stub quick fix should be available");
-    let new_text = action["edit"]["changes"][uri][0]["newText"]
-        .as_str()
-        .expect("protocol stubs should be inserted as source text");
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
 
-    assert!(new_text.contains("\r\n"), "generated text: {new_text:?}");
-    assert!(
-        !new_text.replace("\r\n", "").contains('\n'),
-        "generated text must not mix LF into a CRLF document: {new_text:?}"
+    let edit = implement_record_methods(&mut server, &uri);
+    assert_eq!(
+        edit["range"],
+        json!({"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}})
     );
+    assert_eq!(
+        edit["newText"],
+        "  render = function(frame): ()\r\n    error(\"TODO: implement panel.render\")\r\n  end,\r\n"
+    );
+    apply_record_method_edit(&mut server, &uri, &edit);
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 }
 
 #[test]

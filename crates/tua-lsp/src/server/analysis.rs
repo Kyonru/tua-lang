@@ -4737,7 +4737,10 @@ return hp
             analysis.metrics.expect("native check metrics")
         };
         for path in [&player, &enemy] {
-            assert_eq!(analyze(&host, path).checked_modules, [path.clone()]);
+            assert_eq!(
+                analyze(&host, path).checked_modules,
+                std::slice::from_ref(path)
+            );
         }
         host.update_document(&player_uri, player_initial, &roots, &settings);
         assert_eq!(host.revision(), before);
@@ -4748,7 +4751,7 @@ return hp
         assert_eq!(host.luau_source_text(&player), Some(player_changed));
         assert_eq!(host.luau_source_text(&enemy), Some(enemy_initial));
         let changed = analyze(&host, &player);
-        assert_eq!(changed.dirty_modules, [player.clone()]);
+        assert_eq!(changed.dirty_modules, std::slice::from_ref(&player));
         assert_eq!(changed.checked_modules, [player]);
         assert_eq!(changed.validated_modules, 1);
         let untouched = analyze(&host, &enemy);

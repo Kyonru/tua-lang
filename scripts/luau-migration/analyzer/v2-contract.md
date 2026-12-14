@@ -527,6 +527,14 @@ removal. Actual upstream property correction candidates use exact authored
 member ranges; no message-text guess is a fix. Incomplete syntax returns an
 explicit no-edit omission.
 
+Missing record methods can produce a `structural-method-stubs` quick fix
+inside an authored table initializer. The analyzer uses the checked record
+and intersection field types, preserves present fields and declaration
+documentation, and leaves incompatible requirements for the author to
+resolve. The generated methods throw a placeholder error and preserve the
+document's indentation and line endings. The edit qualifies for explicit
+quick-fix requests.
+
 The core owner validates the edit/diagnostic relation, applies the same
 effective diagnostic/inline-ignore policy as checking, then composes
 disjoint source actions. Fix-all is limited to qualified unused-name prefix

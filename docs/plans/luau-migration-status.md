@@ -9642,3 +9642,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `8f3f35438e6015703b7fbfdb9faa9e35f9ee9c2d4597eb2cb3c84671157e7b29`.
   `comparison.json` SHA
   `2918a880030b6f6ebff76cc2a6687ffc6661760c712538c3ebac66d0ade6d9ba`.
+- The missing-record-method quick fix now restores the final three editor
+  parity cases. It preserves existing callbacks and imported documentation,
+  emits checked throwing stubs for the unambiguous missing fields, and keeps
+  CRLF and intersection conflicts intact. The native warm query checked zero
+  modules. LSP applied the exact edit and cleared the diagnostic. API and
+  MCP returned the same preview and left the source untouched. The applied
+  project passed formatting and strict checking and emitted only the runtime
+  file. Both stock interpreters ran the existing callback and observed the
+  generated stub's intended error. All 30 selected action and cache cases
+  passed, along with the full 643-case adopted editor inventory. The focused
+  shipping Clippy gate passed. Whole-repository verification and exact final
+  packaged host qualification still apply after retirement.
+  Evidence under `structural-method-stubs`:
+  `linked.log` SHA
+  `af2fac5493f5e9821cec0b6ea47962a0c8fd80dfba9104135515e806ce348213`.
+  `native-record-stubs.json` SHA
+  `367752a06741572f287f696038a68fd8d52fd3476024cf92e84341ec0b77b9a4`.
+  `qualified-record-stubs.json` SHA
+  `aba8a796ccc3504aae2fc86dfd966e11f50274dc478b6a66039f3d4cd8238c3f`.
+  `comparison.json` SHA
+  `41e5dd65e0d5b981a2f0522c9e99032a5cc70e681b05179cd651f6fcc70ecfb3`.
