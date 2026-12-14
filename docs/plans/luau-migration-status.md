@@ -7885,3 +7885,31 @@ qualification, and M8 requires a replay using its final HEAD.
   `f10ce3e47ac03511c79ba97674497cf53a3e8a3bc529a46a8def37521849e26f`.
   `native-upstream-pack-inference/lsp-pack.json` SHA
   `7df8d6f10a473af7322fa1cdc89569564416eacacdec8fd04d0e1fe672abe842`.
+- Six workspace fixtures now use adopted `.tua` and `.luau` sources. A
+  watched dependency creates, clears and restores diagnostics with the
+  consumer overlay still in effect. Changing diagnostics settings triggers
+  pull refresh. An ignored open module now receives a successful empty
+  report and disappears from require completion. Removing the setting
+  restores both. The retained frontend resolves imported record fields
+  from a nested project opened through the outer workspace. Recursive
+  generic aliases with the same arguments retain checked, symbolic types
+  in hover and completion. The previous language accepted recursion with
+  changing arguments. Standard Luau rejects that form and the editor
+  reports the exact error and recovers on correction. Six focused and
+  84 adopted editor cases passed. Stdio confirmed ignored-path changes and
+  nested record navigation. The fixture formatted, checked and built, and
+  both stock interpreters printed `42`.
+  `native-upstream-pack-inference/workspace-qualification-retry.log` SHA
+  `9b8212abfe72f0893b7b4ea26fe567de1f0f7b6f69a42a55b5ff0441660f02ad`.
+  `native-adopted-workspace-refresh/adopted-editor.log` SHA
+  `3f86088929f55a17cc6881b5dac297d1bc553875aafd07802b2e62feba615315`.
+  `native-adopted-workspace-refresh/stdio-project-refresh.json` SHA
+  `c99384dc9d21d02c9573452294c8894e7c7ca5f291b73d46dc341efb233a67b3`.
+- The distinct imported generic record control found a cross-module
+  declaration provenance error. Its checked `number` field carried the
+  authored range and the consumer module name. The pinned solver sets the
+  instantiated table's location and module to the use site and preserves
+  each property location. Qualify retaining the cross-module declaration
+  origin in the existing upstream solver before closing this editor gate.
+  `native-generic-alias-origins/baseline.json` SHA
+  `89cec216f8587c47507d585f9720a6b5fb9782a88e13189ad0460b5b6e90feb8`.

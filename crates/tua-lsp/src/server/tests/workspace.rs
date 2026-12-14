@@ -365,37 +365,62 @@ return { define = define }
 }
 
 #[test]
-fn growing_recursive_generic_alias_keeps_editor_types_finite_and_usable() {
-    let temp = TempProject::new("growing-recursive-generic-alias");
-    let main = r#"import type { Grow } from "./aliases"
+#[cfg(feature = "luau-migration-spike")]
+fn recursive_generic_alias_keeps_editor_types_finite_and_usable() {
+    let temp = TempProject::new("recursive-generic-alias");
+    let main = r#"local Contracts = require("./aliases")
 
-local function child(node: Grow<number>): Grow<number[]>
+local function child(node: Contracts.Node<number>)
   return node.next
 end
 
-local node: Grow<number>
-node.next.
+local function value(node: Contracts.Node<number>)
+  return node.next.value
+end
+
+return { child = child, value = value }
 "#;
-    let aliases = "export type Grow<T> = { next: Grow<T[]> }\n";
+    let aliases = "export type Node<T> = { value: T, next: Node<T> }\nreturn {}\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
-    temp.write("src/aliases.tua", aliases);
+    temp.write("src/aliases.luau", aliases);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let aliases_uri = temp.uri_for("src/aliases.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, main),
-        did_open(&aliases_uri, aliases),
-        completion_request(2, &main_uri, main, "node.next."),
-        hover_request(3, &main_uri, main, "next"),
-    ]);
+    let aliases_uri = temp.uri_for("src/aliases.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(did_open(&aliases_uri, aliases));
+    server.send(completion_request(2, &main_uri, main, "node.next."));
+    server.send(hover_request(3, &main_uri, main, "next"));
+    server.send(hover_request(4, &main_uri, main, "value\n"));
+    server.send(text_document_diagnostic_request(5, &main_uri));
 
-    assert_completion_labels(&output, 2, ["next"]);
-    assert_hover_contains(&output, 3, "Grow<number[]>");
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["next", "value"]);
+    assert_hover_contains(server.output(), 3, "Node<number>");
+    assert_hover_contains(server.output(), 4, "value: number");
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
     assert!(
-        hover_contents(&output, 3).len() < 200,
-        "hover should keep a growing recursive alias symbolic"
+        hover_contents(server.output(), 3).len() < 200,
+        "hover should keep a recursive alias symbolic"
     );
+
+    let growing = aliases.replace("next: Node<T>", "next: Node<{ T }>");
+    server.send(did_change(&aliases_uri, &growing, 2));
+    server.send(text_document_diagnostic_request(6, &aliases_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("different parameters")));
+
+    server.send(did_change(&aliases_uri, aliases, 3));
+    server.send(text_document_diagnostic_request(7, &aliases_uri));
+    server.send(hover_request(8, &main_uri, main, "value\n"));
+    assert!(document_diagnostic_items(server.output(), 7).is_empty());
+    assert_hover_contains(server.output(), 8, "value: number");
 }
 
 #[test]
@@ -819,13 +844,15 @@ fn watched_child_import_create_clears_missing_import_diagnostic() {
     assert_hover_contains(server.output(), 2, "label: string");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_configuration_change() {
     let temp = TempProject::new("pull-configuration-refresh");
     let source = "local unused = 1\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -858,6 +885,7 @@ unused_locals = false
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn pull_diagnostics_refresh_after_watched_dependency_change() {
     let temp = TempProject::new("pull-watched-dependency-refresh");
     let main = r#"local Player = require("player")
@@ -865,7 +893,7 @@ fn pull_diagnostics_refresh_after_watched_dependency_change() {
 local made = Player.makePlayer("Ada")
 return made
 "#;
-    let player = r#"local function makePlayer(name)
+    let player = r#"local function makePlayer(name: string)
   return { name = name }
 end
 
@@ -876,7 +904,8 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
@@ -885,7 +914,7 @@ missing_requires = true
     temp.write("src/main.tua", main);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
@@ -897,7 +926,7 @@ missing_requires = true
         vec!["TL4002"]
     );
 
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
     server.send(watched_files_changed([(&player_uri, 1)]));
 
     assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
@@ -905,32 +934,47 @@ missing_requires = true
     server.send(text_document_diagnostic_request(3, &main_uri));
 
     assert!(document_diagnostic_items(server.output(), 3).is_empty());
+
+    temp.write(
+        "src/player.luau",
+        &player.replace("name: string", "name: number"),
+    );
+    server.send(watched_files_changed([(&player_uri, 2)]));
+    server.send(text_document_diagnostic_request(4, &main_uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 4)),
+        ["TL1100"]
+    );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_file_changes_republish_open_document_diagnostics() {
-    let uri = "file:///tmp/watched.tua";
-    let output = run_messages(vec![
-        did_open(uri, "local hp: number = \"full\"\n"),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "workspace/didChangeWatchedFiles",
-            "params": {
-                "changes": [
-                    {
-                        "uri": uri,
-                        "type": 2
-                    }
-                ]
-            }
-        }),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    let temp = TempProject::new("watched-provider-open-consumer");
+    let source = "local stats = require('./stats')\nlocal hp: number = stats.hp\nreturn hp\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", "return 'disk version'\n");
+    temp.write("src/stats.luau", "return { hp = 100 }\n");
+    let uri = temp.uri_for("src/main.tua");
+    let provider_uri = temp.uri_for("src/stats.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 
-    assert_eq!(publications.len(), 2);
+    temp.write("src/stats.luau", "return { hp = 'full' }\n");
+    server.send(watched_files_changed([(&provider_uri, 2)]));
+    server.send(hover_request(2, &uri, source, "hp\n"));
     assert_eq!(
-        publications[1]["params"]["diagnostics"][0]["code"],
-        "TL1003"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
+    assert_hover_contains(server.output(), 2, "hp: string");
+
+    temp.write("src/stats.luau", "return { hp = 50 }\n");
+    server.send(watched_files_changed([(&provider_uri, 2)]));
+    server.send(hover_request(3, &uri, source, "hp\n"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -2214,6 +2258,7 @@ return bus
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_ignored_paths_skip_indexing_and_diagnostics() {
     let temp = TempProject::new("configuration-ignored-paths");
     let ignored = r#"local unused = 1
@@ -2226,65 +2271,88 @@ return {
   makeIgnored = makeIgnored,
 }
 "#;
-    let main = "local value = make\n";
+    let main = "local generated = require(\"generated.ignored\")\nreturn generated.makeIgnored\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/generated/ignored.tua", ignored);
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nunused_locals = true\n",
+    );
+    temp.write("src/generated/ignored.luau", ignored);
     temp.write("src/main.tua", main);
 
-    let ignored_uri = temp.uri_for("src/generated/ignored.tua");
+    let ignored_uri = temp.uri_for("src/generated/ignored.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_change_configuration(json!({
-        "diagnostics": {
-            "unusedLocals": true
-        },
-        "ignoredPaths": [
-            "src/generated/**"
-        ]
-    })));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
     server.send(did_open(&ignored_uri, ignored));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "make"));
-
+    server.send(text_document_diagnostic_request(2, &ignored_uri));
     assert_eq!(
-        last_published_diagnostics(server.output(), &ignored_uri).len(),
-        0
+        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
+        ["TL4005"]
     );
-    assert_completion_labels(server.output(), 2, []);
+    server.send(completion_request(3, &main_uri, main, "generated.igno"));
+    assert_completion_labels(server.output(), 3, ["generated.ignored"]);
+
+    server.send(did_change_configuration(json!({
+        "ignoredPaths": ["src/generated/**"]
+    })));
+    assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
+    server.send(text_document_diagnostic_request(4, &ignored_uri));
+    server.send(completion_request(5, &main_uri, main, "generated.igno"));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+    assert_completion_labels(server.output(), 5, []);
+
+    server.send(did_change_configuration(json!({ "ignoredPaths": [] })));
+    server.send(text_document_diagnostic_request(6, &ignored_uri));
+    server.send(completion_request(7, &main_uri, main, "generated.igno"));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 6)),
+        ["TL4005"]
+    );
+    assert_completion_labels(server.output(), 7, ["generated.ignored"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn nested_project_type_aliases_resolve_when_outer_workspace_is_open() {
     let temp = TempProject::new("nested-project-type-aliases");
     let source = r#"local Types = require("types")
 
-local playerFromTuaModule: Types.Player = nil
+local playerFromTuaModule: Types.Player = { hp = 10 }
+return playerFromTuaModule.hp
 "#;
     let types = r#"export type Player = { hp: number }
 
 return {}
 "#;
 
-    temp.write("examples/features/tua.toml", "source = \"src\"\n");
+    temp.write(
+        "examples/features/tua.toml",
+        "language = 'luau'\nsource = 'src'\n",
+    );
     temp.write("examples/features/src/main.tua", source);
-    temp.write("examples/features/src/types.tua", types);
+    temp.write("examples/features/src/types.luau", types);
 
     let uri = temp.uri_for("examples/features/src/main.tua");
+    let types_uri = temp.uri_for("examples/features/src/types.luau");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "Player = nil"));
+    server.send(hover_request(2, &uri, source, "hp\n"));
+    server.send(definition_request(
+        3,
+        &uri,
+        source,
+        "playerFromTuaModule.hp",
+        "playerFromTuaModule.".len(),
+    ));
+    server.send(text_document_diagnostic_request(4, &uri));
 
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert!(
-        diagnostics.is_empty(),
-        "unexpected diagnostics: {diagnostics:#?}"
-    );
-    assert_hover_contains(server.output(), 2, "type Types.Player = { hp: number }");
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+    assert_hover_contains(server.output(), 2, "hp: number");
+    assert_definition_text(server.output(), 3, &types_uri, types, "hp");
 }
 
 #[test]

@@ -1595,6 +1595,9 @@ impl AnalysisHost {
         let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
             LuauError::InvalidInput("document is not in an adopted workspace".into())
         })?;
+        if workspace.is_ignored(path) {
+            return Ok(Vec::new());
+        }
         let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
             LuauError::InvalidInput("missing captured Luau workspace inputs".into())
         })?;
