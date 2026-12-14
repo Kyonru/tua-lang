@@ -2164,12 +2164,13 @@ local Missing = require("missing")
     assert_eq!(range_text(main, &links[1]["range"]), "legacy");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_updates_same_folder_require() {
     let temp = TempProject::new("file-rename-require");
     let main = r#"local Player = require("player")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
 
@@ -2192,12 +2193,13 @@ fn will_rename_files_updates_same_folder_require() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_updates_static_asset_references() {
     let temp = TempProject::new("file-rename-asset");
-    let main = r#"local player = image "assets/player.png"
+    let main = r#"local player = image("assets/player.png")
 "#;
 
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = '.'\n");
     temp.write("main.tua", main);
     temp.write("assets/player.png", "");
 
@@ -2222,14 +2224,15 @@ fn will_rename_files_updates_static_asset_references() {
     assert_eq!(edits[0]["newText"], "\"assets/hero.png\"");
 }
 #[test]
-fn will_rename_files_updates_nested_child_import_to_project_import() {
+#[cfg(feature = "luau-migration-spike")]
+fn will_rename_files_updates_a_relative_require_after_a_module_move() {
     let temp = TempProject::new("file-rename-import");
-    let combat = r#"local Enemy = import("./enemy")
+    let combat = r#"local Enemy = require("./enemy")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/systems/combat.tua", combat);
-    temp.write("src/systems/enemy.tua", "return {}\n");
+    temp.write("src/systems/enemy.luau", "return {}\n");
 
     let combat_uri = temp.uri_for("src/systems/combat.tua");
     let output = run_messages(vec![
@@ -2237,8 +2240,8 @@ fn will_rename_files_updates_nested_child_import_to_project_import() {
         will_rename_files_request(
             2,
             [(
-                temp.uri_for("src/systems/enemy.tua"),
-                temp.uri_for("src/entities/enemy.tua"),
+                temp.uri_for("src/systems/enemy.luau"),
+                temp.uri_for("src/entities/enemy.luau"),
             )],
         ),
     ]);
@@ -2246,15 +2249,16 @@ fn will_rename_files_updates_nested_child_import_to_project_import() {
 
     assert_eq!(edits.len(), 1);
     assert_eq!(range_text(combat, &edits[0]["range"]), "./enemy");
-    assert_eq!(edits[0]["newText"], "entities.enemy");
+    assert_eq!(edits[0]["newText"], "../entities/enemy");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_preserves_configured_require_separator() {
     let temp = TempProject::new("file-rename-separator");
     let main = r#"local Player = require("entities/player")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/entities/player.tua", "return {}\n");
 
@@ -2280,12 +2284,13 @@ fn will_rename_files_preserves_configured_require_separator() {
     assert_eq!(edits[0]["newText"], "actors/player");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_skips_ignored_and_ambiguous_modules() {
     let ignored = TempProject::new("file-rename-ignored");
     let ignored_main = r#"local Player = require("generated.player")
 "#;
 
-    ignored.write("tua.toml", "source = \"src\"\n");
+    ignored.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     ignored.write("src/main.tua", ignored_main);
     ignored.write("src/generated/player.tua", "return {}\n");
 
@@ -2293,7 +2298,7 @@ fn will_rename_files_skips_ignored_and_ambiguous_modules() {
 
     server.send(initialize_with_root(1, ignored.uri()));
     server.send(did_change_configuration(json!({
-        "ignoredPaths": ["generated/**"]
+        "ignoredPaths": ["src/generated/**"]
     })));
     server.send(will_rename_files_request(
         2,
@@ -2307,35 +2312,59 @@ fn will_rename_files_skips_ignored_and_ambiguous_modules() {
 
     let ambiguous = TempProject::new("file-rename-ambiguous");
     let ambiguous_main = r#"local Player = require("player")
+local Helper = require("helper")
+return Player, Helper
 "#;
 
-    ambiguous.write("tua.toml", "source = \"src\"\n");
+    ambiguous.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     ambiguous.write("src/main.tua", ambiguous_main);
     ambiguous.write("src/player.tua", "return {}\n");
-    ambiguous.write("src/player.lua", "return {}\n");
+    ambiguous.write("src/player.luau", "return {}\n");
+    ambiguous.write("src/helper.luau", "return {}\n");
+    ambiguous.write("src/taken.luau", "return {}\n");
+    let player_move = (
+        ambiguous.uri_for("src/player.tua"),
+        ambiguous.uri_for("src/actor.tua"),
+    );
 
     let output = run_messages(vec![
         initialize_with_root(1, ambiguous.uri()),
+        will_rename_files_request(2, [player_move.clone()]),
         will_rename_files_request(
-            2,
+            3,
+            [
+                player_move,
+                (
+                    ambiguous.uri_for("src/helper.luau"),
+                    ambiguous.uri_for("src/util.luau"),
+                ),
+            ],
+        ),
+        will_rename_files_request(
+            4,
             [(
                 ambiguous.uri_for("src/player.tua"),
-                ambiguous.uri_for("src/actor.tua"),
+                ambiguous.uri_for("src/taken.tua"),
             )],
         ),
     ]);
 
     assert_eq!(response_with_id(&output, 2)["result"], Value::Null);
+    let edits = workspace_edit_changes_for_uri(&output, 3, &ambiguous.uri_for("src/main.tua"));
+    assert_eq!(edits.len(), 1);
+    assert_eq!(range_text(ambiguous_main, &edits[0]["range"]), "helper");
+    assert_eq!(edits[0]["newText"], "util");
+    assert_eq!(response_with_id(&output, 4)["error"]["code"], -32602);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_skips_dynamic_module_specifiers() {
     let temp = TempProject::new("file-rename-dynamic");
-    let main = r#"local module_name = "player"
-local Player = require(module_name)
-local Legacy = import(module_name)
+    let main = r#"local moduleName = "player"
+return require(moduleName)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
 
@@ -2353,16 +2382,17 @@ local Legacy = import(module_name)
     assert_eq!(response_with_id(&output, 2)["result"], Value::Null);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn will_rename_files_only_edits_the_affected_workspace_root() {
     let game = TempProject::new("file-rename-game");
     let tools = TempProject::new("file-rename-tools");
     let main = r#"local Player = require("player")
 "#;
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write("src/main.tua", main);
     game.write("src/player.tua", "return {}\n");
-    tools.write("tua.toml", "source = \"src\"\n");
+    tools.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     tools.write("src/main.tua", main);
     tools.write("src/player.tua", "return {}\n");
 

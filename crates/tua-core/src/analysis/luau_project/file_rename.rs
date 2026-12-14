@@ -11,7 +11,10 @@ use crate::analysis::luau_spike::{
 };
 use crate::source_text::SourcePositionIndex;
 use crate::vfs::{normalize_path, VfsSnapshot};
-use crate::{ProjectWorkspace, ResolvedLuauModule, SourceSpan, TextEdit};
+use crate::{
+    LuauModuleResolutionError, ProjectSourceKind, ProjectWorkspace, ResolvedLuauModule, SourceSpan,
+    TextEdit,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -436,26 +439,41 @@ pub(super) fn rename_edits(
                 new.display()
             )));
         };
-        let old_module = modules
-            .resolve_luau_requirement_with_declarations(
-                &workspace.configured_main_source_path(),
-                &prior_key,
-                &workspace.config().extension,
-                workspace.require_path_separator(),
-                None,
-                &resolved.declarations,
-            )
-            .map_err(|error| {
-                LuauError::InvalidInput(format!(
-                    "Old module key is not qualified: {prior_key}: {error:?}"
-                ))
-            })?;
         let target =
             resolve(&workspace.configured_main_source_path(), &future_key).ok_or_else(|| {
                 LuauError::InvalidInput(format!(
                     "Moved module key is ambiguous or unavailable: {future_key}"
                 ))
             })?;
+        let old_module = match modules.resolve_luau_requirement_with_declarations(
+            &workspace.configured_main_source_path(),
+            &prior_key,
+            &workspace.config().extension,
+            workspace.require_path_separator(),
+            None,
+            &resolved.declarations,
+        ) {
+            Ok(module) => module,
+            // Moving an authored runtime module can resolve an existing
+            // ambiguity. The ambiguous require has no resolved edge to
+            // edit, and the new key still has to name this same file.
+            Err(LuauModuleResolutionError::Ambiguous { candidates })
+                if candidates.contains(old)
+                    && candidates
+                        .iter()
+                        .all(|path| workspace.source_classification(path).has_runtime_module())
+                    && workspace.source_classification(old) == ProjectSourceKind::Typed
+                    && target.analysis_path == *new
+                    && target.runtime_path.as_ref() == Some(new) =>
+            {
+                continue;
+            }
+            Err(error) => {
+                return Err(LuauError::InvalidInput(format!(
+                    "Old module key is not qualified: {prior_key}: {error:?}"
+                )));
+            }
+        };
         // A move may rename a declaration-only module or move both halves
         // of a paired module, but cannot silently pair different bodies
         // and declarations, even when nothing currently requires them.

@@ -65,9 +65,11 @@ legacy deletion is authorized by a partial spike.
   the compiler passed all 52 canonical projects. Value completion passed
   the checked existing-namespace and new-import replays for authored
   export tables. Duplicate key, local self-assignment and Fix All edits
-  passed the editor and stock runtime replays. Remaining editor fixtures,
-  legacy retirement and exact final host, package and latency qualification
-  are pending. Intel editor qualification stays local.
+  passed the editor and stock runtime replays. File moves that resolve
+  existing runtime ambiguities passed the adopted fixture replays.
+  Remaining editor fixtures, legacy retirement and exact final host,
+  package and latency qualification are pending. Intel editor
+  qualification stays local.
 
 ## Baseline and resume point
 
@@ -7608,3 +7610,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `710fecbe63aab2ea5d4fe91db5bfc207e0a32081e62e0d32813c3e6a4491ad70`.
   `native-checked-lint-actions/report.json` SHA
   `0186bab469aa3d217d3ddeec58865f2ad3dfb19705d8f6a96252f0bb62a8d3f0`.
+- Seven original file-move fixtures now exercise adopted projects.
+  Previously the shared resolver rejected a move away from an ambiguous
+  runtime key. A move can now resolve an ambiguity among authored
+  runtime files when the proposed target uniquely names the same
+  moved file. Only qualified requires in the batch receive edits.
+  New collisions and changes to declaration/runtime pairing still
+  report errors. The linked run passed all eleven editor move fixtures
+  and the Core asset edit fixture. The stdio replay covered seven cases,
+  including the project separator setting, workspace isolation, and
+  exclusions for ignored and dynamic inputs. Applying the edits and
+  moves passed formatting, checking and builds for five projects,
+  including the copied sprite. Both stock interpreters ran each of
+  the four Lua module cases.
+  `native-file-rename-fixtures/linked.log` SHA
+  `7e43d7fe76dc75d6baa48035b254b9069e9ef54e1616bf3e20938925ea6bd`.
+  `native-file-rename-fixtures/baseline.json` SHA
+  `98376b3de88ab11be67998c5b1f6ae84a1ff65ae02b75db16d99c33c3c080788`.
+  `native-file-rename-fixtures/report.json` SHA
+  `8376fb513fc2ab16244db760417daa8c182c4411ab707eb3861baab1e8d7f123`.
+- The workspace configuration baseline confirms unused-local overrides,
+  default lint disabling, inline ignore disabling, null inheritance and
+  JIT guidance activate in the retained editor. The ECS override still
+  leaves the built-in ECS schema diagnostic active in adopted workspaces.
+  Match the existing on-disk ECS setting by applying the editor value
+  before generating host definitions and selecting domain extensions.
+  `native-workspace-configuration/probe.json` SHA
+  `41ea728413ef1d1f5e8067a6629413cc0d6cac9002a2599ba6336af1c15dc9ae`.
