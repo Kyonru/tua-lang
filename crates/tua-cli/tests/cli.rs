@@ -10635,3 +10635,43 @@ assert(not pcall(level.path, level, "missing"))
             .success());
     }
 }
+
+#[test]
+fn shader_graph_layout_does_not_change_built_shader_or_love_archive() {
+    let shader = include_bytes!("../../../examples/features/src/assets/wave.glsl");
+    for (source, output) in [(".", "."), ("src", "build")] {
+        let temp = TempDir::new("shader-layout-package");
+        let src = temp.path().join(source);
+        let out = temp.path().join(output);
+        fs::create_dir_all(src.join("assets")).unwrap();
+        fs::write(
+            temp.path().join("tua.toml"),
+            format!("source = {source:?}\nout = {output:?}\nmain = \"main.luau\"\n"),
+        )
+        .unwrap();
+        fs::write(src.join("main.luau"), "return {}\n").unwrap();
+        fs::write(src.join("assets/wave.glsl"), shader).unwrap();
+        let package = || {
+            let result = tua()
+                .args(["package", "--name", "Wave"])
+                .current_dir(temp.path())
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            fs::read(temp.path().join("dist/Wave.love")).unwrap()
+        };
+        let baseline = package();
+        let directory = temp.path().join("shader-graphs/assets");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("wave.glsl.tuashader"),
+            r#"{"version":1,"positions":{},"collapsed":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(package(), baseline);
+        assert_eq!(fs::read(out.join("assets/wave.glsl")).unwrap(), shader);
+        assert!(!stored_zip_names(&baseline)
+            .iter()
+            .any(|name| name.contains("shader-graphs")));
+    }
+}

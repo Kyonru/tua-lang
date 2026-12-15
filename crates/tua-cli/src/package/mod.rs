@@ -485,6 +485,8 @@ fn collect_entries(
         let file_type = entry.file_type()?;
         if file_name.starts_with('.')
             || file_name == "__tua_saves"
+            || (directory == root && file_type.is_dir() && file_name == "shader-graphs")
+            || crate::source::is_shader_layout(&path)
             || file_type.is_symlink()
             || path == dist
         {
