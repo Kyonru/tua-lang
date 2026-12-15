@@ -91,6 +91,15 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
   letter-spacing: .075em;
   text-transform: uppercase;
 }
+.node .result-name {
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: var(--vscode-editor-font-family);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.node .caption .drill { flex-shrink: 0; }
 .node strong {
   display: block;
   font-size: 13px;

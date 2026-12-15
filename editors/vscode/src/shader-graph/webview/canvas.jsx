@@ -63,7 +63,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     style={{ "--accent": palette[category] }} data-node={node.id} data-kind={node.kind}
     data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
-    aria-label={actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
+    aria-label={(data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
     title={node.label}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
@@ -82,7 +82,8 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     onContextMenu={event => { event.preventDefault(); actions.preview(node); }}>
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
-    <div className="caption">{data.family || category}
+    <div className="caption">
+      {data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
       {data.callee ? <button className="nodrag drill" aria-label={"Open subgraph " + title}
         onDoubleClick={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); actions.openFunction(node.callee, node); }}>Open ↗</button>

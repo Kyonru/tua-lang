@@ -467,3 +467,46 @@ test("Inspector placement avoids occupied input columns and aligns with the requ
   const occupied = [364, 128].map(x => ({ position: { x, y: 210 }, width: 176, height: 100 }));
   assert.deepEqual(inputPosition(occupied, target, "amount", 136, true), { x: -108, y: 226 });
 });
+
+test("compact locals keep the typed In socket and put call results on the operation", () => {
+  const nodes = [
+    { id: "note", kind: "comment", label: "// keep" },
+    { id: "stage", kind: "function_definition", function: { name: "effect" } },
+    { id: "local", key: "y", kind: "local_declaration", parent: 1 },
+    { id: "list", kind: "declarator_list", parent: 2 },
+    { id: "decl", kind: "declarator", parent: 3 },
+    { id: "type", kind: "type", label: "float", parent: 4 },
+    { id: "spec", key: "spec", kind: "type_specifier", label: "float", parent: 5 },
+    { id: "name", kind: "identifier", label: "y", parent: 4 },
+    { id: "read", kind: "field_expression", label: "uv.y", parent: 4, socket: { type: "float", input: true } },
+    { id: "return", kind: "return_statement", parent: 1 },
+    { id: "color", kind: "identifier", label: "color", parent: 9, socket: { boundary: true, stage: "pixel" } },
+  ];
+  const layout = { positions: {}, collapsed: [] };
+  const project = options => projectFlow({ nodes, layout, ...options });
+  const compact = project();
+  assert.deepEqual(compact.nodes.map(n => n.id), ["local", "read", "return", "color"]);
+  const local = compact.nodes[0].data;
+  assert.deepEqual([local.title, local.output, local.ports[0].label, local.ports[0].id], ["y", "float", "In", "read"]);
+  assert.equal(compact.nodes[2].data.title, "Fragment Output");
+  assert.deepEqual(compact.edges.map(e => [e.source, e.target]), [["read", "local"], ["color", "return"]]);
+  assert.deepEqual(project({ syntax: true }).nodes.map(n => n.id), nodes.map(n => n.id));
+
+  for (const detail of [{ diagnostics: ["bad type"] }, { macroInvocation: true }, { kind: "ERROR" }]) {
+    const annotated = nodes.map(n => n.id === "spec" ? { ...n, ...detail } : n);
+    assert(project({ nodes: annotated }).nodes.some(n => n.id === "spec"));
+  }
+  assert(project({ layout: { ...layout, positions: { spec: { x: 10, y: 5 } } } }).nodes.some(n => n.id === "spec"));
+  assert.equal(project({ nodes: [nodes[0]] }).nodes[0].id, "note");
+
+  nodes[8] = { id: "cos", kind: "function_call", parent: 4, builtin: { title: "Cosine", inputs: ["Angle"] } };
+  nodes.push({ id: "args", kind: "argument_list", parent: 8 },
+    { id: "value", kind: "number_literal", numeric: true, label: "0.5", parent: 11 });
+  const call = project().nodes[0].data;
+  assert.equal(call.title, "Cosine");
+  assert.equal(call.resultLabel, "y · float");
+  assert.equal(call.declaration, nodes[2]);
+  assert.equal(call.ports[0].input, nodes[12]);
+  assert(call.ports[0].inline);
+  assert(project({ layout: { ...layout, positions: { y: { x: 10, y: 5 } } } }).nodes.some(n => n.id === "local"));
+});

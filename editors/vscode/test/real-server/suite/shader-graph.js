@@ -1300,7 +1300,8 @@ async function verifyShaderGraph(fixtures) {
       const largeEnding = ending + helpers;
       await replace(wave, ending, largeEnding);
       await Promise.all(splits.map(view => waitFor(() => view.evaluate(
-        "parseInt(document.getElementById('status').textContent) >= 1000"
+        "Number(document.getElementById('status').dataset.sourceNodes) >= 1000"
+        + " && parseInt(document.getElementById('status').textContent) > 250"
         + " && document.querySelectorAll('.react-flow__node').length < 250"
         + " && Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === '0.03')"),
       "large graphs only mount the visible area")));

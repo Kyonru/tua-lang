@@ -53,7 +53,7 @@ function selection(entry, actions, pending) {
   const heading = make("h3", name);
   heading.title = name;
   const meta = make("div", undefined, "inspect-meta");
-  meta.append(make("span", family || category));
+  meta.append(make("span", entry.resultLabel || family || category));
   if (node.op) {
     meta.append(make("span", node.op.stage === "any" ? "Draft" : node.op.stage + " draft"));
   } else {

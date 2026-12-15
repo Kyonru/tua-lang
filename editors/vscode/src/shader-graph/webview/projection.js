@@ -64,6 +64,17 @@ function canLink(output, input, sourceIndex) {
     && (!a.name || a.statement < b.statement) && b.binding !== sourceIndex);
 }
 
+function channelHeight(count) {
+  return portY + 20 + rowHeight * (count - 1);
+}
+
+// Reserve room for the extra swizzles exposed by the committed vector.
+function placementHeight(op, height) {
+  if (op.outputs.length < 2 || op.inputs.length !== 1) return height;
+  const channels = sourceOutputs({ socket: { type: op.inputs[0].type } });
+  return Math.max(height, channelHeight(channels.length));
+}
+
 // Place a new source beside its input, clear of the operand being replaced.
 // Prefer a straight wire. Avoid covering another card or its handles.
 function inputPosition(items, target, input, height, split = false) {
@@ -82,7 +93,26 @@ function inputPosition(items, target, input, height, split = false) {
   }
 }
 
-// Compact view removes grammar wrappers, never expressions or statements.
+// Compact cards can represent several source nodes. Fold only plain type
+// syntax, keeping diagnostics, macros and user-positioned details accessible.
+const typeSyntax = new Set(["type", "type_specifier", "type_identifier", "type_qualifier",
+  "storage_qualifier", "precision_qualifier", "const_qualifier"]);
+
+function foldableTypes(nodes, layout, collapsed) {
+  const blocked = new Set();
+  const foldable = new Set();
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i];
+    if (typeSyntax.has(node.kind) && !node.diagnostics && !node.macroInvocation
+        && !layout.positions[node.key] && !collapsed.has(node.key) && !blocked.has(i)) {
+      foldable.add(i);
+    } else if (typeSyntax.has(nodes[node.parent]?.kind)) {
+      blocked.add(node.parent);
+    }
+  }
+  return foldable;
+}
+
 // Keep the original indices for the LSP and the exact destination of each wire.
 function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope }) {
   const collapsed = new Set(layout.collapsed);
@@ -93,6 +123,8 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   const imports = new Set();
   const parameters = new Map();
   const focus = nodes[scope];
+  const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
+  const hasCode = nodes.some(node => node.kind !== "comment");
   for (const node of nodes) {
     if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
       imports.add(node.uniformSource);
@@ -116,15 +148,16 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     const owner = nodes[node.parent];
     if (node.parent != null && (!parent || parent.collapsed)) return;
     if (!syntax && parent?.node.uniform) return;
+    if (!syntax && node.kind === "comment" && hasCode && !node.diagnostics && !layout.positions[node.key]) return;
     if (!syntax && !node.diagnostics && !node.macroInvocation && parent) {
-      if (node.kind === "comment" && parent.node.builtin) return;
+      if (owner.kind === "declarator" && types.has(index)) return;
       if (wrappers.has(node.kind) || (node.kind === "parenthesized_expression" && children.get(index)?.length === 1)) {
         byIndex.set(index, parent);
         return;
       }
       if (node.kind === "assignment_operator" || owner.kind === "field_expression" || node.kind === "function_declarator"
           || (owner.kind === "function_call" && node === children.get(node.parent).find(child => child.kind !== "comment"))
-          || (owner.kind === "declarator" && (node.kind === "type_specifier" || node.kind === "identifier" && !node.socket?.input))) return;
+          || (owner.kind === "declarator" && node.kind === "identifier" && !node.socket?.input)) return;
     }
     const [category, title] = describe(node, children.get(index) || [], !syntax);
     const entry = {
@@ -168,22 +201,54 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       const literal = producer.builtin?.title === "Vector " + type?.at(-1)
         && producer.children.every(c => c.node.numeric && !c.node.diagnostics);
       if (!literal && (producer.node.kind !== "identifier" || producer.node.parameterIndex != null)) continue;
-      const wrappers = declaration.children.filter(c => c !== producer);
-      if (wrappers.some(c => c.node.kind !== "type" || c.node.diagnostics ||
-          c.children.some(t => t.node.kind !== "type_specifier" || t.node.diagnostics))) continue;
+      if (declaration.children.length !== 1 || declaration.children[0] !== producer) continue;
       const parent = byIndex.get(declaration.node.parent);
       if (!parent || !parent.children.includes(declaration)) continue;
       parent.children = parent.children.filter(c => c !== declaration);
       declaration.omit = true;
-      for (const w of wrappers) {
-        w.omit = true;
-        for (const t of w.children) t.omit = true;
-      }
       producer.parentId = undefined;
       producer.title = "Split " + type[0].toUpperCase() + type.slice(1);
       producer.category = "Vector";
       producer.split = true;
       splits.push(producer);
+    }
+  }
+
+  // Name simple locals without turning the spelling of their type into
+  // sockets. A call or shared constant can carry its own result name.
+  if (!syntax) {
+    for (const entry of visible) {
+      if (entry.node.kind !== "local_declaration" || entry.omit || entry.collapsed
+          || entry.node.diagnostics || entry.children.length !== 1) continue;
+      const value = entry.children[0];
+      const parts = children.get(value.node.parent);
+      if (nodes[value.node.parent]?.kind !== "declarator" || parts.length !== 3
+          || parts[1].kind !== "identifier" || parts[2] !== value.node) continue;
+      const name = parts[1].label;
+      entry.title = name;
+      entry.category = "Input";
+      entry.family = "Local";
+      entry.output = parts[0].label;
+      const owner = byIndex.get(entry.node.parent);
+      if (!owner?.node.function || layout.positions[entry.node.key] || value.node.diagnostics
+          || !(value.builtin || value.callee || value.node.wire?.name)) continue;
+      const slot = owner.children.indexOf(entry);
+      if (slot < 0) continue;
+      owner.children[slot] = value;
+      entry.omit = true;
+      value.parentId = owner.node.id;
+      value.declaration = entry.node;
+      value.resultLabel = name + " · " + entry.output;
+    }
+    // A stage with an explicit output already has a destination. Its block
+    // is not another operation consuming every statement in the function.
+    for (const stage of [...roots]) {
+      if (!["effect", "position"].includes(stage.node.function?.name) || stage.node.diagnostics
+          || layout.positions[stage.node.key] || !stage.children.some(child =>
+            child.node.kind === "return_statement" && child.children.some(c => c.node.socket?.boundary))) continue;
+      roots.splice(roots.indexOf(stage), 1, ...stage.children);
+      for (const child of stage.children) child.parentId = undefined;
+      stage.omit = true;
     }
   }
 
@@ -312,7 +377,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         if (field) {
           const port = entry.ports.find(p => p.id === socket);
           if (port) port.connection = { source: producer.title, channel: channel.toUpperCase() };
-          producer.destination ??= { owner: entry, input: socket };
+          producer.destination ??= { owner: entry, input: socket, operand: child };
         }
         child.reference = true;
         producer.depth = Math.max(producer.depth, entry.depth + 1);
@@ -345,7 +410,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     if (entry.split) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
-    entry.height = Math.max(entry.height, portY + 20 + rowHeight * (entry.outputs.length - 1));
+    entry.height = Math.max(entry.height, channelHeight(entry.outputs.length));
   }
   let next = 0;
   function place(entry, minimumDepth = 0) {
@@ -391,13 +456,16 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     return !binding?.node.wire?.name || syntax;
   }).map(card);
   for (const entry of splits) {
-    const { owner, input } = entry.destination || {};
+    const { owner, input, operand } = entry.destination || {};
     const target = flowNodes.find(n => n.data === owner);
-    entry.origin = target ? inputPosition(flowNodes, target, input, entry.height, true) : { x: -width, y: next };
+    // Keep the replaced operand's slot occupied for placement, just as it
+    // was when the Inspector positioned the draft before the drop.
+    entry.origin = target ? inputPosition([...flowNodes, card(operand)], target, input, entry.height, true)
+      : { x: -width, y: next };
     flowNodes.push(card(entry));
   }
   flowNodes.forEach((item, index) => { item.data.index = index; });
   return { nodes: flowNodes, edges };
 }
 
-module.exports = { projectFlow, canLink, width, portY, inputPosition };
+module.exports = { projectFlow, canLink, width, portY, inputPosition, placementHeight };

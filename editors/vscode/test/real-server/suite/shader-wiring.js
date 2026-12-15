@@ -78,6 +78,23 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await waitFor(() => contains(view, "cos(y)"), "two-result fixture");
     await click("#fit");
     const baseline = wave.getText();
+    const compact = await run("return parseInt(document.querySelector('#status').textContent)");
+    assert(await run(`
+      const cards = document.querySelectorAll('.node');
+      return cards.length === ${compact} && !document.querySelector('.node:is([data-kind=type],[data-kind=type_specifier],[data-kind=comment])')
+        && document.querySelector('.node[data-builtin=Cosine] .result-name')?.innerText === 'b · float'
+        && document.querySelector('.node[data-label^="float y ="] strong').textContent === 'y';
+    `), "count compact cards and keep local names on the canvas");
+    await click("#syntax");
+    await click("#fit");
+    await wait("!!document.querySelector('.node[data-kind=type_specifier][data-label=float]')", "type detail in Syntax");
+    const syntax = await run("return parseInt(document.querySelector('#status').textContent)");
+    assert(syntax > compact);
+    await click("#syntax");
+    await click("#fit");
+    await wait("parseInt(document.querySelector('#status').textContent) === " + compact, "compact card count restored");
+    assert.equal(wave.getText(), baseline);
+    console.log("SHADER_GRAPH_COMPACT", { compact, syntax });
     const cosine = '.node[data-builtin="Cosine"]';
     const split = '.node:has(.source[data-handleid=x])';
     const geometry = async (receiver, sender) => run(`

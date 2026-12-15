@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Simplify Shader Graph by showing local types and result names on cards.
+  The toolbar counts the displayed cards. **Syntax** keeps the full GLSL tree
+  available, including comments and declarations.
+
 - Keep the receiving node in view when wiring Split Vec2 from the Inspector.
   Show the connected channel on the wire's destination and allow splits
   on checked helper inputs.

@@ -40,8 +40,13 @@ An existing local constant must precede the destination. For shaders with
 preprocessor directives other than the language pragma, use **Inspector**
 to edit the source or copy a numeric literal once with **Reconnect Input**.
 The same fallback is available for expressions that cannot safely be shared.
-**Syntax** reveals the complete source tree, including grammar details folded
-into the compact cards.
+The toolbar counts the cards in the current graph. In the default view,
+`float y = uv.y;` has a **Local** card named **y** with a typed **In** port.
+For `float b = cos(y);`, the **Cosine** card shows **b · float** above its
+**Angle** input. The stage ends at **Fragment Output** or **Vertex Output**.
+
+Choose **Syntax** to inspect the complete source tree, including comments,
+types and enclosing declarations. Switching views leaves GLSL unchanged.
 
 The toolbar groups **Palette**, **Presets** and **Subgraphs** on the left.
 Zoom and view controls sit on the right. In narrow splits, hover over an

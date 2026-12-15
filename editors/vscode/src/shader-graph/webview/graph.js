@@ -4,7 +4,7 @@
 const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
-const { projectFlow, canLink, inputPosition } = require("./projection");
+const { projectFlow, canLink, inputPosition, placementHeight } = require("./projection");
 const { draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
@@ -305,9 +305,13 @@ function render(reveal, changingScope = false, placed) {
   }
   visible = entries.map(item => item.node);
   if (!pending && !controls.incomplete && !controls.truncated) {
-    report((controls.scope == null ? controls.nodes.length : visible.length) + " nodes", true);
+    status.dataset.sourceNodes = String(controls.nodes.length);
+    report(visible.length + " nodes", true);
   }
-  const containing = reveal === undefined ? [] : visible.filter(node => node.start <= reveal && reveal < node.end);
+  const containing = reveal === undefined ? [] : entries.filter(entry => {
+    const range = entry.declaration || entry.node;
+    return range.start <= reveal && reveal < range.end;
+  }).map(entry => entry.node);
   containing.sort((a, b) => (a.end - a.start) - (b.end - b.start));
   const target = (placed && visible.find(node => node.id === placed)) || containing[0] || (oldKey && visible.find(node => node.key === oldKey))
     || visible.find(node => node.id === oldId && node.kind === oldKind)
@@ -395,7 +399,7 @@ function portMenu(owner, direction, id, title) {
     insert(op, port, input, output) {
       const items = canvas.items();
       const receiver = input && items.find(item => item.id === owner);
-      const height = draftHeight(op);
+      const height = placementHeight(op, draftHeight(op));
       const point = receiver ? inputPosition(items, receiver, id, height, op.outputs.length > 1)
         : canvas.beside(owner) || canvas.point();
       if (!point) return;
