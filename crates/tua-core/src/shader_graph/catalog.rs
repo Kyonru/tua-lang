@@ -255,6 +255,12 @@ fn build() -> Vec<Operation> {
     add("ripple", "Ripple", "Noise", "pixel", "UV:vec2=uv,Time,Freq:float=20.0,Amp:float=0.01", "UV:vec2");
     add("voronoiCells", "Voronoi Cells", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Cells");
     add("checkerboard", "Checkerboard", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Mask");
+    add("patternZigZag", "Zig Zag", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=0.1,Wavelength:float=0.5,Amplitude:float=0.1", "Mask");
+    add("patternSineWaves", "Sine Waves", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=0.1,Wavelength:float=0.5,Amplitude:float=0.1", "Mask");
+    add("patternRoundWaves", "Round Waves", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=0.1,Wavelength:float=0.5,Amplitude:float=0.1", "Mask");
+    add("patternDots", "Dots", "Pattern", "pixel", "UV:vec2=uv,Spacing:vec2=0.2,Offset:float=0.1,Radius:float=0.05", "Mask");
+    add("patternSpiral", "Spiral", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=0.1", "Mask");
+    add("patternWhirl", "Whirl", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=30.0,Whirl:float=80.0", "Mask");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add six Pattern nodes with filtered wave bands, offset dots, spirals and whirls.
+
 - Add seven Noise nodes, including independent Truchet tile coordinates, variant indices and arc masks.
 
 - Try seeded sprite backgrounds and quaternion rotation with `love build --tiles` in the feature tour.

@@ -14,6 +14,7 @@ static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     for code in [
         include_str!("color.glsl"),
         include_str!("composite.glsl"),
+        include_str!("pattern.glsl"),
         include_str!("noise.glsl"),
         include_str!("random.glsl"),
         include_str!("symmetry.glsl"),

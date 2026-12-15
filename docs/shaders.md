@@ -676,6 +676,20 @@ a variant from zero through Variants minus one (1–16 variants), or **Mask**
 to blend along the arcs. Choose the Noise node for these sockets and the
 Pattern preset to replace a whole shader.
 
+### Pattern masks
+
+**Zig Zag**, **Sine Waves** and **Round Waves** repeat along U. Wavelength
+sets the horizontal period. Amplitude controls the vertical excursion.
+Round Waves caps each arc at a semicircle. **Dots** takes horizontal and
+vertical spacing, a horizontal offset per row and a radius. These masks
+use UV units and pixel derivatives to soften edges.
+
+**Spiral** and **Whirl** wind around the origin. Connect the first output
+of **Centered UV** to move the origin to the middle of the sprite. Widths
+sets the bright and dark band sizes in that order. Use UV units for waves
+and Spiral, degrees for Whirl. The Whirl input adds degrees of rotation
+per unit of radius. Try widths `20 40` and Whirl `-120` for six curved arms.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

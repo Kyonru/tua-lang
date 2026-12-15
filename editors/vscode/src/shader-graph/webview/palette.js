@@ -51,6 +51,12 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  patternZigZag: "triangle stripe chevron",
+  patternSineWaves: "sin stripe undulate",
+  patternRoundWaves: "arc stripe scallop",
+  patternDots: "polka stagger grid",
+  patternSpiral: "coil radial bands",
+  patternWhirl: "pinwheel twist radial",
   simpleNoise: "hash grain",
   gradientNoise: "smooth value lattice",
   fBMNoise: "fractal brownian motion octaves",

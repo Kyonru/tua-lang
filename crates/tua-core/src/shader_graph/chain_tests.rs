@@ -92,7 +92,11 @@ fn catalog_wire_inputs_accept_the_output_type_and_preserve_the_operand() {
         assert_eq!(op.outputs.len(), 1);
         let (source, operand) = fixture(op.outputs[0].ty, op.stage);
         let text = insert(&source, operand, op.id).unwrap_or_else(|e| panic!("{}: {e}", op.id));
-        assert_eq!(text.matches(operand).count(), 1, "{}: {text}", op.id);
+        // Helpers may legitimately use the same literal (e.g. a quarter
+        // wavelength). Count only the uses inside the original entry point.
+        let entry = source.split_once('{').unwrap().0;
+        let body = text.split_once(entry).unwrap().1;
+        assert_eq!(body.matches(operand).count(), 1, "{}: {text}", op.id);
         assert!(!shader_graph(&text, None).unwrap().incomplete);
     }
 }
@@ -279,6 +283,11 @@ fn catalog_love_readback() {
     for op in operations() {
         for output in &op.outputs {
             let (mut source, target) = fixture(output.ty, op.stage);
+            if op.category == "Pattern" {
+                // Sample the common origin with a constant footprint. Separate
+                // raster checks cover subpixel periods and off-axis samples.
+                source = source.replace("{return", "{uv = vec2(0.0); return");
+            }
             if matches!(op.id, "vertexPosition" | "vertexWave2D") {
                 source = source.replace("return vec4(0.25);", "return m * vec4(0.25);");
             }
@@ -337,6 +346,7 @@ fn catalog_love_readback() {
                 "ripple" => 0.5 + 0.01 * 10.0_f64.sin(),
                 "voronoiCells" => 0.59128,
                 "checkerboard" => 0.5,
+                _ if op.category == "Pattern" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),

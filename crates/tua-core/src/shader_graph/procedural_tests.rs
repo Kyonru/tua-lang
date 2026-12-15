@@ -46,6 +46,7 @@ fn truchet_ports_reopen_from_the_same_call_and_bind_position_by_signature() {
 }
 
 pub(super) fn fixtures(out: &mut String) {
+    patterns(out);
     probe(
         out,
         "simpleNoise",
@@ -131,6 +132,92 @@ pub(super) fn fixtures(out: &mut String) {
         "index",
         options,
         "vec2(0.75, 0.5)",
+        &[1.0],
+    );
+}
+
+fn patterns(out: &mut String) {
+    // At quarter-period, the sine and the upper circular arc peak at
+    // half amplitude. The zigzag reaches full amplitude at half-period.
+    for (id, peak) in [
+        ("patternZigZag", "vec2(0.25, 0.1)"),
+        ("patternSineWaves", "vec2(0.125, 0.05)"),
+        ("patternRoundWaves", "vec2(0.125, 0.05)"),
+    ] {
+        probe(out, id, "out", json!({}), peak, &[1.0]);
+        probe(
+            out,
+            id,
+            "out",
+            json!({"wavelength":"0.0", "amplitude":"0.0"}),
+            "vec2(-0.3, 0.1)",
+            &[0.0],
+        );
+        // At 9 pixels across, each pixel spans ten periods. 25% of
+        // each period is bright regardless of the sample's phase.
+        probe(
+            out,
+            id,
+            "out",
+            json!({"amplitude":"0.0","widths":"0.002777778 0.008333333"}),
+            "coord",
+            &[0.25],
+        );
+    }
+    probe(
+        out,
+        "patternDots",
+        "out",
+        json!({}),
+        "vec2(-0.1, -0.2)",
+        &[1.0],
+    );
+    probe(
+        out,
+        "patternDots",
+        "out",
+        json!({"offset":"0.0"}),
+        "vec2(-0.1, -0.2)",
+        &[0.0],
+    );
+    probe(
+        out,
+        "patternDots",
+        "out",
+        json!({"spacing":"0.01 0.01","radius":"0.0025"}),
+        "coord",
+        &[std::f64::consts::PI / 16.0],
+    );
+    probe(
+        out,
+        "patternSpiral",
+        "out",
+        json!({}),
+        "vec2(0.0, 0.05)",
+        &[1.0],
+    );
+    probe(
+        out,
+        "patternSpiral",
+        "out",
+        json!({}),
+        "vec2(0.0, -0.05)",
+        &[0.0],
+    );
+    probe(
+        out,
+        "patternWhirl",
+        "out",
+        json!({"whirl":"-90.0"}),
+        "vec2(1.0, 0.0)",
+        &[0.0],
+    );
+    probe(
+        out,
+        "patternWhirl",
+        "out",
+        json!({"whirl":"-60.0"}),
+        "vec2(1.0, 0.0)",
         &[1.0],
     );
 }
