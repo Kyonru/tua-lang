@@ -327,8 +327,10 @@ Other runtime values only require some declared uniform that fits the pattern.
 
 LOVE also rejects a declared uniform that the shader never reads, because the
 GLSL compiler removes it. Tua reports warning `TL2014` when such a uniform is
-sent; read it in the shader, or guard optional uniforms with
-`Shader:hasUniform`.
+sent. For optional uniforms, use `if shader:hasUniform("time") then` around
+the send. Within that branch, Tua skips `TL2014` for the same local shader
+and uniform name. A reassignment or nested function ends that guarantee.
+Tua still checks the name and the value type.
 
 Tua reports error `TL2015` when a sent value is provably incompatible with the
 uniform's GLSL type: scalars need numbers or booleans, vectors need component

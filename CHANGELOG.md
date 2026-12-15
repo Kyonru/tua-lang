@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Skip the unread uniform warning (`TL2014`) for `send` and `sendColor`
+  guarded by a matching `Shader:hasUniform` check. Unknown names and
+  incompatible values still produce errors.
+
 - Drag named shader inputs, externs and uniforms from **Shader Parameters**
   in the Shader Graph palette. Placing an input reuses its declaration and
   leaves the GLSL untouched. The list follows unsaved edits and function scope.

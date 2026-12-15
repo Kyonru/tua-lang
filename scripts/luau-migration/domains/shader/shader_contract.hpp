@@ -904,6 +904,7 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
         const Module& module;
         CheckedFacts facts;
         std::map<const AstLocal*, std::vector<long long>> loopValues;
+        std::map<const AstLocal*, std::set<std::string>> uniformGuards;
         Visitor(ShaderContracts& state, const Module& module) : state(state), module(module) {}
 
         void issue(Location location, const std::string& code, const std::string& message)
@@ -941,18 +942,68 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             return false;
         }
 
+        bool visit(AstStatIf* branch) override
+        {
+            // A direct positive check proves availability only for this
+            // binding and name, and only while executing its then branch.
+            const auto* call = ungroup(branch->condition)->as<AstExprCall>();
+            if (!call || !call->self || call->args.size != 1)
+                return true;
+            const auto* method = call->func->as<AstExprIndexName>();
+            if (!method || method->index != "hasUniform")
+                return true;
+            const auto* receiver = ungroup(method->expr)->as<AstExprLocal>();
+            auto type = module.astTypes.find(method->expr);
+            auto name = tua_ecs_spike::literal(ungroup(call->args.data[0]));
+            if (!receiver || !type || !state.identifier(*type) || !name)
+                return true;
+
+            branch->condition->visit(this);
+            auto binding = receiver->local;
+            bool added = uniformGuards[binding].insert(*name).second;
+            branch->thenbody->visit(this);
+            if (auto guard = uniformGuards.find(binding); added && guard != uniformGuards.end())
+            {
+                guard->second.erase(*name);
+                if (guard->second.empty())
+                    uniformGuards.erase(guard);
+            }
+            if (branch->elsebody)
+                branch->elsebody->visit(this);
+            return false;
+        }
+
+        bool visit(AstExprFunction* function) override
+        {
+            if (uniformGuards.empty())
+                return true;
+            // A closure may run after the guarded block has finished.
+            decltype(uniformGuards) outer;
+            outer.swap(uniformGuards);
+            function->body->visit(this);
+            outer.swap(uniformGuards);
+            return false;
+        }
+
+        void invalidate(AstExpr* target)
+        {
+            if (auto local = target->as<AstExprLocal>())
+            {
+                loopValues.erase(local->local);
+                uniformGuards.erase(local->local);
+            }
+        }
+
         bool visit(AstStatAssign* assign) override
         {
             for (auto target : assign->vars)
-                if (auto local = target->as<AstExprLocal>())
-                    loopValues.erase(local->local);
+                invalidate(target);
             return true;
         }
 
         bool visit(AstStatCompoundAssign* assign) override
         {
-            if (auto local = assign->var->as<AstExprLocal>())
-                loopValues.erase(local->local);
+            invalidate(assign->var);
             return true;
         }
 
@@ -1086,6 +1137,9 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
                     return true;
                 }
             }
+            const auto* local = ungroup(method->expr)->as<AstExprLocal>();
+            auto guard = local ? uniformGuards.find(local->local) : uniformGuards.end();
+            bool guarded = guard != uniformGuards.end() && uniformRef->exact && guard->second.count(*uniformRef->exact);
             const Uniform* uniform = nullptr;
             std::string name;
             bool different = false;
@@ -1098,7 +1152,7 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
                     different = true;
                     continue;
                 }
-                if (!found->second.read)
+                if (!found->second.read && !guarded)
                     issue(location, "TL2014", "Shader uniform '" + candidate + "' is unread");
                 if (!uniform)
                 {
