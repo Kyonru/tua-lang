@@ -16,8 +16,8 @@ function portList(ports) {
 function checkCatalog(operations) {
   const aliases = { Power: "pow", Modulo: "mod", Lerp: "mix" };
   const rows = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
-    .split(/\r?\n/).filter(line => /^[^,]+,M2,/.test(line) && !line.startsWith("W"));
-  assert.equal(rows.length, 74);
+    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,A,[^,]+,Verified,)/.test(line) && !line.startsWith("W"));
+  assert.equal(rows.length, 74 + 11);
   const drafts = new Drafts();
   drafts.configure(operations);
   const sources = new Map();
@@ -47,7 +47,7 @@ function checkCatalog(operations) {
       checked++;
     }
   }
-  console.log("M2 catalog", rows.length, "operations and boundaries,", checked, "input pairs accepted and mismatches refused");
+  console.log("Shader catalog", rows.length, "operations and boundaries,", checked, "input pairs accepted and mismatches refused");
 }
 
 async function run() {

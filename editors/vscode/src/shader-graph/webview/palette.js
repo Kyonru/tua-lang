@@ -51,6 +51,9 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  desaturate: "gray grey grayscale luminance",
+  hueShift: "rotate turns tint",
+  gammaCorrect: "power exponent",
   sprite: "MainTex texture image",
   textureCoords: "UV texture_coords VaryingTexCoord",
   screenCoords: "love_PixelCoord screen_coords pixel coordinates",
@@ -212,7 +215,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     if (panel.hidden || drag) return;
     const query = search.value.trim().toLowerCase();
     const helpers = nodes.flatMap(({ function: fn }, index) => {
-      if (!fn?.helper && !fn?.reusable) return [];
+      if (fn?.operation || (!fn?.helper && !fn?.reusable)) return [];
       const id = "call:" + fn.name;
       const wire = fn.wireType && { id, wireType: fn.wireType, helperIndex: index };
       return [[id, fn.name, "ƒ", wire]];

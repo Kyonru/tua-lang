@@ -448,7 +448,11 @@ pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphN
             if !node.bytes.contains(&target.bytes.start)
                 || target.bytes == node.bytes
                 || node.socket.is_none()
-                || ctx.dependencies(def).is_err()
+                || (graph.nodes[def]
+                    .function
+                    .as_ref()
+                    .is_none_or(|f| f.operation.is_none())
+                    && ctx.dependencies(def).is_err())
             {
                 return false;
             }

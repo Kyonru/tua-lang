@@ -1,6 +1,9 @@
 use super::{chain::Chain, operations, shader_graph, shader_graph_edit, GraphAction};
 use serde_json::{json, Value};
 
+#[path = "color_tests.rs"]
+mod colors;
+
 const PIXEL:&str="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n    return Texel(t, /* keep */ uv) * c;\r\n}";
 const VERTEX: &str = "vec4 position(mat4 m, vec4 p) {return m * p;}";
 
@@ -288,6 +291,8 @@ fn catalog_love_readback() {
                 | "step" | "exp" | "oneMinus" => 1.0,
                 "screenSize" | "constantColor" | "meshColor" | "viewFromLocal" => 1.0,
                 "vertexTexCoord" | "textureCoords" => 0.5,
+                "invertColor" => 1.0,
+                "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
                 "normalMatrix" => 0.25,
                 "clipFromLocal" | "clipFromView" => 2.0 / 9.0,
                 "normalize" => 1.0 / 3.0_f64.sqrt(),
@@ -316,6 +321,7 @@ fn catalog_love_readback() {
         let shader = apply(&source, "0.2", request).unwrap_or(source);
         fixtures.push_str(&format!("  {{'helper {change}', {red}, [[{shader}]]}},\n"));
     }
+    colors::fixtures(&mut fixtures);
     let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));

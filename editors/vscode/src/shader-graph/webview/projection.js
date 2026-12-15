@@ -169,6 +169,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     children.get(node.parent).push(node);
   }
   nodes.forEach((node, index) => {
+    if (!syntax && scope == null && node.function?.operation && !node.diagnostics && !layout.positions[node.key]) return;
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
       // Keep ordinary stage reads compact until the user places their
@@ -403,6 +404,11 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       ? entry.callee : undefined;
     if (signature) {
       entry.output = signature.output;
+      const operation = operations?.get(signature.operation);
+      if (operation) {
+        entry.title = operation.title;
+        entry.family = operation.category;
+      }
       const template = templates.get(signature.name);
       if (template) {
         entry.title = template.name;
@@ -455,7 +461,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
           ? ["Image", "vec2", "float"][index] : input.wire?.scalar);
         if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
         entry.ports.push({ id: socket, y, input, linked, inline, type,
-          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || operations?.get(signature?.operation)?.inputs[index]?.label || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
       if (engine) {

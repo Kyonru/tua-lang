@@ -27,6 +27,7 @@ pub use subgraph::{Parameter, ResultPort, SubgraphEdit};
 mod macros;
 mod palette;
 mod ports;
+mod recipes;
 mod removal;
 mod wires;
 pub use palette::{Function, Operand};

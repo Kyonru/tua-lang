@@ -45,6 +45,7 @@ struct Planner<'a> {
     names: BTreeSet<String>,
     statements: BTreeMap<usize, Vec<String>>,
     replacements: BTreeMap<usize, (usize, String)>,
+    definitions: super::recipes::Definitions,
     cache: BTreeMap<String, String>,
     visiting: BTreeSet<String>,
     uses: BTreeMap<String, usize>,
@@ -105,7 +106,9 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
         && !text.contains("||")
         && !graph.nodes.iter().any(|n| {
             stmt.bytes.contains(&n.bytes.start)
-                && ((n.kind == "function_call" && n.builtin.is_none())
+                && ((n.kind == "function_call"
+                    && n.builtin.is_none()
+                    && !super::recipes::pure_call(&graph.nodes, n))
                     || n.kind == "assignment_expression" && n.bytes.start != start)
         })
 }
@@ -528,6 +531,13 @@ impl Planner<'_> {
             }
             args.push(value);
         }
+        let before = owner.map_or(self.source.len(), |n| n.bytes.start);
+        if let Some(name) = self
+            .definitions
+            .resolve(op.id, self.graph, before, &mut self.names)?
+        {
+            return Ok(format!("{name}({})", args.join(", ")));
+        }
         op.expression(&args, inputs)
     }
 
@@ -602,6 +612,15 @@ impl Planner<'_> {
                 body.insert_str(pos - start, &(lines.join(&sep) + &sep));
             }
         }
+        if !self.definitions.code.is_empty() {
+            let at = self.graph.nodes[self.owner.unwrap()].bytes.start;
+            let mut prefix = self.definitions.code.join("\n\n") + "\n\n";
+            if self.source.contains("\r\n") {
+                prefix = prefix.replace('\n', "\r\n");
+            }
+            body = prefix + &self.source[at..start] + &body;
+            start = at;
+        }
         wires::checked_patch(self.source, start..end, body)
     }
 }
@@ -618,6 +637,7 @@ pub fn preview_chain(source: &str, graph: &ShaderGraph, chain: &Chain) -> Result
         .into_iter()
         .map(|(a, b)| &source[a..b])
         .collect();
+    lines.splice(0..0, planner.definitions.code.iter().map(String::as_str));
     lines.extend(planner.statements.values().flatten().map(String::as_str));
     lines.push(&value);
     Ok(lines.join("\n"))
@@ -700,6 +720,7 @@ fn plan<'a>(
             .collect(),
         statements: BTreeMap::new(),
         replacements: BTreeMap::new(),
+        definitions: Default::default(),
         cache: BTreeMap::new(),
         visiting: BTreeSet::new(),
     };
@@ -902,7 +923,14 @@ pub(super) fn connect(
             })
         {
             let name = &source[n.bytes.clone()];
-            if calls.contains(name) {
+            if calls.contains(name)
+                && !planner.definitions.contains(name)
+                && !graph.nodes.iter().any(|d| {
+                    d.function
+                        .as_ref()
+                        .is_some_and(|f| f.operation.is_some() && f.name == name)
+                })
+            {
                 return Err("A declared name conflicts with this operation.");
             }
         }

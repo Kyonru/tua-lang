@@ -158,6 +158,17 @@ fn build() -> Vec<Operation> {
     add("scaleVec2", "Scale Vec2", "Vector", "any", "XY:vec2,Scale:float=1.0", "XY:vec2");
     add("scaleVec3", "Scale Vec3", "Vector", "any", "XYZ:vec3,Scale:float=1.0", "XYZ:vec3");
     add("scaleVec4", "Scale Vec4", "Vector", "any", "RGBA:vec4,Scale:float=1.0", "RGBA:vec4");
+    add("desaturate", "Desaturate", "Color", "any", "Color:vec4,Amount:float=1.0", "Color:vec4");
+    add("hueShift", "Hue Shift", "Color", "any", "Color:vec4,Shift:float=0.25", "Color:vec4");
+    add("invertColor", "Invert Color", "Color", "any", "Color:vec4,Amount:float=1.0", "RGBA:vec4");
+    add("contrast", "Contrast", "Color", "any", "Color:vec4,Amount:float=1.0", "RGBA:vec4");
+    add("posterizeColor", "Posterize", "Color", "any", "Color:vec4,Steps:float=4.0", "RGBA:vec4");
+    add("multiplyColor", "Multiply Color", "Color", "any", "A:vec4,B:vec4=1.0", "RGBA:vec4");
+    add("blendAdd", "Blend Add", "Color", "any", "A:vec4,B:vec4", "RGBA:vec4");
+    add("blendScreen", "Blend Screen", "Color", "any", "A:vec4,B:vec4", "RGBA:vec4");
+    add("blendOverlay", "Blend Overlay", "Color", "any", "A:vec4,B:vec4=0.5", "RGBA:vec4");
+    add("brightness", "Brightness", "Color", "any", "Color:vec4,Amount:float=1.0", "RGBA:vec4");
+    add("gammaCorrect", "Gamma Correct", "Color", "any", "Color:vec4,Gamma:float=2.2", "RGBA:vec4");
     add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
     add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");

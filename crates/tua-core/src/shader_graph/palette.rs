@@ -7,6 +7,7 @@ pub struct Function {
     pub name: String,
     pub ports: Vec<super::Parameter>,
     pub helper: bool,
+    pub operation: Option<&'static str>,
     pub parameter: Option<String>,
     pub inputs: Vec<String>,
     pub input_types: Vec<String>,
@@ -60,6 +61,7 @@ fn function(signature: &str, name: &str) -> Function {
     Function {
         ports,
         helper: false,
+        operation: None,
         inputs,
         input_types,
         output,
@@ -139,6 +141,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
     if !safe {
         return;
     }
+    super::recipes::identify(nodes, source);
     wires::annotate(nodes, &children, source);
     super::subgraph::results(nodes, &children, &owners, source);
     super::sockets::annotate(nodes, &children, &owners, source);

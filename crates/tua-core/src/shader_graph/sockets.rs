@@ -293,7 +293,9 @@ pub(super) fn annotate(
             "return_statement" => f.output.as_deref().and_then(self::ty) == Some(ty),
             "binary_expression" | "parenthesized_expression" => true,
             _ => false,
-        } && (n.callee.is_none() || !n.results.is_empty())
+        } && (n.callee.is_none()
+            || !n.results.is_empty()
+            || super::recipes::pure_call(nodes, n))
             && !token.contains("/*")
             && !token.contains("//")
             && !source[statement..].starts_with("const ");

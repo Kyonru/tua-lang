@@ -176,7 +176,7 @@ impl LspServer {
                             "editable": node.editable,
                             "numeric": node.numeric,
                             "operator": node.operator,
-                            "function": node.function.map(|f| json!({"name":f.name, "parameter": f.parameter, "inputs": f.inputs, "inputTypes": f.input_types, "output": f.output, "reusable": f.reusable, "helper": f.helper, "ports": f.ports, "wireType": f.wire_type()})),
+                            "function": node.function.map(|f| json!({"name":f.name, "parameter": f.parameter, "inputs": f.inputs, "inputTypes": f.input_types, "output": f.output, "reusable": f.reusable, "helper": f.helper, "operation": f.operation, "ports": f.ports, "wireType": f.wire_type()})),
                             "callee": node.callee,
                             "parameterIndex":node.parameter_index, "results": node.results, "resultSource": node.result_source,
                             "builtin": node.builtin.map(|b| json!({"title": b.title, "inputs": b.inputs, "output": b.output})),

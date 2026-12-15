@@ -535,6 +535,18 @@ pixel presets you can drop on **Texel**. **All** searches both lists.
 Switching filters keeps your search. The expand and collapse buttons beside
 **Node palette** act on the categories in the current filter.
 
+**Color** includes Desaturate, Hue Shift (turns), Invert Color, Contrast,
+Posterize, Brightness and Gamma Correct. They keep alpha. Multiply Color
+multiplies all four channels. Blend Add saturates all four, while Blend Screen
+and Blend Overlay use the greater alpha. Try dropping **Invert Color** onto
+a texture wire, then set **Amount** to `0.5` for neutral gray. Choose the node
+under **Color** for an operation, or the diamond under effects for a preset.
+
+Tua writes ordinary GLSL helpers before the caller. Identical definitions are
+shared. Editing a helper in source turns it into a custom function and leaves
+its callers intact. A new node gets a fresh name if necessary. Focus a helper
+or switch to Syntax to inspect its implementation.
+
 The palette groups arithmetic, range, trigonometry, and interpolation nodes.
 **Shared constant** turns a scalar literal into a local constant you can wire
 to other inputs. Select **Create subgraph** on the new Multiply card and name

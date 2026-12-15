@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Shader Graph adds eleven Color operations with typed inputs and reusable GLSL helpers.
+
 - Negative values work after compact subtraction in Controls and on cards.
   Editing `uv.x-0.5` to use `-0.7` produces `uv.x- -0.7`.
 

@@ -23,8 +23,12 @@ local function check()
             love.graphics.draw(sprite, 0, 0, 0, 9, 9)
             love.graphics.setShader()
             love.graphics.setCanvas()
-            local red = canvas:newImageData():getPixel(4, 4)
-            assert(math.abs(red - expected) <= 2 / 255, "red " .. red .. ", expected " .. expected)
+            local pixel = {canvas:newImageData():getPixel(4, 4)}
+            local channels = type(expected) == "number" and {expected} or expected
+            for i, value in ipairs(channels) do
+                assert(math.abs(pixel[i] - value) <= 2 / 255,
+                    ("channel %d got %.5f, expected %.5f"):format(i, pixel[i], value))
+            end
         end)
         love.graphics.setShader()
         love.graphics.setCanvas()
