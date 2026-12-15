@@ -1046,6 +1046,25 @@ async function exerciseSubgraphs(view, wave, original) {
   await confirm("tuaCurve1(0.625)");
   await wait("document.querySelector('#subgraph-path strong')?.textContent === 'tuaCurve1'", "control annotation reopened");
   assert(wave.getText().includes("float /*tua:control=0.625*/ x"));
+  const saved = wave.getText();
+  await wait("document.querySelector('[data-family=\"Subgraph input\"]') && !document.querySelector('#subgraph-path').hidden", "custom input visible");
+  await click('[data-family="Subgraph input"]');
+  await action("#inspector-body", "Edit interface");
+  const changeType = async type => {
+    await field("Type of x", type);
+    return run(`
+      document.querySelector('#subgraph-editor [aria-label="Type of x"]').dispatchEvent(new Event("change"));
+      const box = document.querySelector('#subgraph-editor [aria-label="Replace existing values for x"]');
+      return [box.closest(".replace-arguments").hidden, box.checked,
+        document.querySelector('#subgraph-editor [aria-label="Default for x"]').value];
+    `);
+  };
+  assert.deepEqual(await changeType("bool"), [false, false, "false"]);
+  await click('#subgraph-editor [aria-label="Replace existing values for x"]');
+  assert.deepEqual(await changeType("float"), [true, false, "0.625"]);
+  assert.deepEqual(await changeType("bool"), [false, false, "false"]);
+  await action(dialog, "Cancel");
+  assert.equal(wave.getText(), saved);
   await click("#subgraph-path button");
   await click("#show-palette");
   await click("#close-inspector");

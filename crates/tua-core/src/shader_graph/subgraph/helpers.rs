@@ -359,7 +359,10 @@ impl Context<'_> {
         if f.ports.len() != edit.ports.len()
             || edit.ports.len() > 32
             || edit.replace_inputs.iter().any(|&i| {
-                i >= f.ports.len() || f.ports[i].role != "input" || edit.ports[i].role != "control"
+                i >= f.ports.len()
+                    || edit.ports[i].role != "control"
+                    || !(f.ports[i].role == "input"
+                        || (f.ports[i].role == "control" && f.ports[i].ty != edit.ports[i].ty))
             })
         {
             return Err(CALL);
@@ -423,12 +426,12 @@ impl Context<'_> {
                     && new.role == "control"
                     && old.default != new.default
                     && old.default == self.text(arg);
-                if old.ty != new.ty && old.role == "input" && !replace {
+                if old.ty != new.ty && !replace {
                     return Err(
                         "Changing the type requires explicitly replacing existing arguments.",
                     );
                 }
-                if old.ty != new.ty || replace || follows_default {
+                if replace || follows_default {
                     if new.role != "control" || !literal(&old.ty, self.text(arg)) {
                         return Err(
                             "A connected or computed argument cannot be replaced by a default.",

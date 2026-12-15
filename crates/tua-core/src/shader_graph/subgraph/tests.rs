@@ -151,6 +151,33 @@ fn creating_a_control_keeps_arguments_unless_replacement_is_explicit() {
 }
 
 #[test]
+fn changing_control_types_requires_consent_for_each_port() {
+    let src = "bool same(float /*tua:control=0.2*/ x, float /*tua:control=0.2*/ y){return x == y;}
+bool f(){return same(0.2, 0.2) && same(0.8, 0.2);}";
+    let convert = |src: &str, replace: &[usize]| {
+        run(src, "same(0.2, 0.2)", "interface", "same", |_, edit| {
+            for name in ["x", "y"] {
+                let declaration = format!("bool /*tua:control=false*/ {name}");
+                edit.ports.push(Parameter::parse(&declaration).unwrap());
+            }
+            edit.replace_inputs.extend(replace);
+        })
+    };
+    for replace in [&[][..], &[0], &[1]] {
+        assert!(convert(src, replace)
+            .unwrap_err()
+            .contains("explicitly replacing"));
+    }
+    let changed = convert(src, &[0, 1]).unwrap();
+    assert_eq!(changed.matches("same(false, false)").count(), 2);
+    assert!(changed.contains("bool /*tua:control=false*/ x, bool /*tua:control=false*/ y"));
+    let computed = src.replace("0.8", "cos(0.8)");
+    assert!(convert(&computed, &[0, 1])
+        .unwrap_err()
+        .contains("computed"));
+}
+
+#[test]
 fn custom_checks_signature_and_body_before_insertion() {
     let custom = |code: &str| {
         run(SHADER, "", "custom", "customWave", |_, e| {

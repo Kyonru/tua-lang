@@ -587,6 +587,9 @@ a breadcrumb to return to the same instance.
   value. Converting an input keeps each call’s arguments. Select **Replace
   values** to reset literals in all calls for that input. Later default edits
   update literals matching the previous default and keep overrides.
+  Switching a control between float and bool requires **Replace values**
+  for each changed port. This resets every call, including overrides, to
+  the new default. Cancel to leave all arguments untouched.
   Review all calls before applying a type, role or default change.
   Tua refuses changes that would discard a connected expression or require
   guessing which overload to update.

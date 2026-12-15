@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Changing a subgraph control type requires explicit replacement for
+  each affected port before a preview can reset call-site overrides.
+
 - Run the built feature tour with `love build --wave` to see ShaderScan
   animate a textured image and compare wave edits.
 

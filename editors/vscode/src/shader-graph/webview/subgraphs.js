@@ -58,12 +58,15 @@ function interfaceFields(def, form, count) {
     type.disabled = role.disabled = port.role === "out";
     function update() {
       value.disabled = role.value !== "control";
-      choice.hidden = !count || value.disabled || port.role !== "input";
+      const changingControl = port.role === "control" && type.value !== port.type;
+      choice.hidden = !count || value.disabled || (port.role !== "input" && !changingControl);
       if (choice.hidden) replace.checked = false;
       if (role.value === "texture") type.value = "Image";
       if (role.value === "control" && !value.value) value.value = type.value === "bool" ? "false" : "0.0";
     }
     type.onchange = () => {
+      replace.checked = false;
+      if (role.value === "control") value.value = type.value === port.type ? port.default : "";
       if (type.value === "Image") role.value = "texture";
       else if (role.value === "texture") role.value = "input";
       update();
