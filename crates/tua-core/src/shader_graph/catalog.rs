@@ -35,6 +35,9 @@ pub struct Operation {
     pub stage: &'static str,
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
+    /// Primary value input for inserting this operation on an existing wire.
+    #[serde(rename = "wireInput", skip_serializing_if = "Option::is_none")]
+    pub wire_input: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub love: Option<LoveInput>,
     pub constant: bool,
@@ -50,7 +53,7 @@ pub fn operations() -> &'static [Operation] {
 fn build() -> Vec<Operation> {
     let mut items = Vec::new();
     let operation = |id: &'static str, title, category, stage, inputs: &'static str, outputs: &'static str| {
-        let ports = |spec: &'static str, output: bool| {
+        let ports = |spec: &'static str, output: bool| -> Vec<Port> {
             spec.split(',').filter(|s| !s.is_empty()).map(|s| {
                 let (label, ty) = s.split_once(':').unwrap_or((s, "float"));
                 let (ty, default) = ty.split_once('=').unwrap_or((ty, match ty {
@@ -64,9 +67,16 @@ fn build() -> Vec<Operation> {
                 }
             }).collect()
         };
+        let inputs = ports(inputs, false);
+        let outputs = ports(outputs, true);
+        let constant = id == "float" || id.ends_with("Constant");
+        let wire_input = match outputs.as_slice() {
+            [out] if !constant => inputs.iter().find(|p| p.ty == out.ty
+                && (!matches!(id, "step" | "smoothstep") || p.id == "x")).map(|p| p.id.clone()),
+            _ => None,
+        };
         Operation {
-            id, title, category, stage, inputs: ports(inputs,false), outputs: ports(outputs,true), love: None,
-            constant: id == "float" || id.ends_with("Constant"),
+            id, title, category, stage, inputs, outputs, love: None, wire_input, constant,
             pure: !matches!(id, "sampleTexture" | "textureColor"),
         }
     };
@@ -94,6 +104,11 @@ fn build() -> Vec<Operation> {
     add("step", "Step", "Math", "any", "Edge,X", "Out");
     add("smoothstep", "Smoothstep", "Math", "any", "Edge0,Edge1:float=1.0,X", "Out");
     add("tan", "Tan", "Math", "any", "X", "Out");
+    add("asin", "Arc sine", "Trigonometry", "any", "Value", "Angle");
+    add("acos", "Arc cosine", "Trigonometry", "any", "Value:float=1.0", "Angle");
+    add("atan", "Arc tangent", "Trigonometry", "any", "Value", "Angle");
+    add("radians", "Radians", "Trigonometry", "any", "Degrees", "Rad");
+    add("degrees", "Degrees", "Trigonometry", "any", "Radians", "Deg");
     add("abs", "Abs", "Math", "any", "X", "Out");
     add("fract", "Fract", "Math", "any", "X", "Out");
     add("floor", "Floor", "Math", "any", "X", "Out");

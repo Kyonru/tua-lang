@@ -118,6 +118,31 @@ class Drafts {
     this.epoch++;
   }
 
+  insertWire({ target, input, operation, epoch, documentVersion, x, y }, nodes) {
+    this.check(epoch);
+    const dest = this.items.get(target);
+    const op = this.catalog.get(operation);
+    const receiver = this.catalog.get(dest?.operation);
+    const port = receiver?.inputs.find(p => p.id === input);
+    const link = port && dest.links[input];
+    if (!link?.from || (link.documentVersion != null && link.documentVersion !== documentVersion)) {
+      throw Error("Choose a current draft wire.");
+    }
+    const stage = this.catalog.get(this.items.get(link.from)?.operation)?.stage
+      || nodes.find(n => n.id === link.from)?.socket?.stage || "any";
+    if (!op?.wireInput || op.outputs[0].type !== port.type ||
+        (op.stage !== "any" && [stage, receiver.stage].some(s => s !== "any" && s !== op.stage))) {
+      throw Error("Choose an operation matching this wire.");
+    }
+    // A subdivision keeps both validated endpoints, including the original
+    // channel and document version. Publish only after both links are ready.
+    const id = this.change({ type: "place", operation, x, y });
+    this.items.get(id).links[op.wireInput] = link;
+    dest.links[input] = { from: id, output: op.outputs[0].id };
+    dest.revision++;
+    return id;
+  }
+
   proposal({ from, output, epoch, documentVersion, bridge }) {
     this.check(epoch);
     const nodes = new Map();

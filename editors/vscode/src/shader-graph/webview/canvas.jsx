@@ -220,17 +220,17 @@ export function createCanvas(element, actions) {
       nodesConnectable={interactive} onlyRenderVisibleElements={nodes.length > 250}
       onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
       onNodeDragStart={(_, node) => {
-        if (node.type === "code") actions.dropPreview.begin();
+        if (node.type === "code") actions.wireDrops.begin();
         gestureVersion = node.data.documentVersion;
         dragRevision = node.data.node?.revision;
         gestureRevision = actions.epoch();
       }}
       onNodeDrag={(event, node) => {
-        if (node.type === "code") actions.dropPreview.move(event);
+        if (node.type === "code") actions.wireDrops.move(event);
       }}
       onNodeDragStop={(event, node, moved) => {
         if (node.type === "code") {
-          if (!actions.dropPreview.drop(event)) actions.movePreview(node.position);
+          if (!actions.wireDrops.drop(event)) actions.movePreview(node.position);
           return;
         }
         if (moved.length > 1) {

@@ -317,6 +317,26 @@ until you connect them. **Discard draft** removes one. Closing the document
 discards all unconnected drafts. **Clear** asks before removing the shader
 source and can be undone in VS Code.
 
+### Insert a node on a wire
+
+Open `examples/features/src/assets/subgraphs.glsl` and press **Shift+A**.
+Drag **Sine** onto the wire from **uv → Y** to **Cosine → Angle**. Release
+when the wire highlights. The graph connects both sides and the unsaved
+GLSL changes from `cos(y)` to `cos(sin(y))`. Other uses of `y` stay as
+they were. Use **Undo** once to restore the direct connection.
+
+Hover a palette item to see its wire type. The incoming value and the
+result must both match the wire and be available in the current shader
+stage. **Multiply** uses the value as **A** and starts **B** at `1.0`.
+**Step** and **Smoothstep** use **X**. You can edit the other inputs
+afterward. For operations with multiple outputs, place the card on empty
+canvas and choose a channel explicitly.
+
+You can also drop an earlier, single-input helper with a matching return
+type onto a GLSL wire. Tua checks its scope and body before applying the
+edit. Dropping a built-in operation on a draft wire keeps the chain in
+draft form until you connect it to GLSL.
+
 ### Inspect a value along a wire
 
 Drag **Code Preview** from the palette onto an existing wire. Release when

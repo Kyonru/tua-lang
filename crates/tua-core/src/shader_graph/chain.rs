@@ -26,6 +26,9 @@ struct Endpoint {
 struct Draft {
     id: String,
     operation: String,
+    // Only core can supply the original destination expression.
+    #[serde(skip)]
+    wire_input: Option<&'static str>,
     #[serde(default)]
     values: BTreeMap<String, String>,
     #[serde(default)]
@@ -465,7 +468,20 @@ impl Planner<'_> {
         }
         let mut args = Vec::new();
         for input in &op.inputs {
-            let mut value = if let Some(link) = draft.links.get(&input.id) {
+            let mut value = if draft.wire_input == Some(input.id.as_str()) {
+                let (node, socket) = self.destination.ok_or("Choose an existing wire.")?;
+                if socket.ty != input.ty {
+                    return Err("The wire does not match this operation.");
+                }
+                // Use the operand at the receiving end. A compact UV wire
+                // can represent a local alias and can have other consumers.
+                let old = &self.source[node.bytes.clone()];
+                if node.kind == "binary_expression" {
+                    format!("({old})")
+                } else {
+                    old.to_owned()
+                }
+            } else if let Some(link) = draft.links.get(&input.id) {
                 let (ty, value) = self.resolve(chain, link, depth + 1)?;
                 if ty != input.ty {
                     return Err("Socket types do not match. Choose an explicit bridge.");
@@ -676,6 +692,38 @@ fn plan<'a>(
         return Err("Unreachable draft in chain.");
     }
     Ok((planner, ty, value))
+}
+
+pub(super) fn insert_on_wire(
+    source: &str,
+    graph: &ShaderGraph,
+    target: &GraphNode,
+    operation: &str,
+) -> Result<ShaderPatch> {
+    if let Some(name) = operation.strip_prefix("call:") {
+        return super::subgraph::wrap_wire(source, graph, target, name);
+    }
+    let input = operations()
+        .iter()
+        .find(|op| op.id == operation)
+        .and_then(|op| op.wire_input.as_deref())
+        .ok_or("Choose an operation with a matching input and output.")?;
+    let draft = Draft {
+        id: "draft-wire".into(),
+        operation: operation.into(),
+        wire_input: Some(input),
+        links: BTreeMap::new(),
+        values: BTreeMap::new(),
+    };
+    let chain = Chain {
+        root: Endpoint {
+            from: draft.id.clone(),
+            output: "out".into(),
+        },
+        nodes: vec![draft],
+        bridge: None,
+    };
+    connect(source, graph, target, &chain)
 }
 
 pub(super) fn connect(

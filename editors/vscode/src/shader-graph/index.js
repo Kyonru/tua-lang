@@ -473,6 +473,12 @@ class ShaderGraphDocument {
     if (["parameter", "confirmParameter", "textures"].includes(message.type)) {
       return parameterMessage(this, panel, state, node, message);
     }
+    if (message.type === "insertDraft") {
+      if (this.applying) throw Error("Wait for the shader edit to finish.");
+      const id = this.drafts.insertWire(message, this.currentNodes);
+      this.publishDrafts(panel, undefined, [id]);
+      return;
+    }
     if (["place", "moveDraft", "editDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach) this.drafts.check(message.epoch);
@@ -541,7 +547,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message);
-    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "insertWire", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
@@ -558,7 +564,8 @@ class ShaderGraphDocument {
       if (patch.documentVersion !== this.document.version || client !== this.getClient()) {
         throw new Error("The shader changed. Select the node again before editing.");
       }
-      if (chain) this.drafts.check(message.epoch);
+      const inserting = message.type === "insertWire";
+      if (chain || inserting) this.drafts.check(message.epoch);
       if (chain?.bridge) {
         const token = randomBytes(12).toString("hex");
         state.bridge = { token, patch, client, chain, epoch: message.epoch };
@@ -570,16 +577,17 @@ class ShaderGraphDocument {
         // A chain can insert declarations before the destination. The
         // beginning of its patch is not the socket the user dropped on.
         const range = vscodeRange(patch.range);
-        const connectionEnd = (chain || message.preview) && this.document.offsetAt(range.end) === node.end
+        const wired = chain || message.preview || inserting;
+        const connectionEnd = wired && this.document.offsetAt(range.end) === node.end
           ? this.document.offsetAt(range.start) + patch.newText.length : undefined;
         await this.apply(panel, patch);
         if (chain) {
           this.drafts.consume(chain);
           this.publishDrafts();
         }
-        if ((chain || message.preview) && this.document.version === version + 1) {
+        if (wired && this.document.version === version + 1) {
           this.post(panel, { type: "wireApplied", documentVersion: this.document.version, connectionEnd,
-            preview: message.preview });
+            inserting, preview: message.preview });
         } else if ((preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)

@@ -96,11 +96,10 @@ pub fn fragment(
                 "vec3" => "combine3",
                 "vec4" => "combine4",
                 "mix" if socket.ty == "vec4" => "lerpVec4",
-                "sin" | "cos" | "pow" | "clamp" | "mix" | "step" | "smoothstep" | "tan" | "abs"
-                | "fract" | "floor" | "ceil" | "sign" | "min" | "max" | "sqrt" | "exp" => {
-                    text(&nodes[*callee])
-                }
                 "atan" if args.len() == 2 => "atan2",
+                "sin" | "cos" | "pow" | "clamp" | "mix" | "step" | "smoothstep" | "tan" | "abs"
+                | "asin" | "acos" | "atan" | "radians" | "degrees" | "fract" | "floor" | "ceil"
+                | "sign" | "min" | "max" | "sqrt" | "exp" => text(&nodes[*callee]),
                 "length" => "lengthVec2",
                 "normalize" => "normalizeVec2",
                 "distance" => "distanceVec2",

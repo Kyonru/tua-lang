@@ -129,7 +129,7 @@ impl Context<'_> {
         }
         Ok(seen)
     }
-    fn calls(&self, owner: usize) -> Result<Vec<usize>> {
+    pub(super) fn calls(&self, owner: usize) -> Result<Vec<usize>> {
         let f = self.function(owner)?;
         let mut calls = vec![];
         let signature = self.children[owner][0];

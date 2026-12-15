@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drop **Sine**, **Cosine** and other matching palette nodes onto a shader
+  wire to connect both sides in one undo step. The chosen branch keeps its
+  local names and channels. Operations inserted on draft wires stay drafts.
+
 - Drop **Code Preview** from the Shader Graph palette onto a wire to see
   the GLSL up to that point. Drag its header to inspect another branch.
   You can also wire **In** and **Out** manually to pass through the same

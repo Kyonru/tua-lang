@@ -982,7 +982,12 @@ in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
 the operation catalog once with `includeOperations`. Its `love` metadata
-describes the GLSL symbol, compatibility alias and type.
+describes the GLSL symbol, compatibility alias and type. For operations
+that can be inserted on a wire, `wireInput` names the port that receives
+the existing expression. A single-input helper can advertise a matching
+`wireType`. The `insertWire` action takes the receiving node ID and an
+operation ID or `call:<name>` in `text`. It checks the current document
+version, type and scope and proposes one patch for that branch.
 For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
 with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward

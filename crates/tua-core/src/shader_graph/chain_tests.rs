@@ -21,6 +21,73 @@ fn single(op: &str, output: &str) -> Value {
     json!({"root":{"from":"draft-a","output":output},"nodes":[{"id":"draft-a","operation":op}]})
 }
 
+fn insert(source: &str, operand: &str, op: &str) -> Result<String, &'static str> {
+    let graph = shader_graph(source, None)?;
+    let target = graph
+        .nodes
+        .iter()
+        .find(|n| n.socket.is_some_and(|s| s.input) && &source[n.bytes.clone()] == operand)
+        .expect("typed fixture input");
+    let patch = shader_graph_edit(source, &target.id, GraphAction::InsertWire(op), None)?;
+    let mut result = source.to_owned();
+    result.replace_range(patch.bytes, &patch.new_text);
+    Ok(result)
+}
+
+#[test]
+fn wire_insertion_wraps_the_receiving_expression_once() {
+    let sample = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
+    assert_eq!(
+        insert(sample, "y", "call:signalA").unwrap(),
+        sample.replace("cos(y)", "cos(signalA(y))")
+    );
+    assert!(insert(sample, "v", "call:signalA").is_err());
+    let with_helper = format!("vec2 bend(vec2 p) {{ return p * 2.0; }}\n{PIXEL}");
+    assert_eq!(
+        insert(&with_helper, "uv", "call:bend").unwrap(),
+        with_helper.replace("keep */ uv", "keep */ bend(uv)")
+    );
+    assert!(insert(&with_helper, "c", "call:bend").is_err());
+    assert_eq!(
+        insert(sample, "y", "sin").unwrap(),
+        sample.replace("cos(y)", "cos(sin(y))")
+    );
+    assert_eq!(
+        insert(sample, "x", "cos").unwrap(),
+        sample.replace("signalA(x)", "signalA(cos(x))")
+    );
+    assert_eq!(
+        insert(PIXEL, "uv", "normalizeVec2").unwrap(),
+        PIXEL.replace("keep */ uv", "keep */ normalize(uv)")
+    );
+    let src = "float f(float x) { return x + 1.0; }";
+    assert_eq!(
+        insert(src, "x + 1.0", "multiply").unwrap(),
+        src.replace("x + 1.0", "((x + 1.0) * 1.0)")
+    );
+    assert_eq!(
+        insert(src, "x", "smoothstep").unwrap(),
+        src.replace("return x", "return smoothstep(0.0, 1.0, x)")
+    );
+    for op in ["sin", "splitVec2", "swizzleVec2", "vec2Constant", "unknown"] {
+        assert!(insert(PIXEL, "uv", op).is_err(), "{op}");
+    }
+    assert!(insert(PIXEL, "c", "vertexWave2D").is_err());
+    assert!(insert("float f(float sin){return sin;}", "sin", "sin").is_err());
+}
+
+#[test]
+fn catalog_wire_inputs_accept_the_output_type_and_preserve_the_operand() {
+    for op in operations().iter().filter(|op| op.wire_input.is_some()) {
+        assert!(!op.constant);
+        assert_eq!(op.outputs.len(), 1);
+        let (source, operand) = fixture(op.outputs[0].ty, op.stage);
+        let text = insert(&source, operand, op.id).unwrap_or_else(|e| panic!("{}: {e}", op.id));
+        assert_eq!(text.matches(operand).count(), 1, "{}: {text}", op.id);
+        assert!(!shader_graph(&text, None).unwrap().incomplete);
+    }
+}
+
 #[test]
 fn uv_split_combine_reopens_and_reconnects_one_channel() {
     let chain = json!({"root":{"from":"draft-c","output":"out"},"nodes":[

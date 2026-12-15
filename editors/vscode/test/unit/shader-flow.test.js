@@ -661,8 +661,48 @@ test("automatically placed cards leave existing handles reachable without moving
   assert.deepEqual(freePosition(items, { x: 350, y: 20 }, 336, 204), { x: 350, y: 20 });
 });
 
+test("palette insertion needs a writable wire of the same type and stage", () => {
+  const { wireTarget } = require("../../src/shader-graph/webview/wire-drop");
+  const edge = { source: "uv", sourceHandle: "x", target: "cos", targetHandle: "a" };
+  const source = { port: { type: "float" }, stage: "pixel" };
+  const input = { type: "float", stage: "pixel", node: { socket: { input: true } } };
+  const sockets = { inputs: new Map([["a", input]]), outputs: new Map([["uv:x", source]]) };
+  const sin = { stage: "any", wireInput: "angle", outputs: [{ type: "float" }] };
+  assert.equal(wireTarget(edge, sockets, sin), source);
+  assert.equal(wireTarget(edge, sockets, { ...sin, stage: "vertex" }), undefined);
+  assert.equal(wireTarget(edge, sockets, { ...sin, wireInput: undefined }), undefined);
+  assert.equal(wireTarget(edge, sockets, { ...sin, outputs: [{ type: "vec2" }] }), undefined);
+  input.node.socket.input = false;
+  assert.equal(wireTarget(edge, sockets, sin), undefined);
+  input.node = { op: sin };
+  assert.equal(wireTarget(edge, sockets, sin), source);
+});
+
+test("a draft wire insertion keeps the original channel and fails atomically on stale or invalid input", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  const sin = { id: "sin", stage: "any", wireInput: "angle",
+    inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] };
+  drafts.configure([sin, { ...sin, id: "cos" }, { ...sin, id: "constant", wireInput: undefined }]);
+  const nodes = [{ id: "uv", socket: { type: "vec2", stage: "pixel" } }];
+  const target = drafts.change({ type: "place", operation: "cos", x: 20, y: 40 });
+  drafts.wire({ from: "uv", output: "y", target, input: "angle", epoch: drafts.epoch, documentVersion: 3 }, nodes);
+  const drop = { target, input: "angle", operation: "sin", epoch: drafts.epoch, documentVersion: 3, x: 10, y: 20 };
+  for (const invalid of [{ epoch: 0 }, { documentVersion: 4 }, { operation: "constant" }, { x: Infinity }]) {
+    assert.throws(() => drafts.insertWire({ ...drop, ...invalid }, nodes));
+    assert.equal(drafts.items.size, 1);
+    assert.equal(drafts.epoch, drop.epoch);
+    assert.equal(drafts.items.get(target).links.angle.from, "uv");
+  }
+  const id = drafts.insertWire(drop, nodes);
+  assert.deepEqual(drafts.items.get(id).links.angle, { from: "uv", output: "y", documentVersion: 3 });
+  assert.deepEqual(drafts.items.get(target).links.angle, { from: id, output: "out" });
+  assert.throws(() => drafts.insertWire(drop, nodes));
+});
+
 test("dropping Code Preview splits just the chosen branch without rewriting other consumers", () => {
-  const { previewEdges, previewId, wireTarget } = require("../../src/shader-graph/webview/code-preview");
+  const { previewEdges, previewId } = require("../../src/shader-graph/webview/code-preview");
+  const { wireTarget } = require("../../src/shader-graph/webview/wire-drop");
   const source = { owner: "uv", port: { id: "x", type: "float" } };
   const edges = ["a", "b", "c"].map((id, index) => ({
     id, source: "uv", sourceHandle: index < 2 ? "x" : "y", target: "node-" + id, targetHandle: id, className: "shared",
@@ -685,7 +725,7 @@ test("dropping Code Preview splits just the chosen branch without rewriting othe
 });
 
 test("a canceled or stale preview drag clears the highlight and cannot insert a tap", () => {
-  const { wireDrop } = require("../../src/shader-graph/webview/code-preview");
+  const { wireDrop } = require("../../src/shader-graph/webview/wire-drop");
   const classes = () => {
     const names = new Set();
     return { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name) };
@@ -712,11 +752,11 @@ test("a canceled or stale preview drag clears the highlight and cannot insert a 
     drag.begin();
     assert(graph.classList.contains("nowheel"));
     drag.move(event);
-    assert(group.classList.contains("preview-drop"));
+    assert(group.classList.contains("wire-drop-target"));
     cancel();
     assert.equal(drag.drop(event), false);
-    assert(!group.classList.contains("preview-drop"));
-    assert(!graph.classList.contains("dragging-preview"));
+    assert(!group.classList.contains("wire-drop-target"));
+    assert(!graph.classList.contains("dragging-wire-node"));
     assert(!graph.classList.contains("nowheel"));
   }
 });

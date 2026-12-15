@@ -610,6 +610,12 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
     assert_eq!(node["socket"]["type"], "float");
     let operations = snapshot["operations"].as_array().unwrap();
     assert_eq!(operations.len(), tua_core::shader_graph::operations().len());
+    assert!(operations
+        .iter()
+        .any(|op| op["id"] == "sin" && op["wireInput"] == "angle"));
+    assert!(operations
+        .iter()
+        .any(|op| op["id"] == "splitVec2" && op.get("wireInput").is_none()));
     let screen = operations
         .iter()
         .find(|op| op["id"] == "screenSize")
@@ -647,6 +653,18 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                 did_change(&uri, &newer, 2),
                 edit(3, 1),
                 edit(4, 2),
+                request(
+                    20,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"node":node["id"],"action":"insertWire","text":"cos"}),
+                ),
+                request(
+                    21,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"node":node["id"],"action":"insertWire","text":"cos"}),
+                ),
                 request(
                     14,
                     "tua/shaderGraphEdit",
@@ -740,6 +758,11 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         .unwrap()
         .contains("out float y"));
     assert_eq!(response_with_id(&output, 19)["error"]["code"], -32801);
+    assert_eq!(
+        response_with_id(&output, 20)["result"]["newText"],
+        "cos(0.02)"
+    );
+    assert_eq!(response_with_id(&output, 21)["error"]["code"], -32801);
     assert!(response_with_id(&output, 16)["result"]["newText"]
         .as_str()
         .unwrap()

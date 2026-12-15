@@ -166,9 +166,13 @@ Alt+Arrow to move it, and the **…** menu to copy, paste or duplicate typed
 operations as drafts. Reconnect any missing inputs before applying the chain.
 Delete removes drafts directly. For GLSL, review the proposed fallback before
 deleting, cutting or disconnecting. Undo restores the document edit.
-Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
-canvas, edit its value and wire it to a float literal. Drafts last until
-you connect them or close the document. Drag **Code Preview** from the palette
+Drop **Sine**, **Cosine** or another compatible palette operation onto a
+highlighted wire to connect both sides in one undo step. Only the chosen
+branch changes. Hover a palette item to see which wire type it accepts.
+Drop on empty canvas to create a draft. Inserting an operation on a draft
+wire leaves GLSL unchanged until you connect the chain to the shader.
+
+Drag **Code Preview** from the palette
 or by its header onto a wire. Release when the wire highlights to inspect
 just that branch. You can also connect a value to **In** to inspect its GLSL,
 including draft operations. Wire **Out** onward to pass the same value through.

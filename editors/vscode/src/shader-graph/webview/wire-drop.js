@@ -1,0 +1,107 @@
+"use strict";
+
+const { previewId } = require("./code-preview");
+
+// Arrow endpoints use the original snapshot, even when React Flow is
+// temporarily drawing the preview in front of the wire during a drag.
+function wireTarget(edge, sockets, operation) {
+  if (!edge || edge.targetHandle === "body" || edge.source === previewId || edge.target === previewId) return;
+  const input = sockets.inputs.get(edge.targetHandle);
+  const source = sockets.outputs.get(edge.source + ":" + (edge.sourceHandle || "out"));
+  if (!source || (!input && edge.className === "structure")) return;
+  if (operation) {
+    if (!input || (!input.node.op && !input.node.socket?.input) || source.port.type !== input.type) return;
+    if (operation.helperIndex != null) {
+      return input.node.socket?.owner > operation.helperIndex && operation.wireType === input.type ? source : undefined;
+    }
+    if (!operation.wireInput || operation.outputs[0].type !== input.type) return;
+    if (operation.stage !== "any" && [source.stage, input.stage].some(stage => stage !== "any" && stage !== operation.stage)) return;
+  }
+  return source;
+}
+
+// The invisible SVG interaction strokes are constant-width during a drag.
+// At a crossing, prefer the wire closest to the pointer over DOM paint order.
+function distance(path, x, y) {
+  const matrix = path.getScreenCTM();
+  const length = path.getTotalLength();
+  const steps = Math.min(80, Math.max(4, Math.ceil(length * matrix.a / 4)));
+  let best = Infinity;
+  for (let i = 0; i <= steps; i++) {
+    const p = path.getPointAtLength(length * i / steps).matrixTransform(matrix);
+    best = Math.min(best, Math.hypot(p.x - x, p.y - y));
+  }
+  return best;
+}
+
+function wireDrop(graph, snapshot, insert) {
+  const document = graph.ownerDocument;
+  let active;
+  let highlighted;
+  function clear() {
+    highlighted?.classList.remove("wire-drop-target");
+    highlighted = undefined;
+  }
+  function end() {
+    clear();
+    active = undefined;
+    graph.classList.remove("dragging-wire-node");
+    graph.classList.remove("nowheel");
+  }
+  function begin(operation) {
+    end();
+    const state = snapshot();
+    if (state) active = { version: state.version, epoch: state.epoch, operation };
+    if (active) {
+      graph.classList.add("dragging-wire-node");
+      // React Flow checks this on ancestors before applying trackpad zoom.
+      graph.classList.add("nowheel");
+    }
+  }
+  function move(event) {
+    const point = event.changedTouches?.[0] || event;
+    const { clientX: x, clientY: y } = point;
+    const state = snapshot();
+    if (!active || !state || active.version !== state.version || active.epoch !== state.epoch) {
+      end();
+      return;
+    }
+    const hits = [];
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (!graph.contains(element)) continue;
+      if (element.closest(".react-flow__panel") || element.closest(active.operation
+        ? ".react-flow__node" : ".react-flow__node:not(.react-flow__node-code)")) break;
+      if (!element.matches(".react-flow__edge-interaction")) continue;
+      const group = element.closest(".react-flow__edge");
+      if (!group || group.classList.contains("preview-wire") || group.classList.contains("preview-out")) continue;
+      const edge = state.edges.get(group.dataset.id);
+      if (edge) hits.push({ group, path: element, edge });
+    }
+    if (hits.length > 1) {
+      for (const hit of hits) hit.distance = distance(hit.path, x, y);
+      hits.sort((a, b) => a.distance - b.distance);
+    }
+    // Pick the nearest branch first. A nearby compatible branch must not
+    // steal a drop intended for an incompatible one.
+    const nearest = hits[0];
+    const source = nearest && wireTarget(nearest.edge, state.sockets, active.operation);
+    const hit = source && nearest;
+    if (highlighted !== hit?.group) {
+      clear();
+      highlighted = hit?.group;
+      highlighted?.classList.add("wire-drop-target");
+    }
+    return hit && { source, edge: hit.edge, operation: active.operation, x, y };
+  }
+  function drop(event) {
+    const hit = move(event);
+    end();
+    if (hit) insert(hit);
+    return !!hit;
+  }
+  document.defaultView.addEventListener("blur", end);
+  document.defaultView.addEventListener("keydown", event => { if (event.key === "Escape") end(); });
+  return { begin, move, clear, end, drop };
+}
+
+module.exports = { wireTarget, wireDrop };

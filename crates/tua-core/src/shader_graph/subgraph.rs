@@ -376,6 +376,40 @@ pub(super) fn edit(
 #[cfg(test)]
 mod tests;
 
+impl Function {
+    pub fn wire_type(&self) -> Option<&str> {
+        let [input] = self.ports.as_slice() else {
+            return None;
+        };
+        self.output
+            .as_deref()
+            .filter(|ty| self.helper && input.role == "input" && input.ty == *ty)
+    }
+}
+
+pub(super) fn wrap_wire(
+    source: &str,
+    graph: &ShaderGraph,
+    target: &GraphNode,
+    name: &str,
+) -> Result<ShaderPatch> {
+    let ctx = Context::new(source, graph)?;
+    let socket = target.socket.filter(|s| s.input).ok_or(CALL)?;
+    let owner = graph.nodes[..socket.owner]
+        .iter()
+        .position(|node| {
+            node.function
+                .as_ref()
+                .is_some_and(|f| f.name == name && f.wire_type() == Some(socket.ty))
+        })
+        .ok_or("Choose an earlier helper with a matching input and return type.")?;
+    ctx.dependencies(owner)?;
+    ctx.calls(owner)?;
+    ctx.pure(ctx.index(&target.id)?)?;
+    let value = &source[target.bytes.clone()];
+    wires::checked_patch(source, target.bytes.clone(), format!("{name}({value})"))
+}
+
 /// Permit wiring an input inside a checked helper invocation. Never remove a
 /// call with out writes, move it to another statement, or reorder siblings.
 pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphNode) -> bool {

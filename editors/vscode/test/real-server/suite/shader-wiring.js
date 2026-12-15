@@ -35,12 +35,19 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       if (!element) return;
       const b = element.getBoundingClientRect();
       const path = ${wire} && element.querySelector(".react-flow__edge-path");
-      const p = path && path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
-      const x = p ? p.x : b.x + b.width / 2, y = p ? p.y : b.y + b.height / 2;
-      // A preview's return path can cross the next target. It is transparent
-      // to drop hit testing, so check the underlying wire in that case.
-      const hit = path ? document.elementsFromPoint(x, y).find(el => !el.closest(".preview-out, .preview-wire"))
-        : document.elementFromPoint(x, y);
+      if (path) {
+        // A long curve may cross a card or another wire. Only drop on a
+        // visible segment. The preview paths are transparent to a moved tap.
+        for (const fraction of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+          const p = path.getPointAtLength(path.getTotalLength() * fraction).matrixTransform(path.getScreenCTM());
+          const x = Math.round(p.x), y = Math.round(p.y);
+          const hit = document.elementsFromPoint(x, y).find(el => !el.closest(".preview-out, .preview-wire"));
+          if (element.contains(hit)) return { x, y, ok: true };
+        }
+        return { ok: false, hit: "no exposed segment" };
+      }
+      const x = b.x + b.width / 2, y = b.y + b.height / 2;
+      const hit = document.elementFromPoint(x, y);
       return { x, y, ok: element.contains(hit), hit: hit?.outerHTML.slice(0, 120) };
     `);
     assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
@@ -64,7 +71,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     }
     if (wire) {
       await frames();
-      await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('preview-drop')", "highlight the wire under the pointer");
+      await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('wire-drop-target')", "highlight the wire under the pointer");
       // A trackpad can still send wheel events while the button is down.
       const viewport = () => run("return document.querySelector('.react-flow__viewport').style.transform");
       const before = await viewport();
@@ -79,7 +86,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
   };
   // Electron hands palette drags to the OS. Intercept the native payload
   // and deliver it to the SVG at real workbench coordinates.
-  async function paletteDrop(from, to) {
+  async function paletteDrop(from, to, compatible = true) {
+    await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
+    await frames();
     const [x, y] = await point(from);
     const [endX, endY] = await point(to, true);
     let data;
@@ -94,12 +103,18 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await mouse("mousePressed", x, y, true);
       await mouse("mouseMoved", x + 12, y, true);
       await mouse("mouseMoved", x + 27, y, true);
-      await waitFor(() => data, "start native Code Preview drag");
+      await waitFor(() => data, "start native palette drag " + from);
       const fire = type => browser.send("Input.dispatchDragEvent", { type, x: endX, y: endY, data });
       await fire("dragEnter");
       await fire("dragOver");
-      await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('preview-drop')", "highlight palette wire");
+      await frames();
+      if (compatible) {
+        await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('wire-drop-target')", "highlight wire for " + from);
+      } else {
+        assert(!await run("return !!document.querySelector('.wire-drop-target')"), "reject the incompatible operation");
+      }
       await fire("drop");
+      await frames();
     } finally {
       await mouse("mouseReleased", endX, endY, false);
       await browser.send("Input.setInterceptDrags", { enabled: false });
@@ -246,10 +261,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     const first = await branch(helper);
     const second = await branch(cosine);
     const beforeDrop = await geometry(cosine, uv);
-    const previewRow = '[data-item="preview"]';
-    await run("document.querySelector(" + JSON.stringify(previewRow) + ").scrollIntoView({block:'center'})");
-    await frames();
-    await paletteDrop(previewRow, second);
+    await paletteDrop('[data-item="preview"]', second);
     await wait("document.querySelector('.code-card pre')?.textContent === 'uv.x'", "wire drop previews only the X channel");
     const routed = async (picked, other) => {
       await wait("document.querySelector(" + JSON.stringify(picked) + ")?.classList.contains('preview-out')", "split the chosen branch");
@@ -257,7 +269,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
         return document.querySelectorAll(".react-flow__edge.preview-out").length === 1
           && document.querySelectorAll(".react-flow__edge.preview-wire").length === 1
           && !document.querySelector(${JSON.stringify(other)}).classList.contains("preview-out")
-          && !document.querySelector(".preview-drop, .dragging-preview, #graph.nowheel");
+          && !document.querySelector(".wire-drop-target, .dragging-wire-node, #graph.nowheel");
       `), "keep the other branch direct and clear the hover state");
       assert.deepEqual(await geometry(cosine, uv), beforeDrop, "don't move the shader or camera");
       assert.equal(wave.version, dropVersion);
@@ -270,6 +282,57 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await checkChannel("x", helper);
     await checkChannel("x", cosine);
     assert.equal(wave.version, dropVersion);
+    await paletteDrop('[data-item="normalizeVec2"]', second, false);
+    assert.equal(wave.version, dropVersion);
+    assert(!await run("return !!document.querySelector('.draft')"), "a mismatch must not place a draft");
+    const fanout = wave.getText();
+    const wrapped = baseline.replace("cos(y)", "cos(sin(uv.x))");
+    await paletteDrop('[data-item="sin"]', second);
+    await waitFor(() => wave.getText() === wrapped && contains(view, "cos(sin(uv.x))"), "insert sine on one branch");
+    await frames();
+    const sine = '.node[data-label="sin(uv.x)"]';
+    await checkChannel("x", sine);
+    await checkChannel("x", helper);
+    assert.equal((await geometry(cosine, uv)).viewport, beforeDrop.viewport);
+    assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+    await screenshot("insert-sine");
+    if (process.env.TUA_TEST_CONNECTIONS) {
+      await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-sine.glsl", wave.getText());
+    }
+    await undo(fanout, "cos(uv.x)");
+    await undo(wrapped, "cos(sin(uv.x))", "redo");
+    await undo(fanout, "cos(uv.x)");
+    await paletteDrop('[data-item="cos"]', await branch(helper));
+    const withCosine = fanout.replace("signalA(x)", "signalA(cos(x))");
+    await waitFor(() => wave.getText() === withCosine && contains(view, "signalA(cos(x))"), "keep the local input when inserting cosine");
+    await frames();
+    await checkChannel("x", '.node[data-label="cos(x)"]');
+    await undo(fanout, "signalA(x)");
+    await paletteDrop('[data-item="call:signalA"]', await branch(cosine));
+    await waitFor(() => wave.getText() === fanout.replace("cos(uv.x)", "cos(signalA(uv.x))")
+      && contains(view, "cos(signalA(uv.x))"), "insert a matching earlier helper");
+    await undo(fanout, "cos(uv.x)");
+    console.log("SHADER_GRAPH_INSERT passed typed palette drops, mismatch rejection, aliases, fan-out, viewport, undo and redo");
+    const draftVersion = wave.version;
+    const addCos = '[data-item="cos"] + .add-center';
+    await run("document.querySelector(" + JSON.stringify(addCos) + ").scrollIntoView({block:'center'})");
+    await frames();
+    await click(addCos);
+    await wait("!!document.querySelector('.draft[data-label=Cosine]')", "create a cosine draft");
+    if (!await run("return document.querySelector('#inspector').hidden")) await click("#close-inspector");
+    await click("#fit");
+    const draftCos = ".draft[data-label=Cosine]";
+    await drag(uv + " .source[data-handleid=y]", draftCos + " .target");
+    await wait("!!document.querySelector('.draft[data-label=Cosine] .unlink')", "connect UV Y to the draft");
+    await paletteDrop('[data-item="sin"]', await branch(draftCos));
+    await wait("document.querySelector('.draft[data-label=Sine] .unlink')?.textContent.startsWith('Y')"
+      + " && document.querySelector('.draft[data-label=Cosine] .unlink')?.textContent.startsWith('OUT')", "split the draft wire");
+    assert.equal(wave.version, draftVersion);
+    await drag(draftCos + " .source", cosine + " .target");
+    await waitFor(() => wave.getText() === fanout.replace("cos(uv.x)", "cos(cos(sin(uv.y)))")
+      && contains(view, "cos(cos(sin(uv.y)))"), "commit both connected drafts at once");
+    await undo(fanout, "cos(uv.x)");
+    console.log("SHADER_GRAPH_DRAFT_INSERT passed inserting on a draft wire and committing in one edit");
     await click("#close-palette");
     await click("#fit");
     console.log("SHADER_GRAPH_WIRE_DROP passed palette and canvas drops, branch isolation, stable viewport and no source edits");

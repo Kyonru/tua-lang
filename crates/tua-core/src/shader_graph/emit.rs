@@ -52,7 +52,8 @@ impl Operation {
                 format!("({} + vec4(vec2({x}, {y}) * {}, 0.0, 0.0))", a(), args[2])
             }
             "sin" | "cos" | "pow" | "clamp" | "mix" | "step" | "smoothstep" | "tan" | "abs"
-            | "fract" | "floor" | "ceil" | "sign" | "min" | "max" | "sqrt" | "exp" => {
+            | "asin" | "acos" | "atan" | "radians" | "degrees" | "fract" | "floor" | "ceil"
+            | "sign" | "min" | "max" | "sqrt" | "exp" => {
                 format!("{}({})", self.id, join())
             }
             id => {

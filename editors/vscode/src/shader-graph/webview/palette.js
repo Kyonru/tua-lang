@@ -101,7 +101,7 @@ function paletteGroups(helpers, filter) {
   return groups;
 }
 
-function createPalette(graph, getState, send, report, point, place, dropPreview) {
+function createPalette(graph, getState, send, report, point, place, wireDrops) {
   const panel = document.getElementById("palette");
   const toggle = document.getElementById("show-palette");
   const search = document.getElementById("search-nodes");
@@ -200,8 +200,12 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
     }
     if (panel.hidden) return;
     const query = search.value.trim().toLowerCase();
-    const helpers = nodes.filter(node => node.function?.helper || node.function?.reusable)
-      .map(node => ["call:" + node.function.name, node.function.name, "ƒ"]);
+    const helpers = nodes.flatMap(({ function: fn }, index) => {
+      if (!fn?.helper && !fn?.reusable) return [];
+      const id = "call:" + fn.name;
+      const wire = fn.wireType && { id, wireType: fn.wireType, helperIndex: index };
+      return [[id, fn.name, "ƒ", wire]];
+    });
     const groups = paletteGroups(helpers, context ? "nodes" : filter);
     for (const item of filters) item.setAttribute("aria-pressed", String(item.dataset.filter === filter));
     const prompt = !context && filter === "effects" ? "Search effects" : "Search nodes";
@@ -226,7 +230,7 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
       summary.append(artwork("chevron"), name, count);
       details.dataset.category = name;
       details.append(summary);
-      for (const [key, name, icon] of results) {
+      for (const [key, name, icon, helper] of results) {
         const row = document.createElement("button");
         row.dataset.item = key;
         const label = document.createElement("span");
@@ -238,7 +242,8 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
           : canAdd && !targeted ? "Place on canvas" : "Apply to selection or drag onto a node";
         const stage = op && op.stage !== "any" ? " · " + op.stage + " stage" : "";
         const binding = op?.love ? " · " + op.love.symbol : "";
-        row.title = name + binding + stage + " · " + action;
+        const wireType = helper?.wireType || (op?.wireInput && op.outputs[0].type);
+        row.title = name + binding + stage + " · " + action + (wireType ? " · Drop on a " + wireType + " wire" : "");
         const glyph = document.createElement("span");
         glyph.setAttribute("aria-hidden", "true");
         glyph.className = "palette-glyph";
@@ -254,8 +259,8 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
         row.addEventListener("click", () => canAdd && !targeted
           ? add(key, documentVersion) : use(key, selected, documentVersion));
         row.addEventListener("dragstart", event => {
-          drag = { key, version: documentVersion, name };
-          if (key === "preview") dropPreview.begin();
+          drag = { key, version: documentVersion, name, wire: key === "preview" || !!wireType };
+          if (drag.wire) wireDrops.begin(helper || op);
           event.dataTransfer.effectAllowed = "copy";
           event.dataTransfer.setData("text/x-tua-shader-node", key);
           const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
@@ -301,11 +306,11 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
         ? "Drop an effect on a Texel node."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
-          : "Drag onto the canvas or use + to add at center.";
+          : "Drop on a matching wire or empty canvas. Use + to add at center.";
   }
 
   function endDrag() {
-    if (drag?.key === "preview") dropPreview.end();
+    if (drag?.wire) wireDrops.end();
     drag = undefined;
     ghost.remove();
     for (const card of graph.querySelectorAll(".drop-ready")) card.classList.remove("drop-ready");
@@ -333,18 +338,18 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
   graph.addEventListener("dragleave", event => {
     if (!graph.contains(event.relatedTarget)) {
       ghost.remove();
-      if (drag?.key === "preview") dropPreview.clear();
+      if (drag?.wire) wireDrops.clear();
     }
   });
 
   graph.addEventListener("dragover", event => {
     if (!drag) return;
     event.preventDefault();
-    const wire = drag.key === "preview" && dropPreview.move(event);
+    const wire = drag.wire && wireDrops.move(event);
     const free = wire || onPane(event) && (placeable.has(drag.key) || drag.key.startsWith("call:"));
     event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
     if (free) {
-      ghost.textContent = wire ? "Insert Code Preview · " + wire.source.port.type : "+ " + drag.name;
+      ghost.textContent = wire ? "Insert " + drag.name + " · " + wire.source.port.type : "+ " + drag.name;
       ghost.style.left = event.clientX + 10 + "px";
       ghost.style.top = event.clientY + 12 + "px";
       document.body.append(ghost);
@@ -355,7 +360,7 @@ function createPalette(graph, getState, send, report, point, place, dropPreview)
     event.preventDefault();
     const { key, version } = drag;
     const valid = event.dataTransfer.getData("text/x-tua-shader-node") === key;
-    const inserted = valid && key === "preview" && dropPreview.drop(event);
+    const inserted = valid && drag.wire && wireDrops.drop(event);
     endDrag();
     if (!valid || inserted) return;
     if (onPane(event) && key.startsWith("call:")) return use(key, undefined, version);

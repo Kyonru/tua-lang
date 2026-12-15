@@ -4,7 +4,7 @@
 const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
-const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth } = require("./projection");
+const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth, portY } = require("./projection");
 const { operations, draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
@@ -18,7 +18,8 @@ function report(text, compact = false) {
 }
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
-const { previewId, previewInput, tapSource, previewPorts, previewEdges, wireDrop } = require("./code-preview");
+const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { wireDrop } = require("./wire-drop");
 let code;
 let previewSequence = 0;
 let displayedEdges = new Map();
@@ -107,14 +108,25 @@ function focusInstance(call) {
 }
 
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
-const dropPreview = wireDrop(graph, () => {
+const wireDrops = wireDrop(graph, () => {
   if (!pending && !controls.incomplete && !controls.truncated && sockets) {
     return { version: controls.documentVersion, epoch: controls.epoch, edges: displayedEdges, sockets };
   }
-}, ({ source, edge, x, y }) => {
+}, ({ source, edge, operation, x, y }) => {
   const point = canvas.point(x, y);
   if (!point) return;
   const input = sockets.inputs.get(edge.targetHandle);
+  if (operation) {
+    if (!input.node.op) {
+      send("insertWire", { id: input.node.id, text: operation.id, epoch: controls.epoch });
+    } else {
+      const position = freePosition(canvas.items(), { x: point.x - cardWidth / 2, y: point.y - portY },
+        cardWidth, draftHeight(operation));
+      send("insertDraft", { target: input.node.id, input: input.port.id, operation: operation.id,
+        epoch: controls.epoch, ...position });
+    }
+    return;
+  }
   const pin = input?.node.op ? undefined : controls.nodes.find(n => n.id === edge.id);
   if (!pin && !input?.node.op) return;
   const height = code?.collapsed ? 72 : 204;
@@ -125,7 +137,7 @@ const dropPreview = wireDrop(graph, () => {
 
 const palette = require("./palette").createPalette(graph,
   () => ({ ...controls, selected, pending, selection, subgraphs }), send, report,
-  (x, y) => canvas.point(x, y), place, dropPreview);
+  (x, y) => canvas.point(x, y), place, wireDrops);
 
 function place(operation, position, version, centered = false) {
   if (!position || pending || version !== controls.documentVersion) return;
@@ -270,8 +282,10 @@ function showApplied() {
           : tapSource({ pin: input.input, output: "out", type: code.tap.type }, controls.nodes, sockets);
         if (producer && producer.port.type === code.tap.type) tapOutput(producer);
       }
-      select(recipient.node, false);
-      canvas.select(recipient.node.id, false);
+      const inserted = change.inserting && recipient.ports.find(p => p.input.end === change.connectionEnd)?.input;
+      const focus = inserted && visible.includes(inserted) ? inserted : recipient.node;
+      select(focus, false);
+      canvas.select(focus.id, false);
     }
     return;
   }
@@ -515,7 +529,7 @@ const canvas = createCanvas(graph, {
   select, click, keyboard, labelFor, openFunction, groupMove,
   selected: id => selection.has(id),
   pan: () => modes.pan(),
-  withPreview, dropPreview, preview: showCode, changeDraft,
+  withPreview, wireDrops, preview: showCode, changeDraft,
   toggleLocals(node) {
     const key = node.key || node.id;
     if (!controls.expandedInputs.delete(key)) controls.expandedInputs.add(key);
@@ -717,7 +731,7 @@ window.addEventListener("message", ({ data }) => {
       path.track(data.edits);
       parameters.pending();
       modes.cancel();
-      dropPreview.end();
+      wireDrops.end();
       setSelection([]);
       menu.close();
       pending = true;
