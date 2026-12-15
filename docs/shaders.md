@@ -325,6 +325,18 @@ when the wire highlights. The graph connects both sides and the unsaved
 GLSL changes from `cos(y)` to `cos(sin(y))`. Other uses of `y` stay as
 they were. Use **Undo** once to restore the direct connection.
 
+To move the **Sine** you just inserted, drag its title onto the wire from
+**uv → X** to **signalA**. When that wire highlights, release. The two
+expressions become `signalA(sin(x))` and `cos(y)`. One **Undo** restores
+both branches. Dropping away from a highlighted wire only moves the card.
+
+This works for math operations and checked single-input helpers in the
+same block when the graph can identify one input to leave behind. Literal
+settings travel with the operation. You can also drag a loose draft by its
+title. For a wired draft, both sides must be connected so Tua can reconnect
+its former consumers. A draft dropped on a draft wire stays editable on
+the canvas.
+
 Hover a palette item to see its wire type. The incoming value and the
 result must both match the wire and be available in the current shader
 stage. **Multiply** uses the value as **A** and starts **B** at `1.0`.

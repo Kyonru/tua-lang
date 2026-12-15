@@ -5,6 +5,7 @@ const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
 const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth, portY } = require("./projection");
+const { draftMove } = require("../drafts");
 const { operations, draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
@@ -108,6 +109,16 @@ function focusInstance(call) {
 }
 
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
+function beginWireMove(node) {
+  if (node.op) {
+    const move = draftMove(controls.drafts, node, node.op, controls.documentVersion);
+    if (!move) return;
+    wireDrops.begin({ ...node.op, movingId: node.id, revision: node.revision, blocked: move.blocked });
+  } else if (node.socket?.moveInput != null) {
+    wireDrops.begin({ movingId: node.id, authored: node.socket });
+  }
+}
+
 const wireDrops = wireDrop(graph, () => {
   if (!pending && !controls.incomplete && !controls.truncated && sockets) {
     return { version: controls.documentVersion, epoch: controls.epoch, edges: displayedEdges, sockets };
@@ -117,13 +128,19 @@ const wireDrops = wireDrop(graph, () => {
   if (!point) return;
   const input = sockets.inputs.get(edge.targetHandle);
   if (operation) {
+    if (operation.authored) {
+      send("moveWire", { id: input.node.id, from: operation.movingId, epoch: controls.epoch });
+      return;
+    }
+    const move = operation.movingId && { from: operation.movingId, revision: operation.revision,
+      output: operation.outputs[0].id, operation: operation.id };
     if (!input.node.op) {
-      send("insertWire", { id: input.node.id, text: operation.id, epoch: controls.epoch });
+      send("insertWire", { id: input.node.id, text: operation.id, epoch: controls.epoch, ...move });
     } else {
-      const position = freePosition(canvas.items(), { x: point.x - cardWidth / 2, y: point.y - portY },
+      const position = freePosition(canvas.items().filter(n => n.id !== operation.movingId), { x: point.x - cardWidth / 2, y: point.y - portY },
         cardWidth, draftHeight(operation));
       send("insertDraft", { target: input.node.id, input: input.port.id, operation: operation.id,
-        epoch: controls.epoch, ...position });
+        epoch: controls.epoch, ...position, ...move });
     }
     return;
   }
@@ -529,7 +546,7 @@ const canvas = createCanvas(graph, {
   select, click, keyboard, labelFor, openFunction, groupMove,
   selected: id => selection.has(id),
   pan: () => modes.pan(),
-  withPreview, wireDrops, preview: showCode, changeDraft,
+  withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft,
   toggleLocals(node) {
     const key = node.key || node.id;
     if (!controls.expandedInputs.delete(key)) controls.expandedInputs.add(key);

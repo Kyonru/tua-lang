@@ -122,6 +122,7 @@ impl LspServer {
                     .map(|(helper, arguments)| GraphAction::Sample { helper, arguments }),
                 Some("preset") => text("text").map(GraphAction::Preset),
                 Some("insert") => text("text").map(GraphAction::Insert),
+                Some("moveWire") => text("from").map(GraphAction::MoveWire),
                 Some("insertWire") => text("text").map(GraphAction::InsertWire),
                 Some("extract") => text("text").map(GraphAction::Extract),
                 Some("replace") => text("text").map(GraphAction::Replace),

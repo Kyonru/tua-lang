@@ -109,6 +109,7 @@ pub enum GraphAction<'a> {
     Link(&'a str),
     Insert(&'a str),
     InsertWire(&'a str),
+    MoveWire(&'a str),
     Extract(&'a str),
     Unlink,
     InlineMacro,
@@ -334,6 +335,7 @@ pub fn shader_graph_edit(
         }
         GraphAction::Insert(item) => return palette::insert(source, &graph, node, item),
         GraphAction::InsertWire(item) => return chain::insert_on_wire(source, &graph, node, item),
+        GraphAction::MoveWire(from) => return chain::move_on_wire(source, &graph, node, from),
         GraphAction::Extract(name) => return palette::extract(source, &graph, node, name),
         GraphAction::Link(from) => return wires::link(source, &graph, node, from),
         GraphAction::Unlink => return wires::unlink(source, &graph, node),

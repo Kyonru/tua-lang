@@ -13,6 +13,33 @@ function floatValue(text) {
   return /[.eE]/.test(text) ? text : text + ".0";
 }
 
+// A loose card needs a free input and output. For a connected card,
+// bypass it only when every former consumer can keep its upstream value.
+function draftMove(cards, card, op, version) {
+  if (!op?.wireInput) return;
+  const input = card.links[op.wireInput];
+  const consumers = [];
+  for (const other of cards) {
+    for (const [port, link] of Object.entries(other.links)) {
+      if (link.from === card.id) consumers.push({ other, port });
+    }
+  }
+  if (!!input !== !!consumers.length || (input && (!input.from ||
+      (input.documentVersion != null && input.documentVersion !== version)))) return;
+  // A destination already feeding a secondary input would create a cycle.
+  const blocked = new Set([card.id]);
+  const byId = new Map(cards.map(c => [c.id, c]));
+  function visit(id) {
+    if (blocked.has(id)) return;
+    blocked.add(id);
+    for (const link of Object.values(byId.get(id)?.links || {})) visit(link.from);
+  }
+  for (const [port, link] of Object.entries(card.links)) {
+    if (port !== op.wireInput) visit(link.from);
+  }
+  return { input, consumers, blocked };
+}
+
 class Drafts {
   constructor() {
     this.items = new Map();
@@ -118,7 +145,26 @@ class Drafts {
     this.epoch++;
   }
 
-  insertWire({ target, input, operation, epoch, documentVersion, x, y }, nodes) {
+  movement(message) {
+    this.check(message.epoch);
+    const card = this.get(message);
+    const op = this.catalog.get(card.operation);
+    const move = draftMove([...this.items.values()], card, op, message.documentVersion);
+    if (!move || move.blocked.has(message.target) || message.operation !== card.operation) {
+      throw Error("Choose a movable draft on a different wire.");
+    }
+    return { ...move, card, op };
+  }
+
+  bypass(move) {
+    for (const { other, port } of move.consumers) {
+      other.links[port] = move.input;
+      other.revision++;
+    }
+  }
+
+  insertWire(message, nodes) {
+    const { target, input, operation, epoch, documentVersion, x, y } = message;
     this.check(epoch);
     const dest = this.items.get(target);
     const op = this.catalog.get(operation);
@@ -136,14 +182,25 @@ class Drafts {
     }
     // A subdivision keeps both validated endpoints, including the original
     // channel and document version. Publish only after both links are ready.
-    const id = this.change({ type: "place", operation, x, y });
+    let id;
+    if (message.from != null) {
+      const move = this.movement(message);
+      if (link.from === message.from) throw Error("Choose a different wire.");
+      move.card.position = point(message);
+      this.bypass(move);
+      id = move.card.id;
+      move.card.revision++;
+      this.epoch++;
+    } else {
+      id = this.change({ type: "place", operation, x, y });
+    }
     this.items.get(id).links[op.wireInput] = link;
     dest.links[input] = { from: id, output: op.outputs[0].id };
     dest.revision++;
     return id;
   }
 
-  proposal({ from, output, epoch, documentVersion, bridge }) {
+  proposal({ from, output, epoch, documentVersion, bridge }, move) {
     this.check(epoch);
     const nodes = new Map();
     const visit = id => {
@@ -153,6 +210,7 @@ class Drafts {
       const links = {};
       nodes.set(id, { id, operation, values, links });
       for (const [input, edge] of Object.entries(card.links)) {
+        if (move && card === move.card && input === move.op.wireInput) continue;
         if (edge.missing) throw Error("Reconnect " + edge.missing + " on " + this.catalog.get(operation).title + " or disconnect it to use the default.");
         if (edge.documentVersion != null && edge.documentVersion !== documentVersion) {
           throw Error("Reconnect the stale source on " + this.catalog.get(operation).title + ".");
@@ -162,7 +220,7 @@ class Drafts {
       }
     };
     visit(from);
-    return { root: { from, output }, nodes: [...nodes.values()], bridge };
+    return { root: { from, output }, nodes: [...nodes.values()], bridge, ...(move && { insert: true }) };
   }
 
   consume(chain) {
@@ -192,4 +250,4 @@ function sourceOutputs(node) {
   return ports;
 }
 
-module.exports = { Drafts, floatValue, sourceOutputs };
+module.exports = { Drafts, draftMove, floatValue, sourceOutputs };

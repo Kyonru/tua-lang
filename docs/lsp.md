@@ -988,6 +988,12 @@ the existing expression. A single-input helper can advertise a matching
 `wireType`. The `insertWire` action takes the receiving node ID and an
 operation ID or `call:<name>` in `text`. It checks the current document
 version, type and scope and proposes one patch for that branch.
+A socket with `moveInput` identifies the operand index to leave behind
+when moving an authored operation. The `moveWire` action takes the
+operation ID in `from` and receiving operand ID in `node`. Core checks
+both sites in the same block and returns one patch. A `chain` with
+`insert: true` uses the receiving operand for the root’s open `wireInput`
+and retains its remaining settings and links.
 For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
 with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward

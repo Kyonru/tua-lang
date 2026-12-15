@@ -11,6 +11,14 @@ function wireTarget(edge, sockets, operation) {
   if (!source || (!input && edge.className === "structure")) return;
   if (operation) {
     if (!input || (!input.node.op && !input.node.socket?.input) || source.port.type !== input.type) return;
+    if (operation.movingId && (edge.source === operation.movingId || edge.target === operation.movingId
+        || operation.blocked?.has(edge.target))) return;
+    if (operation.authored) {
+      const socket = input.node.socket;
+      const moving = operation.authored;
+      return socket && socket.type === moving.type && socket.owner === moving.owner && socket.block === moving.block
+        ? source : undefined;
+    }
     if (operation.helperIndex != null) {
       return input.node.socket?.owner > operation.helperIndex && operation.wireType === input.type ? source : undefined;
     }
@@ -69,12 +77,16 @@ function wireDrop(graph, snapshot, insert) {
     const hits = [];
     for (const element of document.elementsFromPoint(x, y)) {
       if (!graph.contains(element)) continue;
-      if (element.closest(".react-flow__panel") || element.closest(active.operation
-        ? ".react-flow__node" : ".react-flow__node:not(.react-flow__node-code)")) break;
+      const card = element.closest(".react-flow__node");
+      const moving = active.operation ? active.operation.movingId : previewId;
+      if (element.closest(".react-flow__panel") || (card && card.dataset.id !== moving)) break;
       if (!element.matches(".react-flow__edge-interaction")) continue;
       const group = element.closest(".react-flow__edge");
       if (!group || group.classList.contains("preview-wire") || group.classList.contains("preview-out")) continue;
       const edge = state.edges.get(group.dataset.id);
+      // The card and its incident wires follow the pointer. Look through
+      // them, but never through another node or a closer incompatible wire.
+      if (moving && (edge?.source === moving || edge?.target === moving)) continue;
       if (edge) hits.push({ group, path: element, edge });
     }
     if (hits.length > 1) {

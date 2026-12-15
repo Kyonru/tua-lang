@@ -219,18 +219,23 @@ export function createCanvas(element, actions) {
       edgesReconnectable={false} zoomOnDoubleClick={false} connectOnClick={false}
       nodesConnectable={interactive} onlyRenderVisibleElements={nodes.length > 250}
       onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
-      onNodeDragStart={(_, node) => {
+      onNodeDragStart={(_, node, moved) => {
         if (node.type === "code") actions.wireDrops.begin();
+        else if (moved.length === 1) actions.beginWireMove(node.data.node);
         gestureVersion = node.data.documentVersion;
         dragRevision = node.data.node?.revision;
         gestureRevision = actions.epoch();
       }}
-      onNodeDrag={(event, node) => {
-        if (node.type === "code") actions.wireDrops.move(event);
-      }}
+      onNodeDrag={event => actions.wireDrops.move(event)}
       onNodeDragStop={(event, node, moved) => {
         if (node.type === "code") {
           if (!actions.wireDrops.drop(event)) actions.movePreview(node.position);
+          return;
+        }
+        if (moved.length === 1 && actions.wireDrops.drop(event)) {
+          // The shared document or draft snapshot owns the final position.
+          // Do not persist a layout offset, even if the edit is rejected.
+          setNodes(model.nodes);
           return;
         }
         if (moved.length > 1) {
@@ -240,6 +245,10 @@ export function createCanvas(element, actions) {
         }
         if (node.type === "draft") return actions.changeDraft("moveDraft",
           { id: node.id, revision: dragRevision }, node.position, gestureVersion);
+        if (!node.data.canPosition) {
+          setNodes(model.nodes);
+          return;
+        }
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}

@@ -101,6 +101,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     try {
       await mouse("mouseMoved", x, y, false);
       await mouse("mousePressed", x, y, true);
+      await frames();
       await mouse("mouseMoved", x + 12, y, true);
       await mouse("mouseMoved", x + 27, y, true);
       await waitFor(() => data, "start native palette drag " + from);
@@ -242,6 +243,20 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await checkChannel("x", helper);
     await checkChannel("y", cosine);
     await screenshot("uv");
+    const branch = async receiver => {
+      const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");
+      return '.react-flow__edge[data-id="' + id + '"]';
+    };
+    const across = baseline.replace("signalA(x)", "signalA(cos(x))").replace("cos(y)", "y");
+    await drag(cosine + " strong", await branch(helper), true);
+    await waitFor(() => wave.getText() === across && contains(view, "signalA(cos(x))"), "move the original cosine");
+    await frames();
+    await checkChannel("x", cosine);
+    await undo(baseline, "cos(y)");
+    const callMoved = baseline.replace("signalA(x)", "x").replace("cos(y)", "cos(signalA(y))");
+    await drag(helper + " strong", await branch(cosine), true);
+    await waitFor(() => wave.getText() === callMoved && contains(view, "cos(signalA(y))"), "move a checked helper call");
+    await undo(baseline, "signalA(x)");
     const initial = await geometry(cosine, uv);
     await drag(uv + " .source[data-handleid=x]", cosine + " .target");
     await waitFor(() => wave.getText() === baseline.replace("cos(y)", "cos(uv.x)") && contains(view, "cos(uv.x)"), "rewire only the cosine input");
@@ -254,10 +269,6 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     const dropVersion = wave.version;
     await click("#show-palette");
     await click("#fit");
-    const branch = async receiver => {
-      const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");
-      return '.react-flow__edge[data-id="' + id + '"]';
-    };
     const first = await branch(helper);
     const second = await branch(cosine);
     const beforeDrop = await geometry(cosine, uv);
@@ -299,6 +310,21 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     if (process.env.TUA_TEST_CONNECTIONS) {
       await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-sine.glsl", wave.getText());
     }
+    const moved = fanout.replace("signalA(x)", "signalA(sin(x))");
+    await drag(sine + " strong", await branch(helper), true);
+    await waitFor(() => wave.getText() === moved && contains(view, "signalA(sin(x))"), "move sine to the helper branch");
+    await frames();
+    await checkChannel("x", cosine);
+    await checkChannel("x", '.node[data-label="sin(x)"]');
+    assert.equal((await geometry(cosine, uv)).viewport, beforeDrop.viewport);
+    assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+    await screenshot("move-sine");
+    if (process.env.TUA_TEST_CONNECTIONS) {
+      await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-moved.glsl", wave.getText());
+    }
+    await undo(wrapped, "cos(sin(uv.x))");
+    await undo(moved, "signalA(sin(x))", "redo");
+    await undo(wrapped, "cos(sin(uv.x))");
     await undo(fanout, "cos(uv.x)");
     await undo(wrapped, "cos(sin(uv.x))", "redo");
     await undo(fanout, "cos(uv.x)");
@@ -313,15 +339,24 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       && contains(view, "cos(signalA(uv.x))"), "insert a matching earlier helper");
     await undo(fanout, "cos(uv.x)");
     console.log("SHADER_GRAPH_INSERT passed typed palette drops, mismatch rejection, aliases, fan-out, viewport, undo and redo");
-    const draftVersion = wave.version;
     const addCos = '[data-item="cos"] + .add-center';
-    await run("document.querySelector(" + JSON.stringify(addCos) + ").scrollIntoView({block:'center'})");
-    await frames();
-    await click(addCos);
-    await wait("!!document.querySelector('.draft[data-label=Cosine]')", "create a cosine draft");
-    if (!await run("return document.querySelector('#inspector').hidden")) await click("#close-inspector");
-    await click("#fit");
     const draftCos = ".draft[data-label=Cosine]";
+    const placeCos = async () => {
+      await run("document.querySelector(" + JSON.stringify(addCos) + ").scrollIntoView({block:'center'})");
+      await frames();
+      await click(addCos);
+      await wait("!!document.querySelector('.draft[data-label=Cosine]')", "create a cosine draft");
+      if (!await run("return document.querySelector('#inspector').hidden")) await click("#close-inspector");
+      await click("#fit");
+    };
+    await placeCos();
+    await drag(draftCos + " strong", await branch(helper), true);
+    await waitFor(() => wave.getText() === withCosine && contains(view, "signalA(cos(x))"), "apply the existing draft");
+    await wait("!document.querySelector('.draft')", "consume the inserted draft exactly once");
+    await undo(fanout, "signalA(x)");
+    console.log("SHADER_GRAPH_MOVE passed authored and draft drags, branch isolation, viewport, undo and redo");
+    const draftVersion = wave.version;
+    await placeCos();
     await drag(uv + " .source[data-handleid=y]", draftCos + " .target");
     await wait("!!document.querySelector('.draft[data-label=Cosine] .unlink')", "connect UV Y to the draft");
     await paletteDrop('[data-item="sin"]', await branch(draftCos));

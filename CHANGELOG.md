@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drag a Shader Graph node by its title onto a matching wire. Move a math
+  operation between branches in one undo step, or insert an existing draft
+  with its settings intact.
+
 - Drop **Sine**, **Cosine** and other matching palette nodes onto a shader
   wire to connect both sides in one undo step. The chosen branch keeps its
   local names and channels. Operations inserted on draft wires stay drafts.

@@ -676,7 +676,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   vector-effect: non-scaling-stroke;
   stroke-width: 20;
 }
-#graph.dragging-wire-node .react-flow__node-code.dragging { opacity: .58; }
+#graph.dragging-wire-node .react-flow__node.dragging { opacity: .58; }
 #graph.dragging-wire-node .react-flow__edge.wire-drop-target .react-flow__edge-path {
   vector-effect: non-scaling-stroke;
   stroke: var(--vscode-focusBorder);

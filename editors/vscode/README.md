@@ -169,8 +169,13 @@ deleting, cutting or disconnecting. Undo restores the document edit.
 Drop **Sine**, **Cosine** or another compatible palette operation onto a
 highlighted wire to connect both sides in one undo step. Only the chosen
 branch changes. Hover a palette item to see which wire type it accepts.
-Drop on empty canvas to create a draft. Inserting an operation on a draft
-wire leaves GLSL unchanged until you connect the chain to the shader.
+Drop a palette item on empty canvas to create a draft.
+
+Drag a canvas node by its title onto another highlighted wire to move
+the operation there. Tua reconnects its old branch and keeps literal
+settings. Undo once to restore both branches. You can also drag a loose
+draft onto a wire this way. Inserting an operation on a draft wire leaves
+GLSL unchanged until you connect the chain to the shader.
 
 Drag **Code Preview** from the palette
 or by its header onto a wire. Release when the wire highlights to inspect

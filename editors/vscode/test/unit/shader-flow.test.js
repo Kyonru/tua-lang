@@ -760,3 +760,73 @@ test("a canceled or stale preview drag clears the highlight and cannot insert a 
     assert(!graph.classList.contains("nowheel"));
   }
 });
+
+test("a movable shader card stays draggable without layout storage", () => {
+  const graph = projectFlow({
+    nodes: [{ id: "math", kind: "function_call", socket: { type: "float", input: true, moveInput: 1 } }],
+    layout: { collapsed: [], positions: {} },
+    canSaveLayout: false,
+  });
+  assert.equal(graph.nodes[0].draggable, true);
+  assert.equal(graph.nodes[0].data.canPosition, false);
+});
+
+test("moving an authored operation excludes incident, draft and cross-scope wires", () => {
+  const { wireTarget } = require("../../src/shader-graph/webview/wire-drop");
+  const edge = { source: "uv", sourceHandle: "x", target: "cos", targetHandle: "arg" };
+  const source = { port: { type: "float" }, stage: "pixel" };
+  const socket = { input: true, owner: 2, block: 6, type: "float" };
+  const dest = { type: "float", node: { socket } };
+  const sockets = { inputs: new Map([["arg", dest]]), outputs: new Map([["uv:x", source]]) };
+  const move = { movingId: "sin", authored: { ...socket, moveInput: 8 } };
+  assert.equal(wireTarget(edge, sockets, move), source);
+  for (const movingId of ["uv", "cos"]) {
+    assert.equal(wireTarget(edge, sockets, { ...move, movingId }), undefined);
+  }
+  for (const invalid of [{ type: "vec2" }, { owner: 3 }, { block: 7 }, { input: false }]) {
+    dest.node.socket = { ...socket, ...invalid };
+    assert.equal(wireTarget(edge, sockets, move), undefined);
+  }
+  dest.node = { op: {} };
+  assert.equal(wireTarget(edge, sockets, move), undefined);
+});
+
+test("canvas insertion reuses the draft, preserves settings, bypasses its prior wire and rejects cycles", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  const op = { id: "multiply", stage: "any", wireInput: "a",
+    inputs: ["a", "b"].map(id => ({ id, type: "float" })), outputs: [{ id: "out", type: "float" }] };
+  drafts.configure([op]);
+  const place = () => drafts.change({ type: "place", operation: op.id, x: 0, y: 1 });
+  const nodes = [{ id: "uv", socket: { type: "vec2", stage: "pixel" } }];
+  const from = place();
+  const left = place();
+  const right = place();
+  const card = drafts.items.get(from);
+  const wire = (from, output, target, input) => drafts.wire({ from, output, target, input, documentVersion: 1, epoch: drafts.epoch }, nodes);
+  drafts.change({ type: "editDraft", from, revision: 0, input: "b", value: "2.75" });
+  wire("uv", "x", left, "a");
+  wire("uv", "y", right, "a");
+  const drop = target => ({ target, from, revision: card.revision, input: "a", operation: op.id,
+    epoch: drafts.epoch, documentVersion: 1, x: 12, y: 34, output: "out" });
+  const stale = drop(left);
+  assert.equal(drafts.insertWire(stale, nodes), from);
+  assert.throws(() => drafts.insertWire(stale, nodes));
+  assert.throws(() => drafts.insertWire(drop(left), nodes));
+  assert.throws(() => drafts.insertWire({ ...drop(right), revision: 0 }, nodes));
+  assert.equal(drafts.insertWire(drop(right), nodes), from);
+  assert.equal(drafts.items.size, 3);
+  assert.equal(drafts.items.get(left).links.a.output, "x");
+  assert.equal(drafts.items.get(right).links.a.from, from);
+  assert.equal(card.links.a.output, "y");
+  assert.equal(card.values.b, "2.75");
+  const move = drafts.movement(drop());
+  const chain = drafts.proposal(drop(), move);
+  assert.equal(chain.insert, true);
+  assert.deepEqual(chain.nodes[0].links, {});
+  assert.equal(chain.nodes[0].values.b, "2.75");
+  wire(left, "out", from, "b");
+  const before = JSON.stringify([...drafts.items]);
+  assert.throws(() => drafts.insertWire(drop(left), nodes));
+  assert.equal(JSON.stringify([...drafts.items]), before);
+});

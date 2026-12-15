@@ -544,10 +544,12 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   function card(entry) {
     const { node, origin, height, handles } = entry;
     const offset = node.key && layout.positions[node.key];
+    entry.canPosition = Boolean(canSaveLayout && node.key);
     return {
-      id: node.id, type: "shader", data: entry, width, height, handles, measured: { width, height },
+      id: node.id, type: "shader", width, height, handles, measured: { width, height },
       position: { x: origin.x + (offset?.x || 0), y: origin.y + (offset?.y || 0) },
-      draggable: Boolean(canSaveLayout && node.key),
+      draggable: entry.canPosition || node.socket?.moveInput != null,
+      data: entry,
     };
   }
   const flowNodes = visible.filter(entry => {

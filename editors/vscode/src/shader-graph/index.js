@@ -547,14 +547,15 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message);
-    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "insertWire", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
-      const chain = message.type === "chain" ? this.drafts.proposal(message) : undefined;
+      const move = message.type === "insertWire" && message.from != null ? this.drafts.movement(message) : undefined;
+      const chain = move || message.type === "chain" ? this.drafts.proposal(message, move) : undefined;
       const params = {
         chain,
-        ...this.params(version), node: node?.id, action: message.type,
+        ...this.params(version), node: node?.id, action: chain ? "chain" : message.type,
         text: sample ? preset.helper : preset ? preset.source : typeof message.text === "string" ? message.text : undefined,
         arguments: sample ? preset.arguments : undefined,
         from: typeof message.from === "string" ? message.from : undefined,
@@ -564,7 +565,7 @@ class ShaderGraphDocument {
       if (patch.documentVersion !== this.document.version || client !== this.getClient()) {
         throw new Error("The shader changed. Select the node again before editing.");
       }
-      const inserting = message.type === "insertWire";
+      const inserting = message.type === "insertWire" || message.type === "moveWire";
       if (chain || inserting) this.drafts.check(message.epoch);
       if (chain?.bridge) {
         const token = randomBytes(12).toString("hex");
@@ -582,6 +583,7 @@ class ShaderGraphDocument {
           ? this.document.offsetAt(range.start) + patch.newText.length : undefined;
         await this.apply(panel, patch);
         if (chain) {
+          if (move) this.drafts.bypass(move);
           this.drafts.consume(chain);
           this.publishDrafts();
         }

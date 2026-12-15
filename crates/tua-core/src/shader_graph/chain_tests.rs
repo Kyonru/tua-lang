@@ -491,3 +491,88 @@ fn preview_stops_at_the_selected_output_and_leaves_drafts_uncommitted() {
         "sin(0.0)"
     );
 }
+
+fn move_wire(source: &str, op: &str, input: &str) -> Result<String, &'static str> {
+    let graph = shader_graph(source, None)?;
+    let find = |text: &str| {
+        graph
+            .nodes
+            .iter()
+            .find(|n| n.socket.is_some_and(|s| s.input) && &source[n.bytes.clone()] == text)
+            .expect("typed operand")
+    };
+    let patch = shader_graph_edit(
+        source,
+        &find(input).id,
+        GraphAction::MoveWire(&find(op).id),
+        None,
+    )?;
+    let mut result = source.to_owned();
+    result.replace_range(patch.bytes, &patch.new_text);
+    Ok(result)
+}
+
+#[test]
+fn moving_a_canvas_operation_keeps_both_operands_and_untouched_source() {
+    let shader = include_str!("../../../../examples/features/src/assets/subgraphs.glsl")
+        .replace("cos(y)", "cos(sin(uv.x))")
+        .replace("float b", "// π\n    float b")
+        .replace('\n', "\r\n");
+    let sample = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
+    assert_eq!(
+        move_wire(sample, "signalA(x)", "y").unwrap(),
+        sample
+            .replace("signalA(x)", "x")
+            .replace("cos(y)", "cos(signalA(y))")
+    );
+    let shadow = "float f(float x) { float a = cos(x); float cos = 1.0; return a + cos; }";
+    assert!(move_wire(shadow, "cos(x)", "cos").is_err());
+    let moved = shader
+        .replace("signalA(x)", "signalA(sin(x))")
+        .replace("cos(sin(uv.x))", "cos(uv.x)");
+    assert_eq!(move_wire(&shader, "sin(uv.x)", "x").unwrap(), moved);
+    assert_eq!(
+        move_wire(&moved, "sin(x)", "uv.x").unwrap(),
+        shader
+            .replace("float x = uv.x", "float x = sin(uv.x)")
+            .replace("cos(sin(uv.x))", "cos(uv.x)")
+    );
+    for input in ["v", "sin(uv.x)"] {
+        assert!(move_wire(&shader, "sin(uv.x)", input).is_err(), "{input}");
+    }
+    let src = "float f(float x, float y) { return cos(sin(x)) + y; }";
+    assert!(move_wire(src, "sin(x)", "x").is_err());
+    for (op, target) in [("cos(sin(x))", "x"), ("sin(x)", "cos(sin(x))")] {
+        assert_eq!(
+            move_wire(src, op, target).unwrap(),
+            src.replace("cos(sin(x))", "sin(cos(x))")
+        );
+    }
+    let src = "float f(float x, float y) { return clamp(x + y, 0.1, 0.70) * y; }";
+    assert!(move_wire(src, "x + y", "0.1").is_err());
+    let src = "float f(float x, float y) { return y * clamp(x + y, 0.1, 0.70); }";
+    assert_eq!(
+        move_wire(src, "clamp(x + y, 0.1, 0.70)", "y").unwrap(),
+        "float f(float x, float y) { return clamp(y, 0.1, 0.70) * (x + y); }"
+    );
+    let vector = "vec2 f(vec2 u, float x) { return normalize(u) * x; }";
+    assert!(move_wire(vector, "normalize(u)", "x").is_err());
+}
+
+#[test]
+fn canvas_chain_insertion_keeps_settings_and_rejects_an_occupied_input() {
+    let src = "float f(float x) { return sin(x); }";
+    let mut chain = single("multiply", "out");
+    chain["insert"] = json!(true);
+    chain["nodes"][0]["values"] = json!({"b":"2.75"});
+    assert_eq!(
+        apply(src, "x", chain.clone()).unwrap(),
+        src.replace("sin(x)", "sin((x * 2.75))")
+    );
+    chain["nodes"][0]["links"] = json!({"a":{"from":"draft-b","output":"out"}});
+    chain["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"draft-b","operation":"cos"}));
+    assert!(apply(src, "x", chain).is_err());
+}

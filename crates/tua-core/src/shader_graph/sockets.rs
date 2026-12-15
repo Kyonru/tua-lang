@@ -21,6 +21,9 @@ pub struct Socket {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub love: Option<(&'static str, &'static str)>,
     pub boundary: bool,
+    /// Operand that stays in place when moving this operation to a wire.
+    #[serde(rename = "moveInput", skip_serializing_if = "Option::is_none")]
+    pub move_input: Option<usize>,
 }
 
 pub(super) fn ty(s: &str) -> Option<&'static str> {
@@ -169,6 +172,7 @@ pub(super) fn annotate(
                             flow: None,
                             love: None,
                             boundary: false,
+                            move_input: None,
                         };
                         nodes[i].parameter_index = Some(j);
                         nodes[i].socket = Some(socket);
@@ -308,9 +312,58 @@ pub(super) fn annotate(
             flow: None,
             love,
             boundary,
+            move_input: input
+                .then(|| movable_operand(nodes, children, i, source, ty))
+                .flatten(),
         });
     }
     stable_sources(nodes, children, owners, source);
+}
+
+// Only move the operator itself and literal settings. Other expressions
+// must stay at their evaluation site, even if the types happen to agree.
+fn movable_operand(
+    nodes: &[GraphNode],
+    children: &[Vec<usize>],
+    i: usize,
+    source: &str,
+    ty: &str,
+) -> Option<usize> {
+    let node = &nodes[i];
+    let (args, last) = match (node.kind, children[i].as_slice()) {
+        ("function_call", [name, list]) => {
+            let name = &source[nodes[*name].bytes.clone()];
+            let helper = node
+                .callee
+                .and_then(|idx| nodes[idx].function.as_ref())
+                .is_some_and(|f| f.wire_type() == Some(ty));
+            if !helper
+                && !node
+                    .builtin
+                    .as_ref()
+                    .is_some_and(|b| b.scalar_math || name == "normalize")
+            {
+                return None;
+            }
+            (&children[*list], matches!(name, "step" | "smoothstep"))
+        }
+        ("binary_expression", [_, _])
+            if matches!(node.operator.as_deref(), Some("+" | "-" | "*" | "/")) =>
+        {
+            (&children[i], false)
+        }
+        _ => return None,
+    };
+    let matches = |i: usize| nodes[i].socket.is_some_and(|s| s.input && s.ty == ty);
+    let primary = if last {
+        *args.last()?
+    } else {
+        *args
+            .iter()
+            .find(|&&i| matches(i) && !nodes[i].numeric)
+            .or_else(|| args.iter().find(|&&i| matches(i)))?
+    };
+    (matches(primary) && args.iter().all(|&i| i == primary || nodes[i].numeric)).then_some(primary)
 }
 
 // Only bypass a name when every use in its function is a proven read.

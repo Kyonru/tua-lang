@@ -14,6 +14,8 @@ pub struct Chain {
     nodes: Vec<Draft>,
     #[serde(default)]
     bridge: Option<String>,
+    #[serde(default)]
+    insert: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,9 +28,6 @@ struct Endpoint {
 struct Draft {
     id: String,
     operation: String,
-    // Only core can supply the original destination expression.
-    #[serde(skip)]
-    wire_input: Option<&'static str>,
     #[serde(default)]
     values: BTreeMap<String, String>,
     #[serde(default)]
@@ -468,7 +467,10 @@ impl Planner<'_> {
         }
         let mut args = Vec::new();
         for input in &op.inputs {
-            let mut value = if draft.wire_input == Some(input.id.as_str()) {
+            let mut value = if chain.insert
+                && chain.root.from == draft.id
+                && op.wire_input.as_ref() == Some(&input.id)
+            {
                 let (node, socket) = self.destination.ok_or("Choose an existing wire.")?;
                 if socket.ty != input.ty {
                     return Err("The wire does not match this operation.");
@@ -593,7 +595,7 @@ impl Planner<'_> {
 /// Evaluate the same typed chain as a connection, without a destination,
 /// moving any source expression, or manufacturing a document edit.
 pub fn preview_chain(source: &str, graph: &ShaderGraph, chain: &Chain) -> Result<String> {
-    if graph.truncated || graph.incomplete || chain.bridge.is_some() {
+    if graph.truncated || graph.incomplete || chain.insert || chain.bridge.is_some() {
         return Err("Choose a complete expression without a bridge.");
     }
     let (planner, _, value) = plan(source, graph, None, chain)?;
@@ -703,15 +705,9 @@ pub(super) fn insert_on_wire(
     if let Some(name) = operation.strip_prefix("call:") {
         return super::subgraph::wrap_wire(source, graph, target, name);
     }
-    let input = operations()
-        .iter()
-        .find(|op| op.id == operation)
-        .and_then(|op| op.wire_input.as_deref())
-        .ok_or("Choose an operation with a matching input and output.")?;
     let draft = Draft {
         id: "draft-wire".into(),
         operation: operation.into(),
-        wire_input: Some(input),
         links: BTreeMap::new(),
         values: BTreeMap::new(),
     };
@@ -722,8 +718,117 @@ pub(super) fn insert_on_wire(
         },
         nodes: vec![draft],
         bridge: None,
+        insert: true,
     };
     connect(source, graph, target, &chain)
+}
+
+/// Bypass the old operation and wrap the receiving operand in a single
+/// patch. Keep both operands at their original evaluation sites.
+pub(super) fn move_on_wire(
+    source: &str,
+    graph: &ShaderGraph,
+    target: &GraphNode,
+    from: &str,
+) -> Result<ShaderPatch> {
+    let op = graph
+        .nodes
+        .iter()
+        .find(|n| n.id == from)
+        .ok_or("The operation changed.")?;
+    let socket = op.socket.ok_or("Choose a movable operation.")?;
+    let arg = &graph.nodes[socket
+        .move_input
+        .ok_or("Choose an operation with one movable input.")?];
+    let safe = |node: &GraphNode| {
+        node.socket.is_some_and(|s| {
+            s.input
+                && s.ty == socket.ty
+                && s.owner == socket.owner
+                && s.block == socket.block
+                && (statement_safe(graph, source, s.statement)
+                    || super::subgraph::input_statement(source, graph, node))
+        })
+    };
+    if graph.incomplete
+        || graph.truncated
+        // Checking the argument also verifies dependencies of an enclosing
+        // helper call before allowing the call to change statements.
+        || !safe(arg)
+        || !safe(target)
+        || target.id == op.id
+        || target.id == arg.id
+        || target
+            .socket
+            .is_some_and(|s| s.binding.is_some_and(|i| graph.nodes[i].id == from))
+    {
+        return Err("Choose a different, matching wire in the same block.");
+    }
+
+    if op.kind == "function_call" {
+        let name = source[op.bytes.clone()].split('(').next().unwrap().trim();
+        if graph.nodes.iter().any(|n| {
+            n.kind == "identifier"
+                && n.parent.is_some_and(|p| {
+                    matches!(graph.nodes[p].kind, "declarator" | "parameter_declaration")
+                })
+                && &source[n.bytes.clone()] == name
+        }) {
+            return Err("A declared name conflicts with this operation.");
+        }
+    }
+    let grouped = |node: &GraphNode, text: String| {
+        if node.kind == "binary_expression" {
+            format!("({text})")
+        } else {
+            text
+        }
+    };
+    let wrap = |text: String| {
+        let prefix = &source[op.bytes.start..arg.bytes.start];
+        let suffix = &source[arg.bytes.end..op.bytes.end];
+        let value = if op.kind == "binary_expression" {
+            grouped(target, text)
+        } else {
+            text
+        };
+        grouped(op, format!("{prefix}{value}{suffix}"))
+    };
+    let bypass = grouped(arg, source[arg.bytes.clone()].to_owned());
+    let inserted = wrap(source[target.bytes.clone()].to_owned());
+    let replace_inside = |outer: &GraphNode, inner: &GraphNode, value: &str| {
+        let mut text = source[outer.bytes.clone()].to_owned();
+        text.replace_range(
+            inner.bytes.start - outer.bytes.start..inner.bytes.end - outer.bytes.start,
+            value,
+        );
+        text
+    };
+    // Two wires on the same expression path have nested source ranges.
+    // Rotate the wrappers instead of applying overlapping replacements.
+    let (range, text) = if target.bytes.start <= op.bytes.start && op.bytes.end <= target.bytes.end
+    {
+        (
+            target.bytes.clone(),
+            wrap(replace_inside(target, op, &bypass)),
+        )
+    } else if arg.bytes.start <= target.bytes.start && target.bytes.end <= arg.bytes.end {
+        (
+            op.bytes.clone(),
+            grouped(arg, replace_inside(arg, target, &inserted)),
+        )
+    } else {
+        let (a, first, b, last) = if op.bytes.end <= target.bytes.start {
+            (op, bypass, target, inserted)
+        } else if target.bytes.end <= op.bytes.start {
+            (target, inserted, op, bypass)
+        } else {
+            return Err("Choose a wire outside the operation settings.");
+        };
+        let middle = &source[a.bytes.end..b.bytes.start];
+        (a.bytes.start..b.bytes.end, format!("{first}{middle}{last}"))
+    };
+    wires::checked_patch(source, range, text)
 }
 
 pub(super) fn connect(
@@ -741,6 +846,21 @@ pub(super) fn connect(
             && !super::subgraph::input_statement(source, graph, target))
     {
         return Err("Choose at most 64 operations and a statement without side effects.");
+    }
+    if chain.insert {
+        let root = chain
+            .nodes
+            .iter()
+            .find(|n| n.id == chain.root.from)
+            .ok_or("Choose a draft to insert.")?;
+        let input = operations()
+            .iter()
+            .find(|op| op.id == root.operation)
+            .and_then(|op| op.wire_input.as_ref())
+            .ok_or("Choose an operation with a matching input and output.")?;
+        if chain.bridge.is_some() || chain.root.output != "out" || root.links.contains_key(input) {
+            return Err("Choose an open wire input without a bridge.");
+        }
     }
     let (mut planner, ty, mut value) = plan(source, graph, Some((target, socket)), chain)?;
     if let Some(bridge) = &chain.bridge {
