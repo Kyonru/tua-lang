@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add six UV transforms with texture coordinate defaults and separate Flip X, Y and XY wires.
+
 - Multi-output color cards keep labels clear of their inputs and fold temporary output declarations in compact view.
 
 - Run the masked hue-shift example with `love build --colors` after building `examples/features`.

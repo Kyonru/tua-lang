@@ -535,6 +535,19 @@ pixel presets you can drop on **Texel**. **All** searches both lists.
 Switching filters keeps your search. The expand and collapse buttons beside
 **Node palette** act on the categories in the current filter.
 
+### UV transforms
+
+Drop **Rotate UV** on the wire entering **Sample Texture → UV**. Its angle
+is in radians around the center of the texture. **Twirl UV** fades that
+rotation to zero at radius 0.5. **Zoom UV** scales the distance from the
+center, so 0.5 gives a twofold zoom. **Flip UV** exposes separate X, Y and
+XY results. **Polar Coordinates** returns twice the radius and the angle in
+turns shifted by 0.5. At the center it returns (0, 0.5).
+
+**Tiling And Offset** multiplies before adding the offset. The sampler's wrap
+mode determines what happens outside the unit square. These pixel nodes use
+the effect's texture coordinates until you connect a different vec2.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

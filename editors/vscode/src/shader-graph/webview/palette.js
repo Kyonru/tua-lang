@@ -51,6 +51,12 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  tilingOffset: "repeat pan scroll",
+  rotateUV: "rotation radians pivot",
+  twirlUV: "swirl vortex",
+  polarCoordinates: "radius angle",
+  zoomUV: "scale magnify",
+  flipUV: "mirror horizontal vertical",
   compositeAlpha: "Porter Duff over in out atop xor alpha",
   effectMix: "opacity mask",
   alphaMask: "threshold transparency",

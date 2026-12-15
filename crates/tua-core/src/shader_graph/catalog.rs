@@ -189,6 +189,12 @@ fn build() -> Vec<Operation> {
     add("colorRamp", "Color Ramp", "Composite", "any", "Value,Low:vec4=black,Mid:vec4=gray,High:vec4=1.0,Midpoint:float=0.5", "RGBA:vec4");
     add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
     add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
+    add("tilingOffset", "Tiling And Offset", "UV", "pixel", "UV:vec2=uv,Tiling:vec2=1.0,Offset:vec2", "UV:vec2");
+    add("rotateUV", "Rotate UV", "UV", "pixel", "UV:vec2=uv,Angle:float=0.5", "UV:vec2");
+    add("twirlUV", "Twirl UV", "UV", "pixel", "UV:vec2=uv,Strength:float=2.0", "UV:vec2");
+    add("polarCoordinates", "Polar Coordinates", "UV", "pixel", "UV:vec2=uv", "Polar:vec2");
+    add("zoomUV", "Zoom UV", "UV", "pixel", "UV:vec2=uv,Zoom:float=0.5", "UV:vec2");
+    add("flipUV", "Flip UV", "UV", "pixel", "UV:vec2=uv", "Flip X:vec2,Flip Y:vec2,Flip XY:vec2");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

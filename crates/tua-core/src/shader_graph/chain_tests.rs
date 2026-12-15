@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 
 #[path = "color_tests.rs"]
 mod colors;
+#[path = "spatial_tests.rs"]
+mod spatial;
 
 const PIXEL:&str="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n    return Texel(t, /* keep */ uv) * c;\r\n}";
 const VERTEX: &str = "vec4 position(mat4 m, vec4 p) {return m * p;}";
@@ -293,6 +295,7 @@ fn catalog_love_readback() {
                 "vertexTexCoord" | "textureCoords" => 0.5,
                 "labColorConvert" | "labComplementary" | "labSplitScheme" | "labDualScheme" => 1.0,
                 "maskCombine" if output.id != "subtract" => 1.0,
+                "tilingOffset" | "rotateUV" | "twirlUV" | "zoomUV" | "flipUV" => 0.5,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -325,6 +328,7 @@ fn catalog_love_readback() {
         fixtures.push_str(&format!("  {{'helper {change}', {red}, [[{shader}]]}},\n"));
     }
     colors::fixtures(&mut fixtures);
+    spatial::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
         .replace(
