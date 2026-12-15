@@ -971,13 +971,17 @@ the Shader Graph editor. The graph and text views share a single VS Code
 document. Edit values on cards or in the **Inspector**, or drag an output to
 a matching input. The Inspector shows the selected source range by line,
 validator messages and typed draft ports.
+Open **Palette → Shader Parameters** to place an input by its GLSL name.
+The palette uses the current snapshot's parameter sockets, function ports
+and extern or uniform declarations. It follows the focused function and
+refreshes on unsaved changes. [Try a parameter connection](shaders.md#use-the-parameters-declared-in-your-shader).
 The language server analyzes the unsaved buffer, resolves shared scalar
 constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions
 and reports typed sockets for unambiguous GLSL expressions. A socket can
 include `flow`, a pair containing the producer node index and output channel
-(`out`, `x` or `y`). These links let the editor follow unchanged local reads
-and pixel shader coordinates. The target remains the original expression
+(`out`, `x`, `y`, `r`, `g`, `b` or `a`). These links let the editor follow
+unchanged local reads and stage inputs. The target remains the original expression
 in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request

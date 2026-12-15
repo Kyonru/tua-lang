@@ -8,7 +8,7 @@ const { BrowserSession, waitFor } = require("../../webview/cdp");
 
 // Use the workbench's real hit testing and a multi-frame pointer drag. Synthetic
 // clicks on the webview DOM miss covered handles and offscreen placements.
-async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
+async function pointerTools(view) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
   const page = targets.find(t => t.type === "page" && t.url.includes("workbench"));
@@ -34,6 +34,18 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       const element = document.querySelector(${JSON.stringify(selector)});
       if (!element) return;
       const b = element.getBoundingClientRect();
+      if (element.matches(".react-flow__pane")) {
+        for (const fx of [0.09, 0.58, 0.34, 0.76]) {
+          for (const fy of [0.12, 0.5, 0.74, 0.32]) {
+            const x = Math.round(b.left + b.width * fx);
+            const y = Math.round(b.top + b.height * fy);
+            if ([0, -6, 6].every(d => document.elementFromPoint(x + d, y + d) === element)) {
+              return { x, y, ok: true };
+            }
+          }
+        }
+        return { ok: false, hit: "no blank canvas" };
+      }
       const path = ${wire} && element.querySelector(".react-flow__edge-path");
       if (path) {
         // A long curve may cross a card or another wire. Only drop on a
@@ -109,7 +121,14 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await fire("dragEnter");
       await fire("dragOver");
       await frames();
-      if (compatible) {
+      if (to === ".react-flow__pane") {
+        // Cross the pane in several frames, as a native drag would.
+        for (const dx of [-4, -2, 0]) {
+          await browser.send("Input.dispatchDragEvent", { type: "dragOver", x: endX + dx, y: endY, data });
+          await frames();
+        }
+        await wait("!!document.querySelector('.placement-ghost')", "show the input placement for " + from);
+      } else if (compatible) {
         await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('wire-drop-target')", "highlight wire for " + from);
       } else {
         assert(!await run("return !!document.querySelector('.wire-drop-target')"), "reject the incompatible operation");
@@ -123,6 +142,11 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     }
     await frames();
   }
+  return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop };
+}
+
+async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
+  const { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop } = await pointerTools(view);
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -559,3 +583,108 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
 }
 
 module.exports = exerciseInspectorWiring;
+
+module.exports.parameters = async function exerciseParameters(view, wave, original, { replace, contains }) {
+  const { browser, run, wait, frames, screenshot, click, paletteDrop } = await pointerTools(view);
+  const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
+  const shader = [
+    "extern number time;",
+    "vec4 effect(vec4 color, Image texture, vec2 texture_coords, vec2 screen_coords)",
+    "{",
+    "    return color;",
+    "}",
+  ].join("\r\n");
+  const rows = () => run(`return [...document.querySelectorAll('[data-category="Shader Parameters"] [data-binding]')]
+    .map(row => [row.dataset.binding, row.querySelector(".palette-glyph").textContent]);`);
+  async function drop(name, selector) {
+    if (await run("return document.querySelector('#palette').hidden")) await click("#show-palette");
+    await paletteDrop('[data-binding="' + name + '"][data-item]', ".react-flow__pane");
+    await wait("!!document.querySelector(" + JSON.stringify(selector + '[aria-pressed=true] .source.connectable') + ")", "place " + name);
+    await frames();
+    assert.equal(await run("return document.querySelectorAll(" + JSON.stringify(selector) + ").length"), 1);
+  }
+  try {
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await view.browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.24 }, { size: 0.76 }] });
+    await replace(wave, original.toString(), shader);
+    await waitFor(() => contains(view, "return color;"), "minimal effect");
+    if (await run("return document.querySelector('#inspector').hidden")) await click("#details");
+    if (await run("return document.querySelector('#palette').hidden")) await click("#show-palette");
+    await run(`
+      const search = document.querySelector("#search-nodes");
+      search.value = "";
+      search.dispatchEvent(new Event("input"));
+      document.querySelector('[data-filter=nodes]').click();
+    `);
+    await click("#fit");
+    assert.deepEqual(await rows(), [["color", "vec4"], ["texture", "Image"], ["texture_coords", "vec2"],
+      ["screen_coords", "vec2"], ["time", "number"]]);
+    const version = wave.version;
+    await drop("screen_coords", '.node[data-label="vec2 screen_coords"]');
+    await drop("texture", '.node[data-label="Image texture"]');
+    await drop("time", '.node[data-uniform="time"]');
+    await click("#fit");
+    await drop("color", '.node[data-label="vec4 color"]');
+    assert.equal(wave.version, version, "placement is layout only");
+    assert.equal(wave.getText(), shader);
+    await wait("!!document.querySelector('.react-flow__edge.coordinate')", "existing color wire follows its declaration");
+    await click("#fit");
+    assert(await run(`
+      const boxes = [...document.querySelectorAll(".node")].map(node => node.getBoundingClientRect());
+      return boxes.every((a, i) => boxes.slice(i + 1).every(b =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+    `), "parameter drops leave each socket accessible");
+    await screenshot("parameters");
+    await run(`
+      const row = document.querySelector('[data-item][data-binding=time]');
+      window.staleParameter = row;
+      row.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer(), bubbles: true }));
+    `);
+    await replace(wave, "number time", "number elapsed");
+    await wait("!!document.querySelector('[data-item][data-binding=elapsed]')", "unsaved extern rename");
+    assert(!(await rows()).some(([name]) => name === "time"));
+    await run(`
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/x-tua-shader-node", window.staleParameter.dataset.item);
+      document.querySelector(".react-flow__pane").dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+      delete window.staleParameter;
+    `);
+    await replace(wave, "return color;", "return vec4(0.5);");
+    await waitFor(() => contains(view, "vec4(0.5)"), "editable scalar after rename");
+    await run(`
+      const search = document.querySelector("#search-nodes");
+      search.value = "extern elapsed";
+      search.dispatchEvent(new Event("input"));
+      search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    `);
+    await wait("!!document.querySelector('.node[data-uniform=elapsed][aria-pressed=true]')", "search and place renamed extern by keyboard");
+    await run(`
+      document.querySelector(".node[data-uniform=elapsed] .source").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      [...document.querySelectorAll("#wire-menu section button")].find(b => b.textContent.startsWith("Connect · ")).click();
+    `);
+    await waitFor(() => wave.getText().includes("return vec4(elapsed);"), "wire the existing extern");
+    assert.equal(wave.getText(), shader.replace("time", "elapsed").replace("return color;", "return vec4(elapsed);"));
+    await run(`
+      document.querySelector("[data-filter=all]").click();
+      document.querySelector("#search-nodes").value = "";
+      document.querySelector("#close-palette").click();
+      document.querySelector("#close-inspector").click();
+    `);
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (let i = 0; i < 4; i++) await vscode.commands.executeCommand("undo");
+    await waitFor(() => !wave.isDirty && contains(view, "0.01"), "restore original after parameter edits");
+    assert.equal(wave.getText(), original.toString());
+    console.log("SHADER_GRAPH_PARAMETERS passed named sockets, native drops, shared extern, rename, keyboard connection and undo");
+  } catch (error) {
+    await screenshot("parameter-failure");
+    console.log("SHADER_PARAMETER_FAILURE", await rows(), await run("return document.querySelector('#status').textContent"), wave.getText().slice(-180));
+    throw error;
+  } finally {
+    browser.dispose();
+    await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
+  }
+};

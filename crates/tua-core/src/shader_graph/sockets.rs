@@ -149,12 +149,11 @@ pub(super) fn annotate(
         };
         let n = &nodes[i];
         let Some(parent) = n.parent else { continue };
-        if n.kind == "parameter_declaration" && (f.helper || stage(f) == "pixel") {
+        if n.kind == "parameter_declaration" && (f.helper || stage(f) != "helper") {
             if let Some(j) = children[parent].iter().position(|&idx| idx == i) {
                 if let Some(p) = f.ports.get(j).filter(|p| p.role != "out") {
                     if !f.helper
-                        && (p.ty != "vec2"
-                            || p.role != "input"
+                        && (!matches!(p.role.as_str(), "input" | "texture")
                             || locals.contains_key(&(owner, p.name.as_str()))
                             || f.inputs.iter().filter(|name| **name == p.name).count() != 1)
                     {
@@ -380,7 +379,8 @@ fn stable_sources(
     let mut links = Vec::new();
     for (i, node) in nodes.iter().enumerate() {
         let Some(owner) = owners[i] else { continue };
-        if node.kind == "parameter_declaration" && node.socket.is_some_and(|s| s.stage == "pixel") {
+        if node.kind == "parameter_declaration" && node.socket.is_some_and(|s| s.stage != "helper")
+        {
             if let Some(&name) = children[i].last() {
                 parameters.insert((owner, &source[nodes[name].bytes.clone()]), i);
             }
@@ -402,6 +402,15 @@ fn stable_sources(
         if parameter.is_some() && nodes[parent].kind == "field_expression" {
             value = parent;
             channel = match children[parent].as_slice() {
+                [base, field] if *base == i && node.socket.is_some_and(|s| s.ty == "vec4") => {
+                    match &source[nodes[*field].bytes.clone()] {
+                        "x" | "r" | "s" => "r",
+                        "y" | "g" | "t" => "g",
+                        "z" | "b" | "p" => "b",
+                        "w" | "a" | "q" => "a",
+                        _ => "",
+                    }
+                }
                 [base, field] if *base == i => match &source[nodes[*field].bytes.clone()] {
                     "x" | "r" | "s" => "x",
                     "y" | "g" | "t" => "y",
@@ -418,12 +427,18 @@ fn stable_sources(
         {
             outer = p;
         }
-        let Some(input) = nodes[value].socket.filter(|s| {
-            s.input && !channel.is_empty() && nodes[outer].socket.is_some_and(|outer| outer.input)
-        }) else {
+        let Some(input) = nodes[value]
+            .socket
+            .filter(|s| s.input && nodes[outer].socket.is_some_and(|outer| outer.input))
+        else {
             blocked.insert(key);
             continue;
         };
+        // Keep a multi-component read as authored GLSL. It has no single
+        // channel handle, but a proven read does not invalidate other uses.
+        if channel.is_empty() {
+            continue;
+        }
         let Some(producer) = parameter.or_else(|| node.socket?.binding) else {
             continue;
         };

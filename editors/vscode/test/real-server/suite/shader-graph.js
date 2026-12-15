@@ -1241,6 +1241,7 @@ async function verifyShaderGraph(fixtures) {
     await exerciseFlow(first, wave, original, layout);
     await exercisePalette(first, wave, original);
     await exercisePresets(first, wave, original);
+    await require("./shader-wiring").parameters(first, wave, original, { replace, contains });
     await clickNode(first, "0.01");
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"),
       "inspector ready after gesture undo");
@@ -1272,8 +1273,17 @@ async function verifyShaderGraph(fixtures) {
     try {
       const [left, right] = splits;
       await Promise.all(splits.map(checkToolbar));
+      const version = wave.version;
       await left.evaluate(`(() => {
         document.getElementById("show-palette").click();
+        document.querySelector("[aria-label='Add texture_coords at center']").click();
+      })()`);
+      await Promise.all(splits.map(view => waitFor(() => contains(view, "vec2 texture_coords"), "placed parameter in both splits")));
+      await waitFor(() => left.evaluate(`!!document.querySelector('.node[data-label="vec2 texture_coords"][aria-pressed=true]')`),
+        "focused parameter in the originating split");
+      assert.equal(wave.version, version, "shared parameter placement leaves the GLSL version intact");
+      await left.evaluate(`(() => {
+        if (document.getElementById("palette").hidden) document.getElementById("show-palette").click();
         document.querySelector("[aria-label='Add Float Constant at center']").click();
       })()`);
       await Promise.all(splits.map(view => waitFor(() => contains(view, "Float Constant"), "draft in both splits")));

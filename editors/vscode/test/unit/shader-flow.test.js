@@ -1003,3 +1003,81 @@ test("picker and controller reject indirect cycles and inherited stage conflicts
   wire(pixel, normalize);
   assert.equal(ports().outputs.get(other + ":out").stage, "pixel");
 });
+
+test("Shader Parameters follows declared names, stage scope, helper inputs and shadowed uniforms", () => {
+  const { parameterRows } = require("../../src/shader-graph/webview/shader-parameters");
+  const { paletteGroups, accepts } = require("../../src/shader-graph/webview/palette");
+  const nodes = [
+    { uniform: { name: "clock", type: "number", external: true, shadowed: [5], connectable: true } },
+    { function: { name: "effect", ports: [{ name: "tint", type: "vec4" }] } },
+    { kind: "parameter_declaration", parameterIndex: 0, socket: { stage: "pixel", owner: 1 } },
+    { function: { name: "position", ports: [{ name: "matrix", type: "mat4" }] } },
+    { kind: "parameter_declaration", parameterIndex: 0, socket: { stage: "vertex", owner: 3 } },
+    { function: { name: "curve", ports: [{ name: "clock", type: "float" }, { name: "result", role: "out" }] } },
+    { kind: "parameter_declaration", parameterIndex: 0, socket: { stage: "helper", owner: 5 } },
+    { kind: "parameter_declaration", parameterIndex: 1, socket: { stage: "helper", owner: 5 } },
+    { uniform: { name: "mask", type: "Image", external: false, shadowed: [] } },
+    { kind: "parameter_declaration", parameterIndex: 0 },
+  ].map((node, i) => ({ ...node, id: "n" + i, key: "key" + i }));
+  const names = scope => parameterRows(nodes, scope).map(([, name]) => name);
+  assert.deepEqual(names(), ["tint", "matrix", "clock", "mask"]);
+  assert.deepEqual(names(1), ["tint", "clock"]);
+  assert.deepEqual(names(3), ["matrix", "clock"]);
+  assert.deepEqual(names(5), ["clock"]);
+  assert.equal(parameterRows(nodes, 5)[0][0], "parameter:n6");
+  const rows = parameterRows(nodes);
+  assert.deepEqual(paletteGroups([], "nodes", rows)[0], ["Shader Parameters", rows]);
+  assert(!paletteGroups([], "effects", rows).some(([name]) => name === "Shader Parameters"));
+  assert(!accepts({ floatOwner: 1 }, rows[0][0], nodes));
+  nodes[1].function.ports[0].name = "baseColor";
+  nodes.push({ ...nodes[0], id: "duplicate", key: "other" });
+  assert.deepEqual(names(), ["baseColor", "matrix", "mask"]);
+  assert.deepEqual(parameterRows([]), []);
+});
+
+test("placing an unused input keeps one authored card, exact channels and stable positions", () => {
+  const nodes = [
+    { id: "clock", kind: "declaration", uniform: { name: "clock", type: "number", shadowed: [] } },
+    { id: "effect", kind: "function_definition", function: { name: "effect",
+      ports: [{ name: "color", type: "vec4" }, { name: "screen", type: "vec2" }] } },
+    { id: "color", kind: "parameter_declaration", parent: 1, parameterIndex: 0,
+      socket: { owner: 1, stage: "pixel", type: "vec4" } },
+    { id: "screen", kind: "parameter_declaration", parent: 1, parameterIndex: 1,
+      socket: { owner: 1, stage: "pixel", type: "vec2" } },
+    { id: "return", kind: "return_statement", parent: 1 },
+    { id: "read", kind: "identifier", parent: 4, socket: { boundary: true, stage: "pixel",
+      type: "vec4", input: true, flow: [2, "out"] } },
+  ].map(node => ({ ...node, key: node.id }));
+  const show = (positions, scope) => projectFlow({ nodes, scope, layout: { positions, collapsed: [] } });
+  const screen = { x: 20, y: -115 };
+  assert(!show({}).nodes.some(node => node.id === "screen"));
+  const point = show({ screen }).nodes.find(node => node.id === "screen").position;
+  const graph = show({ screen, color: { x: -240, y: 80 }, clock: { x: 110, y: 155 } });
+  assert.deepEqual(graph.nodes.find(node => node.id === "screen").position, point);
+  const card = graph.nodes.find(node => node.id === "color");
+  assert(card.draggable, "loose GLSL files allow session placement");
+  assert.deepEqual(card.data.outputs.map(port => port.id), ["r", "g", "b", "a", "out"]);
+  assert.equal(graph.nodes.filter(node => node.id === "color").length, 1);
+  assert(!graph.nodes.some(node => node.id === "read"));
+  assert(graph.edges.some(edge => edge.source === "color" && edge.sourceHandle === "out" && edge.targetHandle === "read"));
+  assert(!show({}, 1).nodes.some(node => node.id === "clock"));
+  assert(show({ clock: point }, 1).nodes.some(node => node.id === "clock"));
+});
+
+test("numeric suffixes distinguish authored input cards without guessing duplicate names", () => {
+  const { assignKeys } = require("../../src/shader-graph/layout-keys");
+  const { parameterRows } = require("../../src/shader-graph/webview/shader-parameters");
+  const source = "vec2 uv0, vec2 uv1";
+  const nodes = [
+    { kind: "function_definition", start: 0, end: source.length, function: { name: "effect",
+      ports: [{ name: "uv0", type: "vec2" }, { name: "uv1", type: "vec2" }] } },
+    ...[0, 1].map(i => ({ id: String(i), parent: 0, kind: "parameter_declaration", start: 10 * i, end: 10 * i + 8,
+      parameterIndex: i, socket: { owner: 0, stage: "pixel" } })),
+  ];
+  assignKeys(nodes, source);
+  assert.deepEqual(parameterRows(nodes).map(([, name]) => name), ["uv0", "uv1"]);
+  assert.notEqual(nodes[1].key, nodes[2].key);
+  nodes.push({ ...nodes[1], id: "duplicate" });
+  assignKeys(nodes, source);
+  assert.deepEqual(parameterRows(nodes).map(([, name]) => name), ["uv1"]);
+});

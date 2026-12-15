@@ -116,15 +116,19 @@ class ShaderGraphDocument {
   async initializeLayout() {
     try {
       this.location = await layoutLocation(this.document.uri, this.getClient);
-      await this.reloadLayout();
+      await this.reloadLayout(true);
     } catch {
       // Loose files and unavailable servers still get automatic layout.
     }
   }
 
-  async reloadLayout() {
+  async reloadLayout(initial = false) {
     await this.write.catch(() => {});
-    this.layout = await readLayout(this.location);
+    const layout = await readLayout(this.location);
+    // Publish the initial layout capability even when there is no file.
+    // Ignore the watcher echo of our own writes during a second drag.
+    if (!initial && JSON.stringify(layout) === JSON.stringify(this.layout)) return;
+    this.layout = layout;
     this.publish();
   }
 
@@ -238,7 +242,7 @@ class ShaderGraphDocument {
     }
   }
 
-  publish() {
+  publish(origin, placedParameter) {
     const snapshot = this.snapshot;
     if (!snapshot || snapshot.documentVersion !== this.document.version) return;
     const sourceText = this.document.getText();
@@ -279,6 +283,7 @@ class ShaderGraphDocument {
         layout: this.layout,
         canSaveLayout: !!this.location && vscode.workspace.isTrusted,
         reveal: this.pendingReveal,
+        placedParameter: panel === origin ? placedParameter : undefined,
       });
     }
     if ([...this.panels.values()].some(state => state.ready)) this.pendingReveal = undefined;
@@ -545,7 +550,7 @@ class ShaderGraphDocument {
       this.post(panel, { type: "selection", id: node.id, documentVersion: version,
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
-      await this.saveLayout(node, message);
+      await this.saveLayout(node, message, panel);
     } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
@@ -647,12 +652,16 @@ class ShaderGraphDocument {
     }
   }
 
-  async saveLayout(node, message) {
+  async saveLayout(node, message, panel) {
     await this.layoutReady;
-    if (!this.location || !node.key || !vscode.workspace.isTrusted) return;
+    const shared = this.location && vscode.workspace.isTrusted;
+    const parameter = node.uniform || (node.kind === "parameter_declaration" && node.socket);
+    if (!node.key || (!shared && !parameter) || (message.placeParameter && !parameter)) return;
     const { x, y, collapsed } = message;
     this.write = this.write.catch(() => {}).then(async () => {
-      const layout = migrateKeys(await readLayout(this.location), this.layoutAliases);
+      // Loose files can place parameters for the open document's lifetime.
+      const layout = shared ? migrateKeys(await readLayout(this.location), this.layoutAliases) : this.layout;
+      if (message.documentVersion !== this.document.version) return;
       if (typeof collapsed === "boolean") {
         const groups = new Set(layout.collapsed);
         if (collapsed) groups.add(node.key);
@@ -661,9 +670,10 @@ class ShaderGraphDocument {
       } else if ([x, y].every(value => Number.isInteger(value) && Math.abs(value) <= 2000)) {
         layout.positions[node.key] = { x, y };
       } else return;
-      await writeLayout(this.location, layout);
+      if (shared) await writeLayout(this.location, layout);
       this.layout = layout;
-      this.publish();
+      const focus = message.placeParameter && message.documentVersion === this.document.version;
+      this.publish(panel, focus ? node.id : undefined);
     });
     return this.write;
   }

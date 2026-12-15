@@ -166,6 +166,28 @@ function place(operation, position, version, centered = false) {
     canvas.center(position.boundary.id);
     return;
   }
+  if (operation.startsWith("parameter:")) {
+    const id = operation.slice("parameter:".length);
+    const node = controls.nodes.find(item => item.id === id);
+    if (!node?.key) return report("The shader changed. Choose the parameter again.");
+    // Project once with the declaration visible to measure its automatic
+    // origin. Save only the offset, using the same layout as a card drag.
+    const layout = { ...controls.layout, positions: { ...controls.layout.positions, [node.key]: { x: 0, y: 0 } } };
+    const projected = projectFlow({ ...controls, layout, syntax: false });
+    const card = projected.nodes.find(item => item.id === id);
+    if (!card) return report("Choose a parameter in the current function.");
+    const items = projected.nodes.filter(item => item !== card);
+    items.push(...canvas.items().filter(item => item.type === "draft"));
+    if (code) items.push({ position: code.position, width: 336, height: code.collapsed ? 72 : 204 });
+    position = freePosition(items, position, cardWidth, card.height);
+    const x = Math.round(position.x - card.position.x);
+    const y = Math.round(position.y - card.position.y);
+    if (Math.max(Math.abs(x), Math.abs(y)) > 2000) return report("Place the parameter closer to the graph.");
+    controls.syntax = false;
+    document.getElementById("syntax").setAttribute("aria-pressed", "false");
+    send("layout", { id, documentVersion: version, x, y, placeParameter: true });
+    return;
+  }
   if (centered) {
     const items = canvas.items().slice();
     if (operation === "preview") position = freePosition(items, position, 336, 204);
@@ -724,7 +746,7 @@ window.addEventListener("message", ({ data }) => {
       draft = undefined;
       if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
       else if (data.truncated) report("Showing part of this large shader.");
-      render(data.reveal);
+      render(data.reveal, false, data.placedParameter);
       showApplied();
       if (stale) report("The shader changed. The active field was refreshed.");
       break;

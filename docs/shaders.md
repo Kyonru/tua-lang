@@ -214,6 +214,27 @@ local constant when all its arguments are float literals. Tua keeps calls
 that depend on runtime values in place. Use **Syntax** to inspect the source
 tree, including declaration details and individual arguments.
 
+### Use the parameters declared in your shader
+
+Press **Shift+A** and expand **Shader Parameters** under **All** or **Nodes**.
+The names and types follow your unsaved GLSL. Drag a row to empty canvas or
+search by name, type or `extern` and press **Enter**. Placing an input moves
+its existing card or reveals an unused input. It keeps the declaration and
+its wires intact. In a project, positions use the optional layout file.
+Loose shaders keep placements while the document is open.
+
+Try this with `examples/features/src/assets/wave.glsl`. Drag `texture` and
+`texture_coords` from **Shader Parameters**. Connect their **Image** and
+**vec2** outputs to **Texture** and **UV** on a **Sample Texture** draft.
+Connect its **RGBA** output to **Fragment Output → Color** to replace the
+wave with a direct sample. Undo to restore the wave.
+
+The full graph lists typed `effect` and `position` inputs and global bindings.
+Focus a helper in **Subgraphs** to see its own inputs and available globals.
+Ambiguous bindings and inputs that cannot be wired safely may be absent.
+Use **Syntax** to inspect their declarations. **LÖVE Inputs** remains
+available for engine values and operations such as **Texture Color**.
+
 ### Use LÖVE inputs
 
 Press **Shift+A** and search for **LÖVE Inputs**. Drag a card onto the

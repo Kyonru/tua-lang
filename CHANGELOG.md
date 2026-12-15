@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drag named shader inputs, externs and uniforms from **Shader Parameters**
+  in the Shader Graph palette. Placing an input reuses its declaration and
+  leaves the GLSL untouched. The list follows unsaved edits and function scope.
+
 - Remove the blue boxes around Shader Graph palette rows and toolbar buttons
   while retaining keyboard focus outlines and high-contrast borders.
 

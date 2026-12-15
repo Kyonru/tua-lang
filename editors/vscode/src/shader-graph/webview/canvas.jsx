@@ -7,6 +7,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { rgb, recolor, checked } from "./values";
+import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
 import { DraftCard, CodeCard, socketProps } from "./canvas-cards.jsx";
 
@@ -57,7 +58,9 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const from = useConnection(connection => connection.fromNode?.id);
   const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
-  const output = Boolean(isConnectable && (node.socket?.input || data.outputSource || data.coordinate || data.helperOwner != null && node.kind === "parameter_declaration" || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const output = Boolean(isConnectable && (node.socket?.input || data.outputSource || data.coordinate
+    || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform)
+    || ((node.numeric || boolean || data.builtin) && node.wire)));
   const outputLabel = data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"

@@ -433,6 +433,11 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   gap: 8px;
   padding-left: 8px;
 }
+#palette-items [data-binding] .palette-glyph {
+  flex-basis: 44px;
+  color: var(--vscode-textLink-foreground);
+  font-size: 10px;
+}
 #palette-items [data-stage]::after {
   content: attr(data-stage);
   margin-left: auto;

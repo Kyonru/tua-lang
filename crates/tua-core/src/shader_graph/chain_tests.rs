@@ -350,6 +350,48 @@ fn split_channel_into_a_checked_helper_input_preserves_the_call() {
 }
 
 #[test]
+fn stage_parameter_sockets_use_the_declared_names_and_preserve_scope() {
+    let source = "extern number time;
+vec4 effect(vec4 tint, Image atlas, vec2 uv, vec2 pixel) {return vec4(0.5);}
+vec4 position(mat4 transform, vec4 pos) {return transform * pos;}";
+    let graph = shader_graph(source, None).unwrap();
+    let wire = |declaration: &str, output: &str| {
+        let n = graph
+            .nodes
+            .iter()
+            .find(|n| n.kind == "parameter_declaration" && &source[n.bytes.clone()] == declaration)
+            .unwrap();
+        assert!(n.socket.is_some(), "{declaration}");
+        json!({"root":{"from":n.id,"output":output},"nodes":[]})
+    };
+    for (decl, port, expression) in [
+        ("vec4 tint", "r", "tint.r"),
+        ("vec2 uv", "x", "uv.x"),
+        ("vec2 pixel", "y", "pixel.y"),
+    ] {
+        assert_eq!(
+            apply(source, "0.5", wire(decl, port)).unwrap(),
+            source.replace("0.5", expression)
+        );
+    }
+    assert_eq!(
+        apply(source, "vec4(0.5)", wire("vec4 tint", "out")).unwrap(),
+        source.replace("vec4(0.5)", "tint")
+    );
+    assert!(apply(source, "vec4(0.5)", wire("vec4 pos", "out")).is_err());
+    assert!(apply(source, "vec4(0.5)", wire("mat4 transform", "out")).is_err());
+    let sample = json!({"root":{"from":"draft-1","output":"out"}, "nodes":[{
+        "id":"draft-1","operation":"sampleTexture","links":{
+            "texture":wire("Image atlas", "out")["root"], "uv":wire("vec2 pixel", "out")["root"]
+        }
+    }]});
+    assert_eq!(
+        apply(source, "vec4(0.5)", sample).unwrap(),
+        source.replace("vec4(0.5)", "Texel(atlas, pixel)")
+    );
+}
+
+#[test]
 fn coordinate_channels_and_local_reads_keep_their_authored_endpoints() {
     let source = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
     let graph = shader_graph(source, None).unwrap();

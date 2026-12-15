@@ -153,7 +153,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   const focus = nodes[scope];
   const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
   const hasCode = nodes.some(node => node.kind !== "comment");
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
+    if (!syntax && focus && node.uniform && layout.positions[node.key] && index < scope
+        && !node.uniform.shadowed.includes(scope)) imports.add(index);
     if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
       imports.add(node.uniformSource);
     }
@@ -162,10 +164,13 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   }
   nodes.forEach((node, index) => {
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
-    if (!syntax && node.kind === "parameter_declaration" && node.socket?.stage === "pixel") {
+    if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
+      // Keep ordinary stage reads compact until the user places their
+      // declaration. Coordinate cards already share X and Y by default.
+      if (node.socket.type !== "vec2" && !layout.positions[node.key]) return;
       const owner = byIndex.get(node.socket.owner);
       const port = owner?.node.function?.ports[node.parameterIndex];
-      if (!port || owner.collapsed) return;
+      if (!port || (owner.collapsed && !layout.positions[node.key])) return;
       const entry = { node, title: port.name, category: "Input", family: "Input · " + port.type,
         sourceIndex: index, children: [], depth: 1, documentVersion, coordinate: true,
         aliases: [], expanded: expandedInputs.has(node.key || node.id) };
@@ -544,7 +549,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   function card(entry) {
     const { node, origin, height, handles } = entry;
     const offset = node.key && layout.positions[node.key];
-    entry.canPosition = Boolean(canSaveLayout && node.key);
+    entry.canPosition = Boolean(node.key && (canSaveLayout || entry.uniform || entry.coordinate || entry.helperOwner != null && node.kind === "parameter_declaration"));
     return {
       id: node.id, type: "shader", width, height, handles, measured: { width, height },
       position: { x: origin.x + (offset?.x || 0), y: origin.y + (offset?.y || 0) },
@@ -557,13 +562,17 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     const binding = byIndex.get(entry.node.wire?.binding);
     return !binding?.node.wire?.name || syntax;
   }).map(card);
+  // Keep the established automatic slots for read coordinates. Extra
+  // palette inputs use the stage as a fixed reference for their offsets,
+  // so placing them in a different order cannot reflow earlier drops.
   for (const entry of coordinates.values()) {
     const owner = byIndex.get(entry.node.socket.owner);
-    if (!entry.anchor && !entry.aliases.length) continue;
-    const first = owner.children[0];
-    if (!first) continue;
+    const automatic = entry.node.socket.type === "vec2" && (entry.anchor || entry.aliases.length);
+    if (!automatic && !layout.positions[entry.node.key]) continue;
+    const first = owner.children[0] || owner;
     const target = { position: first.origin, data: first };
-    entry.origin = inputPosition(flowNodes, target, undefined, entry.height);
+    entry.origin = automatic ? inputPosition(flowNodes, target, undefined, entry.height)
+      : { x: first.origin.x - width - 60, y: first.origin.y };
     flowNodes.push(card(entry));
   }
   for (const entry of splits) {
