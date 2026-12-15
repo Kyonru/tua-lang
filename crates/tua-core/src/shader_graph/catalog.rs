@@ -63,6 +63,7 @@ fn build() -> Vec<Operation> {
                 }));
                 Port {
                     id: if output && !spec.contains(',') { "out".into() } else { match label {
+                        "UV - .5" => "centered".into(),
                         "+Angle" => "plus".into(), "-Angle" => "minus".into(), "Opposite +Angle" => "oppositeplus".into(),
                         _ => label.replace(' ', "").to_ascii_lowercase(),
                     } },
@@ -80,7 +81,7 @@ fn build() -> Vec<Operation> {
         };
         Operation {
             id, title, category, stage, inputs, outputs, love: None, wire_input, constant,
-            pure: !matches!(id, "sampleTexture" | "textureColor"),
+            pure: !matches!(id, "sampleTexture" | "textureColor" | "outline2D" | "maskedWaterDisplace" | "chromaticAberration"),
         }
     };
     let mut add = |id, title, category, stage, inputs, outputs| items.push(operation(id, title, category, stage, inputs, outputs));
@@ -195,6 +196,21 @@ fn build() -> Vec<Operation> {
     add("polarCoordinates", "Polar Coordinates", "UV", "pixel", "UV:vec2=uv", "Polar:vec2");
     add("zoomUV", "Zoom UV", "UV", "pixel", "UV:vec2=uv,Zoom:float=0.5", "UV:vec2");
     add("flipUV", "Flip UV", "UV", "pixel", "UV:vec2=uv", "Flip X:vec2,Flip Y:vec2,Flip XY:vec2");
+    add("textureStrength", "Texture Strength", "Effect", "pixel", "Color:vec4=texel,Power:float=1.0,Strength:float=1.0", "RGBA:vec4");
+    add("opacity2D", "Opacity", "Effect", "pixel", "Color:vec4=texel,Opacity:float=0.5", "RGBA:vec4");
+    add("centeredUV", "Centered UV", "Effect", "pixel", "UV:vec2=uv", "UV - .5:vec2,Dist");
+    add("fresnel2D", "Fresnel / Rim 2D", "Effect", "pixel", "UV:vec2=uv,Power:float=2.0,Intensity:float=1.0", "Mask");
+    add("outline2D", "Sprite Outline", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Thick:float=1.0,Outline:vec4=black", "RGBA:vec4");
+    add("waveDistort", "Wave Distort", "Effect", "pixel", "UV:vec2=uv,Time,Amp:float=0.01,Freq:float=20.0,Speed:float=0.1", "UV:vec2");
+    add("waterDisplace", "Water Displace", "Effect", "pixel", "UV:vec2=uv,Time,Speed:float=0.5,Amp:float=0.02,Scale:float=8.0", "UV:vec2");
+    add("maskedWaterDisplace", "Masked Water", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Time,Speed:float=0.5,Amp:float=0.02,Scale:float=8.0,Mask:float=0.5", "RGBA:vec4");
+    add("waterNoiseUV", "Water Noise UV", "Effect", "pixel", "UV:vec2=uv,Time,Noise W:float=64.0,Sprite W:float=65.0,Speed:float=0.05", "Noise UV:vec2");
+    add("waterDisplaceV2", "Water Displace V2", "Effect", "pixel", "UV:vec2=uv,Noise:vec4=gray,Amp:float=0.05", "UV:vec2");
+    add("dissolve2D", "Dissolve", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Cut:float=0.4,Soft:float=0.05,Edge:vec4=red", "RGBA:vec4");
+    add("hitFlash", "Hit Flash", "Effect", "pixel", "Color:vec4=texel,Flash:vec4=1.0,Amount:float=0.5", "RGBA:vec4");
+    add("vignette", "Vignette", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Power:float=0.8,Soft:float=0.3", "RGBA:vec4");
+    add("pixelate", "Pixelate", "Effect", "pixel", "UV:vec2=uv,Amount:float=4.0", "UV:vec2");
+    add("chromaticAberration", "Chromatic Aberration", "Effect", "pixel", "UV:vec2=uv,Amount:float=0.01,Offset:vec2", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

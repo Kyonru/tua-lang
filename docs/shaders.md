@@ -548,6 +548,27 @@ turns shifted by 0.5. At the center it returns (0, 0.5).
 mode determines what happens outside the unit square. These pixel nodes use
 the effect's texture coordinates until you connect a different vec2.
 
+### Pixel effects
+
+**Texture Strength** scales RGB and raises alpha to the supplied Power plus
+one. **Opacity** changes only alpha. **Hit Flash** and **Vignette** keep
+alpha. **Dissolve** uses Cut and Soft to reveal a noise pattern with a colored
+edge. Unwired Color inputs sample the sprite at the effect's original UV.
+
+**Centered UV** gives both the signed offset and its length. **Fresnel / Rim
+2D** makes a radial mask. **Pixelate** uses the render target dimensions on
+each axis. **Sprite Outline** samples eight neighbors at a screen-pixel
+distance using UV derivatives. **Chromatic Aberration** shifts red and blue
+in opposite directions around the offset center. The generated sprite
+argument follows the Image parameter even when you rename it.
+
+Connect a time uniform to **Wave Distort** or **Water Displace** for motion.
+**Masked Water** keeps the original color if either alpha falls below Mask.
+For a separate noise image, wire **Water Noise UV** to **Sample Texture**,
+connect an Image extern to Texture and send its RGBA to **Water Displace V2
+→ Noise**. Feed the resulting UV into the sprite sampler. Changing Noise W
+or Sprite W changes the repeat rate.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

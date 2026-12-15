@@ -532,6 +532,7 @@ impl Planner<'_> {
                     "green" => "vec4(0.0, 1.0, 0.0, 1.0)".into(),
                     "blue" => "vec4(0.0, 0.0, 1.0, 1.0)".into(),
                     "uv" => inputs[2].clone(),
+                    "texel" => format!("Texel({}, {})", inputs[1], inputs[2]),
                     number if input.ty == "float" => number.to_owned(),
                     number => format!("{}({number})", input.ty),
                 }
@@ -552,6 +553,14 @@ impl Planner<'_> {
             .definitions
             .resolve(op.id, self.graph, before, &mut self.names)?
         {
+            // The sprite belongs to the enclosing effect. Pass it explicitly
+            // so the ordinary GLSL helper also works with renamed parameters.
+            if matches!(
+                op.id,
+                "outline2D" | "maskedWaterDisplace" | "chromaticAberration"
+            ) {
+                args.push(inputs[1].clone());
+            }
             if op.outputs.len() > 1 {
                 let mut results = BTreeMap::new();
                 for port in op.outputs.iter().skip(1) {

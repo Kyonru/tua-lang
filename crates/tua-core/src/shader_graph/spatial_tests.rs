@@ -30,6 +30,7 @@ fn probe(out: &mut String, id: &str, result: &str, values: Value, uv: &str, expe
 }
 
 pub(super) fn fixtures(out: &mut String) {
+    effects(out);
     let corner = "vec2(0.25, 0.75)";
     for (id, result, values, expected) in [
         ("tilingOffset", "out", json!({}), [0.25, 0.75]),
@@ -71,4 +72,105 @@ fn spatial_results_reparse_with_their_operation_and_stage_bindings() {
     let two = insert(&one, "coords", "rotateUV").unwrap();
     assert_eq!(two.matches("vec2 tuaRotateUV(").count(), 1);
     assert!(two.contains("/* keep */ tuaRotateUV(tuaRotateUV(coords, 0.5), 0.5)"));
+}
+
+fn effects(out: &mut String) {
+    let p = "vec2(0.75, 0.5)";
+    probe(out, "centeredUV", "centered", json!({}), p, &[0.25, 0.0]);
+    probe(out, "centeredUV", "dist", json!({}), p, &[0.25]);
+    probe(
+        out,
+        "fresnel2D",
+        "out",
+        json!({"intensity":"0.5"}),
+        p,
+        &[0.125],
+    );
+    probe(
+        out,
+        "textureStrength",
+        "out",
+        json!({"strength":"0.45"}),
+        p,
+        &[0.45, 0.45, 0.45, 1.0],
+    );
+    probe(
+        out,
+        "opacity2D",
+        "out",
+        json!({"opacity":"0.375"}),
+        p,
+        &[1.0, 1.0, 1.0, 0.375],
+    );
+    probe(
+        out,
+        "vignette",
+        "out",
+        json!({"soft":"1.0"}),
+        "vec2(0.0)",
+        &[0.2, 0.2, 0.2, 1.0],
+    );
+    probe(
+        out,
+        "dissolve2D",
+        "out",
+        json!({}),
+        "vec2(0.0)",
+        &[1.0, 1.0, 1.0, 0.0],
+    );
+    probe(
+        out,
+        "waveDistort",
+        "out",
+        json!({"freq":"0.0","amp":"0.2"}),
+        p,
+        &[0.75, 0.57],
+    );
+    probe(
+        out,
+        "waterNoiseUV",
+        "out",
+        json!({"noisew":"100.0","spritew":"200.0","time":"1.0"}),
+        p,
+        &[0.6, 0.1],
+    );
+    probe(
+        out,
+        "waterDisplaceV2",
+        "out",
+        json!({"amp":"0.2"}),
+        p,
+        &[0.60858, 0.35858],
+    );
+    probe(
+        out,
+        "waterDisplace",
+        "out",
+        json!({"amp":"0.1","scale":"4.0"}),
+        "vec2(0.25,0.5)",
+        &[0.15 + 0.2 * 232.0 / 251.0, 0.4 + 0.2 * 172.0 / 251.0],
+    );
+    for id in [
+        "outline2D",
+        "maskedWaterDisplace",
+        "chromaticAberration",
+        "hitFlash",
+    ] {
+        probe(out, id, "out", json!({}), p, &[1.0; 4]);
+    }
+}
+
+#[test]
+fn edited_water_dependency_and_versioned_name_stay_distinct() {
+    let first = insert(PIXEL, "c", "maskedWaterDisplace").unwrap();
+    let edited = first.replace("0.73", "0.82");
+    assert!(insert(&edited, "c", "maskedWaterDisplace").is_err());
+    let (definitions, _) = edited.split_once("vec4 effect").unwrap();
+    let next = insert(&format!("{definitions}{PIXEL}"), "c", "maskedWaterDisplace").unwrap();
+    assert!(next.contains("0.82"));
+    assert!(next.contains("vec2 sampleUV = tuaWaterDisplace2("));
+    assert!(next.contains("tuaMaskedWaterDisplace2(c, uv,"));
+    let v2 = insert(&PIXEL.replace("uv", "coords"), "coords", "waterDisplaceV2").unwrap();
+    let next = insert(&v2, "coords", "waterDisplaceV2").unwrap();
+    assert_eq!(next.matches("vec2 tuaWaterDisplaceV2(").count(), 1);
 }

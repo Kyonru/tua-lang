@@ -14,6 +14,7 @@ static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     for code in [
         include_str!("color.glsl"),
         include_str!("composite.glsl"),
+        include_str!("effect.glsl"),
         include_str!("uv.glsl"),
     ]
     .into_iter()
@@ -52,7 +53,7 @@ fn calls_declared(code: &str, names: &BTreeSet<&str>) -> bool {
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .next()
             .unwrap();
-        name != "tuaLabColorConvert" && names.contains(name)
+        !matches!(name, "tuaLabColorConvert" | "tuaWaterDisplace") && names.contains(name)
     })
 }
 
@@ -73,9 +74,8 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
         }
         *declarations.entry(&source[n.bytes.clone()]).or_insert(0) += 1;
     }
-    // Scheme definitions depend on a specific earlier conversion. A user
-    // edit to that conversion also invalidates the dependent recipe.
-    let mut conversions = Vec::<String>::new();
+    // A user edit to a dependency invalidates the dependent recipe too.
+    let mut dependencies = BTreeMap::<&str, Vec<String>>::new();
     for n in nodes {
         let Some(f) = n
             .function
@@ -87,32 +87,43 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
         if declarations.get(f.name.as_str()) != Some(&1) {
             continue;
         }
-        let base = f.name.trim_end_matches(|c: char| c.is_ascii_digit());
         if let Some((&id, _)) = RECIPES.iter().find(|(_, r)| {
-            if r.name != base || calls_declared(r.code, &functions) {
+            // Some canonical names already end in a digit (WaterDisplaceV2).
+            if !f
+                .name
+                .strip_prefix(r.name)
+                .is_some_and(|tail| tail.bytes().all(|b| b.is_ascii_digit()))
+                || calls_declared(r.code, &functions)
+            {
                 return false;
             }
             let actual = source[n.bytes.clone()].replace("\r\n", "\n");
             let expected = r.code.replacen(r.name, &f.name, 1);
-            if r.needs_conversion() {
-                conversions
-                    .iter()
-                    .any(|name| expected.replace("tuaLabColorConvert", name) == actual)
+            if let Some(dep) = r.dependency() {
+                dependencies.get(dep).is_some_and(|names| {
+                    names
+                        .iter()
+                        .any(|name| expected.replace(RECIPES[dep].name, name) == actual)
+                })
             } else {
                 expected == actual
             }
         }) {
             f.operation = Some(id);
-            if id == "labColorConvert" {
-                conversions.push(f.name.clone());
-            }
+            dependencies.entry(id).or_default().push(f.name.clone());
         }
     }
 }
 
 impl Recipe {
-    fn needs_conversion(&self) -> bool {
-        self.name != "tuaLabColorConvert" && self.code.contains("tuaLabColorConvert(")
+    fn dependency(&self) -> Option<&'static str> {
+        match self.name {
+            "tuaLabComplementary" | "tuaLabSplitScheme" | "tuaLabDualScheme" => {
+                Some("labColorConvert")
+            }
+            "tuaMaskedWaterDisplace" => Some("waterDisplace"),
+            _ => None,
+        }
     }
 }
 
@@ -165,11 +176,9 @@ impl Definitions {
                 suffix += 1;
             }
             let mut code = recipe.code.replacen(recipe.name, &name, 1);
-            if recipe.needs_conversion() {
-                let conversion = self
-                    .resolve("labColorConvert", graph, before, used)?
-                    .unwrap();
-                code = code.replace("tuaLabColorConvert", &conversion);
+            if let Some(dep) = recipe.dependency() {
+                let dependency = self.resolve(dep, graph, before, used)?.unwrap();
+                code = code.replace(RECIPES[dep].name, &dependency);
             }
             self.code.push(code);
             name

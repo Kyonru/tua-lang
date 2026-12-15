@@ -33,6 +33,48 @@ local function checkLayers()
     print("Color layers passed: left, center and right RGBA")
 end
 
+-- Exercise real derivatives and channel separation on a non-square,
+-- nearest-filtered sprite. The center is transparent and its right
+-- neighbor is a partially transparent green pixel.
+local function checkSpatial()
+    local texture = love.image.newImageData(5, 3)
+    texture:setPixel(1, 1, 0.1, 0.2, 0.9, 1)
+    texture:setPixel(3, 1, 0.2, 0.7, 0.4, 0.6)
+    texture:setPixel(4, 1, 0.8, 0.1, 0.2, 1)
+    local sprite = love.graphics.newImage(texture)
+    sprite:setFilter("nearest", "nearest")
+    local canvas = love.graphics.newCanvas(5, 3)
+    local function render(definitions, expression, x, expected, atlas)
+        local source = definitions .. "\nvec4 effect(vec4 c, Image s, vec2 uv, vec2 sc) { " .. expression .. " }"
+        for _, mobile in ipairs({false, true}) do
+            local valid, message = love.graphics.validateShader(mobile, source)
+            assert(valid, message)
+        end
+        local shader = love.graphics.newShader(source)
+        if atlas then
+            shader:send("tiles", atlas)
+        end
+        love.graphics.setCanvas(canvas)
+        love.graphics.setShader(shader)
+        love.graphics.draw(sprite)
+        love.graphics.setShader()
+        love.graphics.setCanvas()
+        local actual = {canvas:newImageData():getPixel(x, 1)}
+        for i, value in ipairs(expected) do
+            assert(math.abs(actual[i] - value) <= 2 / 255,
+                ("%s at %d channel %d expected %.4f got %.4f"):format(expression, x, i, value, actual[i]))
+        end
+    end
+    local effects = [==[-- EFFECTS]==]
+    render(effects, "return tuaOutline2D(Texel(s,uv),uv,1.0,vec4(0.8,0.4,0.2,0.75),s);", 2, {0.8,0.4,0.2,0.75})
+    render(effects, "return tuaChromaticAberration(uv,0.2,vec2(0.0),s);", 3, {0.8,0.7,0.0,0.6})
+    render(effects, "return tuaMaskedWaterDisplace(vec4(0.3),uv,0.0,0.0,0.0,1.0,0.5,s);", 3, {0.3,0.3,0.3,0.3})
+    render(effects, "return tuaTextureStrength(Texel(s,uv),1.0,0.5);", 3, {0.1,0.35,0.2,0.36})
+    render(effects, "return tuaHitFlash(Texel(s,uv),vec4(1.0),0.5);", 3, {0.6,0.85,0.7,0.6})
+    render(effects, "return vec4(tuaPixelate(uv,2.0),0.0,1.0);", 3, {0.4,0.0,0.0,1.0})
+    print("Spatial sprite readback passed")
+end
+
 local function check()
     local white = love.image.newImageData(1, 1)
     white:setPixel(0, 0, 1, 1, 1, 1)
@@ -40,6 +82,7 @@ local function check()
     local canvas = love.graphics.newCanvas(9, 9)
     love.graphics.setBlendMode("replace", "premultiplied")
     checkLayers()
+    checkSpatial()
     local failures = 0
     for _, case in ipairs(cases) do
         local name, expected, source = unpack(case)

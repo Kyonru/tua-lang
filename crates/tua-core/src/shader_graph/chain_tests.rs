@@ -296,6 +296,19 @@ fn catalog_love_readback() {
                 "labColorConvert" | "labComplementary" | "labSplitScheme" | "labDualScheme" => 1.0,
                 "maskCombine" if output.id != "subtract" => 1.0,
                 "tilingOffset" | "rotateUV" | "twirlUV" | "zoomUV" | "flipUV" => 0.5,
+                "textureStrength"
+                | "opacity2D"
+                | "outline2D"
+                | "maskedWaterDisplace"
+                | "dissolve2D"
+                | "hitFlash"
+                | "vignette"
+                | "chromaticAberration" => 1.0,
+                "waterNoiseUV" => 0.5 * 65.0 / 64.0,
+                "waveDistort" => 0.5 + 0.01 * 10.0_f64.sin(),
+                "waterDisplace" => 0.5 + (2.0 * 225.0 / 251.0 - 1.0) * 0.02,
+                "waterDisplaceV2" => 0.5 - 0.05 * 0.7071,
+                "pixelate" => 4.0 / 9.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -331,6 +344,7 @@ fn catalog_love_readback() {
     spatial::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
+        .replace("-- EFFECTS", include_str!("effect.glsl"))
         .replace(
             "-- LAYERS",
             include_str!("../../../../examples/features/src/assets/color-layers.glsl"),

@@ -51,6 +51,14 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  opacity2D: "fade alpha",
+  fresnel2D: "edge radial mask",
+  outline2D: "border stroke thickness",
+  waterNoiseUV: "texture noise scroll",
+  waterDisplaceV2: "texture noise distortion",
+  waveDistort: "animated ripple",
+  hitFlash: "damage blink",
+  chromaticAberration: "RGB split fringe",
   tilingOffset: "repeat pan scroll",
   rotateUV: "rotation radians pivot",
   twirlUV: "swirl vortex",

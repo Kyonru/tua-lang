@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add fifteen pixel effects including derivative-based outlines, water distortion and chromatic aberration.
+
 - Add six UV transforms with texture coordinate defaults and separate Flip X, Y and XY wires.
 
 - Multi-output color cards keep labels clear of their inputs and fold temporary output declarations in compact view.
