@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep helper calls that can discard pixels or write output parameters when
+  using Shader Graph Delete or Cut.
+
 - Drag a Shader Graph node by its title onto a matching wire. Move a math
   operation between branches in one undo step, or insert an existing draft
   with its settings intact.

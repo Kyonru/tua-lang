@@ -7,6 +7,25 @@ const UNSAFE: &str =
     "Cannot safely remove this source block. Check its references and side effects in GLSL.";
 const OUTPUT: &str = "Keep the shader output. Connect a replacement before removing this value.";
 
+fn check_effects(source: &str, graph: &ShaderGraph, node: &GraphNode) -> Result<(), &'static str> {
+    // A typed expression can be the input to a call with out/inout parameters
+    // or be evaluated inside an assignment. Never drop a user call or write.
+    if graph.nodes.iter().any(|n| {
+        node.bytes.contains(&n.bytes.start)
+            && (n.macro_invocation
+                || (n.kind == "function_call" && n.builtin.is_none())
+                || matches!(
+                    n.kind,
+                    "assignment_expression" | "update_expression" | "comment"
+                ))
+    }) || source[node.bytes.clone()].contains("++")
+        || source[node.bytes.clone()].contains("--")
+    {
+        return Err(UNSAFE);
+    }
+    Ok(())
+}
+
 fn local(source: &str, graph: &ShaderGraph, n: &GraphNode) -> Result<ShaderPatch, &'static str> {
     let nodes = &graph.nodes;
     let mut decl = n;
@@ -33,6 +52,7 @@ fn local(source: &str, graph: &ShaderGraph, n: &GraphNode) -> Result<ShaderPatch
     ) else {
         return Err(UNSAFE);
     };
+    check_effects(source, graph, value)?;
     let text = &source[decl.bytes.clone()];
     if name.kind != "identifier"
         || text.contains("/*")
@@ -89,21 +109,7 @@ fn replacement(
         return wires::unlink(source, graph, node);
     }
     node.socket.filter(|s| s.input).ok_or(UNSAFE)?;
-    // A typed expression can be the input to a call with out/inout parameters
-    // or be evaluated inside an assignment. Never drop a user call or write.
-    if graph.nodes.iter().any(|n| {
-        node.bytes.contains(&n.bytes.start)
-            && (n.macro_invocation
-                || (n.kind == "function_call" && n.builtin.is_none())
-                || matches!(
-                    n.kind,
-                    "assignment_expression" | "update_expression" | "comment"
-                ))
-    }) || source[node.bytes.clone()].contains("++")
-        || source[node.bytes.clone()].contains("--")
-    {
-        return Err(UNSAFE);
-    }
+    check_effects(source, graph, node)?;
     chain::disconnect(node)
 }
 
@@ -210,6 +216,32 @@ mod tests {
         )
         .is_err());
     }
+    #[test]
+    fn unused_return_does_not_make_a_helper_call_safe_to_delete() {
+        for (helper, call) in [
+            (
+                "float pair(float v, out float k) { k = cos(v); return sin(v); }",
+                "pair(x, k)",
+            ),
+            ("float pulse(float v) { discard; return v; }", "pulse(x)"),
+            (
+                "float pulse(float v) { discard; return v; }",
+                "sin(pulse(x))",
+            ),
+        ] {
+            let decl = format!("float ignored = {call};");
+            let shader = format!("{helper} float f(float x) {{ float k; {decl} return x; }}");
+            let shader = if call.starts_with("pair") {
+                shader.replace("return x;", "return k;")
+            } else {
+                shader
+            };
+            for selection in [call, &decl] {
+                assert_eq!(edit(&shader, &[selection]), Err(UNSAFE), "{selection}");
+            }
+        }
+    }
+
     #[test]
     fn remove_only_an_unused_pure_declaration() {
         let shader = "float f(float x){float k = sin(x); return x;}";

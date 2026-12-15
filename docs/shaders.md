@@ -149,7 +149,9 @@ changes have no document undo history.
 For GLSL, check the affected lines and proposed replacement before confirming.
 Disconnecting a shared scalar keeps its value. Other supported expressions
 use a typed fallback, such as `0.0` for a float. Unused simple locals can be
-removed. Tua refuses unsafe edits, including deleting the stage output,
+removed. Delete and Cut keep locals that call custom helpers, even when
+the return value is unused. The call may write an output or discard the
+pixel. Tua refuses unsafe edits, including deleting the stage output,
 dropping side effects and leaving a declaration's references unresolved.
 Use the source editor for those changes.
 
