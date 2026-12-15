@@ -1270,3 +1270,62 @@ test("Show uses distinguishes repeated identifiers on one line and clips snippet
   assert.deepEqual(snippet(source.indexOf("gain +")), { before: "/* 🌊 */ ", value: "gain", after: " + gain;" });
   assert.deepEqual(snippet(source.lastIndexOf("gain")), { before: "/* 🌊 */ gain + ", value: "gain", after: ";" });
 });
+
+test("selection traces both directions without following siblings at a fork or merge", () => {
+  const { traceConnections } = require("../../src/shader-graph/webview/trace");
+  const nodes = ["uv", "sin", "cos", "sum", "emit", "color"].map(id => ({
+    id, selected: id === "sin", data: { title: id },
+  }));
+  const edges = [["uv", "sin"], ["uv", "cos"], ["sin", "sum"], ["cos", "sum"], ["sum", "emit"], ["color", "emit"]]
+    .map(([source, target]) => ({ source, target, id: source + target, domAttributes: { "data-glsl": "float" } }));
+  const graph = { nodes, edges };
+  const { model, direct } = traceConnections(graph);
+  assert.deepEqual(direct.map(edge => edge.id), ["sinsum", "uvsin"]);
+  assert.deepEqual(model.edges.map(edge => edge.domAttributes["data-trace"]),
+    ["upstream", "other", "downstream", "other", "downstream", "other"]);
+  assert.deepEqual(model.nodes.map(node => node.domAttributes?.["data-trace"]),
+    ["upstream", undefined, undefined, "downstream", "downstream", undefined]);
+  assert(model.edges.every(edge => edge.domAttributes["data-glsl"] === "float"));
+  assert(edges.every(edge => !edge.domAttributes["data-trace"]));
+  assert.equal(traceConnections(graph, { ...edges[0], source: "gone" }).active, undefined);
+  nodes[1].selected = false;
+  assert.equal(traceConnections(graph).model, graph);
+  nodes[1].selected = nodes[2].selected = true;
+  assert.equal(traceConnections(graph).model, graph);
+});
+
+test("stepping follows exactly one socket through a preview and draft without mutating the graph", () => {
+  const { traceConnections } = require("../../src/shader-graph/webview/trace");
+  const nodes = [
+    { id: "uv", selected: true, data: { title: "uv", outputs: [{ id: "x", label: "X" }, { id: "y", label: "Y" }] } },
+    { id: "preview", data: {} },
+    { id: "d", data: { node: { label: "Sine", op: { inputs: [{ id: "angle", label: "Angle" }] } } } },
+  ];
+  const edges = [
+    { id: "tap", source: "uv", sourceHandle: "x", target: "preview" },
+    { id: "pass", source: "preview", target: "d", targetHandle: "d:angle" },
+    { id: "other", source: "uv", sourceHandle: "y", target: "d", targetHandle: "d:angle" },
+    { id: "hidden", source: "uv", target: "missing" },
+  ];
+  const graph = { nodes, edges };
+  const result = traceConnections(graph, edges[0]);
+  assert.equal(result.label, "uv.X → Code Preview");
+  assert.equal(result.direct.length, 2);
+  assert.deepEqual(result.model.edges.map(edge => edge.domAttributes["data-trace"]),
+    ["downstream", "downstream", "other", "other"]);
+  assert.equal(traceConnections(graph, edges[2]).label, "uv.Y → Sine · Angle");
+  nodes[0].selected = false;
+  nodes[2].selected = true;
+  assert.deepEqual(traceConnections(graph, edges[1]).model.edges.map(edge => edge.domAttributes["data-trace"]),
+    ["upstream", "upstream", "other", "other"]);
+  assert.equal(nodes[0].domAttributes, undefined);
+});
+
+test("trace traversal terminates on cyclic and deep projections", () => {
+  const { traceConnections } = require("../../src/shader-graph/webview/trace");
+  const nodes = Array.from({ length: 10000 }, (_, i) => ({ id: String(i), selected: i === 0 }));
+  const edges = nodes.map(({ id }, i) => ({ id, source: id, target: nodes[(i + 1) % nodes.length].id }));
+  const { model } = traceConnections({ nodes, edges });
+  assert(model.edges.every(edge => edge.domAttributes["data-trace"] === "downstream"));
+  assert.equal(model.nodes[0].domAttributes, undefined);
+});

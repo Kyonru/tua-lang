@@ -281,6 +281,11 @@ Wire the new return to the blue channel of the final `vec4`. Use **Detach
 instance** on that second call, open its private helper and change the gain.
 The two calculations still share the `time` extern.
 
+Select **uv** in [subgraphs.glsl](src/assets/subgraphs.glsl). Use `[` and `]`
+to follow X into `signalA` and Y into **Cosine**. Press **Escape** to see
+both paths. Selecting **Cosine** highlights its incoming wire with dashes
+and its downstream path with solid lines.
+
 To build a branch in the original [subgraphs.glsl](src/assets/subgraphs.glsl),
 drag **uv → X** onto empty canvas, type `sine` and press **Enter**. Wire
 the new draft into **Cosine → Angle** to get `cos(sin(uv.x))`. Undo once

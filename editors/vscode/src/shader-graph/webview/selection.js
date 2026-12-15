@@ -83,13 +83,17 @@ function tools(graph, canvas, getIds, choose, move, command) {
     const key = event.key.toLowerCase();
     const shortcut = event.ctrlKey || event.metaKey;
     const arrows = { arrowup: [0, -16], arrowdown: [0, 16], arrowleft: [-24, 0], arrowright: [24, 0] };
+    if (!shortcut && !event.altKey && (key === "[" || key === "]") && canvas.stepTrace(key === "[" ? -1 : 1)) {
+      event.preventDefault();
+      return;
+    }
     if (event.altKey && Object.hasOwn(arrows, key)) move([...getIds()], ...arrows[key]);
     else if (shortcut && key === "a") choose(canvas.items().map(n => n.id));
     else if (shortcut || key === "delete" || key === "backspace") {
       if (!command(key)) return;
     } else if (key === "escape") {
       if (cancel) cancel();
-      else choose([]);
+      else if (!canvas.stepTrace(0)) choose([]);
     } else if (key === " ") {
       held = true;
       update();

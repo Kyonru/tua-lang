@@ -13,7 +13,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
 body { padding: 0; margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 .controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--panel-width, min(26%, 304px)), 60%); min-height: 0; }
-#viewport { overflow: hidden; position: relative; }
+#viewport { overflow: hidden; position: relative; container-type: inline-size; }
 #graph { position: absolute; inset: 0; background: var(--vscode-editor-background); }
 #graph .react-flow {
   --xy-background-color: var(--vscode-editor-background);
@@ -802,3 +802,44 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 #wire-menu.wire-create input:focus + section button:first-child span,
 #wire-menu.wire-create section button:focus-visible span { color: inherit; }
+
+/* Keep socket colors while tracing. Dash patterns carry direction even in
+   high contrast, and the transparent interaction path stays full size. */
+#graph .react-flow__edge[data-trace=other]:not(:hover, .wire-drop-target, .picked-wire) .react-flow__edge-path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1;
+}
+#graph .react-flow__edge:is([data-trace=upstream], [data-trace=downstream]) { opacity: 1; }
+#graph .react-flow__edge:is([data-trace=upstream], [data-trace=downstream]):not(.wire-drop-target, .picked-wire) .react-flow__edge-path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 3;
+}
+#graph .react-flow__edge[data-trace=upstream]:not(.wire-drop-target, .picked-wire) .react-flow__edge-path {
+  stroke-dasharray: 7 4;
+}
+#graph .react-flow__node[data-trace] > .node:not(:focus-within, .diagnostic, .drop-ready) {
+  outline: 1px solid var(--value-color, var(--vscode-focusBorder));
+  outline-offset: 1px;
+}
+#graph .react-flow__node[data-trace=upstream] > .node:not(:focus-within, .diagnostic, .drop-ready) {
+  outline-style: dashed;
+}
+#trace-tools:not([hidden]), #trace-detail:not([hidden]) { display: flex; align-items: center; }
+#trace-tools { border-right: 1px solid var(--vscode-panel-border); padding-right: 3px; }
+#trace-count { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+#trace-detail {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: min(340px, calc(100cqw - 28px));
+  padding: 3px 3px 3px 10px;
+  gap: 5px;
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+  font-size: 12px;
+}
+#trace-detail span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#graph-tools:has(#selection-actions:not([hidden])) #trace-detail { display: none; }

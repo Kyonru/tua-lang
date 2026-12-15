@@ -154,6 +154,88 @@ async function pointerTools(view) {
   return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop };
 }
 
+async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser }) {
+  // The earlier debug-info command leaves a workbench notification over
+  // the bottom-right canvas tools, outside the webview's hit-test area.
+  await vscode.commands.executeCommand("notifications.clearAll");
+  const fixture = [
+    "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)",
+    "{",
+    "    return vec4(sin(uv.x), cos(uv.x), abs(uv.x), uv.y);",
+    "}",
+  ].join("\n");
+  await replace(wave, wave.getText(), fixture);
+  await wait("!!document.querySelector('.node[data-label=\"sin(uv.x)\"]')", "load three users of X");
+  await frames();
+  await click("#fit");
+  const before = wave.version;
+  const geometry = () => run(`
+    return [...document.querySelectorAll(".react-flow__viewport, .react-flow__node")].map(el => el.style.transform);
+  `);
+  const initial = await geometry();
+  const key = async (key, code, windowsVirtualKeyCode) => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await browser.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode });
+    }
+    await frames();
+  };
+  await click('.node[data-label="sin(uv.x)"] strong');
+  assert(await run(`
+    const input = document.querySelector('.coordinate[data-trace=upstream] .react-flow__edge-path');
+    const output = document.querySelector('[data-trace=downstream] .react-flow__edge-path');
+    const other = document.querySelector('.coordinate[data-trace=other]');
+    return input && output && other && getComputedStyle(input).strokeDasharray !== "none"
+      && getComputedStyle(output).strokeDasharray === "none" && getComputedStyle(input).strokeWidth === "3px"
+      && getComputedStyle(other.querySelector("path")).strokeWidth === "1px" && getComputedStyle(input).stroke === getComputedStyle(other.querySelector("path")).stroke
+      && document.querySelectorAll(".react-flow__edge.coordinate[data-trace=upstream]").length === 1
+      && !!document.querySelector('[data-trace=upstream] .node[data-label="vec2 uv"]')
+      && !!document.querySelector('[data-trace=downstream] .node[data-boundary=pixel]');
+  `), "paint the selected path in both directions and retain its type color");
+  await screenshot("trace");
+  await click('.node[data-label="vec2 uv"] strong');
+  const all = "document.querySelectorAll('.coordinate[data-trace=downstream]').length === 4";
+  await wait(all, "all four uses of uv");
+  const labels = [];
+  await key("]", "BracketRight", 221);
+  // A diagnostic refresh republishes the same version while the user is
+  // stepping. It must not return them to the first wire.
+  const diagnostics = vscode.languages.createDiagnosticCollection("trace-test");
+  try {
+    await run(`
+      window.traceRefreshed = false;
+      function observe({ data }) {
+        if (data.type !== "snapshot") return;
+        window.traceRefreshed = true;
+        window.removeEventListener("message", observe);
+      }
+      window.addEventListener("message", observe);
+    `);
+    diagnostics.set(wave.uri, [new vscode.Diagnostic(new vscode.Range(0, 0, 0, 4), "Trace test")]);
+    await wait("window.traceRefreshed", "refresh diagnostics during trace");
+  } finally {
+    diagnostics.dispose();
+  }
+  for (let i = 0; i < 4; i++) {
+    if (i) await click("#trace-next");
+    assert.equal(await run("return document.querySelector('#trace-count').textContent"), (i + 1) + "/4");
+    assert.equal(await run("return document.querySelectorAll('.coordinate[data-trace=downstream]').length"), 1);
+    labels.push(await run("return document.querySelector('#trace-detail span').textContent"));
+  }
+  assert.equal(new Set(labels.filter(label => label.startsWith("uv.X → "))).size, 3, JSON.stringify(labels));
+  assert.equal(labels.filter(label => label.startsWith("uv.Y → ")).length, 1);
+  await click("#trace-prev");
+  assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[2]);
+  await key("[", "BracketLeft", 219);
+  assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[1]);
+  await screenshot("trace-step");
+  await key("Escape", "Escape", 27);
+  await wait(all, "restore all paths");
+  assert(await run("return document.querySelector('.node[aria-pressed=true]').dataset.label === 'vec2 uv'"));
+  assert.deepEqual(await geometry(), initial, "tracing does not move the camera or nodes");
+  assert.equal(wave.version, before, "tracing creates no shader edits");
+  console.log("SHADER_GRAPH_TRACE passed direction, three X users, Y isolation, stepping and stable geometry");
+}
+
 async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
   const { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop } = await pointerTools(view);
   const inspect = () => run(`
@@ -170,6 +252,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
+    await exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser });
+    await undo(original.toString(), "0.01");
+    assert(!wave.isDirty, "one undo removes the fixture after tracing");
     await replace(wave, original.toString(), source);
     await waitFor(() => contains(view, "cos(y)"), "two-result fixture");
     await click("#fit");
@@ -246,7 +331,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       `), "painted wire touches the selected sockets");
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), original, "the shader remains unsaved");
     }
-    const undo = async (text, label, command = "undo") => {
+    async function undo(text, label, command = "undo") {
       await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
       await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
       await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shared text document");
@@ -255,7 +340,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await vscode.commands.executeCommand(command);
       await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
       await frames();
-    };
+    }
     async function checkChannel(channel, receiver) {
       assert(await run(`
         const output = document.querySelector(${JSON.stringify(uv + " .source[data-handleid=" + channel + "]")});

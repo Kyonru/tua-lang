@@ -88,6 +88,7 @@ function revealBinding(node) {
     render(node.start);
   }
   select(node, false);
+  canvas.select(node.id, false);
   requestAnimationFrame(() => canvas.center(node.id));
 }
 
@@ -877,8 +878,8 @@ window.addEventListener("message", ({ data }) => {
         code.pin = trackRange(code.pin, data.edits);
         if (code.tap) code.tap.pin = trackRange(code.tap.pin, data.edits);
         if (code.tap?.branch?.pin) code.tap.branch.pin = trackRange(code.tap.branch.pin, data.edits);
-        canvas.refreshPreview();
       }
+      canvas.select(undefined, false);
       updatePresets();
       palette.update();
       report("Updating shader…", true);

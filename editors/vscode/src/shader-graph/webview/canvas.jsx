@@ -7,6 +7,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { rgb, recolor, checked } from "./values";
+import { traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
@@ -305,14 +306,44 @@ export function createCanvas(element, actions) {
   }
   let model;
   let interactive;
-  function render(focusNode) {
+  let trace;
+  const tools = document.getElementById("trace-tools");
+  const detail = document.getElementById("trace-detail");
+  const count = document.getElementById("trace-count");
+  const next = document.getElementById("trace-next");
+  function stepTrace(delta) {
+    if (!trace || tools.hidden || (!delta && !trace.active)) return false;
+    const { direct, active } = trace;
+    const index = active ? direct.indexOf(active) : delta > 0 ? -1 : 0;
+    const edge = direct[(index + delta + direct.length) % direct.length];
+    if (!delta && detail.contains(document.activeElement)) next.focus();
+    render(false, delta ? edge : undefined);
+    return true;
+  }
+  document.getElementById("trace-prev").onclick = () => stepTrace(-1);
+  next.onclick = () => stepTrace(1);
+  document.getElementById("trace-reset").onclick = () => stepTrace(0);
+  tools.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const delta = { "[": -1, "]": 1, Escape: 0 }[event.key];
+    if (delta != null && stepTrace(delta)) event.preventDefault();
+  };
+  function render(focusNode, branch) {
     if (!model) return;
-    const displayed = actions.withPreview(model);
+    trace = traceConnections(actions.withPreview(model), branch);
+    const { model: displayed, direct, active, label } = trace;
+    tools.hidden = direct.length < 2;
+    detail.hidden = !active;
+    const index = active ? direct.indexOf(active) + 1 + "/" : "";
+    count.textContent = index + direct.length + (active ? "" : " wires");
+    detail.firstElementChild.textContent = active ? label : "";
+    detail.title = label || "";
     root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);
   }
   return {
     items: () => model?.nodes || [],
-    refreshPreview: () => render(false),
+    stepTrace,
+    refreshPreview: () => render(false, trace?.active),
     preserveOrigin(resize) {
       const before = element.getBoundingClientRect();
       resize();
@@ -349,6 +380,8 @@ export function createCanvas(element, actions) {
       return { x: x + node.width + 30, y: y + node.height / 2 + 12 };
     },
     update(projection, version, enabled, view, target, focusNode) {
+      // Validation can publish the same buffer again during a trace.
+      const branch = version === model?.version && activeId === target?.id ? trace?.active : undefined;
       interactive = enabled;
       activeId = target?.id;
       model = { ...projection, version, nodes: projection.nodes.map(item => ({
@@ -365,7 +398,7 @@ export function createCanvas(element, actions) {
         mounted = true;
       }
       pendingReveal = focusNode && activeId;
-      render(focusNode);
+      render(focusNode, branch);
     },
     select(id, focusNode = true) {
       if (!model) return;

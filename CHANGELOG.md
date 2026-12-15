@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Select a Shader Graph card to highlight what feeds it and where its output
+  goes. Step through individual wires with `[` and `]` without moving the canvas.
+
 - Group Shader Graph Controls into collapsible runtime inputs, local defaults
   and textures. Find bindings by name, type, value or line and use **Show uses**
   to jump to individual GLSL references. The Controls panel stays visible in

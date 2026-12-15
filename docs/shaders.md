@@ -282,6 +282,21 @@ canvas and connect its output to a compatible socket. Search by purpose
 For game values such as elapsed time, declare an `extern number time;`
 and update it with `shader:send("time", love.timer.getTime())`.
 
+### Trace a connection
+
+Select one card to highlight its paths through the current graph. **Dashed**
+wires lead into the card and **solid** wires lead out. Thinner wires belong
+to other branches. Each wire keeps its value color.
+
+When the card has several connections, use the arrows beside the wire count
+or press `[` and `]` on the canvas to follow one at a time. The label names
+both ends of the wire. Press **Escape** or close the label to see all the
+paths again. Stepping keeps the selection, zoom and node positions in place.
+
+Try selecting **uv** in `examples/features/src/assets/subgraphs.glsl`. Step
+between **X** feeding `signalA` and **Y** feeding **Cosine**. Select **Cosine**
+to follow its result toward the pixel output.
+
 ### Connect typed sockets
 
 Follow the color of a value from its card to the matching input. Scalar

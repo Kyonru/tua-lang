@@ -148,6 +148,8 @@ Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
 Cards, sockets and wires use amber for scalar numbers, green for `vec2`,
 blue for `vec3` and purple for `vec4`. Each coordinate component is amber.
 Hover a socket to read its type.
+Select a card to highlight its inputs (dashed) and outputs (solid).
+Press `[` or `]` to isolate a connection. **Escape** restores all paths.
 Choose **Locals** on the card to see unchanged channel assignments, or
 **Syntax** to inspect the full declarations and comments.
 Press **Shift+A** and drag a named input from **Shader Parameters** onto

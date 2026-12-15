@@ -2,6 +2,8 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  left: "m15 6-6 6 6 6",
+  right: "m9 6 6 6-6 6",
   more: "M4 12h2m5 0h2m5 0h2",
   pointer: "M5 3l15 10-7 1-3 7z",
   hand: "M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6a1.6 1.6 0 0 1 2-2l2 2z",
@@ -64,6 +66,15 @@ const toolbar = `<header aria-label="Shader Graph">
 </header>`;
 
 const modes = `<div id="graph-tools" role="group" aria-label="Canvas tools">
+  <div id="trace-tools" hidden role="group" aria-label="Trace connections">
+    ${tool("trace-prev", "left", "Previous connection ([)", "", 'aria-keyshortcuts="["')}
+    <span id="trace-count" title="Dashed wires lead in. Solid wires lead out."></span>
+    ${tool("trace-next", "right", "Next connection (])", "", 'aria-keyshortcuts="]"')}
+    <div id="trace-detail" hidden>
+      <span role="status"></span>
+      ${tool("trace-reset", "close", "Show all connections (Escape)")}
+    </div>
+  </div>
   ${tool("mode-select", "pointer", "Select (V) · Drag a box around nodes", "", 'aria-pressed="false"')}
   ${tool("mode-pan", "hand", "Pan (H) · Hold Space to pan", "", 'aria-pressed="true"')}
   <span id="selection-count" aria-live="polite"></span>
