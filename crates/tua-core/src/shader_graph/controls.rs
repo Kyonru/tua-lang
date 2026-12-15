@@ -356,6 +356,14 @@ pub(super) fn edit(
         if declaration.contains(&n.bytes.start) || &source[n.bytes.clone()] != old {
             continue;
         }
+        // A single argument can have the exact range of its argument list.
+        // Check the leaf once and still reject unresolved or shadowed names.
+        if nodes
+            .get(i + 1)
+            .is_some_and(|child| child.parent == Some(i) && child.bytes == n.bytes)
+        {
+            continue;
+        }
         if n.kind != "identifier" || c.uses.binary_search(&i).is_err() {
             return Err(UNSAFE);
         }
@@ -403,6 +411,20 @@ mod tests {
         let mut result = source.to_owned();
         result.replace_range(p.bytes, &p.new_text);
         Ok(result)
+    }
+
+    #[test]
+    fn single_argument_expose_rename_demote_round_trip() {
+        for expr in ["sin(0.5)", "cos( 0.5 )", "vec4(0.5)"] {
+            let src = format!("vec4 f(){{return vec4({expr});}}");
+            let exposed = change(&src, "0.5", "expose", "level", &[]).unwrap();
+            let renamed = change(&exposed, "extern number level;", "rename", "gain", &[]).unwrap();
+            assert_eq!(renamed, exposed.replace("level", "gain"));
+            let local = change(&renamed, "extern number gain;", "demote", "", &["0.75"]).unwrap();
+            assert_eq!(local.trim(), src.replace("0.5", "0.75"));
+        }
+        let shadow = "extern number level; float f(float level){return sin(level);}";
+        assert!(change(shadow, "extern number level;", "rename", "gain", &[]).is_err());
     }
 
     #[test]

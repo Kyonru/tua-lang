@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Shader Graph can rename or demote an exposed value used as a single
+  argument, such as `sin(level)`.
+
 - Shader Graph now applies rapid inline field edits in order and stops
   queued changes when the underlying GLSL changes unexpectedly.
 
