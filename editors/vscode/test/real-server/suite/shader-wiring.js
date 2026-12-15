@@ -65,6 +65,14 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     if (wire) {
       await frames();
       await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('preview-drop')", "highlight the wire under the pointer");
+      // A trackpad can still send wheel events while the button is down.
+      const viewport = () => run("return document.querySelector('.react-flow__viewport').style.transform");
+      const before = await viewport();
+      await browser.send("Input.dispatchMouseEvent", {
+        type: "mouseWheel", x: endX, y: endY, buttons: 1, deltaX: 0, deltaY: 200,
+      });
+      await frames();
+      assert.equal(await viewport(), before, "keep the highlighted wire under the pointer during a drag");
     }
     await mouse("mouseReleased", endX, endY, false);
     await frames();
@@ -110,6 +118,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
   const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
   const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "subgraphs.glsl"), "utf8");
   try {
+    // Backgrounding the test window mid-gesture correctly cancels a drop.
+    // Keep focus in this isolated workbench while driving the pointer.
+    await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
@@ -246,7 +257,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
         return document.querySelectorAll(".react-flow__edge.preview-out").length === 1
           && document.querySelectorAll(".react-flow__edge.preview-wire").length === 1
           && !document.querySelector(${JSON.stringify(other)}).classList.contains("preview-out")
-          && !document.querySelector(".preview-drop, .dragging-preview");
+          && !document.querySelector(".preview-drop, .dragging-preview, #graph.nowheel");
       `), "keep the other branch direct and clear the hover state");
       assert.deepEqual(await geometry(cosine, uv), beforeDrop, "don't move the shader or camera");
       assert.equal(wave.version, dropVersion);

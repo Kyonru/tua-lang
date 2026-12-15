@@ -91,11 +91,16 @@ function wireDrop(graph, snapshot, insert) {
     clear();
     active = undefined;
     graph.classList.remove("dragging-preview");
+    graph.classList.remove("nowheel");
   }
   function begin() {
     end();
     active = snapshot();
-    if (active) graph.classList.add("dragging-preview");
+    if (active) {
+      graph.classList.add("dragging-preview");
+      // React Flow checks this on ancestors before applying trackpad zoom.
+      graph.classList.add("nowheel");
+    }
   }
   function move(event) {
     const point = event.changedTouches?.[0] || event;

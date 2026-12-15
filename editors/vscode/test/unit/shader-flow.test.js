@@ -710,11 +710,13 @@ test("a canceled or stale preview drag clears the highlight and cannot insert a 
     () => ownerDocument.defaultView.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" })),
   ]) {
     drag.begin();
+    assert(graph.classList.contains("nowheel"));
     drag.move(event);
     assert(group.classList.contains("preview-drop"));
     cancel();
     assert.equal(drag.drop(event), false);
     assert(!group.classList.contains("preview-drop"));
     assert(!graph.classList.contains("dragging-preview"));
+    assert(!graph.classList.contains("nowheel"));
   }
 });
