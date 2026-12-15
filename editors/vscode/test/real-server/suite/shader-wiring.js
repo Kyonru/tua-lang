@@ -289,6 +289,18 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   await wait(all, "restore all paths");
   assert(await run("return document.querySelector('.node[aria-pressed=true]').dataset.label === 'vec2 uv'"));
   assert.deepEqual(await geometry(), initial, "tracing does not move the camera or nodes");
+  await click("#trace-next");
+  await wait("document.querySelector('#trace-count').textContent === '1/4'", "step before framing");
+  await click("#frame-branch");
+  await key("]", "BracketRight", 221);
+  await wait("document.querySelector('#trace-count').textContent === '2/4'", "step with Frame focused");
+  await key("[", "BracketLeft", 219);
+  await wait("document.querySelector('#trace-count').textContent === '1/4'", "step back with Frame focused");
+  await key("Escape", "Escape", 27);
+  await wait(all, "Escape after clicking Frame restores all paths");
+  assert(await run("return document.querySelector('#trace-detail').hidden"));
+  await click("#restore-view");
+  assert.deepEqual(await geometry(), initial);
   await click(".react-flow__edge.coordinate", true);
   assert(await run("return !!document.querySelector('.picked-wire')"));
   await key("f", "KeyF", 70);

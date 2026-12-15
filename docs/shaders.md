@@ -308,7 +308,9 @@ paths again. Stepping keeps the selection, zoom and node positions in place.
 
 Press **F** or click **Frame selected branch** beside the pan and select
 tools to fit the highlighted cards in the canvas. Step to one wire first
-to frame only that path. You can also click a wire and press **F** to
+to frame only that path. After clicking **Frame**, use `[` and `]` to keep
+stepping or **Escape** to show all paths without moving focus back to the
+canvas. You can also click a wire and press **F** to
 follow it in both directions. With several cards selected, **F** fits
 just those cards. **Fit** still shows the whole graph.
 

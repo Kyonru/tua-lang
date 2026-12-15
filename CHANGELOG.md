@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Trace shortcuts keep working after clicking **Frame selected branch**.
+
 - Search from an output socket to choose any compatible operand by
   keyboard, including **Subtract → B** and **Divide → B**.
 

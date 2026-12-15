@@ -339,7 +339,8 @@ export function createCanvas(element, actions) {
     api.setViewport(view);
   }
   restore.onclick = restoreView;
-  document.getElementById("frame-branch").onclick = () => frameBranch();
+  const frame = document.getElementById("frame-branch");
+  frame.onclick = () => frameBranch();
   const tools = document.getElementById("trace-tools");
   const detail = document.getElementById("trace-detail");
   const count = document.getElementById("trace-count");
@@ -356,7 +357,9 @@ export function createCanvas(element, actions) {
   document.getElementById("trace-prev").onclick = () => stepTrace(-1);
   next.onclick = () => stepTrace(1);
   document.getElementById("trace-reset").onclick = () => stepTrace(0);
-  tools.onkeydown = event => {
+  // A pointer click leaves focus on Frame, a sibling of the trace tools.
+  // Keep the focus ring there and handle exactly the same trace shortcuts.
+  frame.onkeydown = tools.onkeydown = event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     const delta = { "[": -1, "]": 1, Escape: 0 }[event.key];
     if (delta != null && stepTrace(delta)) event.preventDefault();
