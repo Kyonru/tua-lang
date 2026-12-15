@@ -147,6 +147,14 @@ impl Planner<'_> {
         {
             return Err("Choose an earlier independent value in the same block.");
         }
+        if n.kind == "parameter_declaration" {
+            let port = self.graph.nodes[from.owner]
+                .function
+                .as_ref()
+                .and_then(|f| f.ports.get(n.parameter_index?))
+                .ok_or("Choose an input boundary.")?;
+            return Ok((from.ty, port.name.clone()));
+        }
         let value = &self.source[n.bytes.clone()];
         if n.kind == "identifier"
             && from.input
@@ -210,6 +218,42 @@ impl Planner<'_> {
     ) -> Result<(&'static str, String)> {
         if depth > 24 || !self.visiting.insert(edge.from.clone()) {
             return Err("A draft chain is cyclic or deeper than 24 nodes.");
+        }
+        if let Some(call) = self
+            .graph
+            .nodes
+            .iter()
+            .find(|n| n.id == edge.from && !n.results.is_empty())
+        {
+            let origin = call.socket.ok_or("Choose a typed helper call.")?;
+            let index = if edge.output == "out" {
+                0
+            } else {
+                edge.output
+                    .strip_prefix("result")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .ok_or("Choose a helper output.")?
+            };
+            let result = call.results.get(index).ok_or("Unknown helper output.")?;
+            if origin.block != self.socket.block
+                || origin.statement >= self.socket.statement
+                || self.graph.nodes.iter().any(|n| {
+                    n.kind == "identifier"
+                        && n.bytes.start >= call.bytes.end
+                        && n.bytes.start < self.socket.statement
+                        && self.source[n.bytes.clone()] == result.name
+                        && !n
+                            .socket
+                            .is_some_and(|s| s.input && n.result_source.is_some())
+                })
+            {
+                return Err("Choose a later consumer of an unchanged helper result.");
+            }
+            self.visiting.remove(&edge.from);
+            return Ok((
+                sockets::ty(&result.ty).ok_or("Unsupported result type.")?,
+                result.name.clone(),
+            ));
         }
         let (ty, mut value) = if let Some(draft) = chain.nodes.iter().find(|d| d.id == edge.from) {
             let op = operations()
@@ -415,7 +459,10 @@ pub(super) fn connect(
         .socket
         .filter(|s| s.input)
         .ok_or("Choose a typed input in a complete, straight-line statement.")?;
-    if chain.nodes.len() > 64 || !statement_safe(graph, source, socket.statement) {
+    if chain.nodes.len() > 64
+        || (!statement_safe(graph, source, socket.statement)
+            && !super::subgraph::input_statement(source, graph, target))
+    {
         return Err("Choose at most 64 operations and a statement without side effects.");
     }
     let mut ids = BTreeSet::new();

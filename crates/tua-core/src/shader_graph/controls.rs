@@ -153,7 +153,11 @@ fn literal(ty: &str, value: &str) -> bool {
             .is_ok_and(f32::is_finite)
 }
 
-fn check_name(source: &str, graph: &ShaderGraph, name: &str) -> Result<(), &'static str> {
+pub(super) fn check_name(
+    source: &str,
+    graph: &ShaderGraph,
+    name: &str,
+) -> Result<(), &'static str> {
     const RESERVED:&str="attribute const uniform varying buffer shared coherent volatile restrict readonly writeonly atomic_uint layout centroid flat smooth noperspective patch sample invariant precise break continue do for while switch case default if else subroutine in out inout float double int void bool true false uint lowp mediump highp precision discard return struct extern number Image CubeImage ArrayImage VolumeImage Texel effect position main texture sampler filter sizeof cast namespace using class union enum typedef template this resource goto inline noinline public static input output interface long short half fixed unsigned superp asm common partition active packed row_major then";
     if name.is_empty()
         || name.len() > 96
@@ -180,7 +184,7 @@ fn check_name(source: &str, graph: &ShaderGraph, name: &str) -> Result<(), &'sta
     Ok(())
 }
 
-fn apply(
+pub(super) fn apply(
     source: &str,
     mut edits: Vec<(Range<usize>, String)>,
 ) -> Result<ShaderPatch, &'static str> {

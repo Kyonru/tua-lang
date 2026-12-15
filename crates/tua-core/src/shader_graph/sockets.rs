@@ -138,6 +138,27 @@ pub(super) fn annotate(
         };
         let n = &nodes[i];
         let Some(parent) = n.parent else { continue };
+        if n.kind == "parameter_declaration" && f.helper {
+            if let Some(j) = children[parent].iter().position(|&idx| idx == i) {
+                if let Some(p) = f.ports.get(j).filter(|p| p.role != "out") {
+                    if let Some(&body) = children[owner].last() {
+                        let socket = Socket {
+                            ty: ty(&p.ty).unwrap(),
+                            owner,
+                            stage: "helper",
+                            block: body,
+                            statement: n.bytes.start,
+                            input: false,
+                            binding: None,
+                            boundary: false,
+                        };
+                        nodes[i].parameter_index = Some(j);
+                        nodes[i].socket = Some(socket);
+                    }
+                }
+            }
+            continue;
+        }
         let Some((block, statement)) = wires::context(nodes, i) else {
             continue;
         };
@@ -148,7 +169,10 @@ pub(super) fn annotate(
         let inferred = match n.kind {
             _ if n.numeric || n.kind == "bool_literal" => wires::scalar(token),
             "identifier" if nodes[parent].kind != "function_call" => {
-                if let Some(local) = locals.get(&(owner, token)) {
+                if let Some((call, port)) = n.result_source {
+                    binding = Some(call);
+                    ty(&nodes[call].results[port].ty)
+                } else if let Some(local) = locals.get(&(owner, token)) {
                     local.and_then(|(b, start, t, init)| {
                         if block != b || start >= statement {
                             return None;
@@ -184,6 +208,22 @@ pub(super) fn annotate(
             "binary_expression" if args.len() == 2 => types(args[0])
                 .zip(types(args[1]))
                 .and_then(|(a, b)| binary(n.operator.as_deref()?, a, b)),
+            "function_call" if n.callee.is_some() && args.len() == 2 => {
+                let def = nodes[n.callee.unwrap()].function.as_ref().unwrap();
+                let actual = &children[args[1]];
+                (def.helper
+                    && n.callee.unwrap() < owner
+                    && def.ports.len() == actual.len()
+                    && def.ports.iter().zip(actual).all(|(p, &a)| {
+                        if p.role == "out" {
+                            n.results.iter().any(|r| r.argument == Some(a))
+                        } else {
+                            types(a) == ty(&p.ty)
+                        }
+                    }))
+                .then(|| def.output.as_deref().and_then(ty))
+                .flatten()
+            }
             "function_call" if n.builtin.is_some() && args.len() == 2 => {
                 let name = text(&nodes[args[0]]);
                 children[args[1]]
@@ -200,15 +240,31 @@ pub(super) fn annotate(
         let input = match parent_kind {
             "assignment_expression" => children[parent].last() == Some(&i),
             "declarator" => children[parent].last() == Some(&i) && children[parent].len() == 3,
-            "argument_list" => nodes[parent]
-                .parent
-                .is_some_and(|p| nodes[p].builtin.is_some()),
+            "argument_list" => nodes[parent].parent.is_some_and(|p| {
+                nodes[p].builtin.is_some()
+                    || nodes[p].callee.is_some_and(|idx| {
+                        let def = nodes[idx].function.as_ref().unwrap();
+                        def.helper
+                            && idx < owner
+                            && children[parent]
+                                .iter()
+                                .position(|&j| j == i)
+                                .and_then(|j| def.ports.get(j))
+                                .is_some_and(|port| {
+                                    port.role != "out" && self::ty(&port.ty) == Some(ty)
+                                })
+                    })
+            }),
             "return_statement" => f.output.as_deref().and_then(self::ty) == Some(ty),
             "binary_expression" | "parenthesized_expression" => true,
             _ => false,
-        } && !token.contains("/*")
+        } && (n.callee.is_none() || !n.results.is_empty())
+            && !token.contains("/*")
             && !token.contains("//")
             && !source[statement..].starts_with("const ");
+        if f.helper && n.kind == "identifier" && binding.is_none() {
+            nodes[i].parameter_index = f.inputs.iter().position(|arg| arg == token);
+        }
         nodes[i].socket = Some(Socket {
             ty,
             owner,

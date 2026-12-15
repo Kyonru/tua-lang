@@ -1,0 +1,420 @@
+//! A helper is an ordinary top-level GLSL definition. Node indices and
+//! result bindings only have meaning within the current syntax projection.
+use super::{controls, shader_graph, wires, Function, GraphNode, ShaderGraph, ShaderPatch};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
+
+mod extract;
+mod helpers;
+
+type Result<T> = std::result::Result<T, &'static str>;
+const UNSAFE:&str="Choose a straight-line helper with typed inputs, single writes to out parameters and a final return. Edit complex flow in GLSL.";
+const CALL: &str = "Cannot prove the types and scope of every call. Edit the signature in GLSL.";
+const RECURSIVE: &str = "Use only earlier, non-recursive helpers with unambiguous definitions.";
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Parameter {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub role: String,
+    #[serde(default)]
+    pub default: String,
+}
+
+pub(super) fn value_type(ty: &str) -> bool {
+    matches!(ty, "bool" | "float" | "vec2" | "vec3" | "vec4")
+}
+
+fn literal(ty: &str, value: &str) -> bool {
+    match ty {
+        "float" => {
+            value.len() <= 64
+                && !value.starts_with('+')
+                && wires::scalar(value) == Some("float")
+                && value.parse::<f32>().is_ok_and(f32::is_finite)
+        }
+        "bool" => matches!(value, "true" | "false"),
+        _ => false,
+    }
+}
+
+impl Parameter {
+    pub(super) fn parse(arg: &str) -> Option<Self> {
+        let words = arg.split_whitespace().collect::<Vec<_>>();
+        let (ty, name, role, default) = match words.as_slice() {
+            [ty, name] | ["in", ty, name] => (
+                *ty,
+                *name,
+                if *ty == "Image" { "texture" } else { "input" },
+                "",
+            ),
+            ["out", ty, name] => (*ty, *name, "out", ""),
+            [ty, mark, name] => (
+                *ty,
+                *name,
+                "control",
+                mark.strip_prefix("/*tua:control=")?.strip_suffix("*/")?,
+            ),
+            _ => return None,
+        };
+        if ![ty, name]
+            .iter()
+            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        {
+            return None;
+        }
+        Some(Self {
+            name: name.into(),
+            ty: ty.into(),
+            role: role.into(),
+            default: default.into(),
+        })
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        match self.role.as_str() {
+            "out" | "input" => value_type(&self.ty) && self.default.is_empty(),
+            "texture" => self.ty == "Image" && self.default.is_empty(),
+            "control" => literal(&self.ty, &self.default),
+            _ => false,
+        }
+    }
+
+    fn declaration(&self) -> String {
+        let prefix = if self.role == "out" { "out " } else { "" };
+        let mark = if self.role == "control" {
+            format!("/*tua:control={}*/ ", self.default)
+        } else {
+            String::new()
+        };
+        format!("{prefix}{} {mark}{}", self.ty, self.name)
+    }
+}
+
+#[derive(Serialize, Debug)]
+pub struct ResultPort {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub label: String,
+    pub argument: Option<usize>,
+}
+
+// Reconstruct result wires from named local storage. An out argument must
+// be an earlier, uninitialized local in the same block with a single writer.
+pub(super) fn results(
+    nodes: &mut [GraphNode],
+    children: &[Vec<usize>],
+    owners: &[Option<usize>],
+    source: &str,
+) {
+    let text = |n: &GraphNode| &source[n.bytes.clone()];
+    let mut declarations = BTreeMap::new();
+    let mut bindings = BTreeMap::new();
+    for i in 0..nodes.len() {
+        let Some(owner) = owners[i] else { continue };
+        let n = &nodes[i];
+        if n.kind == "declarator" {
+            let [ty, name, ..] = children[i].as_slice() else {
+                continue;
+            };
+            if nodes[*name].kind != "identifier" {
+                continue;
+            }
+            let Some((block, _)) = wires::context(nodes, i) else {
+                continue;
+            };
+            let key = (owner, text(&nodes[*name]));
+            let local = (block, text(&nodes[*ty]), children[i].len() == 2);
+            declarations
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert(Some(local));
+        }
+        if n.kind == "identifier" {
+            if let Some((block, _)) = wires::context(nodes, i) {
+                if let Some(&binding) = bindings.get(&(block, text(n))) {
+                    nodes[i].result_source = Some(binding);
+                }
+            }
+            continue;
+        }
+        let Some(def) = n
+            .callee
+            .filter(|&idx| idx < owner)
+            .and_then(|idx| nodes[idx].function.as_ref())
+            .filter(|f| f.helper)
+        else {
+            continue;
+        };
+        let Some(parent) = n.parent.filter(|&p| nodes[p].kind == "declarator") else {
+            continue;
+        };
+        let [ty, name, init] = children[parent].as_slice() else {
+            continue;
+        };
+        let [_, list] = children[i].as_slice() else {
+            continue;
+        };
+        let Some((block, _)) = wires::context(nodes, i) else {
+            continue;
+        };
+        let args = &children[*list];
+        if *init != i
+            || def.output.as_deref() != Some(text(&nodes[*ty]))
+            || args.len() != def.ports.len()
+        {
+            continue;
+        }
+        let mut ports = vec![ResultPort {
+            name: text(&nodes[*name]).into(),
+            ty: text(&nodes[*ty]).into(),
+            label: "Return".into(),
+            argument: None,
+        }];
+        for (p, &arg) in def.ports.iter().zip(args).filter(|(p, _)| p.role == "out") {
+            let key = text(&nodes[arg]);
+            if nodes[arg].kind != "identifier"
+                || declarations.get(&(owner, key)) != Some(&Some((block, p.ty.as_str(), true)))
+                || bindings.contains_key(&(block, key))
+                || ports.iter().any(|r| r.name == key)
+            {
+                ports.clear();
+                break;
+            }
+            ports.push(ResultPort {
+                name: key.into(),
+                ty: p.ty.clone(),
+                label: p.name.clone(),
+                argument: Some(arg),
+            });
+        }
+        for (j, port) in ports.iter().enumerate() {
+            let name = port.argument.unwrap_or(*name);
+            bindings.insert((block, text(&nodes[name])), (i, j));
+        }
+        nodes[i].results = ports;
+    }
+    // Never turn a call's own arguments (especially its out lvalues) into
+    // edges back to that call.
+    for i in 0..nodes.len() {
+        if nodes[i]
+            .result_source
+            .is_some_and(|(call, _)| nodes[call].bytes.contains(&nodes[i].bytes.start))
+        {
+            nodes[i].result_source = None;
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct SubgraphEdit {
+    pub kind: String,
+    pub name: String,
+    pub selection: Vec<String>,
+    pub source: String,
+    pub arguments: Vec<String>,
+    pub ports: Vec<Parameter>,
+    pub target: String,
+}
+
+struct Context<'a> {
+    graph: &'a ShaderGraph,
+    source: &'a str,
+    children: Vec<Vec<usize>>,
+    nl: &'static str,
+}
+impl<'a> Context<'a> {
+    fn new(source: &'a str, graph: &'a ShaderGraph) -> Result<Self> {
+        if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
+            return Err("Use a complete shader without conditional directives or macros.");
+        }
+        let mut children = vec![vec![]; graph.nodes.len()];
+        for (i, n) in graph.nodes.iter().enumerate() {
+            if let Some(p) = n.parent.filter(|_| n.kind != "comment") {
+                children[p].push(i);
+            }
+        }
+        Ok(Self {
+            source,
+            graph,
+            children,
+            nl: if source.contains("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            },
+        })
+    }
+    fn n(&self, i: usize) -> &'a GraphNode {
+        &self.graph.nodes[i]
+    }
+    fn text(&self, i: usize) -> &'a str {
+        &self.source[self.n(i).bytes.clone()]
+    }
+    fn index(&self, id: &str) -> Result<usize> {
+        self.graph
+            .nodes
+            .iter()
+            .position(|n| n.id == id)
+            .ok_or("Select a current shader node.")
+    }
+    fn within(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        (i + 1..self.graph.nodes.len())
+            .take_while(move |&j| self.n(j).bytes.start < self.n(i).bytes.end)
+    }
+    fn ancestor(&self, mut i: usize, kind: &str) -> Result<usize> {
+        while self.n(i).kind != kind {
+            i = self.n(i).parent.ok_or(UNSAFE)?;
+        }
+        Ok(i)
+    }
+    fn function(&self, i: usize) -> Result<&'a Function> {
+        self.n(i)
+            .function
+            .as_ref()
+            .filter(|f| f.helper)
+            .ok_or("Choose a unique helper with a typed return and plain input or out ports.")
+    }
+    fn statements(&self, owner: usize) -> Result<&[usize]> {
+        let body = *self.children[owner].last().ok_or(UNSAFE)?;
+        let [list] = self.children[body].as_slice() else {
+            return Err(UNSAFE);
+        };
+        if self.n(*list).kind != "statement_list" {
+            return Err(UNSAFE);
+        }
+        Ok(&self.children[*list])
+    }
+    fn local(&self, stmt: usize) -> Result<(usize, usize, Option<usize>)> {
+        let [list] = self.children[stmt].as_slice() else {
+            return Err(UNSAFE);
+        };
+        let [decl] = self.children[*list].as_slice() else {
+            return Err(UNSAFE);
+        };
+        let parts = &self.children[*decl];
+        if self.n(*decl).kind != "declarator"
+            || !(2..=3).contains(&parts.len())
+            || self.n(parts[1]).kind != "identifier"
+            || !value_type(self.text(parts[0]))
+        {
+            return Err(UNSAFE);
+        }
+        Ok((parts[0], parts[1], parts.get(2).copied()))
+    }
+    fn args(&self, call: usize) -> Result<&[usize]> {
+        let [_, args] = self.children[call].as_slice() else {
+            return Err(CALL);
+        };
+        Ok(&self.children[*args])
+    }
+    fn name(&self, name: &str) -> Result<()> {
+        controls::check_name(self.source, self.graph, name)?;
+        if super::ports::signature(name, 1).is_some()
+            || super::ports::signature(name, 2).is_some()
+            || super::ports::signature(name, 3).is_some()
+        {
+            return Err("Choose a name distinct from GLSL built-ins.");
+        }
+        Ok(())
+    }
+    fn fresh(&self, stem: &str, used: &mut BTreeSet<String>) -> String {
+        (1..)
+            .map(|i| format!("{stem}{i}"))
+            .find(|s| !self.source.contains(s) && used.insert(s.clone()))
+            .unwrap()
+    }
+    fn indent(&self, start: usize) -> &str {
+        let line = self.source[..start].rsplit('\n').next().unwrap_or("");
+        if line.trim().is_empty() {
+            line
+        } else {
+            ""
+        }
+    }
+    fn patch(&self, edits: Vec<(Range<usize>, String)>) -> Result<ShaderPatch> {
+        controls::apply(self.source, edits)
+    }
+}
+
+pub(super) fn edit(
+    source: &str,
+    graph: &ShaderGraph,
+    id: &str,
+    edit: &SubgraphEdit,
+) -> Result<ShaderPatch> {
+    let ctx = Context::new(source, graph)?;
+    let patch = match edit.kind.as_str() {
+        "extract" => ctx.extract(edit)?,
+        "custom" => ctx.custom(edit)?,
+        "instance" => ctx.instance(ctx.index(id)?, edit)?,
+        "detach" => ctx.detach(ctx.index(id)?, edit)?,
+        "interface" => ctx.interface(ctx.index(id)?, edit)?,
+        _ => return Err("Choose a supported subgraph edit."),
+    };
+    let mut updated = source.to_string();
+    updated.replace_range(patch.bytes.clone(), &patch.new_text);
+    let after = shader_graph(&updated, None)?;
+    let next = Context::new(&updated, &after)?;
+    next.verify_edit(edit)?;
+    Ok(patch)
+}
+
+#[cfg(test)]
+mod tests;
+
+/// Permit wiring an input inside a checked helper invocation. Never remove a
+/// call with out writes, move it to another statement, or reorder siblings.
+pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphNode) -> bool {
+    let Ok(ctx) = Context::new(source, graph) else {
+        return false;
+    };
+    let Some(socket) = target.socket else {
+        return false;
+    };
+    let Some(stmt) = graph.nodes.iter().find(|n| {
+        n.bytes.start == socket.statement
+            && matches!(n.kind, "local_declaration" | "return_statement")
+    }) else {
+        return false;
+    };
+    let mut found = false;
+    for node in graph
+        .nodes
+        .iter()
+        .filter(|n| stmt.bytes.contains(&n.bytes.start))
+    {
+        if matches!(
+            node.kind,
+            "assignment_expression" | "update_expression" | "conditional_expression"
+        ) {
+            return false;
+        }
+        if node.kind == "function_call" && node.builtin.is_none() {
+            let Some(def) = node.callee else { return false };
+            if !node.bytes.contains(&target.bytes.start)
+                || target.bytes == node.bytes
+                || node.socket.is_none()
+                || ctx.dependencies(def).is_err()
+            {
+                return false;
+            }
+            if node
+                .results
+                .iter()
+                .any(|r| source[target.bytes.clone()] == r.name)
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}

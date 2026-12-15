@@ -980,7 +980,11 @@ identify literal components and binding uses by node index. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32
 statically resolved loader modules. Dynamic or indirect consumers can be
 missing. The `parameter` edit action checks literal types and binding safety
-on the current version before proposing a change. A versioned
+on the current version before proposing a change. Helper signatures include
+port names, types, roles and explicit control defaults. The `subgraph` action
+proposes extraction, instance creation, interface updates, custom definitions
+and dependency cloning. It checks the candidate graph again before returning
+one versioned patch. Result handles resolve to existing GLSL locals. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
 portable typed operations, internal links and external inputs for copying. The server proposes
 versioned patches for typed draft chains, named output channels, explicit

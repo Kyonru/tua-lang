@@ -20,8 +20,10 @@ mod fragment;
 pub use chain::Chain;
 pub use fragment::fragment;
 mod sockets;
+mod subgraph;
 pub use catalog::operations;
 pub use sockets::Socket;
+pub use subgraph::{Parameter, ResultPort, SubgraphEdit};
 mod macros;
 mod palette;
 mod ports;
@@ -83,6 +85,9 @@ pub struct GraphNode {
     pub wire: Option<Wire>,
     pub function: Option<Function>,
     pub callee: Option<usize>,
+    pub parameter_index: Option<usize>,
+    pub results: Vec<ResultPort>,
+    pub result_source: Option<(usize, usize)>,
     pub operand: Option<Operand>,
     pub builtin: Option<Builtin>,
     pub uniform: Option<Uniform>,
@@ -90,6 +95,7 @@ pub struct GraphNode {
 }
 
 pub enum GraphAction<'a> {
+    Subgraph(&'a SubgraphEdit),
     Parameter(&'a ParameterEdit),
     Chain(&'a Chain),
     Disconnect,
@@ -228,6 +234,9 @@ fn project_node(
         wire: None,
         function: None,
         callee: None,
+        parameter_index: None,
+        results: Vec::new(),
+        result_source: None,
         operand: None,
         builtin: None,
         uniform: None,
@@ -275,6 +284,9 @@ pub fn shader_graph_edit(
         return wires::checked_patch(source, 0..source.len(), new_text);
     }
     let graph = shader_graph(source, project)?;
+    if let GraphAction::Subgraph(edit) = action {
+        return subgraph::edit(source, &graph, id, edit);
+    }
     if let GraphAction::Parameter(edit) = action {
         return controls::edit(source, &graph, id, edit);
     }
@@ -289,7 +301,9 @@ pub fn shader_graph_edit(
     let new_text = match action {
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
         GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
-        GraphAction::Remove(_) | GraphAction::Parameter(_) => unreachable!(),
+        GraphAction::Subgraph(_) | GraphAction::Remove(_) | GraphAction::Parameter(_) => {
+            unreachable!()
+        }
         GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
         GraphAction::ConnectDraft { operation, value } => {
             return palette::connect_draft(source, &graph, node, operation, value);

@@ -103,7 +103,12 @@ impl LspServer {
                 .get("parameter")
                 .filter(|_| text("action") == Some("parameter"))
                 .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let subgraph = params
+                .get("subgraph")
+                .filter(|_| text("action") == Some("subgraph"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
             let action = match text("action") {
+                Some("subgraph") => subgraph.as_ref().map(GraphAction::Subgraph),
                 Some("parameter") => parameter.as_ref().map(GraphAction::Parameter),
                 Some("remove") => selection.as_deref().map(GraphAction::Remove),
                 Some("chain") => chain.as_ref().map(GraphAction::Chain),
@@ -161,8 +166,9 @@ impl LspServer {
                             "editable": node.editable,
                             "numeric": node.numeric,
                             "operator": node.operator,
-                            "function": node.function.map(|f| json!({"name":f.name, "parameter": f.parameter, "inputs": f.inputs, "inputTypes": f.input_types, "output": f.output, "reusable": f.reusable})),
+                            "function": node.function.map(|f| json!({"name":f.name, "parameter": f.parameter, "inputs": f.inputs, "inputTypes": f.input_types, "output": f.output, "reusable": f.reusable, "helper": f.helper, "ports": f.ports})),
                             "callee": node.callee,
+                            "parameterIndex":node.parameter_index, "results": node.results, "resultSource": node.result_source,
                             "builtin": node.builtin.map(|b| json!({"title": b.title, "inputs": b.inputs, "output": b.output})),
                             "uniform": node.uniform.map(|u| json!({"name":u.name, "type":u.ty, "external":u.external,
                                 "connectable":u.connectable, "shadowed":u.shadowed})),

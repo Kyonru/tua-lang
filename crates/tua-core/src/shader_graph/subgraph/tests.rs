@@ -1,0 +1,170 @@
+use super::*;
+
+const SHADER:&str="extern number speed;\r\nfloat signalA(float v){return sin(v) * speed;}\r\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\r\n{\r\n    float x = uv.x;\r\n    float y = uv.y;\r\n    float a = signalA(x);\r\n    // retain this note\r\n    float b = cos(y);\r\n    return vec4(a, b, 0.0, 1.0);\r\n}\r\n";
+
+fn run(
+    source: &str,
+    token: &str,
+    kind: &str,
+    name: &str,
+    prepare: impl FnOnce(&Context, &mut SubgraphEdit),
+) -> Result<String> {
+    let g = shader_graph(source, None)?;
+    let ctx = Context::new(source, &g)?;
+    let id = g
+        .nodes
+        .iter()
+        .rev()
+        .find(|n| &source[n.bytes.clone()] == token)
+        .map_or("", |n| n.id.as_str());
+    let mut request = SubgraphEdit {
+        kind: kind.into(),
+        name: name.into(),
+        ..Default::default()
+    };
+    prepare(&ctx, &mut request);
+    let patch = edit(source, &g, id, &request)?;
+    let mut changed = source.to_string();
+    changed.replace_range(patch.bytes, &patch.new_text);
+    Ok(changed)
+}
+fn extract(source: &str) -> Result<String> {
+    run(source, "", "extract", "waves", |cx, e| {
+        e.selection = cx
+            .graph
+            .nodes
+            .iter()
+            .filter(|n| matches!(&source[n.bytes.clone()], "signalA(x)" | "cos(y)"))
+            .map(|n| n.id.clone())
+            .collect();
+    })
+}
+#[test]
+fn extract_reuse_detach_reopen() {
+    let first = extract(SHADER).unwrap();
+    assert!(first.contains("float waves(float x, float y, out float tuaOut1)"));
+    assert!(first.contains("float b;\r\n    float a = waves(x, y, b);"));
+    assert_eq!(first.matches("// retain this note").count(), 1);
+    let second = run(&first, "waves(x, y, b)", "instance", "waves", |cx, e| {
+        e.target = cx
+            .graph
+            .nodes
+            .iter()
+            .find(|n| n.function.as_ref().is_some_and(|f| f.name == "effect"))
+            .unwrap()
+            .id
+            .clone();
+        e.arguments = vec!["y".into(), "x".into()];
+    })
+    .unwrap();
+    assert!(second.contains("float tuaResult1 = waves(y, x, tuaOutput1);"));
+    let shared = second.replace("cos(y)", "sin(y)");
+    let detached = run(
+        &shared,
+        "waves(y, x, tuaOutput1)",
+        "detach",
+        "privateWaves",
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(detached.contains("float tuaPrivate1(float v)"));
+    assert!(detached.contains("float a = tuaPrivate1(x);"));
+    assert_eq!(detached.matches("extern number speed;").count(), 1);
+    assert!(detached.contains("float a = waves(x, y, b);"));
+    assert!(detached.contains("privateWaves(y, x, tuaOutput1)"));
+    let g = shader_graph(&detached, None).unwrap();
+    assert_eq!(g.nodes.iter().filter(|n| n.results.len() == 2).count(), 2);
+    assert!(g
+        .nodes
+        .iter()
+        .any(|n| n.result_source.is_some_and(|(_, p)| p == 1)));
+}
+
+#[test]
+fn reject_mutation_shadowing_gaps_and_control_flow() {
+    for bad in [
+        SHADER.replace("float b =", "x += 0.1; float b ="),
+        SHADER.replace("return vec4", "a += 1.0; return vec4"),
+        SHADER
+            .replace("float a =", "if (x>0.0) return color; float a =")
+            .replace("float b =", "if(y>0.0) return color; float b ="),
+        SHADER.replace("return sin(v)", "v++; return sin(v)"),
+        SHADER.replace("float a =", "float x = 3.0; float a ="),
+    ] {
+        assert!(extract(&bad).is_err(), "{bad}");
+    }
+}
+#[test]
+fn signature_rewrites_all_calls_or_none() {
+    let src = "float gain(float x){return x * 0.5;} float f(){return gain(0.5) + gain(0.5);}";
+    let changed = run(src, "gain(0.5)", "interface", "scaleValue", |_, e| {
+        e.ports.push(Parameter {
+            name: "amount".into(),
+            ty: "float".into(),
+            role: "control".into(),
+            default: "0.75".into(),
+        });
+    })
+    .unwrap();
+    assert_eq!(changed.matches("scaleValue(0.75)").count(), 2);
+    assert!(changed.contains("float /*tua:control=0.75*/ amount"));
+    assert!(changed.contains("return amount * 0.5;"));
+    let ambiguous = src.replace(
+        "float f()",
+        "float gain(float x,float y){return x+y;} float f()",
+    );
+    let change =
+        |_: &Context, e: &mut SubgraphEdit| e.ports.push(Parameter::parse("float value").unwrap());
+    assert!(run(&ambiguous, "gain(0.5)", "interface", "scaleValue", change).is_err());
+    assert!(run(
+        &src.replace("gain(0.5);", "gain(true);"),
+        "gain(0.5)",
+        "interface",
+        "scaleValue",
+        change
+    )
+    .is_err());
+}
+#[test]
+fn custom_checks_signature_and_body_before_insertion() {
+    let custom = |code: &str| {
+        run(SHADER, "", "custom", "customWave", |_, e| {
+            e.source = code.into()
+        })
+    };
+    assert!(custom("float customWave(float v, out float a){a=cos(v);return sin(v);}").is_ok());
+    for bad in [
+        "float customWave(float x){return true;}",
+        "float customWave(inout float x){return x;}",
+        "float customWave(float x){return customWave(x);}",
+        "float customWave(float x){return unknown(x);}",
+        "float customWave(float x){if(x>0.0)return x;return 0.0;}",
+        "float customWave(float x){return x;} float extra(){return 2.0;}",
+    ] {
+        assert!(custom(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn result_wires_use_the_existing_local_without_repeating_the_call() {
+    let src = extract(SHADER).unwrap();
+    let graph = shader_graph(&src, None).unwrap();
+    let call = graph.nodes.iter().find(|n| n.results.len() == 2).unwrap();
+    let chain = serde_json::from_value(
+        serde_json::json!({"root":{"from":call.id,"output":"result1"},"nodes":[]}),
+    )
+    .unwrap();
+    let target = graph
+        .nodes
+        .iter()
+        .find(|n| &src[n.bytes.clone()] == "0.0")
+        .unwrap();
+    let patch = super::super::chain::connect(&src, &graph, target, &chain).unwrap();
+    assert_eq!(patch.new_text, "b");
+    let earlier = graph
+        .nodes
+        .iter()
+        .find(|n| &src[n.bytes.clone()] == "uv.x")
+        .unwrap();
+    assert!(super::super::chain::connect(&src, &graph, earlier, &chain).is_err());
+}

@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 pub struct Function {
     pub name: String,
+    pub ports: Vec<super::Parameter>,
+    pub helper: bool,
     pub parameter: Option<String>,
     pub inputs: Vec<String>,
     pub input_types: Vec<String>,
@@ -20,7 +22,7 @@ pub struct Operand {
 }
 
 fn function(signature: &str, name: &str) -> Function {
-    // Deliberately exclude qualifiers, array parameters, overloads and inout.
+    // Legacy one-float palette wrapping stays deliberately narrow.
     let words: Vec<_> = signature
         .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')'))
         .filter(|part| !part.is_empty())
@@ -33,7 +35,7 @@ fn function(signature: &str, name: &str) -> Function {
         }
         _ => None,
     };
-    // Label only plain parameter lists. Never use presentation hints to
+    // Never use presentation hints to
     // authorize extraction, wiring or a call to an overloaded function.
     let plain =
         |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
@@ -48,19 +50,16 @@ fn function(signature: &str, name: &str) -> Function {
             .strip_suffix(')')?
             .split(',')
             .filter(|arg| !arg.trim().is_empty() || tail.contains(','))
-            .map(|arg| {
-                let mut pieces = arg.split_whitespace();
-                let ty = pieces.next()?;
-                let label = pieces.next()?;
-                (plain(ty) && plain(label) && pieces.next().is_none())
-                    .then(|| (label.to_owned(), ty.to_owned()))
-            })
+            .map(super::Parameter::parse)
             .collect::<Option<Vec<_>>>()?;
-        let (labels, types) = inputs.into_iter().unzip();
-        Some((labels, types, Some(output.to_owned())))
+        Some((inputs, Some(output.to_owned())))
     });
-    let (inputs, input_types, output) = ports.unwrap_or_default();
+    let (ports, output) = ports.unwrap_or_default();
+    let inputs = ports.iter().map(|p| p.name.clone()).collect();
+    let input_types = ports.iter().map(|p| p.ty.clone()).collect();
     Function {
+        ports,
+        helper: false,
         inputs,
         input_types,
         output,
@@ -113,6 +112,14 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
     super::ports::uniforms(nodes, &owners, source, safe);
     for i in 0..nodes.len() {
         if let Some(def) = &mut nodes[i].function {
+            def.helper = safe
+                && definitions[def.name.as_str()] == Some(i)
+                && !matches!(def.name.as_str(), "effect" | "position" | "main")
+                && def
+                    .output
+                    .as_deref()
+                    .is_some_and(super::subgraph::value_type)
+                && def.ports.iter().all(|p| p.valid());
             def.reusable =
                 safe && def.parameter.is_some() && definitions[def.name.as_str()] == Some(i);
         }
@@ -133,6 +140,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
         return;
     }
     wires::annotate(nodes, &children, source);
+    super::subgraph::results(nodes, &children, &owners, source);
     super::sockets::annotate(nodes, &children, &owners, source);
     // Bottom-up, accept only proven scalar subtrees with at most one free
     // input. Moving a subtree must never capture a local or duplicate a call.

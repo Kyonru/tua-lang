@@ -649,6 +649,18 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                     "chain":{"root":{"from":"draft-1","output":"out"},"nodes":[{"id":"draft-1","operation":"round"}]}}),
                 ),
                 request(
+                    18,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"action":"subgraph","subgraph":{"kind":"custom","name":"osc","source":"float osc(float x, out float y){y=cos(x); return sin(x);}"}}),
+                ),
+                request(
+                    19,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"action":"subgraph","subgraph":{"kind":"custom","name":"osc","source":"float osc(float x){return x;}"}}),
+                ),
+                request(
                     16,
                     "tua/shaderGraphEdit",
                     2,
@@ -702,6 +714,11 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         response_with_id(&output, 10)["result"]["newText"],
         "floor(0.0 + 0.5)"
     );
+    assert!(response_with_id(&output, 18)["result"]["newText"]
+        .as_str()
+        .unwrap()
+        .contains("out float y"));
+    assert_eq!(response_with_id(&output, 19)["error"]["code"], -32801);
     assert!(response_with_id(&output, 16)["result"]["newText"]
         .as_str()
         .unwrap()
