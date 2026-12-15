@@ -127,6 +127,23 @@ async function exercisePorts(view, wave, original, drag) {
   await view.evaluate("document.getElementById('syntax').click()");
   await waitFor(() => view.evaluate("!!document.querySelector('[data-builtin=Sine] .scalar')"), "compact ports restored");
   assert.equal(wave.getText(), initial);
+  await view.evaluate(`(() => {
+    for (const [name, value] of [["Sine", "0.41"], ["Mix", "0.42"]]) {
+      const field = document.querySelector("[data-builtin=" + name + "] .port input.scalar");
+      field.focus();
+      field.value = value;
+      field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    }
+  })()`);
+  const first = initial.replace("sin(0.5)", "sin(0.41)");
+  await waitFor(() => wave.getText() === first.replace("cos(time), 0.3", "cos(time), 0.42")
+    && contains(view, "mix(sin(0.41), cos(time), 0.42)"), "overlapping inline edits");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (const expected of [first, initial]) {
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === expected, "independent undo for each inline field");
+  }
+  await waitFor(() => contains(view, after), "initial fields restored");
   await editValue(view, "0.5", "0.625", "Enter");
   const edited = initial.replace("sin(0.5)", "sin(0.625)");
   await waitFor(() => wave.getText() === edited, "inline argument edit affects just the selected input");

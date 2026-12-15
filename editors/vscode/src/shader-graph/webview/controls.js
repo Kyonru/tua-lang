@@ -343,7 +343,7 @@ function createControls(graph, send, report, reveal, sample) {
   tab.onclick = () => show(true);
   inspect.onclick = () => show(false);
   return {
-    show, edit,
+    show, edit, edits,
     pending() {
       if (dialog.open) close();
       body.inert = !edits.pending;

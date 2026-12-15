@@ -9,16 +9,19 @@ function controlEdits(graph, send, report) {
   const queue = [];
   let active;
   let sequence = 0;
+  let conflict;
 
   function cancel() {
     active = undefined;
     queue.length = 0;
-    report("The shader changed. Check your control values before editing again.");
+    conflict = "The shader changed. Check your values before editing again.";
+    report(conflict);
   }
 
   function enqueue(node, edit) {
     const { node: index, ty, parts } = node.control;
     if (graph.nodes[index]?.id !== node.id) return cancel();
+    conflict = undefined;
     queue.push({ index, ty, count: parts.length, ...edit });
     next();
   }
@@ -26,6 +29,18 @@ function controlEdits(graph, send, report) {
   function next() {
     while (!active && queue.length) {
       const edit = queue.shift();
+      if (edit.inline) {
+        // Syntax paths survive literal edits even when a preceding signed
+        // literal changes the number of nodes and shifts every later offset.
+        const node = graph.nodes.find(n => n.id === edit.inline);
+        if (!node || !(node.numeric || node.kind === "bool_literal")) return cancel();
+        const expected = graph.sourceText.slice(0, node.start) + edit.text + graph.sourceText.slice(node.end);
+        if (expected === graph.sourceText) continue;
+        const request = "set-" + ++sequence;
+        active = { request, expected, version: graph.documentVersion };
+        send("replace", { request, id: node.id, documentVersion: active.version, text: edit.text });
+        continue;
+      }
       const node = graph.nodes[edit.index];
       if (node?.control?.ty !== edit.ty || node.control.parts.length !== edit.count) return cancel();
       // A pick represents the whole RGB selection. Calculate changed channels
@@ -45,6 +60,12 @@ function controlEdits(graph, send, report) {
   }
 
   return {
+    get conflict() { return conflict; },
+    replace(id, text) {
+      conflict = undefined;
+      queue.push({ inline: id, text });
+      next();
+    },
     get pending() { return !!active; },
     set(node, values) {
       if (values.length !== node.control.parts.length) return cancel();

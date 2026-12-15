@@ -674,12 +674,19 @@ const canvas = createCanvas(graph, {
     focusInspector();
   },
   values(node, values, version) {
-    if (!pending && version === controls.documentVersion && values.some(v => v != null)) {
-      send("parameter", { id: node.id, parameter: { kind: "set", values } });
+    if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
+      parameters.edits.set(node, values);
+    }
+  },
+  color(node, color, version) {
+    if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
+      parameters.edits.setColor(node, color);
     }
   },
   replace(id, text, version) {
-    if (!pending && version === controls.documentVersion) send("replace", { id, text, documentVersion: version });
+    if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
+      parameters.edits.replace(id, text);
+    } else report("The shader changed. Check the field before editing again.");
   },
   unlink(id, version) {
     if (!pending && version === controls.documentVersion) disconnect(id);
@@ -833,7 +840,8 @@ window.addEventListener("message", ({ data }) => {
       else if (data.truncated) report("Showing part of this large shader.");
       render(data.reveal, false, data.placedParameter);
       showApplied();
-      if (stale) report("The shader changed. The active field was refreshed.");
+      if (parameters.edits.conflict) report(parameters.edits.conflict);
+      else if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
     case "chainText":

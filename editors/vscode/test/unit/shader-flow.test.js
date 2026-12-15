@@ -1510,3 +1510,36 @@ test("Code Preview frames only its routed use or current pin, independent of the
   assert.deepEqual(preview(traceConnections({ nodes, edges })), []);
   assert.deepEqual(nodes.filter(n => n.selected).map(n => n.id), ["sine"]);
 });
+
+test("inline commits follow the same syntax path after an exact acknowledgement only", () => {
+  const { controlEdits } = require("../../src/shader-graph/webview/control-edits");
+  const sent = [];
+  const graph = {};
+  function snapshot(documentVersion, x, y) {
+    graph.documentVersion = documentVersion;
+    graph.sourceText = "vec2(" + x + ", " + y + ")";
+    graph.nodes = [
+      { id: "0.1", numeric: true, start: 5, end: 5 + x.length },
+      { id: "0.2", numeric: true, start: 7 + x.length, end: 7 + x.length + y.length },
+    ];
+    if (x.startsWith("-")) graph.nodes.splice(1, 0, { id: "0.1.0" });
+  }
+  const edits = controlEdits(graph, (type, data) => sent.push({ type, ...data }), () => {});
+  snapshot(1, "0.1", "0.2");
+  edits.replace("0.1", "-0.41");
+  edits.replace("0.2", "0.42");
+  assert.equal(sent.length, 1);
+  snapshot(2, "-0.41", "0.2");
+  assert(edits.refresh());
+  assert.deepEqual(sent.map(m => [m.type, m.id, m.text, m.documentVersion]),
+    [["replace", "0.1", "-0.41", 1], ["replace", "0.2", "0.42", 2]]);
+  snapshot(3, "-0.41", "0.42");
+  assert(edits.refresh());
+  edits.replace("0.1", "0.51");
+  edits.replace("0.2", "0.52");
+  snapshot(4, "0.51", "0.9");
+  assert(!edits.refresh());
+  assert.match(edits.conflict, /shader changed/);
+  assert.equal(sent.length, 3);
+  assert(!edits.pending);
+});

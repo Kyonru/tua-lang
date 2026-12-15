@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
-import { rgb, recolor, checked } from "./values";
+import { rgb, checked } from "./values";
 import { frameIds, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
@@ -132,7 +132,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     })}
     {data.hasColor && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
       <input type="color" aria-label="Edit RGB" value={rgb(node.control.tokens)}
-        onChange={e => actions.values(node, recolor(node.control.tokens, e.currentTarget.value), documentVersion)} />
+        onChange={e => actions.color(node, e.currentTarget.value, documentVersion)} />
       {node.control.ty === "vec4" ? "RGB · W = alpha" : "RGB"}
     </label>}
     {data.hasMask && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
