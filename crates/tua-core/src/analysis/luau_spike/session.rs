@@ -2232,7 +2232,7 @@ fn prepare_inputs(
         let projection = projections.get(&path).copied();
         let old = prior.and_then(|state| state.modules.get(&path));
         let generated_data = input.settings.generated_data.get(&path);
-        let associated_lua = !path.extension().is_some_and(|suffix| suffix == "lua")
+        let associated_lua = path.extension().is_none_or(|suffix| suffix != "lua")
             && input.snapshot.file(&path).map(|file| file.kind()) == Some(VfsSourceKind::Lua);
         let unchanged = old.is_some_and(|old| {
             associated_lua == old.associated_lua
@@ -2940,10 +2940,9 @@ fn validate_result(
         .iter()
         .any(|query| query.operation == Some(LuauEditorOperation::AssetProject));
     let asset_project_allowed = input.queries.is_empty() || asset_project_requested;
-    if (result.asset_project_complete || result.asset_project_coverage_complete)
-        && !asset_project_allowed
-        || result.asset_project_coverage_complete && !result.asset_project_complete
-    {
+    let invalid_project = result.asset_project_complete && !asset_project_allowed;
+    let invalid_coverage = result.asset_project_coverage_complete && !result.asset_project_complete;
+    if invalid_project || invalid_coverage {
         return Err(transport("inconsistent asset project coverage facts"));
     }
     let mut asset_count = 0usize;

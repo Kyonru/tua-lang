@@ -2571,9 +2571,9 @@ impl AnalysisHost {
                         continue;
                     }
                     if adopted {
-                        if !self
+                        if self
                             .luau_workspace_for_path(&path)
-                            .is_some_and(|owner| owner.root() == workspace.root())
+                            .is_none_or(|owner| owner.root() != workspace.root())
                         {
                             continue;
                         }

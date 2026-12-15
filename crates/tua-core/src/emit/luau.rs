@@ -807,7 +807,7 @@ impl LuauEmission {
             .iter()
             .filter_map(|mapping| {
                 let source = mapping.source.as_ref()?;
-                if !source.contains(&byte) && !(source.is_empty() && source.start == byte) {
+                if !(source.contains(&byte) || source.is_empty() && source.start == byte) {
                     return None;
                 }
                 Some(match mapping.origin {

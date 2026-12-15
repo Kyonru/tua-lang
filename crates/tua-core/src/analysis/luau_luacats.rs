@@ -1060,14 +1060,14 @@ impl<'a> Extractor<'a> {
                             .push((parameter.name.clone(), self.tag_range(parameter.name_span)?));
                     }
                 }
-                LuaDocAnnotationKind::Param(parameter) => {
+                LuaDocAnnotationKind::Param(parameter)
                     if params
                         .insert(parameter.name.as_str(), (*annotation, parameter))
-                        .is_some()
-                    {
-                        return Ok(self.unknown(body, "duplicate LuaCATS parameter contract"));
-                    }
+                        .is_some() =>
+                {
+                    return Ok(self.unknown(body, "duplicate LuaCATS parameter contract"));
                 }
+                LuaDocAnnotationKind::Param(_) => {}
                 LuaDocAnnotationKind::Return(returned) => {
                     for value in &returned.returns {
                         returns.push(self.type_contract(
@@ -1095,9 +1095,9 @@ impl<'a> Extractor<'a> {
                     let anchor = self.tag_range(overload.type_span)?;
                     let mut arguments = Vec::new();
                     if colon
-                        && !parameters
+                        && parameters
                             .first()
-                            .is_some_and(|parameter| parameter.name.as_deref() == Some("self"))
+                            .is_none_or(|parameter| parameter.name.as_deref() != Some("self"))
                     {
                         arguments.push(receiver_parameter(
                             owner_name.as_deref().unwrap(),
