@@ -376,6 +376,17 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if matches!(
+            request,
+            RequestKind::ShaderGraph | RequestKind::ShaderGraphEdit
+        ) {
+            return self.shader_graph_response(
+                id,
+                &message["params"],
+                request == RequestKind::ShaderGraphEdit,
+            );
+        }
+
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
@@ -593,6 +604,7 @@ impl LspServer {
                 .retained_game_graph_response(id, request == RequestKind::ObjectPoolGraph, tokens),
             RequestKind::AudioGraph => self.retained_audio_graph_response(id, tokens),
             RequestKind::SignalGraph => self.retained_signal_graph_response(id, tokens),
+            RequestKind::ShaderGraph | RequestKind::ShaderGraphEdit => unreachable!(),
             RequestKind::PrepareCallHierarchy
             | RequestKind::IncomingCalls
             | RequestKind::OutgoingCalls => response(id, json!([])),

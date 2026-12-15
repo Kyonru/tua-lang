@@ -19,6 +19,7 @@ pub(super) struct ShaderState {
     busy: bool,
     observed_revision: u64,
     diagnostics: BTreeMap<String, Vec<Value>>,
+    diagnostics_generation: u64,
     last_note: Option<String>,
     native_cancel: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
@@ -238,6 +239,13 @@ impl LspServer {
             .cloned()
     }
 
+    pub(super) fn current_shader_diagnostics(&self, uri: &str) -> Vec<Value> {
+        if self.shaders.generation != self.shaders.diagnostics_generation {
+            return Vec::new();
+        }
+        self.shader_diagnostics(uri).collect()
+    }
+
     pub(super) fn finish_shaders(&mut self, result: ShaderResult) -> Vec<Value> {
         self.shaders.busy = false;
         {
@@ -257,6 +265,7 @@ impl LspServer {
             }
         }
         self.shaders.last_note = result.note;
+        self.shaders.diagnostics_generation = result.generation;
         let old = std::mem::replace(&mut self.shaders.diagnostics, result.diagnostics);
         let paths: std::collections::BTreeSet<_> = old
             .keys()

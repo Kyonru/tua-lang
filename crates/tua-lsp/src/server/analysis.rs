@@ -2340,6 +2340,11 @@ impl AnalysisHost {
         self.refresh_luau_inputs(false);
     }
 
+    pub(super) fn shader_graph_include_source(&self, path: &Path) -> Option<String> {
+        let source = self.core.shader_validation_source(path)?;
+        (source.len() <= 128 * 1024).then(|| source.to_owned())
+    }
+
     pub(super) fn document_text(&self, uri: &str) -> Option<&str> {
         self.documents
             .get(uri)

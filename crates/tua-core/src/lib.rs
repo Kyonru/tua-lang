@@ -54,6 +54,7 @@ mod runtime_type;
 pub mod scope;
 pub mod selection_range;
 pub mod semantic_token;
+pub mod shader_graph;
 pub mod shader_validation;
 mod signal;
 mod source_text;

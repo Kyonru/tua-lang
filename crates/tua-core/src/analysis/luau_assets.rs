@@ -223,8 +223,33 @@ impl AnalysisHost {
         workspace: &ProjectWorkspace,
         position: SourcePosition,
     ) -> Option<Definition> {
-        let metadata = self.adopted_asset_metadata(analysis, workspace, position)?;
-        self.indexed_asset_definition(&metadata)
+        if let Some(metadata) = self.adopted_asset_metadata(analysis, workspace, position) {
+            return self.indexed_asset_definition(&metadata);
+        }
+        // LÖVE shader constructors and ShaderScan report their checked
+        // literal arguments through the shader contract catalog.
+        let source = self.adopted_asset_source(analysis)?;
+        let index = self.asset_index.as_ref()?;
+        let roots = workspace.asset_roots();
+        analysis
+            .analysis
+            .shader_loaders
+            .iter()
+            .flat_map(|loader| &loader.literals)
+            .find_map(|literal| {
+                let span = literal.span.to_source_span(source)?;
+                if !contains(span, position) {
+                    return None;
+                }
+                let metadata = asset::validate_asset_with_index(
+                    AssetLoaderKind::Shader,
+                    &literal.literal,
+                    span,
+                    &roots,
+                    Some(index),
+                );
+                self.indexed_asset_definition(&metadata)
+            })
     }
 
     pub fn indexed_asset_definition(&self, metadata: &AssetMetadata) -> Option<Definition> {

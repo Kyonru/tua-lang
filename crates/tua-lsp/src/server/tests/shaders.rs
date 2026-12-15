@@ -559,3 +559,141 @@ fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
         "unchanged captured GLSL must reuse validator outcomes"
     );
 }
+
+#[test]
+fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_ranges() {
+    let temp = TempProject::new("shader-graph-versions");
+    temp.write("tua.toml", shader_project_config());
+    let uri = temp.uri_for("wave.glsl");
+    let source = "vec4 effect() { /* 🐟 */ return vec4(0.01); }\r\n";
+    temp.write("wave.glsl", source);
+    let request = |id, method, version, additional: Value| {
+        let mut params = json!({ "textDocument": { "uri": uri }, "documentVersion": version });
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(additional.as_object().unwrap().clone());
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    };
+    let baseline = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, source),
+                request(2, "tua/shaderGraph", 1, json!({})),
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let snapshot = &response_with_id(&baseline, 2)["result"];
+    let node = snapshot["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["numeric"] == true)
+        .unwrap();
+    assert!(node["floatOwner"].is_number());
+    let column = source[..source.find("0.01").unwrap()]
+        .encode_utf16()
+        .count();
+    assert_eq!(
+        node["range"]["start"],
+        json!({"line": 0, "character": column})
+    );
+
+    let newer = source.replace("0.01", "0.02");
+    let edit = |id, version| {
+        request(
+            id,
+            "tua/shaderGraphEdit",
+            version,
+            json!({"node": node["id"], "action": "replace", "text": "0.03"}),
+        )
+    };
+    let output = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, source),
+                did_change(&uri, &newer, 2),
+                edit(3, 1),
+                edit(4, 2),
+                request(5, "tua/shaderGraph", 2, json!({})),
+                request(
+                    6,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"node":node["id"], "action":"insert", "text":"sin"}),
+                ),
+                request(
+                    7,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"node":node["id"], "action":"extract", "text":"tuaGain"}),
+                ),
+                request(
+                    8,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"node":node["id"], "action":"connectDraft", "operation":"sin", "value":"0.5"}),
+                ),
+                request(
+                    9,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"node":node["id"], "action":"connectDraft", "operation":"sin", "value":"0.5"}),
+                ),
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    assert_eq!(
+        response_with_id(&output, 6)["result"]["newText"],
+        "sin(0.02)"
+    );
+    assert_eq!(response_with_id(&output, 7)["error"]["code"], -32801);
+    assert_eq!(response_with_id(&output, 8)["error"]["code"], -32801);
+    assert_eq!(
+        response_with_id(&output, 9)["result"]["newText"],
+        "sin(0.5)"
+    );
+    assert_eq!(response_with_id(&output, 3)["error"]["code"], -32801);
+    let patch = &response_with_id(&output, 4)["result"];
+    assert_eq!(patch["documentVersion"], 2);
+    assert_eq!(patch["oldText"], "0.02");
+    assert_eq!(patch["newText"], "0.03");
+    assert_eq!(response_with_id(&output, 5)["result"]["documentVersion"], 2);
+    assert_eq!(
+        std::fs::read_to_string(temp.path.join("wave.glsl")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn shader_graph_reference_navigation_resolves_checked_tua_and_luau_literals() {
+    let temp = TempProject::new("shader-graph-navigation");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let source =
+        "local referenced = love.graphics.newShader(\"assets/wave.glsl\")\nreturn referenced\n";
+    temp.write("src/entry.tua", source);
+    temp.write("src/entry_luau.luau", source);
+    temp.write(
+        "src/assets/wave.glsl",
+        include_str!("../../../../../examples/features/src/assets/wave.glsl"),
+    );
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    for (id, relative) in [(2, "src/entry.tua"), (3, "src/entry_luau.luau")] {
+        let uri = temp.uri_for(relative);
+        server.send(did_open(&uri, source));
+        server.send(definition_request(id, &uri, source, "assets/wave.glsl", 3));
+        let result = response_with_id(server.output(), id);
+        assert_eq!(
+            result["result"]["uri"],
+            temp.uri_for("src/assets/wave.glsl"),
+            "{result}"
+        );
+    }
+}

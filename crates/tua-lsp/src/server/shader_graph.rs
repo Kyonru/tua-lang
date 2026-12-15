@@ -1,0 +1,156 @@
+use std::ops::Range;
+
+use serde_json::{json, Value};
+use tua_core::shader_graph::{shader_graph, shader_graph_edit, GraphAction, ShaderGraphProject};
+
+use super::protocol::{error_response, response};
+use super::{uri::path_from_uri, LspServer};
+
+impl LspServer {
+    pub(super) fn shader_graph_response(&self, id: Value, params: &Value, edit: bool) -> Value {
+        let Some(uri) = params.pointer("/textDocument/uri").and_then(Value::as_str) else {
+            return error_response(id, -32602, "Expected a shader document URI.".into());
+        };
+        let path = path_from_uri(uri);
+        if !uri.starts_with("file:")
+            || path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_none_or(|ext| !ext.eq_ignore_ascii_case("glsl"))
+        {
+            return error_response(id, -32602, "Expected a .glsl document.".into());
+        }
+        let Some(version) = params.get("documentVersion").and_then(Value::as_i64) else {
+            return error_response(id, -32602, "Expected a shader document version.".into());
+        };
+        let Some(source) = self
+            .analysis
+            .document_text(uri)
+            .filter(|_| self.document_versions.get(uri) == Some(&version))
+        else {
+            return error_response(id, -32801, "The shader document has changed.".into());
+        };
+        let include_source =
+            |path: &std::path::Path| self.analysis.shader_graph_include_source(path);
+        let project = self
+            .analysis
+            .owning_workspace(&path)
+            .map(|workspace| ShaderGraphProject {
+                source_root: workspace.primary_source_root(),
+                shader_path: &path,
+                targets: &workspace.config().shaders.targets,
+                include_source: &include_source,
+            });
+        let result = if edit {
+            let node = params
+                .get("node")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let text = |key| params.get(key).and_then(Value::as_str);
+            let action = match text("action") {
+                Some("clear") => Some(GraphAction::Clear),
+                Some("connectDraft") => text("operation")
+                    .zip(text("value"))
+                    .map(|(operation, value)| GraphAction::ConnectDraft { operation, value }),
+                Some("sample") => text("text")
+                    .zip(text("arguments"))
+                    .map(|(helper, arguments)| GraphAction::Sample { helper, arguments }),
+                Some("preset") => text("text").map(GraphAction::Preset),
+                Some("insert") => text("text").map(GraphAction::Insert),
+                Some("extract") => text("text").map(GraphAction::Extract),
+                Some("replace") => text("text").map(GraphAction::Replace),
+                Some("reconnect") => text("from").map(GraphAction::Reconnect),
+                Some("link") => text("from").map(GraphAction::Link),
+                Some("unlink") => Some(GraphAction::Unlink),
+                Some("inlineMacro") => Some(GraphAction::InlineMacro),
+                _ => None,
+            };
+            let Some(action) = action else {
+                return error_response(id, -32602, "Unknown shader graph action.".into());
+            };
+            shader_graph_edit(source, node, action, project.as_ref()).map(|edit| {
+                let positions = Positions::new(source);
+                json!({
+                    "documentVersion": version,
+                    "range": positions.range(edit.bytes.clone()),
+                    "oldText": &source[edit.bytes],
+                    "newText": edit.new_text
+                })
+            })
+        } else {
+            shader_graph(source, project.as_ref()).map(|graph| {
+                let positions = Positions::new(source);
+                let nodes: Vec<_> = graph
+                    .nodes
+                    .into_iter()
+                    .map(|node| {
+                        json!({
+                            "id": node.id,
+                            "parent": node.parent,
+                            "kind": node.kind,
+                            "range": positions.range(node.bytes),
+                            "editable": node.editable,
+                            "numeric": node.numeric,
+                            "operator": node.operator,
+                            "function": node.function.map(|f| json!({"name":f.name, "parameter": f.parameter, "inputs": f.inputs, "inputTypes": f.input_types, "output": f.output, "reusable": f.reusable})),
+                            "callee": node.callee,
+                            "builtin": node.builtin.map(|b| json!({"title": b.title, "inputs": b.inputs, "output": b.output})),
+                            "uniform": node.uniform.map(|u| json!({"name":u.name, "type":u.ty, "external":u.external,
+                                "connectable":u.connectable, "shadowed":u.shadowed})),
+                            "uniformSource": node.uniform_source,
+                            "floatOwner": node.operand.map(|o| o.function),
+                            "wire": node.wire.map(|wire| json!({
+                                "block": wire.block, "statement": wire.statement,
+                                "scalar": wire.scalar, "name": wire.name, "binding": wire.binding
+                            })),
+                            "expressionInput": node.expression_input,
+                            "macroInvocation": node.macro_invocation && !graph.incomplete
+                        })
+                    })
+                    .collect();
+                json!({
+                    "documentVersion": version,
+                    "nodes": nodes,
+                    "diagnostics": self.current_shader_diagnostics(uri),
+                    "incomplete": graph.incomplete,
+                    "truncated": graph.truncated
+                })
+            })
+        };
+        match result {
+            Ok(value) => response(id, value),
+            Err(message) => error_response(id, -32602, message.into()),
+        }
+    }
+}
+
+// Index once per projection instead of scanning whole lines for each CST span.
+struct Positions(Vec<(usize, usize, usize)>);
+
+impl Positions {
+    fn new(source: &str) -> Self {
+        let mut positions = Vec::with_capacity(source.len() + 1);
+        let (mut line, mut column) = (0, 0);
+        for (offset, character) in source.char_indices() {
+            positions.push((offset, line, column));
+            if character == '\n' {
+                line += 1;
+                column = 0;
+            } else if character != '\r' {
+                column += character.len_utf16();
+            }
+        }
+        positions.push((source.len(), line, column));
+        Self(positions)
+    }
+
+    fn position(&self, offset: usize) -> Value {
+        let index = self.0.partition_point(|entry| entry.0 < offset);
+        let (_, line, character) = self.0[index];
+        json!({ "line": line, "character": character })
+    }
+
+    fn range(&self, range: Range<usize>) -> Value {
+        json!({ "start": self.position(range.start), "end": self.position(range.end) })
+    }
+}

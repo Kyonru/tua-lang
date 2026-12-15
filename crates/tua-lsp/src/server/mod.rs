@@ -8,6 +8,7 @@ mod handlers;
 mod protocol;
 mod request_registry;
 mod scheduler;
+mod shader_graph;
 mod shaders;
 mod transport;
 mod uri;
@@ -1063,6 +1064,8 @@ fn message_interactive_priority(message: &Value) -> Option<u8> {
         | "textDocument/formatting"
         | "textDocument/rangeFormatting"
         | "textDocument/onTypeFormatting"
+        | "tua/shaderGraph"
+        | "tua/shaderGraphEdit"
         | "tua/projectLayout"
         | "tua/localInlineCompletion"
         | "textDocument/inlineCompletion" => Some(2),

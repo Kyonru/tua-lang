@@ -1,0 +1,638 @@
+//! Source-backed projection of authored LÖVE shader syntax.
+use std::{
+    collections::BTreeSet,
+    ops::Range,
+    path::Path,
+    time::{Duration, Instant},
+};
+use tree_sitter::{Node, ParseOptions, Parser, Tree};
+
+use crate::{
+    asset::shader_includes::expand_shader_includes_owned, shader_validation::ShaderTarget,
+};
+
+mod macros;
+mod palette;
+mod ports;
+mod wires;
+pub use palette::{Function, Operand};
+pub use ports::{Builtin, Uniform};
+pub use wires::Wire;
+
+pub struct ShaderGraphProject<'a> {
+    pub source_root: &'a Path,
+    pub shader_path: &'a Path,
+    pub targets: &'a [ShaderTarget],
+    pub include_source: &'a dyn Fn(&Path) -> Option<String>,
+}
+
+impl ShaderGraphProject<'_> {
+    fn expand(&self, source: &str) -> Result<String, &'static str> {
+        let relative = self
+            .shader_path
+            .strip_prefix(self.source_root)
+            .map_err(|_| "Shader include resolution requires a project source path.")?;
+        let mut bytes = source.len();
+        expand_shader_includes_owned(self.source_root, relative, source, |path| {
+            let include = (self.include_source)(path)
+                .ok_or_else(|| "Include is absent from the current project snapshot.".to_owned())?;
+            bytes += include.len();
+            if bytes > MAX_BYTES {
+                return Err("Expanded shader exceeds the graph size limit.".into());
+            }
+            Ok(include)
+        })
+        .map(|expanded| expanded.source)
+        .map_err(|_| "A shader include could not be resolved in the current project snapshot.")
+    }
+}
+
+const MAX_BYTES: usize = 128 * 1024;
+const MAX_NODES: usize = 6000;
+const MAX_DEPTH: usize = 128;
+
+pub struct ShaderGraph {
+    pub nodes: Vec<GraphNode>,
+    pub incomplete: bool,
+    pub truncated: bool,
+}
+
+pub struct GraphNode {
+    pub id: String,
+    pub parent: Option<usize>,
+    pub kind: &'static str,
+    pub bytes: Range<usize>,
+    pub editable: bool,
+    pub numeric: bool,
+    pub expression_input: bool,
+    pub macro_invocation: bool,
+    pub operator: Option<String>,
+    pub wire: Option<Wire>,
+    pub function: Option<Function>,
+    pub callee: Option<usize>,
+    pub operand: Option<Operand>,
+    pub builtin: Option<Builtin>,
+    pub uniform: Option<Uniform>,
+    pub uniform_source: Option<usize>,
+}
+
+pub enum GraphAction<'a> {
+    Clear,
+    ConnectDraft { operation: &'a str, value: &'a str },
+    Preset(&'a str),
+    Sample { helper: &'a str, arguments: &'a str },
+    Replace(&'a str),
+    Reconnect(&'a str),
+    Link(&'a str),
+    Insert(&'a str),
+    Extract(&'a str),
+    Unlink,
+    InlineMacro,
+}
+
+pub struct ShaderPatch {
+    pub bytes: Range<usize>,
+    pub new_text: String,
+}
+
+fn parse(source: &str) -> Result<Tree, &'static str> {
+    if source.len() > MAX_BYTES {
+        return Err("Shader exceeds the graph size limit. Open it in the text editor.");
+    }
+    // LÖVE's extern qualifier has the same declaration shape as GLSL's in.
+    // Keep the spelling and every byte offset in the authored source.
+    let mut dialect = source.as_bytes().to_vec();
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    for (start, _) in source.match_indices("extern") {
+        let end = start + 6;
+        if !start.checked_sub(1).is_some_and(|i| is_word(dialect[i]))
+            && !dialect.get(end).is_some_and(|byte| is_word(*byte))
+        {
+            dialect[start..end].copy_from_slice(b"in    ");
+        }
+    }
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_glsl_spec::LANGUAGE.into())
+        .expect("compatible GLSL grammar");
+    let deadline = Instant::now() + Duration::from_millis(150);
+    let mut expired = |_: &tree_sitter::ParseState| Instant::now() >= deadline;
+    parser
+        .parse_with_options(
+            &mut |offset, _| dialect.get(offset..).unwrap_or_default(),
+            None,
+            Some(ParseOptions::new().progress_callback(&mut expired)),
+        )
+        .ok_or("Shader analysis was interrupted.")
+}
+
+pub fn shader_graph(
+    source: &str,
+    project: Option<&ShaderGraphProject<'_>>,
+) -> Result<ShaderGraph, &'static str> {
+    let tree = parse(source)?;
+    let mut graph = ShaderGraph {
+        nodes: Vec::new(),
+        incomplete: tree.root_node().has_error(),
+        truncated: false,
+    };
+    let includes = project
+        .filter(|_| macros::has_includes(source))
+        .and_then(|project| project.expand(source).ok());
+    let definitions = macros::authored_definitions(includes.as_deref().unwrap_or(source));
+    let mut cursor = tree.root_node().walk();
+    for (index, child) in tree.root_node().named_children(&mut cursor).enumerate() {
+        project_node(
+            &mut graph,
+            source,
+            &definitions,
+            child,
+            None,
+            &index.to_string(),
+            0,
+        );
+    }
+    palette::annotate(&mut graph, source);
+    Ok(graph)
+}
+
+fn project_node(
+    graph: &mut ShaderGraph,
+    source: &str,
+    definitions: &BTreeSet<&str>,
+    node: Node<'_>,
+    parent: Option<usize>,
+    id: &str,
+    depth: usize,
+) {
+    if depth == MAX_DEPTH || graph.nodes.len() == MAX_NODES {
+        graph.truncated = true;
+        return;
+    }
+    let bytes = node.byte_range();
+    if bytes.is_empty() {
+        return;
+    }
+    let kind = node.kind();
+    let numeric = is_number(node, source) && !node.has_error();
+    let owner = node.parent();
+    let expression_input = owner.is_some_and(|owner| {
+        matches!(
+            owner.kind(),
+            "binary_expression"
+                | "unary_expression"
+                | "conditional_expression"
+                | "argument_list"
+                | "assignment_expression"
+                | "parenthesized_expression"
+                | "subscript_expression"
+        ) && kind != "comment"
+    });
+    let macro_invocation = matches!(kind, "identifier" | "function_call")
+        && owner.is_some_and(|owner| {
+            !owner.kind().starts_with("preproc_")
+                && owner.child_by_field_name("function") != Some(node)
+        })
+        && macros::is_invocation(source, node, definitions);
+    let index = graph.nodes.len();
+    graph.nodes.push(GraphNode {
+        id: id.to_owned(),
+        parent,
+        kind,
+        bytes,
+        editable: kind != "comment",
+        numeric,
+        expression_input,
+        macro_invocation,
+        operator: node
+            .child_by_field_name("operator")
+            .map(|op| source[op.byte_range()].to_owned()),
+        wire: None,
+        function: None,
+        callee: None,
+        operand: None,
+        builtin: None,
+        uniform: None,
+        uniform_source: None,
+    });
+    if numeric {
+        return;
+    }
+    let mut cursor = node.walk();
+    for (child_index, child) in node.named_children(&mut cursor).enumerate() {
+        project_node(
+            graph,
+            source,
+            definitions,
+            child,
+            Some(index),
+            &format!("{id}.{child_index}"),
+            depth + 1,
+        );
+        if graph.truncated && graph.nodes.len() == MAX_NODES {
+            break;
+        }
+    }
+}
+
+pub fn shader_graph_edit(
+    source: &str,
+    id: &str,
+    action: GraphAction<'_>,
+    project: Option<&ShaderGraphProject<'_>>,
+) -> Result<ShaderPatch, &'static str> {
+    if let GraphAction::Clear = action {
+        return wires::checked_patch(source, 0..source.len(), String::new());
+    }
+    // A template can initialize an empty document. It has no target node.
+    if let GraphAction::Preset(text) = action {
+        if text.trim().is_empty() || text.len() > MAX_BYTES || text.contains('\r') {
+            return Err("Expected a nonempty LF shader template.");
+        }
+        let new_text = if source.contains("\r\n") {
+            text.replace('\n', "\r\n")
+        } else {
+            text.to_owned()
+        };
+        return wires::checked_patch(source, 0..source.len(), new_text);
+    }
+    let graph = shader_graph(source, project)?;
+    let node = graph
+        .nodes
+        .iter()
+        .find(|node| node.id == id)
+        .ok_or("The selected shader node has changed.")?;
+    let new_text = match action {
+        GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
+        GraphAction::ConnectDraft { operation, value } => {
+            return palette::connect_draft(source, &graph, node, operation, value);
+        }
+        GraphAction::InlineMacro if node.macro_invocation && !graph.incomplete => {
+            macros::inline(source, node.bytes.clone(), project)?
+        }
+        GraphAction::InlineMacro => {
+            return Err("No provably equivalent macro expansion is available here.")
+        }
+        GraphAction::Replace(text) if node.editable => {
+            if text.len() > MAX_BYTES || source.len() - node.bytes.len() + text.len() > MAX_BYTES {
+                return Err("Edited shader exceeds the graph size limit.");
+            }
+            if node.numeric {
+                verify_number(source, node, text)?;
+            } else if node.kind == "bool_literal" && !matches!(text, "true" | "false") {
+                return Err("Choose true or false for this input.");
+            }
+            text.to_owned()
+        }
+        GraphAction::Replace(_) => {
+            return Err("Edit the enclosing source block for this expression.")
+        }
+        GraphAction::Sample { helper, arguments } => {
+            return palette::sample(source, &graph, node, helper, arguments)
+        }
+        GraphAction::Insert(item) => return palette::insert(source, &graph, node, item),
+        GraphAction::Extract(name) => return palette::extract(source, &graph, node, name),
+        GraphAction::Link(from) => return wires::link(source, &graph, node, from),
+        GraphAction::Unlink => return wires::unlink(source, &graph, node),
+        GraphAction::Reconnect(from) => {
+            let from = graph
+                .nodes
+                .iter()
+                .find(|candidate| candidate.id == from && candidate.numeric)
+                .filter(|candidate| candidate.id != id)
+                .ok_or("Choose another numeric literal to reconnect.")?;
+            if !node.numeric || !node.expression_input || graph.incomplete {
+                return Err("This input requires a source edit.");
+            }
+            let text = &source[from.bytes.clone()];
+            verify_number(source, node, text)?;
+            text.to_owned()
+        }
+    };
+    Ok(ShaderPatch {
+        bytes: node.bytes.clone(),
+        new_text,
+    })
+}
+
+fn is_number(node: Node<'_>, source: &str) -> bool {
+    node.kind() == "number_literal"
+        || (node.kind() == "unary_expression"
+            && node.child_by_field_name("argument").is_some_and(|value| {
+                value.kind() == "number_literal"
+                    && &source[node.start_byte()..value.start_byte()] == "-"
+            }))
+}
+
+fn verify_number(source: &str, node: &GraphNode, text: &str) -> Result<(), &'static str> {
+    if text.is_empty()
+        || text.len() > 128
+        || !text
+            .as_bytes()
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+    {
+        return Err("Enter one GLSL numeric literal.");
+    }
+    if node
+        .wire
+        .as_ref()
+        .is_some_and(|wire| wire.name.is_some() && wires::scalar(text) != Some(wire.scalar))
+    {
+        return Err("Keep the constant’s scalar type. Use a decimal point for float values.");
+    }
+    let mut edited = source.to_owned();
+    edited.replace_range(node.bytes.clone(), text);
+    let parsed = parse(&edited)?;
+    let range = node.bytes.start..node.bytes.start + text.len();
+    let valid = parsed
+        .root_node()
+        .named_descendant_for_byte_range(range.start, range.end)
+        .is_some_and(|replacement| {
+            is_number(replacement, &edited)
+                && replacement.byte_range() == range
+                && !replacement.has_error()
+        });
+    valid.then_some(()).ok_or("Enter one GLSL numeric literal.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GraphAction, ShaderPatch};
+
+    fn shader_graph(source: &str) -> Result<super::ShaderGraph, &'static str> {
+        super::shader_graph(source, None)
+    }
+
+    fn shader_graph_edit(
+        source: &str,
+        id: &str,
+        action: GraphAction<'_>,
+    ) -> Result<ShaderPatch, &'static str> {
+        super::shader_graph_edit(source, id, action, None)
+    }
+
+    const WAVE: &str = include_str!("../../../examples/features/src/assets/wave.glsl");
+
+    fn apply(source: &str, patch: ShaderPatch) -> String {
+        let mut result = source.to_owned();
+        result.replace_range(patch.bytes, &patch.new_text);
+        result
+    }
+
+    #[test]
+    fn draft_connection_only_replaces_a_proven_float_literal() {
+        let wave = WAVE
+            .replace("0.01;", "/* keep */ 0.01;")
+            .replace('\n', "\r\n");
+        let graph = shader_graph(&wave).unwrap();
+        let target = graph
+            .nodes
+            .iter()
+            .find(|n| &wave[n.bytes.clone()] == "0.01")
+            .unwrap();
+        let patch = |operation, value| {
+            shader_graph_edit(
+                &wave,
+                &target.id,
+                GraphAction::ConnectDraft { operation, value },
+            )
+        };
+        for (operation, value, expected) in [
+            ("sin", "0.5", "sin(0.5)"),
+            ("cos", "-0.5", "cos(-0.5)"),
+            ("float", "1.0", "1.0"),
+        ] {
+            let edit = patch(operation, value).unwrap();
+            assert_eq!(edit.bytes, target.bytes);
+            assert_eq!(apply(&wave, edit), wave.replace("0.01", expected));
+        }
+        for invalid in ["", "0", "1+2", "1.0);discard;(", "1e500", "NaN", "0xff"] {
+            assert!(patch("sin", invalid).is_err(), "{invalid}");
+        }
+        assert!(patch("arbitrary", "1.0").is_err());
+        let action = || GraphAction::ConnectDraft {
+            operation: "sin",
+            value: "0.5",
+        };
+        assert!(shader_graph_edit(&wave, &graph.nodes[0].id, action()).is_err());
+        assert!(shader_graph_edit(&format!("{wave}("), &target.id, action()).is_err());
+        assert!(shader_graph_edit(&wave.replace("0.01", "1"), &target.id, action()).is_err());
+        assert_eq!(
+            apply(
+                &wave,
+                shader_graph_edit(&wave, "", GraphAction::Clear).unwrap()
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn presets_are_one_checked_document_edit() {
+        let template = "float wave(float strength, float speed) {return strength * speed;}\n";
+        for source in ["", "// incomplete\r\nvoid f("] {
+            let patch = shader_graph_edit(source, "", GraphAction::Preset(template)).unwrap();
+            assert_eq!(patch.bytes, 0..source.len());
+            assert_eq!(patch.new_text.contains('\r'), !source.is_empty());
+            let graph = shader_graph(&patch.new_text).unwrap();
+            let def = graph.nodes[0].function.as_ref().unwrap();
+            assert_eq!(def.inputs, ["strength", "speed"]);
+            assert_eq!(def.input_types, ["float", "float"]);
+            assert_eq!(def.output.as_deref(), Some("float"));
+            assert!(!def.reusable);
+        }
+        assert!(shader_graph_edit("", "", GraphAction::Preset("void f(")).is_err());
+    }
+
+    #[test]
+    fn wave_round_trips_only_the_authored_numeric_span() {
+        let wave = WAVE.replace('\n', "\r\n");
+        let graph = shader_graph(&wave).unwrap();
+        assert!(!graph.incomplete);
+        let amplitude = graph
+            .nodes
+            .iter()
+            .find(|node| wave[node.bytes.clone()] == *"0.01")
+            .unwrap();
+        assert!(amplitude.numeric && amplitude.expression_input);
+        let patch = shader_graph_edit(&wave, &amplitude.id, GraphAction::Replace("0.02")).unwrap();
+        assert_eq!(&wave[patch.bytes.clone()], "0.01");
+        assert_eq!(apply(&wave, patch), wave.replace("0.01", "0.02"));
+
+        let from = graph
+            .nodes
+            .iter()
+            .find(|node| wave[node.bytes.clone()] == *"20.0")
+            .unwrap();
+        let patch =
+            shader_graph_edit(&wave, &amplitude.id, GraphAction::Reconnect(&from.id)).unwrap();
+        assert_eq!(apply(&wave, patch), wave.replace("0.01", "20.0"));
+        assert!(shader_graph_edit(&wave, &amplitude.id, GraphAction::Replace("1+2")).is_err());
+    }
+
+    #[test]
+    fn partial_shader_keeps_recoverable_nodes_and_refuses_structural_edits() {
+        let broken = WAVE.replace("uv.x +=", "uv.x += (");
+        let graph = shader_graph(&broken).unwrap();
+        assert!(graph.incomplete);
+        assert!(graph
+            .nodes
+            .iter()
+            .any(|node| node.kind == "return_statement"));
+        let amplitude = graph
+            .nodes
+            .iter()
+            .find(|node| broken[node.bytes.clone()] == *"0.01")
+            .unwrap();
+        let from = graph
+            .nodes
+            .iter()
+            .find(|node| broken[node.bytes.clone()] == *"20.0")
+            .unwrap();
+        assert!(
+            shader_graph_edit(&broken, &amplitude.id, GraphAction::Reconnect(&from.id)).is_err()
+        );
+    }
+
+    #[test]
+    fn projects_full_bodies_and_unpreprocessed_source() {
+        let source = r#"#pragma language glsl3
+#include "tone.glsl"
+float helper(float inputValue) {
+    if (inputValue == 0.0) return 0.0;
+    for (int i = 0; i < 2; ++i) {
+        float localValue = inputValue;
+        switch (i) {
+            case 1: inputValue += localValue; break;
+            default: continue;
+        }
+    }
+    return inputValue;
+}
+vec4 position(mat4 transform, vec4 p) { return transform * p; }
+vec4 effect(vec4 c, Image t, vec2 uv, vec2 p) {
+#if defined(PIXEL)
+#if defined(GL_ES)
+    return c * helper(0.25);
+#else
+    // Authored comment
+    return c * helper(0.5);
+#endif
+#else
+    discard;
+#endif
+    return c;
+}
+"#;
+        let graph = shader_graph(source).unwrap();
+        let snippets: Vec<_> = graph
+            .nodes
+            .iter()
+            .map(|node| &source[node.bytes.clone()])
+            .collect();
+        assert_eq!(
+            graph
+                .nodes
+                .iter()
+                .filter(|node| node.kind == "function_definition")
+                .count(),
+            3
+        );
+        for snippet in [
+            "#include \"tone.glsl\"\n",
+            "return c * helper(0.25);",
+            "return c * helper(0.5);",
+            "// Authored comment",
+            "continue;",
+            "discard;",
+        ] {
+            assert!(
+                snippets
+                    .iter()
+                    .any(|candidate| candidate.trim_end() == snippet.trim_end()),
+                "{snippet}"
+            );
+        }
+        let literal = graph
+            .nodes
+            .iter()
+            .find(|node| source[node.bytes.clone()] == *"0.5")
+            .unwrap();
+        let patch = shader_graph_edit(source, &literal.id, GraphAction::Replace("0.75")).unwrap();
+        assert_eq!(apply(source, patch), source.replace("0.5", "0.75"));
+    }
+
+    #[test]
+    fn inline_macro_proves_one_invocation_and_refuses_uncertain_definitions() {
+        let source = "#define WAVE_GAIN(x) ((x) * 0.01)\n".to_owned()
+            + &WAVE.replace(
+                "sin(uv.y * 20.0 + time) * 0.01",
+                "WAVE_GAIN(sin(uv.y * 20.0 + time))",
+            );
+        let invocation = |source: &str| {
+            shader_graph(source)
+                .unwrap()
+                .nodes
+                .into_iter()
+                .find(|node| {
+                    node.macro_invocation && source[node.bytes.clone()].starts_with("WAVE_GAIN(sin")
+                })
+                .unwrap()
+                .id
+        };
+        let patch =
+            shader_graph_edit(&source, &invocation(&source), GraphAction::InlineMacro).unwrap();
+        assert_eq!(
+            &source[patch.bytes.clone()],
+            "WAVE_GAIN(sin(uv.y * 20.0 + time))"
+        );
+        assert!(patch.new_text.contains("0.01"));
+        let inlined = apply(&source, patch);
+        assert!(inlined.starts_with("#define WAVE_GAIN(x) ((x) * 0.01)\n"));
+        assert!(!shader_graph(&inlined).unwrap().incomplete);
+
+        for uncertain in [
+            source.replace("0.01", "__LINE__"),
+            source.replace("#define WAVE_GAIN(x) ((x) * 0.01)\n",
+                "#ifdef GL_ES\n#define WAVE_GAIN(x) 0.02\n#else\n#define WAVE_GAIN(x) 0.01\n#endif\n"),
+            format!("#include \"unknown.glsl\"\n{source}"),
+        ] {
+            assert!(shader_graph_edit(&uncertain, &invocation(&uncertain), GraphAction::InlineMacro).is_err());
+        }
+    }
+    #[test]
+    fn macro_proof_uses_resolved_includes_and_enumerates_love_stages() {
+        use crate::shader_validation::ShaderTarget;
+        use std::path::Path;
+
+        let source = "#include \"gain.glsl\"\nvec4 position(mat4 m, vec4 p) { return m * p; }\n"
+            .to_owned()
+            + &WAVE
+                .replace(
+                    "sin(uv.y * 20.0 + time) * 0.01",
+                    "WAVE_GAIN(sin(uv.y * 20.0 + time))",
+                )
+                .replace("    uv.x +=", "#ifdef PIXEL\n    uv.x +=")
+                .replace("    return Texel", "#endif\n    return Texel");
+        let include = "#define WAVE_GAIN(x) ((x) * 0.01)\n";
+        let project = super::ShaderGraphProject {
+            source_root: Path::new("/src"),
+            shader_path: Path::new("/src/wave.glsl"),
+            targets: &[ShaderTarget::Desktop, ShaderTarget::Gles],
+            include_source: &|path| {
+                (path == Path::new("/src/gain.glsl")).then(|| include.to_owned())
+            },
+        };
+        let graph = super::shader_graph(&source, Some(&project)).unwrap();
+        let node = graph
+            .nodes
+            .iter()
+            .find(|node| node.macro_invocation)
+            .unwrap();
+        let patch =
+            super::shader_graph_edit(&source, &node.id, GraphAction::InlineMacro, Some(&project))
+                .unwrap();
+        assert!(patch.new_text.contains("0.01"));
+        assert!(apply(&source, patch).starts_with("#include \"gain.glsl\"\n"));
+    }
+}
