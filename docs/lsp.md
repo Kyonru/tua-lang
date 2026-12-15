@@ -1008,6 +1008,10 @@ body and it becomes a regular helper. [UV transforms](shaders.md#uv-transforms),
 bind the effect's image and coordinates by position. Sprite samplers pass
 the image as an explicit argument in GLSL. Stacked Sprite Sample exposes
 Atlas as a separate Image input in the palette.
+[Complex and Quaternion](shaders.md#complex-numbers) math and
+[seeded random values](shaders.md#seeded-random-values) work in both
+shader stages. Symmetry operations use the pixel stage. Tiling Symmetry
+exposes local UV, cell index and cell position on the same call.
 Multiple results use the return value and typed `out` arguments. A result
 with `storage` points to its local declarator in this snapshot. Compact
 view folds standalone storage into the matching socket. Syntax keeps it visible. Its `love` metadata

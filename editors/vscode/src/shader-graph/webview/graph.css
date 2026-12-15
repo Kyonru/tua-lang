@@ -680,8 +680,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #wire-menu section button:hover, #wire-menu section button:focus { background: var(--vscode-list-hoverBackground); }
 #wire-menu pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25vh; overflow: auto; }
 #wire-menu > button + button { margin-left: 8px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.draft .out { font-size: 10px; }
-.node:is([data-family="Color"], [data-family="Composite"], .draft) .out {
+.draft .out, .node .port[data-paired] ~ .out {
   white-space: nowrap;
   font-size: 10px;
 }

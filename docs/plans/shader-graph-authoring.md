@@ -295,6 +295,14 @@ a non-square sprite, a separate two-cell atlas and a varying depth gradient.
 The pixel-stage helpers target desktop and GLES shader validation. The
 readbacks exercise the host graphics backend.
 
+**Batch C implemented.** The [color tiles example](../shaders.md#color-tiles-example)
+combines Complex, Quaternion, Symmetry and Random nodes. The palette and
+reopen checks cover 23 operations and 27 outputs, including the angle and
+axis of a rotation, the three tiling outputs and paired RGB and HSV.
+The LÖVE tests check signed math before framebuffer clamping, unit rotations,
+tile boundaries and seeded values. The example also checks the color of each
+tile across a 16 × 16 render. Random values may vary between graphics drivers.
+
 Complete each batch independently. Begin with operations needed by the next
 preset batch, then finish the remaining rows in that family. Reuse supported
 built-ins and helper definitions. Check helper identity and collisions before

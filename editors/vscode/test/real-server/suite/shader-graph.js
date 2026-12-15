@@ -723,7 +723,7 @@ async function exercisePalette(view, wave, original) {
   assert(await run("const list = document.querySelector('#palette-items'); return list.scrollWidth <= list.clientWidth"));
   await search("multiply");
   assert.deepEqual(await view.evaluate("[...document.querySelectorAll('#palette-items [data-item]')].map(row => row.dataset.item)"),
-    ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4", "multiplyColor", "maskCombine", "blendModes"]);
+    ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4", "multiplyColor", "maskCombine", "blendModes", "complexMultiply", "quaternionMultiply"]);
   await run('document.getElementById("search-nodes").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}))');
   const multiplied = original.toString().replace("0.01", "(0.01 * 1.0)");
   await waitFor(() => wave.getText() === multiplied, "palette wraps the selected literal once");

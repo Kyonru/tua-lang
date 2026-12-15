@@ -16,8 +16,8 @@ function portList(ports) {
 function checkCatalog(operations) {
   const aliases = { Power: "pow", Modulo: "mod", Lerp: "mix" };
   const rows = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
-    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,[AB],)/.test(line) && !/^W\d+,/.test(line));
-  assert.equal(rows.length, 74 + 26 + 28);
+    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,[ABC],)/.test(line) && !/^W\d+,/.test(line));
+  assert.equal(rows.length, 74 + 26 + 28 + 23);
   const drafts = new Drafts();
   drafts.configure(operations);
   const sources = new Map();
@@ -36,7 +36,8 @@ function checkCatalog(operations) {
     assert(row.includes(contract), id + " differs from inventory: " + contract);
     const vertex = ["VertexPosition", "VertexWave2D", "TransformMatrix", "MatVecMul", "VertexOutput"];
     const pixel = ["TextureColor", "TextureCoords", "ScreenCoords", "VertexColor", "SampleTexture", "FragmentOutput"];
-    assert.equal(op.stage, vertex.includes(id) ? "vertex" : pixel.includes(id) || row.includes(",M6,B,") ? "pixel" : "any", id);
+    const pixelOnly = pixel.includes(id) || row.includes(",M6,B,") || row.split(",")[6] === "Symmetry";
+    assert.equal(op.stage, vertex.includes(id) ? "vertex" : pixelOnly ? "pixel" : "any", id);
     if (!op.outputs.length) continue;
     const target = add(key);
     for (const input of inputs) {
@@ -68,7 +69,8 @@ async function reopenOperations(client, root, operations, batch, expected) {
   let checked = 0;
   for (const op of operations) {
     for (const [index, output] of op.outputs.entries()) {
-      const body = output.type === "vec2" ? "Texel(t, uv)" : "vec4(0.25)";
+      const body = output.type === "vec2" ? "Texel(t, uv)"
+        : output.type === "vec3" ? "vec4(vec3(0.25), 1.0)" : "vec4(0.25)";
       const source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 xy) { return " + body + "; }";
       const graph = await open(source);
       const target = graph.nodes.find(n => n.socket?.input && n.socket.type === output.type);
@@ -86,6 +88,9 @@ async function reopenOperations(client, root, operations, batch, expected) {
         assert.deepEqual(nodes[call].results.map(p => p.label), op.outputs.map(p => p.label));
         assert(nodes.some(n => n.resultSource?.[0] === call && n.resultSource[1] === index
           && n.socket?.type === output.type), op.title + " · " + output.label);
+      } else {
+        assert.equal(nodes[call].socket.type, output.type, op.title);
+        assert(nodes[call].socket.input, op.title);
       }
       close();
       checked++;
@@ -116,6 +121,8 @@ async function run() {
       ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus"), "M6A", 41);
     await reopenOperations(client, root, catalog.filter(op =>
       ["UV", "Effect", "Fake 3D"].includes(op.category) && op.id !== "sampleTexture"), "M6B", 39);
+    await reopenOperations(client, root, catalog.filter(op =>
+      ["Complex", "Quaternion", "Symmetry", "Random"].includes(op.category)), "M6C", 27);
     const outputs = graph.nodes.filter(n => n.socket?.boundary);
     assert.deepEqual(outputs.map(n => n.socket.stage), ["vertex", "pixel"]);
     for (const node of outputs) {
