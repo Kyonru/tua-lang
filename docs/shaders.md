@@ -414,8 +414,14 @@ source and can be undone in VS Code.
 ### Insert a node on a wire
 
 Open `examples/features/src/assets/subgraphs.glsl` and press **Shift+A**.
-Drag **Sine** onto the wire from **uv → Y** to **Cosine → Angle**. Release
-when the wire highlights. The graph connects both sides and the unsaved
+Drag **Sine** onto the wire from **uv → Y** to **Cosine → Angle**. Look for
+**Insert Sine → Cosine · Angle** before you release. The label follows the
+highlighted wire and shows its type and destination. **GLSL** marks a source
+edit, **Draft** changes a draft connection, and **Inspect only** attaches
+Code Preview. If the pointer lands on a different wire at release, the
+graph cancels the insertion.
+
+Release on the highlighted wire. The graph connects both sides and the unsaved
 GLSL changes from `cos(y)` to `cos(sin(y))`. Other uses of `y` stay as
 they were. Use **Undo** once to restore the direct connection.
 
@@ -423,6 +429,14 @@ To move the **Sine** you just inserted, drag its title onto the wire from
 **uv → X** to **signalA**. When that wire highlights, release. The two
 expressions become `signalA(sin(x))` and `cos(y)`. One **Undo** restores
 both branches. Dropping away from a highlighted wire only moves the card.
+
+To reposition a canvas card over a wire, hold **Alt** (**Option** on macOS)
+through the drop. **Move only** replaces the insertion label and the wire
+highlight disappears. Release the key before dropping to restore the
+insertion preview. This also works for drafts and Code Preview. If layout
+storage is unavailable for an authored card, it returns to its old position
+with its connections intact.
+
 Press **Escape** to cancel a drag. If the graph loses focus during the drag,
 releasing the pointer also restores the card without changing the shader.
 

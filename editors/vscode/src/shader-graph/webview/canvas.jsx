@@ -253,7 +253,7 @@ export function createCanvas(element, actions) {
       onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
       onNodeDragStart={(_, node, moved) => {
         if (node.type === "code") actions.wireDrops.begin();
-        else if (moved.length === 1) actions.beginWireMove(node.data.node);
+        else if (moved.length === 1) actions.beginWireMove(node.data);
         else actions.wireDrops.beginLayout();
         gestureVersion = node.data.documentVersion;
         dragRevision = node.data.node?.revision;

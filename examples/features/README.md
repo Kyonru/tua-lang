@@ -290,3 +290,9 @@ To build a branch in the original [subgraphs.glsl](src/assets/subgraphs.glsl),
 drag **uv → X** onto empty canvas, type `sine` and press **Enter**. Wire
 the new draft into **Cosine → Angle** to get `cos(sin(uv.x))`. Undo once
 to restore `cos(y)`.
+
+Drag **Sine** from the palette over the wire into **Cosine**. Check for
+**Insert Sine → Cosine · Angle** and drop it to get `cos(sin(y))`. Drag
+that **Sine** card over the wire into `signalA` and hold **Alt** (**Option**
+on macOS) until you release. **Move only** keeps `cos(sin(y))` and
+`signalA(x)` unchanged.

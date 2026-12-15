@@ -1,5 +1,10 @@
 "use strict";
 
+function sameWire(edge, other) {
+  return edge.id === other.id && edge.source === other.source && edge.sourceHandle === other.sourceHandle
+    && edge.target === other.target && edge.targetHandle === other.targetHandle;
+}
+
 // Follow the rendered wires, including folded locals, drafts and preview
 // detours. Never turn around at a fork or merge into a sibling's inputs.
 function traceConnections(model, branch) {
@@ -19,9 +24,7 @@ function traceConnections(model, branch) {
   }
   const direct = [...(outgoing.get(root) || []), ...(incoming.get(root) || [])];
   if (!direct.length) return plain;
-  const active = branch && direct.length > 1 ? direct.find(edge => edge.id === branch.id
-    && edge.source === branch.source && edge.sourceHandle === branch.sourceHandle
-    && edge.target === branch.target && edge.targetHandle === branch.targetHandle) : undefined;
+  const active = branch && direct.length > 1 ? direct.find(edge => sameWire(edge, branch)) : undefined;
   const cards = new Map();
   const wires = new Map();
   function walk(index, endpoint, direction) {
@@ -53,16 +56,22 @@ function traceConnections(model, branch) {
   };
 }
 
+function cardName(data) {
+  return data.title || data.node?.label || "Code Preview";
+}
+
+function destination(edge, target) {
+  const input = target.ports?.find(port => port.id === edge.targetHandle)
+    || target.node?.op?.inputs.find(port => edge.targetHandle === edge.target + ":" + port.id);
+  return cardName(target) + (input?.label ? " · " + input.label : "");
+}
+
 function describe(edge, nodes) {
   const source = nodes.get(edge.source).data;
   const target = nodes.get(edge.target).data;
   const output = (source.outputs || source.node?.op?.outputs)?.find(port => port.id === edge.sourceHandle);
-  const input = target.ports?.find(port => port.id === edge.targetHandle)
-    || target.node?.op?.inputs.find(port => edge.targetHandle === edge.target + ":" + port.id);
-  const name = data => data.title || data.node?.label || "Code Preview";
-  const from = name(source) + (output?.label ? "." + output.label : "");
-  const to = name(target) + (input?.label ? " · " + input.label : "");
-  return from + " → " + to;
+  const from = cardName(source) + (output?.label ? "." + output.label : "");
+  return from + " → " + destination(edge, target);
 }
 
-module.exports = { traceConnections };
+module.exports = { traceConnections, destination, sameWire };

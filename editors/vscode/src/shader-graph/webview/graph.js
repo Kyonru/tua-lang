@@ -25,6 +25,7 @@ const { previewId, previewInput, tapSource, previewPorts, previewEdges } = requi
 const { wireType } = require("./value-types");
 const { operationDrop } = require("./palette-inputs");
 const { wireDrop } = require("./wire-drop");
+const { wireFeedback } = require("./wire-feedback");
 let code;
 let previewSequence = 0;
 let displayedEdges = new Map();
@@ -114,13 +115,13 @@ function focusInstance(call) {
 }
 
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
-function beginWireMove(node) {
+function beginWireMove({ node, title, canPosition }) {
   if (node.op) {
     const move = draftMove(controls.drafts, node, node.op, controls.documentVersion);
     if (!move) return wireDrops.beginLayout();
     wireDrops.begin({ ...node.op, movingId: node.id, revision: node.revision, blocked: move.blocked });
   } else if (node.socket?.moveInput != null) {
-    wireDrops.begin({ movingId: node.id, authored: node.socket });
+    wireDrops.begin({ movingId: node.id, authored: node.socket, title, canPosition });
   } else {
     wireDrops.beginLayout();
   }
@@ -130,10 +131,9 @@ const wireDrops = wireDrop(graph, () => {
   if (!pending && !controls.incomplete && !controls.truncated && sockets) {
     return { version: controls.documentVersion, epoch: controls.epoch, edges: displayedEdges, sockets };
   }
-}, ({ source, edge, operation, x, y }) => {
+}, ({ source, edge, operation, input, x, y }) => {
   const point = canvas.point(x, y);
   if (!point) return;
-  const input = sockets.inputs.get(edge.targetHandle);
   if (operation) {
     if (operation.authored) {
       send("moveWire", { id: input.node.id, from: operation.movingId, epoch: controls.epoch });
@@ -157,7 +157,7 @@ const wireDrops = wireDrop(graph, () => {
   const position = freePosition(canvas.items(), { x: point.x - 168, y: point.y - 53 }, 336, height);
   code = { position, collapsed: !!code?.collapsed };
   tapOutput(source, pin ? { pin } : { draft: edge.id });
-});
+}, wireFeedback(graph, id => entries.find(entry => entry.node.id === id)));
 
 const palette = require("./palette").createPalette(graph,
   () => ({ ...controls, selected, pending, selection, subgraphs, sockets }), send, report,
@@ -839,6 +839,7 @@ window.addEventListener("message", ({ data }) => {
       }
       break;
     case "drafts":
+      if (controls.epoch !== data.epoch) wireDrops.end();
       menu.close();
       controls.epoch = data.epoch;
       controls.drafts = data.drafts;

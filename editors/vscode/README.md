@@ -190,7 +190,9 @@ and choose an input, or press **Escape** to cancel. For example, drag
 **Sine** draft. Connect its output to a shader input to apply the branch.
 
 Drag a canvas node by its title onto another highlighted wire to move
-the operation there. Tua reconnects its old branch and keeps literal
+the operation there. Check the operation and destination in the label
+before releasing. Hold **Alt** (**Option** on macOS) through the drop
+to move only the card and keep its connections. Tua reconnects its old branch and keeps literal
 settings. Undo once to restore both branches. You can also drag a loose
 draft onto a wire this way. Inserting an operation on a draft wire leaves
 GLSL unchanged until you connect the chain to the shader.

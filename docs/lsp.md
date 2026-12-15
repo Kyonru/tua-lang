@@ -1003,6 +1003,9 @@ the existing expression. A single-input helper can advertise a matching
 `wireType`. The `insertWire` action takes the receiving node ID and an
 operation ID or `call:<name>` in `text`. It checks the current document
 version, type and scope and proposes one patch for that branch.
+The editor [previews the receiving input](shaders.md#insert-a-node-on-a-wire)
+from the displayed wire. Holding Alt or Option while moving a canvas card
+keeps the existing connections and skips the insertion request.
 A socket with `moveInput` identifies the operand index to leave behind
 when moving an authored operation. The `moveWire` action takes the
 operation ID in `from` and receiving operand ID in `node`. Core checks

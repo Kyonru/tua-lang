@@ -25,8 +25,32 @@ async function pointerTools(view) {
     const result = await browser.send("Page.captureScreenshot", { format: "png" });
     await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-" + name + ".png", Buffer.from(result.data, "base64"));
   };
+  let modifiers = 0;
+  async function alt(held) {
+    modifiers = held ? 1 : 0;
+    await browser.send("Input.dispatchKeyEvent", {
+      type: held ? "keyDown" : "keyUp", key: "Alt", code: "AltLeft", windowsVirtualKeyCode: 18, modifiers,
+    });
+    await frames();
+  }
+  async function feedback(title, detail) {
+    const shown = await run(`
+      const panel = document.querySelector(".wire-feedback");
+      if (!panel) return null;
+      const box = panel.getBoundingClientRect();
+      const graph = document.querySelector("#graph").getBoundingClientRect();
+      return {
+        title: panel.querySelector("strong").textContent,
+        detail: panel.querySelector("span").textContent,
+        visible: box.width > 0 && box.height > 0 && box.left >= graph.left && box.right <= graph.right
+          && box.top >= graph.top && box.bottom <= graph.bottom && getComputedStyle(panel).pointerEvents === "none",
+      };
+    `);
+    assert.equal(shown?.title, title);
+    assert(shown.visible && shown.detail.includes(detail), JSON.stringify(shown));
+  }
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
-    type, x, y, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
+    type, x, y, modifiers, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
   });
   async function point(selector, wire = false) {
     const origin = await browser.evaluate(`(() => {
@@ -103,7 +127,7 @@ async function pointerTools(view) {
   };
   // Electron hands palette drags to the OS. Intercept the native payload
   // and deliver it to the SVG at real workbench coordinates.
-  async function paletteDrop(from, to, compatible = true) {
+  async function paletteDrop(from, to, compatible = true, expected, via) {
     await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
     await frames();
     const [x, y] = await point(from);
@@ -122,8 +146,15 @@ async function pointerTools(view) {
       await mouse("mouseMoved", x + 12, y, true);
       await mouse("mouseMoved", x + 27, y, true);
       await waitFor(() => data, "start native palette drag " + from);
-      const fire = type => browser.send("Input.dispatchDragEvent", { type, x: endX, y: endY, data });
-      await fire("dragEnter");
+      const fire = (type, x = endX, y = endY) => browser.send("Input.dispatchDragEvent", { type, x, y, data });
+      if (via) {
+        const pos = await point(via.wire, true);
+        await fire("dragEnter", ...pos);
+        await fire("dragOver", ...pos);
+        await frames();
+        await feedback(via.label, "GLSL");
+        await wait("document.querySelector(" + JSON.stringify(via.wire) + ")?.classList.contains('wire-drop-target')", "first wire");
+      } else await fire("dragEnter");
       await fire("dragOver");
       await frames();
       if (to === ".react-flow__pane") {
@@ -142,6 +173,12 @@ async function pointerTools(view) {
       } else {
         assert(!await run("return !!document.querySelector('.wire-drop-target')"), "reject the incompatible operation");
       }
+      if (expected) {
+        await feedback(...expected);
+        assert.equal(await run("return document.querySelectorAll('.wire-drop-target').length"), 1);
+        if (via) await screenshot("insert-feedback");
+      }
+      if (!compatible) assert(!await run("return !!document.querySelector('.wire-feedback')"));
       await fire("drop");
       await frames();
     } finally {
@@ -150,8 +187,9 @@ async function pointerTools(view) {
       browser.socket.removeEventListener("message", receive);
     }
     await frames();
+    assert(!await run("return !!document.querySelector('.wire-feedback')"));
   }
-  return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop };
+  return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop, alt, feedback };
 }
 
 async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser }) {
@@ -237,7 +275,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
 }
 
 async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
-  const { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop } = await pointerTools(view);
+  const { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -432,8 +470,14 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     };
     const prior = await geometry(cosine, uv);
     await drag(cosine + " strong", await branch(helper), true, async () => {
-      await run('window.dispatchEvent(new Event("blur"))');
+      await feedback("Move Cosine → signalA · v", "GLSL");
+      await alt(true);
+      await feedback("Move only", "Keep existing connections");
       assert(!await run("return !!document.querySelector('.wire-drop-target')"));
+      await alt(false);
+      await feedback("Move Cosine → signalA · v", "GLSL");
+      await run('window.dispatchEvent(new Event("blur"))');
+      assert(!await run("return !!document.querySelector('.wire-drop-target, .wire-feedback')"));
     });
     assert.deepEqual(await geometry(cosine, uv), prior, "canceled wire drag restores the card and viewport");
     assert.equal(wave.getText(), baseline);
@@ -462,7 +506,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     const first = await branch(helper);
     const second = await branch(cosine);
     const beforeDrop = await geometry(cosine, uv);
-    await paletteDrop('[data-item="preview"]', second);
+    await paletteDrop('[data-item="preview"]', second, true, ["Inspect only → Cosine · Angle", "Code Preview"]);
     await wait("document.querySelector('.code-card pre')?.textContent === 'uv.x'", "wire drop previews only the X channel");
     const routed = async (picked, other) => {
       await wait("document.querySelector(" + JSON.stringify(picked) + ")?.classList.contains('preview-out')", "split the chosen branch");
@@ -479,6 +523,16 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await screenshot("wire-drop");
     await drag(".code-card .code-header strong", first, true);
     await routed(first, second);
+    try {
+      await drag(".code-card .code-header strong", second, true, async () => {
+        await feedback("Inspect only → Cosine · Angle", "Code Preview");
+        await alt(true);
+        await feedback("Move only", "Keep existing connections");
+      });
+    } finally {
+      await alt(false);
+    }
+    await routed(first, second);
     await click(".code-card [aria-label='Remove preview']");
     await checkChannel("x", helper);
     await checkChannel("x", cosine);
@@ -488,7 +542,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert(!await run("return !!document.querySelector('.draft')"), "a mismatch must not place a draft");
     const fanout = wave.getText();
     const wrapped = baseline.replace("cos(y)", "cos(sin(uv.x))");
-    await paletteDrop('[data-item="sin"]', second);
+    await paletteDrop('[data-item="sin"]', second, true, ["Insert Sine → Cosine · Angle", "GLSL"], {
+      wire: first, label: "Insert Sine → signalA · v",
+    });
     await waitFor(() => wave.getText() === wrapped && contains(view, "cos(sin(uv.x))"), "insert sine on one branch");
     await frames();
     const sine = '.node[data-label="sin(uv.x)"]';
@@ -524,7 +580,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await frames();
     await checkChannel("x", '.node[data-label="cos(x)"]');
     await undo(fanout, "signalA(x)");
-    await paletteDrop('[data-item="call:signalA"]', await branch(cosine));
+    await paletteDrop('[data-item="call:signalA"]', await branch(cosine), true, ["Insert signalA → Cosine · Angle", "GLSL"]);
     await waitFor(() => wave.getText() === fanout.replace("cos(uv.x)", "cos(signalA(uv.x))")
       && contains(view, "cos(signalA(uv.x))"), "insert a matching earlier helper");
     await undo(fanout, "cos(uv.x)");
@@ -540,6 +596,28 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await click("#fit");
     };
     await placeCos();
+    const beforeMove = await geometry(draftCos, uv);
+    const moveVersion = wave.version;
+    try {
+      await drag(draftCos + " strong", await branch(helper), true, async () => {
+        await feedback("Insert Cosine → signalA · v", "GLSL");
+        await alt(true);
+        await feedback("Move only", "Keep existing connections");
+        assert(!await run("return !!document.querySelector('.wire-drop-target')"));
+        await screenshot("move-only");
+      });
+    } finally {
+      await alt(false);
+    }
+    const afterMove = await geometry(draftCos, uv);
+    assert.notDeepEqual(afterMove.receiver, beforeMove.receiver);
+    assert.equal(afterMove.viewport, beforeMove.viewport);
+    assert.equal(wave.version, moveVersion);
+    assert.equal(wave.getText(), fanout);
+    assert(!await run("return !!document.querySelector('.wire-feedback, .wire-drop-target, .draft .unlink')"));
+    await click(draftCos + " [aria-label='Discard draft']");
+    await wait("!document.querySelector('.draft')", "discard the moved draft");
+    await placeCos();
     await drag(draftCos + " strong", await branch(helper), true);
     await waitFor(() => wave.getText() === withCosine && contains(view, "signalA(cos(x))"), "apply the existing draft");
     await wait("!document.querySelector('.draft')", "consume the inserted draft exactly once");
@@ -549,7 +627,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await placeCos();
     await drag(uv + " .source[data-handleid=y]", draftCos + " .target");
     await wait("!!document.querySelector('.draft[data-label=Cosine] .unlink')", "connect UV Y to the draft");
-    await paletteDrop('[data-item="sin"]', await branch(draftCos));
+    await paletteDrop('[data-item="sin"]', await branch(draftCos), true, ["Insert Sine → Cosine · Angle", "Draft"]);
     await wait("document.querySelector('.draft[data-label=Sine] .unlink')?.textContent.startsWith('Y')"
       + " && document.querySelector('.draft[data-label=Cosine] .unlink')?.textContent.startsWith('OUT')", "split the draft wire");
     assert.equal(wave.version, draftVersion);
@@ -557,6 +635,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await waitFor(() => wave.getText() === fanout.replace("cos(uv.x)", "cos(cos(sin(uv.y)))")
       && contains(view, "cos(cos(sin(uv.y)))"), "commit both connected drafts at once");
     await undo(fanout, "cos(uv.x)");
+    console.log("SHADER_GRAPH_FEEDBACK passed destination, preview, draft, Alt toggle, move-only release and cleanup");
     console.log("SHADER_GRAPH_DRAFT_INSERT passed inserting on a draft wire and committing in one edit");
     await click("#close-palette");
     await click("#fit");

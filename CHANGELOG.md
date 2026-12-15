@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Preview the operation and receiving input before dropping a Shader Graph
+  card onto a wire. Hold **Alt** (**Option** on macOS) while moving a canvas
+  card to keep its connections intact.
+
 - Select a Shader Graph card to highlight what feeds it and where its output
   goes. Step through individual wires with `[` and `]` without moving the canvas.
 

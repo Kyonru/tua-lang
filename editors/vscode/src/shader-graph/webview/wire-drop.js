@@ -1,5 +1,6 @@
 "use strict";
 
+const { sameWire } = require("./trace");
 const { previewId } = require("./code-preview");
 
 // Arrow endpoints use the original snapshot, even when React Flow is
@@ -42,13 +43,17 @@ function distance(path, x, y) {
   return best;
 }
 
-function wireDrop(graph, snapshot, insert) {
+function wireDrop(graph, snapshot, insert, feedback = () => {}) {
   const document = graph.ownerDocument;
   let active;
   let highlighted;
   function clear() {
     highlighted?.classList.remove("wire-drop-target");
     highlighted = undefined;
+    if (active?.hit) {
+      active.hit = undefined;
+      feedback();
+    }
   }
   function end() {
     clear();
@@ -56,11 +61,11 @@ function wireDrop(graph, snapshot, insert) {
     graph.classList.remove("dragging-wire-node");
     graph.classList.remove("nowheel");
   }
-  function begin(operation) {
+  function begin(operation, paletteName) {
     end();
     const state = snapshot();
     if (!state) return beginLayout();
-    active = { version: state.version, epoch: state.epoch, operation };
+    active = { version: state.version, epoch: state.epoch, operation, paletteName };
     graph.classList.add("dragging-wire-node");
     // React Flow checks this on ancestors before applying trackpad zoom.
     graph.classList.add("nowheel");
@@ -101,26 +106,47 @@ function wireDrop(graph, snapshot, insert) {
     // steal a drop intended for an incompatible one.
     const nearest = hits[0];
     const source = nearest && wireTarget(nearest.edge, state.sockets, active.operation);
-    const hit = source && nearest;
-    if (highlighted !== hit?.group) {
+    if (!source) {
       clear();
-      highlighted = hit?.group;
+      return;
+    }
+    const { operation, paletteName } = active;
+    const moveOnly = !paletteName && !!event.altKey;
+    const group = moveOnly ? undefined : nearest.group;
+    if (highlighted !== group) {
+      highlighted?.classList.remove("wire-drop-target");
+      highlighted = group;
       highlighted?.classList.add("wire-drop-target");
     }
-    return hit && { source, edge: hit.edge, operation: active.operation, x, y };
+    const input = state.sockets.inputs.get(nearest.edge.targetHandle);
+    active.hit = { source, edge: nearest.edge, operation, paletteName, moveOnly, input, x, y };
+    feedback(active.hit);
+    return active.hit;
   }
   function finish(event) {
+    const shown = active?.hit;
     const hit = move(event);
     // A canceled gesture can still receive React Flow's final pointer-up.
     // Only a live drag that missed the wires may change the layout.
     if (!active) return "canceled";
     end();
-    if (!hit) return "move";
+    if (!hit || hit.moveOnly || shown?.moveOnly) return "move";
+    // A final pointer-up can land on a different branch at a crossing.
+    // Do not apply a change the user never saw highlighted.
+    if (!shown || !sameWire(shown.edge, hit.edge)) return "canceled";
     insert(hit);
     return "inserted";
   }
   document.defaultView.addEventListener("blur", end);
-  document.defaultView.addEventListener("keydown", event => { if (event.key === "Escape") end(); });
+  function modifier(event) {
+    if (event.key === "Escape" && event.type === "keydown") return end();
+    if (event.key !== "Alt" || event.repeat || !active?.hit || active.paletteName) return;
+    // Re-evaluate a stationary pointer when Alt/Option changes mid-drag.
+    const { x, y } = active.hit;
+    move({ clientX: x, clientY: y, altKey: event.type === "keydown" });
+  }
+  document.defaultView.addEventListener("keydown", modifier);
+  document.defaultView.addEventListener("keyup", modifier);
   return { begin, beginLayout, move, clear, end, finish };
 }
 

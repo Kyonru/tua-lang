@@ -285,7 +285,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
               if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
             }
           }
-          if (drag.wire) wireDrops.begin(info || op);
+          if (drag.wire) wireDrops.begin(info || op, name);
           event.dataTransfer.effectAllowed = "copy";
           event.dataTransfer.setData("text/x-tua-shader-node", key);
           const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
@@ -398,7 +398,11 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     }
   });
 
-  graph.addEventListener("dragover", event => {
+  // Chromium can deliver only dragenter on the first frame over a
+  // different SVG stroke. Retarget the hint and the drop together.
+  graph.addEventListener("dragenter", hover);
+  graph.addEventListener("dragover", hover);
+  function hover(event) {
     if (!drag) return;
     event.preventDefault();
     const input = inputAt(event);
@@ -415,9 +419,9 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     const wire = drag.wire && wireDrops.move(event);
     const free = wire || onPane(event) && (canPlace(drag.key) || drag.key.startsWith("call:"));
     event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
-    if (free) showGhost(event, wire ? "Insert " + drag.name + " · " + wire.source.port.type : "+ " + drag.name);
+    if (free && !wire) showGhost(event, "+ " + drag.name);
     else ghost.remove();
-  });
+  }
   graph.addEventListener("drop", event => {
     if (!drag) return;
     event.preventDefault();

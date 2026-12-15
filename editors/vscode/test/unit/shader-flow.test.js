@@ -724,8 +724,7 @@ test("dropping Code Preview splits just the chosen branch without rewriting othe
   assert.equal(previewEdges(edges, undefined), edges);
 });
 
-test("a canceled or stale preview drag clears the highlight and cannot insert a tap", () => {
-  const { wireDrop } = require("../../src/shader-graph/webview/wire-drop");
+function dragFixture() {
   const classes = () => {
     const names = new Set();
     return { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name) };
@@ -741,6 +740,77 @@ test("a canceled or stale preview drag clears the highlight and cannot insert a 
     version: 1, epoch: 1, edges: new Map([["a", { id: "a", source: "uv", sourceHandle: "x" }]]),
     sockets: { inputs: new Map(), outputs: new Map([["uv:x", { owner: "uv" }]]) },
   };
+  return { graph, state, group, ownerDocument };
+}
+
+test("wire feedback names the operation, recipient port and kind of change", () => {
+  const { describeDrop } = require("../../src/shader-graph/webview/wire-feedback");
+  const target = { title: "Cosine", ports: [{ id: "a", label: "Angle" }], node: { range: { start: { line: 13 } } } };
+  const hit = { edge: { targetHandle: "a" }, source: { port: { type: "float" } } };
+  const operation = { title: "Sine" };
+  assert.deepEqual(describeDrop({ ...hit, operation, paletteName: "Sine" }, target),
+    ["Insert Sine → Cosine · Angle", "GLSL · float · L14"]);
+  assert.deepEqual(describeDrop({ ...hit, operation: { helperIndex: 0 }, paletteName: "signalA" }, target),
+    ["Insert signalA → Cosine · Angle", "GLSL · float · L14"]);
+  assert.equal(describeDrop({ ...hit, operation: { ...operation, authored: true } }, target)[0], "Move Sine → Cosine · Angle");
+  assert.equal(describeDrop(hit, target)[0], "Inspect only → Cosine · Angle");
+  const input = { node: { range: { start: { line: 15 } } } };
+  assert.equal(describeDrop({ ...hit, input, operation, paletteName: "Sine" }, target)[1], "GLSL · float · L16");
+  assert.equal(describeDrop({ ...hit, operation: { authored: true }, moveOnly: true }, target)[0], "Keep connections");
+  const draft = { node: { label: "Add", op: { inputs: [{ id: "b", label: "B" }] } } };
+  assert.deepEqual(describeDrop({ ...hit, operation, paletteName: "Sine", edge: { target: "d", targetHandle: "d:b" } }, draft),
+    ["Insert Sine → Add · B", "Draft · float"]);
+});
+
+test("Alt toggles move only on a stationary wire, including the final mouse up", () => {
+  const { wireDrop } = require("../../src/shader-graph/webview/wire-drop");
+  const { graph, state, group, ownerDocument } = dragFixture();
+  const key = type => ownerDocument.defaultView.dispatchEvent(Object.assign(new Event(type), { key: "Alt" }));
+  const inserted = [];
+  let shown;
+  const drag = wireDrop(graph, () => state, hit => inserted.push(hit.edge.id), hit => { shown = hit; });
+  const event = { clientX: 9, clientY: 13 };
+  drag.begin();
+  drag.move(event);
+  key("keydown");
+  assert(shown.moveOnly);
+  assert(!group.classList.contains("wire-drop-target"));
+  assert.equal(drag.finish(event), "move", "never insert when move only was last displayed");
+  assert.equal(shown, undefined);
+  key("keyup");
+  drag.begin();
+  drag.move(event);
+  assert.equal(drag.finish({ ...event, altKey: true }), "move");
+  drag.begin();
+  drag.move({ ...event, altKey: true });
+  key("keyup");
+  assert(!shown.moveOnly);
+  assert(group.classList.contains("wire-drop-target"));
+  assert.equal(drag.finish(event), "inserted");
+  assert.deepEqual(inserted, ["a"]);
+  assert.equal(shown, undefined);
+});
+
+test("releasing over a different branch or a reused handle never inserts an unseen edit", () => {
+  const { wireDrop } = require("../../src/shader-graph/webview/wire-drop");
+  const { graph, state, group } = dragFixture();
+  const drag = wireDrop(graph, () => state, () => assert.fail("inserted unseen branch"));
+  const event = { clientX: 8, clientY: 14 };
+  drag.begin();
+  drag.move(event);
+  state.edges.set("b", { ...state.edges.get("a"), id: "b", target: "other" });
+  group.dataset.id = "b";
+  assert.equal(drag.finish(event), "canceled");
+  drag.begin();
+  drag.move(event);
+  state.edges.set("b", { ...state.edges.get("b"), targetHandle: "second" });
+  assert.equal(drag.finish(event), "canceled");
+  assert(!group.classList.contains("wire-drop-target"));
+});
+
+test("a canceled or stale preview drag clears the highlight and cannot insert a tap", () => {
+  const { wireDrop } = require("../../src/shader-graph/webview/wire-drop");
+  const { graph, state, group, ownerDocument } = dragFixture();
   const drag = wireDrop(graph, () => ({ ...state }), () => assert.fail("stale insertion"));
   const event = { clientX: 8, clientY: 14 };
   for (const cancel of [

@@ -843,3 +843,22 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 }
 #trace-detail span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #graph-tools:has(#selection-actions:not([hidden])) #trace-detail { display: none; }
+
+.wire-feedback {
+  position: fixed;
+  z-index: 101;
+  pointer-events: none;
+  display: grid;
+  gap: 4px;
+  padding: 8px 11px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-editor-foreground);
+  box-shadow: 0 3px 12px var(--vscode-widget-shadow);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wire-feedback strong { font-weight: 600; }
+.wire-feedback span { color: var(--vscode-descriptionForeground); }
+.wire-feedback.move-only { border-style: dashed; }
