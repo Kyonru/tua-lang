@@ -535,6 +535,13 @@ pixel presets you can drop on **Texel**. **All** searches both lists.
 Switching filters keeps your search. The expand and collapse buttons beside
 **Node palette** act on the categories in the current filter.
 
+### Color and Composite nodes
+
+Run `tua build` and `love build --colors` from `examples/features`. Open
+`src/assets/color-layers.glsl` and set **Effect Mix → Opacity** to `1.0`.
+The left edge keeps the original color and the right edge gets the full
+hue rotation. Save and rebuild to see the change in LÖVE.
+
 **Color** includes Desaturate, Hue Shift (turns), Invert Color, Contrast,
 Posterize, Brightness and Gamma Correct. They keep alpha. Multiply Color
 multiplies all four channels. Blend Add saturates all four, while Blend Screen

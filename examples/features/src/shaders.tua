@@ -25,6 +25,12 @@ local function load()
   shaders:load_shader("wave", "assets/wave.glsl")
 end
 
+-- Use the same ShaderScan slot and textured draw path for the masked hue shift.
+local function load_colors()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/color-layers.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -48,4 +54,10 @@ local function draw()
   love.graphics.setShader()
 end
 
-return { shaders = shaders, load = load, update = update, draw = draw }
+return {
+  shaders = shaders,
+  load = load,
+  load_colors = load_colors,
+  update = update,
+  draw = draw,
+}

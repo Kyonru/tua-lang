@@ -325,7 +325,12 @@ fn catalog_love_readback() {
         fixtures.push_str(&format!("  {{'helper {change}', {red}, [[{shader}]]}},\n"));
     }
     colors::fixtures(&mut fixtures);
-    let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
+    let program = include_str!("readback.lua")
+        .replace("-- FIXTURES", &fixtures)
+        .replace(
+            "-- LAYERS",
+            include_str!("../../../../examples/features/src/assets/color-layers.glsl"),
+        );
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
     love.arg(&dir);

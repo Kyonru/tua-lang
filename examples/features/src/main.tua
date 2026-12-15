@@ -1,6 +1,13 @@
 -- Run only the animated shader example with love build --wave.
 local waveDemo = false
 for _, option in ipairs(arg or {}) do
+  if option == "--colors" then
+    local colors = require("shaders")
+    love.load = colors.load_colors
+    love.update = colors.update
+    love.draw = colors.draw
+    return { shaders = colors }
+  end
   if option == "--wave" then
     waveDemo = true
   end

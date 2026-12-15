@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Run the masked hue-shift example with `love build --colors` after building `examples/features`.
+
 - Add eleven Composite nodes for straight-alpha compositing, layer blends, masks, ramps and palette swaps.
 
 - Add Lab Convert, Lab Complementary, Lab Split Scheme and Lab Dual Scheme with independently connectable results.

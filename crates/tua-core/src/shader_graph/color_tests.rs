@@ -391,3 +391,22 @@ fn palette_swap_accepts_all_eleven_wires_and_refuses_unknown_ports() {
     req["nodes"][0]["links"]["extra"] = json!({"from":"draft-v","output":"out"});
     assert!(apply(&source, operand, req).is_err());
 }
+
+#[test]
+fn color_layers_example_reopens_and_keeps_editable_settings() {
+    let src = include_str!("../../../../examples/features/src/assets/color-layers.glsl");
+    let graph = shader_graph(src, None).unwrap();
+    let operations: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            n.socket?;
+            graph.nodes[n.callee?].function.as_ref()?.operation
+        })
+        .collect();
+    assert_eq!(operations, ["hueShift", "effectMix"]);
+    assert_eq!(
+        apply(src, "0.85", single("float", "out")).unwrap(),
+        src.replace("0.85", "0.0")
+    );
+}
