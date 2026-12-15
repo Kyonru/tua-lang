@@ -14,6 +14,7 @@ static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     for code in [
         include_str!("color.glsl"),
         include_str!("composite.glsl"),
+        include_str!("halftone.glsl"),
         include_str!("pattern.glsl"),
         include_str!("noise.glsl"),
         include_str!("random.glsl"),
@@ -135,6 +136,7 @@ impl Recipe {
                 Some("labColorConvert")
             }
             "tuaGradientNoise" | "tuaVoronoiCells" | "tuaTruchetTiles" => Some("simpleNoise"),
+            "tuaHalftoneColor" => Some("halftoneMono"),
             "tuaFBMNoise" => Some("gradientNoise"),
             "tuaMaskedWaterDisplace" => Some("waterDisplace"),
             _ => None,

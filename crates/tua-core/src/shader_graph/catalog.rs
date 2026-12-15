@@ -261,6 +261,8 @@ fn build() -> Vec<Operation> {
     add("patternDots", "Dots", "Pattern", "pixel", "UV:vec2=uv,Spacing:vec2=0.2,Offset:float=0.1,Radius:float=0.05", "Mask");
     add("patternSpiral", "Spiral", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=0.1", "Mask");
     add("patternWhirl", "Whirl", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=30.0,Whirl:float=80.0", "Mask");
+    add("halftoneMono", "Halftone Mono", "Halftone", "pixel", "Base:float=0.5,UV:vec2=uv,Offset:vec2=0.01 0.0,Scale:float=1.0,Mode", "Mask");
+    add("halftoneColor", "Halftone Color", "Halftone", "pixel", "Color:vec4=1.0,UV:vec2=uv,Offset R:vec2=0.01 0.0,Offset G:vec2=0.00866 0.005,Offset B:vec2=0.005 0.00866,Scale:float=1.0,Mode", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

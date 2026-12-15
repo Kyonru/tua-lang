@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add monochrome and RGB halftone screens with separate channel orientations and preserved alpha.
+
 - Add six Pattern nodes with filtered wave bands, offset dots, spirals and whirls.
 
 - Add seven Noise nodes, including independent Truchet tile coordinates, variant indices and arc masks.

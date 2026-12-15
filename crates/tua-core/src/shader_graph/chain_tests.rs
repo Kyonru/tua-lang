@@ -347,6 +347,8 @@ fn catalog_love_readback() {
                 "voronoiCells" => 0.59128,
                 "checkerboard" => 0.5,
                 _ if op.category == "Pattern" => 1.0,
+                "halftoneMono" => 0.5,
+                "halftoneColor" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),

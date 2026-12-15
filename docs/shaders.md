@@ -690,6 +690,20 @@ sets the bright and dark band sizes in that order. Use UV units for waves
 and Spiral, degrees for Whirl. The Whirl input adds degrees of rotation
 per unit of radius. Try widths `20 40` and Whirl `-120` for six curved arms.
 
+### Halftone screens
+
+Insert **Halftone Mono** on a float wire, or place **Halftone Color** on
+the RGBA wire from **Texel** to the fragment output. Color screens red,
+green and blue separately and keeps alpha. Mode 0 uses circles, 1 blends
+between dark and light dots, and 2 uses squares. Offset is the direction
+and spacing of the grid in UV units. For example, `0.02 0` places 50 dots
+across the texture at Scale 1. Increase Scale for finer dots. To line up
+all three screens, give Offset R, G and B the same vector.
+
+A zero offset or nonpositive scale passes the input level through. When
+the spacing falls below one pixel, the screen fades to the input level
+to limit flicker.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

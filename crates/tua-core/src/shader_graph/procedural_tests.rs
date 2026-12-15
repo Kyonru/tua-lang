@@ -47,6 +47,7 @@ fn truchet_ports_reopen_from_the_same_call_and_bind_position_by_signature() {
 
 pub(super) fn fixtures(out: &mut String) {
     patterns(out);
+    halftone(out);
     probe(
         out,
         "simpleNoise",
@@ -220,4 +221,73 @@ fn patterns(out: &mut String) {
         "vec2(1.0, 0.0)",
         &[1.0],
     );
+}
+
+fn halftone(out: &mut String) {
+    for (mode, at26, at30) in [("0.0", 0.0, 1.0), ("1.0", 1.0, 1.0), ("2.0", 0.0, 0.0)] {
+        // The three threshold profiles disagree at these diagonal samples.
+        let values = json!({"offset":"1.0 0.0","mode":mode});
+        probe(
+            out,
+            "halftoneMono",
+            "out",
+            values.clone(),
+            "vec2(0.26)",
+            &[at26],
+        );
+        probe(out, "halftoneMono", "out", values, "vec2(0.3)", &[at30]);
+        // At (0.5, 0), the two smooth-mode dot centers are equidistant.
+        // The same point lies outside both the circle and the square.
+        let edge = if mode == "1.0" { 0.5 } else { 1.0 };
+        for (r, g, b, rgb) in [
+            ("0.1 0.0", "0.2 0.0", "0.1 0.1", [0.0, edge, 1.0, 0.42]),
+            ("0.1 0.1", "0.1 0.0", "0.2 0.0", [1.0, 0.0, edge, 0.42]),
+            ("0.2 0.0", "0.1 0.1", "0.1 0.0", [edge, 1.0, 0.0, 0.42]),
+        ] {
+            probe(
+                out,
+                "halftoneColor",
+                "out",
+                json!({"color":"0.5 0.5 0.5 0.42", "offsetr":r,"offsetg":g,"offsetb":b,"mode":mode}),
+                "vec2(0.1, 0.0)",
+                &rgb,
+            );
+        }
+    }
+    for options in [
+        json!({"base":"0.37","offset":"0.0 0.0"}),
+        json!({"base":"0.37","scale":"0.0"}),
+        json!({"base":"0.37","scale":"16.0"}),
+    ] {
+        probe(out, "halftoneMono", "out", options, "coord", &[0.37]);
+    }
+    probe(
+        out,
+        "halftoneColor",
+        "out",
+        json!({"color":"0.0 1.0 0.5 0.25","offsetb":"0.2 0.0","scale":"2.0"}),
+        "vec2(0.1, 0.0)",
+        &[0.0, 1.0, 0.0, 0.25],
+    );
+}
+
+#[test]
+fn halftone_wire_insertion_preserves_one_sample_and_checks_the_mono_dependency() {
+    let shader = PIXEL.replace("Texel(t, /* keep */ uv) * c", "/* keep */ Texel(t, uv)");
+    let source = insert(&shader, "Texel(t, uv)", "halftoneColor").unwrap();
+    assert_eq!(source.matches("Texel(").count(), 1);
+    assert_eq!(source.matches("float tuaHalftoneMono(").count(), 1);
+    assert!(source.contains("/* keep */ tuaHalftoneColor(Texel(t, uv), uv,"));
+    for (shader, expected) in [(&source, true), (&source.replace("3.12", "4.0"), false)] {
+        let graph = shader_graph(shader, None).unwrap();
+        for id in ["halftoneMono", "halftoneColor"] {
+            assert_eq!(
+                graph
+                    .nodes
+                    .iter()
+                    .any(|n| n.function.as_ref().is_some_and(|f| f.operation == Some(id))),
+                expected
+            );
+        }
+    }
 }
