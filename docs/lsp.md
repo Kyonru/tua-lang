@@ -975,7 +975,12 @@ The language server analyzes the unsaved buffer, resolves shared scalar
 constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions
 and reports typed sockets for unambiguous GLSL expressions. Clients can request
-the operation catalog once with `includeOperations`. A versioned
+the operation catalog once with `includeOperations`. Snapshot `controls`
+identify literal components and binding uses by node index. For a binding
+preview, `consumers` requests possible native Shader sends in up to 32
+statically resolved loader modules. Dynamic or indirect consumers can be
+missing. The `parameter` edit action checks literal types and binding safety
+on the current version before proposing a change. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
 portable typed operations, internal links and external inputs for copying. The server proposes
 versioned patches for typed draft chains, named output channels, explicit

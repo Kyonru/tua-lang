@@ -649,6 +649,18 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                     "chain":{"root":{"from":"draft-1","output":"out"},"nodes":[{"id":"draft-1","operation":"round"}]}}),
                 ),
                 request(
+                    16,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"node":node["id"],"action":"parameter","parameter":{"kind":"expose","name":"gain"}}),
+                ),
+                request(
+                    17,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"node":node["id"],"action":"parameter","parameter":{"kind":"set","values":["1.0"]}}),
+                ),
+                request(
                     11,
                     "tua/shaderGraphEdit",
                     1,
@@ -690,6 +702,16 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         response_with_id(&output, 10)["result"]["newText"],
         "floor(0.0 + 0.5)"
     );
+    assert!(response_with_id(&output, 16)["result"]["newText"]
+        .as_str()
+        .unwrap()
+        .contains("extern number gain;"));
+    assert_eq!(response_with_id(&output, 17)["error"]["code"], -32801);
+    assert!(response_with_id(&output, 5)["result"]["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["ty"] == "float"));
     assert_eq!(response_with_id(&output, 11)["error"]["code"], -32801);
     assert_eq!(
         response_with_id(&output, 12)["result"]["fragment"][0]["values"]["value"],

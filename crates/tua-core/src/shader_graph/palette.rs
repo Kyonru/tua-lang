@@ -47,6 +47,7 @@ fn function(signature: &str, name: &str) -> Function {
             .trim_end()
             .strip_suffix(')')?
             .split(',')
+            .filter(|arg| !arg.trim().is_empty() || tail.contains(','))
             .map(|arg| {
                 let mut pieces = arg.split_whitespace();
                 let ty = pieces.next()?;

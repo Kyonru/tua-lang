@@ -9,6 +9,40 @@ use super::protocol::{error_response, response};
 use super::{uri::path_from_uri, LspServer};
 
 impl LspServer {
+    // Only query native game analysis for an explicit binding preview. Keep
+    // document refresh and the per-keystroke projection independent of it.
+    fn shader_consumers(&self, path: &std::path::Path, name: &str) -> Vec<String> {
+        let mut sites = Vec::new();
+        let Ok(token) = tua_core::analysis::luau_spike::LuauCancellation::new() else {
+            return sites;
+        };
+        let Ok((inventory, _)) = self.analysis.retained_asset_inventory(Some(&token)) else {
+            return sites;
+        };
+        let modules = inventory
+            .assets
+            .iter()
+            .filter(|a| a.path == path)
+            .flat_map(|a| a.references.iter().map(|r| &r.path))
+            .collect::<std::collections::BTreeSet<_>>();
+        for module in modules.into_iter().take(32) {
+            let Ok(project) = self.analysis.luau_analysis(module, &[], &token) else {
+                continue;
+            };
+            for send in &project.analysis.shader_sends {
+                if project.shader_catalog.sends_to(send, path, name) {
+                    let method = if send.color { "sendColor" } else { "send" };
+                    let file = module.file_name().unwrap_or_default().to_string_lossy();
+                    sites.push(format!(
+                        "{file}:{} · Shader:{method}",
+                        send.span.start.0 + 1
+                    ));
+                }
+            }
+        }
+        sites
+    }
+
     pub(super) fn shader_graph_response(&self, id: Value, params: &Value, edit: bool) -> Value {
         let Some(uri) = params.pointer("/textDocument/uri").and_then(Value::as_str) else {
             return error_response(id, -32602, "Expected a shader document URI.".into());
@@ -32,6 +66,14 @@ impl LspServer {
         else {
             return error_response(id, -32801, "The shader document has changed.".into());
         };
+        if !edit {
+            if let Some(name) = params.get("consumers").and_then(Value::as_str) {
+                return response(
+                    id,
+                    json!({"documentVersion":version,"sites":self.shader_consumers(&path,name)}),
+                );
+            }
+        }
         let include_source =
             |path: &std::path::Path| self.analysis.shader_graph_include_source(path);
         let project = self
@@ -57,7 +99,12 @@ impl LspServer {
                 .get("selection")
                 .filter(|_| text("action") == Some("remove"))
                 .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
+            let parameter = params
+                .get("parameter")
+                .filter(|_| text("action") == Some("parameter"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
             let action = match text("action") {
+                Some("parameter") => parameter.as_ref().map(GraphAction::Parameter),
                 Some("remove") => selection.as_deref().map(GraphAction::Remove),
                 Some("chain") => chain.as_ref().map(GraphAction::Chain),
                 Some("disconnect") => Some(GraphAction::Disconnect),
@@ -101,6 +148,7 @@ impl LspServer {
         } else {
             shader_graph(source, project.as_ref()).map(|graph| {
                 let positions = Positions::new(source);
+                let controls = tua_core::shader_graph::controls(source,&graph);
                 let nodes: Vec<_> = graph
                     .nodes
                     .into_iter()
@@ -133,6 +181,7 @@ impl LspServer {
                 let mut result=json!({
                     "documentVersion": version,
                     "nodes": nodes,
+                    "controls": controls,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
                     "truncated": graph.truncated

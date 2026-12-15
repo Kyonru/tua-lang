@@ -1,0 +1,429 @@
+//! Typed views over authored tokens. Every proposal re-resolves the binding
+//! against the current source, including reads outside the visible subgraph.
+use super::{sockets, wires, ShaderGraph, ShaderPatch};
+use serde::{Deserialize, Serialize};
+use std::ops::Range;
+
+#[derive(Serialize)]
+pub struct Control {
+    pub node: usize,
+    pub ty: &'static str,
+    pub parts: Vec<usize>,
+    pub uses: Vec<usize>,
+    pub exposable: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParameterEdit {
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub ty: String,
+    #[serde(default)]
+    pub values: Vec<Option<String>>,
+}
+
+fn width(ty: &str) -> Option<usize> {
+    match ty {
+        "float" | "bool" => Some(1),
+        "vec2" => Some(2),
+        "vec3" => Some(3),
+        "vec4" => Some(4),
+        "Image" => Some(0),
+        _ => None,
+    }
+}
+
+pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
+    let nodes = &graph.nodes;
+    let mut children = vec![vec![]; nodes.len()];
+    let mut reads = vec![vec![]; nodes.len()];
+    let mut grouped = vec![false; nodes.len()];
+    let safe = !graph.incomplete && !graph.truncated && wires::simple_directives(source);
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(p) = n.parent.filter(|_| n.kind != "comment") {
+            children[p].push(i);
+        }
+        if let Some(binding) = n
+            .uniform_source
+            .or_else(|| n.wire.as_ref()?.binding)
+            .or_else(|| n.socket?.binding)
+        {
+            reads[binding].push(i);
+        }
+    }
+    let mut result = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if grouped[i] {
+            continue;
+        }
+        let (ty, parts) = if let Some(u) = &n.uniform {
+            let Some(t) = sockets::ty(&u.ty).filter(|t| width(t).is_some()) else {
+                continue;
+            };
+            (t, vec![])
+        } else if n.kind == "function_call" && n.builtin.is_some() {
+            let [callee, list] = children[i].as_slice() else {
+                continue;
+            };
+            let Some(t @ ("vec2" | "vec3" | "vec4")) =
+                sockets::ty(&source[nodes[*callee].bytes.clone()])
+            else {
+                continue;
+            };
+            let args = &children[*list];
+            if Some(args.len()) != width(t)
+                || !args.iter().all(|&a| {
+                    nodes[a].numeric
+                        && wires::scalar(&source[nodes[a].bytes.clone()]) == Some("float")
+                })
+            {
+                continue;
+            }
+            for &a in args {
+                grouped[a] = true;
+            }
+            (t, args.clone())
+        } else if n.numeric || n.kind == "bool_literal" {
+            if n.parent.is_some_and(|p| nodes[p].numeric) {
+                continue;
+            }
+            let Some(t @ ("float" | "bool")) = wires::scalar(&source[n.bytes.clone()]) else {
+                continue;
+            };
+            (t, vec![i])
+        } else {
+            continue;
+        };
+        // Plain helper parameters are input-only. Qualifiers and overloads
+        // have no resolved signature and remain editable through source.
+        let helper_input = n.parent.is_some_and(|p| {
+            if nodes[p].kind != "argument_list" {
+                return false;
+            }
+            let Some(function) = nodes[p]
+                .parent
+                .and_then(|call| nodes[call].callee)
+                .and_then(|idx| nodes[idx].function.as_ref())
+            else {
+                return false;
+            };
+            children[p]
+                .iter()
+                .position(|arg| *arg == i)
+                .and_then(|j| function.input_types.get(j))
+                .is_some_and(|t| t == ty)
+                && n.socket
+                    .is_some_and(|s| !source[s.statement..].starts_with("const "))
+        });
+        let exposable = safe
+            && !parts.is_empty()
+            && !source[n.bytes.clone()].contains("/*")
+            && !source[n.bytes.clone()].contains("//")
+            && (helper_input
+                || n.socket.is_some_and(|s| s.input)
+                || n.wire.as_ref().is_some_and(|w| w.name.is_some()) && !reads[i].is_empty());
+        result.push(Control {
+            node: i,
+            ty,
+            parts,
+            uses: std::mem::take(&mut reads[i]),
+            exposable,
+        });
+    }
+    result
+}
+
+const UNSAFE: &str = "Ambiguous, shadowed or unsupported references. Edit this binding in GLSL.";
+const INVALID: &str = "Provide a complete value of the declared type using finite GLSL literals.";
+
+fn literal(ty: &str, value: &str) -> bool {
+    if ty == "bool" {
+        return matches!(value, "true" | "false");
+    }
+    value.len() <= 64
+        && !value.starts_with('+')
+        && wires::scalar(value) == Some("float")
+        && value
+            .strip_suffix(['f', 'F'])
+            .unwrap_or(value)
+            .parse::<f32>()
+            .is_ok_and(f32::is_finite)
+}
+
+fn check_name(source: &str, graph: &ShaderGraph, name: &str) -> Result<(), &'static str> {
+    const RESERVED:&str="attribute const uniform varying buffer shared coherent volatile restrict readonly writeonly atomic_uint layout centroid flat smooth noperspective patch sample invariant precise break continue do for while switch case default if else subroutine in out inout float double int void bool true false uint lowp mediump highp precision discard return struct extern number Image CubeImage ArrayImage VolumeImage Texel effect position main texture sampler filter sizeof cast namespace using class union enum typedef template this resource goto inline noinline public static input output interface long short half fixed unsigned superp asm common partition active packed row_major then";
+    if name.is_empty()
+        || name.len() > 96
+        || name.as_bytes()[0].is_ascii_digit()
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || name.contains("__")
+        || name.starts_with("gl_")
+        || name.starts_with("love_")
+        || RESERVED.split_whitespace().any(|w| w == name)
+        || [
+            "vec", "ivec", "uvec", "bvec", "dvec", "mat", "dmat", "sampler", "isampler",
+            "usampler", "image", "iimage", "uimage",
+        ]
+        .iter()
+        .any(|p| {
+            name.strip_prefix(p).is_some_and(|s| {
+                s.starts_with(|c: char| c.is_ascii_digit()) || s.starts_with("Cube")
+            })
+        })
+        || graph.nodes.iter().any(|n| &source[n.bytes.clone()] == name)
+    {
+        return Err("Choose an unused, non-reserved GLSL identifier without shadowing.");
+    }
+    Ok(())
+}
+
+fn apply(
+    source: &str,
+    mut edits: Vec<(Range<usize>, String)>,
+) -> Result<ShaderPatch, &'static str> {
+    edits.sort_by_key(|(r, _)| (r.start, r.end));
+    let start = edits.first().ok_or(INVALID)?.0.start;
+    let mut end = start;
+    let mut text = String::new();
+    for (r, value) in edits {
+        text.push_str(source.get(end..r.start).ok_or(UNSAFE)?);
+        text.push_str(&value);
+        end = r.end;
+    }
+    wires::checked_patch(source, start..end, text)
+}
+
+pub(super) fn edit(
+    source: &str,
+    graph: &ShaderGraph,
+    id: &str,
+    edit: &ParameterEdit,
+) -> Result<ShaderPatch, &'static str> {
+    let nodes = &graph.nodes;
+    if graph.incomplete || graph.truncated {
+        return Err(UNSAFE);
+    }
+    let name = &edit.name;
+    let mut edits = vec![];
+    let declare = |ty: &str| {
+        let start = nodes
+            .iter()
+            .find(|n| {
+                n.parent.is_none()
+                    && n.kind != "comment"
+                    && !source[n.bytes.clone()].starts_with("#pragma")
+            })
+            .map_or(source.len(), |n| n.bytes.start);
+        let newline = if source.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let prefix = if start > 0 && !source[..start].ends_with(['\n', '\r']) {
+            newline
+        } else {
+            ""
+        };
+        let ty = if ty == "float" { "number" } else { ty };
+        (
+            start..start,
+            format!("{prefix}extern {ty} {name};{newline}"),
+        )
+    };
+    if edit.kind != "set" && !wires::simple_directives(source) {
+        return Err(UNSAFE);
+    }
+    if edit.kind == "declare" {
+        check_name(source, graph, name)?;
+        width(&edit.ty).ok_or(INVALID)?;
+        return apply(source, vec![declare(&edit.ty)]);
+    }
+    let c = controls(source, graph)
+        .into_iter()
+        .find(|c| nodes[c.node].id == id)
+        .ok_or(UNSAFE)?;
+    let node = &nodes[c.node];
+    if edit.kind == "set" && !c.parts.is_empty() && edit.values.len() == c.parts.len() {
+        for (&part, value) in c.parts.iter().zip(&edit.values) {
+            if let Some(value) = value {
+                if !literal(c.ty, value) {
+                    return Err(INVALID);
+                }
+                edits.push((nodes[part].bytes.clone(), value.clone()));
+            }
+        }
+        return apply(source, edits);
+    }
+    let mut declaration = node.bytes.clone();
+    let (old, replacement) = match edit.kind.as_str() {
+        "expose" if c.exposable => {
+            check_name(source, graph, name)?;
+            edits.push(declare(c.ty));
+            if let Some(local) = node.wire.as_ref().and_then(|w| w.name.as_deref()) {
+                let mut n = node;
+                while n.kind != "local_declaration" {
+                    n = &nodes[n.parent.ok_or(UNSAFE)?];
+                }
+                declaration = n.bytes.clone();
+                if !source[declaration.clone()].ends_with(';')
+                    || source[declaration.clone()].contains(',')
+                {
+                    return Err(UNSAFE);
+                }
+                edits.push((declaration.clone(), String::new()));
+                (local, name.clone())
+            } else {
+                edits.push((declaration, name.clone()));
+                return apply(source, edits);
+            }
+        }
+        "rename" | "demote" => {
+            let u = node.uniform.as_ref().ok_or(UNSAFE)?;
+            if !u.shadowed.is_empty() {
+                return Err(UNSAFE);
+            }
+            if edit.kind == "rename" {
+                check_name(source, graph, name)?;
+                let offset =
+                    source[declaration.clone()].rfind(&u.name).ok_or(UNSAFE)? + declaration.start;
+                edits.push((offset..offset + u.name.len(), name.clone()));
+                (u.name.as_str(), name.clone())
+            } else {
+                if edit.values.len() != width(c.ty).ok_or(INVALID)? || edit.values.is_empty() {
+                    return Err(INVALID);
+                }
+                let values = edit
+                    .values
+                    .iter()
+                    .map(|v| v.as_deref().filter(|s| literal(c.ty, s)).ok_or(INVALID))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let value = match values.as_slice() {
+                    [v] if v.starts_with('-') => format!("({v})"),
+                    [v] => v.to_string(),
+                    _ => format!("{}({})", c.ty, values.join(", ")),
+                };
+                edits.push((declaration.clone(), String::new()));
+                (u.name.as_str(), value)
+            }
+        }
+        _ => return Err(UNSAFE),
+    };
+    let decl = &source[declaration.clone()];
+    if decl.contains("/*") || decl.contains("//") {
+        return Err(UNSAFE);
+    }
+    for (i, n) in nodes.iter().enumerate() {
+        if declaration.contains(&n.bytes.start) || &source[n.bytes.clone()] != old {
+            continue;
+        }
+        if n.kind != "identifier" || c.uses.binary_search(&i).is_err() {
+            return Err(UNSAFE);
+        }
+        if edit.kind == "expose"
+            && !n
+                .socket
+                .is_some_and(|socket| socket.input && socket.binding == Some(c.node))
+        {
+            return Err(UNSAFE);
+        }
+        edits.push((n.bytes.clone(), replacement.clone()));
+    }
+    apply(source, edits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn change(
+        source: &str,
+        token: &str,
+        kind: &str,
+        name: &str,
+        values: &[&str],
+    ) -> Result<String, &'static str> {
+        let g = super::super::shader_graph(source, None)?;
+        let id = controls(source, &g)
+            .iter()
+            .find(|c| &source[g.nodes[c.node].bytes.clone()] == token)
+            .map_or("", |c| g.nodes[c.node].id.as_str());
+        let p = edit(
+            source,
+            &g,
+            id,
+            &ParameterEdit {
+                kind: kind.into(),
+                name: name.into(),
+                ty: "Image".into(),
+                values: values
+                    .iter()
+                    .map(|s| (!s.is_empty()).then(|| s.to_string()))
+                    .collect(),
+            },
+        )?;
+        let mut result = source.to_owned();
+        result.replace_range(p.bytes, &p.new_text);
+        Ok(result)
+    }
+
+    #[test]
+    fn shared_constant_round_trip() {
+        let src = "// head\r\nfloat f(){const float k = 0.125; return k + k; /* k */}\r\n";
+        let exposed = change(src, "0.125", "expose", "gain", &[]).unwrap();
+        assert_eq!(
+            exposed,
+            "// head\r\nextern number gain;\r\nfloat f(){ return gain + gain; /* k */}\r\n"
+        );
+        let renamed = change(&exposed, "extern number gain;", "rename", "scale", &[]).unwrap();
+        assert!(renamed.contains("return scale + scale;"));
+        let local = change(&renamed, "extern number scale;", "demote", "", &["-0.75"]).unwrap();
+        assert!(local.contains("return (-0.75) + (-0.75); /* k */"));
+    }
+
+    #[test]
+    fn typed_values_keep_authored_tokens() {
+        let token = "vec4(2.000, 0.20, 3e-1, 0.7500)";
+        let src = format!("vec4 f(){{bool flag=true; return {token};}}");
+        let changed = change(&src, token, "set", "", &["", "0.7", "", ""]).unwrap();
+        assert_eq!(changed, src.replace("0.20", "0.7"));
+        assert!(change(&src, "true", "set", "", &["false"])
+            .unwrap()
+            .contains("flag=false"));
+        assert!(change(&src, token, "expose", "tint", &[])
+            .unwrap()
+            .contains("extern vec4 tint;"));
+        assert!(change(&src, "", "declare", "noiseMap", &[])
+            .unwrap()
+            .starts_with("extern Image noiseMap;"));
+        for value in ["1", "NaN", "2.0;", "true", "1e1000"] {
+            assert!(change(&src, token, "set", "", &[value, "", "", ""]).is_err());
+        }
+    }
+    #[test]
+    fn parameter_edits_fail_closed() {
+        let decl = "extern number gain;";
+        for tail in [
+            "float f(float gain){return gain;}",
+            "float f(){float gain=2.0;return gain;}",
+            "#ifdef A\nfloat f(){return gain;}\n#endif",
+            "extern number gain;",
+            "float f(){return gain + ;}",
+        ] {
+            assert!(
+                change(&format!("{decl}\n{tail}"), decl, "demote", "", &["0.5"]).is_err(),
+                "{tail}"
+            );
+        }
+        let other_const = "float f(){const float x=1.0; const float y=x+0.5;return y;}";
+        assert!(change(other_const, "1.0", "expose", "gain", &[]).is_err());
+        let src = "extern number gain; float f(float x){return x * gain;}";
+        for name in [
+            "gl_gain", "gain", "x", "f", "bad name", "vec3", "float", "1v",
+        ] {
+            assert!(change(src, decl, "rename", name, &[]).is_err());
+        }
+        assert!(change(src, decl, "demote", "", &[]).is_err());
+    }
+}

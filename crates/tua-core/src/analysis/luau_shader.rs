@@ -364,6 +364,20 @@ impl LuauShaderCatalog {
         })
     }
 
+    /// Match the native shader receiver identity, including partially known send names.
+    pub fn sends_to(&self, send: &LuauShaderSendFact, path: &Path, name: &str) -> bool {
+        send.assets
+            .iter()
+            .any(|id| self.models.get(id).is_some_and(|m| m.path == path))
+            && send.name.as_deref().map_or_else(
+                || {
+                    name.starts_with(send.prefix.as_deref().unwrap_or_default())
+                        && name.ends_with(send.suffix.as_deref().unwrap_or_default())
+                },
+                |key| key == name,
+            )
+    }
+
     fn uniforms<'a>(
         &'a self,
         send: &LuauShaderSendFact,

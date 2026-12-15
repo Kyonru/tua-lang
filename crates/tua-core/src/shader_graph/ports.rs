@@ -136,6 +136,11 @@ pub(super) fn uniforms(
         {
             continue;
         }
+        if nodes[n.parent.unwrap()].kind == "declarator"
+            && source[nodes[n.parent.unwrap()].bytes.start..n.bytes.start].contains('=')
+        {
+            continue;
+        }
         if let Some(&Some(decl)) = symbols.get(&source[n.bytes.clone()]) {
             nodes[decl].uniform.as_mut().unwrap().shadowed.insert(owner);
         }
@@ -146,7 +151,19 @@ pub(super) fn uniforms(
         }
         let Some(owner) = owners[i] else { continue };
         let n = &nodes[i];
-        if n.kind != "identifier" || n.macro_invocation || !n.expression_input {
+        if n.kind != "identifier"
+            || n.macro_invocation
+            || !(n.expression_input
+                || n.parent.is_some_and(|p| {
+                    let parent = &nodes[p];
+                    parent.kind == "return_statement"
+                        || parent.kind == "field_expression" && parent.bytes.start == n.bytes.start
+                        || parent.kind == "declarator"
+                            && source[parent.bytes.start..n.bytes.start]
+                                .trim_end()
+                                .ends_with('=')
+                }))
+        {
             continue;
         }
         let Some(&Some(decl)) = symbols.get(&source[n.bytes.clone()]) else {

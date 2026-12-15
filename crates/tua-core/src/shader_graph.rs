@@ -13,6 +13,8 @@ use crate::{
 
 mod catalog;
 mod chain;
+mod controls;
+pub use controls::{controls, ParameterEdit};
 mod emit;
 mod fragment;
 pub use chain::Chain;
@@ -88,6 +90,7 @@ pub struct GraphNode {
 }
 
 pub enum GraphAction<'a> {
+    Parameter(&'a ParameterEdit),
     Chain(&'a Chain),
     Disconnect,
     Remove(&'a [String]),
@@ -272,6 +275,9 @@ pub fn shader_graph_edit(
         return wires::checked_patch(source, 0..source.len(), new_text);
     }
     let graph = shader_graph(source, project)?;
+    if let GraphAction::Parameter(edit) = action {
+        return controls::edit(source, &graph, id, edit);
+    }
     if let GraphAction::Remove(ids) = action {
         return removal::remove(source, &graph, ids, false);
     }
@@ -283,7 +289,7 @@ pub fn shader_graph_edit(
     let new_text = match action {
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
         GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
-        GraphAction::Remove(_) => unreachable!(),
+        GraphAction::Remove(_) | GraphAction::Parameter(_) => unreachable!(),
         GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
         GraphAction::ConnectDraft { operation, value } => {
             return palette::connect_draft(source, &graph, node, operation, value);
