@@ -1155,3 +1155,27 @@ test("palette operations choose matching outputs, preserve connected operands an
   assert.equal(drop(draft).type, "insertDraft");
   assert.equal(drop({ preview: true }).previewOutput, "out");
 });
+
+test("extern placement follows a local initializer when a later consumer moves it left", () => {
+  const nodes = [
+    { id: "time", kind: "declaration", uniform: { name: "time", type: "number", shadowed: [] } },
+    { id: "stage", kind: "function_definition", function: { name: "effect" } },
+    { id: "local", kind: "local_declaration", parent: 1 },
+    { id: "decl", kind: "declarator", parent: 2 },
+    { id: "type", kind: "type", label: "float", parent: 3 },
+    { id: "name", kind: "identifier", label: "v", parent: 3 },
+    { id: "sin", kind: "function_call", builtin: { title: "Sine", inputs: ["Angle"] }, parent: 3,
+      socket: { type: "float", input: true } },
+    { id: "args", kind: "argument_list", parent: 6 },
+    { id: "clock", kind: "identifier", label: "time", uniformSource: 0, parent: 7 },
+    { id: "return", kind: "return_statement", parent: 1 },
+    { id: "vector", kind: "function_call", builtin: { title: "Vector 4", inputs: ["X"] }, parent: 9,
+      socket: { type: "vec4", stage: "pixel", boundary: true } },
+    { id: "components", kind: "argument_list", parent: 10 },
+    { id: "read", kind: "identifier", label: "v", parent: 11, socket: { type: "float", input: true, flow: [6, "out"] } },
+  ];
+  const graph = projectFlow({ nodes, layout: { positions: {}, collapsed: [] } });
+  const x = id => graph.nodes.find(node => node.id === id).position.x;
+  assert(graph.edges.some(edge => edge.source === "sin" && edge.target === "vector"));
+  assert(x("time") < x("sin") && x("sin") < x("vector"));
+});

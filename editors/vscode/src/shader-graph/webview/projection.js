@@ -525,6 +525,11 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     // A second consumer can move its producer to a deeper column.
     // Keep that producer's operands to its left, never under its card.
     const depth = Math.max(minimumDepth, entry.depth);
+    // A shared extern occupies the column of its leftmost hidden read.
+    if (entry.reference && entry.node.uniformSource != null) {
+      const uniform = byIndex.get(entry.node.uniformSource);
+      if (uniform) uniform.depth = Math.max(uniform.depth, depth);
+    }
     const top = next;
     for (const child of children) place(child, depth + 1);
     const y = children.length ? (children[0].origin.y + children.at(-1).origin.y) / 2 : next;

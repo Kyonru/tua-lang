@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep Shader Graph externs to the left of their consumers when a later
+  expression moves a local initializer into another column.
+
 - Drop Shader Parameters, LÖVE inputs and palette operations directly onto
   compatible input sockets or their labels. Choose a channel when several
   outputs fit. Each GLSL change takes one undo step.
