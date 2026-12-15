@@ -228,6 +228,12 @@ Select `0.01`, press **Shift+A**, and add **Multiply**. Select that Multiply
 card and choose **Create subgraph** in the palette. Name it `tuaGain`, change
 its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
 
+Open [typed-wires.glsl](src/assets/typed-wires.glsl) to try independent X and Y
+outputs. Click **Y**, choose **Connect · Vector 2** with the **X** input and
+undo. Choose **position** under **Subgraphs** to see the matrix and position
+inputs. Load this shader in place of `assets/wave.glsl` in the same example.
+It needs no uniforms.
+
 To layer a preset on top of the wave, select **Texel** and choose
 **Presets → Posterize → Apply to Texel**. Change **levels** on the new
 card and undo both edits. For a standalone preset, open
