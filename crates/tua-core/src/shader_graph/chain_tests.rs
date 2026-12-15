@@ -305,6 +305,9 @@ fn catalog_love_readback() {
             fixtures.push_str(&format!("  {{'{kind}-{i}', {red}, [[{source}]]}},\n"));
         }
     }
+    for (i, (source, red)) in remap_cases().enumerate() {
+        fixtures.push_str(&format!("  {{'remap-{i}', {red}, [[{source}]]}},\n"));
+    }
     let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
@@ -643,4 +646,31 @@ fn composed_previews() -> [(String, String, f64); 2] {
 #[test]
 fn preview_groups_authored_operands_before_arithmetic_and_swizzles() {
     composed_previews();
+}
+
+fn remap_cases() -> impl Iterator<Item = (String, f64)> {
+    [
+        ("0.75", "0.0", "1.0", 0.75),
+        ("0.75", "1.0", "0.0", 0.25),
+        ("0.75", "0.5", "0.5", 0.0),
+        ("0.000025", "0.00005", "0.0", 0.5),
+    ]
+    .into_iter()
+    .map(|(value, min, max, expected)| {
+        let mut chain = single("remap", "out");
+        chain["nodes"][0]["values"] = json!({
+            "value":value, "inmin":min, "inmax":max, "outmin":"0.0", "outmax":"1.0"
+        });
+        let src = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){return vec4(0.2);}";
+        (apply(src, "0.2", chain).unwrap(), expected)
+    })
+}
+
+#[test]
+fn remap_preserves_the_signed_span_and_guards_only_equal_bounds() {
+    let reversed = remap_cases().nth(1).unwrap().0;
+    assert!(
+        reversed.contains("0.0 == 1.0 ? 0.0 : (0.75 - 1.0) / (0.0 - 1.0)"),
+        "{reversed}"
+    );
 }

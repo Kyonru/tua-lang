@@ -534,7 +534,7 @@ impl Planner<'_> {
                 (op.id, input.id.as_str()),
                 ("vertexWave2D", "pos" | "time" | "amp" | "freq")
                     | ("normalize", "vec")
-                    | ("remap", "inmin")
+                    | ("remap", "inmin" | "inmax")
             ) && value.contains('(')
             {
                 value = self.temporary(self.statement, input.ty, &value)?;

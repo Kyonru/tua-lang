@@ -31,13 +31,12 @@ impl Operation {
             "mod" => format!("mod({}, max(abs({}), 0.0001))", a(), b()),
             "atan2" => format!("atan({})", join()),
             "remap" => format!(
-                "mix({}, {}, ({} - {}) / max({} - {}, 0.0001))",
-                args[3],
-                args[4],
+                "mix({3}, {4}, {2} == {1} ? 0.0 : ({0} - {1}) / ({2} - {1}))",
                 a(),
                 b(),
                 args[2],
-                b()
+                args[3],
+                args[4]
             ),
             "normalize" => format!("vec4(normalize({0}.rgb), {0}.a)", a()),
             "dot" => format!("dot({}.rgb, {}.rgb)", a(), b()),

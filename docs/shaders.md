@@ -238,6 +238,10 @@ texture sampling and vertex transforms. A boolean cannot feed a float mask.
 Use a shader with a standard LÖVE `effect` or `position` signature for stage
 inputs. Tua uses the actual parameter names in that function.
 
+**Remap** accepts increasing and decreasing ranges. Mapping 0.75 from
+1 → 0 into 0 → 1 gives 0.25. Equal input bounds return **Out Min**.
+Values outside the input range extrapolate. Use **Clamp** to limit them.
+
 1. Open the wave shader, press **Shift+A** and drag **Texture Coords** onto
    blank canvas. Click its **UV** output and choose **Add · Split Vec2**.
 2. From **X**, add **Combine2**. Drag **Y** to **Y** on Combine2. This

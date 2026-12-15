@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Fix reversed and small input ranges in Remap. Equal input bounds now
+  return the lower output endpoint (Out Min).
+
 - Keep arithmetic and vector channels grouped in Shader Graph Code Preview
   so composed expressions match the connected GLSL.
 
