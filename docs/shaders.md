@@ -631,6 +631,20 @@ local coordinate around (0.5, 0.5), **Cell Index** into a seed for a stable
 value per tile, or **Cell Pos** into a calculation that uses the tile center.
 Tile UV retains the scale of the original UVs.
 
+### Seeded random values
+
+Connect **Tiling Symmetry → Cell Index** to Seed for a repeatable value
+per cell. A constant vec2 gives the same result across the draw. The hash
+uses floating-point trigonometry, so identical seeds can differ across
+graphics drivers.
+
+**Random Integer Range** produces a float with an integer value from
+ceil(Min) up to, but excluding, ceil(Max). An empty range returns ceil(Min).
+**Random Circle** and **Random Sphere** sample the interior in mode 0 and
+the boundary in mode 1. **Random Rotation** returns a unit quaternion.
+**Random Color** produces RGB and HSV from one sample. Hue wraps around
+one, so Min HSV (0.9, 0.5, 0.8) and Max HSV (0.1, 1, 1) span red.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

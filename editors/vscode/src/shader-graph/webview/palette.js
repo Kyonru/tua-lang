@@ -51,6 +51,11 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  randomIntegerRange: "seed discrete min max",
+  randomCircle: "disk perimeter seed",
+  randomSphere: "ball surface seed",
+  randomRotation: "unit quaternion seed",
+  randomColor: "RGB HSV hue saturation value seed",
   reflectionSymmetry: "mirror glide fold",
   rotationSymmetry: "radial kaleidoscope sectors",
   tilingSymmetry: "square hexagon triangle herringbone grid cells",

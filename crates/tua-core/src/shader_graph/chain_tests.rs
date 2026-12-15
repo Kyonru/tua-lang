@@ -326,6 +326,7 @@ fn catalog_love_readback() {
                 "reflectionSymmetry" | "rotationSymmetry" => 0.5,
                 "tilingSymmetry" if output.id == "cellindex" => 1.0,
                 "tilingSymmetry" => 0.5,
+                "randomColor" if output.id == "rgb" => 0.75,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),

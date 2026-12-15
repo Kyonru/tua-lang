@@ -32,6 +32,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{ return result; }}
 pub(super) fn fixtures(out: &mut String) {
     rotations(out);
     symmetry(out);
+    random(out);
     check(
         out,
         "complexConjugate",
@@ -234,4 +235,74 @@ fn tile_coordinates_and_index_are_separate_results() {
     assert_eq!(src.matches("tuaTilingSymmetry(").count(), 2);
     assert!(src.contains("tuaTilingSymmetry(uv, 0.25, 0.0, 2.0, tuaWire1, tuaWire2)"));
     assert!(src.contains("(tuaWire3 + tuaWire1)"));
+}
+
+fn random(out: &mut String) {
+    check(
+        out,
+        "randomIntegerRange",
+        "
+        vec2 seed = vec2(-4.0, 13.0);
+        float n = tuaRandomIntegerRange(seed,-2.9,3.0);
+        return floor(n) == n && n >= -2.0 && n < 3.0
+            && n == tuaRandomIntegerRange(seed,-2.9,3.0)
+            && tuaRandomIntegerRange(seed,4.1,1.0) == 5.0;",
+    );
+    check(
+        out,
+        "randomCircle",
+        "
+        vec2 seed = vec2(4.0, 12.0);
+        vec2 p = tuaRandomCircle(seed,0.0);
+        vec2 edge = tuaRandomCircle(seed,1.0);
+        return p == tuaRandomCircle(seed,0.0) && length(p) <= 1.0
+            && abs(length(edge)-1.0) < 0.0001 && p != tuaRandomCircle(seed + 1.0,0.0);",
+    );
+    check(
+        out,
+        "randomSphere",
+        "
+        vec2 seed = vec2(-3.5, 8.0);
+        vec3 p = tuaRandomSphere(seed,0.0);
+        return p == tuaRandomSphere(seed,0.0) && length(p) <= 1.0
+            && abs(length(tuaRandomSphere(seed,1.0))-1.0) < 0.0001
+            && tuaRandomSphere(vec2(0.0),1.0).z == -1.0;",
+    );
+    check(
+        out,
+        "randomRotation",
+        "
+        vec2 seed = vec2(5.0,-3.0);
+        vec4 q = tuaRandomRotation(seed);
+        return abs(length(q)-1.0) < 0.0001 && q == tuaRandomRotation(seed)
+            && q != tuaRandomRotation(seed.yx);",
+    );
+    check(
+        out,
+        "randomColor",
+        "
+        vec3 hsv;
+        vec3 again;
+        vec3 lo = vec3(0.9,0.6,0.7);
+        vec3 hi = vec3(0.1,1.0,1.0);
+        vec3 rgb = tuaRandomColor(vec2(2.0,5.0),lo,hi,hsv);
+        vec3 other = tuaRandomColor(vec2(2.0,5.0),lo,hi,again);
+        if (rgb != other || hsv != again || (hsv.x > 0.101 && hsv.x < 0.899)) return false;
+        if (abs(rgb.r - hsv.z) > 0.0001 || hsv.y < 0.6 || hsv.z < 0.7) return false;
+        vec3 green = vec3(1.0/3.0,1.0,1.0);
+        return distance(tuaRandomColor(vec2(0.0),green,green,hsv),vec3(0.0,1.0,0.0)) < 0.0001;",
+    );
+}
+
+#[test]
+fn cell_index_drives_random_color_without_duplicating_the_tile_call() {
+    let chain = json!({"root":{"from":"draft-color","output":"hsv"},"nodes":[
+        {"id":"draft-color","operation":"randomColor","links":{"seed":{"from":"draft-tile","output":"cellindex"}}},
+        {"id":"draft-tile","operation":"tilingSymmetry"}
+    ]});
+    let (source, target) = fixture("vec3", "pixel");
+    let src = apply(&source, target, chain).unwrap();
+    assert_eq!(src.matches("tuaTilingSymmetry(").count(), 2);
+    assert!(src.contains("tuaRandomColor(tuaWire1, vec3(0.0, 0.55, 0.75), vec3(1.0), tuaWire4)"));
+    assert!(src.contains("return vec4(tuaWire4, 1.0)"));
 }

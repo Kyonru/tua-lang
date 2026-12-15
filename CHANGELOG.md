@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add five seeded Random nodes with integer ranges, circle and sphere sampling, unit rotations and paired RGB and HSV outputs.
+
 - Add reflection, rotational symmetry and four tile patterns with independent coordinates, cell indices and centers.
 
 - Add eight quaternion nodes with degree conversions, separate angle and axis wires and shortest-path interpolation.

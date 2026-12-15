@@ -236,6 +236,11 @@ fn build() -> Vec<Operation> {
     add("reflectionSymmetry", "Reflection Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Position:vec2=0.5,Direction:vec2=0.0 1.0,Glide", "UV:vec2");
     add("rotationSymmetry", "Rotation Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Position:vec2=0.5,Angle Rad,Order:float=6.0", "UV:vec2");
     add("tilingSymmetry", "Tiling Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Cell Size:float=0.25,Offset,Mode", "Tile UV:vec2,Cell Index:vec2,Cell Pos:vec2");
+    add("randomIntegerRange", "Random Integer Range", "Random", "any", "Seed:vec2,Min,Max:float=10.0", "Int");
+    add("randomCircle", "Random Circle", "Random", "any", "Seed:vec2,Mode", "XY:vec2");
+    add("randomSphere", "Random Sphere", "Random", "any", "Seed:vec2,Mode", "XYZ:vec3");
+    add("randomRotation", "Random Rotation", "Random", "any", "Seed:vec2", "Q:vec4");
+    add("randomColor", "Random Color", "Random", "any", "Seed:vec2,Min HSV:vec3=0.0 0.55 0.75,Max HSV:vec3=1.0", "RGB:vec3,HSV:vec3");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");
