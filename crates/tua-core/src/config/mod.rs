@@ -28,13 +28,11 @@ pub fn nearest_config_root(source: &Path) -> Option<&Path> {
         .find(|directory| directory.join(CONFIG_FILE).is_file())
 }
 
-/// An explicitly addressed standalone file can select standard Luau by
-/// suffix or deliberate language selection. A manifest always owns its
-/// sources, even when a caller opens the file from another directory.
-pub fn is_explicit_loose_luau(source: &Path, select_luau: bool) -> bool {
+/// Both typed suffixes select Luau for a loose file. A manifest always owns
+/// its sources, even when a caller opens the file from another directory.
+pub fn is_loose_luau(source: &Path) -> bool {
     let extension = source.extension().and_then(|extension| extension.to_str());
-    (extension == Some("luau") || (select_luau && extension == Some("tua")))
-        && nearest_config_root(source).is_none()
+    matches!(extension, Some("tua" | "luau")) && nearest_config_root(source).is_none()
 }
 
 const GITIGNORE_FILE: &str = ".gitignore";
@@ -158,7 +156,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
-            language: ProjectLanguage::Unmarked,
+            language: ProjectLanguage::default(),
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -775,7 +773,15 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
     let config_path = dir.join(CONFIG_FILE);
     let defaults = ProjectConfig::default();
     let source_dir = dir.join(&defaults.source);
-    let main_path = source_dir.join(&defaults.main);
+    let default_main = source_dir.join(&defaults.main);
+    let main_path = [
+        default_main.clone(),
+        source_dir.join("main.luau"),
+        source_dir.join("main.lua"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+    .unwrap_or_else(|| default_main.clone());
     let gitignore_path = dir.join(GITIGNORE_FILE);
     // Preflight every destination before creating any project files. In
     // particular, create_new protects a leaf but not a symlinked parent.
@@ -787,17 +793,15 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
             }
         })?;
     }
-    let existing_config = config_path.try_exists().map_err(|source| ConfigError::Io {
-        path: config_path.clone(),
-        source,
-    })?;
-    let config =
-        if existing_config || has_existing_typed_sources(dir, &source_dir, &defaults.extension)? {
-            DEFAULT_CONFIG_TEXT
-        } else {
-            NEW_PROJECT_CONFIG_TEXT
-        };
-    let config_created = write_file_without_overwrite(&config_path, config)?;
+    let config = if main_path == default_main {
+        std::borrow::Cow::Borrowed(NEW_PROJECT_CONFIG_TEXT)
+    } else {
+        let main = main_path.file_name().unwrap_or_default().to_string_lossy();
+        std::borrow::Cow::Owned(
+            NEW_PROJECT_CONFIG_TEXT.replace("main = \"main.tua\"", &format!("main = \"{main}\"")),
+        )
+    };
+    let config_created = write_file_without_overwrite(&config_path, &config)?;
     let source_created = !source_dir.exists();
 
     fs::create_dir_all(&source_dir).map_err(|source| ConfigError::Io {
@@ -818,43 +822,6 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
         gitignore_created,
         gitignore_updated,
     })
-}
-
-// Check loose root inputs and the entire default source directory. A new
-// manifest must not opt an existing unmarked source tree into Luau.
-fn has_existing_typed_sources(
-    root: &Path,
-    source_dir: &Path,
-    extension: &str,
-) -> Result<bool, ConfigError> {
-    let io_error = |path: &Path, source| ConfigError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    let mut directories = vec![root.to_path_buf()];
-    while let Some(directory) = directories.pop() {
-        for entry in fs::read_dir(&directory).map_err(|source| io_error(&directory, source))? {
-            let entry = entry.map_err(|source| io_error(&directory, source))?;
-            let path = entry.path();
-            let kind = entry
-                .file_type()
-                .map_err(|source| io_error(&path, source))?;
-            if kind.is_dir() {
-                if directory != root || path == source_dir {
-                    directories.push(path);
-                }
-            } else if crate::project_model::classify_source_path(
-                &path,
-                ProjectLanguage::Luau,
-                extension,
-            )
-            .is_typed()
-            {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
 }
 
 fn ensure_recommended_gitignore(path: &Path) -> Result<(bool, bool), ConfigError> {

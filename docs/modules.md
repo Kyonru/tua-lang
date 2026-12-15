@@ -4,8 +4,7 @@ icon: lucide/folders
 
 # Modules And Imports
 
-In a standard Luau Tua project (`language = "luau"` in `tua.toml`), a
-runtime module returns an ordinary Lua value. An exported type alias
+In a Tua project, a runtime module returns an ordinary Lua value. An exported type alias
 describes values and erases from the generated Lua. The compiler keeps
 those two roles distinct.
 
@@ -146,7 +145,3 @@ lookup and has a checked result of `unknown`. Narrow that result before
 using it. Use a literal module name for exact project resolution, or an
 authored LuaCATS contract or paired declaration for an existing Lua
 library. Unresolved and ambiguous literal requirements produce diagnostics.
-
-The [migration guide](luau-migration.md) documents how
-legacy `import(...)` and `import type` sources are reviewed and converted
-without accidentally introducing a runtime load.

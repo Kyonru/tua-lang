@@ -5,8 +5,8 @@ icon: lucide/tags
 # Annotation Guide
 
 Use `--` for implementation comments, `---` for API prose, and `---@`
-for Lua-compatible annotations. In native Tua code, prefer types on declarations
-and signatures; annotation contracts must agree with native types.
+for LuaCATS annotations. In Luau source (`.tua` or `.luau`), put checked types
+on declarations and signatures. Keep any LuaCATS types consistent with them.
 
 Type `---@` to discover tags and hover a complete tag for its meaning.
 In VS Code, run **Tua: Open Annotation Guide (Offline)** from the Command Palette.
@@ -55,7 +55,7 @@ separately. For example, these describe two valid call forms:
 ---@param name Type
 ```
 
-Types a Lua function parameter. Native Tua annotations must agree with this contract.
+Types a Lua function parameter. Keep documentation consistent with checked Luau annotations.
 
 ## @return
 

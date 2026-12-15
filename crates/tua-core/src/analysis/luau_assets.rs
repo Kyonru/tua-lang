@@ -483,7 +483,7 @@ impl AnalysisHost {
         workspace_asset_inventory(index, workspace, references, complete, |_| true)
     }
 
-    /// Collect literal loader references in a marker-free stock Lua workspace.
+    /// Collect literal loader references using the stock Lua frontend.
     pub fn stock_lua_asset_inventory(
         &self,
         workspace: &ProjectWorkspace,

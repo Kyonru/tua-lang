@@ -21,7 +21,7 @@ poll; they are not an event queue independent of the update loop.
 | Track pointer movement for aiming | [Pointer position and movement](#pointer-position-and-movement) |
 | Read the complete runtime surface | [Runtime API](#runtime-api) |
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     local controls = input({

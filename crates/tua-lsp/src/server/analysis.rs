@@ -55,6 +55,18 @@ struct LuauEditorInputs {
     output_diagnostics: Vec<Diagnostic>,
 }
 
+impl LuauEditorInputs {
+    fn has_typed_sources(&self) -> bool {
+        self.workspace.config().language == tua_core::ProjectLanguage::Luau
+            && self.paths.iter().any(|path| {
+                path.starts_with(self.workspace.root())
+                    && !self.workspace.is_ignored(path)
+                    && !self.workspace.is_type_library_path(path)
+                    && self.workspace.source_classification(path).is_typed()
+            })
+    }
+}
+
 struct LuauShaderSnapshot {
     revision: u64,
     complete: bool,
@@ -146,7 +158,6 @@ struct OpenDocument {
     path: PathBuf,
     source: String,
     config_root: Option<PathBuf>,
-    explicit_luau: bool,
 }
 
 impl AnalysisHost {
@@ -323,6 +334,12 @@ impl AnalysisHost {
         })
     }
 
+    pub(super) fn has_typed_asset_workspaces(&self) -> bool {
+        self.luau_inputs
+            .values()
+            .any(|input| input.has_typed_sources())
+    }
+
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
         let workspace = self.owning_workspace(path)?;
         (workspace.config().language == tua_core::ProjectLanguage::Luau
@@ -336,7 +353,11 @@ impl AnalysisHost {
     }
 
     pub(super) fn is_luau_path(&self, path: &Path) -> bool {
-        self.luau_workspace_for_path(path).is_some() || self.is_standalone_luau(path)
+        self.is_standalone_luau(path)
+            || self.luau_workspace_for_path(path).is_some_and(|workspace| {
+                workspace.source_classification(path) != tua_core::ProjectSourceKind::Other
+                    || self.is_output_manifest_path(path)
+            })
     }
 
     pub(super) fn luau_adoption_diagnostic(&self, path: &Path) -> Option<Diagnostic> {
@@ -1385,32 +1406,32 @@ impl AnalysisHost {
                 workspace_owner_for_path(model, path)
                     .is_some_and(|owner| owner.root() == workspace.root())
             };
-            let (mut inventory, covered) =
-                if workspace.config().language == tua_core::ProjectLanguage::Luau {
-                    let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
-                        LuauError::Transport("Missing adopted asset workspace inputs".into())
-                    })?;
-                    let cancellation = cancellation.ok_or_else(|| {
-                        LuauError::Transport("Missing native asset query cancellation".into())
-                    })?;
-                    let analysis = self.qualify_asset_workspace(inputs, cancellation)?;
-                    let covered = analysis.as_ref().map_or_else(
-                        || self.core.adopted_empty_asset_coverage(workspace),
-                        |analysis| analysis.analysis.asset_project_coverage_complete,
-                    );
-                    let mut inventory =
-                        self.core
-                            .adopted_asset_inventory(analysis.as_ref(), workspace, covered);
-                    inventory.assets.retain(|asset| owns(&asset.path));
-                    inventory
-                        .diagnostics
-                        .retain(|diagnostic| owns(&diagnostic.file));
-                    (inventory, covered)
-                } else {
+            let (mut inventory, covered) = if let Some(inputs) = self
+                .luau_inputs
+                .get(workspace.root())
+                .filter(|inputs| inputs.has_typed_sources())
+            {
+                let cancellation = cancellation.ok_or_else(|| {
+                    LuauError::Transport("Missing native asset query cancellation".into())
+                })?;
+                let analysis = self.qualify_asset_workspace(inputs, cancellation)?;
+                let covered = analysis.as_ref().map_or_else(
+                    || self.core.adopted_empty_asset_coverage(workspace),
+                    |analysis| analysis.analysis.asset_project_coverage_complete,
+                );
+                let mut inventory =
                     self.core
-                        .stock_lua_asset_inventory(workspace, owns)
-                        .map_err(LuauError::Transport)?
-                };
+                        .adopted_asset_inventory(analysis.as_ref(), workspace, covered);
+                inventory.assets.retain(|asset| owns(&asset.path));
+                inventory
+                    .diagnostics
+                    .retain(|diagnostic| owns(&diagnostic.file));
+                (inventory, covered)
+            } else {
+                self.core
+                    .stock_lua_asset_inventory(workspace, owns)
+                    .map_err(LuauError::Transport)?
+            };
             complete &= covered;
             result.assets.append(&mut inventory.assets);
             result.diagnostics.append(&mut inventory.diagnostics);
@@ -1950,7 +1971,6 @@ impl AnalysisHost {
         &mut self,
         uri: impl Into<String>,
         source: impl Into<String>,
-        explicit_luau: bool,
         roots: &[PathBuf],
         settings: &WorkspaceSettings,
     ) -> bool {
@@ -1979,7 +1999,6 @@ impl AnalysisHost {
                     path: path.clone(),
                     source: source.clone(),
                     config_root,
-                    explicit_luau,
                 },
             );
         }
@@ -2063,7 +2082,7 @@ impl AnalysisHost {
         let source = source.into();
 
         let Some(document) = self.documents.get_mut(&uri) else {
-            self.open_document(uri, source, false, roots, settings);
+            self.open_document(uri, source, roots, settings);
             return;
         };
 
@@ -2133,7 +2152,7 @@ impl AnalysisHost {
         let source = source.into();
 
         let Some(document) = self.documents.get_mut(&uri) else {
-            self.open_document(uri, source, false, roots, settings);
+            self.open_document(uri, source, roots, settings);
             return;
         };
 
@@ -2920,7 +2939,7 @@ impl AnalysisHost {
         }
         self.project_model_error.is_none()
             && path.is_absolute()
-            && tua_core::config::is_explicit_loose_luau(path, document.explicit_luau)
+            && tua_core::config::is_loose_luau(path)
             && document.config_root.is_none()
             && self
                 .project_model
@@ -3402,8 +3421,8 @@ return hp
         let settings = WorkspaceSettings::default();
         let cancellation = LuauCancellation::new().unwrap();
         host.reindex_workspace(&roots, &settings);
-        host.open_document(&player_uri, player_initial, false, &roots, &settings);
-        host.open_document(&enemy_uri, enemy_initial, false, &roots, &settings);
+        host.open_document(&player_uri, player_initial, &roots, &settings);
+        host.open_document(&enemy_uri, enemy_initial, &roots, &settings);
         let before = host.revision();
         let analyze = |host: &AnalysisHost, path: &Path| {
             let analysis = host

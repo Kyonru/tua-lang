@@ -1209,7 +1209,7 @@ mod tests {
     }
 
     #[test]
-    fn luaurc_configures_stock_lua_without_admitting_unmarked_typed_sources() {
+    fn luaurc_configures_lua_and_both_default_luau_suffixes() {
         let workspace = ProjectWorkspace::from_loaded(
             ROOT,
             LoadedConfig {
@@ -1255,13 +1255,12 @@ mod tests {
 
         for path in &paths[1..] {
             host.set_file_with_kind(path, "return 7\n", crate::AnalysisSourceKind::Tua);
-            let error = analyze(&host).unwrap_err();
-            let LuauError::DomainRejected(diagnostics) = error else {
-                panic!("expected a typed-source adoption diagnostic, got {error:?}");
-            };
             assert_eq!(
-                diagnostics,
-                [crate::project_model::luau_adoption_required(path)]
+                host.luau_project_analysis(&workspace, path, &[], "", &effective, None)
+                    .unwrap()
+                    .analysis
+                    .status,
+                LuauStatus::Checked
             );
             host.remove_file(path);
         }

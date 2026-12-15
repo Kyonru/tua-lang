@@ -1,3 +1,7 @@
+---
+icon: lucide/signpost
+---
+
 # 4. Give an enemy a route
 
 Continue from the project you built in [chapter 3](switch-camera-views.md).

@@ -9,7 +9,7 @@ a small set of opt-in math helpers for interpolation, clamping, and colors.
 Neither needs a `require`: builds include the runtime code only when a file uses
 it.
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     local position = vec2(100, 200)

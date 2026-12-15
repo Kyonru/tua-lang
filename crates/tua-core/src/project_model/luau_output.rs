@@ -168,7 +168,7 @@ mod tests {
     use crate::{LoadedConfig, ProjectConfig, ProjectLanguage};
 
     #[test]
-    fn output_planning_admits_unmarked_lua_and_dialogue_with_typed_adoption_fence() {
+    fn default_output_planning_handles_luau_lua_and_dialogue() {
         let workspace = ProjectWorkspace::from_loaded(
             "game",
             LoadedConfig {
@@ -201,11 +201,9 @@ mod tests {
 
         for suffix in ["tua", "luau"] {
             let typed = source.join(format!("module.{suffix}"));
-            let error = workspace
-                .plan_luau_outputs([typed.clone()], [])
-                .unwrap_err();
-            assert!(error.contains(&typed.display().to_string()), "{error}");
-            assert!(error.contains("requires explicit Luau adoption"), "{error}");
+            let plan = workspace.plan_luau_outputs([typed], []).unwrap();
+            assert!(plan.conflicts.is_empty());
+            assert_eq!(plan.outputs[0].output, output.join("module.lua"));
         }
     }
 

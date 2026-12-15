@@ -28,7 +28,7 @@ owns its release.
 
 ## Create A Typed Pool
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     type Bullet = {

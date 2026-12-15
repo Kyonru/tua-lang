@@ -2259,7 +2259,10 @@ mod tests {
         let project = temp_dir("generated-language-cache");
         let mut pipeline = test_pipeline("src/generated/audio");
         pipeline.builtin = Some("audio-analysis".into());
-        let mut legacy = ProjectConfig::default();
+        let mut legacy = ProjectConfig {
+            language: ProjectLanguage::Unmarked,
+            ..ProjectConfig::default()
+        };
         let original = pipeline_cache_key(&project, &pipeline, &[], &legacy).unwrap();
         legacy.format.indent_width = 4;
         assert_eq!(

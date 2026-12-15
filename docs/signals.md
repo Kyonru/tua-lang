@@ -14,7 +14,7 @@ calls it can connect, completes known event names, and lets you rename an event
 across a project. Emitted values can also provide contextual types for an
 unannotated handler's parameters, including field completion in the handler.
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     type Player = { name: string, hp: number }
@@ -253,8 +253,8 @@ already in your project is never overwritten, so you can replace the runtime
 with your own implementation of the same methods.
 
 Plain Lua can import the bundled module with `local Signal = require("tuasignal")`
-and create a bus with either `Signal()` or `Signal.new()`. An adopted project
-checks the events for each bus independently, including the payload types of
+and create a bus with either `Signal()` or `Signal.new()`. In typed sources,
+Tua checks events for each bus independently and infers payload types for
 unannotated listeners.
 
 The audio system uses `tuasignal` internally for its events; see

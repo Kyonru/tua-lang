@@ -254,8 +254,7 @@ unbounded memory capture, and diagnostics mark it when only a prefix was kept.
 ## Typed Generated Modules
 
 Generated source joins the normal project source tree before discovery and
-analysis. An adopted project importer emits standard Luau source in either
-typed suffix. For declarations that do not need runtime Lua, expose a
+analysis. Importers can emit standard Luau source in either typed suffix. For declarations that do not need runtime Lua, expose a
 source-owned type record and use an erased type-only require:
 
 ```luau title="generated/types.d.luau"

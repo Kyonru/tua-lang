@@ -36,25 +36,24 @@ game ends `tua dev`.
 | --- | --- |
 | A module loaded with `require` | Swaps in the new code and keeps running. |
 | A shader loaded by a module | Compiles it first, then reloads its loading modules even when their Lua is unchanged. |
-| `main.tua` or `conf.tua` | Restarts, since their top-level code sets the game up. |
+| A source that builds to `main.lua` or `conf.lua` | Restarts, since its top-level code sets the game up. |
 | A file with errors | Keeps running the last good build; `tua dev` prints the diagnostics. |
 
 A module reload runs the new file and copies its functions into the table the
-game already has. Code that captured the module, and objects whose metatable
-is a class from it, use the new functions straight away. Values already in the
+game already has. Code that holds the module table and objects that look up
+methods on its preserved prototypes use the updated functions. Values already in the
 table, such as `M.score` or a cached list, are kept, so the game's state
 survives the edit.
 
-Nested exported classes retain their table identity, so
+Nested exported prototypes retain their table identity, so
 instances constructed after a reload participate in later reloads too.
 Constructor functions may call private local helpers: function-valued upvalues
-are followed when rebinding preserved class tables, with cycles handled safely.
+are followed when rebinding preserved prototype tables, with cycles handled safely.
 This does not preserve arbitrary private local state.
 
-Constructors are not rerun for existing objects; changed initialization and
-field defaults apply to newly constructed objects. Captured method functions
-and compiler-inlined final method calls keep their captured implementation
-until the owning module is reloaded.
+Changed constructor logic applies to newly constructed objects. Existing objects
+keep their state. Code that stored a method function directly keeps using that
+function until it looks the method up again.
 
 !!! warning "Keep state where reloading can see it"
     The new functions run with the new file's local variables. A module-level

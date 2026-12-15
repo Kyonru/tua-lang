@@ -196,25 +196,28 @@ fn adopted_luau_directory_rename_checks_new_importer_base_and_config_alias_scope
 }
 
 #[test]
-fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves() {
+fn luau_file_rename_checks_default_roots_and_fails_closed_on_opaque_or_cross_root_moves() {
     let project = TempProject::new("adopted-qualified-rename-opaque");
-    let legacy = TempProject::new("adopted-rename-legacy-root");
+    let default_project = TempProject::new("rename-default-luau");
     project.write("tua.toml", CONFIG);
     project.write(
         "src/main.tua",
         "local Player = require(\"./player\")\nreturn Player\n",
     );
     project.write("src/player.tua", "return {hp = 7}\n");
-    project.write("src/opaque.lua", "goto done\n::done::\nreturn {}\n");
+    project.write("src/opaque.lua", "local broken =\n");
     project.write("src/opaque.d.luau", "return {}\n");
-    legacy.write("tua.toml", "source = \"src\"\n");
+    default_project.write("tua.toml", "source = \"src\"\n");
     let stock_main = "local Player = require(\"player\")\nreturn Player\n";
-    legacy.write("src/main.lua", stock_main);
-    legacy.write("src/player.lua", "return {}\n");
-    legacy.write("src/unmarked.tua", "return {}\n");
-    let stock_uri = legacy.uri_for("src/main.lua");
+    default_project.write("src/main.lua", stock_main);
+    default_project.write("src/player.lua", "return {}\n");
+    default_project.write("src/actor.tua", "return {}\n");
+    let typed_main = "local Actor = require(\"./actor\")\nreturn Actor\n";
+    default_project.write("src/dependent.luau", typed_main);
+    let stock_uri = default_project.uri_for("src/main.lua");
+    let typed_uri = default_project.uri_for("src/dependent.luau");
     let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [project.uri(), legacy.uri()]),
+        initialize_with_workspace_folders(1, [project.uri(), default_project.uri()]),
         will_rename_files_request(
             2,
             [(
@@ -225,22 +228,22 @@ fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves
         will_rename_files_request(
             3,
             [(
-                legacy.uri_for("src/player.lua"),
-                legacy.uri_for("src/actor.lua"),
+                default_project.uri_for("src/player.lua"),
+                default_project.uri_for("src/renamed_player.lua"),
             )],
         ),
         will_rename_files_request(
             4,
             [(
-                legacy.uri_for("src/unmarked.tua"),
+                default_project.uri_for("src/actor.tua"),
                 project.uri_for("src/elsewhere.tua"),
             )],
         ),
         will_rename_files_request(
             5,
             [(
-                legacy.uri_for("src/unmarked.tua"),
-                legacy.uri_for("src/renamed.tua"),
+                default_project.uri_for("src/actor.tua"),
+                default_project.uri_for("src/renamed.tua"),
             )],
         ),
     ]);
@@ -256,9 +259,14 @@ fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves
     let reply = response_with_id(&output, 3);
     assert_eq!(
         edit_texts(stock_main, &reply["result"]["changes"][stock_uri.as_str()]),
-        vec![("player".into(), "actor".into())],
+        vec![("player".into(), "renamed_player".into())],
         "{reply}"
     );
     assert_eq!(response_with_id(&output, 4)["error"]["code"], -32602);
-    assert_eq!(response_with_id(&output, 5)["result"], Value::Null);
+    let reply = response_with_id(&output, 5);
+    assert_eq!(
+        edit_texts(typed_main, &reply["result"]["changes"][typed_uri.as_str()]),
+        vec![("./actor".into(), "./renamed".into())],
+        "{reply}"
+    );
 }

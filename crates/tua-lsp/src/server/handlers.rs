@@ -427,6 +427,9 @@ impl LspServer {
             return result;
         }
         let adopted_uri = request_uri.filter(|uri| {
+            if is_config_uri(uri) {
+                return false;
+            }
             let path = path_from_uri(uri);
             if request == RequestKind::DocumentLink
                 && self.analysis.stock_lua_workspace(&path).is_some()
@@ -453,20 +456,11 @@ impl LspServer {
                 "Native editor item workspace is no longer present".into(),
             );
         }
-        if let Some(uri) = adopted_uri {
-            // Tua's own configuration syntax is not the adopted language.
-            // The config editor is a separate TOML feature, not a legacy type engine.
-            if !(is_config_uri(uri)
-                && matches!(
-                    request,
-                    RequestKind::Hover | RequestKind::Completion | RequestKind::CodeAction
-                ))
-            {
-                return self.adopted_request_response(&message, request, cancelled, tokens);
-            }
+        if adopted_uri.is_some() {
+            return self.adopted_request_response(&message, request, cancelled, tokens);
         }
         if self.analysis.has_luau_projects()
-            && adopted_uri.is_none()
+            && request_uri.is_none()
             && !matches!(
                 request,
                 RequestKind::Initialize
@@ -486,13 +480,6 @@ impl LspServer {
                     | RequestKind::WillRenameFiles
                     | RequestKind::ResetCompletionStats
             )
-            && (request_uri.is_none() || !self.analysis.has_unmarked_workspaces())
-            && !(matches!(
-                request,
-                RequestKind::Formatting
-                    | RequestKind::RangeFormatting
-                    | RequestKind::OnTypeFormatting
-            ) && request_uri.is_some_and(|uri| self.analysis.uses_luau_formatter(uri)))
         {
             // Workspace-wide results must not silently omit adopted modules.
             return error_response(
@@ -3275,17 +3262,9 @@ impl LspServer {
         let version = text_document.get("version").and_then(Value::as_i64);
 
         self.recent_document_changes.remove(&uri);
-        let explicit_luau = matches!(
-            text_document.get("languageId").and_then(Value::as_str),
-            Some("luau" | "tua-luau")
-        );
-        let project_inputs_changed = self.analysis.open_document(
-            uri.clone(),
-            text,
-            explicit_luau,
-            &self.workspace_folders,
-            &self.settings,
-        );
+        let project_inputs_changed =
+            self.analysis
+                .open_document(uri.clone(), text, &self.workspace_folders, &self.settings);
         if let Some(diagnostics) = self.migration_diagnostics(&uri) {
             self.bump_document_generation(&uri, version);
             return (!self.client_pull_diagnostics)
@@ -4664,7 +4643,7 @@ impl LspServer {
             "analysisRevision": self.analysis.revision(),
             "inventory": super::protocol::lsp_asset_inventory_from_sources(inventory, |path| self.analysis.luau_source_text(path)),
         });
-        if self.analysis.has_luau_projects() {
+        if self.analysis.has_typed_asset_workspaces() {
             result["coverage"] = json!(if complete {
                 "static-typed"
             } else {

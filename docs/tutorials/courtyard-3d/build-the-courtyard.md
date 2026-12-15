@@ -1,3 +1,7 @@
+---
+icon: lucide/map-pin
+---
+
 # 1. Build a walkable courtyard
 
 Start with the project setup in the [series overview](index.md#set-up-the-project).

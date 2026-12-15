@@ -34,9 +34,7 @@ diagnostics that include a suggestion.
 
 ## Default Config
 
-Fresh projects created by `tua init` set `language = "luau"`. For an existing
-project, see the
-[migration guide](luau-migration.md) before selecting Luau.
+Fresh projects created by `tua init` record the Luau default explicitly.
 
 ```toml
 language = "luau"
@@ -113,7 +111,7 @@ the behavior and tradeoffs of each option.
 <!-- tua-config-schema:start -->
 | TOML path | Type | Default | VS Code override |
 | --- | --- | --- | --- |
-| `language` | string | `null` | - |
+| `language` | string | `"luau"` | - |
 | `source` | string | `"src"` | - |
 | `out` | string | `"build"` | - |
 | `main` | string | `"main.tua"` | - |
@@ -190,7 +188,7 @@ opt-in policies: their generated `false` values do not turn off a standard
 rule.
 
 `source`
-: Directory containing Tua source files.
+: Directory containing project source files and assets.
 
 `out`
 : Directory where emitted Lua files are written.
@@ -207,15 +205,13 @@ path, so `main = "love/boot.tua"` emits both `build/love/boot.lua` and
 : Runtime target label. The default is `love11-luajit`.
 
 `language`
-: Fresh projects get `"luau"` from `tua init`. Existing projects must explicitly
-  adopt Luau before checking or building typed sources. Plain Lua and Dialogue
-  projects can keep the marker absent. Both typed suffixes use the same
-  standard grammar and upstream type checker. See [the migration guide](luau-migration.md)
-  for converting sources from Tua 0.12.
+: Defaults to `"luau"`. Both `.tua` and `.luau` use the same standard
+  grammar and upstream type checker. Plain Lua and dialogue keep their own
+  grammars.
 
 `extension`
-: Preferred typed source extension. The default is `tua`. In adopted
-  projects both `.tua` and `.luau` are discovered; declaration interfaces
+: Additional Luau source suffix. The default is `tua`. Tua discovers
+  both `.tua` and `.luau`. The declaration interfaces
   `.d.tua` and `.d.luau` never emit runtime files.
 
 `emit_maps`
@@ -296,15 +292,14 @@ for the command contract, output location, and example. Replace the default
 `annotation_mode`
 : Controls annotation-preserving emission for emitted Lua.
 
-- `off` (default): erase all Tua-only types and keep current minimal output.
-- `luacats`: emit LuaCATS-compatible comments derived from available type
+- `off` (default) erases Luau types without adding annotation comments.
+- `luacats` emits LuaCATS-compatible comments derived from available type
   information.
 
 LuaCATS output includes:
 
-- resolved structural contracts for imported aliases, so generated Lua does
-  not refer to Tua-only namespace names that downstream Lua tools cannot see;
-
+- resolved structural contracts for imported aliases, so downstream Lua tools
+  can read the generated type comments.
 - `---@alias` for exported type aliases.
 - `---@type` for annotated locals.
 - `---@param` and `---@return` for function signatures.
@@ -523,7 +518,7 @@ target-specific exclusions.
 `missing_requires`
 : Reports literal `require("module")` calls that Tua
   cannot resolve from the current project layout. This high-confidence runtime
-  failure is enabled by default. In an adopted project, set this to `false`
+  failure is enabled by default. Set this to `false`
   for unresolved named modules supplied by the stock Lua runtime. The checker
   treats their values as `unknown`. Relative and aliased paths, type-only
   imports, and invalid or conflicting paths still receive diagnostics.

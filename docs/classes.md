@@ -4,11 +4,9 @@ icon: lucide/boxes
 
 # Objects, Prototypes And Structural Contracts
 
-Standard Luau Tua uses ordinary Lua tables, functions, metatables and
-structural types. No new runtime object system is required. Prefer typed
-data for data-only values; use a prototype or composition when an object
-owns methods. A project using the Luau language marker does not accept
-the legacy brace-class, inheritance, protocol or `Self` syntax.
+Use Luau types to describe data and ordinary Lua tables, functions, and
+metatables to implement objects. A typed record is enough for values that
+hold data. Use a shared prototype or composition for objects with behavior.
 
 ## Create An Instance
 
@@ -76,13 +74,12 @@ assert(actors[1].elapsed == 1 and actors[2].elapsed == 1.5)
 ```
 
 Both implementations satisfy the same structural contract.
-The [polymorphism feature example](../examples/features/src/polymorphism.tua)
+The [polymorphism feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/polymorphism.tua)
 shows a mixed update loop and explicit adapters.
 
-### Generic Classes
+### Generic factories {#generic-classes}
 
-A typed generic factory preserves the relation between its arguments and
-its result without class-specific grammar:
+A generic factory preserves the relation between its arguments and result.
 
 ```luau
 type Box<T> = { value: T }
@@ -98,7 +95,7 @@ local name = newBox("Mina")
 The checker infers number and string for these distinct instances. There
 is no runtime generic parameter.
 
-## Generic Protocol Bounds
+## Generic structural requirements {#generic-protocol-bounds}
 
 Use a structural function-valued record where a subsystem requires
 specific operations. Standard intersections such as `T & Updatable`
@@ -106,7 +103,7 @@ can retain a concrete type together with its required shape when the
 upstream checker can prove the relation. Do not add a cast to silence an
 incompatible receiver or callback.
 
-## Protocol Contracts
+## Function-valued contracts {#protocol-contracts}
 
 ```luau
 type Updatable = {

@@ -1,8 +1,8 @@
 # features
 
-Buildable feature tour for standard Luau authoring and Tua game/editor behavior.
-Use a Luau-enabled migration build; this project already selects the adopted
-mode in `tua.toml`. The WAV, OGG and font fixtures are intentionally metadata
+Buildable feature tour for standard Luau and Tua's game and editor tools.
+The project already sets `language = "luau"` in `tua.toml`. The WAV, OGG,
+and font fixtures are intentionally metadata
 placeholders, so replace those with playable assets before running the entire
 tour in LÖVE. The headless modules can run without LÖVE after building.
 
@@ -63,7 +63,7 @@ guides cannot silently omit an example.
 - `src/imports.tua` covers standard `require(...)` module bindings that resolve
   child-relative and project-module paths and emit canonical plain Lua requires.
 - `src/require_graph.tua` covers snapshot-indexed require edges and export
-  lookup for `.tua` and `.lua` modules.
+  lookup for Luau and plain Lua modules.
 - `src/scopes.tua` covers lexical scope maps, shadowed locals, and module
   aliases as scoped symbols.
 - `src/project_types.tua` covers the project-aware type database: aliases

@@ -457,17 +457,7 @@ impl ApiSession {
             Some(Value::String(language)) if language == "luau" => true,
             _ => return Err(ApiError::invalid_params("`language` must be `luau`")),
         };
-        if self.workspace.config().language == tua_core::ProjectLanguage::Luau {
-            if select_luau && !self.workspace.source_classification(&path).is_typed() {
-                return Err(ApiError::invalid_params(
-                    "selecting Luau requires a typed source file",
-                ));
-            }
-            return adopted::format_preview(&self.workspace, &self.host, &path);
-        }
-        if !self.workspace.config_found()
-            && tua_core::config::is_explicit_loose_luau(&path, select_luau)
-        {
+        if !self.workspace.config_found() && tua_core::config::is_loose_luau(&path) {
             tua_core::path_security::reject_symlink_path(&self.workspace_root, &path)
                 .map_err(ApiError::invalid_params)?;
             let source = match self.overlays.get(&path) {
@@ -484,9 +474,9 @@ impl ApiSession {
         if let Some(diagnostic) = self.workspace.luau_adoption_diagnostic(&path) {
             return Err(ApiError::invalid_params(diagnostic.message));
         }
-        if select_luau {
+        if select_luau && !self.workspace.source_classification(&path).is_typed() {
             return Err(ApiError::invalid_params(
-                "Luau formatting requires an adopted typed source or a standalone .tua or .luau file",
+                "selecting Luau requires a typed source file",
             ));
         }
         adopted::format_preview(&self.workspace, &self.host, &path)
@@ -1181,10 +1171,9 @@ mod tests {
     }
 
     #[test]
-    fn api_requires_adoption_for_typed_inputs_and_preserves_plain_lua() {
+    fn api_defaults_to_luau_for_both_typed_suffixes_and_preserves_plain_lua() {
         let project = TempProject::new();
         let plain = "src/main.lua";
-        let typed = "src/settings.luau";
         let lua = "return { value = 3 }\n";
         project.write(plain, lua);
         let mut session = ApiSession::load(&project.root).unwrap();
@@ -1196,36 +1185,39 @@ mod tests {
                 .unwrap()["formatted"],
             lua
         );
-        assert_eq!(
-            session
-                .dispatch_api("diagnostics", &json!({"path": plain}))
-                .unwrap()["diagnostics"],
-            json!([])
-        );
-        let original_revision = session.host.revision();
-        let rejected = session
-            .dispatch_api(
-                "setOverlay",
-                &json!({"path": typed, "source": "return 2\n"}),
-            )
-            .unwrap_err();
-        assert!(rejected.message.contains("explicit Luau adoption"));
-        assert_eq!(session.host.revision(), original_revision);
-        assert!(session.overlays.is_empty());
 
-        project.write(typed, "return if true then 1 else 0\n");
-        let error = session.refresh().unwrap_err().format_stderr();
-        assert!(error.contains("explicit Luau adoption"), "{error}");
-        assert_eq!(session.host.revision(), original_revision);
-        project.write("tua.toml", "language = \"luau\"\n");
-        session.refresh().unwrap();
-        assert!(session.host.revision() > original_revision);
-        assert_eq!(
+        for typed in ["src/settings.tua", "src/settings.luau"] {
+            let original_revision = session.host.revision();
             session
+                .dispatch_api(
+                    "setOverlay",
+                    &json!({"path": typed, "source": "local value: number = \"wrong\"\nreturn value\n"}),
+                )
+                .unwrap();
+            assert!(session.host.revision() > original_revision);
+            assert!(session
                 .dispatch_api("diagnostics", &json!({"path": typed}))
-                .unwrap()["diagnostics"],
-            json!([])
-        );
+                .unwrap()["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["code"] == "TL1100"));
+            session
+                .dispatch_api("clearOverlay", &json!({"path": typed}))
+                .unwrap();
+        }
+
+        let typed = "src/settings.luau";
+        project.write(typed, "return if true then 1 else 0\n");
+        session.refresh().unwrap();
+        for path in [plain, typed] {
+            assert_eq!(
+                session
+                    .dispatch_api("diagnostics", &json!({"path": path}))
+                    .unwrap()["diagnostics"],
+                json!([])
+            );
+        }
     }
 
     #[test]
@@ -1738,7 +1730,7 @@ return { read = read }
     }
 
     #[test]
-    fn standalone_format_preview_uses_explicit_luau_and_preserves_workspace_confinement() {
+    fn standalone_format_preview_defaults_to_luau_and_preserves_workspace_confinement() {
         let project = TempProject::new();
         let source = "return if true then   1 else   2\n";
         let expected = "return if true then 1 else 2\n";

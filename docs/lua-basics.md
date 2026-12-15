@@ -4,9 +4,9 @@ icon: lucide/book-open
 
 # Lua Basics For Tua
 
-Tua uses Lua's runtime rules. If you come from TypeScript, Swift, or another
-language, learn these rules before adding types. You can run the examples in a
-Tua project; type annotations are removed when it builds.
+Lua's runtime rules also apply to Luau code compiled by Tua. Try these examples
+in a [new Tua project](quickstart.md). The `.tua` and `.luau` files can use the
+Luau annotations shown here. The built files run as ordinary Lua.
 
 ## Values And Locals
 
@@ -14,7 +14,7 @@ Use `local` for variables and functions that belong to the current scope.
 Assigning an undeclared name writes a global, which can make dependencies hard
 to see. Use explicit modules to share code.
 
-```tua
+```luau
 local score = 0
 local name = "Mina"
 local active = true
@@ -29,7 +29,7 @@ selected = name
 For example, `value or fallback` replaces both `nil` and `false`. If `false`
 is a meaningful value, check `value == nil` explicitly.
 
-Tua infers a stable type from a known initializer. Use an annotation when a
+Luau infers a type from a known initializer. Use an annotation when a
 variable starts as `nil` but will later hold a value, or when an empty table
 needs an element type. See [Inference And Assignment](typing.md#inference-and-assignment).
 
@@ -37,7 +37,7 @@ needs an element type. See [Inference And Assignment](typing.md#inference-and-as
 
 Lua uses tables for records, sequences, and dictionaries:
 
-```tua
+```luau
 local player = { name = "Mina", health = 100 }
 local names: { string } = { "Mina", "Rin" }
 local scores: { [string]: number } = { Mina = 10, Rin = 20 }
@@ -57,7 +57,7 @@ missing-key checks, so validate external keys and indices yourself.
 
 Assignment shares a table reference; it does not copy its fields:
 
-```tua
+```luau
 local original = { score = 1 }
 local same = original
 same.score = 2
@@ -71,7 +71,7 @@ own copies too. `==` normally compares table identity, not field-by-field equali
 
 Lua blocks close with `end`. Numeric `for` loops include their final bound:
 
-```tua
+```luau
 for i = 1, 3 do
   print(i)
 end
@@ -89,15 +89,16 @@ for name, score in pairs(scores) do
 end
 ```
 
-Use `ipairs` for a contiguous sequence and `pairs` for table entries; `pairs`
-does not promise an iteration order. `break` exits a loop. Tua has no `continue`
-statement; put the work inside a conditional instead.
+Use `ipairs` for a contiguous sequence and `pairs` for table entries. Iteration
+with `pairs` has no guaranteed order. `break` exits the loop. Luau's
+`continue` skips to the next iteration, and Tua lowers it for stock Lua.
+Use a conditional guard in plain Lua files.
 
 ## Functions And Multiple Returns
 
 Functions can return several values without creating a table:
 
-```tua
+```luau
 local function dimensions(): (number, number)
   return 320, 180
 end
@@ -121,16 +122,16 @@ to describe callbacks.
 `object:method(value)` passes `object` as the first argument, conventionally
 named `self`. `object.method(value)` does not.
 
-```tua
+```luau
 local text = love.graphics.newText(love.graphics.getFont(), "Hello")
 local width = text:getWidth()
 ```
 
-Use colon calls for LOVE object methods and native Tua class instance methods.
+Use colon calls for LÖVE object methods and for methods that take a receiver.
 Module functions such as `love.graphics.print(...)` generally use dots. Keep
 the receiver when passing a method as a callback:
 
-```tua
+```luau
 local measure = function(): number
   return text:getWidth()
 end
@@ -138,28 +139,22 @@ end
 
 ## Common Syntax Differences
 
-| Intent | Lua/Tua syntax |
-| --- | --- |
-| Not equal | `a ~= b` |
-| Logical operators | `and`, `or`, `not` |
-| Join strings | `"Score: " .. tostring(score)` |
-| Optional value type | `string \| nil` |
-| Optional record field | `{ nickname: string? }` |
-| Array type | `{ number }` |
-| Function type | `(value: number) -> number` |
-| Return a module API | `return { update = update }` |
-| Import a runtime module | `local Game = require("game")` |
+| Intent | Syntax | Where to use it |
+| --- | --- | --- |
+| Not equal | `a ~= b` | Lua and Luau |
+| Logical operators | `and`, `or`, `not` | Lua and Luau |
+| Join strings | `"Score: " .. tostring(score)` | Lua and Luau |
+| Optional value type | `string \| nil` | Luau annotation |
+| Optional record field | `{ nickname: string? }` | Luau annotation |
+| Array type | `{ number }` | Luau annotation |
+| Function type | `(value: number) -> number` | Luau annotation |
+| Return a module API | `return { update = update }` | Lua and Luau |
+| Import a runtime module | `local Game = require("game")` | Lua and Luau |
 
-Native Tua class bodies use braces, but their nested Lua functions and
-control-flow blocks still use `end`. Tua uses `protocol` for explicit,
-method-only class contracts; it does not support JavaScript imports or
-`interface`, `async`, optional chaining, or Luau casts. Generic type parameters
-are available on type aliases (`type Box<T> = ...`) and free functions such as
-`local function identity<T>(value: T): T ... end`, and generic classes. Function
-and constructor calls infer parameters from their values. See
-[Typing In Tua](typing.md#generic-type-aliases) for the supported
-inference and compatibility rules.
+Use [ordinary tables and shared methods](classes.md) to model objects.
+Luau type aliases and functions can use generic parameters. Use a
+`::` type assertion when you have to tell the checker a type it cannot infer.
+An assertion erases at build time, so validate external data with runtime
+checks. See [Typing](typing.md) for type inference and narrowing.
 
-Continue with [Learn Tua](learn.md), [Modules And Imports](modules.md), or
-[Typing In Tua](typing.md). Types improve static feedback; they do not validate
-saved games, network data, or user input at runtime.
+Continue with [Learn Luau with Tua](learn.md) or [Modules and Imports](modules.md).

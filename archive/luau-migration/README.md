@@ -1,10 +1,11 @@
 # Luau migration records
 
 These are the engineering records for the completed migration. The
-[upgrade guide](../../docs/luau-migration.md) documents the current conversion
-and rollback workflow. The [architecture guide](../../docs/architecture.md)
-describes the current implementation.
+[architecture guide](../../docs/architecture.md) describes the current
+implementation.
 
+- [Migrate a Tua 0.12.0 project to Luau](migrate-to-luau.md) covers source
+  conversion, verification, and rollback.
 - [Execution ledger](luau-migration-status.md)
 - [Original plan](luau-migration.md), [execution prompt](luau-migration-prompt.md)
   and [frozen inventory](luau-migration-inventory.md)

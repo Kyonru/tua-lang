@@ -163,8 +163,7 @@ fn format_workspace_source(
 ) -> Result<String, Vec<Diagnostic>> {
     let adopted = workspace.config().language == ProjectLanguage::Luau
         && workspace.source_classification(path).is_typed();
-    let standalone =
-        !workspace.config_found() && tua_core::config::is_explicit_loose_luau(path, select_luau);
+    let standalone = !workspace.config_found() && tua_core::config::is_loose_luau(path);
     if adopted || standalone {
         return tua_core::formatter::format_luau_source(path, source, options);
     }

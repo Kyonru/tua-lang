@@ -4,9 +4,10 @@ icon: lucide/flask-conical
 
 # Examples
 
-The repository includes examples for language features and LOVE workflows.
-Clone or download the repository first. Run the `make` commands below from its
-root; they build Tua from source and require Rust/Cargo and Make.
+The repository includes examples for Luau, stock Lua interoperability, and
+LÖVE workflows. Clone or download the repository first. To use the `make`
+commands, follow the [source build instructions](installation.md#build-the-cli-from-source)
+and run the commands from the checkout root.
 
 If you already have the standalone CLI, enter an example folder containing
 `tua.toml`, then run `tua check` and `tua build`. For a LOVE example, run
@@ -16,7 +17,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | Start with | When you want |
 | --- | --- |
 | `love-minimal` | The smallest LOVE build/run example. |
-| `features` | Focused syntax and typing samples; this is a tour, not one game. |
+| `features` | Focused Luau and Tua tooling samples. |
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |
@@ -32,7 +33,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 
 ## `examples/features`
 
-A buildable tour of the language and LSP features.
+A buildable tour of Luau, Tua game helpers, and editor features.
 
 ```bash
 make build-features
@@ -171,7 +172,7 @@ make build-project-model
 ## `examples/unit-testing`
 
 A headless unit-test project with typed data, an exported alias,
-and mixed Tua/Lua specs. Install Busted, then run from the repository root:
+and mixed Luau and Lua specs. Install Busted, then run from the repository root:
 
 ```bash
 cd examples/unit-testing

@@ -1,7 +1,7 @@
 {
   "name": "tua",
   "displayName": "Tua",
-  "description": "Build LOVE2D games in typed Lua with completion, visual previews, hot reload, tests, and debugging.",
+  "description": "Build stock LÖVE games with Luau, completion, visual previews, hot reload, tests, and debugging.",
   "version": "1.0.0-alpha",
   "publisher": "SolenodonteLabs",
   "license": "MIT",

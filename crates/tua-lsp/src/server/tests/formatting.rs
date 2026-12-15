@@ -59,7 +59,7 @@ fn formatting_returns_null_for_parse_errors() {
 }
 
 #[test]
-fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
+fn formatting_uses_luau_for_both_suffixes_in_loose_and_project_documents() {
     let temp = TempProject::new("loose-luau-formatting");
     let source = "local value=if true then 2 else 3\n";
     let loose_luau = temp.uri_for("buffer.luau");
@@ -85,17 +85,12 @@ fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     server.send(formatting_request(6, &nested_luau));
 
     let formatted = "local value = if true then 2 else 3\n";
-    assert_eq!(
-        response_with_id(server.output(), 2)["result"][0]["newText"],
-        formatted
-    );
-    assert_eq!(response_with_id(server.output(), 3)["result"], Value::Null);
-    assert_eq!(response_with_id(server.output(), 4)["result"], Value::Null);
-    assert_eq!(
-        response_with_id(server.output(), 5)["result"][0]["newText"],
-        formatted
-    );
-    assert_eq!(response_with_id(server.output(), 6)["result"], Value::Null);
+    for id in 2..=6 {
+        assert_eq!(
+            response_with_id(server.output(), id)["result"][0]["newText"],
+            formatted
+        );
+    }
 }
 
 #[test]
@@ -384,11 +379,9 @@ fn formatting_requires_converting_formerly_typed_lua() {
     server.send(did_open(&uri, "local value: number=1\n"));
     server.send(formatting_request(2, &uri));
     assert_eq!(response_with_id(server.output(), 2)["result"], Value::Null);
-    assert!(last_published_diagnostics(server.output(), &uri)
-        .iter()
-        .any(|item| item["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("requires explicit Luau adoption"))));
+    assert!(response_with_id(server.output(), 1)["error"]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("Luau typed extensions")));
 
     let config = temp.uri_for("tua.toml");
     temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

@@ -1,3 +1,7 @@
+---
+icon: lucide/person-standing
+---
+
 # 6. Animate an imported enemy
 
 Continue from [chapter 5](import-static-models.md). Replace the painted enemy

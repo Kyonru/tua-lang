@@ -205,11 +205,10 @@ The report SHA is
 
 ## Pinned native integration
 
-The M1 experiments above remain as feasibility controls. Adopted projects
-use the pinned integration below for checking, portable emission, and
-shared editor, API and MCP queries. Unmarked typed projects receive the
-conversion diagnostic. The migration ledger tracks retirement and exact
-host qualification.
+The M1 experiments above remain as feasibility controls. Tua uses the pinned
+integration below for checking both Luau suffixes, portable emission, and
+shared editor, API and MCP queries. The migration ledger tracks retirement
+and exact host qualification.
 
 For a new development machine, prepare the exact archives with
 `prepare_deps.py --deps PATH --fetch`; without `--fetch` the command only

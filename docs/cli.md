@@ -18,7 +18,7 @@ the VS Code extension's bundled server is not added to your `PATH`.
 | Check types and project diagnostics | `tua check` | No Lua output; configured asset pipelines may generate their outputs. |
 | Export dialogue source text | `tua dialogue-extract` | No; prints JSON to standard output. |
 | Execute unit tests with Busted | `tua test` | Writes temporary test output; configured asset pipelines may generate files. |
-| Apply formatting | `tua fmt` | Rewrites project Tua source. |
+| Apply formatting | `tua fmt` | Rewrites project Luau and dialogue source. |
 | Check formatting in CI | `tua fmt --check` | No. |
 | Run lint rules | `tua lint` | No. |
 | Build Lua and copy assets | `tua build` | Writes the configured output directory. |
@@ -36,12 +36,12 @@ for failed checks, missing commands, and runtime errors.
 tua init
 ```
 
-Creates `tua.toml`, `src/`, and `src/main.tua` if they do not already exist. It
-also creates or extends `.gitignore` with the generated `build/`, `dist/`, and
-`.tua/` directories without removing existing entries.
-Fresh projects get `language = "luau"`. If a configuration or an unmarked
-typed source tree already exists, initialization preserves its language
-selection. See [the migration guide](luau-migration.md) to adopt Luau explicitly.
+Creates `tua.toml` and `src/` as needed. It uses an existing `src/main.tua`,
+`src/main.luau`, or `src/main.lua` as the entrypoint and creates `src/main.tua`
+for a fresh project. It also adds `build/`, `dist/`, and `.tua/` to `.gitignore`
+and preserves existing entries.
+Generated project files explicitly record the Luau default. Initialization
+preserves existing configuration and source files.
 Initialization rejects symlinked destinations, including `src` and `.gitignore`,
 before creating project files.
 
@@ -57,8 +57,7 @@ diagnostics, and prints them. Standard lint rules are enabled by default; set
 non-zero for errors and still prints non-blocking warnings, information, and
 hints. Use `tua check --deny-warnings` when CI should reject warnings too.
 
-Use `tua check snippet.luau` to check one standalone Luau source, or
-`tua check --language luau snippet.tua` to select Luau for a loose `.tua` file.
+Pass a standalone `.tua` or `.luau` file to check it with Luau.
 The command checks stock runtime compatibility without writing output.
 Use a project manifest when the source needs project modules or settings.
 
@@ -82,22 +81,19 @@ unchanged. See [Testing Tua](testing.md) for setup, tags, editor usage, and limi
 tua fmt
 tua fmt --check
 tua fmt snippet.luau
-tua fmt --language luau --stdin-filepath snippet.tua < snippet.tua
+tua fmt --stdin-filepath snippet.tua < snippet.tua
 ```
 
 Formats project `.tua`, `.luau`, and `.tdialogue` source files in place.
-Both typed suffixes require `language = "luau"` in a project and use the
-same formatter. Dialogue uses its own prose-preserving formatter. Pass
-plain `.lua` paths explicitly to format them.
-An explicit `.luau` path selects the Luau formatter for a standalone file.
-Use `--language luau` for an explicitly selected standalone `.tua` file or
-stdin filepath. A project manifest controls the grammar inside its project.
+Both typed suffixes select the same Luau formatter, including when passed
+as a standalone path or a stdin filepath. Dialogue uses its own
+prose-preserving formatter. Pass plain `.lua` paths explicitly to format them.
 `--check` reports files that would change and exits non-zero without writing.
 Files with parse errors are left unchanged and reported with diagnostics.
 Formatting does not produce lint diagnostics; see [Formatter](formatter.md).
 
 Scripts ending in `.tdialogue` under the source root also participate in project
-`check`, `build` and `watch`. They emit typed Lua data modules; see
+`check`, `build` and `watch`. They emit Lua data modules with types for analysis. See
 [Dialogue](dialogue/index.md#build-and-import-a-script) for imports and invalid-edit behavior.
 
 ## `dialogue-extract`
@@ -218,7 +214,7 @@ disk; packages include only the current build inventory. In-place builds and
 overlapping source/output trees do not perform this cleanup. Old outputs from
 before the first manifest are preserved on disk but excluded from packages.
 
-- `.tua` and `.luau` source files in adopted projects are checked, have their
+- `.tua` and `.luau` source files are checked, have their
   types erased, and emit `.lua`;
 - plain `.lua` files and other assets are copied unchanged;
 - bundled helper runtimes such as `brinevector.lua`, `anim8.lua`,
@@ -229,7 +225,7 @@ before the first manifest are preserved on disk but excluded from packages.
   copied `.lua` source requires them with a static string literal. The audio
   runtime also brings in its `tuasignal.lua` and `tuastore.lua` dependencies;
 - in-place builds are supported when `source` and `out` are the same directory;
-- in adopted projects, collisions between authored and generated paths
+- collisions between authored and generated paths
   block emission and report the conflicting sources.
 
 For a separate output directory, a later build refreshes a bundled helper when
@@ -250,8 +246,8 @@ generated Lua file:
   navigation and `tua traceback`;
 - `*.lua.map` is a standard source map v3 file used by compatible Lua debuggers.
 
-Both derive from compiler lowering provenance, including generated default
-guards, helper runtime imports, compound assignments,
+Both derive from compiler lowering provenance, including helper runtime imports,
+compound assignments,
 sprite expansions, static imports, and LuaCATS annotation lines. Multiline
 erased types and non-ASCII source text retain their original source-line
 ownership. Map files are line-based metadata only and are not counted as
@@ -260,9 +256,8 @@ emitted runtime files.
 !!! warning "Recovery emission still reports failure"
     Use `--emit-on-error` when you want parseable/lowerable files to emit while
     errors remain. The command still exits non-zero. Files with syntax or
-    lowering errors are skipped. `TL0004` rejects parser-recognized syntax that
-    is not part of Tua; `TL2010` is the final safety failure when completed
-    compiler output is not valid Lua 5.1.
+    lowering errors are skipped. `TL0001` reports a parse error in the selected
+    grammar. `TL2010` reports compiler output that fails Lua 5.1 validation.
 
     ```bash
     tua build --emit-on-error
@@ -331,7 +326,7 @@ or fail, watch mode switches to a content-comparing polling backend.
 
 Filesystem events are treated as wake-up hints. One content-aware snapshot
 produces the authoritative changed/deleted batch, so create, remove, rename,
-Tua/Lua source, and copied asset changes share the same path. Files mentioned by
+Luau and Lua source, and copied asset changes share the same path. Files mentioned by
 an event are rehashed even when size and modification time are unchanged.
 Native mode also performs a low-frequency reconciliation scan to recover from
 platform events that are silently dropped.

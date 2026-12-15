@@ -1,3 +1,7 @@
+---
+icon: lucide/box
+---
+
 # 5. Import a static Kenney model
 
 Continue from [chapter 4](route-the-enemy.md). Add a textured cargo box beside the

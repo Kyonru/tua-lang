@@ -21,7 +21,7 @@
     "name": "param",
     "detail": "function parameter annotation",
     "syntax": "---@param name Type",
-    "description": "Types a Lua function parameter. Native Tua annotations must agree with this contract."
+    "description": "Types a Lua function parameter. Keep documentation consistent with checked Luau annotations."
   },
   {
     "name": "return",

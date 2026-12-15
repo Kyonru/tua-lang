@@ -47,8 +47,7 @@ silently doing nothing.
 ## Rules
 
 The standard rules cover portable Lua and Luau code quality. General type
-errors use `TL1100` with the upstream Luau message. See the
-[migration guide](luau-migration.md) for projects with old diagnostic suppressions.
+errors use `TL1100` with the upstream Luau message.
 
 In checked Luau source, reading an unknown global reports `TL1100`. With
 `--!nocheck` and `undefined_variables = true`, the upstream lint still reports
@@ -98,8 +97,8 @@ the same identifier as `TL4004`.
 | `CanonicalModuleSpelling` | `TL4069` |
 
 `FormatString` validates literal formats, patterns and replacements against
-the stock string library. In adopted projects, native Luau supplies the
-literal bytes and locations. The selected host interprets `os.date` formats.
+the stock string library. For typed sources, Luau supplies the literal bytes
+and locations. The selected host interprets `os.date` formats.
 `FormatString` can be disabled through `.luaurc` or suppressed with
 `tua-ignore-line TL4044`.
 
@@ -116,9 +115,9 @@ warning follows the standard `rules` switch and can be adjusted through
 `[diagnostics.severity]`.
 
 The following opinionated rules are available only through their explicit
-project or editor settings. In adopted projects, the complexity,
-literal-zero division, failed swap and mixed-table rules use the upstream
-Luau syntax tree for their source locations.
+project or editor settings. For typed sources, the complexity, literal-zero
+division, failed swap and mixed-table rules use the upstream Luau syntax tree
+for their source locations.
 
 | Rule | Tua diagnostic |
 | --- | --- |

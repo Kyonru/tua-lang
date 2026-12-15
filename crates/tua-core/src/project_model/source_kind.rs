@@ -1,7 +1,7 @@
 //! Shared source classification for the project and analysis model.
 //!
-//! The project marker controls typed source admission. Unmarked projects
-//! use their configured extension to identify files that need conversion.
+//! Luau is the default typed language. Stock Lua and dialogue have
+//! independent source classifications.
 
 use std::path::Path;
 
@@ -11,9 +11,9 @@ use crate::vfs::VfsSourceKind;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectLanguage {
-    #[default]
     #[serde(skip_deserializing)]
     Unmarked,
+    #[default]
     Luau,
 }
 

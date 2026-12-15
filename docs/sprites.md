@@ -318,8 +318,7 @@ leaf players that share an image.
 
 Builds write the bundled `anim8.lua` and `tuasprite.lua` only when a file uses
 `spriteSheet`, and never overwrite intentional project runtime replacements.
-Adopted Luau projects also emit the small `tuaspritesheet.lua` config
-constructor. Its compiler-supplied animation and child order preserves the
+Luau builds also emit the small `tuaspritesheet.lua` config constructor. Its compiler-supplied animation and child order preserves the
 first declared animation and nested draw order, rather than relying on Lua's
 table iteration order. Grid construction subtracts `border` from its `left`
 and `top` arguments because anim8 adds one border before the first cell

@@ -25,7 +25,7 @@ pub fn luau_adoption_required(path: &Path) -> crate::Diagnostic {
         path,
         1,
         1,
-        "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See docs/luau-migration.md.",
+        "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See archive/luau-migration/migrate-to-luau.md in the Tua repository.",
     )
     .with_code(crate::DiagnosticCode::CONFIG_PARSE)
 }

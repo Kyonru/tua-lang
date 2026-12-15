@@ -1797,7 +1797,7 @@ fn did_open_queues_retained_diagnostics_without_checking_the_project() {
 }
 
 #[test]
-fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
+fn default_workspace_checks_stock_lua_without_legacy_warming() {
     let temp = TempProject::new("stock-no-legacy-warm");
     let config = "source = 'src'\n";
     let stock = "local count = 7\nprint(count)\n";
@@ -1821,10 +1821,8 @@ fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
         2,
     ));
     assert!(!server.server.workspace_warm_stats().enabled);
-    assert_eq!(
-        diagnostic_codes(&last_published_diagnostics(server.output(), &old_uri)),
-        ["TL3001"]
-    );
+    let codes = diagnostic_codes(&last_published_diagnostics(server.output(), &old_uri));
+    assert!(codes.iter().any(|code| code == "TL0001"), "{codes:?}");
 
     server.send(hover_request(2, &stock_uri, stock, "count)\n"));
     assert_hover_contains(server.output(), 2, "count: number");

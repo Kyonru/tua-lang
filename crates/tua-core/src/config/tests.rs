@@ -9,11 +9,8 @@ struct TempDir {
 }
 
 #[test]
-fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
-    assert_eq!(
-        parse_config("").unwrap().language,
-        ProjectLanguage::Unmarked
-    );
+fn luau_is_the_default_and_rejects_typed_plain_lua() {
+    assert_eq!(parse_config("").unwrap().language, ProjectLanguage::Luau);
     let retired = parse_config("language = \"legacy\"").unwrap_err();
     assert_eq!((retired.line, retired.column), (1, 12));
     assert!(retired.message.contains("Tua 0.12.0"));
@@ -25,7 +22,10 @@ fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
             parse_config(&format!("language = \"luau\"\nextension = \"{extension}\"")).unwrap_err();
         assert!(error.message.contains("Luau typed extensions"));
     }
-    assert!(parse_config("extension = \"lua\"").is_ok());
+    assert!(parse_config("extension = \"lua\"")
+        .unwrap_err()
+        .message
+        .contains("Luau typed extensions"));
     assert!(parse_config("language = \"unknown\"").is_err());
 }
 
@@ -58,7 +58,7 @@ fn default_config_matches_spec() {
     assert_eq!(
         ProjectConfig::default(),
         ProjectConfig {
-            language: ProjectLanguage::Unmarked,
+            language: ProjectLanguage::Luau,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -316,7 +316,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
     assert_eq!(
         config,
         ProjectConfig {
-            language: ProjectLanguage::Unmarked,
+            language: ProjectLanguage::Luau,
             source: PathBuf::from("game"),
             out: PathBuf::from("dist"),
             main: PathBuf::from("love/boot.tua"),
@@ -807,7 +807,7 @@ fn init_creates_default_config_and_src_directory() {
 }
 
 #[test]
-fn init_keeps_an_unmarked_source_tree_on_its_existing_language() {
+fn init_writes_the_luau_template_without_editing_existing_sources() {
     let temp = TempDir::new("init-existing-nested-source");
     let nested = temp.path().join("src/nested");
     fs::create_dir_all(&nested).unwrap();
@@ -820,7 +820,7 @@ fn init_keeps_an_unmarked_source_tree_on_its_existing_language() {
     assert!(result.config_created);
     assert_eq!(
         fs::read_to_string(result.config_path).unwrap(),
-        DEFAULT_CONFIG_TEXT
+        NEW_PROJECT_CONFIG_TEXT
     );
     assert_eq!(fs::read_to_string(existing).unwrap(), source);
 }
@@ -914,22 +914,26 @@ fn init_does_not_overwrite_existing_config() {
 
 #[test]
 fn init_does_not_overwrite_existing_main_file() {
-    let temp = TempDir::new("init-existing-main");
-    let source_dir = temp.path().join("src");
-    let main_path = source_dir.join("main.tua");
     let existing = "print(\"custom\")\n";
+    for name in ["main.tua", "main.luau", "main.lua"] {
+        let temp = TempDir::new("init-existing-main");
+        let source_dir = temp.path().join("src");
+        let main_path = source_dir.join(name);
+        fs::create_dir_all(&source_dir).unwrap();
+        fs::write(&main_path, existing).unwrap();
 
-    fs::create_dir_all(&source_dir).expect("failed to create source dir");
-    fs::write(&main_path, existing).expect("failed to write existing main");
+        let result = init_project(temp.path()).unwrap();
 
-    let result = init_project(temp.path()).expect("init should succeed");
-
-    assert!(!result.source_created);
-    assert!(!result.main_created);
-    assert_eq!(
-        fs::read_to_string(main_path).expect("failed to read main"),
-        existing
-    );
+        assert!(!result.source_created);
+        assert!(!result.main_created);
+        assert_eq!(result.main_path, main_path);
+        assert_eq!(fs::read_to_string(main_path).unwrap(), existing);
+        assert_eq!(
+            load_config_from_dir(temp.path()).unwrap().config.main,
+            Path::new(name)
+        );
+        assert_eq!(fs::read_dir(source_dir).unwrap().count(), 1);
+    }
 }
 
 #[test]

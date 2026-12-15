@@ -4,7 +4,8 @@ icon: lucide/server
 
 # Language Server
 
-Tua's language server provides compiler-backed editing for `.tua` and `.luau` projects.
+Tua's language server provides compiler-backed Luau editing for `.tua` and
+`.luau` files. The VS Code language mode is labeled **Tua** for both suffixes.
 Diagnostics, completion, hover, navigation, refactors, formatting, and
 static project inspectors read the same semantic analysis used by `tua check` and `tua build`.
 The optional [live Runtime Inspector](debugging.md#live-runtime-inspector) uses a
@@ -57,7 +58,7 @@ for Lua. This keeps dirty dependencies authoritative until close; see [dialogue 
 | Goal | Feature |
 | --- | --- |
 | Understand a type or `any` result | Hover, inlay hints, and **Tua: Explain Type / Why Is This Any?** |
-| Complete Lua, Tua, LOVE, modules, or assets | Contextual completion, snippets, and completion resolve |
+| Complete Luau, LÖVE APIs, modules, or assets | Contextual completion, snippets, and completion resolve |
 | Move through a project | Definition, type definition, implementation, references, symbols, call hierarchy, and module explorer |
 | Change code safely | Rename, quick fixes, source actions, and file-rename import updates |
 | Inspect a LOVE project | Asset, Signal, Module, ECS, Object Pool, and Sprite tools |
@@ -71,14 +72,10 @@ alias. LuaCATS generic rename checks the authored function contract.
 
 ## Everyday Editing
 
-Opening a standalone `.luau` file enables checked hover, completion, diagnostics,
-and formatting for that file. New untitled Tua buffers also use single-file
-Luau analysis. For a standalone `.tua` file, select **Tua
-(Standalone Luau)** in VS Code’s **Change Language Mode** picker. Set
-`language = "luau"` in `tua.toml` to resolve imports across a project. When a
-project configuration applies, its language setting governs the open document.
-Typed files in unmarked projects report the migration requirement. See the
-[migration guide](luau-migration.md).
+Opening a standalone `.tua` or `.luau` file enables checked hover, completion,
+diagnostics, and formatting. New untitled Tua buffers also use single-file
+Luau analysis. Use `tua.toml` to configure shared module resolution and
+runtime settings across a project.
 
 ### Diagnostics And Incomplete Code
 
@@ -88,11 +85,8 @@ same diagnostic rules for syntactically complete project snapshots. See
 [Diagnostic Codes](luahelper-code-matrix.md) for code definitions and
 [Configuration](configuration.md#diagnostics) for project settings.
 
-In adopted Luau projects, upstream type errors use `TL1100` and retain the
-upstream explanation and authored source range. Native missing-member,
-assignment and call errors are not translated into the legacy solver's
-diagnostic messages. An unmigrated typed document receives `TL3001` until the
-owning project adopts Luau.
+Upstream type errors use `TL1100` and retain the upstream explanation and
+authored source range.
 
 Standard lint rules are published by default. Set `diagnostics.rules = false`
 (or use the `tua.diagnostics.rules` override) to disable them.
@@ -111,7 +105,6 @@ refresh immediately.
 Analysis runs in background workers where needed. Results from older document
 versions are cancelled or discarded; inlay hints have a separate worker lane.
 
-Adopted projects use upstream structural type and function diagnostics.
 Qualified Tua domain diagnostics retain actual authored component, schema,
 asset and configuration locations.
 
@@ -442,8 +435,8 @@ and callback keys navigate to the event or state string that created them.
 Fields read from a local `store:get()` result navigate to that store's initial
 state key when the store is constructed in the same file.
 
-For adopted projects, standard Luau structural types, prototype methods,
-ordinary functions, loop bindings and imported exports use upstream declaration
+Standard Luau structural types, prototype methods, ordinary functions, loop
+bindings and imported exports use upstream declaration
 identities for navigation, references, and rename. Resolved named table-shape
 fields are renameable when the underlying declaration identity is known.
 Find All References includes the authored table keys that expose a checked
@@ -664,7 +657,7 @@ does not parse Tua or resolve modules and assets independently.
 | --- | --- |
 | **Tua Assets** | Assets grouped by kind, metadata, static references, and conservative unused hints |
 | **Tua: Show Signal Graph** | Typed events, buses, payloads, listeners, emitters, conflicts, and source navigation |
-| **Tua: Show Module Dependency Graph** | Tua/Lua modules, imports, missing or duplicate resolutions, cycles, reverse dependencies, exports, and inclusion paths |
+| **Tua: Show Module Dependency Graph** | Luau and Lua modules, imports, missing or duplicate resolutions, cycles, reverse dependencies, exports, and inclusion paths |
 | **Tua: Show ECS Explorer** | Components, schemas, systems, queries, access patterns, and non-diagnostic performance insights |
 | **Tua: Show Object Pool Explorer** | Pool declarations, inferred item types, lifecycle calls, and conservative unreleased-acquire insights |
 | **Tua: Show Audio Workbench** | Source-linked cues and music scenes, authored settings, asset status, isolated audition, and transition checks |
@@ -734,11 +727,9 @@ Right-click inside a saved Tua function and choose **Tua: Create Unit Test for
 Function** to create or open its pending spec under the configured test source
 directory.
 
-For an adopted Luau project, the type explanation reports facts from the
-current upstream snapshot: the selected expression, its checked type, the
-expected type when Luau recorded one, its resolved binding when present, and
-authored navigation targets. These are observations, not a fabricated
-step-by-step solver trace.
+The type explanation reports the selected expression and its checked type from
+the current upstream snapshot. It includes the expected type, resolved binding,
+and authored navigation targets when Luau supplies those facts.
 
 The module graph distinguishes value and type exports, external host/runtime
 modules, missing and ambiguous dependencies, cycles, and partial/dynamic
@@ -825,9 +816,9 @@ indexed `.lua`, assets, and `tua.toml` when supported.
 
 Folding ranges include multiline functions, `if`/loop/`do` blocks, table
 constructors, multiline type aliases, and adjacent comment blocks.
-Adopted semantic tokens derive from the upstream parser and checked
-bindings; standard type declarations and actual function calls retain their
-language roles. Legacy protocol tokens are limited to unmigrated projects.
+Semantic tokens for Luau derive from the upstream parser and checked bindings.
+Type declarations and function calls are highlighted according to their
+syntactic and semantic roles.
 
 ### Tua Extension Requests
 
@@ -879,7 +870,7 @@ closed or saved. Closed documents reopen before requesting analysis; obsolete
 requests cannot restore cleared content. At the protocol level, a disk deletion
 keeps an open document's text, diagnostics and version tracking until `didClose`;
 further edits and recreation do not require a second `didOpen`. This also applies
-to ordinary Tua and Lua buffers. Invalid
+to Luau and Lua buffers. Invalid
 syntax clears the previous outline and points to Problems. Large views show at most
 200 sections, 100 lines per section and 200 routes per section with an explicit notice.
 Use **Apply mock context** to test each condition independently with explicit
@@ -984,7 +975,7 @@ Partial names and literal prefixes such as `"ripple" .. i` are supported.
 Hover a name to see its declaration, shader location, expected Lua value, and
 unread status. Pattern names list matching declarations. Go to Definition
 opens the GLSL declaration; names declared in both stages offer both locations.
-These features work in Tua and Lua without running LÖVE, and follow saved shader
+These features work in Luau and Lua without running LÖVE, and follow saved shader
 changes and synchronized unsaved shader buffers. Unknown receivers and
 macro-generated declarations stay unchecked. Proven uniform value mismatches report `TL2015`; see
 [shader value checks](language.md).

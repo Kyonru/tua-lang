@@ -210,11 +210,11 @@ parallel parser or semantic model in the extension.
 - Improve safe project-wide refactors and module changes.
 - Preserve `any` and ordinary Lua as explicit dynamic escape paths.
 
-### Complete Typed Lua Porting Workflows
+### Complete Lua-to-Luau Porting Workflows
 
 Owner: shared semantics/checker and documentation. Acceptance: focused core/LSP
 regressions and replay of the five upstream porting trials,
-including ordinary functions, class bodies, unsaved edits, custom library
+including ordinary functions, prototype methods, unsaved edits, custom library
 mutations, and runtime equivalence. Preserve full-game regression harnesses;
 installed-editor, long-session, external-service and visual parity validation
 remain distinct follow-up work.

@@ -2,12 +2,11 @@
 icon: lucide/binary
 ---
 
-# Typing In Tua
+# Luau typing {#typing-in-tua}
 
-Projects with `language = "luau"` use upstream Luau's gradual type
-analysis. Both `.tua` and `.luau` support the same syntax. Type information
-powers diagnostics, completion, hover, navigation, rename and signature help,
-then disappears from the generated Lua 5.1/LuaJIT code.
+Tua uses upstream Luau type analysis for both `.tua` and `.luau` files by
+default. Types power diagnostics and editor features.
+Type annotations erase when Tua builds the project for stock Lua.
 
 Use annotations where they express a contract that the initializer
 cannot establish. Let the checker infer straightforward local values and
@@ -239,7 +238,7 @@ Both `.d.tua` and `.d.luau` are analysis interfaces. Tua checks them
 but never emits or executes them. A paired declaration describes a
 separate runtime Lua module and preserves its canonical identity.
 
-## Structural And Nominal Types
+## Structural types and host objects {#structural-and-nominal-types}
 
 Ordinary table shapes are structural. An actual host object, such as
 a LÖVE Image or a checked game-domain handle, carries the library's
@@ -280,12 +279,10 @@ Use standard read-only record properties for ordinary read-only
 parameters. The Tua `Readonly<T>` contract additionally preserves deep
 borrowed views of records and collections, so callers can retain a
 mutable original alias without introducing a runtime copy or freeze.
-The Luau migration qualifies this trusted contract against nested
-writes, index writes, standard table mutators and mutable escapes.
-A shallow record view alone is not a replacement for deep borrowed
-collections.
+The checker rejects nested and indexed writes through the borrowed view,
+including standard table mutators and calls that would expose it as mutable.
 
-See the [read-only feature example](../examples/features/src/readonly.tua)
+See the [read-only feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/readonly.tua)
 for supported uses.
 
 ## Imported values and callback results

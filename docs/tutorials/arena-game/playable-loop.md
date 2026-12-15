@@ -92,20 +92,25 @@ starting the next run resets it.
 
 ## 3. Poll input, then decide whether the world can advance
 
-Create one `input` object in `main.tua`. Its `move` pair combines left/right/up/down;
-menu commands use Enter, Escape, R and Backspace. The movement portion is:
+Create one `input` object in `main.tua`. Its `move` pair combines left, right,
+up, and down. Menu commands use Enter, Escape, R, and Backspace.
 
-```tua
-controls = {
-  left = { "key:a", "key:left" },
-  right = { "key:d", "key:right" },
-  up = { "key:w", "key:up" },
-  down = { "key:s", "key:down" },
-},
-pairs = { move = { "left", "right", "up", "down" } },
+```luau
+local controls = input({
+  controls = {
+    confirm = { "key:return" },
+    pause = { "key:escape" },
+    restart = { "key:r" },
+    leave = { "key:backspace" },
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+    up = { "key:w", "key:up" },
+    down = { "key:s", "key:down" },
+  },
+  pairs = { move = { "left", "right", "up", "down" } },
+})
 ```
 
-These are fields inside the complete `input` declaration, alongside its menu bindings.
 Pair entries are ordered left, right, up, down. Poll the input on **every update**, even
 when the session is paused or unfocused, so press edges stay current.
 

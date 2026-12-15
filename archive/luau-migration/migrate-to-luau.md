@@ -1,10 +1,9 @@
 # Migrate a Tua project to Luau
 
-New projects created by `tua init` use standard Luau. For existing projects,
-adopt Luau explicitly with the steps below and use matching CLI and editor
-builds. To continue working with the old typed syntax, restore the original
-sources and pre-migration configuration and use the matching Tua 0.12.0 CLI
-and extension. That toolchain predates the `language` setting.
+Tua now reads `.tua` and `.luau` as standard Luau by default. If your project
+uses the former typed syntax, convert and verify it using the steps below.
+To continue working with the old syntax, use the matching Tua 0.12.0 CLI and
+extension with the original source and configuration.
 
 Tua adopts standard Luau syntax and upstream type analysis, with generated
 LÖVE and Tua helper contracts and trusted game-domain rules. The emitted
@@ -21,17 +20,12 @@ libraries, or another language server to run your game.
    overrides or old helper files, preserve those too; use a fresh output
    directory for the candidate until you explicitly review replacements.
    Tua will not delete or overwrite unowned custom runtimes.
-3. Use the matching Luau-enabled build from [Installation](installation.md).
-   In the **candidate** `tua.toml`, set:
-
-    ```toml
-    language = "luau"
-    ```
-
-    All typed files in that project use the same language. Both `.tua`
-    and `.luau` are supported, including mixed imports. No rename is
-    required. Ordinary `.lua` remains ordinary Lua with its existing
-    LuaCATS interop; `.d.tua` and `.d.luau` are analysis-only interfaces.
+3. Install matching Tua CLI and editor versions from [Installation](../../docs/installation.md).
+   Remove `language = "legacy"` from the candidate configuration if present.
+   Both `.tua` and `.luau` already select Luau, including mixed imports.
+   Rename any old typed `.lua` sources to `.tua` or `.luau` and remove
+   `extension = "lua"`. Ordinary `.lua` modules keep their LuaCATS interop,
+   and `.d.tua` and `.d.luau` supply declaration interfaces.
 
 4. Review mechanical edits and migrate semantic patterns before calling
    the compiler. The independent review planner below can help identify
@@ -55,7 +49,7 @@ libraries, or another language server to run your game.
 | Runtime `is` | A real discriminator, ordinary Lua `type`/metatable check or a suitable domain predicate |
 | `import("path")` | Standard `require("./path")` or configured canonical module path |
 | `Readonly<T>` | Trusted read-only type function; retain the borrowed view and mutation checks |
-| `import type` | An erased type expression over `typeof(require(...))`; see [Modules](modules.md#share-types-without-loading-code) |
+| `import type` | An erased type expression over `typeof(require(...))`; see [Modules](../../docs/modules.md#share-types-without-loading-code) |
 
 Do not replace precise structural or game-domain contracts with `any`,
 repeated casts, or routine manual annotations just to satisfy migration.
@@ -75,7 +69,7 @@ local function createSpeed(speed: number?): number
 end
 ```
 
-For prototypes, see [Classes and prototypes](classes.md). Preserve
+For prototypes, see [Objects and prototypes](../../docs/classes.md). Preserve
 constructor order, field evaluation, shared method identity, dispatch,
 and receiver binding. If a class used to rely on nominal checking, design a
 structural contract or actual runtime tag rather than inventing a
@@ -83,7 +77,7 @@ compiler-only runtime type.
 
 Type dependencies must not introduce runtime effects. Standard `typeof(require(...))`
 inside a type expression is erased; an ordinary value require must still
-execute in its original order. See [Modules](modules.md) for type-only
+execute in its original order. See [Modules](../../docs/modules.md) for type-only
 declaration records and recursive groups.
 
 ## Runtime compatibility
@@ -96,12 +90,9 @@ declaration records and recursive groups.
 | Declaration-only type files | No executable Lua output |
 | `.tdialogue` | Existing source-aware dialogue DSL, typed interfaces and ordinary Lua runtime data |
 
-The project language marker applies to typed sources. `tua check`, `tua lint`,
-`tua build`, `tua watch`, `tua dev`, `tua test` and `tua package` require
-adoption for the typed inputs they use. Projects using ordinary Lua and
-Dialogue can run these commands without a marker. Fresh and cached asset
-imports that contain typed sources require adoption before publication into
-the source tree.
+The CLI uses the same default for authored and generated sources. A migration
+should cover source produced by asset importers as well as files you edit
+directly.
 
 Compound assignments, supported if-expressions, continue and interpolated
 strings are lowered to the selected target. Type declarations and assertions
@@ -109,8 +100,8 @@ erase. The Luau VM's runtime-only facilities (including unsupported buffer
 and task APIs), Roblox environment, and unqualified iterator or metamethod
 behavior are not available merely because the syntax is Luau. The target
 catalog validates the selected runtime. User-defined type functions do not
-execute in analysis. See [Language overview](language.md) and
-[Lua interop](lua-interop.md) for specific restrictions.
+execute in analysis. See [Language overview](../../docs/language.md) and
+[Lua interop](../../docs/lua-interop.md) for specific restrictions.
 
 ## Review planner and rollback
 

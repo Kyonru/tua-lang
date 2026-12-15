@@ -40,16 +40,14 @@ but are not platform code-signed today. Every archive and VSIX has an individual
 `.sha256` file, and the release includes one `SHA256SUMS` manifest verified by
 CI before publication.
 
-## Luau Migration Distribution
+## Bundled Luau analyzer {#luau-migration-distribution}
 
-The 1.0.0-alpha standalone archive and platform VSIX include the
-same statically linked analyzer binary, pinned upstream notices and a
-target-filtered compiled-component SBOM under `third-party/luau/`. The
-analyzer is available immediately after installation. New projects created
-by `tua init` select Luau. See the [migration guide](luau-migration.md) to
-adopt Luau in an existing project and the
-[migration status](plans/luau-migration-status.md) for qualification
-results and the Intel editor exception.
+Each standalone CLI archive and its matching VSIX contain the same `tua`
+executable with the Luau analyzer statically linked. The packages include
+upstream notices and a platform-specific SBOM under `third-party/luau/`.
+New projects created by `tua init` select Luau. Projects using the former
+Tua 0.12.0 syntax need source conversion before upgrading.
+[Archived migration guide](https://github.com/Kyonru/tua-lang/blob/main/archive/luau-migration/migrate-to-luau.md)
 
 ## Verify A Download
 
@@ -73,8 +71,8 @@ shasum -a 256 tua-1.0.0-alpha-darwin-arm64.vsix
 Compare the printed value with the matching line in `SHA256SUMS`. On Windows,
 use `Get-FileHash <file> -Algorithm SHA256` and compare the result.
 
-With the GitHub CLI installed, verify that an artifact was produced by Tua's
-release workflow from this repository:
+With the GitHub CLI installed, substitute the filename you downloaded to
+verify that the artifact came from Tua's release workflow.
 
 ```bash
 gh attestation verify tua-1.0.0-alpha-aarch64-apple-darwin.tar.gz \

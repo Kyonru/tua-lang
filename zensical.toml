@@ -2,7 +2,7 @@
 repo_url = "https://github.com/Kyonru/tua-lang"
 repo_name = "Kyonru/tua-lang"
 site_name = "Tua"
-site_description = "Typed Lua source-to-source tooling for LuaJIT and LOVE projects."
+site_description = "Luau tooling for stock LÖVE and LuaJIT."
 site_author = "Kyonru"
 site_url = "https://kyonru.github.io/tua-lang"
 
@@ -15,23 +15,20 @@ nav = [
   { "Getting Started" = [
     { "Installation" = "installation.md" },
     { "Quickstart" = "quickstart.md" },
-    { "Migrate to Luau" = "luau-migration.md" },
     { "Lua Basics" = "lua-basics.md" },
-    { "Learn Tua" = "learn.md" },
+    { "Learn Luau with Tua" = "learn.md" },
     { "Configuration" = "configuration.md" },
     { "Examples" = "examples.md" },
     { "Troubleshooting" = "troubleshooting.md" },
   ] },
-  { "Language" = [
-    { "Overview" = "language.md" },
+  { "Luau and Lua" = [
+    { "Luau in Tua" = "language.md" },
     { "Typing" = "typing.md" },
     { "Modules And Imports" = "modules.md" },
-    { "Classes" = "classes.md" },
+    { "Objects and Prototypes" = "classes.md" },
     { "Comments And Documentation" = "comments.md" },
     { "Annotation Guide" = "annotations.md" },
     { "Lua Interop" = "lua-interop.md" },
-    { "Asset Pipelines" = "asset-pipelines.md" },
-    { "Shaders" = "shaders.md" },
   ] },
   { "Features" = [
     { "Sprites And Animation" = "sprites.md" },
@@ -91,6 +88,8 @@ nav = [
     { "Language Server" = "lsp.md" },
     { "Debugging" = "debugging.md" },
     { "Hot Reload" = "hot-reload.md" },
+    { "Asset Pipelines" = "asset-pipelines.md" },
+    { "Shaders" = "shaders.md" },
     { "Packaging Games" = "packaging.md" },
     { "Diagnostic Codes" = "luahelper-code-matrix.md" },
     { "External API And MCP" = "external-api-bridge.md" },
@@ -129,6 +128,7 @@ extra_css = ["assets/code-compare.css"]
 
 [project.theme]
 language = "en"
+custom_dir = "docs_support/overrides"
 favicon = "assets/icon.svg"
 logo = "assets/icon.png"
 

@@ -4,10 +4,10 @@
     {
       "path": "language",
       "type": "string",
-      "default": null,
+      "default": "luau",
       "enum": ["luau"],
       "template": false,
-      "description": "Project-wide Luau adoption marker. New projects receive it at initialization. Existing typed projects should add it after verifying their migration."
+      "description": "Typed source language. Luau is the default for both .tua and .luau. Ordinary .lua files use stock Lua."
     },
     {
       "path": "source",

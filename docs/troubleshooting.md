@@ -11,7 +11,8 @@ asset exists or that the selected editor server matches your terminal CLI.
 ## Check Your Setup
 
 1. Open the project folder containing `tua.toml`.
-2. Confirm the source file's VS Code language mode is **Tua**.
+2. For `.tua` and `.luau`, confirm the VS Code language mode is **Tua**,
+   including for standalone files. Plain `.lua` files normally use **Lua**.
 3. Check the Tua language status item for the server path, version, and workspace.
 4. Run **Tua: Focus Output** and read the first relevant error.
 
@@ -29,7 +30,8 @@ If it fails, check **Tua: Focus Output** for the selected executable and error.
 - Try a known expression such as `love.graphics.`. If nothing works, check server
   status and output before changing types.
 - If only one value loses its members, run **Tua: Explain Type / Why Is This Any?**.
-  A dynamic `any` cannot supply the same members as a known class or table shape.
+  Check whether an imported value or a dynamic `any` boundary lost its known
+  table shape.
 - A method chain can continue only when the preceding call returns a value.
   For example, `Text:set(...)` returns no receiver; use a separate `text:getWidth()`
   call instead of `text:set(...):getWidth()`.
@@ -60,8 +62,9 @@ from parse errors. Check `[format]` in `tua.toml` and any `tua.format.*` editor
 overrides. Generic editor tab-size settings do not replace project formatting
 rules. `line_width` is a wrapping preference, not a hard maximum.
 
-`tua fmt --check` only reports differences; `tua fmt` applies them. Neither
-command offers a path or stdin mode. For more details, see [Formatter](formatter.md).
+`tua fmt --check` checks layout without writing files. `tua fmt` applies the
+formatting. Both accept explicit file paths or `--stdin-filepath`; see the
+[formatter command examples](formatter.md#format-from-the-terminal).
 
 ## An Import Is Missing Or Has Type `any`
 
@@ -71,7 +74,7 @@ returns the expected API. A type-only module has no runtime output.
 
 If the constructor works but an instance annotation does not, export and import
 an instance type alias; a runtime local is not an automatic type-only import.
-See [Modules And Imports](modules.md) and [Classes](classes.md).
+See [Modules and Imports](modules.md) and [Objects and prototypes](classes.md).
 
 For third-party Lua, provide the runtime module and, when needed, supported
 LuaDoc or configured [type libraries](configuration.md#declaration-only-type-libraries).
@@ -94,16 +97,16 @@ Read build errors before debugging the game. `tua build --emit-on-error` still
 returns failure and can skip files; it is not evidence that the output is a
 complete playable build.
 
-## A Class Or Reload Behaves Unexpectedly
+## An object or reload behaves unexpectedly {#a-class-or-reload-behaves-unexpectedly}
 
-- Declare instance fields and initialize fields that cannot be `nil`.
-- Within each class, field defaults run after `init` and can overwrite its
-  assignments. Declare a field without a default when `init` computes it.
-- Use `instance:method(...)` so the receiver survives a move across modules.
-- Constructors do not rerun for existing objects after hot reload. Captured
-  functions and inlined final calls can retain an old implementation.
+- Initialize required instance fields in your factory. Defaults and assignments
+  run in the order you wrote them.
+- Use `instance:method(...)` to pass the receiver, or pass it explicitly when
+  calling a function that takes `self`.
+- After hot reload, existing objects keep their state. Check whether a caller
+  cached a function from before the reload.
 
-See [Classes](classes.md) and [Hot Reload](hot-reload.md) for the full rules.
+See [Objects and prototypes](classes.md) and [Hot Reload](hot-reload.md).
 
 ## A Runtime Error Points To Generated Lua
 

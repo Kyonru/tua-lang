@@ -1511,41 +1511,38 @@ fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
 }
 
 #[test]
-fn check_and_lint_require_adoption_for_typed_sources() {
-    let temp = TempDir::new("check-typed-adoption");
+fn check_and_lint_use_both_typed_suffixes_without_language_setting() {
+    let temp = TempDir::new("check-default-luau");
     let root = temp.path();
     let src = root.join("src");
     fs::create_dir_all(&src).unwrap();
-    let config = root.join(CONFIG_FILE);
+    fs::write(root.join(CONFIG_FILE), "source = 'src'\n").unwrap();
+    fs::write(
+        src.join("main.tua"),
+        "local Point = require(\"./point\")\nreturn Point.x\n",
+    )
+    .unwrap();
+    let provider = src.join("point.luau");
+    fs::write(&provider, "return { x = if true then 7 else 0 }\n").unwrap();
     let run = |command: &str| tua().arg(command).current_dir(root).output().unwrap();
-    for (filename, unmarked) in [
-        ("main.tua", "source = 'src'\n"),
-        ("main.luau", "source = 'src'\n"),
-        ("main.lua", "source = 'src'\nextension = 'lua'\n"),
-    ] {
-        fs::write(&config, unmarked).unwrap();
-        let path = src.join(filename);
-        let original = "local value: number = 7\nreturn value\n";
-        fs::write(&path, original).unwrap();
-        for command in ["check", "lint"] {
-            let output = run(command);
-            assert!(!output.status.success(), "{output:?}");
-            let diagnostics = String::from_utf8(output.stderr).unwrap();
-            let expected = format!(
-                "{filename}:1:1 error TL3001: This typed source requires explicit Luau adoption"
-            );
-            assert!(diagnostics.contains(&expected), "{diagnostics}");
-        }
-        assert_eq!(fs::read_to_string(&path).unwrap(), original);
-        fs::remove_file(path).unwrap();
-    }
-    fs::write(&config, "language = 'luau'\nsource = 'src'\n").unwrap();
-    for file in ["main.tua", "other.luau"] {
-        fs::write(src.join(file), "local value: number = 7\nreturn value\n").unwrap();
-    }
     for command in ["check", "lint"] {
         let output = run(command);
-        assert!(output.status.success(), "{output:?}");
+        assert!(output.status.success(), "{command}: {output:?}");
+    }
+    for filename in ["main.tua", "point.luau"] {
+        let path = src.join(filename);
+        let original = fs::read_to_string(&path).unwrap();
+        fs::write(&path, "local x: number = \"wrong\"\nreturn x\n").unwrap();
+        let output = run("check");
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics
+                .lines()
+                .any(|line| line.contains(filename) && line.contains("TL1100")),
+            "{diagnostics}"
+        );
+        fs::write(&path, original).unwrap();
     }
     assert!(!root.join("build").exists());
 }
@@ -1593,43 +1590,15 @@ fi
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
 
     fs::write(&mode, "typed\n").unwrap();
-    let authored = root.join("src/main.tua");
-    fs::write(&authored, "return 11\n").unwrap();
-    for command in ["check", "lint", "build"] {
-        let output = run(command);
-        assert!(!output.status.success(), "{output:?}");
-        let diagnostics = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            diagnostics.contains("main.tua:1:1 error TL3001"),
-            "{diagnostics}"
-        );
-    }
+    fs::write(
+        root.join("src/main.tua"),
+        "local room: number = require(\"./generated/room\")\nreturn room\n",
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(&room).unwrap(), "return 7\n");
+    assert!(!types.exists());
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
-    fs::remove_file(authored).unwrap();
 
-    for command in ["check", "build"] {
-        let output = run(command);
-        assert!(!output.status.success(), "{output:?}");
-        let diagnostics = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            diagnostics.contains("types.d.luau:1:1 error TL3001"),
-            "{diagnostics}"
-        );
-        assert_eq!(fs::read_to_string(&room).unwrap(), "return 7\n");
-        assert!(!types.exists());
-    }
-    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
-
-    fs::remove_file(&room).unwrap();
-    fs::remove_dir(root.join("src/generated")).unwrap();
-    fs::remove_dir(root.join("src")).unwrap();
-    let output = run("build");
-    assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("types.d.luau:1:1 error TL3001"));
-    assert!(!root.join("src").exists());
-    assert!(!root.join("build").exists());
-
-    fs::write(&manifest, format!("language = 'luau'\n{config}")).unwrap();
     let output = run("check");
     assert!(output.status.success(), "{output:?}");
     assert!(types.is_file());
@@ -9758,10 +9727,10 @@ fn fmt_standalone_luau_uses_its_explicit_suffix_and_respects_project_boundaries(
         .current_dir(&configured)
         .output()
         .unwrap();
-    assert!(!output.status.success(), "{output:?}");
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(
         fs::read_to_string(configured.join("loose.luau")).unwrap(),
-        source
+        formatted
     );
 }
 
@@ -10474,10 +10443,10 @@ fn fmt_rejects_formerly_typed_lua_without_rewriting_it() {
     );
     assert!(!stdin.status.success(), "{stdin:?}");
     assert!(stdin.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&stdin.stderr).contains("explicit Luau adoption"));
+    assert!(String::from_utf8_lossy(&stdin.stderr).contains("Luau typed extensions"));
     let written = tua().arg("fmt").current_dir(temp.path()).output().unwrap();
     assert!(!written.status.success(), "{written:?}");
-    assert!(String::from_utf8_lossy(&written.stderr).contains("explicit Luau adoption"));
+    assert!(String::from_utf8_lossy(&written.stderr).contains("Luau typed extensions"));
     assert_eq!(
         fs::read_to_string(temp.path().join("src/main.lua")).unwrap(),
         source

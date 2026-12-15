@@ -57,12 +57,7 @@ pub fn run_command(
                 if options.love_executable.is_some() {
                     return Err(CliError::usage("`--love` is a project check option"));
                 }
-                return crate::check::check_standalone(
-                    cwd.as_ref(),
-                    path,
-                    options.select_luau,
-                    options.deny_warnings,
-                );
+                return crate::check::check_standalone(cwd.as_ref(), path, options.deny_warnings);
             }
             let loaded =
                 tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
@@ -144,10 +139,15 @@ fn format_init_result(result: tua_core::InitResult) -> String {
         lines.push("src/ already exists".to_owned());
     }
 
+    let main = result
+        .main_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
     if result.main_created {
-        lines.push("created src/main.tua".to_owned());
+        lines.push(format!("created src/{main}"));
     } else {
-        lines.push("src/main.tua already exists; left unchanged".to_owned());
+        lines.push(format!("src/{main} already exists; left unchanged"));
     }
 
     if result.gitignore_created {

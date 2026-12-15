@@ -4,9 +4,8 @@ icon: lucide/zap
 
 # Quickstart
 
-This is the shortest path from an empty folder to a running Tua project in VS
-Code. The extension includes the Tua language server, so this workflow does not
-require Rust, Cargo, or a separate Tua installation.
+Create a Luau project in VS Code, build it with Tua, and run the generated Lua
+with stock LÖVE. The VS Code extension bundles the Tua language server.
 
 ## 1. Initialize A Project
 
@@ -27,23 +26,24 @@ src/main.tua
 
 For a fresh project, `tua.toml` selects `language = "luau"` and maps typed
 `.tua` and `.luau` sources under `src/` to
-ordinary `.lua` under `build/`. Its `main = "main.tua"`
-setting also emits `src/main.tua` as `build/main.lua`, which is the entrypoint
-LOVE expects. Initialization creates or extends `.gitignore` with Tua's
+ordinary `.lua` under `build/`. The default entrypoint is `src/main.tua`,
+which builds to `build/main.lua` for LÖVE. Initialization creates or extends
+`.gitignore` with Tua's
 generated `build/`, `dist/`, and `.tua/` directories while preserving existing
 entries.
 
-## 2. Write Tua
+## 2. Write Luau {#2-write-tua}
 
-Replace `src/main.tua` with this small LOVE program:
+Replace `src/main.tua` with this LÖVE program. The `.tua` suffix uses the
+same Luau syntax and type checker as `.luau` in this project.
 
-=== "Tua"
+=== "Luau source"
 
-    ```tua
-    local x: number = 80
-    local speed: number = 120
+    ```luau
+    local x = 80
+    local speed = 120
 
-    function love.update(dt)
+    function love.update(dt: number)
       x += speed * dt
     end
 
@@ -67,15 +67,16 @@ Replace `src/main.tua` with this small LOVE program:
     end
     ```
 
-Tua is Lua with gradual type checking and editor feedback. Type annotations are
-removed during build, conveniences such as `+=` lower to portable Lua, and the
-generated files have no Tua runtime dependency.
+Luau infers the types of `x` and `speed`, and the `dt` annotation makes the
+callback signature explicit. Tua erases the annotation and lowers `+=` to
+ordinary Lua. This example runs with stock LÖVE.
 
 ## 3. Run The Project
 
-With LOVE 11.x installed, run **Tua: Run LOVE Project**. The extension builds
-the project, launches LOVE from `build/`, and streams `print(...)`, stdout, and
-stderr into its focused task terminal.
+With LÖVE 11.x installed, run **Tua: Run LOVE Project**. The extension builds
+the project, launches LÖVE with `build/` as the game folder, and shows runtime
+output in the task terminal. Open **Game Logs** in the status bar to see the
+same run in the Game Console.
 
 Use **Tua: Stop LOVE Project** to terminate it or **Tua: Restart LOVE Project**
 after changes. If LOVE is not found, set
@@ -90,7 +91,7 @@ inspection, and launch guidance.
 Normal VS Code editing is the primary Tua workflow. The extension provides
 diagnostics, formatting, completion, hover, signature help, navigation,
 rename, semantic highlighting, and inlay hints for both typed suffixes,
-`.tua` and `.luau`, in adopted projects.
+`.tua` and `.luau`, by default.
 
 These commands are useful immediately:
 
@@ -116,6 +117,7 @@ To format when saving, add this to your workspace's `.vscode/settings.json`:
 }
 ```
 
+The extension uses the `tua` VS Code language ID for both `.tua` and `.luau`.
 Merge this block with existing settings. Indentation and wrapping belong in
 `[format]` in `tua.toml`; see [Formatter](formatter.md). A file with syntax errors
 must be corrected before it can be formatted.
@@ -127,18 +129,18 @@ settings; you can explore them after the basic editing loop works.
 
 ## 5. Know The Project Model
 
-- Write project source under `src/`. Files ending in `.tua` are checked and
-  emitted as Lua; ordinary `.lua` modules can live beside them for interop.
+- Write Luau under `src/` in `.tua` or `.luau` files. Tua emits both suffixes
+  as Lua and copies ordinary `.lua` modules and assets into the build.
 - Use normal Lua `require("module")` calls. Tua resolves simple project modules
   for completion, navigation, diagnostics, and exported types.
-- Add annotations where they provide value. Unannotated or highly dynamic Lua
-  remains valid and falls back to `any` when Tua cannot prove a type.
+- Add annotations where they describe a useful contract. Luau infers types
+  for unannotated values and checks them against known contracts.
 - Edit `tua.toml` to change source/output paths, formatting, diagnostics, LuaJIT
   guidance, or ECS behavior. VS Code completes and validates its settings.
 
 !!! warning "Do not edit generated Lua"
-    Treat `build/` as generated output. Edit `.tua` source rather than emitted
-    `.lua` files.
+    Treat `build/` as generated output. Make edits in the project's source
+    directory so they survive the next build.
 
 ## Terminal Commands
 
@@ -157,7 +159,7 @@ can still generate files), `build` emits Lua, and
 Code extension is used by extension commands but is not added to your shell
 `PATH`.
 
-Continue with [Learn Tua](learn.md) for the language model, or open the
+Continue with [Learn Luau with Tua](learn.md), or open the
 [configuration reference](configuration.md) and
-[LOVE-focused language guide](language.md#love-focused-layer) when you need
+[LÖVE tooling guide](language.md#love-focused-layer) when you need
 project-specific details.

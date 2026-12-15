@@ -2,32 +2,37 @@
 icon: lucide/code-2
 ---
 
-# Language
+# Luau in Tua {#language}
 
-Tua is Lua-first game tooling. A project with `language = "luau"` in
-`tua.toml` uses standard [Luau syntax](https://luau.org/syntax/) and upstream
-[Luau type analysis](https://luau.org/types/) for both `.tua` and `.luau`.
-Tua compiles those sources to ordinary Lua 5.1-compatible source for
-LuaJIT and stock LÖVE 11.5. Your game does not run in a Luau VM.
+Tua uses standard [Luau syntax](https://luau.org/syntax/) and upstream
+[Luau type analysis](https://luau.org/types/). It compiles Luau to Lua
+5.1-compatible source for stock Lua, LuaJIT, and LÖVE. The target in
+`tua.toml` determines which runtime operations are available.
 
-Existing typed projects must be converted and verified before they adopt the
-Luau marker. Ordinary Lua-only projects work without a marker. The
-[migration guide](luau-migration.md) describes conversion and recovery for
-projects using the previous syntax.
+Both typed suffixes use the same Luau grammar and type checker by default.
+They work with or without an explicit `language = "luau"` setting, including
+when opened as standalone files.
+
+| File | How Tua handles it |
+| --- | --- |
+| `.tua` or `.luau` | Checks Luau and emits Lua. Both suffixes can be used in the same project. |
+| `.lua` | Keeps ordinary Lua source. LuaCATS annotations can describe module APIs. |
+| `.d.tua` or `.d.luau` | Reads a Luau declaration interface for analysis. Emits no runtime file. |
+| `.tdialogue` | Reads a [dialogue script](dialogue/index.md) and builds Lua data for the player. |
 
 ## Names And Keywords
 
-Use ordinary Lua identifiers, locals and blocks. Standard Luau adds
-annotations, type aliases, generics, conditional expressions,
-interpolated strings, `continue` and compound assignments. Avoid
-TypeScript/JavaScript grammar, Roblox platform APIs and executable
-user-defined type functions.
+Use ordinary Lua identifiers, locals and blocks. Luau supports annotations,
+type aliases, generics, conditional expressions, interpolated strings,
+`continue`, and compound assignments. Use the libraries available on your
+selected target. Builds use stock Lua execution, and analysis only runs
+trusted, built-in type functions.
 
 ## Find A Feature
 
 ### Types And Data
 
-- [Typing In Tua](typing.md) covers annotations, aliases, records,
+- [Luau typing](typing.md) covers annotations, aliases, records,
   arrays, dictionaries, unions, narrowing and generic types.
 - [Read-only borrowed views](typing.md#read-only-borrowed-views) describe
   immutable access without changing the original mutable object.
@@ -49,19 +54,11 @@ user-defined type functions.
 
 ## Overview
 
-A Tua project owns the source suffix, output layout and compiler/IDE
-experience. Upstream Luau owns general-purpose syntax and semantics.
-Tua supplies generated stock-runtime library definitions and trusted,
-source-aware inference rules for game-specific APIs. Source files are UTF-8
-text; use a string escape such as `"\0"` to represent a zero byte in a
-string rather than inserting a raw zero byte in the file.
-
-- Ordinary Lua and stock LÖVE remain available.
-- Type information erases; no runtime type objects or new VM.
-- Exact runtime dependency inclusion is driven by actual used helpers.
-- Asset, shader, scene, localization and dialogue tools remain project
-  aware and independent of the game runtime.
-- The LSP, CLI, API and MCP use the same retained project facts.
+Upstream Luau defines the grammar and general type system. Tua supplies
+stock-runtime definitions, inference for supported game APIs, and tools that
+understand project assets and layout. The CLI, language server, local API, and
+MCP use the same project analysis. Save source files as UTF-8, and use a
+string escape such as `"\0"` to represent a zero byte.
 
 ## Source-To-Source Model
 
@@ -98,15 +95,14 @@ do not add `any` or repetitive casts to hide a wrong type.
 
 ## Literal Choices And Enums
 
-Use standard string singleton unions instead of old enum declarations:
+Use a union of string literals to describe named choices.
 
 ```luau
 type Mode = "idle" | "walking" | "paused"
 local mode: Mode = if moving then "walking" else "idle"
 ```
 
-Actual domain names can be inferred from a configuration table, so
-developers need not duplicate them in an enum.
+Tua can infer game API names from configuration tables that already declare them.
 
 ## Modules And Interop
 
@@ -124,7 +120,7 @@ Tua is designed around LOVE projects, so the language server includes built-in
 Lua and LOVE catalogs. Those catalogs power completions, hover, signature help,
 simple call diagnostics, virtual definitions, and object method knowledge.
 
-Both `math` and `love.math` also expose a small opt-in game-math set:
+Luau source can use Tua's game-math helpers on `math` and `love.math`.
 
 ```tua
 local angle: number = math.tau
@@ -149,8 +145,7 @@ snapshots. See [read-only contracts](typing.md#read-only-borrowed-views).
 
 ### Feature Guides
 
-Tua's game-focused helpers are documented separately so this page can remain a
-language reference:
+Use these guides for optional game APIs and their runtime requirements.
 
 - [Sprites And Animation](sprites.md)
 - [Vectors And Game Math](vectors.md)
@@ -220,10 +215,10 @@ Use ordinary `type(value)`, metatable tests or named runtime
 predicates. Legacy runtime `is` syntax is not standard Luau. A
 standard `::` assertion erases but does not perform a runtime test.
 
-## Classes
+## Objects and prototypes {#classes}
 
-Use typed factories, methods, metatables and structural contracts
-instead of the legacy class grammar. See [Objects and prototypes](classes.md).
+Use typed factories, ordinary metatables, and structural contracts to share
+behavior across objects. See [Objects and prototypes](classes.md).
 
 ## Functions, Parameters, And Returns
 
@@ -391,7 +386,7 @@ conservative hint about the initial value, not proof of a rendering bug.
 Literal long strings passed as the single argument to
 `love.graphics.newShader([[ ... ]])` share uniform name/value checks,
 completion, hover, and definition with shader assets. Definitions and compiler
-errors point into the original Tua/Lua string. Metadata is built during file
+errors point into the original Luau or Lua string. Metadata is built during file
 analysis, so editor requests do not parse GLSL or read files. The optional
 external validator runs in its existing background worker.
 

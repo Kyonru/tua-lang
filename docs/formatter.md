@@ -5,7 +5,7 @@ icon: lucide/wand-sparkles
 # Formatter
 
 Tua includes a pinned Rust-native StyLua formatter for standard Luau in
-adopted projects. The CLI and language server use the same implementation,
+both `.tua` and `.luau`. The CLI and language server use the same implementation,
 source classification and project settings. You do not need to install
 StyLua separately.
 
@@ -51,20 +51,19 @@ Without paths, `tua fmt` rewrites project `.tua`, `.luau`, and `.tdialogue` file
 the configured typed test root. Plain `.lua` assets are excluded from that scan;
 pass their paths explicitly to format them. Plain Lua formatting accepts LuaJIT
 syntax, including integer suffixes, hexadecimal floats, `goto` and labels. These
-forms remain subject to the stricter language rules in `.tua` files. If the
-project configures `.lua` as its typed source extension, formatting respects
-that classification and uses Tua syntax.
+forms remain subject to the selected grammar. A `.lua` path uses stock Lua
+formatting, while `.tua` and `.luau` use Luau formatting.
 
 Explicit paths accept `.tua`, `.luau`, `.lua`, `.tdialogue` and configured-extension files,
 including files outside the source root but within the project. Directories,
 symlinks and non-source files are rejected. Duplicate paths are processed once.
 Use `--` before a filename that starts with a dash.
 
-To format a standalone file as standard Luau, pass its `.luau` filename
-explicitly. The same rule applies to `--stdin-filepath`. When `tua.toml`
+Pass a standalone `.tua` or `.luau` path explicitly, or provide the path
+with `--stdin-filepath`. When `tua.toml`
 applies to that file, run the formatter from the project root to use the
 project's language and formatting settings. An editor connected to the Tua
-language server also formats an open standalone `.luau` file as standard Luau.
+language server also formats an open standalone `.tua` or `.luau` as standard Luau.
 Adding or removing a nearby project configuration updates the formatter for
 that open file.
 

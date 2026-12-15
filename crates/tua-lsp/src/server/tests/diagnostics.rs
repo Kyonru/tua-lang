@@ -2466,38 +2466,21 @@ fn did_change_coalesces_diagnostics_until_the_latest_idle_window() {
 #[test]
 fn did_change_cancels_stale_slow_diagnostics_for_newer_versions() {
     let temp = TempProject::new("cancel-stale-slow-diagnostics");
-
+    let source = "local ready = true\nprint(ready)\n";
     temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local ready = true\nprint(ready)\n");
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, "local ready = true\nprint(ready)\n"),
-        did_change(
-            &uri,
-            "local sprite = image \"missing.png\"\nreturn sprite\n",
-            2,
-        ),
-        did_change(&uri, "local ready = true\nprint(ready)\n", 3),
-    ]);
-    let publications = diagnostics_publications(&output, &uri);
-    let published_codes = publications
-        .iter()
-        .flat_map(|publication| {
-            publication["params"]["diagnostics"]
-                .as_array()
-                .into_iter()
-                .flat_map(|diagnostics| diagnostics.iter())
-        })
-        .filter_map(|diagnostic| diagnostic["code"].as_str())
-        .collect::<Vec<_>>();
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send_without_drain(did_change(&uri, MISSING_EDITOR_IMAGE, 2));
+    assert!(server.next_slow_diagnostics_due().is_some());
+    server.send(did_change(&uri, source, 3));
 
-    assert_eq!(publications.len(), 3);
-    assert!(
-        !published_codes.contains(&"TL2004"),
-        "stale missing-asset diagnostic should not publish: {published_codes:?}"
-    );
+    let publications = diagnostics_publications(server.output(), &uri);
+    assert_eq!(publications.len(), 1);
+    assert_eq!(publications[0]["params"]["diagnostics"], json!([]));
 }
 #[test]
 fn did_save_accepts_text_and_republishes_diagnostics() {
@@ -2533,20 +2516,16 @@ fn did_save_accepts_text_and_republishes_diagnostics() {
 #[test]
 fn did_close_removes_document_and_clears_diagnostics() {
     let uri = test_file_uri!("close.tua");
-    let output = run_messages(vec![
-        did_open(uri, "local hp: number = \"full\"\n"),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "textDocument/didClose",
-            "params": {
-                "textDocument": {
-                    "uri": uri
-                }
-            }
-        }),
-        hover_request(2, uri, "local hp: number = \"full\"\n", "hp"),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    let source = "local hp: number = \"full\"\n";
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), uri)),
+        ["TL1100"]
+    );
+    server.send(did_close(uri));
+    server.send(hover_request(2, uri, source, "hp"));
+    let publications = diagnostics_publications(server.output(), uri);
 
     assert_eq!(publications.len(), 2);
     assert_eq!(
@@ -2556,7 +2535,7 @@ fn did_close_removes_document_and_clears_diagnostics() {
             .len(),
         0
     );
-    assert!(response_with_id(&output, 2)["result"].is_null());
+    assert!(response_with_id(server.output(), 2)["result"].is_null());
 }
 
 #[test]

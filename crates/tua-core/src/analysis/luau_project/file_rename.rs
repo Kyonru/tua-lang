@@ -627,8 +627,8 @@ pub(super) fn rename_edits(
 
 impl super::ProjectSession {
     /// Refactoring uses the cached upstream graph and inspects runtime
-    /// bodies hidden behind a declaration interface. Marker-free Lua bodies
-    /// use their stock syntax and lexical bindings for those require sites.
+    /// bodies hidden behind a declaration interface. Lua bodies use their
+    /// stock syntax and lexical bindings for those require sites.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::analysis) fn file_rename_edits(
         &mut self,
@@ -683,13 +683,7 @@ impl super::ProjectSession {
                 (is_runtime_lua && !has_body_scan).then_some(path.to_path_buf())
             })
             .collect::<BTreeSet<_>>();
-        let stock_opaque = if workspace.config().language == crate::ProjectLanguage::Unmarked {
-            opaque.clone()
-        } else {
-            BTreeSet::new()
-        };
-        paths.extend(opaque.difference(&stock_opaque).cloned());
-        paths.retain(|path| !stock_opaque.contains(path));
+        paths.retain(|path| !opaque.contains(path));
         let projections = resolved
             .overrides
             .iter()
@@ -724,11 +718,8 @@ impl super::ProjectSession {
                     importer.display()
                 )));
             }
-            if opaque.contains(&importer) {
-                raw_sites.push((importer, scan.requires));
-            }
         }
-        for importer in stock_opaque {
+        for importer in opaque {
             cancelled(cancellation)?;
             let text = snapshot.source(&importer).ok_or_else(|| {
                 LuauError::Transport("Missing captured stock Lua module move source".into())

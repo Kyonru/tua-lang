@@ -77,7 +77,7 @@ fn parse_config_inner(input: &str) -> Result<ProjectConfig, ConfigParseError> {
         return Err(parse_error(
             input,
             language.span(),
-            "The legacy language selector was retired. Convert and verify your project before setting `language = \"luau\"`, or use Tua 0.12.0 with your original sources. See docs/luau-migration.md.",
+            "The legacy language selector was retired. Convert and verify your sources before removing the selector, or use Tua 0.12.0 with your original sources. See archive/luau-migration/migrate-to-luau.md in the Tua repository.",
         ));
     }
 

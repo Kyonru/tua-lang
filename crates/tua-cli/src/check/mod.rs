@@ -8,7 +8,6 @@ mod luau;
 pub(crate) fn check_standalone(
     cwd: &Path,
     path: &Path,
-    select_luau: bool,
     deny_warnings: bool,
 ) -> Result<String, CliError> {
     let path = tua_core::normalize_path(cwd.join(path));
@@ -18,10 +17,8 @@ pub(crate) fn check_standalone(
             root.display()
         )));
     }
-    if !tua_core::config::is_explicit_loose_luau(&path, select_luau) {
-        return Err(CliError::usage(
-            "select a standalone .luau path or use `--language luau` with a standalone .tua path",
-        ));
+    if !tua_core::config::is_loose_luau(&path) {
+        return Err(CliError::usage("select a standalone .tua or .luau path"));
     }
     luau::check_standalone(&path, deny_warnings)
 }

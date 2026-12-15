@@ -36,7 +36,7 @@ composition and population iteration make ECS clearer.
 
 ## Start With One Moving Entity
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     local Position = ECS.component("Position", { x = "number", y = "number" })
@@ -99,8 +99,8 @@ or has an undeclared named field in an inline record. A previously constructed
 table can carry additional data as long as it satisfies the component contract.
 
 An empty literal component list in `world:query` or `ECS.system` reports
-`TL5003`. In adopted Luau projects, an operand with an incompatible checked
-type reports the upstream type diagnostic `TL1100`.
+`TL5003`. An operand with an incompatible checked type reports the upstream
+type diagnostic `TL1100`.
 
 Static component schemas also flow through `world:get`, `world:add`,
 and `world:remove`, so returned values expose their fields without local

@@ -58,12 +58,12 @@ valid unless it is listed below.
 
 | Code | Meaning | Control |
 | --- | --- | --- |
+| `TL1013` | An imported Lua module cannot be checked through its source or a qualified interface. | Applicable to checked imports. See [Lua Interop](lua-interop.md#troubleshooting). |
 | `TL1100` | The upstream Luau checker reports a type error. The message describes the failing expression or contract. | Project strictness, Luau source directives, and the exact-code Tua diagnostic policy. |
 
 ### Historical type codes
 
-These entries describe the diagnostics in the last legacy release. Use the
-[migration guide](luau-migration.md) when updating suppressions. The old
+These entries describe the diagnostics in the last legacy release. The old
 compiler also used `TL0002` for invalid compound-assignment syntax and
 `TL0004` for syntax excluded by its dialect.
 
@@ -81,7 +81,6 @@ compiler also used `TL0002` for invalid compound-assignment syntax and
 | `TL1010` | Imported type aliases form a cycle. | Always enabled. |
 | `TL1011` | A field, index, method, or call operation is not supported by every member of a union. Narrow the value before using the operation. | Always enabled. |
 | `TL1012` | A statically resolved module table has no exported member with that name. Unresolved, dynamic, and `any` modules stay permissive. | Always enabled. |
-| `TL1013` | A required plain Lua module does not parse, so its exports are untyped. The message names the first syntax error. | Always enabled; warning. |
 | `TL1015` | A generic function call has conflicting or unresolved type arguments, inference depends only on a return type or callback context that Tua cannot determine, or one source file exceeds the generic-instantiation work limit. | Always enabled. |
 | `TL1016` | A read or write names an absent top-level field on `AudioSnapshot`. Nested and ordinary Lua records remain open. | Always enabled. |
 
@@ -127,9 +126,9 @@ enforced separately with `tua fmt --check`.
 | Code | Meaning | Configuration |
 | --- | --- | --- |
 | `TL4001` | A table constructor repeats a runtime-equivalent literal key, or a table type repeats a named field. | `duplicate_keys` |
-| `TL4002` | A literal `require` or static `import` target cannot be resolved. | `missing_requires`; enabled by default |
+| `TL4002` | A literal `require` target cannot be resolved. | `missing_requires`; enabled by default |
 | `TL4003` | An assignment writes a value back to the same variable or field. | `self_assignments` |
-| `TL4004` | A variable read has no known declaration or allowed global. Error in Tua; warning in Lua. | `undefined_variables` |
+| `TL4004` | A lint finds a read of a variable with no known declaration or allowed global. Checked Luau can also report an unknown global as `TL1100`. | `undefined_variables` |
 | `TL4005` | A non-function local or loop binding is declared but never used. `_`-prefixed bindings are exempt. | `unused_locals`; local/loop checks also belong to `rules` |
 | `TL4006` | A named function parameter or declared varargs are never used. `_`-prefixed named parameters are exempt. | `unused_parameters` |
 | `TL4007` | A local is read before its declaration. | `use_before_definition` |
@@ -142,7 +141,7 @@ enforced separately with `tua fmt --check`.
 | `TL4015` | Code assigns to a name recognized as constant. | `const_assignments` |
 | `TL4018` | A known LOVE object method uses `.` instead of `:`, so `self` would not be passed. | Always enabled; warning with quick fix. |
 | `TL4019` | More than one project file can satisfy the same module specifier. | `bad_requires` |
-| `TL4020` | The static module graph contains a require/import cycle. | `bad_requires` |
+| `TL4020` | The static module graph contains a require cycle. | `bad_requires` |
 | `TL4025` | An inline-ignore directive, scope, placement, or exact code is invalid. | `inline_ignores` |
 | `TL4026` | An inline-ignore directive did not suppress any matching diagnostic. | `inline_ignores` |
 | `TL4027` | Assignment target count differs from the explicit value count, excluding multi-value and intentional-`nil` tails. | `assignment_arity` |

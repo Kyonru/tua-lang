@@ -1,4 +1,4 @@
-"""Register Tua fenced code blocks with Pygments."""
+"""Register the legacy `tua` fence alias for Luau highlighting."""
 
 from markdown.extensions import Extension
 from pygments.lexers import LEXERS, _lexer_cache
@@ -10,7 +10,7 @@ except ImportError:  # pragma: no cover - compatibility with older Pygments.
 
 
 class TuaLexer(BaseTuaLexer):
-    """A close-enough lexer for Tua while the language shares Luau syntax."""
+    """Highlight `.tua` examples with the Luau lexer."""
 
     name = "Tua"
     aliases = ["tua"]

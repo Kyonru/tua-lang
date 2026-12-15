@@ -52,9 +52,9 @@ absolute but cannot escape the selected workspace.
 
 ### Luau analysis
 
-API and MCP use the retained upstream Luau session. Typed projects must
-declare `language = "luau"` in `tua.toml`. Plain Lua and Dialogue projects
-can open without the marker. The initialize response reports
+API and MCP use the retained upstream Luau session. Both `.tua` and `.luau`
+use Luau by default. Projects can include plain Lua and dialogue assets.
+The initialize response reports
 `capabilities.language = "luau"` and `capabilities.supportedMethods`,
 including these position queries.
 
@@ -75,9 +75,9 @@ At a bare documentation comment above a supported function declaration,
 placeholders.
 
 In a workspace without a project manifest, `tua.api/formatPreview` and
-`tua_format_preview` accept an explicit `.luau` path, or a standalone `.tua`
-path with `"language": "luau"`. The preview uses the current overlay if present
-and otherwise reads only the selected file. Project manifests remain authoritative.
+`tua_format_preview` accept both standalone `.tua` and `.luau` paths. The
+preview uses the current overlay if present and otherwise reads only the
+selected file. Project manifests remain authoritative.
 
 `diagnostics` returns `coverage: "upstream-typed"` for native analysis,
 including source and target diagnostics available from the captured inputs.

@@ -4,30 +4,28 @@ icon: lucide/repeat-2
 
 # Lua Interop
 
-Tua supports mixed Lua and typed source in the same project. Ordinary
-`.lua` files can live beside `.tua` and `.luau` files, and the generated
-output uses ordinary Lua modules at runtime.
+Keep ordinary `.lua` modules and Luau sources in the same Tua project.
+Both `.tua` and `.luau` compile to Lua, and authored `.lua` files are copied
+into an out-of-tree build.
 
 !!! info "One project, one Lua module system"
-    `require("module")` is the runtime module mechanism for both Lua and Tua.
-    A static literal `require(...)` adds project resolution and
-    editor guarantees; it still emits a normal `require(...)` call.
+    Both Lua and Luau use `require("module")`. Tua uses literal require
+    paths for project resolution and editor navigation, and emits a normal
+    Lua require with the resolved module key.
 
 For a first two-file project, start with [Modules And Imports](modules.md).
-This guide focuses on mixed Lua/Tua projects, migration, and LuaDoc contracts.
+This guide covers mixed Lua and Luau projects, migration, and LuaCATS contracts.
 
 ## Choose A Module Form
 
 | Form | Use it for | Runtime output |
 | --- | --- | --- |
-| `require("module")` | Lua packages, mixed Lua/Tua modules, and dynamic module names | Preserved as `require("module")` |
-| `require("shared")` | Statically known Tua project modules | Lowered to `require("shared")` |
-| `require("./player")` | A child Tua module relative to the current source file | Lowered to the configured project module path |
+| `require("module")` | A module by its package or project name | Preserves the module key or uses the resolved canonical key. |
+| `require("./player")` | A module relative to the current source file | Emits the resolved project module key. |
+| `require(moduleName)` | A name computed at runtime | Passes the name to the Lua loader. |
 
 Static imports reject parent traversal such as `require("../shared")`. Use a
-project module name such as `require("shared")` or `require("engine.shared")`
-instead. Use `require(...)` when a module comes from an external package or its
-name is computed at runtime.
+project module name such as `require("shared")` or `require("engine.shared")`.
 
 A typical mixed project needs no special directory:
 
@@ -38,12 +36,12 @@ src/
 `-- legacy.lua
 ```
 
-During `tua build`, Tua sources emit as Lua and plain Lua sources are copied
-unchanged when the source and output roots differ. Both are then loaded through
-the same runtime module paths under `build/`.
+During `tua build`, Luau sources emit as Lua and plain Lua sources are copied
+unchanged when the source and output roots differ. Both load through the same
+runtime module paths under `build/`.
 
-Set `language = "luau"` in `tua.toml` for standard Luau syntax and checking
-in both typed suffixes. Generated files pass a final Lua 5.1 syntax check
+Both typed suffixes use standard Luau syntax and checking by default.
+Generated files pass a final Lua 5.1 syntax check
 before Tua returns an emission artifact. Plain `.lua` modules can use
 LuaJIT syntax such as `goto`, labels and number suffixes. When Luau
 cannot parse that syntax, a statically known export or a LuaCATS
@@ -51,8 +49,6 @@ contract supplies the module's types. With a LuaJIT target, a statically
 known long-long or imaginary literal keeps its cdata type in the checked
 module interface. In LuaJIT source using this syntax, hover and inlay hints
 can show the type of a scalar literal assigned to a local with no later assignment.
-See the [migration guide](luau-migration.md) for adopting existing typed
-projects and target restrictions.
 
 In ordinary Lua, arithmetic on decimal string literals and numeric literals
 keeps its stock Lua meaning. For example, `"2.5" + 3` has a checked numeric
@@ -79,8 +75,7 @@ source keeps that checked type dependency and its original source location.
 Lua-only projects also validate authored Lua syntax in `tua check` and
 `tua build`. A LuaJIT script with no static export can receive syntax
 diagnostics in the editor. Importing it from checked Luau still requires a
-qualified module interface. In an adopted project, an incomplete member
-expression such as `State.` can still use an intact `require` to complete
+qualified module interface. An incomplete member expression such as `State.` can still use an intact `require` to complete
 checked fields. The syntax diagnostic stays visible while editing.
 
 ## Use Typed Lua Standard Libraries
@@ -381,9 +376,9 @@ enemy.hp -= 5
 The editor can complete `Legacy.makeEnemy`, show its signature and
 documentation, infer `enemy` as `Enemy`, and complete `enemy.name`, `enemy.hp`,
 and `enemy.kind`. When that returned table is statically known, accessing a
-field outside its export surface reports `TL1012` instead of allowing a call
-that would read `nil` at runtime. Unresolved modules, `any` values, and modules
-with a dynamic `__index` remain permissive.
+field outside its checked export surface produces a Luau type diagnostic.
+Explicit `any` values and dynamic `__index` implementations can limit how much
+the checker knows about that surface.
 
 Statically named nested assignments and functions, such as
 `function camera.smooth.damped(speed) ... end`, also contribute to the export
@@ -445,8 +440,8 @@ importers. The resulting Lua table is mutable at runtime.
 
 ## Import Tua Modules Statically
 
-In an adopted Luau project, standard literal `require` resolves typed
-and plain Lua modules through the shared project resolver:
+Standard literal `require` resolves typed and plain Lua modules through the
+shared project resolver.
 
 ```tua
 local Player = require("./player")
@@ -481,14 +476,14 @@ require binding still loads its module even when a later type alias
 uses it. Do not introduce a side effect or a runtime cycle just to
 share a type.
 
-## Use A Tua Module From Lua
+## Use a compiled Luau module from Lua {#use-a-tua-module-from-lua}
 
 !!! warning "Lua loads emitted modules"
     To use a `.tua` or `.luau` module from Lua, build the project first.
     Run Lua from the configured output directory and require the emitted
     module path.
 
-=== "Tua"
+=== "Luau source"
 
     ```tua title="src/player.tua"
     type Player = {
@@ -576,8 +571,8 @@ type-only imports have no runtime representation.
 
 LuaHelper/LuaLS-style annotations describe plain `.lua` contracts for
 typed consumers. Standard Luau annotations describe `.tua` and `.luau`
-contracts in adopted projects.
-For comment placement, native class methods, and editor generation, start with
+contracts.
+For comment placement, prototype methods, and editor generation, start with
 [Comments And Documentation](comments.md).
 
 ### Type-Bearing Tags
@@ -675,7 +670,7 @@ target.
 | Receiver identity | Explicit receiver type in ordinary typed methods |
 
 The LuaHelper `identifier` type is treated as `string`. LuaDoc
-`fun(value: number, ...: string): string` and native Tua
+`fun(value: number, ...: string): string` and Luau
 `(value: number, ...string) -> string` lower to the same semantic function
 type.
 
@@ -781,11 +776,11 @@ modules that return the same export shape as the runtime library.
 | Symptom | What to check |
 | --- | --- |
 | A required Lua module is `any` | Return a statically visible table and annotate its public functions or values. |
-| `TL1013` reports an untyped module | Fix the syntax error at the reported location in the plain `.lua` file; its exports return once it parses. |
+| `TL1013` reports that an imported Lua module cannot be checked | Fix the reported syntax or interface problem. For LuaJIT-specific source, expose a qualified LuaCATS or paired Luau declaration interface. |
 | A module field does not complete | Confirm the field is present in the returned export table rather than added dynamically later. |
 | A module path is unresolved | Check `source`, file location, spelling, and the configured require-path separator. Use `require` for external packages. |
 | A parent relative import is rejected | Replace `require("../shared")` with a project module name such as `require("shared")`. |
-| Lua cannot load a Tua module | Run `tua build` and execute from the output directory so Lua sees the emitted `.lua` file. |
+| Lua cannot load a Luau module | Run `tua build` and execute from the output directory so Lua sees the emitted `.lua` file. |
 | Generated Lua has no type comments | Set `[emit].annotation_mode = "luacats"`; the default is `"off"`. |
 | A malformed annotation stays quiet | Enable `[diagnostics].doc_annotations`. |
 

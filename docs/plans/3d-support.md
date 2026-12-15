@@ -1,6 +1,6 @@
 # 3D support for Tua and the Zombie Arena showcase
 
-**Status: proposed architecture and API.** The starting point is Tua revision `ccc44d15` and the game's `experiment/sprite-arena` working tree. API examples below describe the proposed release. The existing Tua camera provides a working precedent for opt-in runtime inclusion. [Camera example](../../examples/features/src/camera.tua) · [Architecture](../architecture.md)
+**Status: proposed architecture and API.** The starting point is Tua revision `ccc44d15` and the game's `experiment/sprite-arena` working tree. API examples below describe the proposed release. The existing Tua camera provides a working precedent for opt-in runtime inclusion. [Camera example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/camera.tua) · [Architecture](../architecture.md)
 
 ## Release objective
 

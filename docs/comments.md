@@ -42,10 +42,9 @@ end
 print(applyDamage(100, 25))
 ```
 
-The native `: number` annotations describe the Tua signature. The `---` text
-explains its behavior; the `---@param` and `---@return` descriptions enrich
-editor documentation. Keep types in comments consistent with the native
-signature: contradictory annotations can produce a conflict diagnostic.
+The Luau `: number` annotations describe the checked signature. The `---` text
+explains behavior, and the `---@param` and `---@return` descriptions enrich
+editor documentation. Keep types in comments consistent with the signature.
 
 For plain Lua, the same comments can provide types without native annotations:
 
@@ -74,7 +73,7 @@ not. A LuaDoc tuple such as `[number, string]` describes one positional table
 value; it is not a multiple-return list. Named return slots and repeated
 `---@return` lines are not a substitute for the supported comma-separated list.
 
-## Document A Class Method
+## Document a prototype method {#document-a-class-method}
 
 Shared Lua prototype functions use the same documentation comments:
 
@@ -95,13 +94,13 @@ end
 The actual typed function signature supplies the semantic receiver and
 parameter types. Documentation tags supplement rather than replace it.
 See [Objects and prototypes](classes.md) and the
-[runnable example](../examples/features/src/comments.tua).
+[runnable example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/comments.tua).
 
 ## Choose The Right Annotation
 
 | Need | Use |
 | --- | --- |
-| Type a Tua parameter, local, or return | Native `: Type` syntax; infer ordinary locals where possible. |
+| Type a Luau parameter, local, or return | Use `: Type` where an explicit annotation helps. |
 | Describe a Lua function contract | `---@param`, `---@return`, `---@vararg`, `---@overload`. |
 | Describe a Lua record or module shape | `---@class`, `---@field`, `---@alias`, `---@type`. |
 | Mark a resolved API as deprecated | `---@deprecated` with optional replacement guidance. |
@@ -123,7 +122,7 @@ directives instead of expecting `---@diagnostic disable` to suppress a Tua
 diagnostic.
 
 The [LuaDoc reference](lua-interop.md#luadoc-support) owns the complete supported
-tag list and type forms. [Typing In Tua](typing.md) explains native annotations.
+tag list and type forms. [Luau typing](typing.md) explains declaration annotations.
 
 ## Use The Extension
 

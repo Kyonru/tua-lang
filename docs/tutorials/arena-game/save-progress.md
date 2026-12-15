@@ -68,10 +68,10 @@ Keep that identity stable across releases. Saves live in LÖVE's save directory,
 not beside your source. Changing identity selects another directory; it is not a migration. The slot is `arena`; neither loading
 this example nor its tests accesses another game's saves.
 
-The current contract is version 2. Its literal schema infers the snapshot type:
+The current contract is version 2. Tua infers the snapshot type from the schema.
 
-```tua
-schema = Save.record({
+```luau
+local schema = Save.record({
   clearedWave = Save.number(0),
   health = Save.number(10),
   locale = Save.enum({ "en", "fr" }, "en"),
@@ -81,12 +81,11 @@ schema = Save.record({
   feedback = Save.boolean(true),
   reducedMotion = Save.boolean(false),
   shader = Save.boolean(true),
-}),
+})
 ```
 
-This is the schema portion of `Save.contract`, not a complete standalone file.
-Tua includes the Save runtime because the typed source references it. There is no
-manual runtime-copy step and no generated Lua to edit.
+Pass this value as the `schema` field of `Save.contract`. Tua includes the Save
+runtime when your source references it.
 
 Schema validation checks the data shape and finite numbers. `progress.tua` separately
 rejects negative/fractional wave numbers, health outside integer 1–10 and gains outside
@@ -143,13 +142,14 @@ is stored in the save.
 
 ## 5. Validate an older version before migrating it
 
-Version 1 is a deliberately small historical fixture with only `clearedWave` and
-`health`. Its schema validates the old payload before this direct migration runs:
+Version 1 has only `clearedWave` and `health`. Pass the following table to
+`Save.contract` as `migration_schemas`. It validates the old payload before the
+version 1 callback in `migrations` runs.
 
-```tua
-migration_schemas = {
+```luau
+local migrationSchemas = {
   [1] = Save.record({ clearedWave = Save.number(0), health = Save.number(10) }),
-},
+}
 ```
 
 The migration carries those two values forward and supplies defaults for preferences.

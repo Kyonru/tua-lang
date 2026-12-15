@@ -54,13 +54,13 @@ fn unmarked_in_place_build_keeps_stock_lua_and_reconciles_dialogue_outputs() {
 }
 
 #[test]
-fn native_workflows_require_typed_adoption_before_output_or_launch() {
-    let project = TempDir::new("native-workflow-adoption");
+fn native_workflows_reject_legacy_config_before_output_or_launch() {
+    let project = TempDir::new("native-workflow-legacy-config");
     let root = project.path();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
         root.join("tua.toml"),
-        "source = 'src'\nout = 'build'\n[test]\nexclude_specs = false\n",
+        "language = 'legacy'\nsource = 'src'\nout = 'build'\n[test]\nexclude_specs = false\n",
     )
     .unwrap();
     for filename in ["game_spec.luau", "game_spec.tua"] {
@@ -84,12 +84,9 @@ fn native_workflows_require_typed_adoption_before_output_or_launch() {
             let output = support::wait_for_child_output(child, std::time::Duration::from_secs(8));
             let errors = String::from_utf8_lossy(&output.stderr);
             assert!(!output.status.success(), "{arguments:?}: {output:?}");
+            assert!(errors.contains("tua.toml:1:"), "{errors}");
             assert!(
-                errors.contains(&format!("{filename}:1:1 error TL3001")),
-                "{errors}"
-            );
-            assert!(
-                errors.contains("requires explicit Luau adoption"),
+                errors.contains("legacy language selector was retired"),
                 "{errors}"
             );
             assert!(!root.join("build").exists());

@@ -41,7 +41,7 @@ fn initialize_returns_server_capabilities() {
         ["triggerCharacters"]
         .as_array()
         .expect("completion trigger characters should be an array");
-    for trigger in [":", ".", "\"", "'", "@", "-", "_", "a", "Z", "0"] {
+    for trigger in [":", ".", "\"", "'", "@", "/"] {
         assert!(
             completion_triggers
                 .iter()

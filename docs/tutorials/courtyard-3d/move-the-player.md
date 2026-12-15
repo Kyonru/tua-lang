@@ -1,3 +1,7 @@
+---
+icon: lucide/move
+---
+
 # 2. Move one character
 
 Continue from the project you built in [chapter 1](build-the-courtyard.md).

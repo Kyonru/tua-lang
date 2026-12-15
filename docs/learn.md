@@ -2,15 +2,11 @@
 icon: lucide/book-open
 ---
 
-# Learn Tua
+# Learn Luau with Tua {#learn-tua}
 
-This tutorial teaches the Tua syntax you need to write a small typed LOVE
-project. You will add types to normal Lua, describe game data, split code into a
-module, use LOVE callbacks, and see how classes work.
-
-Tua is still Lua: tables, functions, `if`, loops, closures, metatables, and
-`require(...)` keep their normal runtime behavior. Tua adds static information
-for diagnostics and editor tooling, then emits readable Lua.
+Build a small LÖVE project with standard Luau. You'll describe game data with
+types, call a checked module, and connect it to ordinary LÖVE callbacks.
+Tua checks the source with Luau and compiles it to Lua for LÖVE.
 
 New to Lua? Read [Lua Basics](lua-basics.md) for tables, truthiness, and colon
 calls. Before starting, follow the [Quickstart](quickstart.md) to initialize a project
@@ -18,15 +14,15 @@ and open `src/main.tua` in VS Code.
 
 ## 1. Type Values And Functions
 
-In `src/main.tua`, start with ordinary Lua locals and add annotations after
-their names. Function parameters and return values use the same syntax:
+In `src/main.tua`, give the function parameter and result explicit types.
+The checker infers the types of the locals from their initializers.
 
-=== "Tua"
+=== "Luau source"
 
-    ```tua
-    local score: number = 0
-    local title: string = "Tiny Arena"
-    local running: boolean = true
+    ```luau
+    local score = 0
+    local title = "Tiny Arena"
+    local running = true
 
     local function addScore(amount: number): number
       score += amount
@@ -55,12 +51,10 @@ The annotations disappear from generated Lua. The checker still uses them to
 reject calls such as `addScore("ten")`, and the editor uses them for hover,
 completion, signature help, and inlay hints.
 
-!!! tip "Type boundaries, not every local"
-    Tua infers obvious local types, so `local score = 0` is a `number` without
-    an annotation. Add explicit types at useful boundaries: function
-    parameters, returns, module APIs, record fields, and important state tables.
-    The primitive types are `number`, `string`, `boolean`, and `nil`. Use `any`
-    as an explicit escape hatch for deliberately dynamic Lua.
+!!! tip "Annotate shared boundaries"
+    Add explicit types when they help describe function parameters, returns,
+    module APIs, record fields, or state tables. Use `any` for deliberately
+    dynamic boundaries.
 
 ## 2. Describe Game Data
 
@@ -68,9 +62,9 @@ Replace `src/main.tua` with the next example. Use `type` aliases to describe
 table shapes; this step also introduces a literal string union, an optional
 field, an inferred array, and nil narrowing:
 
-=== "Tua"
+=== "Luau source"
 
-    ```tua
+    ```luau
     type Direction = "left" | "right"
 
     type Player = {
@@ -137,17 +131,17 @@ The important pieces are:
 - `{ "key", "potion" }` is inferred as `{ string }`; array indexing and
   `ipairs(...)` retain the element type.
 
-Table literals are still Lua tables. Tua checks their fields only when it knows
-the expected shape.
+Table literals build ordinary Lua tables. An annotation such as `player: Player`
+lets the checker validate the initializer against the declared shape.
 
 ## 3. Write A Module
 
 Create `src/player.tua`. Keep the type private and return a normal Lua module
 table:
 
-=== "Tua"
+=== "Luau source"
 
-    ```tua
+    ```luau
     type Player = {
       name: string,
       x: number,
@@ -197,17 +191,17 @@ Tua indexes simple returned module tables. A caller gets completion for `new`
 and `move`, the `new` result keeps its `Player` fields, and definitions and
 rename work across the module boundary.
 
-Use normal `require("player")` for package-root modules, third-party libraries,
-and dynamic Lua loading. `require("./player")` is available for a static
-source-relative child import and lowers to `require("player")`.
+Use `require("player")` for a project-root module or `require("./player")` to
+resolve a sibling relative to the source file. Both load `player` in this
+example. See [Modules and Imports](modules.md) for other require paths.
 
-## 4. Connect The Module To LOVE
+## 4. Connect the module to LÖVE {#4-connect-the-module-to-love}
 
-Replace `src/main.tua` with the module consumer and normal LOVE callbacks:
+Replace `src/main.tua` with the module consumer and ordinary LÖVE callbacks.
 
-=== "Tua"
+=== "Luau source"
 
-    ```tua
+    ```luau
     local Players = require("player")
     local player = Players.new("Mina")
 
@@ -257,7 +251,7 @@ terminal. Use **Tua: Stop LOVE Project** when you are done.
 Ordinary Lua tables and shared prototype methods remain available.
 A structural receiver type describes the data required by a method:
 
-```tua
+```luau
 type CounterData = { value: number, history: { number } }
 local Counter = {}
 Counter.__index = Counter

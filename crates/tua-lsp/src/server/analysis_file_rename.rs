@@ -133,7 +133,7 @@ impl AnalysisHost {
             // Asset moves use independently checked loader identity and
             // source-backed paths, supplied by the same core host. This
             // no-ops module-only moves before checking any candidates.
-            if workspace.config().language == tua_core::ProjectLanguage::Luau {
+            if inputs.has_typed_sources() {
                 edits.extend(self.core.adopted_asset_file_rename_edits(
                     workspace,
                     &pairs,

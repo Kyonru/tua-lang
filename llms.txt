@@ -1,9 +1,9 @@
-# Tua language contract for models
+# Luau and Tua tooling contract for models
 
-Tua uses standard Luau syntax in projects with `language = "luau"`.
-Both `.tua` and `.luau` have that grammar and upstream Luau type analysis.
-The compiler emits readable Lua 5.1-compatible code for LuaJIT and LOVE 11.5;
-it does not require the Luau VM or Roblox. Prefer ordinary Lua where it fits.
+Tua is tooling for standard Luau on stock Lua, LuaJIT, and LÖVE. Both `.tua`
+and `.luau` use the same Luau grammar and upstream type analysis by default,
+including standalone files. Ordinary `.lua` files use Lua. The compiler emits
+Lua 5.1-compatible code for the selected stock target.
 Never answer with TypeScript, JavaScript, Python, or Markdown.
 
 ## Completion policy
@@ -30,7 +30,7 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   literal unions, function types, explicit nil defaults, varargs, multiple returns,
   and ordinary type narrowing; compound assignment (names, fields, and indexed targets with
   single evaluation of receiver/key); ordinary metatables and composition;
-  mixed Lua/Tua modules, static imports, type-only modules, generated modules,
+  mixed Lua and Luau modules, static imports, type-only modules, generated modules,
   and LuaDoc; the LOVE 11.x catalog, callbacks, objects, and assets; `Vec2`,
   asset helpers, sprite sheets, Signals, stores, state machines, Baton input,
   object pools, ECS, behavior trees, tweening, camera, procedural helpers,
@@ -42,7 +42,7 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   numeric/generic `for`, `while`, `repeat`/`until`, `if`/`elseif`/`else`,
   local/global functions, colon methods, closures, varargs, and metatables are
   the runtime foundation. Blocks use `then`, `do`, and `end`.
-- `require("module")` keeps Lua semantics. Mixed `.lua`/`.tua` projects,
+- `require("module")` keeps Lua semantics. Mixed `.lua`, `.tua`, and `.luau` projects,
   simple Lua module exports, and LuaDoc/LuaCATS annotations interoperate.
 - Static requires use `require("./child")` or `require("project.module")`.
   Tua resolves the project module and emits its canonical stock Lua key.

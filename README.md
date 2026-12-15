@@ -1,18 +1,17 @@
-# tua
+# Tua
 
-Typed Lua source-to-source tooling for LuaJIT and LOVE projects.
+Luau tooling for stock LÖVE and LuaJIT.
 
 [Documentation](https://kyonru.github.io/tua-lang/) ·
 [GitHub Releases](https://github.com/Kyonru/tua-lang/releases) ·
 [VS Code Extension](editors/vscode/README.md)
 
-Tua uses standard Luau syntax and upstream type analysis in new and adopted
-projects, then emits readable Lua 5.1-compatible source. Both `.tua` and
-`.luau` work with ordinary Lua, LuaJIT and stock LÖVE. Game-domain inference
-and asset/editor tooling remain Tua-owned. Existing projects can follow the
-[migration guide](docs/luau-migration.md) when they are ready to adopt Luau.
+Write standard Luau in `.tua` or `.luau` files. Tua uses the upstream Luau
+parser and type checker, then compiles your source to readable Lua
+5.1-compatible code for stock LÖVE and LuaJIT. Keep existing `.lua` modules
+alongside your Luau code and use the same runtime and libraries.
 
-```lua
+```luau
 type Player = { x: number, speed: number }
 local player: Player = { x = 80, speed = 120 }
 
@@ -25,54 +24,28 @@ function love.draw()
 end
 ```
 
-Types are checked during development and erased from the Lua output. Use
-ordinary Lua modules alongside Tua, then add types where they help.
+The game runs the generated Lua, and type annotations are erased at build time.
+Luau is the default for both suffixes, including standalone files.
 
 Start with [Installation](docs/installation.md) and [Quickstart](docs/quickstart.md).
-New to Lua? Read [Lua Basics](docs/lua-basics.md). For everyday questions, see
-[Modules And Imports](docs/modules.md), [Classes](docs/classes.md),
-[Comments And Documentation](docs/comments.md), and [Troubleshooting](docs/troubleshooting.md).
-
-This repository contains the compiler core, CLI, language server, VS Code
-extension, documentation site, and bundled example projects.
+If you're new to Lua, start with [Lua Basics](docs/lua-basics.md) and then
+[Learn Luau with Tua](docs/learn.md).
 
 ## What Tua Provides
 
-- Standard erased Luau annotations, generic aliases/functions, structural
-  records, arrays, unions and literal types; ordinary Lua factories,
-  prototypes and composition.
-- Trusted game-domain inference for actual components, events, callbacks,
-  schemas and configuration-derived members without annotation boilerplate.
-- Readable Lua 5.1-compatible output for LuaJIT and LOVE 11.x.
-- A CLI for `init`, `actions init`, `check`, `fmt`, `lint`, `build`, `traceback`, `watch`,
-  `dev`, `package`, `test`, and `lsp`.
-- A compiler-backed language server and VS Code extension with diagnostics,
-  completion, hover, signature help, rename, references, semantic tokens,
-  inlay hints, document/workspace symbols, and more.
-- LOVE-aware helpers, API catalogs, callback guidance, and asset-path
-  validation for both Tua helpers and native LOVE constructors.
-- Opt-in built-in helpers such as the `vec2(...)` constructor (`Vec2` type),
-  `spriteSheet({...})`, Baton-backed
-  typed input, signal buses, state stores, state machines, ECS, and object
-  pools, plus `audioSystem({...})` for typed buses, cues, music scenes, and
-  cached audio analysis.
-- Opt-in catalog-backed localization with translation-key editor assistance,
-  and typed save contracts for bounded, recoverable LOVE persistence.
-- Mixed-source builds where `.tua` files compile to `.lua`, while plain `.lua`
-  files and assets are copied into the build output for runnable LOVE folders.
-
-Use [`tua test`](docs/testing.md) for typed unit tests with Busted.
-
-## What You Can Do With It
-
-- Write typed gameplay code that still ships as ordinary Lua source.
-- Keep existing Lua modules and gradually adopt `.tua` where stronger tooling
-  helps.
-- Build LOVE projects with editor-aware assets, generated-Lua/source-map
-  navigation, source-mapped Lua debugging, and project graphs for modules,
-  signals, state machines, ECS, and object pools.
-- Use one versioned toolchain across the CLI, language server, release VSIXs,
-  and documentation.
+- Check, format, lint, build, watch, test, and package a project from the
+  [CLI](docs/cli.md). Builds emit Lua from Luau files and copy ordinary Lua
+  modules and assets into the output. [`tua test`](docs/testing.md) runs
+  Busted specs.
+- Edit Luau with completion, diagnostics, navigation, rename, and inlay hints
+  from the [language server](docs/lsp.md). Tua supplies LÖVE API types and
+  checks asset paths and callback signatures.
+- Launch, hot reload, profile, and [debug LÖVE games](docs/debugging.md) with
+  source maps back to the authored code.
+- Use stock LÖVE APIs or add optional game helpers. Tua can infer components,
+  events, callback parameters, save shapes, and other types from the APIs
+  and configuration you use. Start with the
+  [feature guides](docs/language.md#feature-guides).
 
 ## VS Code Extension
 
@@ -81,8 +54,8 @@ release VSIXs plus registry publishing for Visual Studio Marketplace and Open
 VSX. Published VSIX packages bundle the matching `tua` server binary for each
 platform, so extension installs do not download a server at activation time.
 
-It provides compiler-backed Tua editing, LOVE-aware completion and diagnostics,
-generated Lua inspection, project commands for running or debugging LOVE, and
+It provides compiler-backed Luau editing, LÖVE-aware completion and diagnostics,
+generated Lua inspection, project commands for running or debugging LÖVE, and
 source-linked explorers for assets, audio, modules, signals, state machines,
 ECS, and object pools. Experimental deterministic ghost text can be enabled for
 source-only statement snippets and conservative current-file recall; it stays
@@ -106,7 +79,7 @@ service opens a network socket or starts automatically.
 - [Documentation site](https://kyonru.github.io/tua-lang/)
 - [Installation](https://kyonru.github.io/tua-lang/installation/)
 - [Quickstart](https://kyonru.github.io/tua-lang/quickstart/)
-- [Language overview](https://kyonru.github.io/tua-lang/language/)
+- [Luau in Tua](https://kyonru.github.io/tua-lang/language/)
 - [Typed state machines](https://kyonru.github.io/tua-lang/state-machines/)
 - [Typed state stores](https://kyonru.github.io/tua-lang/stores/)
 - [Typed input](https://kyonru.github.io/tua-lang/input/)
@@ -132,12 +105,12 @@ Makefile for specialized test and benchmark workflows, and
 
 ## Examples
 
-- `examples/features` is a buildable tour of the v1 language and LSP features.
+- `examples/features` is a buildable tour of Luau, game helpers, and editor features.
 - `examples/linter` shows common lint diagnostics and is expected to fail
   `tua lint` because one example imports a missing module.
 - `examples/love-minimal` is a small LÖVE smoke-test project.
 - `examples/love-full` is a larger LÖVE conversion example with Lua interop.
-- `examples/love-tua` is a mixed Tua/Lua bullet-hell showcase combining ECS,
+- `examples/love-tua` blends Luau and plain Lua in a bullet-hell showcase combining ECS,
   object pools, stores, state machines, typed input, and vendored Feel feedback.
 - [Your first dialogue](docs/tutorials/first-dialogue.md) starts with the two-source-file
   `examples/dialogue/first-conversation` LÖVE example and introduces optional features gradually.

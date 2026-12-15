@@ -4,23 +4,19 @@ icon: lucide/home
 
 # Tua
 
-**Typed Lua source-to-source tooling for LuaJIT and LOVE projects.**
+**Luau tooling for stock LÖVE and LuaJIT.**
 
-Tua is a gradually typed Lua language and toolchain. You write familiar Lua
-with erased type annotations and a small amount of LuaJIT-safe syntax, get
-compiler-backed editor feedback, and build readable Lua 5.1-compatible source
-for LuaJIT or LOVE 11.x.
-
-Tua works alongside ordinary `.lua` modules, so an existing project can adopt
-`.tua` files gradually instead of changing runtime, framework, or module
-system.
+Write standard Luau in `.tua` or `.luau` files, get editor feedback from the
+upstream Luau type checker, and compile to readable Lua 5.1-compatible source.
+Keep existing `.lua` modules alongside Luau source. Your game runs the
+generated Lua and uses the same runtime and libraries.
 
 ```mermaid
 flowchart LR
-  Source[Typed .tua source] --> Tua[Tua checks and builds]
-  Lua[Existing .lua modules] --> Tua
-  Tua --> Output[Readable .lua output]
-  Output --> Runtime[LuaJIT or LOVE 11.x]
+  Source["Luau source (.tua or .luau)"] --> Tua[Tua checks and builds]
+  Tua --> Output[Generated .lua files]
+  Lua[Existing .lua modules and assets] --> Output
+  Output --> Runtime[Stock LÖVE or LuaJIT]
 ```
 
 !!! tip "Fastest way to try Tua"
@@ -36,20 +32,20 @@ flowchart LR
 | --- | --- |
 | Install Tua and choose an editor or CLI setup | [Installation](installation.md) |
 | Create and run a first project in VS Code | [Quickstart](quickstart.md) |
-| Debug generated LOVE code from `.tua` source | [Debugging](debugging.md) |
+| Debug a LÖVE game from the authored Luau source | [Debugging](debugging.md) |
 | Find game logs and jump from errors to source | [Game logs and runtime errors](debugging.md#find-game-logs-and-runtime-errors) |
 | Learn Lua values, tables, loops, and method calls | [Lua Basics](lua-basics.md) |
-| Learn the language by building a small LOVE project | [Learn Tua](learn.md) |
-| Add Tua to an existing Lua codebase | [Lua Interoperability](lua-interop.md) and [Configuration](configuration.md) |
+| Learn Luau by building a small LÖVE project | [Learn Luau with Tua](learn.md) |
+| Use Luau alongside an existing Lua codebase | [Lua Interop](lua-interop.md) |
 | Model data and share type-safe module APIs | [Typing](typing.md) and [Modules And Imports](modules.md) |
-| Use prototypes, composition, and structural method contracts | [Classes](classes.md) |
+| Use prototypes, composition, and structural method contracts | [Objects and prototypes](classes.md) |
 | Write API comments and understand annotations | [Comments And Documentation](comments.md) |
 | Fix missing suggestions, formatting, imports, or run failures | [Troubleshooting](troubleshooting.md) |
 | Run typed unit tests | [Testing Tua](testing.md) |
 | Ship a game to players | [Packaging Games](packaging.md) |
 | Paint scenery, sample terrain heights or import an LDtk route | [Level authoring](level-authoring.md) |
 | Generate typed modules from source assets | [Asset Pipelines](asset-pipelines.md) |
-| Look up syntax or a specific feature | [Language Guide](language.md) |
+| Look up Luau syntax and runtime support | [Luau in Tua](language.md) |
 | Animate sprites from a sprite sheet | [Sprites And Animation](sprites.md) |
 | Move things with vectors, interpolation, and colors | [Vectors And Game Math](vectors.md) |
 | Decouple game systems with typed events | [Signals](signals.md) |
@@ -59,16 +55,16 @@ flowchart LR
 | Write and style branching conversations | [Dialogue](dialogue/index.md) and [Dialect and Semantics](dialogue/dialect.md) |
 | Look up commands, build output, and diagnostics | [CLI](cli.md) and [Diagnostic Codes](luahelper-code-matrix.md) |
 
-## From Tua To Lua
+## From Luau to Lua {#from-tua-to-lua}
 
 Types improve checking and editor tooling, then disappear from generated code.
-Tua conveniences such as compound assignment lower to portable Lua:
+Luau compound assignments also lower to portable Lua.
 
 <div class="tua-code-compare" markdown="1">
 <div class="tua-code-compare__pane" markdown="1">
-<p class="tua-code-compare__label">Tua</p>
+<p class="tua-code-compare__label">Luau source</p>
 
-```tua
+```luau
 type Player = {
   x: number,
   speed: number,
@@ -103,35 +99,29 @@ end
 </div>
 
 !!! info "Runtime model"
-    Ordinary typed code has no Tua runtime dependency. Opt-in helpers such as
-    vectors, sprite sheets, stores, state machines, ECS, and object pools can emit
-    their required vendored Lua modules into the build output when used.
+    Ordinary Luau code compiles to standalone Lua. If your code uses optional
+    Tua game helpers, the build includes the Lua modules they need.
 
 ## What Tua Gives You
 
-- **Gradual types for Lua.** Add annotations to locals, functions, tables,
-  arrays, modules, and structural records where static feedback is valuable; leave
-  dynamic code as normal Lua or use `any` explicitly.
+- **Upstream Luau analysis.** Get inferred types and add annotations at
+  function, module, and data boundaries where they help.
 - **Compiler-backed editing.** The VS Code extension provides diagnostics,
   completion, hover, signature help, navigation, rename, semantic highlighting,
   inlay hints, formatting, generated-Lua inspection, and project explorers.
-- **A practical build toolchain.** `tua check`, `tua build`, and `tua watch`
-  check `.tua`, emit `.lua`, copy ordinary Lua and assets, and preserve source
-  information for traceback mapping and Lua debugger integration.
-- **LOVE-aware development.** Built-in LOVE APIs, callbacks, object methods,
+- **Build and debugging tools.** Check and build `.tua` and `.luau` sources,
+  copy ordinary Lua and assets, and map runtime errors and breakpoints to the
+  original source.
+- **LÖVE-aware development.** Built-in LÖVE APIs, callbacks, object methods,
   enums, asset paths, sprites, vectors, Signals, state stores, state machines,
   ECS, and object pools receive dedicated checking and editor support.
-- **Normal Lua interoperability.** Use `require(...)`, keep `.lua` and `.tua`
-  files in one project, and describe Lua module APIs with supported LuaDoc
+- **Normal Lua interoperability.** Use `require(...)`, keep ordinary Lua modules
+  beside Luau source, and describe Lua module APIs with supported LuaCATS
   annotations.
-
-Tua does not introduce a VM, bytecode format, package manager, or replacement
-runtime. Generated files are ordinary Lua and can be inspected, debugged, and
-distributed with the rest of the project.
 
 ## Choose A Game Feature
 
-Use ordinary LOVE APIs whenever they fit. These optional helpers add typed
+Use ordinary LÖVE APIs whenever they fit. These optional helpers add typed
 configuration and editor support, and builds include their Lua runtimes when used.
 
 | Task | Guide |

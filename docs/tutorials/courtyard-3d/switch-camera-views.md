@@ -1,3 +1,7 @@
+---
+icon: lucide/camera
+---
+
 # 3. Switch camera views without replacing the player
 
 Continue from the project you built in [chapter 2](move-the-player.md).

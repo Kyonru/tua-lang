@@ -35,11 +35,11 @@ def smoke(binary: Path, version: str, project: Path) -> None:
 
     config.write_text('source = "src"\nout = "build"\n', encoding="utf-8")
     result = subprocess.run([str(binary), "check"], cwd=project, capture_output=True, timeout=30)
-    if result.returncode == 0 or b"requires explicit Luau adoption" not in result.stderr:
-        raise ValueError("packaged server did not require adoption for unmarked typed source")
+    if result.returncode == 0 or b"TL1100" not in result.stderr:
+        raise ValueError("packaged server did not type-check Luau by default")
 
     config.write_text(
-        'language = "luau"\nsource = "src"\nout = "build"\ntarget = "lua51"\n',
+        'source = "src"\nout = "build"\ntarget = "lua51"\n',
         encoding="utf-8",
     )
     (project / "src/player.luau").write_text(

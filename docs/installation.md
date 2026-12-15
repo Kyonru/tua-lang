@@ -25,9 +25,9 @@ downloading another executable during activation.
 
 1. Install the extension and open a project folder in VS Code.
 2. Run **Tua: Initialize Tua Project** from the command palette.
-3. Open `src/main.tua` and use normal completion, hover, diagnostics, inlay
-   hints, navigation, and formatting.
-4. If LOVE 11.x is installed, run **Tua: Run LOVE Project** to build and launch
+3. Open `src/main.tua`. New projects select Luau, and both `.tua` and `.luau`
+   files use the same completion, diagnostics, navigation, and formatting.
+4. With LÖVE 11.x installed, run **Tua: Run LOVE Project** to build and launch
    the project from a visible VS Code task.
 
 For an existing project, open the folder containing `tua.toml`. The extension
@@ -119,8 +119,6 @@ matching VSIX requires no network fetch, C++ toolchain, shared Luau
 library, or extra analyzer installation.
 
 Use `target/release/tua` for the CLI or select it as the VS Code server.
-Follow the [migration guide](luau-migration.md) to adopt Luau in an
-existing typed project.
 
 Repository contributors should use the setup and verification workflows in
 [CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).

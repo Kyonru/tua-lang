@@ -32,7 +32,7 @@ It combines transitions with input ownership and explains when to separate UI an
 
 ## Create A Machine
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     local light = stateMachine({

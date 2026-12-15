@@ -1874,9 +1874,9 @@ impl AnalysisHost {
         include_statistical: bool,
     ) -> Option<crate::PreparedInlineCompletion> {
         let path = normalize_path(path.as_ref());
-        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
+        let adopted = self.uses_native_inline_patterns(&path, kind);
         if kind == AnalysisSourceKind::Tua && !adopted {
             return None;
         }
@@ -1972,7 +1972,7 @@ impl AnalysisHost {
         let path = normalize_path(path.as_ref());
         let kind = analysis_source_kind(self.vfs.kind(&path)?);
         let include_exact = self.project_pattern_exact_enabled.unwrap_or(true);
-        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
+        let adopted = self.uses_native_inline_patterns(&path, kind);
         let include_statistical = self.inline_statistical_enabled;
         if kind == AnalysisSourceKind::Tua && !adopted {
             return None;
@@ -2264,7 +2264,11 @@ impl AnalysisHost {
             cancelled,
         };
         let current = |candidate: &Path| self.vfs.source_version(candidate);
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+        if self
+            .vfs
+            .kind(&path)
+            .is_some_and(|kind| self.uses_native_inline_patterns(&path, analysis_source_kind(kind)))
+        {
             let Some(targets) = self.native_inline_pattern_targets(&path) else {
                 return Vec::new();
             };
@@ -2273,6 +2277,11 @@ impl AnalysisHost {
         } else {
             self.project_pattern_corpus.query(request, current)
         }
+    }
+
+    fn uses_native_inline_patterns(&self, path: &Path, kind: AnalysisSourceKind) -> bool {
+        kind == AnalysisSourceKind::Tua
+            && self.config_for_path(path).language == crate::ProjectLanguage::Luau
     }
 
     pub fn project_declared_love_callbacks(&self) -> BTreeSet<String> {

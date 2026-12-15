@@ -2,14 +2,14 @@
 icon: lucide/flask-conical
 ---
 
-# Testing Tua
+# Testing Luau and Lua with Tua {#testing-tua}
 
 Use `tua test` to check and compile your project, run its unit tests with
 [Busted](https://lunarmodules.github.io/busted/), and report failures against
-Tua source. Tests use normal Busted functions and Lua assertions; Tua adds the
-build and source-map integration, not a new test syntax.
+your Luau or Lua source. Write tests using ordinary Busted functions and Lua
+assertions. Tua builds the project and maps failures back to the authored files.
 
-Pure functions, data transformations, and classes are easiest to test. Code
+Pure functions, data transformations, and objects are easiest to test. Code
 that calls LOVE needs test doubles or a separate game/runtime test; Busted runs
 under a Lua interpreter and does not create a LOVE window or graphics context.
 
@@ -108,7 +108,7 @@ otherwise, `_spec` files under the source root receive them.
 The declarations
 improve diagnostics, completion, hover, and signature help; they do not install
 Busted or add runtime functions. Plugin-specific APIs and custom matchers may
-need project declarations. Use ordinary Tua types in the functions and classes
+need project declarations. Use standard Luau types in the functions and objects
 under test.
 
 `diagnostics.globals` remains useful for Busted names in other files, but it
@@ -118,8 +118,7 @@ only permits names and does not provide Busted-specific signatures.
 
 With `[test] source = "tests"`, Tua discovers specs recursively under that
 project-relative directory. Without it, discovery uses the normal `source` root.
-Adopted projects discover `*_spec.tua`, `*_spec.luau`, and `*_spec.lua`.
-Legacy projects can change the typed suffix with `extension` in `tua.toml`.
+Tua discovers `*_spec.tua`, `*_spec.luau`, and `*_spec.lua`.
 Declaration-only libraries and build/state directories are
 excluded from test discovery.
 
@@ -135,7 +134,7 @@ tua test --tags unit
 `--filter` uses Busted's Lua-pattern name filter; `--tags` passes the requested
 tags to Busted. Filtering happens after discovery, and Busted may report zero
 executed tests when a filter matches nothing. The project is still compiled
-together with the entire test root when selecting one spec, so errors in another Tua source can block
+together with the entire test root when selecting one spec, so errors in another source can block
 that run.
 
 Use Busted's standard hooks, assertions, spies, and mocks inside specs. See
@@ -160,7 +159,7 @@ functions remain runnable at file level; discovery does not claim they are absen
 
 `--report PATH` preserves terminal output and writes JSON containing completion
 and success flags, captured output, and passed/failed/errored/skipped cases.
-Locations in native Tua and ordinary Lua specs refer to source files. User `print`
+Locations in Luau and ordinary Lua specs refer to source files. User `print`
 output cannot corrupt the JSON. A run that fails before Busted completes leaves
 `completed: false` instead of stale results from a previous run. The destination's
 parent directory must exist. Check both the command exit status and the report;
@@ -178,7 +177,7 @@ tua test --coverage coverage.json --report test-results.json
 
 The coverage file contains `version`, `completed`, and `files`. Each file has an
 absolute source `path`, `covered` and `total` line counts, and `lines` containing
-one-based `line` numbers and `hits`. Native Tua locations use compiler source
+one-based `line` numbers and `hits`. Luau locations use compiler source
 maps; ordinary Lua retains its original lines. Unloaded project modules appear
 as uncovered. Comments and blank lines do not enter the denominator. Both
 production modules and test sources are included, while generated helpers and
@@ -199,7 +198,7 @@ loaded; each run uses isolated statistics and removes them after reporting.
 
 ## Run In VS Code Or CI
 
-Open a saved Tua or Lua file in a trusted project. Tua automatically discovers
+Open a saved Luau or Lua file in a trusted project. Tua automatically discovers
 configured tests using `tua test --list`, without running test code or requiring
 you to open the Testing view first. The editor gutter (left of the line numbers)
 shows VS Code's native play buttons beside literal `it`/`pending` cases and
@@ -265,7 +264,7 @@ failure headers and verbose Lua traceback locations through compiler source maps
 even if normal builds set `emit_maps = false`. Plain Lua specs retain Lua locations.
 
 Normal `tua build`, watch builds and `tua package` omit the configured test
-directory, including its helpers and assets. In adopted projects they also omit
+directory, including its helpers and assets. They also omit
 `*_spec.tua`, `*_spec.luau`, and `*_spec.lua` under the production source root by default. Set
 `[test] exclude_specs = false` only when those filenames are intentional
 production modules; the dedicated test directory remains test-only.

@@ -1,8 +1,8 @@
 # Tua for VS Code
 
-**Build LÖVE games in typed Lua, with the editor beside you from first line to running game.**
+**Write Luau and build games for stock LÖVE.**
 
-Tua checks your code as you write, helps you navigate a growing project, and emits readable Lua 5.1-compatible source for LuaJIT and LÖVE 11.x. The extension includes the matching language server, so you can open a Tua project and start editing without installing Rust or Node.js.
+Tua uses the upstream Luau type checker for both `.tua` and `.luau` files and builds readable Lua 5.1-compatible source for LuaJIT and LÖVE 11.x. The extension bundles the matching language server. Open a folder with `tua.toml` to get completion, diagnostics, navigation, and formatting.
 
 [Install from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua) · [Install from Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua) · [Download a VSIX](https://github.com/Kyonru/tua-lang/releases) · [Read the quickstart](https://kyonru.github.io/tua-lang/quickstart/)
 
@@ -12,9 +12,11 @@ Tua checks your code as you write, helps you navigate a growing project, and emi
 
 | Write | Run | Explore |
 | --- | --- | --- |
-| Get completion, hover, signatures, diagnostics, and type explanations while editing Tua and project Lua. | Build and launch LÖVE, use hot reload, run Busted tests, or debug with source-mapped breakpoints. | Inspect assets, modules, signals, sprites, state machines, behavior trees, and live game state. |
+| Get completion, hover, signatures, diagnostics, and type explanations in Luau source. | Build and launch LÖVE, use hot reload, run Busted tests, or debug with source-mapped breakpoints. | Inspect assets, modules, signals, sprites, state machines, behavior trees, and live game state. |
 
-Standard Luau generics and structural types keep adopted APIs precise across files. You can still call ordinary Lua modules and LÖVE APIs; the generated Lua remains available beside your source whenever you want to see what will run.
+Standard Luau generics and structural types work across files. Keep ordinary
+Lua modules and LÖVE APIs in the same project. You can open the generated Lua
+beside its source to see what will run.
 
 Opt-in [localization](https://kyonru.github.io/tua-lang/localization/) completes
 catalog keys and shows locale coverage. [Typed save contracts](https://kyonru.github.io/tua-lang/save-contracts/)
@@ -24,13 +26,13 @@ are included in generated output only when referenced.
 ## Start in four steps
 
 1. Install the extension and open your game folder in VS Code.
-2. Run **Tua: Initialize Tua Project** from the Command Palette. A fresh project uses standard Luau. You can also open an existing folder with a `tua.toml`.
-3. Edit `src/main.tua`. Completion, diagnostics, navigation, and hover work immediately.
+2. Run **Tua: Initialize Tua Project** from the Command Palette. A fresh project sets `language = "luau"`.
+3. Edit `src/main.tua`. The extension uses the same Luau analysis for `.tua` and `.luau` files.
 4. With LÖVE 11.x installed, run **Tua: Run LOVE Project**.
 
-A small Tua file looks familiar to Lua developers:
+A small LÖVE game in Luau:
 
-~~~tua
+~~~luau
 type Player = { x: number, y: number, speed: number }
 
 local player: Player = { x = 160, y = 120, speed = 90 }
@@ -106,15 +108,15 @@ Behavior trees also have a source-linked static tree preview. Asset, SignalBus,
 ECS, object-pool, audio, and localization explorers help reveal relationships
 that are otherwise spread across game files.
 
-## Editing Tua
+## Editing Luau
 
 When you call a method on an imported typed object, completion shows its members and
 signature help shows the expected arguments. Hover shows the inferred type. If
 a value unexpectedly resolves to `any`, run **Tua: Explain Type / Why Is This
 Any?** to trace where that information was lost.
 
-Diagnostics and quick fixes appear beside the code. You can organize imports,
-apply qualified safe fixes. LÖVE
+Diagnostics and quick fixes appear beside the code. You can organize imports
+and apply source fixes where Tua can verify the edit. LÖVE
 callbacks have snippets and signature checks; API calls have parameter
 documentation. The [LÖVE 11.5 reference](https://kyonru.github.io/tua-lang/lsp/#love-authoring)
 is also available offline from the Command Palette.
@@ -154,7 +156,7 @@ LÖVE, and debugging or Busted tests require their respective tools.
 
 ## Learn more
 
-- [Quickstart](https://kyonru.github.io/tua-lang/quickstart/) · [Language guide](https://kyonru.github.io/tua-lang/language/) · [Examples](https://kyonru.github.io/tua-lang/examples/)
+- [Quickstart](https://kyonru.github.io/tua-lang/quickstart/) · [Luau in Tua](https://kyonru.github.io/tua-lang/language/) · [Examples](https://kyonru.github.io/tua-lang/examples/)
 - [LSP features and settings](https://kyonru.github.io/tua-lang/lsp/) · [Debugging](https://kyonru.github.io/tua-lang/debugging/) · [Testing](https://kyonru.github.io/tua-lang/testing/)
 - [Editor reference](docs/editor-reference.md) for named runs, multiplayer, setup, controls, configuration, and detailed preview behavior.
 - [Troubleshooting](https://kyonru.github.io/tua-lang/troubleshooting/) · [Report an issue](https://github.com/Kyonru/tua-lang/issues)

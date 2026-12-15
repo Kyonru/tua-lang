@@ -1,9 +1,14 @@
+---
+icon: lucide/panels-top-left
+---
+
 # Virtual resolution and rendering layers
 
 Use `Shove` when a game draws in fixed logical coordinates but its window can change
-size. Tua bundles Shöve 1.0.7 on first reference. Typed source can use the built-in
-`Shove` directly. An explicit `local shove = require("shove")` works in Tua or Lua.
-Both access the same module. The upstream profiler and MIT notice accompany it.
+size. Tua bundles Shöve 1.0.7 when the project references it. Luau source can use
+the built-in `Shove` directly. An explicit `local shove = require("shove")`
+loads the same module from Luau or plain Lua. The upstream profiler and MIT
+notice accompany it.
 
 Run `tua dev` in `examples/shove`. Resize the window and move the pointer over
 the letterbox bars. The marker follows the pointer only inside the viewport.

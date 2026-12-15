@@ -123,72 +123,47 @@ fn untitled_luau_uses_the_original_uri_and_current_buffer_ranges() {
 }
 
 #[test]
-fn unmarked_configured_typed_documents_publish_migration_required_even_with_a_luau_id() {
-    let project = TempProject::new("native-editor-adoption-required");
-    project.write(
-        "tua.toml",
-        "source = \"src\"\nout = \"build\"\nextension = \"lua\"\n",
-    );
-    let source = "local hp: number = 42\nprint(hp)\n";
+fn configured_project_defaults_to_luau_for_both_typed_suffixes() {
+    let project = TempProject::new("native-editor-default-luau");
+    project.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+    let source = "local hp = if true then 42 else 0\nprint(hp)\n";
     let mut messages = vec![initialize_with_pull_diagnostics(1, project.uri(), true)];
-    for (index, suffix) in ["tua", "luau", "lua"].into_iter().enumerate() {
-        let path = format!("src/player.{suffix}");
-        project.write(&path, source);
-        let uri = project.uri_for(&path);
-        let mut open = did_open(&uri, source);
-        open["params"]["textDocument"]["languageId"] = json!("luau");
+    for (index, path) in ["src/player.tua", "src/enemy.luau"].into_iter().enumerate() {
+        project.write(path, source);
+        let uri = project.uri_for(path);
         messages.extend([
-            open,
+            did_open(&uri, source),
             pull((index * 2 + 2) as u64, &uri),
             hover_after((index * 2 + 3) as u64, &uri, source, "print(h"),
         ]);
     }
     let output = run_messages(messages);
-    for id in [2, 4, 6] {
-        let items = response_with_id(&output, id)["result"]["items"]
-            .as_array()
-            .unwrap();
-        assert_eq!(items.len(), 1, "{items:?}");
-        assert_eq!(items[0]["code"], "TL3001");
-        assert!(items[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("explicit Luau adoption"));
-        assert_eq!(response_with_id(&output, id + 1)["result"], Value::Null);
+    for id in [2, 4] {
+        assert_eq!(response_with_id(&output, id)["result"]["items"], json!([]));
+        assert_native_hover(&output, id + 1, "number");
     }
 }
 
 #[test]
-fn loose_tua_document_requires_explicit_luau_language_id() {
-    let project = TempProject::new("native-editor-loose-selection");
-    let source = "local hp: number = 42\nprint(hp)\n";
-    project.write("player.tua", source);
-    let uri = project.uri_for("player.tua");
-    let mut explicit = did_open(&uri, source);
-    explicit["params"]["textDocument"]["languageId"] = json!("tua-luau");
+fn both_loose_typed_suffixes_use_luau_with_the_default_editor_language_id() {
+    let project = TempProject::new("native-editor-default-loose-luau");
+    let source = "local hp = if true then 42 else 0\nprint(hp)\n";
     let mut server = TestServer::new();
-    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
-    server.send(did_open(&uri, source));
-    server.send_without_drain(pull(2, &uri));
-    server.send_without_drain(hover_after(3, &uri, source, "print(h"));
-    assert_eq!(
-        response_with_id(server.output(), 2)["result"]["items"][0]["code"],
-        "TL3001"
-    );
-    assert_eq!(response_with_id(server.output(), 3)["result"], Value::Null);
-
-    server.send(json!({
-        "jsonrpc":"2.0", "method":"textDocument/didClose",
-        "params":{"textDocument":{"uri":uri}}
-    }));
-    server.send(explicit);
-    server.send_without_drain(pull(4, &uri));
-    server.send_without_drain(hover_after(5, &uri, source, "print(h"));
-    assert_eq!(
-        response_with_id(server.output(), 4)["result"]["items"],
-        json!([])
-    );
-    assert_native_hover(server.output(), 5, "number");
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), true));
+    for (index, path) in ["player.tua", "enemy.luau"].into_iter().enumerate() {
+        project.write(path, source);
+        let uri = project.uri_for(path);
+        let id = (index * 2 + 2) as u64;
+        server.send(did_open(&uri, source));
+        server.send(pull(id, &uri));
+        server.send(hover_after(id + 1, &uri, source, "print(h"));
+        assert_eq!(
+            response_with_id(server.output(), id)["result"]["items"],
+            json!([])
+        );
+        assert_native_hover(server.output(), id + 1, "number");
+        server.send(did_close(&uri));
+    }
 }
 
 #[test]
@@ -522,29 +497,29 @@ fn adopted_luau_config_overlay_changes_aliases_without_disk_write() {
 }
 
 #[test]
-fn mixed_root_keeps_adopted_and_stock_lua_editors_with_a_migration_fence() {
+fn mixed_roots_keep_explicit_and_default_luau_with_stock_lua() {
     let luau = TempProject::new("mixed-luau");
-    let legacy = TempProject::new("mixed-legacy");
+    let default_project = TempProject::new("mixed-default-luau");
     luau.write("tua.toml", CONFIG);
-    legacy.write("tua.toml", "source = \"src\"\n");
+    default_project.write("tua.toml", "source = \"src\"\n");
     let native_source = "--!strict\nlocal score = if true then 1 else 2\nlocal value = score\n";
-    let legacy_source = "local score: number = 1\nlocal value = score\n";
+    let default_source = "local score: string = \"ready\"\nlocal value = score\nreturn value\n";
     luau.write("src/main.tua", native_source);
-    legacy.write("src/main.tua", legacy_source);
+    default_project.write("src/main.luau", default_source);
     let stock_source = "local hp=1\nreturn hp\n";
-    legacy.write("src/stock.lua", stock_source);
-    let stock_uri = legacy.uri_for("src/stock.lua");
+    default_project.write("src/stock.lua", stock_source);
+    let stock_uri = default_project.uri_for("src/stock.lua");
     let native_uri = luau.uri_for("src/main.tua");
-    let legacy_uri = legacy.uri_for("src/main.tua");
+    let default_uri = default_project.uri_for("src/main.luau");
 
     let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [legacy.uri(), luau.uri()]),
+        initialize_with_workspace_folders(1, [default_project.uri(), luau.uri()]),
         did_open(&native_uri, native_source),
-        did_open(&legacy_uri, legacy_source),
+        did_open(&default_uri, default_source),
         did_open(&stock_uri, stock_source),
         hover_after(2, &native_uri, native_source, "local value = scor"),
-        hover_after(3, &legacy_uri, legacy_source, "local value = scor"),
-        pull(4, &legacy_uri),
+        hover_after(3, &default_uri, default_source, "local value = scor"),
+        pull(4, &default_uri),
         formatting_request(5, &stock_uri),
     ]);
     assert_eq!(
@@ -552,11 +527,8 @@ fn mixed_root_keeps_adopted_and_stock_lua_editors_with_a_migration_fence() {
         true
     );
     assert_native_hover(&output, 2, "number");
-    assert_eq!(response_with_id(&output, 3)["result"], Value::Null);
-    assert_eq!(
-        response_with_id(&output, 4)["result"]["items"][0]["code"],
-        "TL3001"
-    );
+    assert_native_hover(&output, 3, "string");
+    assert_eq!(response_with_id(&output, 4)["result"]["items"], json!([]));
     assert_eq!(
         response_with_id(&output, 5)["result"][0]["newText"],
         "local hp = 1\nreturn hp\n"

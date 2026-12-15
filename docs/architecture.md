@@ -9,24 +9,20 @@ server provide different transports and lifecycles, but both read the same
 project model, semantic data, diagnostics, and generated Lua from `tua-core`.
 
 This page documents the current implementation boundaries for contributors.
-For language behavior, see [Language](language.md) and
-[Typing In Tua](typing.md).
+For authoring, see [Luau in Tua](language.md) and [Luau typing](typing.md).
 
 !!! warning "Keep semantics in shared analysis"
     A CLI command, LSP handler, or VS Code feature must not recreate parser,
     type, module, or domain knowledge. Add the fact or query to `tua-core`, then
     adapt its result at the edge.
 
-## Adopted Luau Architecture
+## Luau architecture {#adopted-luau-architecture}
 
-The `language = "luau"` marker adopts standard Luau for both typed suffixes.
+Projects default to standard Luau for both `.tua` and `.luau`.
 The CLI, LSP, API and MCP share the pinned upstream Luau Frontend, a
 versioned VFS, and project-aware module resolution in `tua-core`. The
 workspace retains a native session across related requests and edits.
-Plain Lua projects can continue without adopting a typed source format.
-Tua 0.12 is the rollback toolchain for projects that still use the former
-typed syntax. The current compiler directs unmarked typed projects to the
-[conversion workflow](luau-migration.md).
+Ordinary `.lua` sources keep stock Lua semantics.
 
 Four layers share the same project inputs.
 
@@ -506,7 +502,7 @@ change, include the relevant integration test and run `make diff-check`.
 ### Authored-source formatting
 
 `tua-core::formatter` owns configuration, source validation and edit boundaries
-for CLI and LSP formatting. Adopted projects use StyLua's standard Luau layout
+for CLI and LSP formatting. Typed files use StyLua's standard Luau layout
 and the pinned Luau parser to verify input and edited syntax. The formatter
 also checks strings, interpolated chunks and comments. Stock Lua and Dialogue
 use their respective formatting paths. See `vendor/FORMATTER.md` for the

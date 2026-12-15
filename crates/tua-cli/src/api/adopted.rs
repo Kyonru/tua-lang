@@ -732,7 +732,7 @@ fn is_loose_format_overlay(workspace: &ProjectWorkspace, path: &Path) -> bool {
             .source_roots()
             .iter()
             .any(|root| path.starts_with(root))
-        && tua_core::config::is_explicit_loose_luau(path, true)
+        && tua_core::config::is_loose_luau(path)
 }
 
 /// Admission for the explicitly selected API workspace. Configured external

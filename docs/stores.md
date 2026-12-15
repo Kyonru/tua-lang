@@ -9,7 +9,7 @@ state shape from the initial table, so reads, replacements, updates,
 subscriptions, and keyed watchers receive completion and type checking without
 a generic annotation or package install.
 
-=== "Tua"
+=== "Luau source"
 
     ```tua
     local game = store({

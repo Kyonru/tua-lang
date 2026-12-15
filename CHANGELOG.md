@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Default to Luau for both `.tua` and `.luau` in projects and in standalone
+  editing, checking, and formatting. Existing `language = "luau"` settings
+  remain valid. Plain `.lua` files use stock Lua.
+
 ## [1.0.0-alpha] - 2026-12-14
 
 ### Release summary
@@ -32,9 +36,8 @@ debugging.
 Update the CLI and editor extension together. Keep the 0.12.0 tools and a
 checkpoint of your original project for rollback. Projects using legacy
 classes, enums, array syntax, or default arguments need source conversion
-before adopting `language = "luau"`. The [migration guide](docs/luau-migration.md)
-covers the independent conversion planner and the checks to run before
-switching your project.
+before upgrading. The [archived migration guide](archive/luau-migration/migrate-to-luau.md)
+covers the conversion planner and verification steps.
 
 ### Luau migration
 
@@ -52,8 +55,8 @@ switching your project.
 - Existing projects using Tua's former class, enum, array or default-argument
   syntax need source migration. Keep a checkpoint of the original source and
   configuration with the 0.12.0 CLI and extension for rollback. The
-  [migration guide](docs/luau-migration.md) covers direct adoption and the
-  pinned independent conversion planner.
+  [archived migration guide](archive/luau-migration/migrate-to-luau.md) covers
+  source conversion and the pinned independent conversion planner.
 
 ### Editor and examples
 
