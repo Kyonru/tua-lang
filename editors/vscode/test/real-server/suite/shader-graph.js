@@ -712,6 +712,9 @@ async function exercisePalette(view, wave, original) {
   assert.deepEqual(await run("return [...document.querySelectorAll('[data-item]')].map(row => row.dataset.item)"),
     ["sample:posterize"]);
   await filter("nodes");
+  assert.deepEqual(await run("return [...document.querySelectorAll('[data-item]')].map(row => row.dataset.item)"),
+    ["posterizeColor"], "the Color node is independent of the Posterize preset");
+  await search("no-such-operation");
   assert(await run("return !!document.querySelector('.palette-empty')"));
   await run("document.querySelector('.palette-empty button').click()");
   assert(await run(`return document.activeElement.id === "search-nodes" && !document.querySelector('[data-item^="sample:"]')`));
@@ -720,7 +723,7 @@ async function exercisePalette(view, wave, original) {
   assert(await run("const list = document.querySelector('#palette-items'); return list.scrollWidth <= list.clientWidth"));
   await search("multiply");
   assert.deepEqual(await view.evaluate("[...document.querySelectorAll('#palette-items [data-item]')].map(row => row.dataset.item)"),
-    ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4"]);
+    ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4", "multiplyColor", "maskCombine", "blendModes"]);
   await run('document.getElementById("search-nodes").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}))');
   const multiplied = original.toString().replace("0.01", "(0.01 * 1.0)");
   await waitFor(() => wave.getText() === multiplied, "palette wraps the selected literal once");
