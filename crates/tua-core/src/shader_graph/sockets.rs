@@ -2,7 +2,7 @@
 //! known. The syntax projection remains available for everything else.
 use super::{wires, Function, GraphNode};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize, Clone, Copy, Debug)]
 pub struct Socket {
@@ -14,6 +14,10 @@ pub struct Socket {
     pub statement: usize,
     pub input: bool,
     pub binding: Option<usize>,
+    /// Stable producer and channel for compact display. A lexical binding
+    /// alone does not prove that the value is still the initializer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow: Option<(usize, &'static str)>,
     pub boundary: bool,
 }
 
@@ -138,18 +142,27 @@ pub(super) fn annotate(
         };
         let n = &nodes[i];
         let Some(parent) = n.parent else { continue };
-        if n.kind == "parameter_declaration" && f.helper {
+        if n.kind == "parameter_declaration" && (f.helper || stage(f) == "pixel") {
             if let Some(j) = children[parent].iter().position(|&idx| idx == i) {
                 if let Some(p) = f.ports.get(j).filter(|p| p.role != "out") {
+                    if !f.helper
+                        && (p.ty != "vec2"
+                            || p.role != "input"
+                            || locals.contains_key(&(owner, p.name.as_str()))
+                            || f.inputs.iter().filter(|name| **name == p.name).count() != 1)
+                    {
+                        continue;
+                    }
                     if let Some(&body) = children[owner].last() {
                         let socket = Socket {
                             ty: ty(&p.ty).unwrap(),
                             owner,
-                            stage: "helper",
+                            stage: stage(f),
                             block: body,
                             statement: n.bytes.start,
                             input: false,
                             binding: None,
+                            flow: None,
                             boundary: false,
                         };
                         nodes[i].parameter_index = Some(j);
@@ -273,8 +286,104 @@ pub(super) fn annotate(
             statement,
             input,
             binding,
+            flow: None,
             boundary,
         });
+    }
+    stable_sources(nodes, children, owners, source);
+}
+
+// Only bypass a name when every use in its function is a proven read.
+// In particular, a component write, an out argument or a nested shadow
+// must not turn a saved coordinate into a wire from a different value.
+fn stable_sources(
+    nodes: &mut [GraphNode],
+    children: &[Vec<usize>],
+    owners: &[Option<usize>],
+    source: &str,
+) {
+    let mut parameters = BTreeMap::new();
+    let mut blocked = BTreeSet::new();
+    let mut links = Vec::new();
+    for (i, node) in nodes.iter().enumerate() {
+        let Some(owner) = owners[i] else { continue };
+        if node.kind == "parameter_declaration" && node.socket.is_some_and(|s| s.stage == "pixel") {
+            if let Some(&name) = children[i].last() {
+                parameters.insert((owner, &source[nodes[name].bytes.clone()]), i);
+            }
+            continue;
+        }
+        if node.kind != "identifier" {
+            continue;
+        }
+        let Some(parent) = node.parent else { continue };
+        if nodes[parent].kind == "parameter_declaration"
+            || (nodes[parent].kind == "declarator" && children[parent].get(1) == Some(&i))
+        {
+            continue;
+        }
+        let key = (owner, &source[node.bytes.clone()]);
+        let parameter = parameters.get(&key).copied();
+        let mut value = i;
+        let mut channel = "out";
+        if parameter.is_some() && nodes[parent].kind == "field_expression" {
+            value = parent;
+            channel = match children[parent].as_slice() {
+                [base, field] if *base == i => match &source[nodes[*field].bytes.clone()] {
+                    "x" | "r" | "s" => "x",
+                    "y" | "g" | "t" => "y",
+                    _ => "",
+                },
+                _ => "",
+            };
+        }
+        // Parenthesized lvalues may have an input socket inside the parens.
+        let mut outer = value;
+        while let Some(p) = nodes[outer]
+            .parent
+            .filter(|&p| nodes[p].kind == "parenthesized_expression")
+        {
+            outer = p;
+        }
+        let Some(input) = nodes[value].socket.filter(|s| {
+            s.input && !channel.is_empty() && nodes[outer].socket.is_some_and(|outer| outer.input)
+        }) else {
+            blocked.insert(key);
+            continue;
+        };
+        let Some(producer) = parameter.or_else(|| node.socket?.binding) else {
+            continue;
+        };
+        if let Some(s) = nodes[producer].socket {
+            if s.block == input.block && s.statement < input.statement {
+                links.push((key, value, producer, channel));
+            } else {
+                blocked.insert(key);
+            }
+        }
+    }
+    for (key, i) in parameters {
+        if blocked.contains(&key) {
+            nodes[i].socket = None;
+            nodes[i].parameter_index = None;
+        }
+    }
+    for (key, value, producer, channel) in links {
+        if blocked.contains(&key) {
+            continue;
+        }
+        if let Some(p) = nodes[value]
+            .parent
+            .filter(|&p| nodes[p].kind == "declarator")
+        {
+            let [_, name, init] = children[p].as_slice() else {
+                continue;
+            };
+            if *init != value || blocked.contains(&(key.0, &source[nodes[*name].bytes.clone()])) {
+                continue;
+            }
+        }
+        nodes[value].socket.as_mut().unwrap().flow = Some((producer, channel));
     }
 }
 

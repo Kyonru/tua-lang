@@ -258,3 +258,69 @@ fn split_channel_into_a_checked_helper_input_preserves_the_call() {
     let sibling = source.replace("signalA(x);", "signalA(x) + signalA(y);");
     assert!(apply(&sibling, "x", single("splitVec2", "x")).is_err());
 }
+
+#[test]
+fn coordinate_channels_and_local_reads_keep_their_authored_endpoints() {
+    let source = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
+    let graph = shader_graph(source, None).unwrap();
+    let nodes = &graph.nodes;
+    let flow = |token: &str| {
+        let (index, channel) = nodes
+            .iter()
+            .find_map(|node| (&source[node.bytes.clone()] == token).then_some(node.socket?.flow)?)
+            .unwrap();
+        (&source[nodes[index].bytes.clone()], channel)
+    };
+    assert_eq!(flow("uv.x"), ("vec2 uv", "x"));
+    assert_eq!(flow("uv.y"), ("vec2 uv", "y"));
+    assert_eq!(flow("x"), ("uv.x", "out"));
+    assert_eq!(flow("y"), ("uv.y", "out"));
+    assert_eq!(flow("b"), ("cos(y)", "out"));
+    let uv = nodes
+        .iter()
+        .find(|n| &source[n.bytes.clone()] == "vec2 uv")
+        .unwrap();
+    let wire = |channel| json!({"root":{"from":uv.id,"output":channel},"nodes":[]});
+    assert_eq!(
+        apply(source, "x", wire("y")).unwrap(),
+        source.replace("signalA(x)", "signalA(uv.y)")
+    );
+    assert_eq!(
+        apply(source, "y", wire("x")).unwrap(),
+        source.replace("cos(y)", "cos(uv.x)")
+    );
+    assert!(apply(source, "x", wire("z")).is_err());
+    assert!(apply(source, "x", wire("out")).is_err());
+}
+
+#[test]
+fn ambiguous_or_written_coordinates_do_not_bypass_their_storage() {
+    let base = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
+    for change in [
+        "uv.x += 0.5;",
+        "uv = screen;",
+        "uv.x++;",
+        "adjust(uv);",
+        "{vec2 uv = screen;}",
+    ] {
+        let source = base.replace("float a =", &format!("{change} float a ="));
+        let g = shader_graph(&source, None).unwrap();
+        assert!(
+            !g.nodes
+                .iter()
+                .any(|n| &source[n.bytes.clone()] == "vec2 uv" && n.socket.is_some()),
+            "{change}"
+        );
+    }
+    for change in ["x = 1.0;", "x++;", "adjust(x);", "{float x = 0.0;}"] {
+        let source = base.replace("float a =", &format!("{change} float a ="));
+        let g = shader_graph(&source, None).unwrap();
+        assert!(
+            !g.nodes
+                .iter()
+                .any(|n| &source[n.bytes.clone()] == "x"
+                    && n.socket.is_some_and(|s| s.flow.is_some())),
+            "{change}"
+        );
+    }
+}

@@ -83,7 +83,8 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       const cards = document.querySelectorAll('.node');
       return cards.length === ${compact} && !document.querySelector('.node:is([data-kind=type],[data-kind=type_specifier],[data-kind=comment])')
         && document.querySelector('.node[data-builtin=Cosine] .result-name')?.innerText === 'b · float'
-        && document.querySelector('.node[data-label^="float y ="] strong').textContent === 'y';
+        && !document.querySelector('.node:is([data-label="uv.x"],[data-label="uv.y"],[data-label="x"],[data-label="y"],[data-label="b"],[data-kind=local_declaration])')
+        && document.querySelectorAll('.node[data-label="vec2 uv"]').length === 1;
     `), "count compact cards and keep local names on the canvas");
     await click("#syntax");
     await click("#fit");
@@ -96,7 +97,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert.equal(wave.getText(), baseline);
     console.log("SHADER_GRAPH_COMPACT", { compact, syntax });
     const cosine = '.node[data-builtin="Cosine"]';
-    const split = '.node:has(.source[data-handleid=x])';
+    const split = '.node[data-kind=function_call]:has(.source[data-handleid=x])';
+    const uv = '.node[data-label="vec2 uv"]';
+    const helper = ".node:has(.drill)";
     const geometry = async (receiver, sender) => run(`
       const position = selector => {
         const b = document.querySelector(selector).getBoundingClientRect();
@@ -153,6 +156,41 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
       await frames();
     };
+    async function checkChannel(channel, receiver) {
+      assert(await run(`
+        const output = document.querySelector(${JSON.stringify(uv + " .source[data-handleid=" + channel + "]")});
+        const target = document.querySelector(${JSON.stringify(receiver + " .target.connectable")});
+        if (!output?.classList.contains("connectable") || !target) return false;
+        function touches(path, port, distance) {
+          const p = path.getPointAtLength(distance).matrixTransform(path.getScreenCTM());
+          const b = port.getBoundingClientRect();
+          return Math.hypot(p.x - b.x - b.width / 2, p.y - b.y - b.height / 2) < 8;
+        }
+        return [...document.querySelectorAll('.react-flow__edge.coordinate path.react-flow__edge-path')].some(path =>
+          touches(path, output, 0) && touches(path, target, path.getTotalLength()));
+      `), channel + " connects to " + receiver);
+    }
+    await checkChannel("x", helper);
+    await checkChannel("y", cosine);
+    await screenshot("uv");
+    const initial = await geometry(cosine, uv);
+    await drag(uv + " .source[data-handleid=x]", cosine + " .target");
+    await waitFor(() => wave.getText() === baseline.replace("cos(y)", "cos(uv.x)") && contains(view, "cos(uv.x)"), "rewire only the cosine input");
+    await frames();
+    await checkChannel("x", cosine);
+    if (process.env.TUA_TEST_CONNECTIONS) {
+      await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-uv.glsl", wave.getText());
+    }
+    assert.deepEqual(await geometry(cosine, uv), initial);
+    await undo(baseline, "cos(y)");
+    await checkChannel("y", cosine);
+    await drag(uv + " .source[data-handleid=y]", helper + " .target");
+    await waitFor(() => wave.getText() === baseline.replace("signalA(x)", "signalA(uv.y)") && contains(view, "signalA(uv.y)"), "rewire only the helper input");
+    await frames();
+    await checkChannel("y", helper);
+    await undo(baseline, "signalA(x)");
+    await checkChannel("x", helper);
+    console.log("SHADER_GRAPH_UV passed UV fan-out, exact input edits, visible paths, geometry and undo");
     const before = await add(cosine, "Angle", "x");
     await screenshot("before");
     // An abandoned wire should leave the draft and the document untouched.
@@ -179,17 +217,26 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
 
     const local = '.node[data-kind=local_declaration][data-label^="float y ="]';
     await click("#fit");
+    await click(uv + " .aliases");
+    await wait("!!document.querySelector(" + JSON.stringify(local) + ")", "show authored locals");
+    await click("#fit");
+    await checkChannel("y", local);
+    await screenshot("locals");
+    await drag(local + " .source.connectable", helper + " .target");
+    await waitFor(() => wave.getText() === baseline.replace("signalA(x)", "signalA(y)") && contains(view, "signalA(y)"), "expanded local reuses its name");
+    await undo(baseline, "signalA(x)");
     const declaration = await add(local, "In", "x");
     await drag('.draft .source[data-handleid=x]', local + " .target.connectable");
     await verify(local, "In", "x", declaration, baseline.replace("float y = uv.y;",
       "vec2 tuaWire1 = vec2(0.0);\r\n    float y = tuaWire1.x;"));
     await screenshot("in");
-    await undo(baseline, "uv.y");
+    await undo(baseline, "float y = uv.y;");
+    await click(uv + " .aliases");
+    await checkChannel("y", cosine);
 
     await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
     await frames();
     await click("#fit");
-    const helper = ".node:has(.drill)";
     const narrow = await add(helper, "v", "y");
     await drag('.draft .source[data-handleid=y]', helper + " .target");
     await verify(helper, "v", "y", narrow, baseline.replace("float a = signalA(x);",

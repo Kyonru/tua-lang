@@ -56,7 +56,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const from = useConnection(connection => connection.fromNode?.id);
   const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
-  const output = Boolean(isConnectable && (node.socket?.input || data.helperOwner != null && node.kind === "parameter_declaration" || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const output = Boolean(isConnectable && (node.socket?.input || data.outputSource || data.coordinate || data.helperOwner != null && node.kind === "parameter_declaration" || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
   const outputLabel = data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
@@ -84,7 +84,10 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
     <div className="caption">
       {data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
-      {data.callee ? <button className="nodrag drill" aria-label={"Open subgraph " + title}
+      {data.aliases?.length ? <button className="nodrag aliases" aria-expanded={data.expanded}
+        onDoubleClick={event => event.stopPropagation()}
+        onClick={event => { event.stopPropagation(); actions.toggleLocals(node); }}>
+        Locals {data.expanded ? "▾" : "▸"}</button> : data.callee ? <button className="nodrag drill" aria-label={"Open subgraph " + title}
         onDoubleClick={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); actions.openFunction(node.callee, node); }}>Open ↗</button>
         : <span>L{line}</span>}
@@ -139,7 +142,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
       <Handle type="source" data-glsl={outputLabel} position={data.vertical ? Position.Bottom : Position.Right}
         style={data.vertical ? { left: width / 2 } : { top: portY }} isConnectable={output}
         isConnectableEnd={false} {...socketProps(actions, node, "output", "out", outputLabel,
-          node.socket?.type || (data.uniform?.type === "number" ? "float" : data.uniform?.type) || node.wire?.scalar, output)} />
+          data.outputSource?.socket.type || node.socket?.type || (data.uniform?.type === "number" ? "float" : data.uniform?.type) || node.wire?.scalar, output)} />
     </>}
   </div>;
 });

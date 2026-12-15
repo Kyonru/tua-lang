@@ -24,13 +24,14 @@ function stageMatches(a, b) {
 function endpoints(entries) {
   const inputs = new Map();
   const outputs = new Map();
-  for (const { node, title, ports = [], sourceIndex, outputs: channels } of entries) {
+  for (const { node, title, ports = [], sourceIndex, outputs: channels, outputSource } of entries) {
     const draft = node.op;
     const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
-    const stage = draft?.stage || node.socket?.stage || "any";
-    if (draft || node.socket?.input || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
-      for (const port of draft?.outputs || channels || sourceOutputs(node).slice(0, 1)) {
-        outputs.set(node.id + ":" + port.id, { node, port, stage, sourceIndex, name: name + " · " + (port.label || port.type) });
+    const source = outputSource || node;
+    const stage = draft?.stage || source.socket?.stage || "any";
+    if (draft || source.socket?.input || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
+      for (const port of draft?.outputs || channels || sourceOutputs(source).slice(0, 1)) {
+        outputs.set(node.id + ":" + port.id, { node: source, owner: node.id, port, stage, sourceIndex, name: name + " · " + (port.label || port.type) });
       }
     }
     if (draft && !draft.constant) {
@@ -125,7 +126,7 @@ function createMenu() {
       for (const candidate of (input ? index.outputs : index.inputs).values()) {
         const a = output || candidate;
         const b = input || candidate;
-        const use = kind => connect(a.node.id, b.id, a.port.id, kind);
+        const use = kind => connect(a.owner, b.id, a.port.id, kind);
         if (compatible(a, b)) rows.push(button("Connect · " + candidate.name, () => use()));
         if (compatible(a, b, true)) {
           for (const [kind, label] of recipes(a.port.type, b.type, b.stage)) {

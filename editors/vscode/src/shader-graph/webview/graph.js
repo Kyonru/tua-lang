@@ -17,7 +17,7 @@ function report(text, compact = false) {
   status.textContent = text;
 }
 const preview = document.getElementById("preview");
-const controls = { documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
+const controls = { expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 let code;
 let selected;
 let selection = new Set();
@@ -294,13 +294,25 @@ function render(reveal, changingScope = false, placed) {
   entries = projection.nodes.map(item => item.data);
   sockets = endpoints(entries);
   const shown = new Set(projection.nodes.map(n => n.id));
+  // Draft links keep their authored initializer ID even when Locals is folded.
+  const sources = new Map();
+  if (controls.drafts.length) {
+    for (const entry of entries) {
+      sources.set(entry.node.id, { entry });
+      if (entry.outputSource) sources.set(entry.outputSource.id, { entry });
+      if (!entry.expanded && entry.aliases) {
+        for (const alias of entry.aliases) sources.set(alias.value.id, { entry, channel: alias.channel });
+      }
+    }
+  }
   for (const card of controls.drafts) {
     for (const [input, link] of Object.entries(card.links)) {
-      if (!shown.has(link.from) || (link.documentVersion != null && link.documentVersion !== controls.documentVersion)) continue;
+      if (link.documentVersion != null && link.documentVersion !== controls.documentVersion) continue;
+      const { entry: source, channel } = sources.get(link.from) || {};
+      if (!source) continue;
       const handle = card.id + ":" + input;
-      const source = entries.find(entry => entry.node.id === link.from);
-      projection.edges.push({ id: handle, source: link.from, target: card.id, targetHandle: handle,
-        sourceHandle: source.node.op || source.outputs ? link.output : undefined, className: "expression" });
+      projection.edges.push({ id: handle, source: source.node.id, target: card.id, targetHandle: handle,
+        sourceHandle: source.node.op || source.outputs ? channel || link.output : undefined, className: "expression" });
     }
   }
   visible = entries.map(item => item.node);
@@ -310,7 +322,8 @@ function render(reveal, changingScope = false, placed) {
   }
   const containing = reveal === undefined ? [] : entries.filter(entry => {
     const range = entry.declaration || entry.node;
-    return range.start <= reveal && reveal < range.end;
+    return range.start <= reveal && reveal < range.end
+      || !entry.expanded && entry.aliases?.some(({ node }) => node.start <= reveal && reveal < node.end);
   }).map(entry => entry.node);
   containing.sort((a, b) => (a.end - a.start) - (b.end - b.start));
   const target = (placed && visible.find(node => node.id === placed)) || containing[0] || (oldKey && visible.find(node => node.key === oldKey))
@@ -371,13 +384,14 @@ function validConnection(from, id, version, epoch, output) {
 function connect(from, id, output, bridge) {
   const target = sockets.inputs.get(id);
   if (!target || pending) return;
-  const args = { from, output: output || "out", epoch: controls.epoch };
+  const src = sockets.outputs.get(from + ":" + (output || "out"));
+  if (!src) return;
+  const args = { from: src.node.id, output: output || "out", epoch: controls.epoch };
   if (target.node.op) {
     send("wireDraft", { ...args, target: target.node.id, input: target.port.id });
     return;
   }
-  const src = sockets.outputs.get(from + ":" + args.output);
-  const scalar = !bridge && src && !src.node.op && args.output === "out" && canLink(src.node, target.node, src.sourceIndex);
+  const scalar = !bridge && !src.node.op && args.output === "out" && canLink(src.node, target.node, src.sourceIndex);
   send(scalar ? "link" : "chain", { id, ...args, bridge });
 }
 
@@ -405,7 +419,7 @@ function portMenu(owner, direction, id, title) {
       if (!point) return;
       if (receiver) canvas.showPair(receiver, point, height);
       send("place", { ...point, operation: op.id, epoch: controls.epoch,
-        attach: output ? { from: owner, output: id, input: port.id }
+        attach: output ? { from: output.node.id, output: id, input: port.id }
           : input.node.op ? { target: input.node.id, input: input.port.id, output: port.id } : undefined });
     },
     helper: name => send("insert", { id, text: "call:" + name }),
@@ -417,6 +431,12 @@ const canvas = createCanvas(graph, {
   selected: id => selection.has(id),
   pan: () => modes.pan(),
   codeCard, preview: showCode, changeDraft,
+  toggleLocals(node) {
+    const key = node.key || node.id;
+    if (!controls.expandedInputs.delete(key)) controls.expandedInputs.add(key);
+    select(node, false);
+    render();
+  },
   report,
   movePreview(position) { if (code) code.position = position; },
   inspect(node) {

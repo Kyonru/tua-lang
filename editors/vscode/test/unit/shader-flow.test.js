@@ -510,3 +510,43 @@ test("compact locals keep the typed In socket and put call results on the operat
   assert(call.ports[0].inline);
   assert(project({ layout: { ...layout, positions: { y: { x: 10, y: 5 } } } }).nodes.some(n => n.id === "local"));
 });
+
+test("coordinate channels bypass only proven aliases and keep the consumer's exact input", () => {
+  const { endpoints } = require("../../src/shader-graph/webview/connections");
+  const nodes = [
+    { id: "stage", kind: "function_definition", function: { name: "effect", ports: [{ name: "uv", type: "vec2" }] } },
+    { id: "uv", key: "coords", kind: "parameter_declaration", parent: 0, parameterIndex: 0,
+      socket: { owner: 0, type: "vec2", stage: "pixel" } },
+    { id: "local", kind: "local_declaration", parent: 0 },
+    { id: "decl", kind: "declarator", parent: 2 },
+    { id: "type", kind: "type", label: "float", parent: 3 },
+    { id: "name", kind: "identifier", label: "v", parent: 3 },
+    { id: "field", kind: "field_expression", label: "uv.y", parent: 3, socket: { type: "float", input: true, flow: [1, "y"] } },
+    { id: "cos", kind: "function_call", builtin: { title: "Cosine", inputs: ["Angle"] }, parent: 0 },
+    { id: "args", kind: "argument_list", parent: 7 },
+    { id: "read", kind: "identifier", label: "v", parent: 8, socket: { type: "float", input: true, binding: 6, flow: [6, "out"] } },
+  ].map(node => ({ ...node, range: { start: { line: 0 } } }));
+  const project = options => projectFlow({ nodes, layout: { collapsed: [], positions: {} }, ...options });
+  const compact = project();
+  const uv = compact.nodes.find(n => n.id === "uv");
+  assert.deepEqual(uv.data.outputs.map(o => [o.id, o.type]), [["x", "float"], ["y", "float"], ["out", "vec2"]]);
+  assert.deepEqual(compact.edges.filter(e => e.target === "cos").map(e => [e.source, e.sourceHandle, e.targetHandle]),
+    [["uv", "y", "read"]]);
+  const expanded = project({ expandedInputs: new Set(["coords"]) });
+  const x = id => expanded.nodes.find(n => n.id === id).position.x;
+  assert(x("uv") < x("local") && x("local") < x("cos"));
+  assert(expanded.edges.some(e => e.source === "local" && e.targetHandle === "read"));
+  const ports = endpoints(expanded.nodes.map(n => n.data));
+  assert.equal(ports.outputs.get("local:out").node.id, "field");
+  assert.equal(ports.inputs.get("field").node, nodes[6]);
+  assert.equal(ports.inputs.get("read").node, nodes[9]);
+  const pinned = project({ nodes: nodes.map(n => ({ ...n, key: n.id })),
+    layout: { collapsed: [], positions: { local: { x: -10, y: 20 } } } });
+  assert(pinned.edges.some(e => e.source === "local" && e.targetHandle === "read"));
+  assert.equal(pinned.nodes.find(n => n.id === "local").data.outputSource.id, "field");
+  assert.equal(project({ syntax: true }).nodes.length, nodes.length);
+  const annotated = nodes.map(n => n.id === "field" ? { ...n, diagnostics: ["bad coordinate"] } : n);
+  assert(project({ nodes: annotated }).nodes.some(n => n.id === "field"));
+  const unproven = nodes.map(n => n.socket ? { ...n, socket: { ...n.socket, flow: undefined } } : n);
+  assert(project({ nodes: unproven }).nodes.some(n => n.id === "read"));
+});

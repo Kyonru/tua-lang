@@ -114,7 +114,7 @@ function foldableTypes(nodes, layout, collapsed) {
 }
 
 // Keep the original indices for the LSP and the exact destination of each wire.
-function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope }) {
+function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope, expandedInputs = new Set() }) {
   const collapsed = new Set(layout.collapsed);
   const visible = [];
   const byIndex = new Map();
@@ -122,6 +122,8 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   const children = new Map();
   const imports = new Set();
   const parameters = new Map();
+  const coordinates = new Map();
+  const locals = new Map();
   const focus = nodes[scope];
   const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
   const hasCode = nodes.some(node => node.kind !== "comment");
@@ -134,6 +136,17 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   }
   nodes.forEach((node, index) => {
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
+    if (!syntax && node.kind === "parameter_declaration" && node.socket?.stage === "pixel") {
+      const owner = byIndex.get(node.socket.owner);
+      const port = owner?.node.function?.ports[node.parameterIndex];
+      if (!port || owner.collapsed) return;
+      const entry = { node, title: port.name, category: "Input", family: "Input · " + port.type,
+        sourceIndex: index, children: [], depth: 1, documentVersion, coordinate: true,
+        aliases: [], expanded: expandedInputs.has(node.key || node.id) };
+      coordinates.set(index, entry);
+      visible.push(entry);
+      return;
+    }
     const parameter = !syntax && node.kind === "parameter_declaration" && node.socket?.owner === scope
       && focus?.function?.ports?.[node.parameterIndex];
     if (parameter) {
@@ -230,10 +243,29 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       entry.family = "Local";
       entry.output = parts[0].label;
       const owner = byIndex.get(entry.node.parent);
-      if (!owner?.node.function || layout.positions[entry.node.key] || value.node.diagnostics
-          || !(value.builtin || value.callee || value.node.wire?.name)) continue;
+      if (!owner?.node.function || value.node.diagnostics) continue;
+      const pinned = layout.positions[entry.node.key];
       const slot = owner.children.indexOf(entry);
       if (slot < 0) continue;
+      const [from, channel] = value.node.socket?.flow || [];
+      const coordinate = coordinates.get(from);
+      if (coordinate && channel !== "out" && entry.output === "float" && !layout.positions[value.node.key] && !value.collapsed) {
+        if (!pinned) coordinate.aliases.push({ node: entry.node, value: value.node, channel });
+        if (!pinned && !coordinate.expanded) {
+          owner.children.splice(slot, 1);
+          entry.omit = value.omit = true;
+          locals.set(value.sourceIndex, { origin: coordinate, channel });
+          continue;
+        }
+        // The declaration is the visible card. The initializer is the
+        // checked source that lets the planner reuse its local name.
+        entry.outputSource = value.node;
+      }
+      if (pinned || !(value.builtin || value.callee || value.node.wire?.name)) {
+        locals.set(value.sourceIndex, { origin: entry });
+        continue;
+      }
+      locals.set(value.sourceIndex, { origin: value });
       owner.children[slot] = value;
       entry.omit = true;
       value.parentId = owner.node.id;
@@ -286,6 +318,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
 
   // Give each operand a distinct socket, even where two arguments share a value.
   const edges = [];
+  const dependencies = [];
   for (const entry of visible) {
     const { node } = entry;
     if (entry.omit) continue;
@@ -332,11 +365,17 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       const result = !syntax && !input.diagnostics && input.resultSource && byIndex.get(input.resultSource[0]);
       const local = !syntax && focus?.function?.helper && !input.diagnostics && input.kind === "identifier"
         && input.uniformSource == null && byIndex.get(input.socket?.binding);
-      const origin = argument || result || local;
+      const [from, handleId] = input.socket?.flow || [];
+      const direct = coordinates.get(from);
+      const route = input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
+        ? undefined : direct ? { origin: direct, channel: handleId } : locals.get(from);
+      const origin = argument || result || local || route?.origin;
+      if (origin?.coordinate) origin.anchor ??= child;
       if (origin) {
         child.reference = true;
         if (argument) argument.anchor ??= child;
         origin.depth = Math.max(origin.depth, child.depth);
+        dependencies.push([origin, entry]);
       }
       const uniform = !syntax && !input.diagnostics && byIndex.get(input.uniformSource);
       const binding = byIndex.get(input.wire?.binding);
@@ -360,6 +399,10 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
           label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
+      if (route?.origin.coordinate) {
+        const port = entry.ports.find(p => p.id === socket);
+        if (port) port.connection = { source: origin.title, channel: route.channel.toUpperCase() };
+      }
       // A channel read of a shared vector maps to its own output handle.
       const field = input.kind === "field_expression" && children.get(child.sourceIndex);
       const base = field ? field[0] : input;
@@ -383,10 +426,10 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         producer.depth = Math.max(producer.depth, entry.depth + 1);
       }
       edges.push({
-        ...(result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
+        ...(route?.channel ? { sourceHandle: route.channel } : result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
           : shared ? { sourceHandle: channel } : !syntax && input.results?.length ? { sourceHandle: "out" } : {}),
         id: input.id, source: origin ? origin.node.id : shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
-        className: shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
+        className: route?.origin.coordinate ? "shared coordinate" : shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
@@ -405,12 +448,18 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     }
   }
   for (const entry of visible) {
-    if (!entry.channels && (syntax || !entry.node.results?.length)) continue;
+    if (!entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
     entry.outputs = sourceOutputs(entry.node);
-    if (entry.split) entry.outputs.push(entry.outputs.shift());
+    if (entry.coordinate) entry.outputs = entry.outputs.filter(p => p.id === "out" || p.type === "float");
+    if (entry.split || entry.coordinate) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
     entry.height = Math.max(entry.height, channelHeight(entry.outputs.length));
+  }
+  // A later consumer can move a call left after its own inputs were
+  // visited. Propagate the final column back through its named inputs.
+  for (const [source, consumer] of dependencies.reverse()) {
+    source.depth = Math.max(source.depth, consumer.depth + 1);
   }
   let next = 0;
   function place(entry, minimumDepth = 0) {
@@ -451,10 +500,19 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     };
   }
   const flowNodes = visible.filter(entry => {
-    if (entry.omit || entry.inline || entry.reference || entry.split) return false;
+    if (entry.omit || entry.inline || entry.reference || entry.split || entry.coordinate) return false;
     const binding = byIndex.get(entry.node.wire?.binding);
     return !binding?.node.wire?.name || syntax;
   }).map(card);
+  for (const entry of coordinates.values()) {
+    const owner = byIndex.get(entry.node.socket.owner);
+    if (!entry.anchor && !entry.aliases.length) continue;
+    const first = owner.children[0];
+    if (!first) continue;
+    const target = { position: first.origin, data: first };
+    entry.origin = inputPosition(flowNodes, target, undefined, entry.height);
+    flowNodes.push(card(entry));
+  }
   for (const entry of splits) {
     const { owner, input, operand } = entry.destination || {};
     const target = flowNodes.find(n => n.data === owner);

@@ -144,7 +144,9 @@ The **Tua** Activity Bar view groups project files, assets, signals, modules, EC
 Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.
-Choose **Syntax** to inspect the full declarations and comments.
+Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
+Choose **Locals** on the card to see unchanged channel assignments, or
+**Syntax** to inspect the full declarations and comments.
 Select a node and open **Inspector** to edit its value or GLSL, review
 diagnostics and adjust its position. Collapse sections to keep the fields
 you use in view. Link icons open the same connection menus as canvas sockets.

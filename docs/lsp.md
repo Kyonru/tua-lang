@@ -974,7 +974,11 @@ validator messages and typed draft ports.
 The language server analyzes the unsaved buffer, resolves shared scalar
 constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions
-and reports typed sockets for unambiguous GLSL expressions. Clients can request
+and reports typed sockets for unambiguous GLSL expressions. A socket can
+include `flow`, a pair containing the producer node index and output channel
+(`out`, `x` or `y`). These links let the editor follow unchanged local reads
+and pixel shader coordinates. The target remains the original expression
+in the current snapshot. Clients can request
 the operation catalog once with `includeOperations`. Snapshot `controls`
 identify literal components and binding uses by node index. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32

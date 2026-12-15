@@ -833,6 +833,8 @@ async function exercisePresets(view, wave, original) {
 async function exerciseInspector(view, wave, original) {
   const run = code => view.evaluate("(() => {" + code + "})()");
   await run("document.querySelector('#details').click()");
+  await waitFor(() => run('return !!document.querySelector("#inspector-body .inspect-number .primary")'),
+    "Inspector receives the selected literal from the document");
   assert.deepEqual(await run(`
     const panel = document.querySelector("#inspector-body");
     return [panel.querySelector("h3").textContent, panel.querySelector(".inspect-meta").lastChild.textContent,

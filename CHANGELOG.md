@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Follow pixel shader coordinates from a single **vec2** card through
+  unchanged local names to their consumers. Drag **X**, **Y** or the whole
+  vector to an input. Expand **Locals** to wire the named values directly.
+
 - Simplify Shader Graph by showing local types and result names on cards.
   The toolbar counts the displayed cards. **Syntax** keeps the full GLSL tree
   available, including comments and declarations.

@@ -40,10 +40,18 @@ An existing local constant must precede the destination. For shaders with
 preprocessor directives other than the language pragma, use **Inspector**
 to edit the source or copy a numeric literal once with **Reconnect Input**.
 The same fallback is available for expressions that cannot safely be shared.
-The toolbar counts the cards in the current graph. In the default view,
-`float y = uv.y;` has a **Local** card named **y** with a typed **In** port.
-For `float b = cos(y);`, the **Cosine** card shows **b · float** above its
-**Angle** input. The stage ends at **Fragment Output** or **Vertex Output**.
+
+The toolbar counts the cards in the current graph. In
+`examples/features/src/assets/subgraphs.glsl`, the **uv** card has **X**,
+**Y** and a full **vec2** output. Follow **X** to **signalA** and **Y** to
+**Cosine**. Both results feed **Vector 4** and then **Fragment Output**.
+The assignments to `x` and `y` remain in the file.
+
+Drag **X** to **Angle** to change `cos(y)` to `cos(uv.x)`. Undo, then choose
+**Locals** on **uv** to show the named assignments. Drag **y** to the
+**signalA** input to write `signalA(y)`. Undo restores `signalA(x)`.
+The compact graph follows unchanged local values in the same block.
+Writes, shadowed names and unresolved uses can keep the original cards visible.
 
 Choose **Syntax** to inspect the complete source tree, including comments,
 types and enclosing declarations. Switching views leaves GLSL unchanged.
@@ -213,8 +221,8 @@ inputs. Tua uses the actual parameter names in that function.
    its own handle when you reopen the file. This example samples the original
    coordinates, bypassing the wave offset. Undo to restore the wave.
 
-You can also start at the receiving node. In `subgraphs.glsl`, select the
-`float y = uv.y;` declaration and open **Inspector → Connections**. Click the
+You can also start at the receiving node. In `subgraphs.glsl`, expand
+**Locals** on **uv**, select **y** and open **Inspector → Connections**. Click the
 link beside **In**, search for **Split Vec2**, then choose **Add · Split Vec2
 · X**. This places a draft. Drag **X** to **In** to write the connection.
 The Inspector shows **Split Vec2 · X → In**. Drag **Y** to the same socket
