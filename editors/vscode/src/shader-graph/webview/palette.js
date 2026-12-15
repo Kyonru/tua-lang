@@ -12,6 +12,7 @@ for (const preset of presets) {
 
 const original = [
   ["Inputs", [["float", "Float Constant", "1.0"], ["constant", "Shared constant", "x"]]],
+  ["LÖVE Inputs", []],
   ["View", [["preview", "Code Preview"]]],
   ["Math", [["add", "Add", "+"], ["subtract", "Subtract", "−"], ["multiply", "Multiply", "×"],
     ["divide", "Divide", "÷"], ["pow", "Power", "xʸ"], ["sqrt", "Square root", "√"],
@@ -35,10 +36,33 @@ function configure(items) {
     if (!groups.has(op.category)) groups.set(op.category, []);
     const output = op.outputs[0];
     const glyph = !output ? "out" : op.outputs.length > 1 ? op.outputs.length + "×" :
-      ({ vec2: "v2", vec3: "v3", vec4: "v4", Image: "img", mat4: "m4" })[output.type];
+      ({ vec2: "v2", vec3: "v3", vec4: "v4", Image: "img", mat3: "m3", mat4: "m4" })[output.type];
     groups.get(op.category).push([op.id, op.title, glyph]);
   }
+  // Put shared graphics inputs first, then pixel and vertex inputs.
+  const stages = ["any", "pixel", "vertex"];
+  groups.get("LÖVE Inputs").sort(([a], [b]) =>
+    stages.indexOf(operations.get(a).stage) - stages.indexOf(operations.get(b).stage));
   categories.splice(0, categories.length, ...groups);
+}
+
+// Search by LÖVE terminology even when the GLSL parameter is renamed.
+const stageNames = {
+  sprite: "MainTex texture image",
+  textureCoords: "UV texture_coords VaryingTexCoord",
+  screenCoords: "love_PixelCoord screen_coords pixel coordinates",
+  vertexColor: "VaryingColor tint color",
+  vertexPosition: "VertexPosition",
+  transformMatrix: "transform_projection",
+  screenSize: "resolution width height dimensions viewport",
+};
+
+function matchesItem(query, name, key, title) {
+  const op = operations.get(key);
+  const terms = [name, title, key, stageNames[key], op?.love?.symbol, op?.love?.alias];
+  if (op?.category === "LÖVE Inputs") terms.push("love", op.stage, "automatic");
+  const haystack = terms.join(" ").toLowerCase();
+  return query.split(/\s+/).every(word => haystack.includes(word));
 }
 
 function operationGlyph(key, glyph) {
@@ -186,7 +210,7 @@ function createPalette(graph, getState, send, report, point, place) {
     const fragment = document.createDocumentFragment();
     for (const [name, rows] of groups) {
       const results = rows.filter(([key, title]) => (!context || placeable.has(key))
-        && (name + " " + key + " " + title).toLowerCase().includes(query));
+        && matchesItem(query, name, key, title));
       if (!results.length) continue;
       const details = document.createElement("details");
       details.open = Boolean(query || context) || !closed.has(name);
@@ -213,13 +237,18 @@ function createPalette(graph, getState, send, report, point, place) {
         const action = op && !op.outputs.length ? "Go to stage output"
           : canAdd && !targeted ? "Place on canvas" : "Apply to selection or drag onto a node";
         const stage = op && op.stage !== "any" ? " · " + op.stage + " stage" : "";
-        row.title = name + stage + " · " + action;
+        const binding = op?.love ? " · " + op.love.symbol : "";
+        row.title = name + binding + stage + " · " + action;
         const glyph = document.createElement("span");
         glyph.setAttribute("aria-hidden", "true");
         glyph.className = "palette-glyph";
         if (key === "preview" || key === "extract") glyph.append(artwork(key === "preview" ? "preview" : "branch"));
         else glyph.textContent = operationGlyph(key, icon);
         row.append(glyph, label);
+        if (op?.category === "LÖVE Inputs" && op.stage !== "any") {
+          row.dataset.stage = op.stage;
+          row.setAttribute("aria-label", name + stage);
+        }
         row.draggable = !pending;
         row.disabled = pending;
         row.addEventListener("click", () => canAdd && !targeted

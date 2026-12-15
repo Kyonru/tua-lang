@@ -49,13 +49,15 @@ function endpoints(entries) {
 }
 
 function compatible(a, b, bridge = false) {
-  if (!a || !b || a.node.id === b.node.id || (!bridge && a.port.type !== b.type)) return false;
+  if (!a || !b || (a.node.id === b.node.id && !a.node.socket?.love) || (!bridge && a.port.type !== b.type)) return false;
   if (!stageMatches(a.stage, b.stage)) return false;
   if (b.node.op) return !bridge;
   if (!bridge && !a.node.op && a.port.id === "out" && canLink(a.node, b.node, a.sourceIndex)) return true;
   const dst = b.node.socket;
   if (!dst?.input) return false;
   if (a.node.op) return true;
+  if (a.node.socket?.love) return a.node.socket.owner === dst.owner
+    && (a.node.id !== b.node.id || a.port.id !== a.node.socket.love[1]);
   if (a.node.uniform) return a.sourceIndex < dst.owner && !a.node.uniform.shadowed.includes(dst.owner);
   const src = a.node.socket;
   if (a.node.results?.length && src?.statement >= dst.statement) return false;
@@ -118,7 +120,7 @@ function createMenu() {
       const list = element("section", "");
       const rows = [];
       if (input && (!input.node.op || input.node.links[input.port.id])) {
-        if (input.node.op || ["float","vec2","vec3","vec4","mat4","bool"].includes(input.type)) {
+        if (input.node.op || ["float","vec2","vec3","vec4","mat3","mat4","bool"].includes(input.type)) {
           rows.push(button(input.node.op ? "Disconnect · restore default" : "Disconnect · reset " + input.type, () => disconnect(input)));
         } else rows.push(element("p", "Choose a replacement binding to disconnect."));
       }

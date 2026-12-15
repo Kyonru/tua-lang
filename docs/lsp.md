@@ -978,8 +978,11 @@ and reports typed sockets for unambiguous GLSL expressions. A socket can
 include `flow`, a pair containing the producer node index and output channel
 (`out`, `x` or `y`). These links let the editor follow unchanged local reads
 and pixel shader coordinates. The target remains the original expression
-in the current snapshot. Clients can request
-the operation catalog once with `includeOperations`. Snapshot `controls`
+in the current snapshot. A recognized LÖVE global can carry a socket
+`love` pair with its operation and output IDs, for example
+`["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
+the operation catalog once with `includeOperations`. Its `love` metadata
+describes the GLSL symbol, compatibility alias and type. Snapshot `controls`
 identify literal components and binding uses by node index. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32
 statically resolved loader modules. Dynamic or indirect consumers can be

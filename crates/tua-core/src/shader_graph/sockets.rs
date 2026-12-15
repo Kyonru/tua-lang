@@ -18,6 +18,8 @@ pub struct Socket {
     /// alone does not prove that the value is still the initializer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flow: Option<(usize, &'static str)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub love: Option<(&'static str, &'static str)>,
     pub boundary: bool,
 }
 
@@ -26,7 +28,7 @@ pub(super) fn ty(s: &str) -> Option<&'static str> {
         return Some("float");
     }
     [
-        "float", "bool", "vec2", "vec3", "vec4", "mat4", "Image", "int", "uint",
+        "float", "bool", "vec2", "vec3", "vec4", "mat3", "mat4", "Image", "int", "uint",
     ]
     .into_iter()
     .find(|t| *t == s)
@@ -58,6 +60,7 @@ fn call(name: &str, args: &[&'static str]) -> Option<&'static str> {
     let first = *args.first()?;
     let same = args.iter().all(|&t| t == first);
     match (name, args) {
+        ("mat3" | "mat4", ["float"]) => ty(name),
         ("Texel", ["Image", "vec2"] | ["Image", "vec2", "float"]) => Some("vec4"),
         ("vec2" | "vec3" | "vec4", _) => {
             let count: usize = args
@@ -90,6 +93,7 @@ fn call(name: &str, args: &[&'static str]) -> Option<&'static str> {
 
 fn binary(op: &str, a: &'static str, b: &'static str) -> Option<&'static str> {
     match op {
+        "*" if a == "mat3" && b == "vec3" => Some("vec3"),
         "*" if a == "mat4" && b == "vec4" => Some("vec4"),
         "+" | "-" | "*" | "/" if width(a).is_some() && width(b).is_some() => {
             if a == b || b == "float" {
@@ -163,6 +167,7 @@ pub(super) fn annotate(
                             input: false,
                             binding: None,
                             flow: None,
+                            love: None,
                             boundary: false,
                         };
                         nodes[i].parameter_index = Some(j);
@@ -177,6 +182,7 @@ pub(super) fn annotate(
         };
         let token = text(n);
         let mut binding = None;
+        let mut love = None;
         let types = |idx: usize| nodes[idx].socket.map(|s| s.ty);
         let args = &children[i];
         let inferred = match n.kind {
@@ -201,10 +207,23 @@ pub(super) fn annotate(
                         .iter()
                         .position(|v| v == token)
                         .and_then(|j| ty(&f.input_types[j]))
+                        .or_else(|| {
+                            let op = super::catalog::supplied(token, stage(f))?;
+                            love = Some((op.id, if op.id == "screenSize" { "raw" } else { "out" }));
+                            Some(op.love?.ty)
+                        })
                 }
             }
             "field_expression" if args.len() == 2 => types(args[0]).and_then(|t| {
                 let field = text(&nodes[args[1]]);
+                if nodes[args[0]].socket?.love == Some(("screenSize", "raw")) {
+                    love = match field {
+                        "x" | "r" | "s" => Some(("screenSize", "width")),
+                        "y" | "g" | "t" => Some(("screenSize", "height")),
+                        "xy" | "rg" | "st" => Some(("screenSize", "size")),
+                        _ => None,
+                    };
+                }
                 let size = width(t)?;
                 if size < 2
                     || !["xyzw", "rgba", "stpq"]
@@ -287,6 +306,7 @@ pub(super) fn annotate(
             input,
             binding,
             flow: None,
+            love,
             boundary,
         });
     }

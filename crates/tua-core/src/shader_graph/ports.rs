@@ -12,6 +12,8 @@ pub struct Builtin {
 
 pub(super) fn signature(name: &str, arity: usize) -> Option<Builtin> {
     let (title, inputs, output): (_, &'static [&'static str], _) = match (name, arity) {
+        ("mat3", 1) => ("Matrix 3", &["Diagonal"], "mat3"),
+        ("mat4", 1) => ("Matrix 4", &["Diagonal"], "mat4"),
         ("vec2", 1) => ("Vector 2", &["Value"], "vec2"),
         ("vec2", 2) => ("Vector 2", &["X", "Y"], "vec2"),
         ("vec3", 1) => ("Vector 3", &["Value"], "vec3"),
@@ -62,7 +64,9 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<Builtin> {
         output,
         scalar_math: !matches!(
             name,
-            "vec2"
+            "mat3"
+                | "mat4"
+                | "vec2"
                 | "vec3"
                 | "vec4"
                 | "Texel"

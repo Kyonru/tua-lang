@@ -129,7 +129,9 @@ fn fixture(ty: &str, stage: &str) -> (String, &'static str) {
         "vec3" => ("vec4(vec3(0.25), 1.0)", "vec3(0.25)"),
         "vec4" => ("vec4(0.25)", "vec4(0.25)"),
         "Image" => ("Texel(t,uv)", "t"),
-        "mat4" => ("m * p", "m"),
+        "mat3" => ("vec4(mat3(1.0) * vec3(0.25), 1.0)", "mat3(1.0)"),
+        "mat4" if stage == "vertex" => ("m * p", "m"),
+        "mat4" => ("mat4(1.0) * vec4(1.0, 0.0, 0.0, 0.0)", "mat4(1.0)"),
         _ => unreachable!(),
     };
     if stage == "vertex" {
@@ -204,14 +206,23 @@ fn catalog_love_readback() {
             if matches!(op.id, "vertexPosition" | "vertexWave2D") {
                 source = source.replace("return vec4(0.25);", "return m * vec4(0.25);");
             }
-            let shader = apply(&source, target, single(op.id, &output.id)).unwrap();
+            let mut shader = apply(&source, target, single(op.id, &output.id)).unwrap();
+            if op.love.is_some() && op.stage == "vertex" {
+                // Read the actual attribute at the center, without using
+                // its value as the clip position.
+                shader = format!("varying vec4 probe;\n#ifdef VERTEX\nvec4 position(mat4 m,vec4 p){{probe={}; return m*p;}}\n#endif\n#ifdef PIXEL\nvec4 effect(vec4 c,Image t,vec2 uv,vec2 sc){{return probe;}}\n#endif",
+                    shader.split_once("return ").unwrap().1.split(';').next().unwrap());
+            }
             // White sprite, white vertex color, center pixel of a 9x9 target.
             // Probe the red component including the catalog's scalar defaults.
             let expected: f64 = match op.id {
                 "sprite" | "textureColor" | "screenCoords" | "vertexColor" | "sampleTexture"
                 | "vertexPosition" | "matVecMul" | "transformMatrix" | "vertexWave2D" | "cos"
                 | "step" | "exp" | "oneMinus" => 1.0,
-                "textureCoords" => 0.5,
+                "screenSize" | "constantColor" | "meshColor" | "viewFromLocal" => 1.0,
+                "vertexTexCoord" | "textureCoords" => 0.5,
+                "normalMatrix" => 0.25,
+                "clipFromLocal" | "clipFromView" => 2.0 / 9.0,
                 "normalize" => 1.0 / 3.0_f64.sqrt(),
                 "normalizeVec2" => 1.0 / 2.0_f64.sqrt(),
                 _ => 0.0,
@@ -323,4 +334,48 @@ fn ambiguous_or_written_coordinates_do_not_bypass_their_storage() {
             "{change}"
         );
     }
+}
+
+#[test]
+fn love_inputs_keep_their_type_and_channel_without_user_uniforms() {
+    let body = "vec4 effect(vec4 c,Image t,vec2 uv,vec2 sc){return vec4(0.25);}";
+    let size = |output| single("screenSize", output);
+    let x = apply(body, "0.25", size("width")).unwrap();
+    assert_eq!(x, body.replace("0.25", "love_ScreenSize.x"));
+    let graph = shader_graph(&x, None).unwrap();
+    let port = graph
+        .nodes
+        .iter()
+        .find(|n| n.kind == "field_expression" && &x[n.bytes.clone()] == "love_ScreenSize.x")
+        .unwrap();
+    assert_eq!(port.socket.unwrap().love, Some(("screenSize", "width")));
+    assert_eq!(port.socket.unwrap().ty, "float");
+    let other = apply(
+        &x,
+        "love_ScreenSize.x",
+        json!({"root":{"from":port.id,"output":"height"},"nodes":[]}),
+    )
+    .unwrap();
+    assert_eq!(other, body.replace("0.25", "love_ScreenSize.y"));
+    assert_eq!(
+        apply(PIXEL, "uv", size("size")).unwrap(),
+        PIXEL.replace("keep */ uv", "keep */ love_ScreenSize.xy")
+    );
+    assert!(apply(body, "0.25", size("size")).is_err());
+    assert!(apply(body, "0.25", size("bogus")).is_err());
+    assert!(apply(
+        &body.replace("vec2 sc", "vec2 love_ScreenSize"),
+        "0.25",
+        size("width")
+    )
+    .is_err());
+    let shadow = VERTEX
+        .replace("mat4 m", "mat4 TransformMatrix")
+        .replace("m * p", "TransformMatrix * p");
+    assert!(apply(&shadow, "TransformMatrix", single("viewFromLocal", "out")).is_err());
+    let alias = VERTEX.replace("m * p", "ProjectionMatrix * p");
+    let graph = shader_graph(&alias, None).unwrap();
+    assert!(graph.nodes.iter().any(|n| n
+        .socket
+        .is_some_and(|s| s.love == Some(("clipFromView", "out")))));
 }

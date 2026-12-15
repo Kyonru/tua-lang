@@ -409,6 +409,12 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   gap: 8px;
   padding-left: 8px;
 }
+#palette-items [data-stage]::after {
+  content: attr(data-stage);
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+}
 #palette-items [data-item] span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -428,7 +434,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .vscode-dark .palette-glyph { color: #ffb57b; }
 .vscode-light .palette-glyph { color: #914408; }
 #palette-items [data-category=Subgraphs] .palette-glyph, #palette-items [data-item^="sample:"] .palette-glyph { color: var(--vscode-charts-green); }
-#palette-items :is([data-category=Inputs], [data-category=Vector]) .palette-glyph { color: var(--vscode-textLink-foreground); }
+#palette-items :is([data-category=Inputs], [data-category="LÖVE Inputs"], [data-category=Vector]) .palette-glyph { color: var(--vscode-textLink-foreground); }
 #palette-items :is([data-category=View], [data-category=Vertex]) .palette-glyph { color: var(--vscode-charts-purple); }
 #palette-items [data-category="Stage outputs"] .palette-glyph { color: var(--vscode-charts-red); }
 #palette-items .palette-line .add-center {
@@ -528,7 +534,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #graph .react-flow__handle[data-glsl=vec2], .inspect-socket[data-glsl=vec2] { background: #4ade80; }
 #graph .react-flow__handle[data-glsl=vec3], .inspect-socket[data-glsl=vec3] { background: #60a5fa; }
 #graph .react-flow__handle[data-glsl=vec4], .inspect-socket[data-glsl=vec4] { background: #c084fc; }
-#graph .react-flow__handle[data-glsl=mat4], .inspect-socket[data-glsl=mat4] { background: #fb923c; }
+#graph .react-flow__handle:is([data-glsl=mat3], [data-glsl=mat4]), .inspect-socket:is([data-glsl=mat3], [data-glsl=mat4]) { background: #fb923c; }
 #graph .react-flow__handle[data-glsl=float], .inspect-socket[data-glsl=float] { background: #94a3b8; }
 .placement-ghost {
   position: fixed;

@@ -5,7 +5,7 @@ const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
 const { projectFlow, canLink, inputPosition, placementHeight } = require("./projection");
-const { draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
+const { operations, draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
@@ -17,7 +17,7 @@ function report(text, compact = false) {
   status.textContent = text;
 }
 const preview = document.getElementById("preview");
-const controls = { expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
+const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 let code;
 let selected;
 let selection = new Set();

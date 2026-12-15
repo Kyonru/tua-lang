@@ -116,6 +116,38 @@ impl Planner<'_> {
         Ok(name)
     }
 
+    fn supplied_value(&self, op: &Operation, output: &str) -> Result<(&'static str, String)> {
+        let input = op.love.ok_or("Unknown LÖVE input.")?;
+        let port = op
+            .outputs
+            .iter()
+            .find(|p| p.id == output)
+            .ok_or("Unknown LÖVE output.")?;
+        if op.stage != "any" && op.stage != self.socket.stage {
+            return Err("This operation is unavailable in this shader stage.");
+        }
+        if self.graph.nodes.iter().any(|node| {
+            node.kind == "identifier"
+                && input.matches(&self.source[node.bytes.clone()])
+                && node.parent.is_some_and(|p| {
+                    matches!(
+                        self.graph.nodes[p].kind,
+                        "parameter_declaration" | "function_declarator" | "declarator"
+                    ) && !self.source[self.graph.nodes[p].bytes.start..node.bytes.start]
+                        .contains('=')
+                })
+        }) {
+            return Err("A declaration shadows this LÖVE input.");
+        }
+        let suffix = match output {
+            "width" => ".x",
+            "height" => ".y",
+            "size" => ".xy",
+            _ => "",
+        };
+        Ok((port.ty, format!("{}{suffix}", input.symbol)))
+    }
+
     fn source_value(&mut self, edge: &Endpoint) -> Result<(&'static str, String)> {
         let (index, n) = self
             .graph
@@ -273,6 +305,15 @@ impl Planner<'_> {
             if op.stage != "any" && op.stage != self.socket.stage {
                 return Err("This operation is unavailable in this shader stage.");
             }
+            if op.love.is_some() {
+                if !draft.values.is_empty() || !draft.links.is_empty() {
+                    return Err("LÖVE inputs have no editable defaults.");
+                }
+                let result = self.supplied_value(op, &edge.output)?;
+                self.cache.insert(draft.id.clone(), String::new());
+                self.visiting.remove(&edge.from);
+                return Ok(result);
+            }
             let value = if let Some(cached) = self.cache.get(&draft.id) {
                 cached.clone()
             } else {
@@ -292,6 +333,20 @@ impl Planner<'_> {
             };
             (output.ty, value)
         } else {
+            if let Some((id, _)) = self
+                .graph
+                .nodes
+                .iter()
+                .find(|n| n.id == edge.from)
+                .and_then(|n| n.socket?.love)
+            {
+                let op = operations()
+                    .iter()
+                    .find(|op| op.id == id)
+                    .ok_or("Unknown LÖVE input.")?;
+                self.visiting.remove(&edge.from);
+                return self.supplied_value(op, &edge.output);
+            }
             let (ty, value) = self.source_value(edge)?;
             (channel(ty, &edge.output)?, value)
         };
@@ -553,6 +608,7 @@ pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {
         "vec2" => "vec2(0.0)",
         "vec3" => "vec3(0.0)",
         "vec4" => "vec4(0.0)",
+        "mat3" => "mat3(1.0)",
         "mat4" => "mat4(1.0)",
         "bool" => "false",
         _ => return Err("Choose a replacement binding before disconnecting."),

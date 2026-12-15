@@ -114,7 +114,7 @@ function foldableTypes(nodes, layout, collapsed) {
 }
 
 // Keep the original indices for the LSP and the exact destination of each wire.
-function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope, expandedInputs = new Set() }) {
+function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope, expandedInputs = new Set() }) {
   const collapsed = new Set(layout.collapsed);
   const visible = [];
   const byIndex = new Map();
@@ -123,6 +123,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   const imports = new Set();
   const parameters = new Map();
   const coordinates = new Map();
+  const engineInputs = new Map();
   const locals = new Map();
   const focus = nodes[scope];
   const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
@@ -178,6 +179,22 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
       sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
     };
+    if (!syntax && node.socket?.love) {
+      const op = operations?.get(node.socket.love[0]);
+      if (op) {
+        entry.love = op;
+        entry.title = op.title;
+        entry.category = "Input";
+        entry.family = "LÖVE · " + op.love.type;
+        // Share a card within a block, retaining every operand's own ID.
+        if (!node.diagnostics && !layout.positions[node.key]) {
+          const key = node.socket.block + ":" + op.id;
+          entry.engine = engineInputs.get(key);
+          if (entry.engine) entry.reference = true;
+          else engineInputs.set(key, entry);
+        }
+      }
+    }
     if (!syntax && focus?.function?.helper) {
       const lhs = node.kind === "assignment_expression" && children.get(index)?.[0];
       const out = lhs && focus.function.ports[lhs.parameterIndex];
@@ -261,16 +278,18 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         // checked source that lets the planner reuse its local name.
         entry.outputSource = value.node;
       }
-      if (pinned || !(value.builtin || value.callee || value.node.wire?.name)) {
+      if (pinned || !(value.love || value.builtin || value.callee || value.node.wire?.name)) {
         locals.set(value.sourceIndex, { origin: entry });
         continue;
       }
-      locals.set(value.sourceIndex, { origin: value });
+      locals.set(value.sourceIndex, value.love
+        ? { origin: value.engine || value, channel: value.node.socket.love[1] }
+        : { origin: value });
       owner.children[slot] = value;
       entry.omit = true;
       value.parentId = owner.node.id;
       value.declaration = entry.node;
-      value.resultLabel = name + " · " + entry.output;
+      if (!value.love) value.resultLabel = name + " · " + entry.output;
     }
     // A stage with an explicit output already has a destination. Its block
     // is not another operation consuming every statement in the function.
@@ -369,7 +388,9 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       const direct = coordinates.get(from);
       const route = input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
         ? undefined : direct ? { origin: direct, channel: handleId } : locals.get(from);
-      const origin = argument || result || local || route?.origin;
+      const origin = child.engine || argument || result || route?.origin || local;
+      const engine = child.love || route?.origin.love;
+      const sourceHandle = child.love ? input.socket.love[1] : route?.channel;
       if (origin?.coordinate) origin.anchor ??= child;
       if (origin) {
         child.reference = true;
@@ -399,6 +420,11 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
           label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
+      if (engine) {
+        const port = entry.ports.find(p => p.id === socket);
+        const channel = engine.outputs.find(p => p.id === sourceHandle);
+        if (port && channel) port.connection = { source: engine.title, channel: channel.label };
+      }
       if (route?.origin.coordinate) {
         const port = entry.ports.find(p => p.id === socket);
         if (port) port.connection = { source: origin.title, channel: route.channel.toUpperCase() };
@@ -426,10 +452,10 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         producer.depth = Math.max(producer.depth, entry.depth + 1);
       }
       edges.push({
-        ...(route?.channel ? { sourceHandle: route.channel } : result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
+        ...(sourceHandle ? { sourceHandle } : result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
           : shared ? { sourceHandle: channel } : !syntax && input.results?.length ? { sourceHandle: "out" } : {}),
         id: input.id, source: origin ? origin.node.id : shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
-        className: route?.origin.coordinate ? "shared coordinate" : shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
+        className: engine ? "shared engine" : route?.origin.coordinate ? "shared coordinate" : shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
@@ -448,8 +474,8 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     }
   }
   for (const entry of visible) {
-    if (!entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
-    entry.outputs = sourceOutputs(entry.node);
+    if (!entry.love && !entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
+    entry.outputs = entry.love?.outputs || sourceOutputs(entry.node);
     if (entry.coordinate) entry.outputs = entry.outputs.filter(p => p.id === "out" || p.type === "float");
     if (entry.split || entry.coordinate) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();

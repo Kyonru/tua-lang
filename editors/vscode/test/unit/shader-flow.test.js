@@ -550,3 +550,36 @@ test("coordinate channels bypass only proven aliases and keep the consumer's exa
   const unproven = nodes.map(n => n.socket ? { ...n, socket: { ...n.socket, flow: undefined } } : n);
   assert(project({ nodes: unproven }).nodes.some(n => n.id === "read"));
 });
+
+test("LÖVE dimensions share one card while retaining each operand and channel", () => {
+  const outputs = ["Width", "Height", "Size", "Raw"].map((label, i) => ({
+    id: label.toLowerCase(), label, type: ["float", "float", "vec2", "vec4"][i],
+  }));
+  const op = { id: "screenSize", title: "Screen Size", love: { type: "vec4" }, inputs: [], outputs };
+  const operations = new Map([[op.id, op]]);
+  const nodes = [{ id: "effect", kind: "function_definition", function: { name: "effect" } }];
+  for (const [name, channel] of [["w", "width"], ["h", "height"]]) {
+    const i = nodes.length;
+    nodes.push(
+      { id: "local-" + name, kind: "local_declaration", parent: 0 },
+      { id: "decl-" + name, kind: "declarator", parent: i },
+      { id: "type-" + name, kind: "type", label: "float", parent: i + 1 },
+      { id: name, kind: "identifier", label: name, parent: i + 1 },
+      { id: channel, kind: "field_expression", parent: i + 1,
+        socket: { block: 0, type: "float", input: true, love: [op.id, channel] } },
+    );
+  }
+  nodes.push(
+    { id: "ratio", kind: "binary_expression", operator: "/", parent: 0 },
+    { id: "a", kind: "identifier", label: "w", parent: 11, socket: { type: "float", input: true, flow: [5, "out"] } },
+    { id: "b", kind: "identifier", label: "h", parent: 11, socket: { type: "float", input: true, flow: [10, "out"] } },
+  );
+  const graph = { operations, layout: { collapsed: [], positions: {} },
+    nodes: nodes.map(n => ({ ...n, key: n.id, range: { start: { line: 0 } } })) };
+  const compact = projectFlow(graph);
+  assert.deepEqual(compact.nodes.filter(n => n.data.love).map(n => n.id), ["width"]);
+  assert.deepEqual(compact.edges.filter(e => e.target === "ratio").map(e => [e.source, e.sourceHandle, e.targetHandle]),
+    [["width", "width", "a"], ["width", "height", "b"]]);
+  assert.deepEqual(compact.nodes.find(n => n.id === "ratio").data.ports.map(p => p.connection.channel), ["Width", "Height"]);
+  assert.equal(projectFlow({ ...graph, syntax: true }).nodes.length, nodes.length);
+});

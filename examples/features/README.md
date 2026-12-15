@@ -241,6 +241,12 @@ from `helper` into `effect`. Connect `time` to Sine and replace the wave
 amplitude `0.01` with Cosine. Undo restores the original wave. The same
 `time` uniform works with the wave example.
 
+Open [love-inputs.glsl](src/assets/love-inputs.glsl) to trace the **Size**
+output of **Screen Size** to Divide. Load the file with
+`love.graphics.newShader("assets/love-inputs.glsl")` and draw a white rectangle
+with that shader. The gradient follows the current render target's size.
+LÖVE supplies the dimensions automatically.
+
 Open [typed-wires.glsl](src/assets/typed-wires.glsl) to try independent X and Y
 outputs. Click **Y**, choose **Connect · Vector 2** with the **X** input and
 undo. Choose **position** under **Subgraphs** to see the matrix and position

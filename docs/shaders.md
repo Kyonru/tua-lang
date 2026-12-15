@@ -202,6 +202,30 @@ local constant when all its arguments are float literals. Tua keeps calls
 that depend on runtime values in place. Use **Syntax** to inspect the source
 tree, including declaration details and individual arguments.
 
+### Use LÖVE inputs
+
+Press **Shift+A** and search for **LÖVE Inputs**. Drag a card onto the
+canvas and connect its output to a compatible socket. Search by purpose
+(`resolution`, `UV`), stage (`pixel`, `vertex`) or GLSL name (`love_ScreenSize`,
+`TransformMatrix`). LÖVE supplies these values at draw time.
+
+- **Screen Size** gives you **Width** and **Height** in pixels, **Size**
+  as a `vec2`, and **Raw** as the full `love_ScreenSize` vector. In
+  `examples/features/src/assets/love-inputs.glsl`, dividing screen coordinates
+  by **Size** maps them to the current render target's width and height.
+- **Transform Matrix**, **Projection Matrix**, **Transform Projection** and
+  **Normal Matrix** are available in both stages. Use **Mat3 × Vec3** for
+  the normal matrix.
+- In `effect`, use **Sprite Image**, **Texture Coords**, **Screen Coords**
+  or **Tinted Color**. **Texture Color** samples the image at the texture
+  coordinates. Tua follows the parameter names in your shader.
+- In `position`, **Position Matrix** is the combined matrix parameter.
+  **Vertex Position**, **Vertex TexCoord**, **Vertex Color** and
+  **Constant Color** expose vertex inputs.
+
+For game values such as elapsed time, declare an `extern number time;`
+and update it with `shader:send("time", love.timer.getTime())`.
+
 ### Connect typed sockets
 
 Click a socket or focus it and press **Enter** for a searchable list of

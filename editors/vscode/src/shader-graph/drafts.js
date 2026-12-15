@@ -100,7 +100,7 @@ class Drafts {
     const port = op?.inputs.find(p => p.id === input);
     const source = this.items.get(from);
     const authored = nodes.find(n => n.id === from);
-    const def = this.catalog.get(source?.operation);
+    const def = this.catalog.get(source?.operation || authored?.socket?.love?.[0]);
     const type = def ? def.outputs.find(p => p.id === output)?.type
       : sourceOutputs(authored).find(p => p.id === output)?.type;
     if (!port || op.constant || type !== port.type) throw Error("Choose a matching socket.");

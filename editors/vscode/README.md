@@ -147,6 +147,11 @@ The default graph shows local names and types on cards. For example,
 Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
 Choose **Locals** on the card to see unchanged channel assignments, or
 **Syntax** to inspect the full declarations and comments.
+Press **Shift+A** and search **LÖVE Inputs** for coordinates, colors, images,
+matrices and vertex attributes. Search `resolution` or `love_ScreenSize` to
+drag **Screen Size** onto the canvas. Use **Width**, **Height**, **Size**
+or the full **Raw** vector without a game-side binding.
+
 Select a node and open **Inspector** to edit its value or GLSL, review
 diagnostics and adjust its position. Collapse sections to keep the fields
 you use in view. Link icons open the same connection menus as canvas sockets.

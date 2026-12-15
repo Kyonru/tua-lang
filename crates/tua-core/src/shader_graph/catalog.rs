@@ -12,6 +12,21 @@ pub struct Port {
     pub default: &'static str,
 }
 
+/// A graphics-supplied GLSL value, available without a user uniform.
+#[derive(Serialize, Clone, Copy)]
+pub struct LoveInput {
+    pub symbol: &'static str,
+    pub alias: &'static str,
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+}
+
+impl LoveInput {
+    pub fn matches(self, name: &str) -> bool {
+        name == self.symbol || (!self.alias.is_empty() && name == self.alias)
+    }
+}
+
 #[derive(Serialize)]
 pub struct Operation {
     pub id: &'static str,
@@ -20,6 +35,8 @@ pub struct Operation {
     pub stage: &'static str,
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub love: Option<LoveInput>,
     pub constant: bool,
     pub pure: bool,
 }
@@ -32,7 +49,7 @@ pub fn operations() -> &'static [Operation] {
 #[rustfmt::skip]
 fn build() -> Vec<Operation> {
     let mut items = Vec::new();
-    let mut add = |id: &'static str, title, category, stage, inputs: &'static str, outputs: &'static str| {
+    let operation = |id: &'static str, title, category, stage, inputs: &'static str, outputs: &'static str| {
         let ports = |spec: &'static str, output: bool| {
             spec.split(',').filter(|s| !s.is_empty()).map(|s| {
                 let (label, ty) = s.split_once(':').unwrap_or((s, "float"));
@@ -47,22 +64,23 @@ fn build() -> Vec<Operation> {
                 }
             }).collect()
         };
-        items.push(Operation {
-            id, title, category, stage, inputs: ports(inputs,false), outputs: ports(outputs,true),
+        Operation {
+            id, title, category, stage, inputs: ports(inputs,false), outputs: ports(outputs,true), love: None,
             constant: id == "float" || id.ends_with("Constant"),
             pure: !matches!(id, "sampleTexture" | "textureColor"),
-        });
+        }
     };
+    let mut add = |id, title, category, stage, inputs, outputs| items.push(operation(id, title, category, stage, inputs, outputs));
     // Each input has a stable name, an optional type and a scalar default
     // (broadcast for vectors). Pixel and vertex inputs bind by signature.
     add("float", "Float Constant", "Inputs", "any", "Value", "Value");
     add("sin", "Sine", "Trigonometry", "any", "Angle", "Sine");
     add("cos", "Cosine", "Trigonometry", "any", "Angle", "Cos");
-    add("sprite", "Sprite Image", "Inputs", "pixel", "", "Image:Image");
-    add("textureColor", "Texture Color", "Inputs", "pixel", "", "RGBA:vec4");
-    add("textureCoords", "Texture Coords", "Inputs", "pixel", "", "UV:vec2");
-    add("screenCoords", "Screen Coords", "Inputs", "pixel", "", "XY:vec2");
-    add("vertexColor", "Vertex Color", "Inputs", "pixel", "", "RGBA:vec4");
+    add("sprite", "Sprite Image", "LÖVE Inputs", "pixel", "", "Image:Image");
+    add("textureColor", "Texture Color", "LÖVE Inputs", "pixel", "", "RGBA:vec4");
+    add("textureCoords", "Texture Coords", "LÖVE Inputs", "pixel", "", "UV:vec2");
+    add("screenCoords", "Screen Coords", "LÖVE Inputs", "pixel", "", "XY:vec2");
+    add("vertexColor", "Tinted Color", "LÖVE Inputs", "pixel", "", "RGBA:vec4");
     add("vec2Constant", "Vec2", "Inputs", "any", "X,Y", "XY:vec2");
     add("vec3Constant", "Vec3", "Inputs", "any", "X,Y,Z", "XYZ:vec3");
     add("vec4Constant", "Vec4", "Inputs", "any", "R,G,B,A:float=1.0", "RGBA:vec4");
@@ -128,10 +146,34 @@ fn build() -> Vec<Operation> {
     add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
     add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
-    add("vertexPosition", "Vertex Position", "Vertex", "vertex", "", "Pos:vec4");
+    add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");
-    add("transformMatrix", "Transform Matrix", "Vertex", "vertex", "", "Mat:mat4");
+    add("transformMatrix", "Position Matrix", "LÖVE Inputs", "vertex", "", "Mat:mat4");
     add("matVecMul", "Mat × Vec", "Vertex", "vertex", "Mat:mat4=matrix,Vec:vec4=position", "Out:vec4");
     add("vertexOutput", "Vertex Output", "Vertex", "vertex", "Pos:vec4", "");
+    add("matVec3Mul", "Mat3 × Vec3", "Vector", "any", "Mat:mat3=1.0,Vec:vec3", "XYZ:vec3");
+    // LÖVE 11.5 shader prelude. The compatibility names are also valid
+    // in authored shaders. Keep them searchable without duplicating cards.
+    for (id, title, stage, symbol, alias, ty, outputs) in [
+        ("screenSize", "Screen Size", "any", "love_ScreenSize", "", "vec4", "Width,Height,Size:vec2,Raw:vec4"),
+        ("viewFromLocal", "Transform Matrix", "any", "ViewSpaceFromLocal", "TransformMatrix", "mat4", "Mat:mat4"),
+        ("clipFromView", "Projection Matrix", "any", "ClipSpaceFromView", "ProjectionMatrix", "mat4", "Mat:mat4"),
+        ("clipFromLocal", "Transform Projection", "any", "ClipSpaceFromLocal", "TransformProjectionMatrix", "mat4", "Mat:mat4"),
+        ("normalMatrix", "Normal Matrix", "any", "ViewNormalFromLocal", "NormalMatrix", "mat3", "Mat:mat3"),
+        ("meshColor", "Vertex Color", "vertex", "VertexColor", "", "vec4", "RGBA:vec4"),
+        ("constantColor", "Constant Color", "vertex", "ConstantColor", "", "vec4", "RGBA:vec4"),
+        ("vertexTexCoord", "Vertex TexCoord", "vertex", "VertexTexCoord", "", "vec4", "UV:vec4"),
+    ] {
+        items.push(Operation {
+            love: Some(LoveInput { symbol, alias, ty }),
+            ..operation(id, title, "LÖVE Inputs", stage, "", outputs)
+        });
+    }
     items
+}
+
+pub(super) fn supplied(name: &str, stage: &str) -> Option<&'static Operation> {
+    operations().iter().rev().find(|op| {
+        (op.stage == "any" || op.stage == stage) && op.love.is_some_and(|v| v.matches(name))
+    })
 }

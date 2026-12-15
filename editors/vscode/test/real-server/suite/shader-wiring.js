@@ -191,6 +191,38 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await undo(baseline, "signalA(x)");
     await checkChannel("x", helper);
     console.log("SHADER_GRAPH_UV passed UV fan-out, exact input edits, visible paths, geometry and undo");
+    await click("#show-palette");
+    const loveGroup = '[data-category="LÖVE Inputs"]';
+    await wait("!!document.querySelector(" + JSON.stringify(loveGroup) + ")", "automatic LÖVE input group");
+    await screenshot("love-palette");
+    await click("#search-nodes");
+    await browser.send("Input.insertText", { text: "love_ScreenSize" });
+    await wait("!!document.querySelector('[data-item=screenSize]')", "search by GLSL uniform");
+    await click(loveGroup + " [data-item=screenSize]");
+    await waitFor(() => contains(view, "Screen Size"), "screen size draft");
+    if (!await run("return document.querySelector('#palette').hidden")) await click("#close-palette");
+    await click("#fit");
+    assert.equal(wave.getText(), baseline);
+    await drag(".draft .source[data-handleid=width]", cosine + " .target");
+    const width = baseline.replace("cos(y)", "cos(love_ScreenSize.x)");
+    await waitFor(() => wave.getText() === width && contains(view, "love_ScreenSize.x"), "LÖVE width without an extern");
+    await click("#fit");
+    const screen = '.node[data-label="love_ScreenSize.x"]';
+    await drag(screen + " .source[data-handleid=height]", helper + " .target");
+    const both = width.replace("signalA(x)", "signalA(love_ScreenSize.y)");
+    await waitFor(() => wave.getText() === both && contains(view, "love_ScreenSize.y"), "reuse screen height on another port");
+    await frames();
+    assert(await run(`
+      const cards = [...document.querySelectorAll(".node")].filter(n => n.querySelector("strong")?.textContent === "Screen Size");
+      return cards.length === 1 && cards[0].querySelectorAll(".source.connectable").length === 4
+        && document.querySelectorAll(".react-flow__edge.engine").length === 2;
+    `), "one Screen Size card shares both dimensions");
+    await screenshot("love-size");
+    if (process.env.TUA_TEST_CONNECTIONS) await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-love.glsl", both);
+    await undo(width, "signalA(x)");
+    await undo(baseline, "cos(y)");
+    await click("#fit");
+    console.log("SHADER_GRAPH_LOVE_INPUTS passed palette search, Width and Height wiring, shared card and exact undo");
     const before = await add(cosine, "Angle", "x");
     await screenshot("before");
     // An abandoned wire should leave the draft and the document untouched.
