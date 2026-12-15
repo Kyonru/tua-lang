@@ -713,6 +713,25 @@ A zero offset or nonpositive scale passes the input level through. When
 the spacing falls below one pixel, the screen fades to the input level
 to limit flicker.
 
+### Pixel Perfect masks
+
+These pixel-stage nodes return 1 on the mark and 0 elsewhere. They use
+the local UV change across a screen pixel, so zooming in keeps the marks
+one pixel thick. Connect a mask to **Mix → T** to switch between two scalar values.
+
+- **Pixel Point** marks the pixel containing Position. **Pixel Point Grid**
+  repeats it in both directions. Width sets spacing in UV units.
+- **Pixel Ray** draws through Position in both directions. A zero Direction
+  leaves the mask empty. **Pixel Line** stops at A and B. Equal endpoints
+  give a point. **Pixel Rays** and **Pixel Lines** repeat perpendicular to
+  their direction, with Width setting the distance between copies.
+- **Pixel Circle** and **Pixel Polygon** draw outlines. Polygon Radius
+  measures from Center to a side. Angle rotates the polygon in degrees.
+  Sides rounds to a whole number with a minimum of three.
+
+The default UV is the effect's third parameter. A non-square texture
+stretches a UV circle. Scale the coordinates about the center to compensate.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

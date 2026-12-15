@@ -7,6 +7,8 @@ mod colors;
 mod math;
 #[path = "procedural_tests.rs"]
 mod procedural;
+#[path = "shape_tests.rs"]
+mod shapes;
 #[path = "spatial_tests.rs"]
 mod spatial;
 
@@ -85,18 +87,26 @@ fn wire_insertion_wraps_the_receiving_expression_once() {
     assert!(insert("float f(float sin){return sin;}", "sin", "sin").is_err());
 }
 
+// Keep the operand distinct from catalog defaults and coordinate probes.
+// For instance, Pixel Lines uses 0.25 in one endpoint independently of Width.
+fn probe_fixture(ty: &str, stage: &str) -> (String, String) {
+    let (source, target) = fixture(ty, stage);
+    let operand = target.replace("0.25", "0.314159");
+    (source.replace(target, &operand), operand)
+}
+
 #[test]
 fn catalog_wire_inputs_accept_the_output_type_and_preserve_the_operand() {
     for op in operations().iter().filter(|op| op.wire_input.is_some()) {
         assert!(!op.constant);
         assert_eq!(op.outputs.len(), 1);
-        let (source, operand) = fixture(op.outputs[0].ty, op.stage);
-        let text = insert(&source, operand, op.id).unwrap_or_else(|e| panic!("{}: {e}", op.id));
+        let (source, operand) = probe_fixture(op.outputs[0].ty, op.stage);
+        let text = insert(&source, &operand, op.id).unwrap_or_else(|e| panic!("{}: {e}", op.id));
         // Helpers may legitimately use the same literal (e.g. a quarter
         // wavelength). Count only the uses inside the original entry point.
         let entry = source.split_once('{').unwrap().0;
         let body = text.split_once(entry).unwrap().1;
-        assert_eq!(body.matches(operand).count(), 1, "{}: {text}", op.id);
+        assert_eq!(body.matches(&operand).count(), 1, "{}: {text}", op.id);
         assert!(!shader_graph(&text, None).unwrap().incomplete);
     }
 }
@@ -349,6 +359,8 @@ fn catalog_love_readback() {
                 _ if op.category == "Pattern" => 1.0,
                 "halftoneMono" => 0.5,
                 "halftoneColor" => 1.0,
+                "pixelPoint" | "pixelPointGrid" | "pixelRay" | "pixelRays" | "pixelLine"
+                | "pixelLines" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -394,6 +406,7 @@ fn catalog_love_readback() {
             "-- PRINT",
             include_str!("../../../../examples/features/src/assets/screen-print.glsl"),
         )
+        .replace("-- PIXEL MASKS", include_str!("pixel.glsl"))
         .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))
         .replace(

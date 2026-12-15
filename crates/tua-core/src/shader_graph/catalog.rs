@@ -263,6 +263,14 @@ fn build() -> Vec<Operation> {
     add("patternWhirl", "Whirl", "Pattern", "pixel", "UV:vec2=uv,Widths:vec2=30.0,Whirl:float=80.0", "Mask");
     add("halftoneMono", "Halftone Mono", "Halftone", "pixel", "Base:float=0.5,UV:vec2=uv,Offset:vec2=0.01 0.0,Scale:float=1.0,Mode", "Mask");
     add("halftoneColor", "Halftone Color", "Halftone", "pixel", "Color:vec4=1.0,UV:vec2=uv,Offset R:vec2=0.01 0.0,Offset G:vec2=0.00866 0.005,Offset B:vec2=0.005 0.00866,Scale:float=1.0,Mode", "RGBA:vec4");
+    add("pixelPoint", "Pixel Point", "Pixel Perfect", "pixel", "UV:vec2=uv,Position:vec2=0.5", "Mask");
+    add("pixelPointGrid", "Pixel Point Grid", "Pixel Perfect", "pixel", "UV:vec2=uv,Position:vec2=0.5,Width:float=0.1", "Mask");
+    add("pixelRay", "Pixel Ray", "Pixel Perfect", "pixel", "UV:vec2=uv,Position:vec2=0.5,Direction:vec2=1.0 0.0", "Mask");
+    add("pixelRays", "Pixel Rays", "Pixel Perfect", "pixel", "UV:vec2=uv,Position:vec2=0.5,Direction:vec2=1.0 0.0,Width:float=0.1", "Mask");
+    add("pixelLine", "Pixel Line", "Pixel Perfect", "pixel", "UV:vec2=uv,A:vec2=0.2 0.25,B:vec2=0.8 0.75", "Mask");
+    add("pixelLines", "Pixel Lines", "Pixel Perfect", "pixel", "UV:vec2=uv,A:vec2=0.2 0.25,B:vec2=0.8 0.75,Width:float=0.1", "Mask");
+    add("pixelCircle", "Pixel Circle", "Pixel Perfect", "pixel", "UV:vec2=uv,Center:vec2=0.5,Radius:float=0.35", "Mask");
+    add("pixelPolygon", "Pixel Polygon", "Pixel Perfect", "pixel", "UV:vec2=uv,Center:vec2=0.5,Radius:float=0.35,Sides:float=6.0,Angle", "Mask");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

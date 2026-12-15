@@ -14,6 +14,7 @@ static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     for code in [
         include_str!("color.glsl"),
         include_str!("composite.glsl"),
+        include_str!("pixel.glsl"),
         include_str!("halftone.glsl"),
         include_str!("pattern.glsl"),
         include_str!("noise.glsl"),
@@ -52,6 +53,12 @@ fn declares(node: &GraphNode, nodes: &[GraphNode]) -> bool {
                 "function_declarator" | "declarator" | "parameter_declaration"
             )
         })
+}
+
+// Dependency names can prefix other catalog names, e.g. PixelLine and
+// PixelLines. Rewrite calls only, preserving the outer declaration.
+fn bind_dependency(code: &str, id: &str, name: &str) -> String {
+    code.replace(&format!("{}(", RECIPES[id].name), &format!("{name}("))
 }
 
 fn calls_declared(recipe: &Recipe, names: &BTreeSet<&str>) -> bool {
@@ -117,7 +124,7 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
                 dependencies.get(dep).is_some_and(|names| {
                     names
                         .iter()
-                        .any(|name| expected.replace(RECIPES[dep].name, name) == actual)
+                        .any(|name| bind_dependency(&expected, dep, name) == actual)
                 })
             } else {
                 expected == actual
@@ -137,6 +144,9 @@ impl Recipe {
             }
             "tuaGradientNoise" | "tuaVoronoiCells" | "tuaTruchetTiles" => Some("simpleNoise"),
             "tuaHalftoneColor" => Some("halftoneMono"),
+            "tuaPixelPointGrid" | "tuaPixelLine" => Some("pixelPoint"),
+            "tuaPixelRays" | "tuaPixelPolygon" => Some("pixelRay"),
+            "tuaPixelLines" => Some("pixelLine"),
             "tuaFBMNoise" => Some("gradientNoise"),
             "tuaMaskedWaterDisplace" => Some("waterDisplace"),
             _ => None,
@@ -195,7 +205,7 @@ impl Definitions {
             let mut code = recipe.code.replacen(recipe.name, &name, 1);
             if let Some(dep) = recipe.dependency() {
                 let dependency = self.resolve(dep, graph, before, used)?.unwrap();
-                code = code.replace(RECIPES[dep].name, &dependency);
+                code = bind_dependency(&code, dep, &dependency);
             }
             self.code.push(code);
             name

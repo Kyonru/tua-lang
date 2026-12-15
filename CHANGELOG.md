@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add eight Pixel Perfect masks for single pixels, grids, lines, circles and polygons.
+
 - Explore animated wave masks and dot spacing with the `love build --print` shader example.
 
 - Add monochrome and RGB halftone screens with separate channel orientations and preserved alpha.

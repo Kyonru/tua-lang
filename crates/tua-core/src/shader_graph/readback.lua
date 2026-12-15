@@ -191,6 +191,81 @@ local function checkPrint(sprite)
     print("Screen-print motion and dot spacing passed")
 end
 
+-- Compare entire binary masks, including the unlit background. Using a
+-- non-square viewport catches signs and UV/pixel units that a center misses.
+local function checkPixelMasks(sprite)
+    local definitions = [==[-- PIXEL MASKS]==]
+    local function render(w, h, expression)
+        local source = definitions .. "\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return vec4(" .. expression .. "); }"
+        for _, mobile in ipairs({false, true}) do
+            local valid, message = love.graphics.validateShader(mobile, source)
+            assert(valid, message)
+        end
+        local canvas = love.graphics.newCanvas(w, h)
+        love.graphics.setCanvas(canvas)
+        love.graphics.setShader(love.graphics.newShader(source))
+        love.graphics.draw(sprite, 0, 0, 0, w, h)
+        love.graphics.setShader()
+        love.graphics.setCanvas()
+        return canvas:newImageData()
+    end
+    local function assertMask(w, h, expression, expected)
+        local image = render(w, h, expression)
+        for y = 0, h - 1 do
+            for x = 0, w - 1 do
+                local value = image:getPixel(x, y)
+                assert(value == (expected(x, y) and 1 or 0), ("%s at %d,%d got %f"):format(expression, x, y, value))
+            end
+        end
+    end
+    local function single(x, y)
+        return x == 2 and y == 1
+    end
+    assertMask(16, 8, "tuaPixelPoint(uv, vec2(0.15625, 0.1875))", single)
+    assertMask(16, 8, "tuaPixelPoint(vec2(1.0 - uv.x, uv.y), vec2(0.84375, 0.1875))", single)
+    assertMask(16, 8, "tuaPixelLine(uv, vec2(0.15625, 0.1875), vec2(0.15625, 0.1875))", single)
+    -- A point on a boundary must have one owner, even if the target
+    -- backend reverses the screen Y axis.
+    local edge = render(16, 8, "tuaPixelPoint(uv, vec2(0.5))")
+    local count = 0
+    for y = 0, 7 do
+        for x = 0, 15 do
+            count = count + edge:getPixel(x, y)
+        end
+    end
+    assert(count == 1, "a point on a pixel corner must light one pixel")
+    assertMask(16, 8, "tuaPixelPointGrid(uv, vec2(0.15625, 0.1875), 0.25)", function(x, y)
+        return x % 4 == 2 and y % 2 == 1
+    end)
+    assertMask(16, 8, "tuaPixelRay(uv, vec2(0.15625, 0.1875), vec2(1.0, 0.0))", function(_, y)
+        return y == 1
+    end)
+    assertMask(16, 8, "tuaPixelRay(uv, vec2(0.5), vec2(0.0))", function()
+        return false
+    end)
+    assertMask(16, 8, "tuaPixelRays(uv, vec2(0.15625, 0.1875), vec2(0.0, -1.0), 0.25)", function(x)
+        return x % 4 == 2
+    end)
+    assertMask(16, 8, "tuaPixelLine(uv, vec2(0.40625, 0.8125), vec2(0.09375, 0.1875))", function(x, y)
+        return x == y and x >= 1 and x <= 6
+    end)
+    assertMask(16, 8, "tuaPixelLines(uv, vec2(0.15625, 0.1875), vec2(0.78125, 0.1875), 0.25)", function(x, y)
+        return x >= 2 and x <= 12 and y % 2 == 1
+    end)
+    assertMask(16, 16, "tuaPixelCircle(uv, vec2(0.5), 0.25)", function(x, y)
+        local a, b = math.abs(x - 7.5), math.abs(y - 7.5)
+        return (math.max(a, b) - 0.5)^2 + math.min(a, b)^2 < 16
+            and (math.max(a, b) + 0.5)^2 + math.min(a, b)^2 >= 16
+    end)
+    assertMask(16, 16, "tuaPixelPolygon(uv, vec2(0.5), 0.21875, 4.0, 0.0)", function(x, y)
+        return math.max(math.abs(x - 7.5), math.abs(y - 7.5)) == 3.5
+    end)
+    assertMask(16, 16, "tuaPixelPolygon(uv, vec2(0.5), 0.22, 4.0, 45.0)", function(x, y)
+        return math.abs(x - 7.5) + math.abs(y - 7.5) == 5
+    end)
+    print("Pixel Perfect binary masks passed")
+end
+
 local function check()
     local white = love.image.newImageData(1, 1)
     white:setPixel(0, 0, 1, 1, 1, 1)
@@ -201,6 +276,7 @@ local function check()
     checkSpatial()
     checkTiles()
     checkPrint(sprite)
+    checkPixelMasks(sprite)
     local failures = 0
     for _, case in ipairs(cases) do
         local name, expected, source = unpack(case)
