@@ -67,6 +67,7 @@ fn build() -> Vec<Operation> {
                 }));
                 Port {
                     id: if output && !spec.contains(',') { "out".into() } else { match label {
+                        "Diff A-B" => "diff".into(),
                         "UV - .5" => "centered".into(),
                         "+Angle" => "plus".into(), "-Angle" => "minus".into(), "Opposite +Angle" => "oppositeplus".into(),
                         _ => label.replace(' ', "").to_ascii_lowercase(),
@@ -277,6 +278,8 @@ fn build() -> Vec<Operation> {
     add("sDFPolygon", "SDF Polygon", "SDF", "pixel", "UV:vec2=uv,Position:vec2=0.5,Radius:float=0.25,Sides:float=6.0,Corner R", "SDF");
     add("sDFSample", "SDF Sample", "SDF", "pixel", "SDF,Offset", "Mask");
     add("sDFSampleStrip", "SDF Sample Strip", "SDF", "pixel", "SDF,Min:float=-0.05,Max:float=0.05", "Mask");
+    add("sDFBoolean", "SDF Boolean", "SDF", "any", "A,B", "Union,Intersect,Diff A-B");
+    add("sDFSoftBoolean", "SDF Soft Boolean", "SDF", "any", "A,B,Smooth:float=0.1", "Union,Intersect,Diff A-B");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

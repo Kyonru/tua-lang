@@ -750,6 +750,17 @@ shape outward by Corner R and round its corners.
 limits give an empty mask. Both samplers estimate coverage across a screen
 pixel, including narrow strips between sample centers.
 
+### Combining distance fields
+
+Connect two signed distances to **SDF Boolean** or **SDF Soft Boolean**.
+**Union** includes either shape, **Intersect** keeps their overlap and
+**Diff A-B** cuts B out of A. These outputs are still distances. Connect
+them to **SDF Sample** for a fill or **SDF Sample Strip** for an outline.
+Reusing several outputs shares one call.
+
+Soft Boolean rounds the join within the Smooth distance. Zero or negative
+Smooth gives the exact hard result. Swap A and B to reverse the cut.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

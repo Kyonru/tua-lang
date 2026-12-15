@@ -148,6 +148,7 @@ impl Recipe {
             "tuaPixelPointGrid" | "tuaPixelLine" => Some("pixelPoint"),
             "tuaPixelRays" | "tuaPixelPolygon" => Some("pixelRay"),
             "tuaPixelLines" => Some("pixelLine"),
+            "tuaSDFSoftBoolean" => Some("sDFBoolean"),
             "tuaFBMNoise" => Some("gradientNoise"),
             "tuaMaskedWaterDisplace" => Some("waterDisplace"),
             _ => None,

@@ -44,3 +44,21 @@ float tuaSDFSampleStrip(float sdf, float low, float high)
     float finish = clamp(0.5 + (sdf - high) / pixel, 0.0, 1.0);
     return max(start - finish, 0.0);
 }
+
+float tuaSDFBoolean(float a, float b, out float intersection, out float difference)
+{
+    intersection = max(a, b);
+    difference = max(a, -b);
+    return min(a, b);
+}
+
+float tuaSDFSoftBoolean(float a, float b, float smoothing, out float intersection, out float difference)
+{
+    float merged = tuaSDFBoolean(a, b, intersection, difference);
+    if (smoothing <= 0.0) return merged;
+    vec2 weight = max(vec2(0.0), 1.0 - abs(vec2(a - b, a + b)) / smoothing);
+    vec2 blend = 0.25 * smoothing * weight * weight;
+    intersection += blend.x;
+    difference += blend.y;
+    return merged - blend.x;
+}

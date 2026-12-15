@@ -45,6 +45,32 @@ pub(super) fn fixtures(out: &mut String) {
     use super::math::check;
     check(
         out,
+        "sDFBoolean",
+        "
+        float i;
+        float d;
+        float u = tuaSDFBoolean(-0.3, 0.2, i, d);
+        bool first = u == -0.3 && i == 0.2 && d == -0.2;
+        u = tuaSDFBoolean(-0.2, -0.3, i, d);
+        return first && u == -0.3 && i == -0.2 && d == 0.3;",
+    );
+    check(
+        out,
+        "sDFSoftBoolean",
+        "
+        float i;
+        float d;
+        float u = tuaSDFSoftBoolean(0.0, 0.0, 0.4, i, d);
+        bool rounded = u == -0.1 && i == 0.1 && d == 0.1;
+        u = tuaSDFSoftBoolean(-0.2, 0.2, 0.4, i, d);
+        bool cut = u == -0.2 && i == 0.2 && abs(d + 0.1) < 0.00001;
+        u = tuaSDFSoftBoolean(-0.25, -0.15, 0.4, i, d);
+        bool blend = abs(u + 0.30625) < 0.00001 && abs(i + 0.09375) < 0.00001 && d == 0.15;
+        u = tuaSDFSoftBoolean(-0.2, -0.2, 0.0, i, d);
+        return rounded && cut && blend && u == -0.2 && i == -0.2 && d == 0.2;",
+    );
+    check(
+        out,
         "sDFLine",
         "
         return abs(tuaSDFLine(vec2(0.3, 0.9), 0.3, 0.2) + 0.1) < 0.00001
@@ -127,6 +153,51 @@ fn shape_and_sampler_reopen_as_separate_editable_calls() {
                         == Some(id))),
                 "{id}"
             );
+        }
+    }
+}
+
+#[test]
+fn boolean_fanout_binds_three_results_once_and_recovers_the_selected_channels() {
+    for (id, name) in [
+        ("sDFBoolean", "tuaSDFBoolean"),
+        ("sDFSoftBoolean", "tuaSDFSoftBoolean"),
+    ] {
+        let chain = json!({"root":{"from":"draft-rgb","output":"out"},"nodes":[
+            {"id":"draft-dist","operation":id,"values":{"a":"-0.2","b":"0.3"}},
+            {"id":"draft-rgb","operation":"combine4","links":{
+                "r":{"from":"draft-dist","output":"union"},
+                "g":{"from":"draft-dist","output":"intersect"},
+                "b":{"from":"draft-dist","output":"diff"}
+            }}
+        ]});
+        for stage in ["pixel", "vertex"] {
+            let (src, target) = fixture("vec4", stage);
+            let text = apply(&src, target, chain.clone()).unwrap();
+            assert_eq!(
+                text.matches(&format!("{name}(-0.2, 0.3,")).count(),
+                1,
+                "{text}"
+            );
+            let graph = shader_graph(&text, None).unwrap();
+            let call = graph
+                .nodes
+                .iter()
+                .position(|n| {
+                    n.callee.is_some_and(|i| {
+                        graph.nodes[i].function.as_ref().unwrap().operation == Some(id)
+                    })
+                })
+                .unwrap();
+            for index in 0..3 {
+                assert!(
+                    graph
+                        .nodes
+                        .iter()
+                        .any(|n| n.result_source == Some((call, index)) && n.socket.is_some()),
+                    "{id} {stage} channel {index}"
+                );
+            }
         }
     }
 }

@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Combine signed distances with independent union, intersection and A-minus-B outputs on hard and smooth Boolean nodes.
+
 - Add signed distance fields for lines, circles, rectangles and polygons, with filtered fill and strip masks.
 
 - Add eight Pixel Perfect masks for single pixels, grids, lines, circles and polygons.

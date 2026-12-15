@@ -361,6 +361,7 @@ fn catalog_love_readback() {
                 "halftoneColor" => 1.0,
                 "pixelPoint" | "pixelPointGrid" | "pixelRay" | "pixelRays" | "pixelLine"
                 | "pixelLines" => 1.0,
+                "sDFSoftBoolean" if output.id != "union" => 0.025,
                 "sDFSample" => 0.5,
                 "sDFSampleStrip" => 1.0,
                 "maskRange" => 0.5,
