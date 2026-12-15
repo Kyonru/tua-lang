@@ -177,7 +177,7 @@ export function createCanvas(element, actions) {
   let pendingReveal;
   let activeId;
   let mounted = false;
-  function focus(id, center, moveFocus = true) {
+  function focus(id, center, moveFocus = true, zoom) {
     const button = element.querySelector('[data-node="' + CSS.escape(id) + '"]');
     if (moveFocus) button?.focus({ preventScroll: true });
     if (!api) return;
@@ -187,7 +187,7 @@ export function createCanvas(element, actions) {
         rect.top < bounds.top || rect.bottom > bounds.bottom) {
       const node = api.getNode(id);
       if (!node) return;
-      api.setCenter(node.position.x + node.width / 2, node.position.y + node.height / 2, { zoom: api.getZoom() });
+      api.setCenter(node.position.x + node.width / 2, node.position.y + node.height / 2, { zoom: zoom ?? api.getZoom() });
       if (!button && moveFocus) requestAnimationFrame(() => {
         if (activeId === id) element.querySelector('[data-node="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
       });
@@ -341,6 +341,7 @@ export function createCanvas(element, actions) {
     zoomIn: () => api?.zoomIn(),
     zoomOut: () => api?.zoomOut(),
     reset: () => api?.zoomTo(1),
+    focusSelection: () => activeId && focus(activeId, true, true, 1),
     center: (id, moveFocus) => focus(id, true, moveFocus),
     fit: () => api?.fitView({ padding: 0.12, maxZoom: 1.1 }),
   };

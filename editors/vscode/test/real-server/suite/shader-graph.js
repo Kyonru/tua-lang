@@ -1272,6 +1272,8 @@ async function verifyShaderGraph(fixtures) {
         document.querySelector("[aria-label='Add Float Constant at center']").click();
       })()`);
       await Promise.all(splits.map(view => waitFor(() => contains(view, "Float Constant"), "draft in both splits")));
+      assert(await left.evaluate(`document.getElementById("palette").hidden ||
+        document.getElementById("graph").clientWidth >= 300`), "leave space to edit the placed draft");
       await editValue(left, "0.0", "0.125", "Enter");
       await waitFor(() => right.evaluate("document.querySelector('.draft input')?.value === '0.125'"), "other split receives the draft value");
       await right.evaluate("document.querySelector('.draft button').click()");

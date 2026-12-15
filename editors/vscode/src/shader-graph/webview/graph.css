@@ -19,6 +19,26 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   --xy-connectionline-stroke: var(--vscode-textLink-foreground);
   --xy-attribution-background-color: var(--vscode-editor-background);
 }
+#focus-selection {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  right: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 5px;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  box-shadow: 0 1px 5px var(--vscode-widget-shadow);
+}
+#focus-selection:hover { background: var(--vscode-button-hoverBackground); }
+/* Keep the port geometry and the keyboard's active field intact in overview. */
+#graph.overview .node:not(:hover, :focus-within) :is(.port, .out, .scalar, .color-row) {
+  opacity: 0;
+  pointer-events: none;
+}
+#graph.overview .node strong { font-size: 18px; line-height: 21px; }
+#graph.overview .react-flow__edge-path { vector-effect: non-scaling-stroke; }
 #graph .structure { opacity: .48; }
 #graph .shared { --xy-edge-stroke: var(--vscode-charts-green, #44c999); --xy-edge-stroke-width: 2.5; }
 #graph .react-flow__minimap {

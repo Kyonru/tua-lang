@@ -431,6 +431,13 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
   });
   return {
     update,
+    makeRoom() {
+      if (!panel.hidden && !context && graph.clientWidth < 300) {
+        show(false);
+        return true;
+      }
+      return false;
+    },
     restore(names) {
       for (const name of names || []) closed.add(name);
       update();

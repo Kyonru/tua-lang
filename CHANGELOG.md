@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Choose **Focus selection** in a zoomed-out Shader Graph to center the node
+  at 100%. Tight splits make room for the node by closing the docked palette
+  when you focus a selection or place a draft.
+
 - Hide connections that would create a cycle or carry a vertex-only or
   fragment-only value through a chain into the wrong shader stage.
 

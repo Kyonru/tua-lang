@@ -503,6 +503,47 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       "vec2 tuaWire1 = vec2(0.0);\r\n    float a = signalA(tuaWire1.y);"));
     await screenshot("narrow");
     await undo(baseline, "signalA(x)");
+    // Reproduce the overview audit at wide, stacked and tight split widths.
+    // Even when the two endpoints cannot fit, the focused port menu must work.
+    const widths = [];
+    for (const size of [0.64, 0.46, 0.34, 0.253]) {
+      await vscode.commands.executeCommand("vscode.setEditorLayout", {
+        orientation: 0, groups: [{ size: 1 - size }, { size }],
+      });
+      await frames();
+      if (await run("return document.querySelector('#palette').hidden")) await click("#show-palette");
+      await run("document.querySelector('[data-builtin=Cosine]').click()");
+      await click("#fit");
+      await wait("!document.querySelector('#focus-selection').hidden", "readable action in overview");
+      const beforeFocus = await run(`
+        return [innerWidth, document.querySelector("#graph").clientWidth];
+      `);
+      widths.push(beforeFocus);
+      await click("#focus-selection");
+      await wait("document.querySelector('#zoom-reset').textContent === '100%'", "focus at editing scale");
+      await frames();
+      assert.equal(await run("return document.querySelector('#palette').hidden"), beforeFocus[1] < 300);
+      assert(await run(`
+        const card = document.querySelector('[data-builtin=Cosine][aria-pressed=true]');
+        const graph = document.querySelector('#graph').getBoundingClientRect();
+        const rect = card?.getBoundingClientRect();
+        return rect && Math.abs(rect.left + rect.width / 2 - graph.left - graph.width / 2) < 2
+          && card.querySelector('.target').getBoundingClientRect().width >= 14
+          && document.activeElement === card;
+      `), "center the selected card with a keyboard focus and a full-size handle");
+      await click(cosine + " .target");
+      await browser.send("Input.insertText", { text: "Connect · " });
+      const row = await run(`
+        return [...document.querySelectorAll("#wire-menu section button")]
+          .findIndex(item => item.textContent.endsWith(" · X"));
+      `);
+      assert(row >= 0, "UV X is offered for Cosine");
+      await click("#wire-menu section button:nth-of-type(" + (row + 1) + ")");
+      await waitFor(() => wave.getText() === baseline.replace("cos(y)", "cos(uv.x)"), "connect from focused port");
+      await undo(baseline, "cos(y)");
+    }
+    console.log("SHADER_GRAPH_OVERVIEW passed Fit, focus, UV X connection and undo", JSON.stringify(widths));
+    if (!await run("return document.querySelector('#palette').hidden")) await click("#close-palette");
     await click("#close-inspector");
     await undo(original.toString(), "0.01");
     assert(!wave.isDirty);

@@ -164,7 +164,11 @@ restores GLSL, including the copied chain in the example above.
 
 ### Navigate the graph
 
-Scroll to zoom or choose **Fit** to see the full graph.
+Scroll to zoom or choose **Fit** to see the full graph. At low zoom the
+overview simplifies cards while keeping the wires and sockets visible.
+Select a node and choose **Focus selection** to center it at 100% for editing.
+If the canvas is narrower than 300 pixels, focusing or placing a draft also
+closes the docked palette. Reopen it with Shift+A.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.
 From the text editor, run **Tua: Open Shader Graph** to reveal the node at the

@@ -3,6 +3,8 @@
 
 const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
+const focusSelection = document.getElementById("focus-selection");
+let canvasZoom = 1;
 const { createCanvas } = require("./canvas.jsx");
 const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth, portY } = require("./projection");
 const { draftMove } = require("../drafts");
@@ -444,6 +446,7 @@ function render(reveal, changingScope = false, placed) {
     && [...selection].every(id => shown.has(id));
   if (!keep) setSelection(target ? [target.id] : []);
   selected = target;
+  focusSelection.hidden = !target || canvasZoom >= 0.7;
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   restoredView = undefined;
@@ -452,7 +455,10 @@ function render(reveal, changingScope = false, placed) {
     if (placed) {
       // Opening the Inspector can shrink the palette and move the canvas.
       // Keep the newly placed card at the pointer in screen coordinates.
-      canvas.preserveOrigin(() => showInspector(true));
+      canvas.preserveOrigin(() => {
+        showInspector(true);
+        palette.makeRoom();
+      });
       requestAnimationFrame(() => graph.querySelector('[data-node="' + CSS.escape(placed) + '"]')?.focus({ preventScroll: true }));
     }
     if (changingScope) requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -591,6 +597,9 @@ const canvas = createCanvas(graph, {
     send("layout", { id, documentVersion: version, x: clamp(x), y: clamp(y) });
   },
   zoom(value) {
+    canvasZoom = value;
+    graph.classList.toggle("overview", value < 0.45);
+    focusSelection.hidden = value >= 0.7 || !selected;
     document.getElementById("zoom-reset").textContent = Math.round(value * 100) + "%";
   },
   remember({ x, y, zoom }) {
@@ -680,6 +689,11 @@ document.getElementById("zoom-out").onclick = canvas.zoomOut;
 document.getElementById("zoom-in").onclick = canvas.zoomIn;
 document.getElementById("zoom-reset").onclick = canvas.reset;
 document.getElementById("fit").onclick = canvas.fit;
+focusSelection.onclick = () => {
+  // Wait for React Flow's resize observer before centering in the wider pane.
+  if (palette.makeRoom()) requestAnimationFrame(() => requestAnimationFrame(canvas.focusSelection));
+  else canvas.focusSelection();
+};
 preview.addEventListener("close", () => send(preview.returnValue === "apply" ? "confirmMacro" : "cancelMacro"));
 
 window.addEventListener("message", ({ data }) => {
