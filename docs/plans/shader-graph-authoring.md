@@ -303,6 +303,13 @@ The LÖVE tests check signed math before framebuffer clamping, unit rotations,
 tile boundaries and seeded values. The example also checks the color of each
 tile across a 16 × 16 render. Random values may vary between graphics drivers.
 
+**Batch D implemented.** The [screen-print example](../shaders.md#screen-print-example)
+combines Noise, Pattern and Halftone. Palette and reopen checks cover
+15 nodes and 17 outputs. Render checks exercise square, triangular and
+hexagonal tiles, scrolling, fractional pixel coverage, RGB screen
+orientation, preserved alpha and repeatable frames at the same time.
+LÖVE validates desktop and GLES shaders and renders on the host backend.
+
 Complete each batch independently. Begin with operations needed by the next
 preset batch, then finish the remaining rows in that family. Reuse supported
 built-ins and helper definitions. Check helper identity and collisions before

@@ -1012,6 +1012,11 @@ Atlas as a separate Image input in the palette.
 [seeded random values](shaders.md#seeded-random-values) work in both
 shader stages. Symmetry operations use the pixel stage. Tiling Symmetry
 exposes local UV, cell index and cell position on the same call.
+[Noise, Pattern and Halftone](shaders.md#screen-print-example) are pixel
+operations. Truchet Tiles uses a vec2 return and two float outputs for
+Index and Mask. FBM Noise reuses Gradient Noise and Simple Noise. Halftone
+Color reuses Halftone Mono. Recognition checks each dependency, including
+its body and the spelling used at the call site.
 Multiple results use the return value and typed `out` arguments. A result
 with `storage` points to its local declarator in this snapshot. Compact
 view folds standalone storage into the matching socket. Syntax keeps it visible. Its `love` metadata
