@@ -45,7 +45,7 @@ function endpoints(entries, nodes, version) {
       inputs.set(id, { id, type, stage: input.socket?.stage || "any", node: input, inlineOwner: inline ? node.id : undefined, name: name + " · " + label });
     }
   }
-  return { inputs, outputs };
+  return { inputs, outputs, trace };
 }
 
 function compatible(a, b, bridge = false) {

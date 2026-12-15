@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Wire insertion checks the shader stage of retained inputs before
+  highlighting or changing a draft connection.
+
 - **Show uses**, Rename and Demote now recognize boolean externs used
   directly in an `if` condition.
 

@@ -1543,3 +1543,39 @@ test("inline commits follow the same syntax path after an exact acknowledgement 
   assert.equal(sent.length, 3);
   assert(!edits.pending);
 });
+
+test("a moving Add inherits the stage of its retained B input before highlight and insertion", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const { endpoints } = require("../../src/shader-graph/webview/connections");
+  const { wireTarget } = require("../../src/shader-graph/webview/wire-drop");
+  const drafts = new Drafts();
+  const port = id => ({ id, type: "vec4" });
+  const op = (id, stage, ...inputs) => ({ id, stage, inputs: inputs.map(port), outputs: [port("out")] });
+  const add = { ...op("add", "any", "a", "b"), wireInput: "a" };
+  drafts.configure([add, op("tint", "pixel"), op("position", "vertex"), op("wave", "vertex", "pos")]);
+  const place = operation => drafts.change({ type: "place", operation, x: 0, y: 0 });
+  const from = place("add");
+  const target = place("wave");
+  const position = place("position");
+  const wire = (from, target, input) => drafts.wire({ from, target, input, output: "out",
+    documentVersion: 1, epoch: drafts.epoch }, []);
+  wire(position, target, "pos");
+  wire(place("tint"), from, "b");
+  const edge = { source: position, target, targetHandle: target + ":pos" };
+  const hit = () => wireTarget(edge, endpoints([...drafts.items.values()].map(card => ({
+    node: { ...card, op: drafts.catalog.get(card.operation) },
+  })), [], 1), { ...add, movingId: from });
+  const drop = () => drafts.insertWire({ operation: "add", from, target, input: "pos",
+    epoch: drafts.epoch, revision: drafts.items.get(from).revision, documentVersion: 1, x: 15, y: 30 }, []);
+  const before = JSON.stringify([...drafts.items]);
+  const epoch = drafts.epoch;
+  assert.equal(hit(), undefined);
+  assert.throws(drop, /matching/);
+  assert.equal(JSON.stringify([...drafts.items]), before);
+  assert.equal(drafts.epoch, epoch);
+  wire(position, from, "b");
+  assert(hit());
+  assert.equal(drop(), from);
+  assert.equal(drafts.items.get(from).links.b.from, position);
+  assert.equal(drafts.items.get(target).links.pos.from, from);
+});

@@ -1,6 +1,6 @@
 "use strict";
 
-const { draftConstraints, stageMatches } = require("./draft-constraints");
+const { draftConstraints, stageMatches, insertionMatches } = require("./draft-constraints");
 
 // View-only cards live for the shared TextDocument's lifetime. The server
 // supplies signatures. Source endpoints expire on *any* document change.
@@ -122,6 +122,11 @@ class Drafts {
     this.epoch++;
   }
 
+  constraints(nodes, documentVersion) {
+    const cards = [...this.items.values()].map(card => ({ ...card, op: this.catalog.get(card.operation) }));
+    return draftConstraints(cards, nodes, documentVersion);
+  }
+
   wire({ from, output, target, input, epoch, documentVersion }, nodes) {
     this.check(epoch);
     const dest = this.items.get(target);
@@ -133,8 +138,7 @@ class Drafts {
     const type = def ? def.outputs.find(p => p.id === output)?.type
       : sourceOutputs(authored).find(p => p.id === output)?.type;
     if (!port || op.constant || type !== port.type) throw Error("Choose a matching socket.");
-    const cards = [...this.items.values()].map(card => ({ ...card, op: this.catalog.get(card.operation) }));
-    const trace = draftConstraints(cards, nodes, documentVersion);
+    const trace = this.constraints(nodes, documentVersion);
     const origin = trace(from);
     if (origin.upstream.has(target)) throw Error("This wire would create a cycle.");
     if (!stageMatches(origin.stage, trace(target, input).stage)) throw Error("Different shader stages or stale inputs.");
@@ -214,10 +218,9 @@ class Drafts {
     if (!link?.from || (link.documentVersion != null && link.documentVersion !== documentVersion)) {
       throw Error("Choose a current draft wire.");
     }
-    const stage = this.catalog.get(this.items.get(link.from)?.operation)?.stage
-      || nodes.find(n => n.id === link.from)?.socket?.stage || "any";
+    const trace = this.constraints(nodes, documentVersion);
     if (!op?.wireInput || op.outputs[0].type !== port.type ||
-        (op.stage !== "any" && [stage, receiver.stage].some(s => s !== "any" && s !== op.stage))) {
+        !insertionMatches(op, trace(link.from).stage, trace(target, input).stage, trace, message.from)) {
       throw Error("Choose an operation matching this wire.");
     }
     // A subdivision keeps both validated endpoints, including the original

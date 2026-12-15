@@ -1,5 +1,6 @@
 "use strict";
 
+const { insertionMatches } = require("../draft-constraints");
 const { sameWire } = require("./trace");
 const { previewId } = require("./code-preview");
 
@@ -24,7 +25,7 @@ function wireTarget(edge, sockets, operation) {
       return input.node.socket?.owner > operation.helperIndex && operation.wireType === input.type ? source : undefined;
     }
     if (!operation.wireInput || operation.outputs[0].type !== input.type) return;
-    if (operation.stage !== "any" && [source.stage, input.stage].some(stage => stage !== "any" && stage !== operation.stage)) return;
+    if (!insertionMatches(operation, source.stage, input.stage, sockets.trace, operation.movingId)) return;
   }
   return source;
 }

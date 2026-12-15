@@ -18,7 +18,7 @@ function draftConstraints(cards, nodes, version) {
       consumers.get(from).add(card.id);
     }
   }
-  function trace(id, replacing) {
+  function trace(id, replacing, moving = false) {
     const upstream = new Set();
     const stages = new Set();
     let unresolved = false;
@@ -33,12 +33,12 @@ function draftConstraints(cards, nodes, version) {
         if (link.missing) {
           unresolved = true;
         } else if (version != null && link.documentVersion != null && version !== link.documentVersion) {
-          if (replacing == null) stages.add("stale");
+          if (replacing == null || moving) stages.add("stale");
         } else visit(link.from);
       }
     }
     visit(id);
-    if (replacing != null) {
+    if (replacing != null && !moving) {
       const downstream = new Set([id]);
       for (const key of downstream) {
         for (const user of consumers.get(key) || []) {
@@ -53,4 +53,11 @@ function draftConstraints(cards, nodes, version) {
   return trace;
 }
 
-module.exports = { draftConstraints, stageMatches };
+// The old primary input and former consumers stay behind on a move.
+// Retained secondary inputs still constrain both ends of the new wire.
+function insertionMatches(op, from, to, trace, movingId) {
+  const stage = movingId == null ? op.stage : trace(movingId, op.wireInput, true).stage;
+  return stageMatches(from, to) && stageMatches(stage, from) && stageMatches(stage, to);
+}
+
+module.exports = { draftConstraints, stageMatches, insertionMatches };
