@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Run the built feature tour with `love build --wave` to see ShaderScan
+  animate a textured image and compare wave edits.
+
 - Framing a branch in a narrow Shader Graph split keeps Restore view
   and the canvas tools clear of the palette buttons.
 

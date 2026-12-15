@@ -4,6 +4,7 @@
 -- build/assets, so this same path works in source and generated games.
 local shaders = ShaderScan.new()
 local elapsed = 0
+local player: Image? = nil
 
 -- Restore uniforms on the compiled candidate before it replaces the old shader.
 shaders.on_compiled = function(
@@ -18,6 +19,8 @@ shaders.on_compiled = function(
 end
 
 local function load()
+  -- The wave offsets texture coordinates, so use an image with visible detail.
+  player = image "assets/player.png"
   -- Run Open Shader Graph on this path to edit the saved shader alongside its source.
   shaders:load_shader("wave", "assets/wave.glsl")
 end
@@ -33,11 +36,15 @@ end
 
 local function draw()
   local wave = shaders.s.wave
-  if not wave then
+  local texture = player
+  if not wave or not texture then
     return
   end
   love.graphics.setShader(wave)
-  love.graphics.rectangle("fill", 0, 0, 320, 180)
+  local width, height = love.graphics.getDimensions()
+  local size = math.min(width, height)
+  local scale = size / texture:getWidth()
+  love.graphics.draw(texture, (width - size) / 2, (height - size) / 2, 0, scale, scale)
   love.graphics.setShader()
 end
 

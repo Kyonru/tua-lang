@@ -213,6 +213,12 @@ The asset example includes a literal inline LÖVE shader. Its `tint` uniform
 supports completion, hover, definition, and value checking; `tua check` also
 compiles it when a shader validator is available.
 
+Run the animated wave on the player image from this directory with
+`tua build` followed by `love build --wave`. The flag starts the ShaderScan
+example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
+the demo runs to watch the texture ripple change. Try changing `0.01` to
+`0.04` for a stronger wave.
+
 To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
 [shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
 number card. Drag the `20.0` output to the multiplier's **B** input to see how
@@ -271,7 +277,8 @@ so you can also load this file from [shaders.tua](src/shaders.tua).
 For a finished version, open [wave-subgraph.glsl](src/assets/wave-subgraph.glsl)
 with Shader Graph. Choose **Open ↗** on either `tuaGain` call and edit `0.75`.
 To run it in the same ShaderScan example, change the asset path in
-[shaders.tua](src/shaders.tua) to `assets/wave-subgraph.glsl`.
+[shaders.tua](src/shaders.tua) to `assets/wave-subgraph.glsl`. Rebuild and restart with `love build --wave`.
+Compare `0.75` with `0.25` to see both the spacing and strength change.
 
 For two results, load [subgraphs.glsl](src/assets/subgraphs.glsl) in the
 same example. Click `signalA(x)`, Shift-click `cos(y)` and choose **… →

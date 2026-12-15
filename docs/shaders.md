@@ -23,6 +23,12 @@ text editor open beside the graph to follow the same unsaved document in both
 views.
 
 Try the wave shader in the [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/wave.glsl).
+From `examples/features`, run `tua build` and then `love build --wave`.
+The demo animates the player image. Save and rebuild to see ShaderScan
+reload the changed GLSL. To compare rendered frames at two times and gains,
+run `node editors/vscode/test/shader-wave-love.js` from the repository root
+after building the unmodified example.
+
 Click the `0.01` field on the number card and type `0.02`. Press Enter or
 click away to apply the edit. Escape cancels the draft. Boolean inputs have
 a true/false selector. If another view changes the shader first, the field
