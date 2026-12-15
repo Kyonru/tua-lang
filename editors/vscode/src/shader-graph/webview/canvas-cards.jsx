@@ -58,7 +58,7 @@ export function DraftCard({ data, selected, isConnectable }) {
   const output = useConnection(c => c.fromHandle?.id);
   return <div className="node draft" data-node={node.id} data-label={node.label} data-kind="draft"
     role="group" aria-label={node.label + " draft"} aria-pressed={selected} tabIndex={selected ? 0 : -1}
-    onClick={() => actions.select(node)} onKeyDown={event => {
+    onClick={event => actions.click(node, event)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter") event.currentTarget.querySelector("input, .source")?.focus();
       else if (event.key === "Delete" || event.key === "Backspace") actions.changeDraft("discard", node);

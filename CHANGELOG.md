@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Box-select Shader Graph nodes, extend selections with Shift and move a
+  group with the mouse or keyboard. Hold Space to pan.
+
 - Collapse sections in the Shader Graph Inspector, open port menus and reset
   a node's position. Inspect source lines and diagnostics together, reset an
   unapplied edit and edit draft float inputs.

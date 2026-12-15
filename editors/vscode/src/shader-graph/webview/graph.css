@@ -588,3 +588,41 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #wire-menu pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25vh; overflow: auto; }
 #wire-menu > button + button { margin-left: 8px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .draft .out { max-width: 46px; font-size: 10px; }
+
+#graph-tools {
+  position: absolute;
+  bottom: 20px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  z-index: 5;
+  padding: 3px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  background: var(--vscode-editorWidget-background);
+  border-radius: 7px;
+  box-shadow: 0 2px 6px var(--vscode-widget-shadow);
+}
+#graph-tools button {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border-radius: 4px;
+  color: var(--vscode-foreground);
+  background: transparent;
+}
+#graph-tools button:hover { background: var(--vscode-list-hoverBackground); }
+#graph-tools button[aria-pressed=true] {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+#selection-count:not(:empty) { padding-inline: 5px; font-size: 12px; }
+#graph.select-mode .react-flow__pane { cursor: crosshair; }
+.selection-box {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--vscode-focusBorder);
+  background: var(--vscode-editor-selectionBackground);
+  opacity: .65;
+  z-index: 6;
+}

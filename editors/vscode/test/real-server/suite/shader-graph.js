@@ -145,6 +145,7 @@ async function exercisePorts(view, wave, original, drag) {
   await drag(true, false, "sin(0.625)", "0.3");
   await waitFor(() => wave.getText().includes("const float tuaValue1 = sin(0.625);")
     && wave.getText().includes("mix(tuaValue1, cos(time), tuaValue1)"), "share a built-in result once");
+  await waitFor(() => contains(view, "mix(tuaValue1, cos(time), tuaValue1)"), "shared result snapshot before undo");
   if (process.env.TUA_TEST_RESULT_OUTPUT) await fs.writeFile(process.env.TUA_TEST_RESULT_OUTPUT, wave.getText());
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
@@ -391,6 +392,51 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   console.log("SHADER_GRAPH_M1 passed empty canvas, clear, canceled drag, placement, exact wire, Code Preview, undo and redo");
 }
 
+async function exerciseSelection(view, wave, original, layout, drag) {
+  const run = script => view.evaluate("(() => {" + script + "})()");
+  await run(`
+    document.getElementById("mode-select").click();
+    const pane = document.querySelector(".react-flow__pane");
+    const r = document.querySelector('.node[data-label="0.01"]').getBoundingClientRect();
+    const fire = (target, type, x, y) => target.dispatchEvent(new MouseEvent(type,
+      { view: window, bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    fire(pane, "mousedown", r.x - 1, r.y - 1);
+    fire(document, "mousemove", r.right + 1, r.bottom + 1);
+    fire(document, "mouseup", r.right + 1, r.bottom + 1);
+    document.querySelector('.node[data-label="20.0"]').dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  `);
+  await waitFor(() => run('return document.querySelectorAll(".node[aria-pressed=true]").length === 2'), "box and Shift selection");
+  const positions = async () => Object.values(JSON.parse(await fs.readFile(layout, "utf8")).positions);
+  const [before] = await positions();
+  await drag(false);
+  await waitFor(async () => {
+    const [a, b] = await positions();
+    return b && b.x > 0 && a.x === before.x + b.x && a.y === before.y + b.y;
+  }, "dragged group shares one layout delta");
+  const moved = await positions();
+  await run(`
+    const graph = document.querySelector("#graph");
+    graph.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+  `);
+  await waitFor(async () => (await positions()).every((p, i) => p.x === moved[i].x + 24), "keyboard group move");
+  assert(await run(`
+    const key = (type, target) => target.dispatchEvent(new KeyboardEvent(type, { key: " ", bubbles: true }));
+    const pan = () => document.getElementById("mode-pan").getAttribute("aria-pressed") === "true";
+    key("keydown", document.querySelector(".node input"));
+    if (pan()) return false;
+    key("keydown", document.getElementById("graph"));
+    if (!pan()) return false;
+    key("keyup", document.getElementById("graph"));
+    if (pan()) return false;
+    document.getElementById("mode-pan").click();
+    return pan();
+  `));
+  await clickNode(view, "0.01");
+  assert.equal(wave.getText(), original.toString());
+  assert.equal(wave.isDirty, false);
+  console.log("SHADER_GRAPH_W10 passed box, modifier, group drag, keyboard move, Space and input focus");
+}
+
 async function exerciseFlow(view, wave, original, layout) {
   // Drive the canvas inside its iframe so mouse coordinates match the webview.
   await view.evaluate("document.getElementById('fit').click()");
@@ -434,6 +480,7 @@ async function exerciseFlow(view, wave, original, layout) {
   }, "drag stores a position in the layout file");
   assert.equal(wave.isDirty, false);
   assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  await exerciseSelection(view, wave, original, layout, drag);
   await drag(true);
   const shared = original.toString().replace("    uv.x +=", "    const float tuaValue1 = 20.0;\r\n    uv.x +=")
     .replace("uv.y * 20.0", "uv.y * tuaValue1").replace("* 0.01", "* tuaValue1");
@@ -609,6 +656,8 @@ async function exercisePresets(view, wave, original) {
   await waitFor(() => view.evaluate("!!document.querySelector('[data-builtin=Sine]')"), "drill into wave implementation");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const source of [expected, original.toString()]) {
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus wave source for preset undo");
     await vscode.commands.executeCommand("undo");
     await waitFor(() => wave.getText() === source, "undo preset action");
   }

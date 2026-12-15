@@ -55,14 +55,14 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         actions.preview(node);
         return;
       }
-      if (event.key === "Enter" || event.key === " ") {
+      if (event.key === "Enter") {
         event.preventDefault();
         if (node.callee != null) actions.openFunction(node.callee);
         else if (event.currentTarget.querySelector(".scalar")) event.currentTarget.querySelector(".scalar").focus();
         else actions.inspect(node);
       } else actions.keyboard(event, node, index);
     }}
-    onClick={() => actions.select(node)} onDoubleClick={() => actions.source(node)}
+    onClick={event => actions.click(node, event)} onDoubleClick={() => actions.source(node)}
     onContextMenu={event => { event.preventDefault(); actions.preview(node); }}>
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
@@ -125,6 +125,7 @@ export function createCanvas(element, actions) {
   let api;
   let gestureVersion;
   let gestureRevision;
+  let dragRevision;
   let initialView;
   let pendingReveal;
   let activeId;
@@ -158,13 +159,14 @@ export function createCanvas(element, actions) {
       setNodes(model.nodes);
     }
     useLayoutEffect(() => {
-      if (focusNode) focus(active, false);
+      if (focusNode && active) focus(active, false);
     }, [active, focusNode, model]);
     return <ReactFlow
       nodes={nodes} edges={model.edges} nodeTypes={nodeTypes}
       defaultViewport={initialView} minZoom={0.1} maxZoom={2}
       onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
       onMoveEnd={(_, view) => actions.remember(view)}
+      panOnDrag={actions.pan() ? true : [1, 2]} panActivationKeyCode={null}
       deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
       nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} autoPanOnNodeFocus={false}
       edgesReconnectable={false} zoomOnDoubleClick={false} connectOnClick={false}
@@ -172,12 +174,18 @@ export function createCanvas(element, actions) {
       onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
       onNodeDragStart={(_, node) => {
         gestureVersion = node.data.documentVersion;
-        gestureRevision = node.data.node?.revision;
+        dragRevision = node.data.node?.revision;
+        gestureRevision = actions.epoch();
       }}
-      onNodeDragStop={(_, node) => {
+      onNodeDragStop={(_, node, moved) => {
+        if (moved.length > 1) {
+          const start = model.nodes.find(n => n.id === node.id).position;
+          return actions.groupMove(moved.map(n => n.id), node.position.x - start.x, node.position.y - start.y,
+            gestureVersion, gestureRevision);
+        }
         if (node.type === "code") return actions.movePreview(node.position);
         if (node.type === "draft") return actions.changeDraft("moveDraft",
-          { id: node.id, revision: gestureRevision }, node.position, gestureVersion);
+          { id: node.id, revision: dragRevision }, node.position, gestureVersion);
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
@@ -201,6 +209,7 @@ export function createCanvas(element, actions) {
     root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);
   }
   return {
+    items: () => model?.nodes || [],
     refreshPreview: () => render(false),
     point(clientX, clientY) {
       const bounds = element.getBoundingClientRect();
@@ -219,7 +228,7 @@ export function createCanvas(element, actions) {
       interactive = enabled;
       activeId = target?.id;
       model = { ...projection, version, nodes: projection.nodes.map(item => ({
-        ...item, selected: item.id === activeId, data: { ...item.data, actions },
+        ...item, selected: actions.selected(item.id), data: { ...item.data, actions },
       })) };
       if (!mounted) {
         const position = model.nodes.find(item => item.id === activeId)?.position || { x: 0, y: 0 };
@@ -236,12 +245,12 @@ export function createCanvas(element, actions) {
     },
     select(id, focusNode = true) {
       if (!model) return;
-      const oldId = activeId;
+
       activeId = id;
       model = { ...model, nodes: model.nodes.map(item =>
-        item.id === id || item.id === oldId ? { ...item, selected: item.id === id } : item) };
+        item.selected !== actions.selected(item.id) ? { ...item, selected: actions.selected(item.id) } : item) };
       render(focusNode);
-      if (focusNode) focus(id, false);
+      if (focusNode && id) focus(id, false);
     },
     zoomIn: () => api?.zoomIn(),
     zoomOut: () => api?.zoomOut(),

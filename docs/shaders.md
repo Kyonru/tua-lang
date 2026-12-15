@@ -67,7 +67,14 @@ Edit an unconnected float input and press Enter or click away to update the
 card. Escape cancels the change. The draft stays outside the GLSL until you
 connect it to a shader input.
 
-Drag the canvas to pan, scroll to zoom, or choose **Fit** to see the full graph.
+Use the pointer and hand tools in the lower right to switch modes. With the
+canvas focused, press **V** to box-select or **H** to pan. Hold Space to pan
+temporarily. Shift-click or Ctrl/Cmd-click toggles a node. Shift+Arrow extends
+keyboard selection, Ctrl/Cmd+A selects the visible graph and Escape clears it.
+Drag selected nodes together or press Alt+Arrow to nudge the group. Authored
+nodes need stable layout keys. Moving them never edits GLSL.
+
+Scroll to zoom or choose **Fit** to see the full graph.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.
 From the text editor, run **Tua: Open Shader Graph** to reveal the node at the

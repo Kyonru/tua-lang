@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { randomBytes, createHash } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
-const { toolbar, palette, inspector } = require("./toolbar");
+const { toolbar, palette, inspector, modes } = require("./toolbar");
 const { presets } = require("./presets");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
@@ -137,7 +137,7 @@ class ShaderGraphDocument {
       + '<title>Shader Graph</title><link rel="stylesheet" href="' + asset("graph.css") + '"></head>'
       + '<body>' + toolbar
       + '<main><div id="viewport" aria-label="Shader nodes"><div id="graph"></div>'
-      + palette + '</div>'
+      + modes + palette + '</div>'
       + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
       + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'
       + '<button value="cancel" autofocus>Cancel</button> <button value="clear">Clear shader</button></form></dialog>'
@@ -163,7 +163,10 @@ class ShaderGraphDocument {
       + '<button value="apply">Inline</button></div></form></dialog>'
       + '<script nonce="' + nonce + '" src="' + asset("graph.js") + '"></script></body></html>';
     const messages = panel.webview.onDidReceiveMessage(message => {
-      void this.receive(panel, message).catch(error => this.post(panel, { type: "status", text: error.message }));
+      void this.receive(panel, message).catch(error => {
+        if (message?.type === "moveGroup") this.publish();
+        this.post(panel, { type: "status", text: error.message });
+      });
     });
     panel.onDidDispose(() => {
       messages.dispose();
@@ -391,6 +394,9 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, focus);
       return;
     }
+    if (message.type === "moveGroup") {
+      return this.moveGroup(message);
+    }
     if (message.type === "confirmBridge") {
       const saved = state.bridge;
       state.bridge = undefined;
@@ -456,6 +462,46 @@ class ShaderGraphDocument {
             functionName: sample ? undefined : preset ? preset.entry : message.type === "extract" ? params.text : undefined });
         }
       }
+    }
+  }
+
+  async moveGroup({ ids, dx, dy, epoch, documentVersion }) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 4096 || new Set(ids).size !== ids.length
+        || ![dx, dy].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) throw Error("Invalid group move.");
+    const selected = new Set(ids);
+    const keys = this.currentNodes.filter(n => selected.has(n.id)).map(n => n.key);
+    const cards = ids.map(id => this.drafts.items.get(id)).filter(Boolean);
+    if (keys.length + cards.length !== ids.length || keys.includes(undefined)) throw Error("Choose nodes with stable positions.");
+    const check = () => {
+      if (this.applying || documentVersion !== this.document.version) throw Error("The graph changed during the move.");
+      if (cards.length) this.drafts.check(epoch);
+    };
+    const moved = ({ x, y }, limit) => {
+      if (Math.abs(x + dx) > limit || Math.abs(y + dy) > limit) throw Error("Move the group closer to its original position.");
+      return { x: x + dx, y: y + dy };
+    };
+    const positions = cards.map(card => moved(card.position, 1e7));
+    if (keys.length) {
+      await this.layoutReady;
+      if (!this.location || !vscode.workspace.isTrusted) throw Error("Shared layout is unavailable.");
+      this.write = this.write.catch(() => {}).then(async () => {
+        const layout = await readLayout(this.location);
+        check();
+        for (const key of keys) layout.positions[key] = moved(layout.positions[key] || { x: 0, y: 0 }, 2000);
+        await writeLayout(this.location, layout);
+        this.layout = layout;
+        this.publish();
+      });
+      await this.write;
+    }
+    if (cards.length) {
+      check();
+      cards.forEach((card, i) => {
+        card.position = positions[i];
+        card.revision++;
+      });
+      this.drafts.epoch++;
+      this.publishDrafts();
     }
   }
 

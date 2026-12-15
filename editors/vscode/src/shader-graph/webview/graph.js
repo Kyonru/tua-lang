@@ -20,6 +20,38 @@ const preview = document.getElementById("preview");
 const controls = { documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 let code;
 let selected;
+let selection = new Set();
+const { tools, modified } = require("./selection");
+
+function setSelection(ids) {
+  selection = new Set(ids);
+  document.getElementById("selection-count").textContent = selection.size > 1 ? selection.size + " selected" : "";
+}
+
+function choose(ids, focus = true) {
+  setSelection(ids);
+  const node = visible.find(item => item.id === ids.at(-1));
+  if (node) select(node, focus, true);
+  else {
+    selected = draft = undefined;
+    canvas.select(undefined, false);
+    renderInspector();
+    palette.update();
+    graph.focus();
+  }
+}
+
+function click(node, event) {
+  if (!modified(event)) return select(node);
+  const ids = new Set(selection);
+  if (!ids.delete(node.id)) ids.add(node.id);
+  choose([...ids]);
+}
+
+function groupMove(ids, dx, dy, version = controls.documentVersion, epoch = controls.epoch) {
+  if (!ids.length || pending || version !== controls.documentVersion || epoch !== controls.epoch) return;
+  send("moveGroup", { ids, dx: Math.round(dx), dy: Math.round(dy), epoch });
+}
 let draft;
 let visible = [];
 let entries = [];
@@ -137,8 +169,9 @@ function labelFor(node) {
   return node.kind === "ERROR" ? "Source block" : node.kind.replaceAll("_", " ");
 }
 
-function select(node, focus = true) {
+function select(node, focus = true, keep = false) {
   if (!node || !visible.includes(node)) return;
+  if (!keep) setSelection([node.id]);
   if (selected !== node) draft = undefined;
   if (focus === true && (node.diagnostics || node.macroInvocation)) showInspector(true);
   selected = node;
@@ -160,7 +193,10 @@ function keyboard(event, node, index) {
     default: return;
   }
   event.preventDefault();
-  if (target) select(target);
+  if (target) {
+    if (event.shiftKey) choose([...selection].filter(id => id !== target.id).concat(target.id));
+    else select(target);
+  }
 }
 
 function attachDiagnostics() {
@@ -210,12 +246,15 @@ function render(reveal, changingScope = false, placed) {
     || visible.find(node => node.kind === "identifier" && node.floatOwner != null)
     || visible.find(node => node.numeric && node.expressionInput) || visible[0];
   if (selected?.id !== target?.id) draft = undefined;
+  const keep = !changingScope && !placed && reveal == null && selection.size > 1
+    && [...selection].every(id => shown.has(id));
+  if (!keep) setSelection(target ? [target.id] : []);
   selected = target;
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus || reveal !== undefined));
   restoredView = undefined;
   if (target) {
-    select(target, false);
+    select(target, false, true);
     if (placed) {
       showInspector(true);
       requestAnimationFrame(() => graph.querySelector('[data-node="' + CSS.escape(placed) + '"]')?.focus({ preventScroll: true }));
@@ -287,7 +326,9 @@ function portMenu(owner, direction, id, title) {
 }
 
 const canvas = createCanvas(graph, {
-  select, keyboard, labelFor, openFunction,
+  select, click, keyboard, labelFor, openFunction, groupMove,
+  selected: id => selection.has(id),
+  pan: () => modes.pan(),
   codeCard, preview: showCode, changeDraft,
   report,
   movePreview(position) { if (code) code.position = position; },
@@ -323,6 +364,8 @@ const canvas = createCanvas(graph, {
     viewTimer = setTimeout(() => send("view", { zoom, left: x, top: y }), 150);
   },
 });
+
+const modes = tools(graph, canvas, () => selection, choose, groupMove, () => false);
 
 function focusInspector() {
   const target = inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button");
@@ -401,6 +444,8 @@ window.addEventListener("message", ({ data }) => {
       showApplied();
       break;
     case "pending":
+      modes.cancel();
+      setSelection([]);
       menu.close();
       pending = true;
       clearButton.disabled = true;

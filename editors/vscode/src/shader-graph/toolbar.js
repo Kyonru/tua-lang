@@ -2,6 +2,8 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  pointer: "M5 3l15 10-7 1-3 7z",
+  hand: "M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6a1.6 1.6 0 0 1 2-2l2 2z",
   check: "m4 12 5 5L20 6",
   link: "m9 15 6-6m-5-2 2-2a5 5 0 0 1 7 7l-2 2m-3 3-2 2a5 5 0 0 1-7-7l2-2",
   arrow: "M4 12h16m-7-7 7 7-7 7",
@@ -60,6 +62,12 @@ const toolbar = `<header aria-label="Shader Graph">
   ${tool("clear-shader", "clear", "Clear shader", "", 'disabled aria-haspopup="dialog"')}
 </header>`;
 
+const modes = `<div id="graph-tools" role="group" aria-label="Canvas tools">
+  ${tool("mode-select", "pointer", "Select (V) · Drag a box around nodes", "", 'aria-pressed="false"')}
+  ${tool("mode-pan", "hand", "Pan (H) · Hold Space to pan", "", 'aria-pressed="true"')}
+  <span id="selection-count" aria-live="polite"></span>
+</div>`;
+
 const palette = `<section id="palette" aria-label="Node palette" hidden>
   <div class="palette-top">
     <h2>Node palette</h2>
@@ -94,4 +102,4 @@ const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title
     `<template id="inspect-${key}">${icon(key)}</template>`).join("")}
 </aside>`;
 
-module.exports = { toolbar, palette, inspector };
+module.exports = { toolbar, palette, inspector, modes };
