@@ -58,8 +58,16 @@ for (let index = 1; index <= 4; index += 1) {
   assert(theme.semanticTokenColors[`property.propertyChain${index}:tua`]);
   assert(manifest.contributes.semanticTokenModifiers.some((modifier) => modifier.id === `propertyChain${index}`));
 }
-const contribution = manifest.contributes.themes.find((item) => item.label === "Indigo Carbon HC");
-assert.equal(contribution?.path, "./themes/indigo-carbon.json");
+assert.equal(manifest.contributes.themes, undefined, "Tua must not register a color theme on install");
+const optional = require("../themes/package.json");
+const id = optional.publisher + "." + optional.name;
+assert.equal(id, "SolenodonteLabs.indigo-carbon");
+assert(![...manifest.extensionDependencies || [], ...manifest.extensionPack || []]
+  .some(item => item.toLowerCase() === id.toLowerCase()));
+assert.deepEqual(Object.keys(optional.contributes), ["themes"]);
+assert(!optional.main && !optional.browser, "the optional theme must be data only");
+const contribution = optional.contributes.themes.find(item => item.label === "Indigo Carbon HC");
+assert.equal(contribution?.path, "./indigo-carbon.json");
 assert.equal(contribution?.uiTheme, "vs-dark");
 for (const key of Object.keys(manifest.contributes.configurationDefaults)) {
   assert(!/^(workbench|window)\./.test(key), `Appearance/layout must remain opt-in: ${key}`);

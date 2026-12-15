@@ -211,6 +211,10 @@ debugging and shader highlighting. The flame hot-reload action is built in.
 Opening setup does not install extensions or change settings. The language
 features work with your existing VS Code theme and layout.
 
+Indigo Carbon is available offline. Tua installs it only after you run
+**Tua: Install or Use Indigo Carbon Theme** and choose **Install Only** or
+**Install and Use**. The first option keeps your current theme selected.
+
 Visual previews, runtime inspection, local inline suggestions, and Ollama each
 have separate opt-in controls. The extension sends no telemetry or project
 source uploads. It requires VS Code 1.94 or newer; running a game requires

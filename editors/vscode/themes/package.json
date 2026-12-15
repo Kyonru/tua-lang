@@ -1,0 +1,26 @@
+{
+  "name": "indigo-carbon",
+  "displayName": "Indigo Carbon",
+  "description": "Optional dark color theme for Tua with four repeating property-chain colors.",
+  "publisher": "SolenodonteLabs",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kyonru/tua-lang.git"
+  },
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": ["Themes"],
+  "files": ["indigo-carbon.json", "LICENSE"],
+  "contributes": {
+    "themes": [
+      {
+        "label": "Indigo Carbon HC",
+        "uiTheme": "vs-dark",
+        "path": "./indigo-carbon.json"
+      }
+    ]
+  }
+}

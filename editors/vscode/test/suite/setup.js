@@ -27,6 +27,7 @@ async function runSetupTests() {
     assert.equal(before(key), undefined, `opening setup must not write ${key}`);
   }
 
+  if (process.env.TUA_TEST_CDP_PORT) await require("./theme-install")(process.env.TUA_TEST_CDP_PORT);
   await vscode.commands.executeCommand("tua.setup.applyTheme");
   await waitForGlobal("workbench.colorTheme", "Indigo Carbon HC");
   assert.equal(config().get("workbench.colorTheme"), "Indigo Carbon HC");

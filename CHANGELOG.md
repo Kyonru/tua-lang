@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Installing Tua no longer adds Indigo Carbon to the color theme picker. Use
+  **Tua: Install or Use Indigo Carbon Theme** to install it offline, with a
+  separate choice to switch themes. Existing users of the bundled theme can
+  choose **Install and Use** once after upgrading.
+
 - Keep the Shader Graph canvas and controls in sync with the VS Code theme
   and improve wire contrast in light and high-contrast views.
 

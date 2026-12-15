@@ -133,7 +133,7 @@ async function main() {
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve)); const port = server.address().port;
     await new Promise(resolve => server.close(resolve));
     await require("@vscode/test-electron").runTests({
-      extensionDevelopmentPath: extension, extensionTestsPath: __filename,
+      extensionDevelopmentPath: [extension, path.join(extension, "themes")], extensionTestsPath: __filename,
       vscodeExecutablePath: executable,
       extensionTestsEnv: { TUA_CAPTURE_PORT: String(port), TUA_CAPTURE_OUTPUT: captures },
       launchArgs: [project, "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", `--user-data-dir=${user}`, `--extensions-dir=${temp}/extensions`, `--remote-debugging-port=${port}`],

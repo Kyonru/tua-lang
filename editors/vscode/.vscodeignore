@@ -7,3 +7,5 @@ test/**
 dist/**/*.map
 third-party/formatter/tua-full-moon/**
 *.vsix
+themes/**
+!dist/indigo-carbon.vsix

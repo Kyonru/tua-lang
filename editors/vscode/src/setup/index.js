@@ -3,7 +3,7 @@
 const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { formatError } = require("../shared/errors");
-const { createPresetManager, MATERIAL_ICONS_EXTENSION } = require("./presets");
+const { createPresetManager, MATERIAL_ICONS_EXTENSION, THEME_NAME } = require("./presets");
 const { DEBUGGER_EXTENSION_ID, DEBUGGER_EXTENSION_IDS } = require("../love/debugger-extensions");
 
 const { shaderEnvironment, probeShaderTools } = require("./shader-tools");
@@ -61,6 +61,28 @@ function registerSetup(context, { getServerCommand } = {}) {
     return result;
   }
 
+  async function indigoCarbon() {
+    const installed = () => vscode.extensions.getExtension("SolenodonteLabs.indigo-carbon")
+      ?.packageJSON?.contributes?.themes?.some(theme => theme.label === THEME_NAME);
+    if (!installed()) {
+      const choice = await vscode.window.showQuickPick([
+        { label: "Install Only", description: "Keep the current color theme", use: false },
+        { label: "Install and Use", description: "Switch this profile to Indigo Carbon HC", use: true },
+      ], { title: "Install Indigo Carbon from Tua?", placeHolder: "Choose how to install the optional theme or press Escape to cancel" });
+      if (!choice) return false;
+      const vsix = vscode.Uri.joinPath(context.extensionUri, "dist", "indigo-carbon.vsix");
+      await vscode.commands.executeCommand("workbench.extensions.installExtension", vsix);
+      if (!installed()) {
+        throw new Error("Indigo Carbon is unavailable. Enable it in Extensions and reload if prompted");
+      }
+      if (!choice.use) {
+        vscode.window.setStatusBarMessage("Indigo Carbon HC is available in Color Theme.", 5000);
+        return true;
+      }
+    }
+    return apply("theme", "Indigo Carbon");
+  }
+
   async function materialIcons() {
     if (!vscode.extensions.getExtension(MATERIAL_ICONS_EXTENSION)) {
       await vscode.commands.executeCommand("workbench.extensions.installExtension", MATERIAL_ICONS_EXTENSION);
@@ -115,7 +137,7 @@ function registerSetup(context, { getServerCommand } = {}) {
     register(COMMANDS.setupInstallShaderHighlighting, () => installOptionalExtension("slevesque.shader", "Shader highlighting")),
     register(COMMANDS.setupInstallDebugger, () => installOptionalExtension(DEBUGGER_EXTENSION_ID, "Lua debugger", DEBUGGER_EXTENSION_IDS)),
     register(COMMANDS.setupInstallFlameChart, () => installOptionalExtension("ms-vscode.vscode-js-profile-flame", "Flame Chart Visualizer")),
-    register(COMMANDS.setupApplyTheme, () => apply("theme", "Indigo Carbon")),
+    register(COMMANDS.setupApplyTheme, indigoCarbon),
     register(COMMANDS.setupRestoreTheme, () => restore("theme", "Theme")),
     register(COMMANDS.setupApplyLayout, () => apply("layout", "Tua layout")),
     register(COMMANDS.setupRestoreLayout, () => restore("layout", "Layout")),
