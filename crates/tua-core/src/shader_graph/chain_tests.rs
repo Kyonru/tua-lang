@@ -361,6 +361,8 @@ fn catalog_love_readback() {
                 "halftoneColor" => 1.0,
                 "pixelPoint" | "pixelPointGrid" | "pixelRay" | "pixelRays" | "pixelLine"
                 | "pixelLines" => 1.0,
+                "sDFSample" => 0.5,
+                "sDFSampleStrip" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -396,6 +398,7 @@ fn catalog_love_readback() {
     spatial::fixtures(&mut fixtures);
     math::fixtures(&mut fixtures);
     procedural::fixtures(&mut fixtures);
+    shapes::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
         .replace(
@@ -406,6 +409,7 @@ fn catalog_love_readback() {
             "-- PRINT",
             include_str!("../../../../examples/features/src/assets/screen-print.glsl"),
         )
+        .replace("-- DISTANCE MASKS", include_str!("sdf.glsl"))
         .replace("-- PIXEL MASKS", include_str!("pixel.glsl"))
         .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))

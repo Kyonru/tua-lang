@@ -732,6 +732,24 @@ one pixel thick. Connect a mask to **Mix → T** to switch between two scalar va
 The default UV is the effect's third parameter. A non-square texture
 stretches a UV circle. Scale the coordinates about the center to compensate.
 
+### Signed distance fields
+
+A **signed distance field** (SDF) is a float. It is negative inside a shape,
+zero on its edge and positive outside. Start with **SDF Circle**, connect
+its SDF output to **SDF Sample** and use the resulting Mask to blend values.
+The shapes use the effect UV by default.
+
+**SDF Line** is a vertical band centered on Position with the specified
+full Width. **SDF Rectangle** also uses full Width and Height. For **SDF
+Polygon**, Radius measures to a side. Rectangle and Polygon expand the
+shape outward by Corner R and round its corners.
+
+**SDF Sample** fills the shape. A positive Offset expands the fill.
+**SDF Sample Strip** covers the distances between Min and Max. Try
+`-0.01` and `0.01` for a stroke centered on the edge. Equal or reversed
+limits give an empty mask. Both samplers estimate coverage across a screen
+pixel, including narrow strips between sample centers.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

@@ -266,6 +266,45 @@ local function checkPixelMasks(sprite)
     print("Pixel Perfect binary masks passed")
 end
 
+local function checkDistanceMasks(sprite)
+    local source = [==[-- DISTANCE MASKS
+vec4 effect(vec4 c, Image image, vec2 uv, vec2 screen)
+{
+    float d = uv.x - 0.5;
+    return vec4(tuaSDFSample(d, 0.0), tuaSDFSample(d, 0.03125),
+                tuaSDFSampleStrip(d, -0.0078125, 0.0078125),
+                tuaSDFSampleStrip(d, 0.1, -0.1));
+}
+]==]
+    for _, mobile in ipairs({false, true}) do
+        local valid, message = love.graphics.validateShader(mobile, source)
+        assert(valid, message)
+    end
+    local shader = love.graphics.newShader(source)
+    for _, width in ipairs({16, 32, 128}) do
+        local target = love.graphics.newCanvas(width, 4)
+        love.graphics.setCanvas(target)
+        love.graphics.setShader(shader)
+        love.graphics.draw(sprite, 0, 0, 0, width, 4)
+        love.graphics.setShader()
+        love.graphics.setCanvas()
+        local image = target:newImageData()
+        local total = 0
+        for x = 0, width - 1 do
+            local fill, shifted, strip, reversed = image:getPixel(x, 2)
+            assert(fill == (x < width / 2 and 1 or 0) and reversed == 0)
+            local limit = width * 0.53125
+            assert(math.abs(shifted - math.min(1, math.max(0, limit - x))) < 0.005)
+            if x == width / 2 - 1 or x == width / 2 then
+                assert(math.abs(strip - width / 128) < 0.005)
+            end
+            total = total + strip
+        end
+        assert(math.abs(total - width / 64) < 0.01, "strip coverage changed with resolution")
+    end
+    print("SDF fills and fractional strip coverage passed")
+end
+
 local function check()
     local white = love.image.newImageData(1, 1)
     white:setPixel(0, 0, 1, 1, 1, 1)
@@ -277,6 +316,7 @@ local function check()
     checkTiles()
     checkPrint(sprite)
     checkPixelMasks(sprite)
+    checkDistanceMasks(sprite)
     local failures = 0
     for _, case in ipairs(cases) do
         local name, expected, source = unpack(case)

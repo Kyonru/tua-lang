@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add signed distance fields for lines, circles, rectangles and polygons, with filtered fill and strip masks.
+
 - Add eight Pixel Perfect masks for single pixels, grids, lines, circles and polygons.
 
 - Explore animated wave masks and dot spacing with the `love build --print` shader example.

@@ -4,7 +4,7 @@ use std::fmt::Write;
 // Compare in floating point before RGBA8 clamping can hide a sign error,
 // a non-finite result or a wrong integer. Exercise both LÖVE entry points
 // for stage-independent math, using the actual catalog definitions.
-fn check(out: &mut String, id: &str, test: &str) {
+pub(super) fn check(out: &mut String, id: &str, test: &str) {
     let op = operations().iter().find(|op| op.id == id).unwrap();
     let port = &op.outputs[0];
     let (source, target) = fixture(port.ty, "pixel");

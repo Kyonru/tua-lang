@@ -271,6 +271,12 @@ fn build() -> Vec<Operation> {
     add("pixelLines", "Pixel Lines", "Pixel Perfect", "pixel", "UV:vec2=uv,A:vec2=0.2 0.25,B:vec2=0.8 0.75,Width:float=0.1", "Mask");
     add("pixelCircle", "Pixel Circle", "Pixel Perfect", "pixel", "UV:vec2=uv,Center:vec2=0.5,Radius:float=0.35", "Mask");
     add("pixelPolygon", "Pixel Polygon", "Pixel Perfect", "pixel", "UV:vec2=uv,Center:vec2=0.5,Radius:float=0.35,Sides:float=6.0,Angle", "Mask");
+    add("sDFLine", "SDF Line", "SDF", "pixel", "UV:vec2=uv,Position:float=0.5,Width:float=0.1", "SDF");
+    add("sDFCircle", "SDF Circle", "SDF", "pixel", "UV:vec2=uv,Position:vec2=0.5,Radius:float=0.25", "SDF");
+    add("sDFRect", "SDF Rectangle", "SDF", "pixel", "UV:vec2=uv,Position:vec2=0.5,Width:float=0.5,Height:float=0.5,Corner R", "SDF");
+    add("sDFPolygon", "SDF Polygon", "SDF", "pixel", "UV:vec2=uv,Position:vec2=0.5,Radius:float=0.25,Sides:float=6.0,Corner R", "SDF");
+    add("sDFSample", "SDF Sample", "SDF", "pixel", "SDF,Offset", "Mask");
+    add("sDFSampleStrip", "SDF Sample Strip", "SDF", "pixel", "SDF,Min:float=-0.05,Max:float=0.05", "Mask");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");
