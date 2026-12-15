@@ -653,3 +653,16 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   stroke-width: 4;
 }
 #wire-menu > ul { padding-left: 20px; overflow-wrap: anywhere; max-height: 18vh; overflow: auto; }
+
+#graph .react-flow__edge.channel {
+  --xy-edge-stroke: var(--vscode-charts-green, #44c999);
+  --xy-edge-stroke-width: 3;
+}
+#graph .react-flow__edge.channel .react-flow__edge-path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2;
+}
+#inspector .inspect-wire, .node .port code[title] {
+  color: var(--vscode-charts-green, #44c999);
+}
+#inspector .inspect-wire { font-size: 12px; padding: 3px 0 5px 14px; }

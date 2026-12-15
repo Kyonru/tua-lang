@@ -425,3 +425,45 @@ test("helper boundaries stay scoped and consumers use the matching result handle
   assert.deepEqual(focused.nodes.map(n => n.data.family), ["Subgraph input", "Subgraph output"]);
   assert.deepEqual(focused.edges.map(e => [e.source, e.target]), [["v", "return"]]);
 });
+
+test("connected split preserves the receiving row, typed XY input and editable broadcast value", () => {
+  const graph = {
+    layout: { positions: {}, collapsed: [] },
+    nodes: [
+      { id: "function", kind: "function_definition", function: { name: "effect" } },
+      { id: "temporary", kind: "local_declaration", parent: 0 },
+      { id: "vector", kind: "function_call", builtin: { title: "Vector 2", inputs: ["Value"] },
+        socket: { type: "vec2", input: true }, parent: 1 },
+      { id: "args", kind: "argument_list", parent: 2 },
+      { id: "default", kind: "number_literal", label: "0.0", numeric: true, parent: 3 },
+      { id: "cos", kind: "function_call", builtin: { title: "Cosine", inputs: ["Angle"] }, parent: 0 },
+      { id: "inputs", kind: "argument_list", parent: 5 },
+      { id: "read", kind: "field_expression", parent: 6, socket: { type: "float", input: true } },
+      { id: "base", kind: "identifier", label: "tuaWire1", socket: { binding: 2 }, parent: 7 },
+      { id: "channel", kind: "field_identifier", label: "x", parent: 7 },
+    ],
+  };
+  const { nodes, edges } = projectFlow(graph);
+  const split = nodes.find(n => n.id === "vector");
+  const cos = nodes.find(n => n.id === "cos");
+  assert.equal(split.data.title, "Split Vec2");
+  assert.equal(split.data.ports[0].type, "vec2");
+  assert.equal(split.data.ports[0].scalar.label, "0.0");
+  assert.equal(split.position.y, cos.position.y);
+  assert.deepEqual(cos.data.ports[0].connection, { source: "Split Vec2", channel: "X" });
+  assert(edges.some(e => e.source === "vector" && e.sourceHandle === "x" && e.target === "cos"));
+  assert(!nodes.some(n => n.id === "temporary"));
+  assert(projectFlow({ ...graph, syntax: true }).nodes.some(n => n.id === "temporary"));
+  graph.nodes[1].diagnostics = ["test message"];
+  assert(projectFlow(graph).nodes.some(n => n.id === "temporary"));
+  delete graph.nodes[1].diagnostics;
+  graph.nodes[8].socket.binding = null;
+  assert(!projectFlow(graph).nodes.some(n => n.data.split));
+});
+
+test("Inspector placement avoids occupied input columns and aligns with the requested port", () => {
+  const { inputPosition } = require("../../src/shader-graph/webview/projection");
+  const target = { position: { x: 600, y: 200 }, data: { ports: [{ id: "amount", y: 88 }] } };
+  const occupied = [364, 128].map(x => ({ position: { x, y: 210 }, width: 176, height: 100 }));
+  assert.deepEqual(inputPosition(occupied, target, "amount", 136, true), { x: -108, y: 226 });
+});

@@ -1171,6 +1171,8 @@ async function verifyShaderGraph(fixtures) {
     await clickNode(first, "0.01");
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
+    await require("./shader-wiring")(first, wave, original, { replace, contains });
+    await clickNode(first, "0.01");
     await exerciseInspector(first, wave, original);
     try {
       await exerciseSubgraphs(first, wave, original);

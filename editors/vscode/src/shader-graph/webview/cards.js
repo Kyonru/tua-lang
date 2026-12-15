@@ -3,11 +3,16 @@
 const operations = new Map();
 const { width, portY } = require("./projection");
 
+function draftHeight(op) {
+  const color = op.id === "vec3Constant" || op.id === "vec4Constant";
+  return (color ? 140 : 110) + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+}
+
 function draftNode(card, index, documentVersion) {
   const op = operations.get(card.operation);
   const node = { ...card, kind: "draft", label: op.title, op };
   const color = op.id === "vec3Constant" || op.id === "vec4Constant";
-  const height = (color ? 140 : 110) + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+  const height = draftHeight(op);
   const handles = (ports, source) => ports.map((port, i) => ({
     id: source ? port.id : card.id + ":" + port.id, type: source ? "source" : "target",
     position: source ? "right" : "left", x: source ? width - 6 : -6,
@@ -48,4 +53,4 @@ function resolvePin(pin, nodes) {
   if (matches.length === 1) return matches[0];
 }
 
-module.exports = { operations, draftNode, trackRange, resolvePin };
+module.exports = { operations, draftNode, draftHeight, trackRange, resolvePin };

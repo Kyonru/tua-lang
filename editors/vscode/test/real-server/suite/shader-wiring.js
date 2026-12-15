@@ -1,0 +1,196 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const vscode = require("vscode");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
+
+// Use the workbench's real hit testing and a multi-frame pointer drag. Synthetic
+// clicks on the webview DOM miss covered handles and offscreen placements.
+async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+  const page = targets.find(t => t.type === "page" && t.url.includes("workbench"));
+  const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  const wait = (condition, label) => waitFor(() => run("return " + condition), label);
+  const frames = () => view.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+  const screenshot = async name => {
+    if (!process.env.TUA_TEST_CONNECTIONS) return;
+    const result = await browser.send("Page.captureScreenshot", { format: "png" });
+    await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-" + name + ".png", Buffer.from(result.data, "base64"));
+  };
+  const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
+    type, x, y, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
+  });
+  async function point(selector) {
+    const origin = await browser.evaluate(`(() => {
+      const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
+      const rect = frame?.getBoundingClientRect();
+      return rect && [rect.x, rect.y];
+    })()`);
+    const part = await run(`
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) return;
+      const b = element.getBoundingClientRect();
+      const x = b.x + b.width / 2, y = b.y + b.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { x, y, ok: element.contains(hit), hit: hit?.outerHTML.slice(0, 120) };
+    `);
+    assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
+    return [origin[0] + part.x, origin[1] + part.y];
+  }
+  const click = async selector => {
+    const p = await point(selector);
+    await mouse("mouseMoved", ...p, false);
+    await mouse("mousePressed", ...p, true);
+    await mouse("mouseReleased", ...p, false);
+    await frames();
+  };
+  const drag = async (from, to) => {
+    const [x, y] = await point(from);
+    const [endX, endY] = await point(to);
+    await mouse("mouseMoved", x, y, false);
+    await mouse("mousePressed", x, y, true);
+    for (let i = 1; i <= 12; i++) {
+      await mouse("mouseMoved", x + (endX - x) * i / 12, y + (endY - y) * i / 12, true);
+      await view.evaluate("new Promise(r => requestAnimationFrame(() => r(true)))");
+    }
+    await mouse("mouseReleased", endX, endY, false);
+    await frames();
+  };
+  const inspect = () => run(`
+    const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
+    return JSON.stringify({
+      transform: document.querySelector('.react-flow__viewport').style.transform,
+      status: document.querySelector('#status').textContent,
+      nodes: nodes.map(n => { const b = n.getBoundingClientRect(); return [n.dataset.label, n.querySelector('strong')?.textContent, Math.round(b.left), Math.round(b.top), n.getAttribute('aria-pressed')]; })
+    });
+  `);
+  const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
+  const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "subgraphs.glsl"), "utf8");
+  try {
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
+    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
+    await replace(wave, original.toString(), source);
+    await waitFor(() => contains(view, "cos(y)"), "two-result fixture");
+    await click("#fit");
+    const baseline = wave.getText();
+    const cosine = '.node[data-builtin="Cosine"]';
+    const split = '.node:has(.source[data-handleid=x])';
+    const geometry = async (receiver, sender) => run(`
+      const position = selector => {
+        const b = document.querySelector(selector).getBoundingClientRect();
+        return [Math.round(b.left), Math.round(b.top)];
+      };
+      return {
+        viewport: document.querySelector('.react-flow__viewport').style.transform,
+        receiver: position(${JSON.stringify(receiver)}),
+        sender: position(${JSON.stringify(sender)}),
+        output: position('.node[data-boundary=pixel]'),
+      };
+    `);
+    async function add(receiver, name, channel) {
+      await click(receiver + " strong");
+      if (await run("return document.querySelector('#inspector').hidden")) await click("#details");
+      const action = '#inspector [aria-label^="Connections for ' + name + ' · input"]';
+      await wait("!!document.querySelector(" + JSON.stringify(action) + ")", "Inspector port " + name);
+      await click(action);
+      await wait("!!document.querySelector('#wire-menu[open] input')", "connection picker");
+      await browser.send("Input.insertText", { text: "split vec2" });
+      const choice = "#wire-menu section button:nth-of-type(" + (channel === "x" ? 1 : 2) + ")";
+      await wait("document.querySelector(" + JSON.stringify(choice) + ")?.textContent === 'Add · Split Vec2 · "
+        + channel.toUpperCase() + "'", "choose Split Vec2 " + channel);
+      await click(choice);
+      await waitFor(() => contains(view, "Split Vec2"), "split placed");
+      await frames();
+      assert.equal(wave.getText(), baseline);
+      return geometry(receiver, ".draft");
+    }
+    async function verify(receiver, input, channel, before, expected) {
+      await waitFor(() => wave.getText() === expected, "write only the requested channel");
+      const summary = "Split Vec2 · " + channel.toUpperCase() + " → " + input;
+      await wait("document.querySelector('#inspector .inspect-wire')?.textContent === " + JSON.stringify(summary), summary);
+      await frames();
+      assert.deepEqual(await geometry(receiver, split), before, "drop preserves the viewport, both endpoints and output");
+      assert(await run(`
+        const target = document.querySelector(${JSON.stringify(receiver)} + '[aria-pressed=true] .target.connectable');
+        const node = document.querySelector(${JSON.stringify(split)});
+        const output = node?.querySelector('.source[data-handleid=${channel}]');
+        const edge = document.querySelector('.react-flow__edge.channel path.react-flow__edge-path');
+        if (!target || !output || node.querySelector('strong').textContent !== "Split Vec2" || !edge) return false;
+        function touches(port, distance) {
+          const p = edge.getPointAtLength(distance).matrixTransform(edge.getScreenCTM());
+          const b = port.getBoundingClientRect();
+          return Math.hypot(p.x - b.x - b.width / 2, p.y - b.y - b.height / 2) < 9;
+        }
+        return touches(output, 0) && touches(target, edge.getTotalLength()) && !document.querySelector(".draft");
+      `), "painted wire touches the selected sockets");
+      assert.deepEqual(await fs.readFile(wave.uri.fsPath), original, "the shader remains unsaved");
+    }
+    const undo = async (text, label, command = "undo") => {
+      await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand(command);
+      await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
+      await frames();
+    };
+    const before = await add(cosine, "Angle", "x");
+    await screenshot("before");
+    // An abandoned wire should leave the draft and the document untouched.
+    const output = '.draft .source[data-handleid=x]';
+    const [x, y] = await point(output);
+    await mouse("mousePressed", x, y, true);
+    await mouse("mouseMoved", x + 18, y + 6, true);
+    await frames();
+    await mouse("mouseReleased", x + 18, y + 6, false);
+    await frames();
+    assert.equal(wave.getText(), baseline);
+    assert.deepEqual(await geometry(cosine, ".draft"), before);
+    const connected = baseline.replace("float b = cos(y);", "vec2 tuaWire1 = vec2(0.0);\r\n    float b = cos(tuaWire1.x);");
+    await drag(output, cosine + " .target");
+    await verify(cosine, "Angle", "x", before, connected);
+    await screenshot("after");
+    await drag(split + " .source[data-handleid=y]", cosine + " .target");
+    const swapped = connected.replace("tuaWire1.x", "tuaWire1.y");
+    await verify(cosine, "Angle", "y", before, swapped);
+    await undo(connected, "cos(tuaWire1.x)");
+    await undo(baseline, "cos(y)");
+    await undo(connected, "cos(tuaWire1.x)", "redo");
+    await undo(baseline, "cos(y)");
+
+    const local = '.node[data-kind=local_declaration][data-label^="float y ="]';
+    await click("#fit");
+    const declaration = await add(local, "In", "x");
+    await drag('.draft .source[data-handleid=x]', local + " .target.connectable");
+    await verify(local, "In", "x", declaration, baseline.replace("float y = uv.y;",
+      "vec2 tuaWire1 = vec2(0.0);\r\n    float y = tuaWire1.x;"));
+    await screenshot("in");
+    await undo(baseline, "uv.y");
+
+    await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
+    await frames();
+    await click("#fit");
+    const helper = ".node:has(.drill)";
+    const narrow = await add(helper, "v", "y");
+    await drag('.draft .source[data-handleid=y]', helper + " .target");
+    await verify(helper, "v", "y", narrow, baseline.replace("float a = signalA(x);",
+      "vec2 tuaWire1 = vec2(0.0);\r\n    float a = signalA(tuaWire1.y);"));
+    await screenshot("narrow");
+    await undo(baseline, "signalA(x)");
+    await click("#close-inspector");
+    await undo(original.toString(), "0.01");
+    assert(!wave.isDirty);
+    console.log("SHADER_GRAPH_POINTER passed Inspector X and Y, geometry, visible paths, reconnect, narrow helper, shared undo and redo");
+  } catch (error) {
+    await screenshot("failure");
+    console.log("SHADER_POINTER_FAILURE", await inspect(), wave.getText().slice(-180));
+    throw error;
+  } finally {
+    browser.dispose();
+    await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
+  }
+}
+
+module.exports = exerciseInspectorWiring;

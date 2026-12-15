@@ -179,12 +179,13 @@ function connections(entry, actions) {
   const { node, ports = [], outputs } = entry;
   const rows = [];
   const inputs = node.numeric || node.kind === "bool_literal" ? [{ id: node.id, label: "Value" }] : ports;
-  for (const { id, label } of inputs) {
+  for (const { id, label, connection } of inputs) {
     const input = actions.sockets.inputs.get(id);
     if (!input?.type) continue;
     const row = portRow(label, input.type);
     row.append(portAction(node, "input", id, label, input.type, actions));
     rows.push(row);
+    if (connection) rows.push(make("div", connection.source + " · " + connection.channel + " → " + label, "inspect-wire"));
   }
   if (!entry.boundary && (!entry.vertical || entry.parentId)) {
     for (const { id } of outputs || [{ id: "out" }]) {

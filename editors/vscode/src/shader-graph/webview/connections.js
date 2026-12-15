@@ -141,9 +141,11 @@ function createMenu() {
       }
       for (const op of operations.values()) {
         if (!stageMatches(op.stage, (input || output).stage) || !op.outputs.length) continue;
-        const port = input ? op.outputs.find(p => p.type === input.type)
-          : !op.constant && op.inputs.find(p => p.type === output.port.type);
-        if (port) rows.push(button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output)));
+        const ports = input ? op.outputs.filter(p => p.type === input.type)
+          : op.constant ? [] : op.inputs.filter(p => p.type === output.port.type).slice(0, 1);
+        for (const port of ports) {
+          rows.push(button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output)));
+        }
       }
       const refresh = () => {
         const found = rows.filter(row => row.textContent.toLowerCase().includes(query.value.toLowerCase()));

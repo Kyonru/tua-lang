@@ -4,8 +4,8 @@
 const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
-const { projectFlow, canLink } = require("./projection");
-const { draftNode, trackRange, resolvePin } = require("./cards");
+const { projectFlow, canLink, inputPosition } = require("./projection");
+const { draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
@@ -190,6 +190,15 @@ function showApplied() {
   const change = applied;
   applied = undefined;
   if (pending || change.documentVersion !== controls.documentVersion) return;
+  if (change.type === "wireApplied") {
+    if (change.connectionEnd == null) return;
+    const recipient = entries.find(e => !e.node.op && e.ports?.some(p => p.input.end === change.connectionEnd));
+    if (recipient) {
+      select(recipient.node, false);
+      canvas.select(recipient.node.id, false);
+    }
+    return;
+  }
   if (change.binding) {
     const node = controls.nodes.find(n => n.uniform?.name === change.binding);
     if (node) revealBinding(node);
@@ -311,7 +320,7 @@ function render(reveal, changingScope = false, placed) {
   if (!keep) setSelection(target ? [target.id] : []);
   selected = target;
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
-    target, !placed && (oldFocus || reveal !== undefined));
+    target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   restoredView = undefined;
   if (target) {
     select(target, false, true);
@@ -384,9 +393,13 @@ function portMenu(owner, direction, id, title) {
     owner, direction, id, title, index: sockets, nodes: controls.nodes, connect,
     disconnect: () => disconnect(id),
     insert(op, port, input, output) {
-      const point = canvas.beside(owner) || canvas.point();
+      const items = canvas.items();
+      const receiver = input && items.find(item => item.id === owner);
+      const height = draftHeight(op);
+      const point = receiver ? inputPosition(items, receiver, id, height, op.outputs.length > 1)
+        : canvas.beside(owner) || canvas.point();
       if (!point) return;
-      if (input) point.x -= 420;
+      if (receiver) canvas.showPair(receiver, point, height);
       send("place", { ...point, operation: op.id, epoch: controls.epoch,
         attach: output ? { from: owner, output: id, input: port.id }
           : input.node.op ? { target: input.node.id, input: input.port.id, output: port.id } : undefined });
@@ -571,6 +584,7 @@ window.addEventListener("message", ({ data }) => {
         if (data.selection) choose(data.selection, true);
       }
       break;
+    case "wireApplied":
     case "paletteApplied":
       applied = data;
       showApplied();

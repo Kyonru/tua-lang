@@ -540,12 +540,19 @@ class ShaderGraphDocument {
         state.preview = { patch, params, client };
         this.post(panel, { type: "macroPreview", oldText: patch.oldText, newText: patch.newText });
       } else {
+        // A chain can insert declarations before the destination. The
+        // beginning of its patch is not the socket the user dropped on.
+        const range = vscodeRange(patch.range);
+        const connectionEnd = chain && this.document.offsetAt(range.end) === node.end
+          ? this.document.offsetAt(range.start) + patch.newText.length : undefined;
         await this.apply(panel, patch);
         if (chain) {
           this.drafts.consume(chain);
           this.publishDrafts();
         }
-        if ((chain || preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
+        if (chain && this.document.version === version + 1) {
+          this.post(panel, { type: "wireApplied", documentVersion: this.document.version, connectionEnd });
+        } else if ((preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)
               + (sample ? patch.newText.lastIndexOf(preset.symbol + "(") : 0),

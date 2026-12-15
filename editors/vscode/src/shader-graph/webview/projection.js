@@ -64,6 +64,24 @@ function canLink(output, input, sourceIndex) {
     && (!a.name || a.statement < b.statement) && b.binding !== sourceIndex);
 }
 
+// Place a new source beside its input, clear of the operand being replaced.
+// Prefer a straight wire. Avoid covering another card or its handles.
+function inputPosition(items, target, input, height, split = false) {
+  const y = target.position.y + (target.data.ports?.find(p => p.id === input)?.y ?? portY) - portY;
+  const gap = width + 60;
+  const columns = split ? [2, 1, 3] : [1, 2, 3];
+  for (let row = 0; ; row++) {
+    for (const offset of row ? [row, -row] : [0]) {
+      for (const column of columns) {
+        const x = target.position.x - column * gap;
+        const top = y + offset * (height + 24);
+        if (!items.some(n => x < n.position.x + n.width + 20 && x + width + 20 > n.position.x
+          && top < n.position.y + n.height + 16 && top + height + 16 > n.position.y)) return { x, y: top };
+      }
+    }
+  }
+}
+
 // Compact view removes grammar wrappers, never expressions or statements.
 // Keep the original indices for the LSP and the exact destination of each wire.
 function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope }) {
@@ -130,6 +148,45 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     visible.push(entry);
   });
 
+  // A simple generated split has one source card. Its local declaration
+  // and type wrappers must not insert an extra tree before the consumer.
+  // Follow resolved bindings only. Syntax mode retains the full declaration.
+  const splits = [];
+  if (!syntax) {
+    for (const read of visible) {
+      if (read.node.kind !== "field_expression" || read.node.diagnostics) continue;
+      const [base, field] = children.get(read.sourceIndex) || [];
+      const producer = byIndex.get(base?.socket?.binding);
+      if (!producer || producer.split || !/^tuaWire[0-9]+$/.test(base.label)
+          || !sourceOutputs(producer.node).some(p => p.id === field?.label)) continue;
+      const declaration = byIndex.get(producer.node.parent);
+      if (declaration?.node.kind !== "local_declaration" || declaration.node.diagnostics
+          || declaration.collapsed || producer.node.diagnostics || producer.collapsed
+          || layout.positions[declaration.node.key] || producer.node.uniformSource != null) continue;
+      const type = producer.node.socket?.type;
+      if (!["vec2", "vec3", "vec4"].includes(type)) continue;
+      const literal = producer.builtin?.title === "Vector " + type?.at(-1)
+        && producer.children.every(c => c.node.numeric && !c.node.diagnostics);
+      if (!literal && (producer.node.kind !== "identifier" || producer.node.parameterIndex != null)) continue;
+      const wrappers = declaration.children.filter(c => c !== producer);
+      if (wrappers.some(c => c.node.kind !== "type" || c.node.diagnostics ||
+          c.children.some(t => t.node.kind !== "type_specifier" || t.node.diagnostics))) continue;
+      const parent = byIndex.get(declaration.node.parent);
+      if (!parent || !parent.children.includes(declaration)) continue;
+      parent.children = parent.children.filter(c => c !== declaration);
+      declaration.omit = true;
+      for (const w of wrappers) {
+        w.omit = true;
+        for (const t of w.children) t.omit = true;
+      }
+      producer.parentId = undefined;
+      producer.title = "Split " + type[0].toUpperCase() + type.slice(1);
+      producer.category = "Vector";
+      producer.split = true;
+      splits.push(producer);
+    }
+  }
+
   // A focused single-return helper already has its name in the switcher.
   // Keep its input and output boundaries readable beside the palette.
   const root = roots.find(entry => entry.sourceIndex === scope);
@@ -166,6 +223,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   const edges = [];
   for (const entry of visible) {
     const { node } = entry;
+    if (entry.omit) continue;
     entry.ports = [];
     const boundary = entry.children.find(child => child.node.socket?.boundary);
     if (boundary && !syntax) {
@@ -173,6 +231,17 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       entry.boundary = boundary.node.socket.stage;
     }
     entry.handles = [handle("source", null, portY)];
+    if (entry.split && (!entry.children.length || entry.children.length === 1 && entry.children[0].node.numeric)) {
+      // Keep the vector input after committing a draft. A broadcast literal
+      // remains editable on the same row as the typed input handle.
+      const type = node.socket.type;
+      const scalar = entry.children[0];
+      if (scalar) scalar.inline = true;
+      entry.children = [];
+      entry.ports.push({ id: node.id, input: node, type, y: portY, label: "XYZW".slice(0, Number(type.at(-1))),
+        inline: !!scalar, scalar: scalar?.node });
+      entry.handles.push(handle("target", node.id, portY));
+    }
     if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
       entry.handles.push(handle("target", node.id, portY));
     }
@@ -235,10 +304,15 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         && sourceOutputs(producer.node).some(port => port.id === channel);
       if (shared) {
         producer.channels = true;
-        if (field && producer.node.kind === "identifier") {
+        if (field && producer.node.kind === "identifier" && !producer.split) {
           const type = producer.node.socket.type;
           producer.title = "Split " + type[0].toUpperCase() + type.slice(1);
           producer.category = "Vector";
+        }
+        if (field) {
+          const port = entry.ports.find(p => p.id === socket);
+          if (port) port.connection = { source: producer.title, channel: channel.toUpperCase() };
+          producer.destination ??= { owner: entry, input: socket };
         }
         child.reference = true;
         producer.depth = Math.max(producer.depth, entry.depth + 1);
@@ -247,7 +321,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         ...(result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
           : shared ? { sourceHandle: channel } : !syntax && input.results?.length ? { sourceHandle: "out" } : {}),
         id: input.id, source: origin ? origin.node.id : shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
-        className: uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
+        className: shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
@@ -268,15 +342,19 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   for (const entry of visible) {
     if (!entry.channels && (syntax || !entry.node.results?.length)) continue;
     entry.outputs = sourceOutputs(entry.node);
+    if (entry.split) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
     entry.height = Math.max(entry.height, portY + 20 + rowHeight * (entry.outputs.length - 1));
   }
   let next = 0;
-  function place(entry) {
-    const { children, depth } = entry;
+  function place(entry, minimumDepth = 0) {
+    const { children } = entry;
+    // A second consumer can move its producer to a deeper column.
+    // Keep that producer's operands to its left, never under its card.
+    const depth = Math.max(minimumDepth, entry.depth);
     const top = next;
-    children.forEach(place);
+    for (const child of children) place(child, depth + 1);
     const y = children.length ? (children[0].origin.y + children.at(-1).origin.y) / 2 : next;
     entry.origin = { x: -depth * (width + 60), y: Math.round(Math.max(top, y)) };
     next = Math.max(next, entry.origin.y + entry.height + 24);
@@ -290,15 +368,15 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       ? Math.max(...entry.children.map(child => child.origin.y + child.height)) + 64 : 0;
     entry.origin = { x, y };
   }
-  roots.filter(entry => !entry.anchor).forEach(vertical ? stack : place);
+  for (const entry of roots) {
+    if (entry.anchor) continue;
+    if (vertical) stack(entry);
+    else place(entry);
+  }
   for (const entry of roots) {
     if (entry.anchor) entry.origin = { x: -entry.depth * (width + 60), y: entry.anchor.origin.y };
   }
-  const flowNodes = visible.filter(entry => {
-    if (entry.inline || entry.reference) return false;
-    const binding = byIndex.get(entry.node.wire?.binding);
-    return !binding?.node.wire?.name || syntax;
-  }).map(entry => {
+  function card(entry) {
     const { node, origin, height, handles } = entry;
     const offset = node.key && layout.positions[node.key];
     return {
@@ -306,9 +384,20 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       position: { x: origin.x + (offset?.x || 0), y: origin.y + (offset?.y || 0) },
       draggable: Boolean(canSaveLayout && node.key),
     };
-  });
+  }
+  const flowNodes = visible.filter(entry => {
+    if (entry.omit || entry.inline || entry.reference || entry.split) return false;
+    const binding = byIndex.get(entry.node.wire?.binding);
+    return !binding?.node.wire?.name || syntax;
+  }).map(card);
+  for (const entry of splits) {
+    const { owner, input } = entry.destination || {};
+    const target = flowNodes.find(n => n.data === owner);
+    entry.origin = target ? inputPosition(flowNodes, target, input, entry.height, true) : { x: -width, y: next };
+    flowNodes.push(card(entry));
+  }
   flowNodes.forEach((item, index) => { item.data.index = index; });
   return { nodes: flowNodes, edges };
 }
 
-module.exports = { projectFlow, canLink, width, portY };
+module.exports = { projectFlow, canLink, width, portY, inputPosition };

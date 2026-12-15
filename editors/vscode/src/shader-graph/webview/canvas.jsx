@@ -110,12 +110,12 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
           {...socketProps(actions, node, "input", id, port.label, port.type, enabled)} />
         <div className="port" style={{ top: y }}>
           <span title={[port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
-          {port.inline ? <ValueField key={documentVersion} node={input} owner={node} actions={actions}
+          {port.inline ? <ValueField key={documentVersion} node={port.scalar || input} owner={node} actions={actions}
             version={documentVersion} label={title + " · " + port.label} /> : linked ? <button className="nodrag nopan unlink" title={"Disconnect " + linked + " and keep its value"}
             aria-label={"Disconnect " + port.label} onClick={event => {
               event.stopPropagation();
               actions.unlink(input.id, documentVersion);
-            }}>{linked} ×</button> : <code>{input.expressionInput && !data.callee ? input.label : ""}</code>}
+            }}>{linked} ×</button> : <code title={port.connection?.source}>{port.connection?.channel || (input.expressionInput && !data.callee ? input.label : "")}</code>}
         </div>
       </React.Fragment>;
     })}
@@ -252,6 +252,20 @@ export function createCanvas(element, actions) {
         x: clientX ?? bounds.left + bounds.width / 2,
         y: clientY ?? bounds.top + bounds.height / 2,
       });
+    },
+    showPair(receiver, point, height) {
+      if (!api) return;
+      const left = Math.min(point.x, receiver.position.x);
+      const top = Math.min(point.y, receiver.position.y);
+      const right = Math.max(point.x + width, receiver.position.x + receiver.width);
+      const bottom = Math.max(point.y + height, receiver.position.y + receiver.height);
+      const { x, y, zoom } = api.getViewport();
+      const w = element.clientWidth;
+      const h = element.clientHeight;
+      const scale = Math.max(0.1, Math.min(zoom, (w - 40) / (right - left), (h - 40) / (bottom - top)));
+      const dx = Math.max(20 - left * scale, Math.min(x, w - 20 - right * scale));
+      const dy = Math.max(20 - top * scale, Math.min(y, h - 20 - bottom * scale));
+      if (dx !== x || dy !== y || scale !== zoom) api.setViewport({ x: dx, y: dy, zoom: scale });
     },
     beside(id) {
       const node = api?.getNode(id);

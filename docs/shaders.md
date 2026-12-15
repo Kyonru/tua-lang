@@ -208,6 +208,15 @@ inputs. Tua uses the actual parameter names in that function.
    its own handle when you reopen the file. This example samples the original
    coordinates, bypassing the wave offset. Undo to restore the wave.
 
+You can also start at the receiving node. In `subgraphs.glsl`, select the
+`float y = uv.y;` declaration and open **Inspector → Connections**. Click the
+link beside **In**, search for **Split Vec2**, then choose **Add · Split Vec2
+· X**. This places a draft. Drag **X** to **In** to write the connection.
+The Inspector shows **Split Vec2 · X → In**. Drag **Y** to the same socket
+to switch channels. The draft starts with `vec2(0.0)`. Connect a vector to
+**XY** to supply coordinates. In **Syntax**, you can see the local variable
+that stores the vector.
+
 The socket menu offers explicit recipes where types permit them. Try **Scale**
 from a float to UV, **Combine** to construct a larger vector, or **Sample at
 UV** from an Image to a color. **Mix 50%**, **Multiply blend** and **Alpha

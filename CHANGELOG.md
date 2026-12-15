@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep the receiving node in view when wiring Split Vec2 from the Inspector.
+  Show the connected channel on the wire's destination and allow splits
+  on checked helper inputs.
+
 - Extract GLSL subgraphs with typed inputs and multiple results. Preview
   custom functions and interface edits, add linked instances, follow nested
   calls and detach a private helper chain while keeping externs shared.
