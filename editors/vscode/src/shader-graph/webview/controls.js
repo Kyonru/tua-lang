@@ -2,7 +2,7 @@
 
 const { controlGroups, filterGroups, useContext } = require("./control-groups");
 const { make } = require("./inspector");
-const { families, checked, rgb, recolor, binding, textureBinding } = require("./values");
+const { families, checked, rgb, binding, textureBinding } = require("./values");
 
 function button(label, action, primary = false) {
   const b = make("button", label, primary ? "primary" : "");
@@ -206,7 +206,9 @@ function createControls(graph, send, report, reveal, sample) {
     if (tokens.length >= 3) {
       const color = field("RGB", rgb(tokens));
       color.type = "color";
-      color.onchange = () => set(recolor(tokens, color.value));
+      color.onchange = () => {
+        if (version === graph.documentVersion) edits.setColor(node, color.value);
+      };
       actions.append(color, make("span", "RGB"));
     }
     if (ty === "float" && [0, 1].includes(Number(tokens[0]))) {

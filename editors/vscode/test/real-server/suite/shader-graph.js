@@ -1206,6 +1206,20 @@ async function exerciseControls(view, wave, original) {
   await set("offset", "Y", "0.0200");
   await waitFor(() => contains(view, "vec2(0.08, 0.0200)"), "restore sample offset");
   await filter("");
+  await set("tint", "RGB", "#000000");
+  await waitFor(() => contains(view, "vec4(0.0, 0.0, 0.0, 0.7500)"), "black tint before overlapping picks");
+  const blackVersion = wave.version;
+  await run(`
+    const picker = document.querySelector('[data-parameter=tint] input[type=color]');
+    for (const color of ["#ff0000", "#00ff00"]) {
+      picker.value = color;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  `);
+  await waitFor(() => wave.version === blackVersion + 2, "both color choices applied");
+  const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
+  if (love) require("../../shader-controls-love").checkGreenTint(wave.getText(), love);
+  await waitFor(() => contains(view, "vec4(0.0, 1.0, 0.0, 0.7500)"), "green after red with untouched alpha");
   await set("tint", "RGB", "#66ff00");
   await waitFor(() => contains(view, "vec4(0.4, 1.0, 0.0, 0.7500)"), "preserve alpha token");
   await set("tint", "W / A", "0.6");
@@ -1261,7 +1275,7 @@ async function exerciseControls(view, wave, original) {
   await click("#inspect-tab");
   await click("#close-inspector");
   const changes = wave.version - baseVersion;
-  assert.equal(changes, 10 + families.length);
+  assert.equal(changes, 13 + families.length);
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
   await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M4 edit");

@@ -962,6 +962,56 @@ test("Controls serialize component commits and never replay them over newer sour
   assert.match(warnings[0], /shader changed/);
 });
 
+test("queued RGB picks resolve against confirmed tokens and preserve numeric precision and alpha", () => {
+  const { controlEdits } = require("../../src/shader-graph/webview/control-edits");
+  const graph = { documentVersion: 0 };
+  const sent = [];
+  const warnings = [];
+  const edits = controlEdits(graph, (_, message) => sent.push(message), message => warnings.push(message));
+  function snapshot(...tokens) {
+    graph.documentVersion++;
+    graph.sourceText = "vec4(" + tokens.join(", ") + ")";
+    let start = 5;
+    const parts = tokens.map(token => {
+      const part = { start, end: start + token.length };
+      start = part.end + 2;
+      return part;
+    });
+    graph.nodes = [{ id: String(graph.documentVersion), control: {
+      node: 0, ty: "vec4", parts: [1, 2, 3, 4], tokens,
+    } }, ...parts];
+  }
+  snapshot("0.0", "0.0", "0.0", "0.7500");
+  for (const pick of ["#ff0000", "#00ff00", "#00ff00", "#000000"]) {
+    edits.setColor(graph.nodes[0], pick);
+  }
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].parameter.values, ["1.0", null, null, null]);
+  snapshot("1.0", "0.0", "0.0", "0.7500");
+  edits.refresh();
+  assert.deepEqual(sent[1].parameter.values, ["0.0", "1.0", null, null]);
+  snapshot("0.0", "1.0", "0.0", "0.7500");
+  edits.refresh();
+  assert.deepEqual(sent[2].parameter.values, [null, "0.0", null, null]);
+  snapshot("0.0", "0.0", "0.0", "0.7500");
+  edits.refresh();
+  assert.equal(sent.length, 3, "skip consecutive identical colors");
+  assert.equal(edits.pending, false);
+  assert.deepEqual(warnings, []);
+
+  snapshot("1.2500", "0.40001", "0.0", "0.7500");
+  edits.set(graph.nodes[0], [null, null, null, "0.8"]);
+  edits.setColor(graph.nodes[0], "#ff66ff");
+  snapshot("1.2500", "0.40001", "0.0", "0.8");
+  edits.refresh();
+  assert.deepEqual(sent[4].parameter.values, [null, null, "1.0", null]);
+  edits.setColor(graph.nodes[0], "#000000");
+  snapshot("1.2500", "0.40001", "0.2", "0.8");
+  assert.equal(edits.refresh(), false);
+  assert.equal(sent.length, 5, "external GLSL changes cancel queued picks");
+  assert.match(warnings[0], /shader changed/);
+});
+
 test("copy, duplicate and paste normalize one GLSL float suffix without mutating the source", () => {
   const { Drafts } = require("../../src/shader-graph/drafts");
   const { encode, paste } = require("../../src/shader-graph/fragments");

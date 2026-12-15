@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Rapid color choices in Shader Graph Controls now keep the final RGB
+  selection, preserving alpha and unchanged HDR channels.
+
 - Shader Graph stops tracing and reusing a helper output after a possible
   write to its local, including writes through parentheses or vector fields.
   Reading a component still allows the original vector to be connected.

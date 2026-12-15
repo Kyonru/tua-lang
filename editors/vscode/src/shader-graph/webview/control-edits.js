@@ -1,5 +1,7 @@
 "use strict";
 
+const { recolor } = require("./values");
+
 // Only one set may be outstanding per view. A second component can be
 // committed before the first response, while the user is already typing
 // in the next field. Rebind queued changes only after the exact edit lands.
@@ -14,11 +16,21 @@ function controlEdits(graph, send, report) {
     report("The shader changed. Check your control values before editing again.");
   }
 
+  function enqueue(node, edit) {
+    const { node: index, ty, parts } = node.control;
+    if (graph.nodes[index]?.id !== node.id) return cancel();
+    queue.push({ index, ty, count: parts.length, ...edit });
+    next();
+  }
+
   function next() {
     while (!active && queue.length) {
-      const { index, ty, values } = queue.shift();
-      const node = graph.nodes[index];
-      if (node?.control?.ty !== ty || node.control.parts.length !== values.length) return cancel();
+      const edit = queue.shift();
+      const node = graph.nodes[edit.index];
+      if (node?.control?.ty !== edit.ty || node.control.parts.length !== edit.count) return cancel();
+      // A pick represents the whole RGB selection. Calculate changed channels
+      // only after earlier edits have landed, including channels now reset.
+      const values = edit.values ?? recolor(node.control.tokens, edit.color);
       let expected = graph.sourceText;
       for (let i = values.length - 1; i >= 0; i--) {
         if (values[i] == null) continue;
@@ -35,9 +47,11 @@ function controlEdits(graph, send, report) {
   return {
     get pending() { return !!active; },
     set(node, values) {
-      if (graph.nodes[node.control.node]?.id !== node.id) return cancel();
-      queue.push({ index: node.control.node, ty: node.control.ty, values });
-      next();
+      if (values.length !== node.control.parts.length) return cancel();
+      enqueue(node, { values });
+    },
+    setColor(node, color) {
+      enqueue(node, { color });
     },
     refresh() {
       if (!active || active.version === graph.documentVersion) return false;

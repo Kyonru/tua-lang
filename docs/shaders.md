@@ -110,9 +110,10 @@ Game-side sends appear separately in binding previews.
 Try [controls.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/controls.glsl).
 Change X in the offset and press Tab to edit Y. You can keep typing as the
 graph refreshes. Controls apply changes in order and stop if the source
-changes unexpectedly. Pick a tint. A picker edits only changed RGB
-channels. Use W for alpha and the numeric fields for HDR. A float mask
-switches between `0.0` and `1.0`. A GLSL `bool` uses true and false.
+changes unexpectedly. Pick a tint. If you pick again while the first
+edit is pending, the last choice sets the final RGB color. Unchanged channels
+keep their original precision. Use W for alpha and the numeric fields for HDR.
+A float mask switches between `0.0` and `1.0`. A GLSL `bool` uses true and false.
 Recognized preset calls offer reset values from the recipe and enforce any
 declared range and step. In a preset field on a card, use Home to restore
 the default and Enter to apply it. On a Vec3 or Vec4 draft, pick RGB before
