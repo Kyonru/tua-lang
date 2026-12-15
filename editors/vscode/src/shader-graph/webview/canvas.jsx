@@ -375,6 +375,7 @@ export function createCanvas(element, actions) {
   }
   return {
     items: () => model?.nodes || [],
+    activeWire: () => trace?.active,
     stepTrace, frameBranch, restoreView, forgetView,
     refreshPreview: () => render(false, trace?.active),
     preserveOrigin(resize) {

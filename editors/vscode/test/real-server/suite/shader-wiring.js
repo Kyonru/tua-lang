@@ -344,6 +344,19 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     const split = '.node[data-kind=function_call]:has(.source[data-handleid=x])';
     const uv = '.node[data-label="vec2 uv"]';
     const helper = ".node:has(.drill)";
+    for (const label of ["signalA(x)", "cos(y)"]) {
+      await click('.node[data-label="' + label + '"] strong');
+      for (const [key, expected] of [["ArrowLeft", "vec2 uv"], ["ArrowRight", label],
+        ["ArrowRight", "vec4(a, b, 0.0, 1.0)"], ["ArrowLeft", label]]) {
+        for (const type of ["keyDown", "keyUp"]) {
+          await browser.send("Input.dispatchKeyEvent", { type, key, code: key,
+            windowsVirtualKeyCode: key === "ArrowLeft" ? 37 : 39 });
+        }
+        await wait(`document.activeElement.matches('.node[aria-pressed=true]')
+          && document.activeElement.dataset.label === ${JSON.stringify(expected)}`, "keyboard travel to " + expected);
+      }
+    }
+    assert.equal(wave.getText(), baseline);
     const geometry = async (receiver, sender) => run(`
       const position = selector => {
         const b = document.querySelector(selector).getBoundingClientRect();

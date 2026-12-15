@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Left and Right follow visible Shader Graph wires through folded locals
+  and return along the same branch at a fork.
+
 - Moving a connected draft onto a GLSL wire keeps the original Screen
   Size channel connected to its previous consumers.
 

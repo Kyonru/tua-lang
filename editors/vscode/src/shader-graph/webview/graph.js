@@ -22,6 +22,7 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { neighbor } = require("./trace");
 const { wireType } = require("./value-types");
 const { operationDrop } = require("./palette-inputs");
 const { wireDrop } = require("./wire-drop");
@@ -402,10 +403,14 @@ function labelFor(node) {
   return node.kind === "ERROR" ? "Source block" : node.kind.replaceAll("_", " ");
 }
 
+let previousHop;
 function select(node, focus = true, keep = false) {
   if (!node || !visible.includes(node)) return;
   if (!keep) setSelection([node.id]);
-  if (selected !== node) draft = undefined;
+  if (selected !== node) {
+    draft = undefined;
+    previousHop = undefined;
+  }
   if (focus === true && (node.diagnostics || node.macroInvocation)) showInspector(true);
   selected = node;
   palette.update();
@@ -419,8 +424,18 @@ function keyboard(event, node, index) {
   switch (event.key) {
     case "ArrowUp": target = visible[index - 1]; break;
     case "ArrowDown": target = visible[index + 1]; break;
-    case "ArrowRight": target = visible.find(item => item.id === entries[index].parentId); break;
-    case "ArrowLeft": target = entries.find(child => child.parentId === node.id)?.node; break;
+    case "ArrowRight":
+    case "ArrowLeft": {
+      const right = event.key === "ArrowRight";
+      if (controls.syntax) {
+        target = right ? visible.find(item => item.id === entries[index].parentId)
+          : entries.find(child => child.parentId === node.id)?.node;
+      } else {
+        const id = neighbor([...displayedEdges.values()], node.id, right, canvas.activeWire(), previousHop);
+        target = visible.find(item => item.id === id);
+      }
+      break;
+    }
     case "Home": target = visible[0]; break;
     case "End": target = visible.at(-1); break;
     default: return;
@@ -429,6 +444,7 @@ function keyboard(event, node, index) {
   if (target) {
     if (event.shiftKey) choose([...selection].filter(id => id !== target.id).concat(target.id));
     else select(target);
+    previousHop = node.id;
   }
 }
 

@@ -1611,3 +1611,19 @@ test("moving a draft restores each Screen Size channel only on an exact unambigu
     assert.deepEqual(link, { from: "after", output: id, documentVersion: 5 });
   }
 });
+
+test("arrows at a compact fork follow the stepped branch or return along the last hop", () => {
+  const { neighbor } = require("../../src/shader-graph/webview/trace");
+  const edges = [
+    { id: "x", source: "uv", target: "signal" },
+    { id: "y", source: "uv", target: "cos" },
+    { id: "a", source: "signal", target: "output" },
+    { id: "b", source: "cos", target: "output" },
+  ];
+  assert.equal(neighbor(edges, "cos", false), "uv");
+  assert.equal(neighbor(edges, "cos", true), "output");
+  assert.equal(neighbor(edges, "uv", true, undefined, "cos"), "cos");
+  assert.equal(neighbor(edges, "uv", true, edges[0], "cos"), "signal");
+  assert.equal(neighbor(edges, "output", false, edges[3], "signal"), "cos");
+  assert.equal(neighbor(edges, "uv", false), undefined);
+});

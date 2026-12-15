@@ -188,7 +188,9 @@ closes the docked palette. Reopen it with Shift+A.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.
 From the text editor, run **Tua: Open Shader Graph** to reveal the node at the
-cursor. Arrow keys move between graph nodes and their inputs. VS Code undo and
+cursor. In the compact graph, Left follows the input wire and Right follows
+the output wire. At a fork, step to a wire with `[` or `]` to choose a branch.
+Up and Down move through the card list. VS Code undo and
 redo work on both text and graph edits.
 
 The graph shows source order, expression inputs, and authored preprocessor

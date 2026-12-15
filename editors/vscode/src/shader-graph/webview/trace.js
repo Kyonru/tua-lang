@@ -100,4 +100,13 @@ function describe(edge, nodes) {
   return from + " → " + destination(edge, target);
 }
 
-module.exports = { traceConnections, frameIds, destination, sameWire };
+// Follow the visible compact edges. A stepped wire takes precedence over
+// the last hop, so returning through a fork visits the same branch.
+function neighbor(edges, id, downstream, active, previous) {
+  const [start, end] = downstream ? ["source", "target"] : ["target", "source"];
+  const choices = edges.filter(edge => edge[start] === id && edge[end] !== id);
+  return (choices.find(edge => edge.id === active?.id)
+    || choices.find(edge => edge[end] === previous) || choices[0])?.[end];
+}
+
+module.exports = { neighbor, traceConnections, frameIds, destination, sameWire };
