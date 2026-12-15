@@ -49,7 +49,13 @@ impl LspServer {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let text = |key| params.get(key).and_then(Value::as_str);
+            let chain = params
+                .get("chain")
+                .filter(|_| text("action") == Some("chain"))
+                .and_then(|value| serde_json::from_value(value.clone()).ok());
             let action = match text("action") {
+                Some("chain") => chain.as_ref().map(GraphAction::Chain),
+                Some("disconnect") => Some(GraphAction::Disconnect),
                 Some("clear") => Some(GraphAction::Clear),
                 Some("connectDraft") => text("operation")
                     .zip(text("value"))

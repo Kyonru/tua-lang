@@ -91,7 +91,7 @@ fn build() -> Vec<Operation> {
     add("sqrt", "Sqrt", "Math", "any", "X", "Out");
     add("log", "Log", "Math", "any", "X:float=1.0", "Out");
     add("exp", "Exp", "Math", "any", "X", "Out");
-    add("atan2", "Atan2", "Math", "any", "Y,X", "Angle");
+    add("atan2", "Atan2", "Math", "any", "Y,X:float=1.0", "Angle");
     add("combine2", "Combine2", "Vector", "any", "X,Y", "XY:vec2");
     add("combine3", "Combine3", "Vector", "any", "X,Y,Z", "XYZ:vec3");
     add("combine4", "Combine4", "Vector", "any", "R,G,B,A:float=1.0", "RGBA:vec4");

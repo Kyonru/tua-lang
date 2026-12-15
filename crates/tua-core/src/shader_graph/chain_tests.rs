@@ -1,0 +1,178 @@
+use super::{chain::Chain, operations, shader_graph, shader_graph_edit, GraphAction};
+use serde_json::{json, Value};
+
+const PIXEL:&str="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n    return Texel(t, /* keep */ uv) * c;\r\n}";
+const VERTEX: &str = "vec4 position(mat4 m, vec4 p) {return m * p;}";
+
+fn apply(source: &str, operand: &str, request: Value) -> Result<String, &'static str> {
+    let graph = shader_graph(source, None)?;
+    let target = graph
+        .nodes
+        .iter()
+        .find(|n| n.socket.is_some_and(|s| s.input) && &source[n.bytes.clone()] == operand)
+        .ok_or("Missing input.")?;
+    let chain: Chain = serde_json::from_value(request).unwrap();
+    let patch = shader_graph_edit(source, &target.id, GraphAction::Chain(&chain), None)?;
+    let mut result = source.to_owned();
+    result.replace_range(patch.bytes, &patch.new_text);
+    Ok(result)
+}
+fn single(op: &str, output: &str) -> Value {
+    json!({"root":{"from":"draft-a","output":output},"nodes":[{"id":"draft-a","operation":op}]})
+}
+
+#[test]
+fn uv_split_combine_reopens_and_reconnects_one_channel() {
+    let chain = json!({"root":{"from":"draft-c","output":"out"},"nodes":[
+        {"id":"draft-u","operation":"textureCoords"},
+        {"id":"draft-s","operation":"splitVec2","links":{"xy":{"from":"draft-u","output":"out"}}},
+        {"id":"draft-c","operation":"combine2","links":{"x":{"from":"draft-s","output":"x"},"y":{"from":"draft-s","output":"y"}}}
+    ]});
+    let connected = apply(PIXEL, "uv", chain.clone()).unwrap();
+    assert_eq!(
+        connected,
+        PIXEL
+            .replace("return", "vec2 tuaWire1 = uv;\r\n    return")
+            .replace("keep */ uv", "keep */ vec2(tuaWire1.x, tuaWire1.y)")
+    );
+    let changed = apply(&connected, "tuaWire1.x", single("sin", "out")).unwrap();
+    assert_eq!(changed, connected.replace("tuaWire1.x", "sin(0.0)"));
+    let wave = include_str!("../../../../examples/features/src/assets/wave.glsl");
+    assert!(apply(wave, "uv", chain.clone())
+        .unwrap()
+        .contains("vec2 tuaWire1 = texture_coords;"));
+    let mut cyclic = chain;
+    cyclic["nodes"][1]["links"]["xy"]["from"] = json!("draft-c");
+    assert!(apply(PIXEL, "uv", cyclic).is_err());
+}
+
+#[test]
+fn stage_scope_and_side_effects_are_checked_before_emission() {
+    assert_eq!(
+        apply(VERTEX, "m * p", single("matVecMul", "out")).unwrap(),
+        VERTEX.replace("m * p", "(m * p)")
+    );
+    assert!(apply(VERTEX, "p", single("vertexColor", "out")).is_err());
+    assert!(apply(PIXEL, "c", single("vertexPosition", "out")).is_err());
+    assert!(apply(PIXEL, "uv", single("sin", "out")).is_err());
+    assert!(apply(PIXEL, "uv", single("splitVec2", "rogue")).is_err());
+    let source = "void f(){float x=sin(0.1);{float y=0.2;}}";
+    let g = shader_graph(source, None).unwrap();
+    let from = &g.nodes.iter().find(|n| n.builtin.is_some()).unwrap().id;
+    assert!(apply(
+        source,
+        "0.2",
+        json!({"root":{"from":from,"output":"out"},"nodes":[]})
+    )
+    .is_err());
+    assert!(apply("void f(){x=sideEffect()+0.2;}", "0.2", single("cos", "out")).is_err());
+    let mut bad = single("sin", "out");
+    bad["nodes"][0]["values"] = json!({"angle":"0.5);discard;("});
+    assert!(apply("void f(){x=0.2;}", "0.2", bad).is_err());
+}
+
+#[test]
+fn computed_fanout_and_bridge_evaluate_once() {
+    let source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){return Texel(t, uv) * c;}";
+    let g = shader_graph(source, None).unwrap();
+    let from = &g.nodes.iter().find(|n| n.builtin.is_some()).unwrap().id;
+    let changed = apply(
+        source,
+        "c",
+        json!({"root":{"from":from,"output":"out"},"nodes":[]}),
+    )
+    .unwrap();
+    assert!(changed.ends_with("{vec4 tuaWire1 = Texel(t, uv); return tuaWire1 * tuaWire1;}"));
+    assert_eq!(
+        apply(&changed, "tuaWire1", single("vertexColor", "out")).unwrap(),
+        changed.replace("return tuaWire1", "return c")
+    );
+    for (bridge, op) in [
+        ("sample", "sprite"),
+        ("scale", "float"),
+        ("mix", "textureColor"),
+        ("multiply", "vertexColor"),
+        ("over", "textureColor"),
+        ("combine", "vec3Constant"),
+    ] {
+        let mut req = single(op, "out");
+        req["bridge"] = json!(bridge);
+        let result = apply(source, "c", req).unwrap();
+        assert_eq!(
+            result.matches("Texel(").count(),
+            if matches!(bridge, "over" | "mix" | "sample") {
+                2
+            } else {
+                1
+            }
+        );
+    }
+}
+
+fn fixture(ty: &str, stage: &str) -> (String, &'static str) {
+    let (body, operand) = match ty {
+        "float" => ("vec4(0.25)", "0.25"),
+        "vec2" => ("vec4(vec2(0.25), 0.0, 1.0)", "vec2(0.25)"),
+        "vec3" => ("vec4(vec3(0.25), 1.0)", "vec3(0.25)"),
+        "vec4" => ("vec4(0.25)", "vec4(0.25)"),
+        "Image" => ("Texel(t,uv)", "t"),
+        "mat4" => ("m * p", "m"),
+        _ => unreachable!(),
+    };
+    if stage == "vertex" {
+        let expr = if ty == "mat4" || ty == "vec4" {
+            body
+        } else {
+            unreachable!()
+        };
+        (
+            format!("vec4 position(mat4 m, vec4 p) {{return {expr};}}"),
+            operand,
+        )
+    } else {
+        (
+            format!("vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{return {body};}}"),
+            operand,
+        )
+    }
+}
+
+#[test]
+fn catalog_outputs_reparse_and_reject_wrong_types() {
+    let mut ids = std::collections::BTreeSet::new();
+    for op in operations() {
+        assert!(ids.insert(op.id));
+        for output in &op.outputs {
+            let request = single(op.id, &output.id);
+            let (source, target) = fixture(output.ty, op.stage);
+            let text = apply(&source, target, request.clone())
+                .unwrap_or_else(|e| panic!("{}: {e}", op.id));
+            let graph = shader_graph(&text, None).unwrap();
+            assert!(!graph.incomplete, "{text}");
+            let (wrong, operand) = fixture(
+                if output.ty == "float" {
+                    "vec2"
+                } else {
+                    "float"
+                },
+                "pixel",
+            );
+            assert!(
+                apply(&wrong, operand, request.clone()).is_err(),
+                "{}",
+                op.id
+            );
+            if op.stage != "any" {
+                let (other, operand) = fixture(
+                    "vec4",
+                    if op.stage == "vertex" {
+                        "pixel"
+                    } else {
+                        "vertex"
+                    },
+                );
+                assert!(apply(&other, operand, request).is_err());
+            }
+        }
+    }
+}

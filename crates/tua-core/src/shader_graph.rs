@@ -12,6 +12,9 @@ use crate::{
 };
 
 mod catalog;
+mod chain;
+mod emit;
+pub use chain::Chain;
 mod sockets;
 pub use catalog::operations;
 pub use sockets::Socket;
@@ -82,6 +85,8 @@ pub struct GraphNode {
 }
 
 pub enum GraphAction<'a> {
+    Chain(&'a Chain),
+    Disconnect,
     Clear,
     ConnectDraft { operation: &'a str, value: &'a str },
     Preset(&'a str),
@@ -269,6 +274,8 @@ pub fn shader_graph_edit(
         .find(|node| node.id == id)
         .ok_or("The selected shader node has changed.")?;
     let new_text = match action {
+        GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
+        GraphAction::Disconnect => return chain::disconnect(source, node),
         GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
         GraphAction::ConnectDraft { operation, value } => {
             return palette::connect_draft(source, &graph, node, operation, value);
@@ -642,3 +649,6 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 p) {
         assert!(apply(&source, patch).starts_with("#include \"gain.glsl\"\n"));
     }
 }
+
+#[cfg(test)]
+mod chain_tests;
