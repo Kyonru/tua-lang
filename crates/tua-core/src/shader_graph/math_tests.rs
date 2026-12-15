@@ -30,6 +30,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{ return result; }}
 }
 
 pub(super) fn fixtures(out: &mut String) {
+    rotations(out);
     check(
         out,
         "complexConjugate",
@@ -88,4 +89,92 @@ fn complex_wire_preserves_the_operand_and_recognizes_its_helper() {
         .nodes
         .iter()
         .any(|n| n.function.as_ref().is_some_and(|f| f.operation.is_some())));
+}
+
+fn rotations(out: &mut String) {
+    check(
+        out,
+        "quaternionInverse",
+        "
+        return tuaQuaternionInverse(vec4(0.0)) == vec4(0.0,0.0,0.0,1.0)
+            && tuaQuaternionInverse(vec4(0.0,2.0,0.0,0.0)) == vec4(0.0,-0.5,0.0,0.0);",
+    );
+    check(
+        out,
+        "quaternionFromEuler",
+        "
+        vec4 q = tuaQuaternionFromEuler(vec3(90.0,90.0,0.0));
+        return distance(q,vec4(0.5,0.5,-0.5,0.5)) < 0.0001;",
+    );
+    check(
+        out,
+        "quaternionFromAngleAxis",
+        "
+        vec4 q = tuaQuaternionFromAngleAxis(90.0,vec3(0.0));
+        return distance(q,vec4(0.0,0.0,0.70710678,0.70710678)) < 0.0001;",
+    );
+    check(
+        out,
+        "quaternionToAngleAxis",
+        "
+        vec3 axis;
+        float angle = tuaQuaternionToAngleAxis(vec4(0.0,-2.0,0.0,2.0),axis);
+        return abs(angle-90.0) < 0.001 && distance(axis,vec3(0.0,-1.0,0.0)) < 0.0001;",
+    );
+    check(
+        out,
+        "quaternionFromToRotation",
+        "
+        vec3 v = vec3(1.0,2.0,3.0);
+        vec4 q = tuaQuaternionFromToRotation(v,-v);
+        vec4 same = tuaQuaternionFromToRotation(vec3(0.0),vec3(0.0));
+        return abs(dot(q.xyz,v)) < 0.0001 && abs(length(q)-1.0) < 0.0001
+            && q.w == 0.0 && same.w == 1.0;",
+    );
+    check(
+        out,
+        "quaternionMultiply",
+        "
+        vec4 q = tuaQuaternionMultiply(vec4(1.0,0.0,0.0,1.0),vec4(0.0,2.0,0.0,2.0));
+        return distance(q,vec4(0.5)) < 0.0001;",
+    );
+    check(
+        out,
+        "quaternionRotateVector",
+        "
+        vec3 v = vec3(2.0,0.0,0.0);
+        vec3 turned = tuaQuaternionRotateVector(v,vec4(0.0,0.0,3.0,3.0));
+        return distance(turned,vec3(0.0,2.0,0.0)) < 0.0001
+            && tuaQuaternionRotateVector(v,vec4(0.0)) == v;",
+    );
+    check(
+        out,
+        "quaternionSlerp",
+        "
+        vec4 startQ = vec4(0.0,0.0,0.0,1.0);
+        vec4 endQ = vec4(0.0,0.0,-1.0,-1.0);
+        vec4 mid = tuaQuaternionSlerp(startQ,endQ,0.5);
+        return distance(mid,vec4(0.0,0.0,0.38268343,0.92387953)) < 0.0001
+            && tuaQuaternionSlerp(startQ,-startQ,0.5) == startQ
+            && tuaQuaternionSlerp(vec4(0.0),endQ,-1.0) == startQ;",
+    );
+}
+
+#[test]
+fn angle_and_axis_reconnect_from_one_quaternion_conversion() {
+    let chain = json!({"root":{"from":"draft-compose","output":"out"},"nodes":[
+        {"id":"draft-compose","operation":"quaternionFromAngleAxis","links":{
+            "angledeg":{"from":"draft-split","output":"angledeg"},
+            "axis":{"from":"draft-split","output":"axis"}}},
+        {"id":"draft-split","operation":"quaternionToAngleAxis"}
+    ]});
+    let src = apply(PIXEL, "c", chain).unwrap();
+    assert_eq!(src.matches("tuaQuaternionToAngleAxis(").count(), 2);
+    assert!(src.contains("tuaQuaternionFromAngleAxis(tuaWire2, tuaWire1)"));
+    let graph = shader_graph(&src, None).unwrap();
+    let call = graph.nodes.iter().find(|n| n.results.len() == 2).unwrap();
+    assert_eq!(
+        (call.results[0].ty.as_str(), call.results[1].ty.as_str()),
+        ("float", "vec3")
+    );
 }

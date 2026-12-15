@@ -603,6 +603,20 @@ Power returns one for a zero exponent and zero for a zero base with a
 nonzero exponent. Exponential magnitudes use a bounded exponent to keep
 large results finite.
 
+### Quaternion rotations
+
+A quaternion is a vec4 in (x, y, z, w) order. Connect **Quaternion From
+Angle Axis** to **Quaternion Rotate Vector → Q** to rotate a vec3. A
+positive 90° rotation about Z maps X to Y. **Quaternion From Euler**
+applies Z, then X, then Y in degrees. **Quaternion Multiply** applies Q
+first, then P. **Quaternion Inverse** undoes a unit rotation.
+
+**Quaternion To Angle Axis** gives separate degree and vec3 outputs.
+**Quaternion From To Rotation** chooses a perpendicular axis for opposite
+directions. Zero directions use X, a missing rotation axis uses Z and a
+zero quaternion falls back to identity. **Quaternion Slerp** takes the
+shorter arc and clamps T to 0–1.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

@@ -321,6 +321,8 @@ fn catalog_love_readback() {
                 "complexConjugate" => 0.5,
                 "complexReciprocal" | "complexDivide" => 1.0,
                 "complexExp" => 1.0_f64.cos(),
+                "quaternionToAngleAxis" if output.id == "axis" => 1.0,
+                "quaternionRotateVector" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),

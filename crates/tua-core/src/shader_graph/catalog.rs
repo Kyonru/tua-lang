@@ -225,6 +225,14 @@ fn build() -> Vec<Operation> {
     add("complexExp", "Complex Exp", "Complex", "any", "A:vec2=0.0 1.0", "e^A:vec2");
     add("complexLog", "Complex Log", "Complex", "any", "A:vec2=1.0 0.0", "log(A):vec2");
     add("complexPower", "Complex Power", "Complex", "any", "A:vec2=0.5,B:vec2=2.0 0.0", "A^B:vec2");
+    add("quaternionInverse", "Quaternion Inverse", "Quaternion", "any", "Q:vec4=0.0 0.0 0.0 1.0", "Q^-1:vec4");
+    add("quaternionFromEuler", "Quaternion From Euler", "Quaternion", "any", "Euler Deg:vec3", "Q:vec4");
+    add("quaternionFromAngleAxis", "Quaternion From Angle Axis", "Quaternion", "any", "Angle Deg:float=45.0,Axis:vec3=0.0 0.0 1.0", "Q:vec4");
+    add("quaternionToAngleAxis", "Quaternion To Angle Axis", "Quaternion", "any", "Q:vec4=0.0 0.0 0.0 1.0", "Angle Deg,Axis:vec3");
+    add("quaternionFromToRotation", "Quaternion From To Rotation", "Quaternion", "any", "From:vec3=1.0 0.0 0.0,To:vec3=0.0 1.0 0.0", "Q:vec4");
+    add("quaternionMultiply", "Quaternion Multiply", "Quaternion", "any", "P:vec4=0.0 0.0 0.0 1.0,Q:vec4=0.0 0.0 0.0 1.0", "P x Q:vec4");
+    add("quaternionRotateVector", "Quaternion Rotate Vector", "Quaternion", "any", "Vector:vec3=1.0 0.0 0.0,Q:vec4=0.0 0.0 0.0 1.0", "XYZ:vec3");
+    add("quaternionSlerp", "Quaternion Slerp", "Quaternion", "any", "P:vec4=0.0 0.0 0.0 1.0,Q:vec4=0.0 0.0 0.0 1.0,T:float=0.5", "Q:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");
