@@ -176,6 +176,17 @@ fn build() -> Vec<Operation> {
     add("labComplementary", "Lab Complementary", "Color", "any", "Color:vec4=1.0", "RGBA:vec4");
     add("labSplitScheme", "Lab Split Scheme", "Color", "any", "Color:vec4=1.0,Angle:float=120.0", "+Angle:vec4,-Angle:vec4");
     add("labDualScheme", "Lab Dual Scheme", "Color", "any", "Color:vec4=1.0,Angle:float=90.0", "+Angle:vec4,Opposite:vec4,Opposite +Angle:vec4");
+    add("compositeAlpha", "Composite", "Composite", "any", "A:vec4=1.0,B:vec4,Mode", "RGBA:vec4");
+    add("effectMix", "Effect Mix", "Composite", "any", "Base:vec4,Effect:vec4,Mask:float=1.0,Opacity:float=1.0", "RGBA:vec4");
+    add("alphaMask", "Alpha Mask", "Composite", "any", "Color:vec4,Threshold:float=0.01,Soft:float=0.01,Invert", "Mask,RGBA:vec4");
+    add("lumaMask", "Luma Mask", "Composite", "any", "Color:vec4,Threshold:float=0.5,Soft:float=0.1,Invert", "Mask");
+    add("maskRange", "Mask Range", "Composite", "any", "Value,Min,Max:float=1.0,Soft:float=0.01,Invert", "Mask");
+    add("colorKeyMask", "Color Key Mask", "Composite", "any", "Source:vec4,Target:vec4=red,Tolerance:float=0.12,Soft:float=0.02,Invert", "Mask,RGBA:vec4");
+    add("paletteSwap", "Palette Swap", "Composite", "any", "Source:vec4,From A:vec4=red,To A:vec4=green,From B:vec4=green,To B:vec4=blue,From C:vec4=blue,To C:vec4=red,Pairs:float=1.0,Tolerance:float=0.08,Soft:float=0.02,Strength:float=1.0", "RGBA:vec4,Mask");
+    add("gradientMap", "Gradient Map", "Composite", "any", "Value,Color A:vec4=black,Color B:vec4=1.0", "RGBA:vec4");
+    add("maskCombine", "Mask Combine", "Composite", "any", "A:float=1.0,B:float=1.0", "Multiply,Add,Max,Min,Subtract");
+    add("blendModes", "Blend Modes", "Composite", "any", "Base:vec4,Layer:vec4,Mask:float=1.0,Opacity:float=1.0", "Normal:vec4,Multiply:vec4,Screen:vec4,Overlay:vec4,Add:vec4,Difference:vec4");
+    add("colorRamp", "Color Ramp", "Composite", "any", "Value,Low:vec4=black,Mid:vec4=gray,High:vec4=1.0,Midpoint:float=0.5", "RGBA:vec4");
     add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
     add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");

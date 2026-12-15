@@ -51,6 +51,15 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  compositeAlpha: "Porter Duff over in out atop xor alpha",
+  effectMix: "opacity mask",
+  alphaMask: "threshold transparency",
+  lumaMask: "luminance brightness",
+  colorKeyMask: "chroma key tolerance",
+  paletteSwap: "replace remap recolor",
+  maskCombine: "multiply add min max subtract",
+  blendModes: "normal multiply screen overlay add difference",
+  colorRamp: "gradient midpoint",
   labColorConvert: "linear RGB CIELAB LCH perceptual D65",
   labComplementary: "opposite perceptual",
   labSplitScheme: "triad degrees harmony LCH",

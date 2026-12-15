@@ -550,6 +550,24 @@ rotates hue in both directions by the supplied angle in degrees. **Lab Dual
 Scheme** returns the positive rotation, the opposite color and the rotated
 opposite. Each output retains the original alpha.
 
+**Composite** treats A as the foreground and B as the background, both
+straight RGBA. Mode rounds to Over (`0`), In (`1`), Out (`2`), Atop (`3`)
+or XOR (`4`). **Effect Mix** interpolates all channels by mask × opacity.
+**Blend Modes** also weights by layer alpha. Choose Normal, Multiply, Screen,
+Overlay, Add or Difference from its outputs.
+
+- **Alpha Mask** returns coverage and an RGBA result with scaled alpha.
+  **Color Key Mask** uses RGB distance and scales all four channels.
+  **Luma Mask** measures linear luminance. **Mask Range** accepts reversed
+  limits. Set **Invert** to `1` to reverse a mask.
+- **Mask Combine** exposes Multiply, Add, Max, Min and Subtract. Each
+  input and output stays in the range 0–1.
+- **Gradient Map** interpolates two colors. **Color Ramp** adds a middle
+  stop and an adjustable midpoint. Both interpolate alpha too.
+- **Palette Swap** matches up to three source colors. Increase **Pairs**
+  to enable B and C. Overlapping matches blend by weight. **Mask** shows
+  the matched coverage before **Strength**.
+
 Tua writes ordinary GLSL helpers before the caller. Identical definitions are
 shared. Editing a helper in source turns it into a custom function and leaves
 its callers intact. A new node gets a fresh name if necessary. Focus a helper

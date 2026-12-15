@@ -526,6 +526,11 @@ impl Planner<'_> {
                 match input.default {
                     "sprite" | "position" => inputs[1].clone(),
                     "matrix" => inputs[0].clone(),
+                    "black" => "vec4(0.0, 0.0, 0.0, 1.0)".into(),
+                    "gray" => "vec4(0.5, 0.5, 0.5, 1.0)".into(),
+                    "red" => "vec4(1.0, 0.0, 0.0, 1.0)".into(),
+                    "green" => "vec4(0.0, 1.0, 0.0, 1.0)".into(),
+                    "blue" => "vec4(0.0, 0.0, 1.0, 1.0)".into(),
                     "uv" => inputs[2].clone(),
                     number if input.ty == "float" => number.to_owned(),
                     number => format!("{}({number})", input.ty),
@@ -688,8 +693,8 @@ fn plan<'a>(
     for d in &chain.nodes {
         if !d.id.starts_with("draft-")
             || !ids.insert(&d.id)
-            || d.links.len() > 8
-            || d.values.len() > 8
+            || d.links.len() > 16
+            || d.values.len() > 16
         {
             return Err("Invalid or duplicate draft.");
         }

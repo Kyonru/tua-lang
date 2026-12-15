@@ -11,7 +11,10 @@ struct Recipe {
 
 static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     let mut recipes = BTreeMap::new();
-    for code in include_str!("color.glsl").trim().split("\n\n") {
+    for code in [include_str!("color.glsl"), include_str!("composite.glsl")]
+        .into_iter()
+        .flat_map(|file| file.trim().split("\n\n"))
+    {
         let name = code
             .split_once('(')
             .unwrap()

@@ -16,8 +16,8 @@ function portList(ports) {
 function checkCatalog(operations) {
   const aliases = { Power: "pow", Modulo: "mod", Lerp: "mix" };
   const rows = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
-    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,A,[^,]+,Verified,)/.test(line) && !line.startsWith("W"));
-  assert.equal(rows.length, 74 + 15);
+    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,A,)/.test(line) && !line.startsWith("W"));
+  assert.equal(rows.length, 74 + 26);
   const drafts = new Drafts();
   drafts.configure(operations);
   const sources = new Map();

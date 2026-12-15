@@ -60,6 +60,7 @@ const A: [f64; 4] = [0.2, 0.6, 0.8, 0.4];
 const B: [f64; 4] = [0.9, 0.5, 0.3, 0.75];
 
 pub(super) fn fixtures(out: &mut String) {
+    composite_fixtures(out);
     // Linear RGB under D65. Normalize signed channels for RGBA8 readback.
     for (space, expected) in [
         ("1.0", [0.77838, 0.32723, 0.28678, 0.4]),
@@ -189,4 +190,204 @@ fn schemes_bind_each_output_once_and_do_not_trust_a_modified_conversion() {
     let next = insert(&other, "c", "labComplementary").unwrap();
     assert!(next.contains("tuaLabColorConvert2(color, 0.0, 1.0)"));
     assert!(next.contains("115.0"));
+}
+
+fn composite_fixtures(out: &mut String) {
+    // Hand-computed coverage for straight alpha 0.4 over 0.75.
+    for (mode, expected) in [
+        ("0.0", [0.570588, 0.547059, 0.535294, 0.85]),
+        ("1.0", [0.2, 0.6, 0.8, 0.3]),
+        ("2.0", [0.2, 0.6, 0.8, 0.1]),
+        ("3.0", [0.62, 0.54, 0.5, 0.75]),
+        ("4.0", [0.772727, 0.518182, 0.390909, 0.55]),
+    ] {
+        rgba(
+            out,
+            mode,
+            &sample(
+                "compositeAlpha",
+                "out",
+                json!({"mode":mode}),
+                &[("a", A), ("b", B)],
+            ),
+            expected,
+        );
+    }
+    rgba(
+        out,
+        "transparent",
+        &sample(
+            "compositeAlpha",
+            "out",
+            json!({}),
+            &[("a", [0.9, 0.2, 0.1, 0.0])],
+        ),
+        [0.0; 4],
+    );
+    let amount = json!({"mask":"0.5","opacity":"0.8"});
+    rgba(
+        out,
+        "mix",
+        &sample(
+            "effectMix",
+            "out",
+            amount.clone(),
+            &[("base", A), ("effect", B)],
+        ),
+        [0.48, 0.56, 0.6, 0.54],
+    );
+    for (port, expected) in [
+        ("normal", [0.41, 0.57, 0.65, 0.505]),
+        ("multiply", [0.194, 0.51, 0.632, 0.505]),
+        ("screen", [0.416, 0.66, 0.818, 0.505]),
+        ("overlay", [0.248, 0.6, 0.776, 0.505]),
+        ("add", [0.44, 0.72, 0.86, 0.505]),
+        ("difference", [0.35, 0.45, 0.71, 0.505]),
+    ] {
+        rgba(
+            out,
+            port,
+            &sample(
+                "blendModes",
+                port,
+                amount.clone(),
+                &[("base", A), ("layer", B)],
+            ),
+            expected,
+        );
+    }
+    for (port, expected) in [
+        ("multiply", 0.21),
+        ("add", 1.0),
+        ("max", 0.7),
+        ("min", 0.3),
+        ("subtract", 0.4),
+    ] {
+        rgba(
+            out,
+            port,
+            &sample("maskCombine", port, json!({"a":"0.7","b":"0.3"}), &[]),
+            [expected; 4],
+        );
+    }
+    let mask = json!({"threshold":"0.3","soft":"0.2"});
+    rgba(
+        out,
+        "alpha",
+        &sample("alphaMask", "mask", mask.clone(), &[("color", A)]),
+        [0.5; 4],
+    );
+    rgba(
+        out,
+        "alpha-rgba",
+        &sample("alphaMask", "rgba", mask, &[("color", A)]),
+        [0.2, 0.6, 0.8, 0.2],
+    );
+    rgba(
+        out,
+        "luma",
+        &sample(
+            "lumaMask",
+            "out",
+            json!({"threshold":"0.4794","soft":"0.1","invert":"1.0"}),
+            &[("color", A)],
+        ),
+        [0.5; 4],
+    );
+    rgba(
+        out,
+        "range",
+        &sample(
+            "maskRange",
+            "out",
+            json!({"value":"0.25","min":"0.8","max":"0.2","soft":"0.1"}),
+            &[],
+        ),
+        [0.84375; 4],
+    );
+    let key = json!({"tolerance":"0.1","soft":"0.2"});
+    let keyed = [("source", A), ("target", [0.4, 0.6, 0.8, 1.0])];
+    rgba(
+        out,
+        "key",
+        &sample("colorKeyMask", "mask", key.clone(), &keyed),
+        [0.5; 4],
+    );
+    rgba(
+        out,
+        "key-rgba",
+        &sample("colorKeyMask", "rgba", key, &keyed),
+        [0.1, 0.3, 0.4, 0.2],
+    );
+    let pairs = [
+        ("source", A),
+        ("froma", A),
+        ("toa", [0.8, 0.2, 0.2, 1.0]),
+        ("fromb", B),
+        ("tob", B),
+        ("fromc", A),
+        ("toc", [0.2, 0.8, 0.4, 0.5]),
+    ];
+    let swap = json!({"pairs":"3.0","strength":"0.5"});
+    rgba(
+        out,
+        "swap",
+        &sample("paletteSwap", "rgba", swap.clone(), &pairs),
+        [0.26, 0.58, 0.7, 0.38],
+    );
+    rgba(
+        out,
+        "swap-mask",
+        &sample("paletteSwap", "mask", swap, &pairs),
+        [0.4; 4],
+    );
+    rgba(
+        out,
+        "gradient",
+        &sample(
+            "gradientMap",
+            "out",
+            json!({"value":"0.25"}),
+            &[("colora", A), ("colorb", B)],
+        ),
+        [0.375, 0.575, 0.675, 0.4875],
+    );
+    rgba(
+        out,
+        "ramp",
+        &sample(
+            "colorRamp",
+            "out",
+            json!({"value":"0.6","midpoint":"0.2"}),
+            &[("mid", A), ("high", B)],
+        ),
+        [0.55, 0.55, 0.55, 0.575],
+    );
+}
+
+#[test]
+fn palette_swap_accepts_all_eleven_wires_and_refuses_unknown_ports() {
+    let mut req = single("paletteSwap", "rgba");
+    req["nodes"].as_array_mut().unwrap().extend([
+        json!({"id":"draft-v","operation":"vec4Constant"}),
+        json!({"id":"draft-f","operation":"float"}),
+    ]);
+    let op = operations()
+        .iter()
+        .find(|op| op.id == "paletteSwap")
+        .unwrap();
+    for input in &op.inputs {
+        let from = if input.ty == "float" {
+            "draft-f"
+        } else {
+            "draft-v"
+        };
+        req["nodes"][0]["links"][&input.id] = json!({"from":from,"output":"out"});
+    }
+    let (source, operand) = fixture("vec4", "pixel");
+    assert!(apply(&source, operand, req.clone())
+        .unwrap()
+        .contains("tuaPaletteSwap(tuaWire1, tuaWire1"));
+    req["nodes"][0]["links"]["extra"] = json!({"from":"draft-v","output":"out"});
+    assert!(apply(&source, operand, req).is_err());
 }

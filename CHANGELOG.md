@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add eleven Composite nodes for straight-alpha compositing, layer blends, masks, ramps and palette swaps.
+
 - Add Lab Convert, Lab Complementary, Lab Split Scheme and Lab Dual Scheme with independently connectable results.
 
 - Shader Graph adds eleven Color operations with typed inputs and reusable GLSL helpers.
