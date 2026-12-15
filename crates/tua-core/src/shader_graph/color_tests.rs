@@ -182,6 +182,8 @@ fn schemes_bind_each_output_once_and_do_not_trust_a_modified_conversion() {
     let graph = shader_graph(&shader, None).unwrap();
     let call = graph.nodes.iter().find(|n| n.results.len() == 2).unwrap();
     assert_eq!(call.results[1].label, "-Angle");
+    let storage = &graph.nodes[call.results[1].storage.unwrap()];
+    assert_eq!(&shader[storage.bytes.clone()], "vec4 tuaWire1");
     let changed = shader.replace("116.0", "115.0");
     let other = changed.replace(
         "return tuaBlendScreen",

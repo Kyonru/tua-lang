@@ -1682,3 +1682,27 @@ test("inline and Controls accept only the exact negative literal separator", () 
     }
   }
 });
+
+test("compact catalog calls fold only their resolved, unpinned out storage", () => {
+  const nodes = [
+    { id: "def", kind: "function_definition", function: { name: "tuaAlphaMask", operation: "alphaMask" } },
+    { id: "other", kind: "local_declaration", label: "vec4 untouched;" },
+    { id: "slot", key: "slot", kind: "local_declaration", label: "vec4 rgba;" },
+    { id: "storage", parent: 2, kind: "declarator" },
+    { id: "call", kind: "function_call", callee: 0, socket: { type: "float" },
+      results: [{ label: "Mask", type: "float" }, { name: "rgba", label: "RGBA", type: "vec4", storage: 3 }] },
+  ];
+  const show = (syntax = false, positions = {}) =>
+    projectFlow({ nodes, syntax, layout: { positions, collapsed: [] } }).nodes.map(n => n.id);
+  assert.deepEqual(show(), ["other", "call"]);
+  assert(show(true).includes("slot"));
+  assert(show(false, { slot: { x: 20, y: 40 } }).includes("slot"));
+  nodes[2].diagnostics = ["invalid declaration"];
+  assert(show().includes("slot"));
+  delete nodes[2].diagnostics;
+  nodes[3].diagnostics = ["invalid name"];
+  assert(show().includes("slot"));
+  delete nodes[3].diagnostics;
+  nodes[2].label = "vec4 rgba, keep;";
+  assert(show().includes("slot"));
+});

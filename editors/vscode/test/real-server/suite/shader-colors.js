@@ -70,6 +70,20 @@ async function checkColors(view, wave, original, browser, frames) {
         return card && card.querySelectorAll(".source.connectable").length === count
           && (!edited || card.querySelector(".scalar")?.value === "0.375");
       }, title, edited, ports.length), title + " reopened typed ports");
+      const layout = await run(title => {
+        const nodes = [...document.querySelectorAll(".node")];
+        const card = nodes.find(n => n.querySelector("strong")?.textContent === title);
+        const parts = [...card.querySelectorAll(".port")].map(el => el.getBoundingClientRect());
+        const collisions = [...card.querySelectorAll(".out")].filter(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const box = range.getBoundingClientRect();
+          return parts.some(p => p.bottom > box.top && p.top < box.bottom && p.right > box.left);
+        });
+        return { collisions: collisions.map(el => el.textContent),
+          storage: nodes.filter(n => /^(vec4|float) tuaWire\d+;$/.test(n.dataset.label)).length };
+      }, title);
+      assert.deepEqual(layout, { collisions: [], storage: 0 }, title);
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
       await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
       await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");

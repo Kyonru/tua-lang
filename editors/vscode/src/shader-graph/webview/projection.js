@@ -157,6 +157,15 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   const engineInputs = new Map();
   const locals = new Map();
   const focus = nodes[scope];
+  const storage = new Set();
+  const keep = new Set();
+  if (!syntax) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i];
+      if (node.diagnostics || layout.positions[node.key] || collapsed.has(node.key)) keep.add(i);
+      if (keep.has(i) && node.parent != null) keep.add(node.parent);
+    }
+  }
   const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
   const hasCode = nodes.some(node => node.kind !== "comment");
   for (const [index, node] of nodes.entries()) {
@@ -165,11 +174,24 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
       imports.add(node.uniformSource);
     }
+    // Fold only standalone storage proven to belong to an out socket.
+    // The syntax view, diagnostics and manually placed details take priority.
+    if (!syntax && nodes[node.callee]?.function?.operation && node.socket && !node.diagnostics) {
+      for (const result of node.results || []) {
+        if (result.storage == null) continue;
+        let i = result.storage;
+        while (i != null && nodes[i].kind !== "local_declaration") i = nodes[i].parent;
+        const decl = nodes[i];
+        if (decl && decl.label === result.type + " " + result.name + ";"
+            && !keep.has(i)) storage.add(i);
+      }
+    }
     if (!children.has(node.parent)) children.set(node.parent, []);
     children.get(node.parent).push(node);
   }
   nodes.forEach((node, index) => {
-    if (!syntax && scope == null && node.function?.operation && !node.diagnostics && !layout.positions[node.key]) return;
+    if (storage.has(index)) return;
+    if (!syntax && scope == null && node.function?.operation && !keep.has(index)) return;
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
       // Keep ordinary stage reads compact until the user places their
@@ -408,6 +430,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       if (operation) {
         entry.title = operation.title;
         entry.family = operation.category;
+        entry.outputLabel = operation.outputs[0].label;
       }
       const template = templates.get(signature.name);
       if (template) {

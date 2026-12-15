@@ -1000,7 +1000,9 @@ in the current snapshot. A recognized LÖVE global can carry a socket
 the operation catalog once with `includeOperations`. An exact catalog
 helper has a `function.operation` ID. The compact graph uses its catalog
 title and port labels. Edit the GLSL body and it becomes a regular helper.
-Multiple results use the return value and typed `out` arguments. Its `love` metadata
+Multiple results use the return value and typed `out` arguments. A result
+with `storage` points to its local declarator in this snapshot. Compact
+view folds standalone storage into the matching socket. Syntax keeps it visible. Its `love` metadata
 describes the GLSL symbol, compatibility alias and type. For operations
 that can be inserted on a wire, `wireInput` names the port that receives
 the existing expression. A single-input helper can advertise a matching

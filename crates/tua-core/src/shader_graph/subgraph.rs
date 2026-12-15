@@ -103,6 +103,8 @@ pub struct ResultPort {
     pub ty: String,
     pub label: String,
     pub argument: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<usize>,
 }
 
 // Reconstruct result wires from named local storage. An out argument must
@@ -130,7 +132,7 @@ pub(super) fn results(
                 continue;
             };
             let key = (owner, text(&nodes[*name]));
-            let local = (block, text(&nodes[*ty]), children[i].len() == 2);
+            let local = (block, text(&nodes[*ty]), children[i].len() == 2, i);
             declarations
                 .entry(key)
                 .and_modify(|v| *v = None)
@@ -176,11 +178,19 @@ pub(super) fn results(
             ty: text(&nodes[*ty]).into(),
             label: "Return".into(),
             argument: None,
+            storage: None,
         }];
         for (p, &arg) in def.ports.iter().zip(args).filter(|(p, _)| p.role == "out") {
             let key = text(&nodes[arg]);
+            let Some(&(scope, ty, true, storage)) =
+                declarations.get(&(owner, key)).and_then(Option::as_ref)
+            else {
+                ports.clear();
+                break;
+            };
             if nodes[arg].kind != "identifier"
-                || declarations.get(&(owner, key)) != Some(&Some((block, p.ty.as_str(), true)))
+                || scope != block
+                || ty != p.ty
                 || bindings.contains_key(&(block, key))
                 || ports.iter().any(|r| r.name == key)
             {
@@ -192,6 +202,7 @@ pub(super) fn results(
                 ty: p.ty.clone(),
                 label: p.name.clone(),
                 argument: Some(arg),
+                storage: Some(storage),
             });
         }
         if let Some(op) = def
