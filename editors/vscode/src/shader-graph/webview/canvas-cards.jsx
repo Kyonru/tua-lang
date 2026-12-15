@@ -81,8 +81,13 @@ export function DraftCard({ data, selected, isConnectable }) {
         <div className="port" style={{ top }}>
           <span>{port.label}</span>
           {link ? <button className="unlink nodrag" aria-label={"Disconnect " + port.label}
-            onClick={event => { event.stopPropagation(); actions.changeDraft("unwireDraft", node, { input: port.id }); }}>
-            {stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float"
+            title={link.missing ? "Repair " + link.missing + " or restore the default" : "Disconnect " + port.label}
+            onClick={event => {
+              event.stopPropagation();
+              if (link.missing) actions.portMenu(node.id, "input", id, "Repair " + link.missing);
+              else actions.changeDraft("unwireDraft", node, { input: port.id });
+            }}>
+            {link.missing ? "Repair " + link.missing : stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float"
             ? <DraftValue key={node.revision} {...data} port={port} /> : <code>{port.default === "0.0" ? port.type : port.default}</code>}
         </div>
       </React.Fragment>;

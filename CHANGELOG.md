@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Copy and duplicate wired Shader Graph selections as drafts. Repair missing
+  inputs when moving operations between functions or shaders.
+
 - Box-select Shader Graph nodes, extend selections with Shift and move a
   group with the mouse or keyboard. Hold Space to pan.
 

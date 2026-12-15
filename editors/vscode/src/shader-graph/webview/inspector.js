@@ -211,7 +211,7 @@ function draftSections(node, version, pending, canConnect, actions) {
         const value = node.values[port.id] ?? port.default;
         if (link) {
           const stale = link.documentVersion != null && link.documentVersion !== version;
-          row.append(make("span", stale ? "Stale" : "Connected"));
+          row.append(make("span", link.missing ? "Repair " + link.missing : stale ? "Stale" : "Connected"));
         } else if (port.type === "float") {
           const field = make("input");
           field.value = value;

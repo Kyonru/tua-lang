@@ -228,6 +228,11 @@ Select `0.01`, press **Shift+A**, and add **Multiply**. Select that Multiply
 card and choose **Create subgraph** in the palette. Name it `tuaGain`, change
 its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
 
+Open [selection.glsl](src/assets/selection.glsl) and copy Sine and Cosine
+from `helper` into `effect`. Connect `time` to Sine and replace the wave
+amplitude `0.01` with Cosine. Undo restores the original wave. The same
+`time` uniform works with the wave example.
+
 Open [typed-wires.glsl](src/assets/typed-wires.glsl) to try independent X and Y
 outputs. Click **Y**, choose **Connect · Vector 2** with the **X** input and
 undo. Choose **position** under **Subgraphs** to see the matrix and position

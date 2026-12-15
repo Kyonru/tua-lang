@@ -6,6 +6,7 @@ const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layo
 
 const { toolbar, palette, inspector, modes } = require("./toolbar");
 const { presets } = require("./presets");
+const { encode, paste } = require("./fragments");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
 const isShader = uri => uri?.scheme === "file" && /\.glsl$/i.test(uri.path);
@@ -313,11 +314,25 @@ class ShaderGraphDocument {
     }
   }
 
-  publishDrafts(origin, focus) {
+  publishDrafts(origin, focus, selection) {
     for (const panel of this.panels.keys()) {
       this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
-        focus: panel === origin ? focus : undefined });
+        selection: panel === origin ? selection : undefined, focus: panel === origin ? focus : undefined });
     }
+  }
+
+  async fragment(message, client) {
+    const items = message.items;
+    if (!Array.isArray(items) || !items.length || items.length > 64) throw Error("Select 1 to 64 operations.");
+    const ids = items.map(item => item.id).filter(id => !this.drafts.items.has(id));
+    const version = message.documentVersion;
+    const result = ids.length ? await client.sendRequest("tua/shaderGraph", { ...this.params(version), fragment: ids })
+      : { documentVersion: version, fragment: [] };
+    if (client !== this.getClient() || result.documentVersion !== version || this.document.version !== version) {
+      throw Error("The selection changed. Copy it again.");
+    }
+    this.drafts.check(message.epoch);
+    return encode(items, this.drafts, result.fragment, this.currentNodes, version);
   }
 
   async receive(panel, message) {
@@ -392,6 +407,26 @@ class ShaderGraphDocument {
         }
       }
       this.publishDrafts(panel, focus);
+      return;
+    }
+    if (message.type === "selectionChanged") {
+      state.selection = message.selection;
+      return;
+    }
+    if (["copy", "paste", "duplicate"].includes(message.type)) {
+      const text = message.type === "paste" ? await vscode.env.clipboard.readText()
+        : await this.fragment(message, this.getClient());
+      this.drafts.check(message.epoch);
+      if (!this.panels.has(panel) || this.applying || version !== this.document.version
+          || message.selection !== state.selection) throw Error("The selection changed. Try again.");
+      if (message.type === "copy") {
+        await vscode.env.clipboard.writeText(text);
+        this.post(panel, { type: "status", text: "Graph selection copied" });
+      } else {
+        const ids = paste(text, this.drafts, this.currentNodes, version, message.scope,
+          message.type === "paste" ? message.center : undefined);
+        this.publishDrafts(panel, ids.at(-1), ids);
+      }
       return;
     }
     if (message.type === "moveGroup") {

@@ -14,6 +14,8 @@ use crate::{
 mod catalog;
 mod chain;
 mod emit;
+mod fragment;
+pub use fragment::fragment;
 pub use chain::Chain;
 mod sockets;
 pub use catalog::operations;

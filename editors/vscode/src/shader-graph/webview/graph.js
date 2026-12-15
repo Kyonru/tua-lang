@@ -21,9 +21,13 @@ const controls = { documentVersion: -1, nodes: [], drafts: [], layout: { collaps
 let code;
 let selected;
 let selection = new Set();
+let selectionRevision = 0;
 const { tools, modified } = require("./selection");
 
 function setSelection(ids) {
+  if (!selectionRevision || ids.length !== selection.size || ids.some(id => !selection.has(id))) {
+    send("selectionChanged", { selection: ++selectionRevision });
+  }
   selection = new Set(ids);
   document.getElementById("selection-count").textContent = selection.size > 1 ? selection.size + " selected" : "";
 }
@@ -365,7 +369,37 @@ const canvas = createCanvas(graph, {
   },
 });
 
-const modes = tools(graph, canvas, () => selection, choose, groupMove, () => false);
+function command(key) {
+  const type = { c: "copy", v: "paste", d: "duplicate" }[key];
+  if (!type || pending) return false;
+  const items = canvas.items().filter(n => selection.has(n.id)).map(n => ({ id: n.id, ...n.position }));
+  send(type, { items, selection: selectionRevision, epoch: controls.epoch, center: canvas.point(), scope: controls.scope });
+  return true;
+}
+
+const modes = tools(graph, canvas, () => selection, choose, groupMove, command);
+const actionsMenu = document.getElementById("selection-actions");
+document.getElementById("edit-selection").onclick = () => {
+  actionsMenu.hidden = !actionsMenu.hidden;
+  if (!actionsMenu.hidden) actionsMenu.querySelector("button").focus();
+};
+actionsMenu.onclick = event => {
+  const key = event.target.closest("button")?.dataset.key;
+  if (key) {
+    actionsMenu.hidden = true;
+    graph.focus();
+    command(key);
+  }
+};
+document.addEventListener("mousedown", event => {
+  if (!event.target.closest("#graph-tools")) actionsMenu.hidden = true;
+});
+actionsMenu.onkeydown = event => {
+  if (event.key === "Escape") {
+    actionsMenu.hidden = true;
+    document.getElementById("edit-selection").focus();
+  }
+};
 
 function focusInspector() {
   const target = inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button");
@@ -437,7 +471,10 @@ window.addEventListener("message", ({ data }) => {
       menu.close();
       controls.epoch = data.epoch;
       controls.drafts = data.drafts;
-      if (!pending) render(undefined, false, data.focus);
+      if (!pending) {
+        render(undefined, false, data.focus);
+        if (data.selection) choose(data.selection, true);
+      }
       break;
     case "paletteApplied":
       applied = data;

@@ -975,7 +975,9 @@ The language server analyzes the unsaved buffer, resolves shared scalar
 constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions
 and reports typed sockets for unambiguous GLSL expressions. Clients can request
-the operation catalog once with `includeOperations`. The server proposes
+the operation catalog once with `includeOperations`. A versioned
+`tua/shaderGraph` request with `fragment` set to a list of node IDs returns
+portable typed operations, internal links and external inputs for copying. The server proposes
 versioned patches for typed draft chains, named output channels, explicit
 bridges, disconnection, connecting a scalar draft to a float
 literal, clearing the shader, palette insertion, subgraph extraction,

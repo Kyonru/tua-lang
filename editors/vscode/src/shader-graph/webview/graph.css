@@ -626,3 +626,23 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   opacity: .65;
   z-index: 6;
 }
+#selection-actions {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 174px;
+  padding: 4px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow);
+}
+#selection-actions button[data-key] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+#selection-actions kbd { font: inherit; font-size: 11px; color: var(--vscode-descriptionForeground); }

@@ -263,6 +263,70 @@ async function exerciseTypedWires(view, wave, original, drag) {
   assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
   if (await run("return !document.querySelector('#inspector').hidden")) await click("#details");
   console.log("SHADER_GRAPH_M2 passed keyboard sockets, UV split, combine, scoped sharing, reconnect, bridge cancel/apply and undo");
+  await exerciseFragments({ view, wave, original, run, click, choose, undo });
+}
+
+async function exerciseFragments({ view, wave, original, run, click, choose, undo }) {
+  const source = original.toString();
+  const helper = "float helper(float phase) { return cos(sin(phase)); }\r\n";
+  const base = source.replace("vec4 effect", helper + "vec4 effect");
+  await replace(wave, source, base);
+  await waitFor(() => contains(view, "cos(sin(phase))"), "helper scope");
+  const scope = index => run(`
+    const scope = document.getElementById("scope");
+    scope.selectedIndex = ${index};
+    scope.dispatchEvent(new Event("change", { bubbles: true }));
+  `);
+  const key = key => run(`
+    const graph = document.getElementById("graph");
+    graph.focus();
+    graph.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, ctrlKey: true, bubbles: true }));
+  `);
+  const count = n => waitFor(() => run("return document.querySelectorAll('.draft').length === " + n), n + " draft nodes")
+    .catch(async error => {
+      console.log("SHADER_M3_FAILURE", await run("return document.querySelector('#status').innerText"));
+      throw error;
+    });
+  await scope(1);
+  await clickNode(view, "cos(sin(phase))", "function_call");
+  await run(`document.querySelector('.node[data-label="sin(phase)"]').dispatchEvent(
+    new MouseEvent("click", { bubbles: true, shiftKey: true }));`);
+  const previous = await vscode.env.clipboard.readText();
+  try {
+    await key("c");
+    await waitFor(async () => (await vscode.env.clipboard.readText()).startsWith('{"format":"tua.shader-graph"'), "clipboard fragment");
+    await scope(2);
+    await waitFor(() => contains(view, "0.01"), "paste destination");
+    await key("v");
+    await count(2);
+    assert(await run(`return document.querySelector(".draft[data-label=Sine] .unlink").textContent.includes("Repair phase")
+      && !!document.querySelector(".draft[data-label=Cosine] .unlink")`));
+    await key("d");
+    await count(4);
+    assert.equal(await run('return document.querySelectorAll(".draft[aria-pressed=true]").length'), 2);
+    await click('.draft[aria-pressed=true] [aria-label="Discard draft"]');
+    await count(3);
+    await click('.draft[aria-pressed=true] [aria-label="Discard draft"]');
+    await count(2);
+  } finally {
+    if ((await vscode.env.clipboard.readText()).startsWith('{"format":"tua.shader-graph"')) {
+      await vscode.env.clipboard.writeText(previous);
+    }
+  }
+  assert.equal(wave.getText(), base);
+  await choose(".draft[data-label=Sine] .target", "Connect · time");
+  await waitFor(() => run(`return !document.querySelector(".draft[data-label=Sine] .unlink").textContent.includes("Repair")`), "repair phase");
+  if (process.env.TUA_TEST_M3_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M3_SCREENSHOT);
+  await choose(".draft[data-label=Cosine] .source", "Connect · Multiply", " · B");
+  const connected = base.replace("0.01;", "cos(sin(time));");
+  await waitFor(() => wave.getText() === connected, "copied chain connected in the other scope");
+  await waitFor(() => contains(view, "cos(sin(time))"), "copied chain visible");
+  await undo(base);
+  await scope(0);
+  await undo(source);
+  await waitFor(async () => await contains(view, "0.01") && run("return document.querySelector('#scope').options.length === 2"), "original wave restored");
+  if (await run("return !document.querySelector('#inspector').hidden")) await click("#details");
+  console.log("SHADER_GRAPH_W11 passed cross-scope copy, paste, duplicate, missing binding repair, connect and undo");
 }
 
 async function exerciseCanvasCards(view, wave, original, drag) {

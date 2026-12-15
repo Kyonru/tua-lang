@@ -74,6 +74,25 @@ keyboard selection, Ctrl/Cmd+A selects the visible graph and Escape clears it.
 Drag selected nodes together or press Alt+Arrow to nudge the group. Authored
 nodes need stable layout keys. Moving them never edits GLSL.
 
+### Copy a wired selection
+
+Select typed operations or drafts. Use the **…** menu beside the hand or
+press Ctrl/Cmd+C, then Ctrl/Cmd+V to paste near the center of the canvas.
+Ctrl/Cmd+D duplicates the group with a small offset. Both actions make drafts.
+The clipboard accepts up to 64 cards in a versioned Tua fragment. For source
+blocks without a matching operation, use **Code Preview** to copy GLSL.
+
+Try [selection.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/selection.glsl)
+from the features example. In the helper, select **Cosine** and Shift-click
+**Sine**. Copy them, switch to **effect** and paste. The internal wire survives.
+The helper parameter is out of scope. Connect **time** to the new Sine's
+**Angle** input, then connect Cosine to the **B** input holding `0.01`.
+Only that last connection writes GLSL. An unambiguous matching uniform can
+rebind by name and type. For a missing input, connect a replacement or
+disconnect it to accept the default. Tua checks scope again at connection time.
+
+### Navigate the graph
+
 Scroll to zoom or choose **Fit** to see the full graph.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.

@@ -113,6 +113,7 @@ class Drafts {
       const links = {};
       nodes.set(id, { id, operation, values, links });
       for (const [input, edge] of Object.entries(card.links)) {
+        if (edge.missing) throw Error("Reconnect " + edge.missing + " on " + this.catalog.get(operation).title + " or disconnect it to use the default.");
         if (edge.documentVersion != null && edge.documentVersion !== documentVersion) {
           throw Error("Reconnect the stale source on " + this.catalog.get(operation).title + ".");
         }

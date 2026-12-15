@@ -147,6 +147,9 @@ diagnostics and adjust its position. Collapse sections to keep the fields
 you use in view. Link icons open the same connection menus as canvas sockets.
 Escape resets an unapplied edit. **Reset position** clears only the node's
 layout offsets.
+Press **V** to box-select or **H** to pan. Use Shift-click to extend a group,
+Alt+Arrow to move it, and the **…** menu to copy, paste or duplicate typed
+operations as drafts. Reconnect any missing inputs before applying the chain.
 Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
 canvas, edit its value and wire it to a float literal. Drafts last until
 you connect them or close the document. Drag **Code Preview** to follow

@@ -1,0 +1,105 @@
+"use strict";
+
+const { Drafts, floatValue, sourceOutputs } = require("./drafts");
+const format = "tua.shader-graph";
+const limit = 64 * 1024;
+
+function requireValid(ok) {
+  if (!ok) throw Error("Invalid or unsupported Shader Graph clipboard fragment.");
+}
+
+function record(value, fields) {
+  requireValid(value && typeof value === "object" && !Array.isArray(value)
+    && (!fields || Object.keys(value).every(key => fields.includes(key))));
+}
+
+function encode(items, drafts, authored, nodes, version) {
+  const indices = new Map(items.map(({ id }, i) => [id, i]));
+  requireValid(indices.size === items.length && items.length > 0 && items.length <= 64);
+  const cards = items.map(({ id, x, y }) => {
+    const card = drafts.items.get(id) || authored.find(n => n.id === id);
+    requireValid(card && Number.isFinite(x) && Number.isFinite(y));
+    const links = {};
+    for (const [key, link] of Object.entries(card.links)) {
+      if (link.documentVersion != null && link.documentVersion !== version) throw Error("Repair stale inputs before copying.");
+      const { from, output } = link;
+      const uniform = link.uniform || nodes.find(n => n.id === from)?.uniform?.name;
+      links[key] = indices.has(from) ? { from: indices.get(from), output }
+        : uniform ? { uniform, output } : { missing: link.missing || key, output };
+    }
+    for (const value of Object.values(card.values)) floatValue(value);
+    return { operation: card.operation, values: card.values, links, x, y };
+  });
+  const text = JSON.stringify({ format, version: 1, cards });
+  requireValid(text.length <= limit);
+  return text;
+}
+
+// Stage the whole paste separately. A bad final edge cannot consume IDs,
+// overwrite drafts or leave half a selection behind.
+function paste(text, drafts, nodes, version, scope, center) {
+  requireValid(typeof text === "string" && text.length <= limit);
+  let fragment;
+  try { fragment = JSON.parse(text); } catch { requireValid(false); }
+  record(fragment, ["format", "version", "cards"]);
+  const { cards } = fragment;
+  requireValid(fragment.format === format && fragment.version === 1 && Array.isArray(cards)
+    && cards.length > 0 && cards.length <= 64);
+  if (cards.length + drafts.items.size > 128) throw Error("Connect or discard some drafts first.");
+  const stage = new Drafts();
+  stage.catalog = drafts.catalog;
+  stage.next = drafts.next;
+  for (const card of cards) {
+    record(card, ["operation", "values", "links", "x", "y"]);
+    record(card.values);
+    record(card.links);
+    requireValid([card.x, card.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1e7));
+  }
+  const offset = axis => {
+    if (!center) return 36;
+    const values = cards.map(c => c[axis]);
+    return center[axis] - (Math.min(...values) + Math.max(...values)) / 2 - (axis === "x" ? 88 : 40);
+  };
+  const dx = offset("x");
+  const dy = offset("y");
+  const ids = cards.map(c => stage.change({ type: "place", operation: c.operation, x: c.x + dx, y: c.y + dy }));
+  cards.forEach(({ operation, values, links }, i) => {
+    const card = stage.items.get(ids[i]);
+    const op = stage.catalog.get(operation);
+    const port = key => op.inputs.find(p => p.id === key);
+    for (const [input, value] of Object.entries(values)) {
+      requireValid(port(input)?.type === "float");
+      card.values[input] = floatValue(value);
+    }
+    for (const [input, link] of Object.entries(links)) {
+      record(link, ["from", "uniform", "missing", "output"]);
+      requireValid(Object.keys(link).length === 2 && typeof link.output === "string"
+        && !!port(input) && !op.constant);
+      const { output } = link;
+      let from;
+      if (Object.hasOwn(link, "from")) {
+        requireValid(Number.isInteger(link.from) && link.from >= 0 && link.from < ids.length);
+        from = ids[link.from];
+      } else {
+        const name = link.uniform ?? link.missing;
+        requireValid(typeof name === "string" && /^[A-Za-z_][A-Za-z_0-9]{0,119}$/.test(name)
+          && /^(out|[xyzwrgba]|xy|yx)$/.test(output));
+        const matches = nodes.filter(n => n.uniform?.name === link.uniform && n.uniform
+          && (scope == null || !n.uniform.shadowed.includes(scope))
+          && sourceOutputs(n).some(p => p.id === output && p.type === port(input).type));
+        if (matches.length !== 1) {
+          card.links[input] = { missing: name, output };
+          continue;
+        }
+        from = matches[0].id;
+      }
+      stage.wire({ from, output, target: card.id, input, documentVersion: version, epoch: stage.epoch }, nodes);
+    }
+  });
+  for (const [id, card] of stage.items) drafts.items.set(id, card);
+  drafts.next = stage.next;
+  drafts.epoch++;
+  return ids;
+}
+
+module.exports = { encode, paste };

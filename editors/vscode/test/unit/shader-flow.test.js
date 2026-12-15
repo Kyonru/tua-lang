@@ -278,3 +278,41 @@ test("palette filters partition the catalog and keep reusable helpers with nodes
   assert.deepEqual(keys("all"), [...nodes, ...effects]);
   assert.equal(new Set(keys("all")).size, keys("all").length);
 });
+
+test("fragment paste remaps internal IDs, rebinds uniforms and rejects invalid data atomically", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const { encode, paste } = require("../../src/shader-graph/fragments");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", title: "Sine", stage: "any",
+    inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] }]);
+  const add = x => drafts.change({ type: "place", operation: "sin", x, y: 4 });
+  const a = add(0);
+  const b = add(100);
+  const nodes = [{ id: "uniform", uniform: { name: "time", type: "number", shadowed: [7] } }];
+  const wire = (from, target) => drafts.wire({
+    from, target, input: "angle", output: "out", documentVersion: 2, epoch: drafts.epoch,
+  }, nodes);
+  wire("uniform", a);
+  wire(a, b);
+  const items = [...drafts.items.values()].map(n => ({ id: n.id, ...n.position }));
+  const text = encode(items, drafts, [], nodes, 2);
+  const [x, y] = paste(text, drafts, [{ ...nodes[0], id: "new" }], 4, 5);
+  assert.equal(drafts.items.get(x).position.x, 36);
+  assert.equal(drafts.items.get(y).position.x, 136);
+  assert.equal(drafts.items.get(y).links.angle.from, x);
+  assert.deepEqual(drafts.items.get(x).links.angle, { from: "new", output: "out", documentVersion: 4 });
+  const [c, d] = paste(text, drafts, nodes, 4, 7);
+  assert.equal(drafts.items.get(c).links.angle.missing, "time");
+  const proposal = () => drafts.proposal({ from: d, output: "out", epoch: drafts.epoch, documentVersion: 4 });
+  assert.throws(proposal, /Reconnect time/);
+  drafts.change({ type: "unwireDraft", from: c, revision: drafts.items.get(c).revision, input: "angle" });
+  assert.equal(proposal().nodes.length, 2);
+  const before = [drafts.items.size, drafts.next, drafts.epoch];
+  for (const invalid of ["bad json", "x".repeat(65537), text.replace('"version":1', '"version":2'),
+    text.replace('"from":0', '"from":1'), text.replace('"from":0', '"from":42'),
+    text.replace('"sin"', '"not-an-op"'), text.replace('"values":{}', '"values":{"angle":"discard;"}'),
+    text.replace('"angle":', '"__proto__":'), text.replace('"x":0', '"x":1e88')]) {
+    assert.throws(() => paste(invalid, drafts, nodes, 4));
+    assert.deepEqual([drafts.items.size, drafts.next, drafts.epoch], before);
+  }
+});

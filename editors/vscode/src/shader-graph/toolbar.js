@@ -2,6 +2,7 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  more: "M4 12h2m5 0h2m5 0h2",
   pointer: "M5 3l15 10-7 1-3 7z",
   hand: "M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6a1.6 1.6 0 0 1 2-2l2 2z",
   check: "m4 12 5 5L20 6",
@@ -66,6 +67,12 @@ const modes = `<div id="graph-tools" role="group" aria-label="Canvas tools">
   ${tool("mode-select", "pointer", "Select (V) · Drag a box around nodes", "", 'aria-pressed="false"')}
   ${tool("mode-pan", "hand", "Pan (H) · Hold Space to pan", "", 'aria-pressed="true"')}
   <span id="selection-count" aria-live="polite"></span>
+  ${tool("edit-selection", "more", "Selection actions", "", 'aria-controls="selection-actions"')}
+  <div hidden id="selection-actions">
+    <button data-key="c">Copy<kbd>Ctrl/Cmd+C</kbd></button>
+    <button data-key="v">Paste<kbd>Ctrl/Cmd+V</kbd></button>
+    <button data-key="d">Duplicate<kbd>Ctrl/Cmd+D</kbd></button>
+  </div>
 </div>`;
 
 const palette = `<section id="palette" aria-label="Node palette" hidden>
