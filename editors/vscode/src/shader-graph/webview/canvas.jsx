@@ -177,6 +177,33 @@ export function createCanvas(element, actions) {
   let gestureVersion;
   let gestureRevision;
   let dragRevision;
+  let wireStart;
+  function cancelConnection() {
+    if (!wireStart) return;
+    wireStart = undefined;
+    gestureVersion = undefined;
+    element.style.removeProperty("--drag-color");
+  }
+  window.addEventListener("blur", cancelConnection);
+  window.addEventListener("keydown", event => {
+    if (wireStart && event.key === "Escape") {
+      event.preventDefault();
+      cancelConnection();
+    }
+  }, true);
+  function finishConnection(event, state) {
+    const start = wireStart;
+    const version = gestureVersion;
+    cancelConnection();
+    if (!start || state.isValid || state.toHandle || state.fromHandle?.type !== "source") return;
+    const { clientX: x, clientY: y } = event.changedTouches?.[0] || event;
+    if (Math.hypot(x - start.x, y - start.y) < 6) return;
+    // Touch events keep their original target. Hit-test the release so a
+    // failed connection on a card, wire or overlay never creates a node.
+    const hit = document.elementFromPoint(x, y);
+    if (!hit?.matches(".react-flow__pane") || !element.contains(hit)) return;
+    actions.createFromWire(state.fromNode.id, state.fromHandle.id || "out", { x, y }, version, gestureRevision);
+  }
   let initialView;
   let pendingReveal;
   let activeId;
@@ -258,12 +285,14 @@ export function createCanvas(element, actions) {
       }}
       onEdgeClick={(event, edge) => actions.edge(edge.targetHandle, event.currentTarget)}
       onConnectStart={event => {
+        const start = event.touches?.[0] || event;
+        wireStart = { x: start.clientX, y: start.clientY };
         const handle = event.target.closest?.(".react-flow__handle");
         if (handle) element.style.setProperty("--drag-color", getComputedStyle(handle).backgroundColor);
         gestureVersion = model.version;
         gestureRevision = actions.epoch();
       }}
-      onConnectEnd={() => element.style.removeProperty("--drag-color")}
+      onConnectEnd={finishConnection}
       isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
       onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
     >

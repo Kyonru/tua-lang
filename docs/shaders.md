@@ -279,6 +279,18 @@ green vector output and amber **X** and **Y** outputs. Hover a socket or
 open **Inspector** to read its exact type. Matching colors alone do not
 guarantee a connection. Tua also checks the stage and scope.
 
+Drag an **output** to empty canvas to start a new branch. The picker opens
+where you release the wire and lists compatible nodes and their inputs.
+Search by name, use the arrow keys and press **Enter** to connect. If several
+inputs match, pick the one you want, such as **Subtract → B**. Press **Escape**
+to cancel without placing a card.
+
+Try it in `examples/features/src/assets/subgraphs.glsl`. Drag **uv → X** to
+empty canvas, type `sine` and press **Enter**. The new **Sine** draft receives
+`uv.x` on **Angle**. You can keep building from its output without editing
+GLSL. Connect that output to **Cosine → Angle** to change `cos(y)` to
+`cos(sin(uv.x))`. Undo once to restore the shader.
+
 Click a socket or focus it and press **Enter** for a searchable list of
 connections. Each socket identifies its direction, type and name. The palette
 offers scalar math, vector constructors and arithmetic, channel operations,

@@ -1,11 +1,22 @@
 "use strict";
 
 const operations = new Map();
-const { width, portY } = require("./projection");
+const { width, portY, freePosition } = require("./projection");
 
 function draftHeight(op) {
   const color = op.id === "vec3Constant" || op.id === "vec4Constant";
   return (color ? 140 : 110) + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+}
+
+function wirePosition(items, drop, op, port, top, bottom) {
+  // Put the chosen input on the wire endpoint, leaving the card in view
+  // near canvas edges and clearing existing cards when space is tight.
+  const height = draftHeight(op);
+  const x = Math.max(top.x, Math.min(drop.x, bottom.x - width));
+  const y = Math.max(top.y, Math.min(drop.y - portY - 26 * op.inputs.indexOf(port), bottom.y - height));
+  return freePosition(items, { x, y }, width, height, {
+    left: top.x, right: bottom.x, top: top.y, bottom: bottom.y,
+  });
 }
 
 function draftNode(card, index, documentVersion) {
@@ -53,4 +64,4 @@ function resolvePin(pin, nodes) {
   if (matches.length === 1) return matches[0];
 }
 
-module.exports = { operations, draftNode, draftHeight, trackRange, resolvePin };
+module.exports = { operations, draftNode, draftHeight, wirePosition, trackRange, resolvePin };

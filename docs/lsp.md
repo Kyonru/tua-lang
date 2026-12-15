@@ -973,6 +973,9 @@ a matching input. The Inspector shows the selected source range by line,
 validator messages and typed draft ports.
 Cards, sockets and wires use the [value colors](shaders.md#connect-typed-sockets)
 for the type reported by the graph. A component of a vector uses the scalar color.
+Drag an output to empty canvas to search for a compatible node and connect
+its chosen input. The shared draft leaves the document unchanged until you
+connect the branch to a shader expression.
 Drag a named **Shader Parameter** or a palette operation onto an input socket
 or its label. Matching outputs connect directly. If several channels match,
 choose one. A drop on a GLSL input uses the same version-checked edit as

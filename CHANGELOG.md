@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drag a Shader Graph output to empty canvas to search compatible nodes
+  and connect the chosen input in one step. Escape cancels the picker.
+
 - Follow values through Shader Graph cards, sockets and wires with distinct
   colors for scalar numbers, `vec2`, `vec3` and `vec4`. The palette and
   Inspector use the same colors in dark, light and high-contrast themes.

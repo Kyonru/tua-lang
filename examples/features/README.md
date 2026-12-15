@@ -277,3 +277,8 @@ Extract selection**. Name the helper `waves` and preview its return and
 Wire the new return to the blue channel of the final `vec4`. Use **Detach
 instance** on that second call, open its private helper and change the gain.
 The two calculations still share the `time` extern.
+
+To build a branch in the original [subgraphs.glsl](src/assets/subgraphs.glsl),
+drag **uv → X** onto empty canvas, type `sine` and press **Enter**. Wire
+the new draft into **Cosine → Angle** to get `cos(sin(uv.x))`. Undo once
+to restore `cos(y)`.

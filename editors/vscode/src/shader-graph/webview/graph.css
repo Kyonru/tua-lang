@@ -772,3 +772,33 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   background: var(--value-color, var(--vscode-textLink-foreground));
 }
 #graph .react-flow__edge[data-glsl] { --xy-edge-stroke: var(--value-color); }
+
+#wire-menu.wire-create {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(316px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 12px;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px var(--vscode-widget-shadow);
+}
+#wire-menu.wire-create::backdrop { background: transparent; }
+#wire-menu.wire-create h2 { font-size: 13px; overflow-wrap: anywhere; }
+#wire-menu.wire-create section { max-height: min(300px, 42vh); }
+#wire-menu.wire-create section button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+#wire-menu.wire-create section span { color: var(--vscode-descriptionForeground); font-size: 12px; }
+#wire-menu.wire-create input:focus + section button:first-child,
+#wire-menu.wire-create section button:focus-visible {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+#wire-menu.wire-create input:focus + section button:first-child span,
+#wire-menu.wire-create section button:focus-visible span { color: inherit; }

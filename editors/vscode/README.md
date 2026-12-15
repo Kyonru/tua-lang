@@ -179,6 +179,11 @@ highlighted wire to connect both sides in one undo step. Only the chosen
 branch changes. Hover a palette item to see which wire type it accepts.
 Drop a palette item on empty canvas to create a draft.
 
+You can also drag an output to empty canvas. Search the compatible nodes
+and choose an input, or press **Escape** to cancel. For example, drag
+**uv → X** to a blank spot, type `sine` and press **Enter** to add a wired
+**Sine** draft. Connect its output to a shader input to apply the branch.
+
 Drag a canvas node by its title onto another highlighted wire to move
 the operation there. Tua reconnects its old branch and keeps literal
 settings. Undo once to restore both branches. You can also drag a loose

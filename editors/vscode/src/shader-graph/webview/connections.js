@@ -66,11 +66,34 @@ function compatible(a, b, bridge = false) {
     && (a.node.end <= b.node.start || b.node.end <= a.node.start));
 }
 
+// A loose wire has no destination yet. Offer each compatible operation
+// input explicitly, including non-primary inputs such as Subtract.B.
+function operationChoices(catalog, input, output, allInputs = false) {
+  const choices = [];
+  for (const op of catalog) {
+    if (!op.outputs.length || !stageMatches(op.stage, (input || output).stage)) continue;
+    if (!input && op.constant) continue;
+    for (const port of input ? op.outputs : op.inputs) {
+      if (port.type !== (input ? input.type : output.port.type)) continue;
+      choices.push({ op, port });
+      if (!input && !allInputs) break;
+    }
+  }
+  return choices;
+}
+
 function createMenu() {
   const dialog = document.createElement("dialog");
   dialog.id = "wire-menu";
   dialog.setAttribute("aria-labelledby", "wire-heading");
   document.body.append(dialog);
+  dialog.addEventListener("click", event => {
+    if (!dialog.classList.contains("wire-create") || event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+      dialog.close();
+    }
+  });
   function element(tag, text) {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -78,10 +101,17 @@ function createMenu() {
   }
   function button(label, action) {
     const b = element("button", label);
-    b.onclick = () => { dialog.close(); action(); };
+    b.onclick = () => {
+      if (!dialog.open || !dialog.contains(b)) return;
+      dialog.close();
+      action();
+    };
     return b;
   }
   function open(title) {
+    dialog.classList.remove("wire-create");
+    dialog.style.removeProperty("left");
+    dialog.style.removeProperty("top");
     const heading = element("h2", title);
     heading.id = "wire-heading";
     dialog.replaceChildren(heading);
@@ -119,14 +149,14 @@ function createMenu() {
       dialog.append(list, button("Cancel", () => {}));
       list.firstChild.focus();
     },
-    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes }) {
+    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes, anchor }) {
       const input = direction === "input" && index.inputs.get(id);
       const output = direction === "output" && index.outputs.get(owner + ":" + id);
       if (!input && !output) return;
       open(title);
       const query = element("input", "");
-      query.placeholder = "Find a port or operation…";
-      query.setAttribute("aria-label", "Find a connection");
+      query.placeholder = anchor ? "Search compatible nodes…" : "Find a port or operation…";
+      query.setAttribute("aria-label", anchor ? "Find a compatible node" : "Find a connection");
       const list = element("section", "");
       const rows = [];
       if (input?.preview) {
@@ -137,7 +167,7 @@ function createMenu() {
         } else rows.push(element("p", "Choose a replacement binding to disconnect."));
       }
       const bridges = [];
-      for (const candidate of (input ? index.outputs : index.inputs).values()) {
+      for (const candidate of anchor ? [] : (input ? index.outputs : index.inputs).values()) {
         const a = output || candidate;
         const b = input || candidate;
         const use = kind => connect(a.owner, b.id, a.preview ? "out" : a.port.id, kind);
@@ -154,28 +184,50 @@ function createMenu() {
           if (n.function?.reusable && i < input.node.floatOwner) rows.push(button("Wrap · " + n.function.name, () => helper(n.function.name)));
         });
       }
-      for (const op of input?.preview ? [] : operations.values()) {
-        if (!stageMatches(op.stage, (input || output).stage) || !op.outputs.length) continue;
-        const ports = input ? op.outputs.filter(p => p.type === input.type)
-          : op.constant ? [] : op.inputs.filter(p => p.type === output.port.type).slice(0, 1);
-        for (const port of ports) {
-          rows.push(button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output)));
+      const choices = input?.preview ? [] : operationChoices(operations.values(), input, output, !!anchor);
+      for (const { op, port } of choices) {
+        const row = button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output));
+        if (anchor) {
+          row.dataset.operation = op.id;
+          row.dataset.input = port.id;
+          row.setAttribute("aria-label", op.title + " · " + port.label + " input");
+          row.replaceChildren(element("strong", op.title), " ", element("span", port.label));
         }
+        rows.push(row);
       }
       const refresh = () => {
-        const found = rows.filter(row => row.textContent.toLowerCase().includes(query.value.toLowerCase()));
+        const term = query.value.trim().toLowerCase();
+        const found = rows.filter(row => row.textContent.toLowerCase().includes(term)
+          || row.dataset.operation?.toLowerCase().includes(term));
+        if (anchor && term) {
+          const rank = row => row.firstChild.textContent.toLowerCase().startsWith(term) ? 0 : 1;
+          found.sort((a, b) => rank(a) - rank(b));
+        }
         list.replaceChildren(...(found.length ? found : [element("p", "No compatible ports in this scope and stage.")]));
+        list.scrollTop = 0;
       };
       query.oninput = refresh;
       query.onkeydown = event => {
+        if (event.isComposing) return;
         if (event.key === "Enter") list.querySelector("button")?.click();
         if (event.key === "ArrowDown") list.querySelector("button")?.focus();
       };
+      list.onkeydown = event => {
+        if (event.key === "ArrowDown") event.target.nextElementSibling?.focus();
+        else if (event.key === "ArrowUp") (event.target.previousElementSibling || query).focus();
+        else return;
+        event.preventDefault();
+      };
       refresh();
       dialog.append(query, list, button("Cancel", () => {}));
+      if (anchor) {
+        dialog.classList.add("wire-create");
+        dialog.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - dialog.offsetWidth - 8)) + "px";
+        dialog.style.top = Math.max(8, Math.min(anchor.y, window.innerHeight - dialog.offsetHeight - 8)) + "px";
+      }
       query.focus();
     },
   };
 }
 
-module.exports = { endpoints, compatible, createMenu, recipes };
+module.exports = { endpoints, compatible, createMenu, recipes, operationChoices };

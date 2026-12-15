@@ -321,9 +321,10 @@ class ShaderGraphDocument {
     }
   }
 
-  publishDrafts(origin, focus, selection, previewOutput) {
+  publishDrafts(origin, focus, selection, previewOutput, keepPanels) {
     for (const panel of this.panels.keys()) {
       this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
+        keepPanels: panel === origin && keepPanels,
         previewOutput: panel === origin ? previewOutput : undefined,
         selection: panel === origin ? selection : undefined, focus: panel === origin ? focus : undefined });
     }
@@ -500,7 +501,7 @@ class ShaderGraphDocument {
           throw error;
         }
       }
-      this.publishDrafts(panel, focus, undefined, message.previewOutput);
+      this.publishDrafts(panel, focus, undefined, message.previewOutput, message.keepPanels);
       return;
     }
     if (["remove", "cut", "disconnect", "confirmRemoval"].includes(message.type)) {

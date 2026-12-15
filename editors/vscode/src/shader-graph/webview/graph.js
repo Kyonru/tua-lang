@@ -8,7 +8,7 @@ let canvasZoom = 1;
 const { createCanvas } = require("./canvas.jsx");
 const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth, portY } = require("./projection");
 const { draftMove } = require("../drafts");
-const { operations, draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
+const { operations, draftNode, draftHeight, wirePosition, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
@@ -443,7 +443,7 @@ function attachDiagnostics() {
   }
 }
 
-function render(reveal, changingScope = false, placed) {
+function render(reveal, changingScope = false, placed, keepPanels = false) {
   const oldFocus = document.hasFocus() && document.activeElement.matches(".node");
   const oldKey = selected?.key;
   const oldId = selected?.id;
@@ -526,7 +526,7 @@ function render(reveal, changingScope = false, placed) {
     if (placed) {
       // Opening the Inspector can shrink the palette and move the canvas.
       // Keep the newly placed card at the pointer in screen coordinates.
-      canvas.preserveOrigin(() => {
+      if (!keepPanels) canvas.preserveOrigin(() => {
         showInspector(true);
         palette.makeRoom();
       });
@@ -602,20 +602,46 @@ function disconnect(id) {
   } else report("This connection represents source structure. Edit its GLSL instead.");
 }
 
-function portMenu(owner, direction, id, title) {
+function createFromWire(owner, id, anchor, version, epoch) {
+  if (controls.documentVersion !== version || controls.epoch !== epoch) return;
+  const source = sockets.outputs.get(owner + ":" + id);
+  if (!source) return;
+  const title = "Add node from " + source.name + (source.port.label ? " · " + source.port.type : "");
+  portMenu(owner, "output", id, title, anchor);
+}
+
+function portMenu(owner, direction, id, title, anchor) {
   if (pending || controls.incomplete || controls.truncated) return;
+  const { documentVersion, epoch } = controls;
+  const drop = anchor && canvas.point(anchor.x, anchor.y);
   menu.choose({
-    owner, direction, id, title, index: sockets, nodes: controls.nodes, connect,
+    owner, direction, id, title, anchor, index: sockets, nodes: controls.nodes, connect,
     disconnect: () => disconnect(id),
     insert(op, port, input, output) {
+      if (pending || controls.documentVersion !== documentVersion || controls.epoch !== epoch) return;
+      if (output) {
+        const current = sockets.outputs.get(owner + ":" + id);
+        if (current?.node.id !== output.node.id || current.port.id !== output.port.id) return;
+      }
       const items = canvas.items();
       const receiver = input && items.find(item => item.id === owner);
       const height = placementHeight(op, draftHeight(op));
-      const point = receiver ? inputPosition(items, receiver, id, height, op.outputs.length > 1)
-        : canvas.beside(owner) || canvas.point();
+      let point;
+      if (anchor) {
+        if (!drop) return;
+        const occupied = items.slice();
+        if (code) occupied.push({ position: code.position, width: 336, height: code.collapsed ? 72 : 204 });
+        const bounds = graph.getBoundingClientRect();
+        const top = canvas.point(bounds.left + 8, bounds.top + 8);
+        const bottom = canvas.point(bounds.right - 8, bounds.bottom - 8);
+        point = wirePosition(occupied, drop, op, port, top, bottom);
+      } else {
+        point = receiver ? inputPosition(items, receiver, id, height, op.outputs.length > 1)
+          : canvas.beside(owner) || canvas.point();
+      }
       if (!point) return;
       if (receiver) canvas.showPair(receiver, point, height);
-      send("place", { ...point, operation: op.id, epoch: controls.epoch,
+      send("place", { ...point, operation: op.id, epoch, documentVersion, keepPanels: !!anchor,
         attach: output ? { from: output.node.id, output: output.port.id, input: port.id }
           : input.node.op ? { target: input.node.id, input: input.port.id, output: port.id } : undefined });
     },
@@ -655,7 +681,7 @@ const canvas = createCanvas(graph, {
   source: node => send("source", { id: node.id }),
   valid: validConnection,
   epoch: () => controls.epoch,
-  portMenu, disconnect,
+  portMenu, disconnect, createFromWire,
   edge(id, element) {
     choose([]);
     selectedEdge = id;
@@ -816,7 +842,7 @@ window.addEventListener("message", ({ data }) => {
       controls.epoch = data.epoch;
       controls.drafts = data.drafts;
       if (!pending) {
-        render(undefined, false, data.previewOutput ? undefined : data.focus);
+        render(undefined, false, data.previewOutput ? undefined : data.focus, data.keepPanels);
         if (data.previewOutput && code) {
           const output = sockets.outputs.get(data.focus + ":" + data.previewOutput);
           if (output) tapOutput(output);

@@ -273,6 +273,74 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await checkChannel("x", helper);
     await checkChannel("y", cosine);
     await screenshot("uv");
+    const outputX = uv + " .source[data-handleid=x]";
+    const pane = ".react-flow__pane";
+    const picker = "#wire-menu.wire-create[open]";
+    const key = async (key, windowsVirtualKeyCode) => {
+      for (const type of ["keyDown", "keyUp"]) {
+        await browser.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+      }
+      await frames();
+    };
+    const startVersion = wave.version;
+    const startGeometry = await geometry(cosine, uv);
+    const startCount = await run("return document.querySelectorAll('.node').length");
+    await drag(outputX, cosine + " strong");
+    assert(!await run("return !!document.querySelector('#wire-menu[open]')"), "ignore a missed socket on a card");
+    await drag(outputX, pane, false, () => key("Escape", 27));
+    assert(!await run("return !!document.querySelector('#wire-menu[open]')"), "Escape during the drag cancels the release");
+    await drag(outputX, pane);
+    await wait("document.activeElement.matches('#wire-menu.wire-create[open] input')", "focus the compatible node search");
+    assert(await run(`
+      const menu = document.querySelector("#wire-menu");
+      const bounds = menu.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight
+        && !!menu.querySelector('[data-operation=sin]') && !menu.querySelector('[data-operation=splitVec2],[data-operation=float]')
+        && menu.querySelectorAll('[data-operation=subtract]').length === 2;
+    `), "float-compatible inputs only, including both subtract operands");
+    await screenshot("wire-picker");
+    await key("Escape", 27);
+    await wait("!document.querySelector('#wire-menu[open]')", "dismiss node creation");
+    assert.equal(await run("return document.querySelectorAll('.node').length"), startCount);
+    assert.deepEqual(await geometry(cosine, uv), startGeometry);
+    assert.equal(wave.version, startVersion);
+    await drag(outputX, pane);
+    await wait("!!document.querySelector('" + picker + "')", "reopen at the pointer");
+    await browser.send("Input.insertText", { text: "sine" });
+    await wait("document.querySelector('#wire-menu section button')?.dataset.operation === 'sin'", "prefer Sine over Cosine");
+    await key("Enter", 13);
+    await wait("document.querySelector('.draft[data-label=Sine] .unlink')?.textContent === 'X ×'", "attach UV.X to Sine");
+    await frames();
+    assert.deepEqual(await geometry(cosine, uv), startGeometry, "placing the draft preserves the camera and existing nodes");
+    assert.equal(wave.version, startVersion);
+    await screenshot("wire-created");
+    await drag(".draft[data-label=Sine] .source", pane);
+    await wait("document.activeElement.matches('#wire-menu.wire-create[open] input')", "create from a draft");
+    await browser.send("Input.insertText", { text: "subtract" });
+    await click("#wire-menu [data-operation=subtract][data-input=b]");
+    await wait("!!document.querySelector('.draft[data-label=Subtract] [aria-label=\"Disconnect B\"]')", "wire the second operand");
+    assert(!await run("return !!document.querySelector('.draft[data-label=Subtract] [aria-label=\"Disconnect A\"]')"));
+    assert.equal(wave.version, startVersion);
+    await click(".draft[data-label=Subtract] [aria-label='Discard draft']");
+    await wait("document.querySelectorAll('.draft').length === 1", "discard only the downstream draft");
+    await drag(".draft[data-label=Sine] .source", cosine + " .target");
+    const wired = baseline.replace("cos(y)", "cos(sin(uv.x))");
+    await waitFor(() => wave.getText() === wired && contains(view, "cos(sin(uv.x))"), "commit the created branch");
+    await undo(baseline, "cos(y)");
+    await click("#fit");
+    await drag(outputX, pane);
+    await wait("!!document.querySelector('" + picker + "')", "open before a source change");
+    await run("window.oldChoice = document.querySelector('#wire-menu [data-operation=sin]')");
+    await replace(wave, "cos(y)", "cos(0.25)");
+    await waitFor(() => contains(view, "cos(0.25)"), "refresh while choosing an operation");
+    assert(!await run("return !!document.querySelector('#wire-menu[open]')"));
+    await run("window.oldChoice.click(); delete window.oldChoice");
+    await frames();
+    assert(!await run("return !!document.querySelector('.draft')"), "an obsolete choice cannot create a draft");
+    assert.equal(wave.getText(), baseline.replace("cos(y)", "cos(0.25)"));
+    await undo(baseline, "cos(y)");
+    await click("#fit");
+    console.log("SHADER_GRAPH_WIRE_CREATE passed native drop, compatible inputs, cancel, Enter, exact GLSL and undo");
     const branch = async receiver => {
       const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");
       return '.react-flow__edge[data-id="' + id + '"]';
@@ -497,7 +565,10 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await mouse("mouseMoved", x + 18, y + 6, true);
     await frames();
     await mouse("mouseReleased", x + 18, y + 6, false);
-    await frames();
+    await wait("!!document.querySelector('" + picker + "')", "a loose draft output opens the same picker");
+    await key("Escape", 27);
+    await wait("!document.querySelector('#wire-menu[open]')", "return to the original draft");
+    assert.equal(await run("return document.querySelectorAll('.draft').length"), 1);
     assert.equal(wave.getText(), baseline);
     assert.deepEqual(await geometry(cosine, ".draft"), before);
     const connected = baseline.replace("float b = cos(y);", "vec2 tuaWire1 = vec2(0.0);\r\n    float b = cos(tuaWire1.x);");

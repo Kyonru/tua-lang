@@ -1199,3 +1199,38 @@ test("value accents follow the principal card value and the exact channel on eac
   assert.equal(wireType({ className: "structure", targetHandle: "color" }, sockets), "vec4");
   assert.equal(wireType({ className: "structure", source: "uv", targetHandle: "body" }, sockets), undefined);
 });
+
+test("loose wires offer only compatible receiving ports, preserving alternative inputs and stage constraints", () => {
+  const { operationChoices } = require("../../src/shader-graph/webview/connections");
+  const scalar = id => ({ type: "float", id });
+  const op = { id: "subtract", stage: "any", inputs: [scalar("a"), scalar("b")], outputs: [scalar("out")] };
+  const catalog = [
+    op,
+    { ...op, id: "constant", constant: true },
+    { ...op, id: "boundary", outputs: [] },
+    { ...op, id: "vertexOnly", stage: "vertex" },
+    { ...op, id: "split", inputs: [{ type: "vec2", id: "xy" }] },
+    { ...op, id: "sample", stage: "pixel", inputs: [{ type: "Image", id: "tex" }, { type: "vec2", id: "uv" }] },
+  ];
+  const choices = (type, stage, all = true) => operationChoices(catalog, false, { port: { type }, stage }, all)
+    .map(({ op, port }) => op.id + "." + port.id);
+  assert.deepEqual(choices("float", "pixel"), ["subtract.a", "subtract.b"]);
+  assert.deepEqual(choices("float", "pixel", false), ["subtract.a"], "click picker keeps its default operand");
+  assert.deepEqual(choices("vec2", "pixel"), ["split.xy", "sample.uv"]);
+  assert.deepEqual(choices("vec2", "vertex"), ["split.xy"]);
+  assert.deepEqual(choices("Image", "pixel"), ["sample.tex"]);
+  assert.deepEqual(choices("float", undefined), [], "a stale upstream stage offers no operations");
+});
+
+test("wire placement aligns the selected input with the release and clears occupied cards", () => {
+  const { wirePosition } = require("../../src/shader-graph/webview/cards");
+  const op = { inputs: [{ id: "x" }, { id: "y" }], outputs: [{ id: "out" }] };
+  const drop = { x: 200, y: 180 };
+  const position = (point, items = []) => wirePosition(items, point, op, op.inputs[1], { x: 0, y: 0 }, { x: 700, y: 400 });
+  assert.deepEqual(position(drop), { x: 200, y: 92 });
+  assert.deepEqual(position({ x: 690, y: 395 }), { x: 524, y: 264 });
+  const moved = position(drop, [{ position: position(drop), width: 176, height: 136 }]);
+  assert(Math.abs(moved.x - 200) >= 176 || Math.abs(moved.y - 92) >= 136);
+  const corner = position({ x: 685, y: 15 }, [{ position: { x: 520, y: 12 }, width: 176, height: 120 }]);
+  assert(corner.x >= 0 && corner.y >= 0 && corner.x + 176 <= 700 && corner.y + 136 <= 400);
+});

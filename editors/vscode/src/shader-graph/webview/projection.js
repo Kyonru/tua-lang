@@ -78,7 +78,7 @@ function placementHeight(op, height) {
 
 // Place auto-added cards near the requested point without covering sockets.
 // A deliberate drag still lands at the exact pointer coordinates.
-function freePosition(items, point, w, h) {
+function freePosition(items, point, w, h, bounds) {
   const blocked = (x, y) => items.some(n => x < n.position.x + n.width + 20 && x + w + 20 > n.position.x
     && y < n.position.y + n.height + 16 && y + h + 16 > n.position.y);
   if (!blocked(point.x, point.y)) return point;
@@ -98,7 +98,10 @@ function freePosition(items, point, w, h) {
     candidates.push({ x, y: top }, { x, y: bottom });
   }
   const distance = p => Math.hypot(p.x - point.x, p.y - point.y);
-  return candidates.sort((a, b) => distance(a) - distance(b))[0];
+  candidates.sort((a, b) => distance(a) - distance(b));
+  if (!bounds) return candidates[0];
+  return candidates.find(p => p.x >= bounds.left && p.x + w <= bounds.right
+    && p.y >= bounds.top && p.y + h <= bounds.bottom) || candidates[0];
 }
 
 // Place a new source beside its input, clear of the operand being replaced.
