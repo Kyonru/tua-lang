@@ -214,23 +214,32 @@ layout and that deleting and undoing the copy preserves the original.
 
 ## M4 · Edit values and expose parameters
 
-- [ ] Keep the Code Preview node in place when opening, resizing or closing
+- [x] Keep the Code Preview node in place when opening, resizing or closing
   the Inspector or Controls pane. Preserve the viewport and pinned target.
-- [ ] Add grouped scalar, vector, boolean, mask, RGB and alpha fields on cards
+- [x] Add grouped scalar, vector, boolean, mask, RGB and alpha fields on cards
   and in a resizable Controls pane. Respect declared steps, ranges and defaults.
   Keep unrestricted numeric editing for HDR values. Preserve untouched tokens.
-- [ ] **Expose as extern** previews a declaration and use replacements. Check
+- [x] **Expose as extern** previews a declaration and use replacements. Check
   for collisions, shadowing and external consumers. Show one shared card per
   binding with jumps to its uses. Demotion needs a value and a safe reference
   check. Warn about game-side `Shader:send` changes before rename or removal.
-- [ ] Derive controls from declarations and recognized recipes. Put explicit
+- [x] Derive controls from declarations and recognized recipes. Put explicit
   instance defaults in GLSL arguments. Show runtime-supplied uniforms as such.
   Exposing a literal cannot initialize a game uniform. Show the required
   binding and value before confirmation. Keep unknown metadata editable as
   source and omit unsupported inferred constraints.
-- [ ] Choose existing project textures through the asset resolver, distinguish
+- [x] Choose existing project textures through the asset resolver, distinguish
   sprite, extra Image and noise slots, and show the required game binding.
   Keep image generation, uploads and live texture previews outside this work.
+
+**Verified workflow.** In the installed VS Code suite, `exerciseControls`
+checks the pinned preview and viewport across resizing, creates every
+parameter family, exposes two reads as one extern card and verifies a Luau
+send warning. It edits offset X, RGB and alpha, rejects a missing image,
+demotes the shared value and undoes each edit. Stock LÖVE drew the saved
+shader using two images through ShaderScan with identical package bytes
+with and without layout. See the [Controls walkthrough](../shaders.md#edit-values-and-expose-parameters).
+The image picker supplies a game snippet. It stores no texture paths.
 
 **Exit test.** Expose a scalar used twice, inspect the one extern card, use
 a vector and a translucent color, then demote safely. Test shadowing, missing
