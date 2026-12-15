@@ -12,12 +12,13 @@ shaders.on_compiled = function(
   replacement: Shader,
   previous: Shader | nil
 )
-  if name == "wave" then
+  if name == "wave" and replacement:hasUniform("time") then
     replacement:send("time", elapsed)
   end
 end
 
 local function load()
+  -- Run Open Shader Graph on this path to edit the saved shader alongside its source.
   shaders:load_shader("wave", "assets/wave.glsl")
 end
 
@@ -25,7 +26,7 @@ local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
   local wave = shaders.s.wave
-  if wave then
+  if wave and wave:hasUniform("time") then
     wave:send("time", elapsed)
   end
 end

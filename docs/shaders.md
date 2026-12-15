@@ -14,6 +14,173 @@ in the editor. See [shader uniform editing](lsp.md#shader-uniform-editing) and
 `.lua` files as well as typed sources. It checks shader files and inline
 sources from LuaJIT bodies, including modules with a paired declaration.
 
+## Edit a shader in Shader Graph
+
+In VS Code, put the cursor on a resolved shader path in a `.tua` or `.luau`
+file and run **Tua: Open Shader Graph**. For a shader without a static reference,
+open its `.glsl` file and use **Reopen Editor With… → Shader Graph**. Keep the
+text editor open beside the graph to follow the same unsaved document in both
+views.
+
+Try the wave shader in the [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/wave.glsl).
+Click the `0.01` field on the number card and type `0.02`. Press Enter or
+click away to apply the edit. Escape cancels the draft. Boolean inputs have
+a true/false selector. If another view changes the shader first, the field
+refreshes from the newer document.
+
+To share a value, drag from the right port of `20.0` to the **B** port of
+the **Multiply** card that uses `0.02`. Matching ports light up during the
+drag. Tua introduces a local GLSL constant and connects both operands to it.
+Change the constant on its card to update every connected use. Click **×**
+beside an input to disconnect it and keep the current value. A disconnected
+constant remains in the shader until you remove it. Undo reverses each step.
+
+Wires connect matching scalar types in simple statements in the same block.
+An existing local constant must precede the destination. For shaders with
+preprocessor directives other than the language pragma, use **Inspector**
+to edit the source or copy a numeric literal once with **Reconnect Input**.
+The same fallback is available for expressions that cannot safely be shared.
+**Syntax** reveals the complete source tree, including grammar details folded
+into the compact cards.
+
+Drag the canvas to pan, scroll to zoom, or choose **Fit** to see the full graph.
+Drag a node to rearrange it when shared layout is available. Double-click a
+node or choose **Open Source** to reveal its GLSL range.
+From the text editor, run **Tua: Open Shader Graph** to reveal the node at the
+cursor. Arrow keys move between graph nodes and their inputs. VS Code undo and
+redo work on both text and graph edits.
+
+The graph shows source order, expression inputs, and authored preprocessor
+branches. Use the source field on a node to edit declarations, control flow,
+or source that cannot be safely reconnected. Missing syntax can leave part of
+the graph visible while you repair the shader. Compiler diagnostics are shown
+on the affected node when a shader validator is configured.
+
+Select an eligible macro invocation and choose **Check Inline Macro**. Inspect
+the original invocation and the replacement, then choose **Inline** to apply
+one undoable edit. Tua requires equivalent preprocessed tokens across LÖVE
+stages and targets. When it cannot establish equivalence, the graph shows why.
+
+Node positions and collapsed groups can be shared in
+`shader-graphs/<source-relative-path>.tuashader`. Pan and zoom are stored in your
+VS Code workspace state. A missing or invalid layout file uses automatic
+placement. Game builds and packages use the saved GLSL and exclude graph
+layout files.
+
+### Built-in operations and extern inputs
+
+In the compact view, **Sine** and **Cosine** each have an **Angle** input.
+**Mix** has **A**, **B**, and **Factor**. **Texel** takes an image and UV
+coordinates and returns a color. A number passed directly to a built-in
+is editable on that port. A connected expression keeps its wire.
+
+Try replacing `sin(uv.y * 20.0 + time)` in the wave example with
+`mix(sin(0.5), cos(time), 0.3)`. Change the angle on **Sine**, then drag the
+output of **Extern · time** onto **Angle**. Both operations now read from
+one `extern number time;` declaration. The card shows the declared type.
+The game still supplies the runtime value.
+
+A float or number uniform can replace a compatible float literal when it is
+in scope. An operation such as `sin(0.5)` can share its result through a
+local constant when all its arguments are float literals. Tua keeps calls
+that depend on runtime values in place. Use **Syntax** to inspect the source
+tree, including declaration details and individual arguments.
+
+### Start from a preset or apply one to a sample
+
+Choose **Presets** to browse 36 LÖVE templates. Search by name, category,
+or control. Try **Wave**, **Outline**, **Hit Flash**, **Water Shimmer**,
+**Voronoi Energy**, or the five **SDF** shapes. Inspect the GLSL before
+applying it. Opening the picker and changing the selection leave the file
+untouched. Editing the shader in another view closes the preview.
+
+- To keep the wave example’s existing code, select **Texel**, choose
+  **Presets → Posterize → Apply to Texel**, then change **levels** on
+  the new card. You can also drag **Posterize** from the palette onto
+  **Texel**. This wraps only that sample, including its original
+  arguments. An identical earlier helper can serve several samples.
+  Use a complete shader without conditional directives and a two-input
+  `Texel` inside a function. A conflicting helper or shadowed time input
+  prevents insertion.
+- To start over, choose **Presets → Wave → Replace shader**. This replaces
+  the entire document, including unsaved changes, in one undoable edit.
+  Adjust **strength**, **frequency**, or **speed** on the Wave card.
+  Choose **Open ↗** to edit the sine expression inside the helper.
+  **Vertex Wave** creates a vertex-only shader and needs enough vertices to
+  show the wave. It cannot wrap a pixel sample.
+
+The controls are GLSL call arguments. There is no preset file to ship.
+The palette marks pixel presets with ◇. Hover a helper input to see its
+parameter type. Image, vector, matrix, and float ports have distinct colors.
+Animated presets use an `extern number time;` input. Send elapsed seconds
+from the game. When switching between animated and static shaders, check
+`shader:hasUniform("time")` before sending the value. The templates use the
+current sprite image, including for the distortion map in Texture Noise Water.
+They do not require any additional textures.
+
+### Place a draft and preview its GLSL
+
+Press **Shift+A** and drag **Sine**, **Cosine** or **Float Constant** onto
+empty canvas. The **+** beside each item places it at the center. You can also
+right-click empty canvas and search for a node. On an empty shader, choose
+**Start from a preset** to create an entry point.
+
+In the wave shader, drop **Sine**, type `0.5` into **Angle** and press Enter.
+Drag the draft’s right port to **B** on the **Multiply** card that uses
+`0.01`. The expression now ends in `* sin(0.5)`. Undo restores the original
+literal. A draft can replace a float literal in a supported simple statement.
+Dropping directly on an eligible card wraps its existing value instead.
+
+Drafts are shared across graph splits. They stay out of GLSL and layout files
+until you connect them. **Discard draft** removes one. Closing the document
+discards all unconnected drafts. **Clear** asks before removing the shader
+source and can be undone in VS Code.
+
+Drag **Code Preview** from the palette to follow your selection. Press **P**
+on a focused shader card or choose **Preview Code** to pin the snippet to it.
+Edit the angle in text or on the card to see the unsaved expression change.
+**Unpin** follows selection again. **Copy Snippet** copies that range,
+**Copy GLSL** copies the whole document, and **Open Source** jumps to the
+editable text. Moving or closing a preview leaves the shader unchanged.
+
+### Add nodes and reuse a subgraph
+
+Select the wave shader’s `0.01` card and choose **＋ Palette** or press
+**Shift+A**. Search for **Multiply** and press Enter. The selected input becomes
+`(0.01 * 1.0)`. Edit the new factor on its number card. You can also drag a
+palette item onto a highlighted card. The drop target determines where the
+new expression belongs in GLSL. Dropping on empty space leaves the shader alone.
+
+The palette groups arithmetic, range, trigonometry, and interpolation nodes.
+**Shared constant** turns a scalar literal into a local constant you can wire
+to other inputs. Select **Create subgraph** on the new Multiply card and name
+it `tuaGain`. Tua moves the calculation into a regular GLSL helper and replaces
+the original calculation with a call in the same undo step.
+
+```glsl
+float tuaGain(float value)
+{
+    return value * 1.0;
+}
+```
+
+The first float literal supplies the input for a calculation made of literals.
+If the calculation uses one recognized local constant or helper parameter,
+that value supplies the input instead. Selecting a single literal creates a
+pass-through helper that you can extend by applying nodes to `value`.
+Use a unique name beginning with `tua`, followed by letters or digits.
+
+Choose **Subgraphs** to focus a function, or **Open ↗** on a call to visit
+its definition. Choose **← All GLSL** to return. Drag **tuaGain** from the
+palette to `20.0` to reuse the same helper. Both calls follow edits to its
+body, even after reopening the shader without layout metadata.
+
+The palette can wrap supported float expressions in assignments and returns.
+It can reuse earlier, unambiguous top-level helpers with one plain `float`
+parameter and a `float` result. Other functions are available for navigation
+and source editing. Use the Inspector for multi-input extraction, unsupported
+types, or shaders with directives beyond the language pragma.
+
 ## Split shader source across files
 
 LÖVE does not expand GLSL `#include` directives itself. The opt-in

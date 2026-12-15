@@ -1,0 +1,367 @@
+# Shader Graph authoring plan
+
+**Proposed follow-up to the [two-way editing plan](shader-graph.md).** Start
+with one working interaction on `examples/features/src/assets/wave.glsl`.
+Drag **Sine** from the palette onto empty canvas, type `0.5` on the card,
+then drag its output to the final **Multiply** card’s **B** input. The text
+editor and both graph splits should immediately show the same unsaved edit.
+On the canvas, Tua’s **Code Preview** node should show `sin(0.5)` when you
+select Sine.
+
+## How to follow the inventory
+
+Use `editors/vscode/test/shader-graph-inventory.csv` from the repository root.
+Filter by milestone, then batch. Each row records the reference behavior,
+Tua’s starting point, a source location, an acceptance check and a place for
+evidence. The baseline includes the working-tree implementation on top of
+`86d46e76`. Checking out that commit alone will omit the implementation.
+
+| Milestone | Rows | Start after | Deliverable |
+| --- | ---: | --- | --- |
+| M1 | 15 | Current wave workflow | Empty-canvas drop, inline editing, first wire and a Code Preview node |
+| M2 | 80 | M1 | Typed sockets, connections and stage boundaries |
+| M3 | 3 | M2 | Selection, clipboard and safe removal |
+| M4 | 17 | M2 | Extern toggle, controls and texture bindings |
+| M5 | 9 | M3 and M4 | Reusable selections and custom functions |
+| M6 | 108 | M2, plus M4 for texture bindings | Five batches of shader operations |
+| M7 | 40 | M1 for fixtures, then each recipe’s dependencies | Four template workflows and 36 verified presets |
+| M8 | 3 | Exercise throughout, finish after M1–M7 | Diagnostics, file workflow and release evidence |
+| Later | 8 | Separate scope decision | Seven workflows and the rendered Preview node |
+
+- **Workflows** use IDs W01–W46. W04, W05 and W06 separately cover an empty
+  drop, drag feedback and cancellation, and a drop onto an existing card.
+- **Nodes** use the 201 reference type IDs across 21 categories. At review,
+  23 had palette actions, 51 had source cards, 41 had related presets and 86
+  had no equivalent. A related preset still needs a separately usable node.
+  Of 200 reference palette entries, two are exclusive to subgraphs.
+  `SubgraphInstance` is generated. The root count of 198 includes the
+  deferred `Preview` node. Keep Tua-specific actions available.
+- **Presets** use IDs P01–P36. All 36 names exist in Tua. Seven have similar
+  intent, ten differ in controls and nineteen differ in behavior. Compare
+  every recipe, including the seven with similar intent.
+
+Keep `baseline` fixed. For each row, move `state` from Pending to In progress
+to Verified. Record the test name and result or reproducible host evidence in
+`evidence`. Use Blocked with a reason when a gate cannot run. Protect existing
+behavior, build or extend missing behavior, and document intentional Tua
+adaptations. A Verified adaptation must explain the difference. Leave Later
+rows Deferred. Reconcile new reference revisions in a separate inventory change.
+
+The comparison pins Feather Studio at
+[2b43a16e](https://github.com/Kyonru/feather/tree/2b43a16e8f7ec2230125df48d4ab5b662747edce/apps/studio/src/tools/shader-graph).
+Use its [node definitions](https://github.com/Kyonru/feather/blob/2b43a16e8f7ec2230125df48d4ab5b662747edce/apps/studio/src/tools/shader-graph/nodeDefs.ts)
+and [preset definitions](https://github.com/Kyonru/feather/blob/2b43a16e8f7ec2230125df48d4ab5b662747edce/apps/studio/src/tools/shader-graph/presets.ts)
+to check behavior. Implement operations in Tua with native LÖVE GLSL. Tests
+must run without a Feather checkout or network access.
+
+## Editing rules for every milestone
+
+- The shared VS Code `.glsl` document owns authored values, functions and
+  connections. The graph opens without writing. A source-changing gesture
+  applies one version-checked `WorkspaceEdit` and follows document undo and
+  redo. Render the accepted document snapshot in every view.
+- Keep parsing, operation signatures, overloads, scope checks, preprocessor
+  reasoning and source patches in `crates/tua-core/src/shader_graph.rs` and
+  its modules. Extend `ports.rs`, `palette.rs` and `wires.rs` from one
+  catalog. Include stable operation and port IDs, labels, types, defaults,
+  stage restrictions, purity and supported edits. Resolve user helpers from
+  the active snapshot. Avoid resending static catalog data on every keystroke.
+- `crates/tua-lsp/src/server/shader_graph.rs` transports versioned snapshots,
+  capabilities, proposals and refusal reasons. The controller in
+  `editors/vscode/src/shader-graph/index.js` checks the URI and document
+  version again just before applying. Reject superseded responses, stale
+  selections and unresolved bindings. Never retry against a guessed range.
+- React Flow handles interaction and display. Only send recognized operation
+  IDs, bounded input values and validated graph references from the webview.
+  Recheck every proposed edit in core. Preserve comments, line endings,
+  evaluation order, shadowing, active and inactive directives and surrounding
+  source. Leave ambiguous constructs as editable source blocks. Keep the
+  single-invocation macro preview and all-configuration token proof.
+- `.tuashader` remains optional layout only. Keep pan, zoom and palette
+  preferences in editor state. Test every feature with automatic layout.
+  No parameter, draft, helper, texture binding or runtime value depends on it.
+
+## M1 · Place nodes, connect a wire and preview its code
+
+**Installed regression.** Run `editors/vscode/test/real-server/suite/shader-graph.js`
+with a real palette drag to blank space after panning and zooming. Cover both the wave
+shader and a completely empty document. See the [walkthrough](../shaders.md#place-a-draft-and-preview-its-glsl).
+
+- [x] Add a small core operation contract for Float Constant, Sine and Cosine.
+  Test valid literals, invalid input, stale versions and exact replacement of
+  the destination operand before adding the UI.
+- [x] Mount an empty canvas. Route empty-pane drops through React Flow’s
+  `screenToFlowPosition` using viewport client coordinates. Reuse placement for
+  **Add at center**, the right-click picker and a keyboard path. Select and
+  focus the new card, open the Inspector and preserve the viewport.
+- [x] Keep **Apply to selection** and targeted drops. Sine on a float wraps the
+  operand. Posterize on an eligible two-argument Texel wraps that sample.
+  Show a drag preview and highlight eligible targets. Invalid cards, edges,
+  overlays, foreign payloads, Escape, lost focus, a changed document and
+  releases outside the canvas must leave no edit or extra card.
+- [x] Add search counts, expand and collapse all, remembered categories and a
+  starter choice for empty files. Require confirmation for Clear or replacement.
+  Keep existing keyboard shortcuts, zoom, source reveal and minimap behavior.
+
+**Draft lifetime.** Label disconnected nodes **Draft · connect to
+write GLSL**. Hold them in the document controller so both splits see the same
+values and positions. Drafts survive a hidden or recreated webview while the
+document session is open. Show that closing the document discards unconnected
+work. Offer explicit discard. Save writes only the authored shader. A draft
+never marks the file dirty, writes a sidecar or adds an unused declaration.
+
+Track the draft revision separately from the document version. A text edit
+cancels the gesture and invalidates captured endpoints. Keep independent draft
+values and require a fresh connection. Disable commits while the target is
+malformed. Consume a draft only once the matching edit succeeds. A rejected
+edit leaves it available. Undo restores the authored source without resurrecting
+a duplicate draft. Keep draft discard separate from VS Code document history.
+
+### Tua Code Preview node · W38
+
+Keep Tua’s compact GLSL snippets on existing cards. For a closer look,
+place a **Code Preview** node beside the operation you’re working on.
+Selecting Sine shows `sin(0.5)`. Selecting Multiply shows the entire
+multiplication, including the Sine call.
+
+- [x] Drag **Code Preview** from the palette onto the canvas or choose
+  **Preview Code** on an existing node with the mouse or keyboard. The
+  palette version follows the current selection. The action on a card
+  pins the preview to that card. Allow switching between those modes.
+- [x] Use the selected node’s exact range in the current unsaved GLSL.
+  Show the source line, syntax highlighting, **Copy Snippet** and **Open
+  Source** on the preview node. Keep **Copy GLSL** available for the full
+  document, including comments and inactive branches. A draft without a
+  source range shows **Connect to write GLSL**.
+- [x] Move, collapse or remove the preview like a canvas card. These actions
+  affect only the view. A preview has no shader inputs or outputs, creates
+  no GLSL, and never participates in compilation or document undo. Selecting
+  the preview itself keeps its current target.
+- [x] Refresh the snippet after text and graph edits, undo and redo. When a
+  pinned target disappears or becomes ambiguous, show **Source unavailable**
+  and offer reselection. Never display a different expression at the old
+  offset. Keep diagnostics and editable source blocks on the owning cards.
+
+**Exit test.** Type `0.5` into **Angle**, then connect to **B**. The complete
+diff on the existing wave fixture must be
+
+```diff
+-    uv.x += sin(uv.y * 20.0 + time) * 0.01;
++    uv.x += sin(uv.y * 20.0 + time) * sin(0.5);
+```
+
+Check unchanged bytes before the wire, one undo and redo from opposite splits,
+an unsaved text change back to `0.01`, and a competing edit between drag start
+and release. Repeat with CRLF and a comment next to the operand. Save, close
+and reopen without layout. The connected Sine must still be editable.
+In the installed host, pin a Code Preview node to Sine and select Multiply.
+The pinned snippet must still read `sin(0.5)`. Change the angle in the text
+editor and check the snippet and **Copy Snippet** before saving. Unpin and
+select Multiply again. Verify that removing the preview leaves GLSL bytes and undo
+history untouched. Repeat during malformed typing, recovery and M8 rapid edits.
+
+## M2 · Typed wires and reusable operations
+
+- [ ] First expose names, direction, type and keyboard-accessible labels on
+  every supported socket. Test scalar math, vector constructors, split and
+  combine, then shader inputs, Image sampling, matrices and stage outputs.
+  Distinguish GLSL booleans from numeric masks. Support overloads explicitly.
+- [ ] Extend the M1 proposal to an acyclic chain of drafts. Resolve the whole
+  reachable chain before writing. Check scope, dominance, stage, types and
+  side effects. Refuse cycles, stale endpoints, cross-branch captures and
+  writes that would reorder or duplicate evaluation. Bound graph depth and size.
+- [ ] Allow fan-out and named outputs. Use one scoped temporary when necessary
+  and safe. Reconnect in a single patch. Disconnect to an explicit typed
+  default or request a replacement. Preserve surrounding expressions.
+- [ ] Offer compatible endpoints from a port menu. Preview explicit bridge
+  operations for combining, scaling, sampling, mixing and compositing. Show
+  recipes only as their operations become available. Keep conversions visible.
+
+**Exit test.** Wire UV through Split and Combine into Texel, share a result,
+then reconnect one consumer. Verify exact text, independent output handles
+and a single evaluation after reopening. Exercise a matrix and position in a
+vertex shader. Test one incompatible type, stage and scope for each family.
+
+## M3 · Select, copy and remove
+
+- [ ] Add select and pan modes, box and modifier selection, group movement,
+  keyboard equivalents and focus handling for inline inputs.
+- [ ] Copy bounded, versioned fragments with internal edges. Paste and
+  duplicate as offset drafts. Re-resolve external bindings and conflicting
+  names in the destination. Reject malformed clipboard data.
+- [ ] Delete draft selections directly. Preview source deletions and edge
+  removal with references and fallbacks. Refuse dangling uses, lost side
+  effects and unsafe output deletion. Keep Cut atomic.
+
+**Exit test.** Duplicate a wired selection into a different scope, repair an
+unresolved reference and connect it. Check that moving the group changes only
+layout and that deleting and undoing the copy preserves the original.
+
+## M4 · Edit values and expose parameters
+
+- [ ] Keep the Code Preview node in place when opening, resizing or closing
+  the Inspector or Controls pane. Preserve the viewport and pinned target.
+- [ ] Add grouped scalar, vector, boolean, mask, RGB and alpha fields on cards
+  and in a resizable Controls pane. Respect declared steps, ranges and defaults.
+  Keep unrestricted numeric editing for HDR values. Preserve untouched tokens.
+- [ ] **Expose as extern** previews a declaration and use replacements. Check
+  for collisions, shadowing and external consumers. Show one shared card per
+  binding with jumps to its uses. Demotion needs a value and a safe reference
+  check. Warn about game-side `Shader:send` changes before rename or removal.
+- [ ] Derive controls from declarations and recognized recipes. Put explicit
+  instance defaults in GLSL arguments. Show runtime-supplied uniforms as such.
+  Exposing a literal cannot initialize a game uniform. Show the required
+  binding and value before confirmation. Keep unknown metadata editable as
+  source and omit unsupported inferred constraints.
+- [ ] Choose existing project textures through the asset resolver, distinguish
+  sprite, extra Image and noise slots, and show the required game binding.
+  Keep image generation, uploads and live texture previews outside this work.
+
+**Exit test.** Expose a scalar used twice, inspect the one extern card, use
+a vector and a translucent color, then demote safely. Test shadowing, missing
+textures and external sends. Run a saved example with two distinct images.
+
+## M5 · Extract and reuse subgraphs
+
+- [ ] Infer incoming and outgoing values for a selection. Extract a named
+  function and call with collision-free names. Support a return and typed
+  `out` values where the call can be placed safely. Reject unsafe captures,
+  recursion, early exits and mutations across the boundary.
+- [ ] Show boundary cards only inside helpers. Derive instance ports from the
+  signature. Edit names, types, roles and defaults with a preview of affected
+  calls. Require a complete safe rewrite or leave the signature in source.
+- [ ] Validate custom GLSL functions and show diagnostics before insertion.
+  Keep unsupported `inout`, overloads and complex control flow editable in GLSL.
+  Navigate nested calls with breadcrumbs and return to the original instance.
+- [ ] Use shared definitions or bindings for linked copies. Detach by cloning
+  the required private dependency chain with fresh names, preserving unrelated
+  calls and shared externs.
+
+**Exit test.** Extract two inputs and two results, instantiate twice, edit the
+shared definition, detach one instance and change it independently. Reopen
+from GLSL alone. Reject an ambiguous signature change without a partial edit.
+
+## M6 · Expand the node library in five batches
+
+Complete each batch independently. Begin with operations needed by the next
+preset batch, then finish the remaining rows in that family. Reuse supported
+built-ins and helper definitions. Check helper identity and collisions before
+reuse. Preserve user-modified helpers when inserting newer recipes.
+
+| Batch | Families | Distinguishing checks |
+| --- | --- | --- |
+| A | Color, Composite | Linear and perceptual conversions, channel order, translucent blends and masks |
+| B | UV, Effect, Fake 3D | Coordinates, sprite bounds, aspect ratio, derivatives and independent samplers |
+| C | Complex, Quaternion, Symmetry, Random | Singularities, unit rotations, seams, seed repeatability and multi-output ports |
+| D | Noise, Pattern, Halftone | Tiling, temporal stability, scale, independent color screens and aliasing |
+| E | Pixel Perfect, SDF | Pixel centers, thin edges, distance signs, boolean combinations and strip masks |
+
+**Exit test for each row.** Generate a minimal valid shader for the declared
+stage, place the node through the palette, wire every output, edit a default
+where available, reparse and reopen. Validate desktop and GLES targets and
+compare a numeric result or sampled image under stock LÖVE. Record unsupported
+profiles explicitly. A card with a matching title alone cannot pass.
+
+## M7 · Qualify all 36 presets
+
+Start recording expected controls, topology and outputs during M1. Use **Wave**
+as the first end-to-end preset as soon as the necessary operations land.
+Keep the original wave editing fixture independent of the Wave template.
+The CSV lists every preset’s component nodes, named controls where specified,
+current differences and individual acceptance check.
+
+| Batch | Count | Work in this order |
+| --- | ---: | --- |
+| P1 | 5 | Texture Pass, Wave, Hit Flash, Posterize, Opacity Fade |
+| P2 | 11 | Fake 3D Billboard, Outline, Dissolve, Rim Glow, Pixelate, Chromatic Aberration, Twirl Portal, Rotating Texture, Tiled Offset, Texture Strength, Vertex Wave |
+| P3 | 9 | Alpha Composite, Lab Complementary, Pixel Perfect Circle, Halftone Dots and the five SDF presets |
+| P4 | 8 | Complex Power Warp, Quaternion UV Rotate, Symmetry Kaleidoscope, Random Color Tiles, Checker Flash, Pattern Whirl, Voronoi Energy, Truchet Tiles |
+| P5 | 3 | Water Shimmer, Masked Water Shimmer, Texture Noise Water |
+
+- [ ] Derive the picker, standalone source and insertable helper from the same
+  recipe. Keep the picker searchable. Preview replacement and protect dirty
+  text. Support independent draft placement, direct sample wrapping and reset
+  of a single instance. Reuse existing GLSL inputs when their bindings match.
+- [ ] Check all nine explicit control specifications, including vector and
+  color defaults. For Wave test strength `0.025`, frequency `28`, speed
+  `1.6`, both axes and the frequency factor on time. Test the five animation
+  differences. Quaternion UV Rotate, Symmetry Kaleidoscope and Truchet Tiles
+  need time. Checker Flash and Voronoi Energy should work without time.
+- [ ] Test 35 pixel recipes both standalone and layered. Exercise Vertex Wave
+  separately with pixel pass-through and a subdivided mesh. Preview insertion
+  into a document with existing stages and reject duplicate entry points.
+  For Texture Noise Water use a second image with a different size.
+- [ ] Compare deterministic fixtures with independently established reference
+  outputs. Use a color ramp, asymmetric UV grid, alpha edges and a separate
+  noise image at two resolutions and multiple times. Fix seeds. Record the
+  expected values, coordinate conventions and per-case tolerances before
+  comparing. Check interior pixels and boundaries separately. Keep unverified
+  visual differences open even if compilation and drawing succeed.
+
+**Exit test.** Each preset has a source round trip, a controls check and a
+recorded output comparison. New recipes affect future insertions only. Opening
+an old shader must never migrate its source silently.
+
+## M8 · Qualify the installed workflow
+
+Run the relevant checks after each batch. Before marking the release ready,
+rerun them together against one packaged build and record the commit or
+working-tree diff, VSIX hash, host versions, commands, results and blockers.
+
+- [ ] In real VS Code, open the same shader via static `.luau` and `.tua`
+  references. Exercise M1–M7, keyboard-only placement and wiring, navigation
+  between nodes and ranges, stage-specific errors on the affected nodes,
+  copying raw validator errors separately from GLSL, and recovery from
+  malformed text. Separate incomplete drafts from shader errors.
+  Confirm a safe macro expansion and refuse a configuration-dependent one.
+- [ ] Repeat rapid typing and 20 overlapping requests on a shader of about
+  1,000 nodes. Capture document versions, superseded responses, last keystroke
+  to visible update in **both** splits, and stale edit rejection. Compare
+  median and p95 over repeated runs with the pre-change build on the same
+  host. Investigate any repeatable slowdown. Fail on any stale frame replacing
+  a newer result, lost edit or wrong final version.
+- [ ] Save the graph-edited shader and draw it in stock LÖVE. Run build,
+  watch, package and ShaderScan with absent, changed and invalid layout,
+  including a project with `source = "."`. Compare GLSL bytes and whole
+  package hashes across layout-only changes. Verify no layout file ships,
+  no layout edit triggers shader reload and an actual GLSL edit does.
+- [ ] Put reusable overlap, layered preset and package comparisons in the
+  repository test suites so a clean checkout can reproduce them. Keep local
+  screenshots and machine-specific logs in `internal/`.
+- [ ] As functionality lands, update [Shaders](../shaders.md),
+  [LSP](../lsp.md), the extension README, runnable examples and Unreleased.
+  Run `tua fmt`, `tua fmt --check` and `tua check` in affected Tua projects.
+  Finish with the full local gate and the separate installed-host checks.
+
+### Commands from the repository root
+
+Follow the contributor setup for native Luau and validators. Set
+`TUA_LOVE_BIN` to stock LÖVE and use the VSIX filename emitted by the build
+if the extension version changes.
+
+```sh
+cargo test -p tua-core --lib shader_graph
+cargo test -p tua-lsp --lib shader_graph
+node --test editors/vscode/test/unit/shader-flow.test.js
+cargo test -p tua-cli --lib shaders:: -- --ignored
+node editors/vscode/test/shader-presets-love.js
+make extension-package
+TUA_TEST_VSIX="$PWD/editors/vscode/tua-1.0.0-alpha.vsix" \
+  TUA_REAL_SERVER_SUITE=shader-graph \
+  node editors/vscode/test/real-server/run.js
+make ci-check
+git diff --check
+```
+
+These commands cover the existing baseline. Add the new cases to the suites
+as each milestone lands. Record the real-host, runtime and package outcomes
+separately from CI. A blocked check stays open.
+
+## Separate follow-ups
+
+W39–W42 and `Preview` require a separate decision on local rendering, material
+settings, pairing and live game controls. W44 covers Feather interchange.
+W45 concerns a standalone shader bundle, distinct from existing game packaging.
+W46 covers automation. Preserve Tua’s read-only API and MCP boundaries.
+Texture generation and uploads from W27 also remain outside the authoring
+release. Do not count these items as implemented by the editor milestones.

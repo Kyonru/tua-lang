@@ -52,11 +52,12 @@
     "workspaceContains:**/tua.toml",
     "workspaceContains:**/*.tua",
     "workspaceContains:**/*.luau",
-    "onLanguage:tdialogue"
+    "onLanguage:tdialogue",
+    "onCustomEditor:tua.shaderGraph"
   ],
   "scripts": {
-    "build": "esbuild src/extension.js --bundle --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
-    "build:dev": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js",
+    "build": "esbuild src/extension.js --bundle --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && npm run build:graph",
+    "build:dev": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph",
     "stage:server": "node scripts/stage-server.js",
     "clean:server": "node scripts/stage-server.js --clean",
     "check": "node ../../scripts/sync-version.js --check && node ../../scripts/generate-config-schema.js --check && node ../../scripts/generate-annotation-guide.js --check && node scripts/check-js.js && node --test test/unit/*.test.js scripts/representative-diagnostics-compare.test.js scripts/inline-editor-replay.test.js scripts/lsp-editor-profile.test.js && node scripts/syntax-grammar-check.js && node scripts/manifest-check.js && node scripts/theme-check.js && node scripts/launch-config-check.js && node scripts/ollama-completion-check.js && node scripts/activation-smoke.js",
@@ -71,7 +72,8 @@
     "bench:profiler": "node scripts/love-profiler-benchmark.js",
     "test:procedural": "node scripts/procedural-preview-e2e.js",
     "screenshots:readme": "npm run build && node scripts/readme-screenshots.js && npm run screenshots:readme:check",
-    "screenshots:readme:check": "node scripts/readme-screenshot-artifacts.js"
+    "screenshots:readme:check": "node scripts/readme-screenshot-artifacts.js",
+    "build:graph": "node scripts/build-shader-graph.js"
   },
   "contributes": {
     "languageModelTools": [
@@ -866,7 +868,24 @@
         }
       }
     },
+    "customEditors": [
+      {
+        "viewType": "tua.shaderGraph",
+        "displayName": "Shader Graph",
+        "selector": [
+          {
+            "filenamePattern": "*.glsl"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
     "commands": [
+      {
+        "command": "tua.openShaderGraph",
+        "title": "Open Shader Graph",
+        "category": "Tua"
+      },
       {
         "command": "tua.tests.refresh",
         "title": "Refresh Unit Tests",
@@ -2084,6 +2103,11 @@
       ],
       "editor/context": [
         {
+          "command": "tua.openShaderGraph",
+          "when": "resourceExtname =~ /[.](glsl|tua|luau)$/",
+          "group": "navigation"
+        },
+        {
           "command": "tua.tests.createForFunction",
           "when": "editorLangId == tua",
           "group": "tua@1"
@@ -2633,8 +2657,11 @@
     "@vscode/debugadapter-testsupport": "1.68.0",
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "4.1.1",
+    "@xyflow/react": "12.10.2",
     "esbuild": "0.28.2",
     "ovsx": "1.4.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
     "vscode-languageclient": "10.1.2",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.3.2"
@@ -2644,7 +2671,7 @@
     "@azure/identity": "4.14.1",
     "uuid": "11.1.1",
     "qs": "6.17.1",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.13",
     "vscode-languageclient": {
       "minimatch": "6.2.3"
     }

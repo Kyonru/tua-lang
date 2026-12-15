@@ -33,9 +33,11 @@ assert.equal(debugBuildTask.script, "build:dev");
 assert.equal(debugBuildTask.path, "editors/vscode/");
 assert.equal(
   manifest.scripts?.["build:dev"],
-  "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js",
+  "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph",
   "build:dev must produce a debuggable sourcemapped bundle",
 );
+assert.equal(manifest.scripts?.["build:graph"], "node scripts/build-shader-graph.js");
+assert.match(manifest.scripts.build, /&& npm run build:graph$/, "production builds must include the shader webview");
 assert.equal(manifest.scripts?.["stage:server"], "node scripts/stage-server.js");
 assert.equal(manifest.scripts?.["clean:server"], "node scripts/stage-server.js --clean");
 

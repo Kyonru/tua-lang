@@ -964,6 +964,19 @@ diagnostics. If sprite preview is unavailable, enable `tua.preview.enabled`;
 ordinary sprite diagnostics and completion do not depend on the preview
 setting.
 
+### Shader Graph
+
+Use **Tua: Open Shader Graph** on resolved shader paths or open a GLSL file with
+the Shader Graph editor. The graph and text views share a single VS Code
+document. Edit values directly on cards or drag an output to a matching input.
+The language server analyzes the unsaved buffer, resolves shared scalar
+constants, matches built-in calls to named ports, and connects uniform reads
+to unshadowed declarations. It supplies parameter labels for simple functions
+and proposes versioned patches for connecting a scalar draft to a float
+literal, clearing the shader, palette insertion, subgraph extraction,
+whole-shader presets, and wrapping one texture sample. VS Code applies each
+patch to the open GLSL document. See [the Shader Graph walkthrough](shaders.md#edit-a-shader-in-shader-graph).
+
 ### Shader uniform editing
 
 For a local loaded with `shader "path.glsl"` or

@@ -247,8 +247,8 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      11,
-      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, shader and Lua dependency overlays, workspace graphs, audio, and localization",
+      12,
+      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, Shader Graph, shader and Lua dependency overlays, workspace graphs, audio, and localization",
     );
 
     assert.strictEqual(
@@ -1563,8 +1563,8 @@ async function smokeDebugLspLogging(mockServer, workspace) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      11,
-      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
+      12,
+      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, Shader Graph, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
     );
 
     await extension.deactivate();
@@ -2368,6 +2368,7 @@ function createMockState(workspace, options = {}) {
       },
     },
     window: {
+      registerCustomEditorProvider() { return { dispose() {} }; },
       get activeTextEditor() {
         return activeTextEditor?.document ? activeTextEditor : undefined;
       },

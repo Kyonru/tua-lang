@@ -212,3 +212,30 @@ for desktop/GLES targets and disabling external compilation.
 The asset example includes a literal inline LÖVE shader. Its `tint` uniform
 supports completion, hover, definition, and value checking; `tua check` also
 compiles it when a shader validator is available.
+
+To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
+[shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
+number card. Drag the `20.0` output to the multiplier's **B** input to see how
+a shared constant appears in GLSL. Undo to restore independent values.
+The **Extern** card for `time` supplies the wave calculation. Try selecting
+`0.01` and adding **Cosine** from the palette to edit its **Angle** input
+in place. Undo before continuing.
+Drag **Sine** onto empty canvas, set **Angle** to `0.5` and wire the result
+to **B** on the Multiply card that uses `0.01`. Press **P** on the new Sine
+card to pin a Code Preview showing `sin(0.5)`. Edit the angle in text and
+watch the snippet update. Undo both edits before continuing.
+Select `0.01`, press **Shift+A**, and add **Multiply**. Select that Multiply
+card and choose **Create subgraph** in the palette. Name it `tuaGain`, change
+its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
+
+To layer a preset on top of the wave, select **Texel** and choose
+**Presets → Posterize → Apply to Texel**. Change **levels** on the new
+card and undo both edits. For a standalone preset, open
+[wave-preset.glsl](src/assets/wave-preset.glsl), choose **effect** from
+**Subgraphs**, and adjust **strength**. The example already sends `time`,
+so you can also load this file from [shaders.tua](src/shaders.tua).
+
+For a finished version, open [wave-subgraph.glsl](src/assets/wave-subgraph.glsl)
+with Shader Graph. Choose **Open ↗** on either `tuaGain` call and edit `0.75`.
+To run it in the same ShaderScan example, change the asset path in
+[shaders.tua](src/shaders.tua) to `assets/wave-subgraph.glsl`.

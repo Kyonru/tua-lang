@@ -1,0 +1,456 @@
+"use strict";
+
+const vscode = require("vscode");
+const { randomBytes, createHash } = require("node:crypto");
+const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
+
+const { presets } = require("./presets");
+const { Drafts } = require("./drafts");
+const VIEW = "tua.shaderGraph";
+const isShader = uri => uri?.scheme === "file" && /\.glsl$/i.test(uri.path);
+const vscodeRange = range => new vscode.Range(
+  range.start.line, range.start.character, range.end.line, range.end.character,
+);
+
+function registerShaderGraph(context, { getClient }) {
+  const documents = new Map();
+  const watcher = vscode.workspace.createFileSystemWatcher("**/shader-graphs/**/*.tuashader");
+  const provider = {
+    resolveCustomTextEditor(document, panel) {
+      const uri = document.uri.toString();
+      let controller = documents.get(uri);
+      if (!controller) {
+        controller = new ShaderGraphDocument(document, getClient, context.workspaceState);
+        documents.set(uri, controller);
+      }
+      controller.attach(panel, context.extensionUri, () => {
+        if (controller.panels.size || (controller.drafts.items.size && !document.isClosed)) return;
+        controller.dispose();
+        documents.delete(uri);
+      });
+    },
+  };
+  const reloadLayout = changed => {
+    for (const graph of documents.values()) {
+      if (graph.location?.file === changed.fsPath) void graph.reloadLayout();
+    }
+  };
+  const registration = vscode.Disposable.from(
+    watcher,
+    watcher.onDidCreate(reloadLayout),
+    watcher.onDidChange(reloadLayout),
+    watcher.onDidDelete(reloadLayout),
+    vscode.workspace.onDidCloseTextDocument(document => {
+      const uri = document.uri.toString();
+      const graph = documents.get(uri);
+      if (graph?.document === document) {
+        graph.dispose();
+        documents.delete(uri);
+      }
+    }),
+    vscode.window.registerCustomEditorProvider(VIEW, provider, {
+      supportsMultipleEditorsPerDocument: true,
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+      if (contentChanges.length) documents.get(document.uri.toString())?.changed(contentChanges);
+    }),
+    vscode.languages.onDidChangeDiagnostics(({ uris }) => {
+      for (const uri of uris) documents.get(uri.toString())?.schedule(0);
+    }),
+    vscode.commands.registerCommand("tua.openShaderGraph", async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      try {
+        const { document, selection } = editor;
+        let uri = document.uri;
+        if (!isShader(uri)) {
+          if (!/\.(tua|luau)$/i.test(uri.path)) return;
+          const references = await vscode.commands.executeCommand(
+            "vscode.executeDefinitionProvider", uri, selection.active,
+          );
+          const links = (references || []).map(link => link.targetUri || link.uri).filter(isShader);
+          const targets = new Map(links.map(target => [target.toString(), target]));
+          if (targets.size !== 1) {
+            void vscode.window.showInformationMessage("Place the cursor on a statically resolved GLSL shader path.");
+            return;
+          }
+          [uri] = targets.values();
+        }
+        await vscode.commands.executeCommand("vscode.openWith", uri, VIEW, vscode.ViewColumn.Beside);
+        if (isShader(document.uri)) {
+          documents.get(uri.toString())?.reveal(document.offsetAt(selection.start));
+        }
+      } catch (error) {
+        void vscode.window.showErrorMessage("Shader Graph: " + error.message);
+      }
+    }),
+  );
+  return { dispose: () => registration.dispose(), refresh: () => {
+    for (const graph of documents.values()) graph.schedule(0);
+  } };
+}
+
+class ShaderGraphDocument {
+  constructor(document, getClient, workspaceState) {
+    this.document = document;
+    this.getClient = getClient;
+    this.workspaceState = workspaceState;
+    this.panels = new Map();
+    this.drafts = new Drafts();
+    this.viewKey = "shaderGraph.flowView." + document.uri.toString();
+    this.layout = emptyLayout();
+    this.busy = false;
+    this.applying = false;
+    this.needsRefresh = false;
+    this.write = Promise.resolve();
+    this.layoutReady = this.initializeLayout();
+  }
+
+  async initializeLayout() {
+    try {
+      this.location = await layoutLocation(this.document.uri, this.getClient);
+      await this.reloadLayout();
+    } catch {
+      // Loose files and unavailable servers still get automatic layout.
+    }
+  }
+
+  async reloadLayout() {
+    await this.write.catch(() => {});
+    this.layout = await readLayout(this.location);
+    this.publish();
+  }
+
+  attach(panel, extensionUri, onDetach) {
+    this.panels.set(panel, { ready: false });
+    const assets = vscode.Uri.joinPath(extensionUri, "dist", "shader-graph");
+    const csp = panel.webview.cspSource;
+    const nonce = randomBytes(18).toString("base64");
+    panel.webview.options = { enableScripts: true, localResourceRoots: [assets] };
+    const asset = name => panel.webview.asWebviewUri(vscode.Uri.joinPath(assets, name));
+    panel.webview.html = '<!doctype html><html lang="en"><head><meta charset="UTF-8">'
+      + '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+      + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src '
+      + csp + '; script-src \'nonce-' + nonce + '\'">'
+      + '<title>Shader Graph</title><link rel="stylesheet" href="' + asset("graph.css") + '"></head>'
+      + '<body><header><div id="status" role="status">Loading shader…</div>'
+      + '<div class="controls"><button id="show-palette" title="Add a node (Shift+A)" aria-expanded="false" aria-controls="palette">＋ Palette</button>'
+      + '<button id="show-presets" disabled aria-haspopup="dialog">Presets</button><button id="clear-shader" disabled>Clear</button>'
+      + '<select id="scope" aria-label="Subgraphs"><option>Subgraphs</option></select>'
+      + '<button id="syntax" aria-pressed="false" title="Show all GLSL syntax">Syntax</button><button id="details" aria-pressed="false">Inspector</button><button id="open-text">GLSL</button><button id="zoom-out" aria-label="Zoom out">−</button>'
+      + '<button id="zoom-reset" aria-label="Reset zoom">100%</button>'
+      + '<button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div></header>'
+      + '<main><div id="viewport" aria-label="Shader nodes"><div id="graph"></div>'
+      + '<section id="palette" aria-label="Node palette" hidden>'
+      + '<div class="palette-top"><h2>Node palette</h2><button id="close-palette" aria-label="Close palette">×</button></div>'
+      + '<input id="search-nodes" type="search" aria-label="Search nodes" placeholder="Search nodes…">'
+      + '<div class="palette-tools"><button id="expand-all">Expand all</button><button id="collapse-all">Collapse all</button></div>'
+      + '<div id="palette-items"></div><div id="palette-hint"></div></section></div>'
+      + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
+      + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'
+      + '<button value="cancel" autofocus>Cancel</button> <button value="clear">Clear shader</button></form></dialog>'
+      + '<dialog id="extract"><form method="dialog"><h2>Create subgraph</h2>'
+      + '<label>Function name<input name="symbol" required pattern="tua[A-Za-z0-9]+" maxlength="64"></label>'
+      + '<p>Use a unique name starting with tua. The selected expression becomes a float function with one input and one output.</p>'
+      + '<div class="controls"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="create">Create</button></div></form></dialog>'
+      + '<aside hidden id="inspector" aria-label="Selected node"></aside></main>'
+      + '<dialog id="presets" aria-labelledby="presets-heading"><h2 id="presets-heading">Shader presets</h2>'
+      + '<div class="preset-browser"><div class="preset-filters">'
+      + '<input id="preset-search" type="search" aria-label="Find a preset" placeholder="Search presets…">'
+      + '<select id="preset-category" aria-label="Category"><option value="">All categories</option></select>'
+      + '<select id="preset-results" size="12" aria-label="Matching presets"></select></div>'
+      + '<section><h3 id="preset-title"></h3><p id="preset-detail"></p>'
+      + '<pre tabindex="0" aria-label="GLSL preview" id="preset-source"></pre></section></div>'
+      + '<p id="preset-warning"></p>'
+      + '<div class="controls"><button id="preset-cancel">Cancel</button>'
+      + '<button id="preset-apply">Replace shader</button>'
+      + '<button id="preset-sample" class="primary" hidden>Apply to Texel</button></div></dialog>'
+      + '<dialog id="preview"><form method="dialog"><h2>Inline Macro Here</h2>'
+      + '<p>Replace this invocation with its preprocessed tokens?</p>'
+      + '<div id="patch"></div><div class="controls"><button value="cancel" autofocus>Cancel</button>'
+      + '<button value="apply">Inline</button></div></form></dialog>'
+      + '<script nonce="' + nonce + '" src="' + asset("graph.js") + '"></script></body></html>';
+    const messages = panel.webview.onDidReceiveMessage(message => {
+      void this.receive(panel, message).catch(error => this.post(panel, { type: "status", text: error.message }));
+    });
+    panel.onDidDispose(() => {
+      messages.dispose();
+      this.panels.delete(panel);
+      onDetach();
+    });
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    this.needsRefresh = false;
+  }
+
+  post(panel, message) {
+    if (this.panels.has(panel)) void panel.webview.postMessage(message);
+  }
+
+  params(version) {
+    return { textDocument: { uri: this.document.uri.toString() }, documentVersion: version };
+  }
+
+  changed(changes) {
+    const edits = changes.map(({ rangeOffset, rangeLength, text }) => ({
+      start: rangeOffset, end: rangeOffset + rangeLength, length: text.length,
+    }));
+    for (const [panel, state] of this.panels) {
+      state.preview = undefined;
+      this.post(panel, { type: "pending", edits });
+    }
+    this.schedule();
+  }
+
+  schedule(delay = 45) {
+    this.needsRefresh = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.refresh(), delay);
+  }
+
+  async refresh() {
+    if (this.busy || !this.panels.size || !this.needsRefresh) return;
+    const client = this.getClient();
+    this.busy = true;
+    this.needsRefresh = false;
+    const version = this.document.version;
+    try {
+      if (!client) throw new Error("Tua language server is unavailable.");
+      const result = await client.sendRequest("tua/shaderGraph", this.params(version));
+      if (this.getClient() !== client || result.documentVersion !== this.document.version) return;
+      this.snapshot = result;
+      this.publish();
+    } catch (error) {
+      if (version === this.document.version) {
+        for (const panel of this.panels.keys()) this.post(panel, { type: "status", text: error.message });
+      }
+    } finally {
+      this.busy = false;
+      if (this.needsRefresh) this.schedule(0);
+    }
+  }
+
+  publish() {
+    const snapshot = this.snapshot;
+    if (!snapshot || snapshot.documentVersion !== this.document.version) return;
+    const ids = new Map();
+    const nodes = snapshot.nodes.map(node => {
+      const range = vscodeRange(node.range);
+      const start = this.document.offsetAt(range.start);
+      const end = this.document.offsetAt(range.end);
+      const text = this.document.getText(range);
+      const firstLine = text.trimStart().split(/\r?\n/, 1)[0];
+      const label = firstLine.slice(0, 120);
+      const parent = snapshot.nodes[node.parent];
+      const scope = parent ? ids.get(parent.id) : "";
+      const syntax = node.kind === "function_definition" ? firstLine.split("{", 1)[0].trimEnd()
+        : firstLine.replace(/\b[0-9][.0-9a-z]*/gi, "#").slice(0, 160);
+      const key = createHash("sha256").update([scope, node.kind, syntax].join("\0")).digest("hex");
+      ids.set(node.id, key);
+      return { ...node, start, end, label, key };
+    });
+    const counts = new Map();
+    for (const node of nodes) counts.set(node.key, (counts.get(node.key) || 0) + 1);
+    for (const node of nodes) if (counts.get(node.key) !== 1) node.key = undefined;
+    const diagnostics = (snapshot.diagnostics || []).slice(0, 100).map(diagnostic => {
+      const range = vscodeRange(diagnostic.range);
+      return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end), line: range.start.line, text: diagnostic.message };
+    });
+    this.currentNodes = nodes;
+    for (const [panel, state] of this.panels) {
+      if (state.ready) this.post(panel, {
+        type: "snapshot",
+        sourceText: this.document.getText(),
+        drafts: [...this.drafts.items.values()],
+        documentVersion: snapshot.documentVersion,
+        nodes,
+        incomplete: snapshot.incomplete,
+        truncated: snapshot.truncated,
+        diagnostics,
+        layout: this.layout,
+        canSaveLayout: !!this.location && vscode.workspace.isTrusted,
+        reveal: this.pendingReveal,
+      });
+    }
+    if ([...this.panels.values()].some(state => state.ready)) this.pendingReveal = undefined;
+  }
+
+  reveal(offset) {
+    this.pendingReveal = offset;
+    this.publish();
+  }
+
+  showSource(node) {
+    const range = node ? vscodeRange(node.range) : undefined;
+    const visible = vscode.window.visibleTextEditors.find(editor => editor.document === this.document);
+    return vscode.window.showTextDocument(this.document, {
+      viewColumn: visible?.viewColumn || vscode.ViewColumn.Beside,
+      selection: range,
+      preview: false,
+    });
+  }
+
+  async apply(panel, patch) {
+    const range = vscodeRange(patch.range);
+    if (this.applying || this.document.version !== patch.documentVersion
+        || this.document.getText(range) !== patch.oldText) {
+      throw new Error("The shader changed. Select the node again before editing.");
+    }
+    this.applying = true;
+    try {
+      const workspaceEdit = new vscode.WorkspaceEdit();
+      workspaceEdit.replace(this.document.uri, range, patch.newText);
+      if (!await vscode.workspace.applyEdit(workspaceEdit)) throw new Error("VS Code rejected the shader edit.");
+      this.post(panel, { type: "status", text: "Shader edited" });
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  publishDrafts(origin, focus) {
+    for (const panel of this.panels.keys()) {
+      this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()],
+        focus: panel === origin ? focus : undefined });
+    }
+  }
+
+  async receive(panel, message) {
+    const state = this.panels.get(panel);
+    if (!state || !message || typeof message.type !== "string") return;
+    if (message.type === "ready") {
+      state.ready = true;
+      this.post(panel, { type: "view", view: this.workspaceState.get(this.viewKey),
+        closed: this.workspaceState.get("shaderGraph.closedCategories", []) });
+      this.publish();
+      this.schedule(0);
+      return;
+    }
+    if (message.type === "categories") {
+      if (Array.isArray(message.closed) && message.closed.length <= 100
+          && message.closed.every(name => typeof name === "string" && name.length <= 100)) {
+        await this.workspaceState.update("shaderGraph.closedCategories", message.closed);
+      }
+      return;
+    }
+    if (message.type === "view") {
+      const { zoom, left, top } = message;
+      if ([zoom, left, top].every(Number.isFinite) && zoom >= 0.1 && zoom <= 2) {
+        await this.workspaceState.update(this.viewKey, { zoom, left, top });
+      }
+      return;
+    }
+    if (message.type === "openText") {
+      await this.showSource();
+      return;
+    }
+    if (message.type === "confirmMacro") {
+      const preview = state.preview;
+      state.preview = undefined;
+      if (!preview) return;
+      const { patch, params, client } = preview;
+      if (this.document.version !== patch.documentVersion || client !== this.getClient()) {
+        throw new Error("The shader changed. Preview the expansion again.");
+      }
+      const verified = await client.sendRequest("tua/shaderGraphEdit", params);
+      if (!this.panels.has(panel)) return;
+      if (verified.oldText !== patch.oldText || verified.newText !== patch.newText || client !== this.getClient()) {
+        throw new Error("The macro environment changed. Preview the expansion again.");
+      }
+      await this.apply(panel, verified);
+      return;
+    }
+    if (message.type === "cancelMacro") {
+      state.preview = undefined;
+      return;
+    }
+    const version = message.documentVersion;
+    if (version !== this.document.version || version !== this.snapshot?.documentVersion) {
+      throw new Error("The shader changed. Select the node again.");
+    }
+    const node = this.currentNodes.find(node => node.id === message.id);
+    if (["place", "moveDraft", "editDraft", "discard"].includes(message.type)) {
+      if (this.applying) throw Error("Wait for the shader edit to finish.");
+      const focus = this.drafts.change(message);
+      this.publishDrafts(panel, focus);
+      return;
+    }
+    if (message.type === "copyGLSL" || (node && message.type === "copySnippet")) {
+      const text = message.type === "copyGLSL" ? this.document.getText() : this.document.getText(vscodeRange(node.range));
+      await vscode.env.clipboard.writeText(text);
+      this.post(panel, { type: "status", text: message.type === "copyGLSL" ? "GLSL copied" : "Snippet copied" });
+      return;
+    }
+    const sample = message.type === "sample";
+    const preset = (sample || message.type === "preset") && presets.find(item => item.id === message.preset);
+    if (sample && preset?.entry !== "effect") return;
+    if (message.type === "preset" ? !preset : !node && message.type !== "clear") return;
+    if (message.type === "source") {
+      await this.showSource(node);
+    } else if (message.type === "select") {
+      this.post(panel, { type: "selection", id: node.id, documentVersion: version,
+        text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
+    } else if (message.type === "layout") {
+      await this.saveLayout(node, message);
+    } else if (["connectDraft", "clear", "sample", "preset", "replace", "reconnect", "link", "unlink", "insert", "extract", "inlineMacro"].includes(message.type)) {
+      const client = this.getClient();
+      if (!client) throw new Error("Tua language server is unavailable.");
+      state.preview = undefined;
+      const card = message.type === "connectDraft" ? this.drafts.get(message) : undefined;
+      const params = {
+        operation: card?.operation, value: card?.value,
+        ...this.params(version), node: node?.id, action: message.type,
+        text: sample ? preset.helper : preset ? preset.source : typeof message.text === "string" ? message.text : undefined,
+        arguments: sample ? preset.arguments : undefined,
+        from: typeof message.from === "string" ? message.from : undefined,
+      };
+      const patch = await client.sendRequest("tua/shaderGraphEdit", params);
+      if (!this.panels.has(panel)) return;
+      if (patch.documentVersion !== this.document.version || client !== this.getClient()) {
+        throw new Error("The shader changed. Select the node again before editing.");
+      }
+      if (message.type === "inlineMacro") {
+        state.preview = { patch, params, client };
+        this.post(panel, { type: "macroPreview", oldText: patch.oldText, newText: patch.newText });
+      } else {
+        if (card) this.drafts.get(message);
+        await this.apply(panel, patch);
+        if (card) {
+          this.drafts.items.delete(card.id);
+          this.publishDrafts();
+        }
+        if ((card || preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
+          this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
+            start: this.document.offsetAt(vscodeRange(patch.range).start)
+              + (sample ? patch.newText.lastIndexOf(preset.symbol + "(") : 0),
+            functionName: sample ? undefined : preset ? preset.entry : message.type === "extract" ? params.text : undefined });
+        }
+      }
+    }
+  }
+
+  async saveLayout(node, message) {
+    await this.layoutReady;
+    if (!this.location || !node.key || !vscode.workspace.isTrusted) return;
+    const { x, y, collapsed } = message;
+    this.write = this.write.catch(() => {}).then(async () => {
+      const layout = await readLayout(this.location);
+      if (typeof collapsed === "boolean") {
+        const groups = new Set(layout.collapsed);
+        if (collapsed) groups.add(node.key);
+        else groups.delete(node.key);
+        layout.collapsed = [...groups];
+      } else if ([x, y].every(value => Number.isInteger(value) && Math.abs(value) <= 2000)) {
+        layout.positions[node.key] = { x, y };
+      } else return;
+      await writeLayout(this.location, layout);
+      this.layout = layout;
+      this.publish();
+    });
+    return this.write;
+  }
+}
+
+module.exports = { registerShaderGraph };

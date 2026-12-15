@@ -6,6 +6,20 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Place Sine, Cosine and Float Constant drafts on the Shader Graph canvas,
+  edit values on the cards and wire them into the shared GLSL document.
+  Pin a Code Preview node or let it follow the selected expression.
+- Add Shader Graph in VS Code for editable LÖVE GLSL files. Open it from a
+  resolved shader path, edit alongside the source, inspect compiler diagnostics,
+  and preview an eligible macro expansion. Edit numbers and booleans on the
+  cards, then drag wires between matching ports to share a GLSL constant.
+  Search the node palette with Shift+A, drag operations onto float inputs,
+  and extract, edit, and reuse GLSL functions as subgraphs. Built-in cards
+  have named ports and inline numeric arguments. Simple extern declarations
+  appear once and feed their uses through wires. Preview 36 presets, apply a
+  pixel effect to a selected Texel, or replace the shader in one undoable edit.
+  Shared layout stays separate from game output.
+
 - Default to Luau for both `.tua` and `.luau` in projects and in standalone
   editing, checking, and formatting. Existing `language = "luau"` settings
   remain valid. Plain `.lua` files use stock Lua.

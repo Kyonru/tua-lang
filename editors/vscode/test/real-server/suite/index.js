@@ -6,6 +6,7 @@ const path = require("path");
 const vscode = require("vscode");
 const { previewContext, verifyGraphPreviews } = require("./graph-previews");
 
+const { verifyShaderGraph } = require("./shader-graph");
 const { verifySourceFormatting } = require("./source-formatting");
 const { verifyDialogueFormatting } = require("./dialogue-formatting");
 const { verifyDialogueAuthoring } = require("./dialogue-authoring");
@@ -21,7 +22,9 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
-  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
+  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "shader-graph", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
+  if (selectedSuite === "all" || selectedSuite === "shader-graph") await verifyShaderGraph(fixtures);
+  if (selectedSuite === "shader-graph") return;
   if (selectedSuite === "all" || selectedSuite === "source-formatting") {
     await verifySourceFormatting(fixtures.mainPath);
   }

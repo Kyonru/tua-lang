@@ -1,0 +1,702 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const vscode = require("vscode");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
+
+async function graphViews(expected, count = 1) {
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  return waitFor(async () => {
+    const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+    const views = [];
+    for (const target of targets.filter(item => item.type === "iframe" && item.url.startsWith("vscode-webview:"))) {
+      const browser = await BrowserSession.connect(target.webSocketDebuggerUrl);
+      const contexts = [];
+      for (const candidate of browser.contexts.values()) {
+        try {
+          if (await browser.evaluate("document.title === 'Shader Graph' && Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === "
+              + JSON.stringify(expected) + ")", candidate.id)) contexts.push(candidate.id);
+        } catch { /* A replaced webview context. */ }
+      }
+      if (contexts.length) {
+        views.push({ browser, evaluate: expression => browser.evaluate(expression, contexts.at(-1)) });
+      } else browser.dispose();
+    }
+    if (views.length >= count) return views;
+    for (const view of views) view.browser.dispose();
+  }, count + " Shader Graph view(s) containing " + expected, 16000);
+}
+
+async function replace(document, oldText, newText) {
+  const start = document.getText().indexOf(oldText);
+  assert(start !== -1, "missing shader text " + oldText);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(document.uri, new vscode.Range(document.positionAt(start), document.positionAt(start + oldText.length)), newText);
+  assert(await vscode.workspace.applyEdit(edit));
+}
+
+async function clickNode(view, text, kind = "number_literal") {
+  await waitFor(() => view.evaluate(`(() => {
+    const node = Array.from(document.querySelectorAll('.node[data-kind=${kind}]'))
+      .find(node => node.dataset.label === ${JSON.stringify(text)});
+    if (!node || document.getElementById("status").textContent.includes("Updating")) return false;
+    node.click();
+    return true;
+  })()`), "select current " + text + " node");
+  await waitFor(() => view.evaluate("document.querySelector('.node[aria-pressed=true]')?.dataset.label === "
+    + JSON.stringify(text)), "selection reflects " + text);
+}
+
+async function contains(view, text) {
+  return view.evaluate("Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === " + JSON.stringify(text) + ")");
+}
+
+async function openReference(reference, asset, column = vscode.ViewColumn.One) {
+  const editor = await vscode.window.showTextDocument(reference, { viewColumn: column, preview: false });
+  const position = reference.positionAt(reference.getText().indexOf(asset) + 2);
+  editor.selection = new vscode.Selection(position, position);
+  await waitFor(async () => {
+    const locations = await vscode.commands.executeCommand("vscode.executeDefinitionProvider", reference.uri, position);
+    return locations?.some(location => (location.targetUri || location.uri).path.endsWith("/" + asset));
+  }, "Tua resolves the Luau shader reference " + asset, 15000);
+  await vscode.commands.executeCommand("tua.openShaderGraph");
+}
+
+async function captureEvidence(wave, output = process.env.TUA_TEST_SHADER_SCREENSHOT) {
+  if (!output) return;
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("workbench.action.closeSidebar");
+  await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+  await vscode.commands.executeCommand("notifications.clearAll");
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+  const window = targets.find(target => target.type === "page" && target.url.includes("workbench"));
+  assert(window, "the installed VS Code workbench should have a screenshot target");
+  const browser = await BrowserSession.connect(window.webSocketDebuggerUrl);
+  try {
+    const screenshot = await browser.send("Page.captureScreenshot", { format: "png" });
+    await fs.writeFile(output, Buffer.from(screenshot.data, "base64"));
+  } finally {
+    browser.dispose();
+  }
+}
+
+async function editValue(view, oldValue, nextValue, key) {
+  await waitFor(() => view.evaluate(`(() => {
+    const field = Array.from(document.querySelectorAll(".node .scalar")).find(item => item.value === ${JSON.stringify(oldValue)});
+    if (!field) return false;
+    field.focus();
+    return document.activeElement === field;
+  })()`), "focused node field " + oldValue);
+  await view.evaluate(`(() => {
+    const field = Array.from(document.querySelectorAll(".node .scalar")).find(item => item.value === ${JSON.stringify(oldValue)});
+    field.focus();
+    field.value = ${JSON.stringify(nextValue)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    if (${JSON.stringify(key)} === "blur") {
+      // The captured source editor may still own OS focus. Chromium then
+      // changes activeElement without dispatching the iframe's focusout.
+      let blurred = false;
+      field.addEventListener("focusout", () => { blurred = true; }, { once: true });
+      field.blur();
+      if (!blurred) field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    } else field.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true }));
+  })()`);
+}
+
+async function exercisePorts(view, wave, original, drag) {
+  const before = "sin(uv.y * 20.0 + time)";
+  const after = "mix(sin(0.5), cos(time), 0.3)";
+  const initial = original.toString().replace(before, after);
+  await replace(wave, before, after);
+  await waitFor(() => view.evaluate(`(() => {
+    const sine = document.querySelector('[data-builtin="Sine"]');
+    const mix = document.querySelector('[data-builtin="Mix"]');
+    return document.querySelectorAll('[data-uniform="time"]').length === 1
+      && document.querySelectorAll('.react-flow__edge.uniform').length === 1
+      && document.querySelector('[data-builtin="Cosine"] .port span')?.textContent === "Angle"
+      && sine?.querySelector(".port input")?.value === "0.5"
+      && mix?.querySelector(".out")?.textContent === "Result"
+      && [...mix.querySelectorAll(".port span")].map(n => n.textContent).join(",") === "A,B,Factor"
+      && !document.querySelector('.node[data-label="0.5"], .node[data-label="time"], .node[data-kind="storage_qualifier"]');
+  })()`), "one extern, named function ports and inline literal fields");
+  await view.evaluate("document.getElementById('syntax').click()");
+  await waitFor(() => view.evaluate("!!document.querySelector('.node[data-kind=storage_qualifier]')"), "raw declaration is available in Syntax");
+  await view.evaluate("document.getElementById('syntax').click()");
+  await waitFor(() => view.evaluate("!!document.querySelector('[data-builtin=Sine] .scalar')"), "compact ports restored");
+  assert.equal(wave.getText(), initial);
+  await editValue(view, "0.5", "0.625", "Enter");
+  const edited = initial.replace("sin(0.5)", "sin(0.625)");
+  await waitFor(() => wave.getText() === edited, "inline argument edit affects just the selected input");
+  await waitFor(() => contains(view, "sin(0.625)"), "sine input refresh");
+  await clickNode(view, "sin(0.625)", "function_call");
+  if (process.env.TUA_TEST_PORTS_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PORTS_SCREENSHOT);
+  async function fit() {
+    await view.evaluate("document.getElementById('fit').click()");
+    await waitFor(() => view.evaluate(`["[data-uniform=time]", "[data-builtin=Sine]", "[data-builtin=Mix]"].every(selector => {
+      const r = document.querySelector(selector)?.getBoundingClientRect();
+      const bounds = document.getElementById("graph").getBoundingClientRect();
+      return r && r.left >= bounds.left && r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom;
+    })`), "named ports visible before drag");
+  }
+  await fit();
+  await drag(true, false, "sin(0.625)", "0.3");
+  await waitFor(() => wave.getText().includes("const float tuaValue1 = sin(0.625);")
+    && wave.getText().includes("mix(tuaValue1, cos(time), tuaValue1)"), "share a built-in result once");
+  if (process.env.TUA_TEST_RESULT_OUTPUT) await fs.writeFile(process.env.TUA_TEST_RESULT_OUTPUT, wave.getText());
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === edited && contains(view, "sin(0.625)"), "undo result wire");
+  await waitFor(() => contains(view, "mix(sin(0.625), cos(time), 0.3)"), "restored two different inputs");
+  await fit();
+  await drag(true, false, "extern number time;", "0.625");
+  await waitFor(() => wave.getText() === edited.replace("sin(0.625)", "sin(time)"), "wire uniform to named angle socket");
+  await waitFor(() => view.evaluate("document.querySelectorAll('.react-flow__edge.uniform').length === 2"), "one extern supplies both calls");
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  if (process.env.TUA_TEST_PORTS_OUTPUT) await fs.writeFile(process.env.TUA_TEST_PORTS_OUTPUT, wave.getText());
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (const expected of [edited, initial, original.toString()]) {
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === expected, "undo port edit");
+  }
+  await waitFor(() => contains(view, before), "original shader restored");
+  console.log("SHADER_GRAPH_PORTS passed named sockets, inline input, uniform fan-out, result wire, Syntax and undo");
+}
+
+async function exerciseCanvasCards(view, wave, original, drag) {
+  const run = script => view.evaluate("(() => {" + script + "})()");
+  const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+  const undo = async text => {
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === text, "undo canvas operation");
+  };
+  await click("#clear-shader");
+  await click("#clear-confirm [value=cancel]");
+  assert.equal(wave.getText(), original.toString());
+  await click("#clear-shader");
+  await click("#clear-confirm [value=clear]");
+  await waitFor(() => view.evaluate("!!document.querySelector('.starter:not([hidden])') && !!document.querySelector('.react-flow__pane')"), "empty canvas starter");
+  await run(`
+    document.querySelector(".react-flow__pane").dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true, cancelable: true, clientX: 130, clientY: 180
+    }));
+    document.querySelector("[data-item=cos]").click();
+  `);
+  await waitFor(() => contains(view, "Cosine"), "place Cosine on an empty shader");
+  assert.equal(wave.getText(), "");
+  await click(".draft button");
+  await waitFor(async () => !await contains(view, "Cosine"), "discard without source edit");
+  await undo(original.toString());
+  await waitFor(() => contains(view, "0.01"), "restore wave after clearing");
+  await click("#details");
+  await click("#show-palette");
+  await click("#collapse-all");
+  assert.equal(await view.evaluate("document.querySelectorAll('#palette-items details[open]').length"), 0);
+  await click("#expand-all");
+  assert(await view.evaluate("document.querySelectorAll('#palette-items details[open]').length > 4"));
+  await click("[aria-label='Add Code Preview at center']");
+  await waitFor(() => view.evaluate("!!document.querySelector('.code-card')"), "palette places a following preview");
+  await clickNode(view, "0.01");
+  await waitFor(() => view.evaluate("document.querySelector('.code-card pre')?.textContent === '0.01'"), "preview follows literal");
+  await click(".code-card [aria-label='Collapse preview']");
+  await waitFor(() => view.evaluate("!document.querySelector('.code-card pre')"), "collapse preview");
+  await click(".code-card [aria-label='Remove preview']");
+  await click("#fit");
+  const drop = canceled => run(`
+    const row = document.querySelector('[data-item=sin]');
+    const pane = document.querySelector('.react-flow__pane');
+    const bounds = pane.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    const clientX = Math.round(bounds.x + bounds.width * 0.18);
+    const clientY = Math.round(bounds.y + bounds.height * 0.35);
+    function fire(target, type) {
+      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true, clientX, clientY }));
+    }
+    fire(row, "dragstart");
+    fire(pane, "dragover");
+    if (${canceled}) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    fire(pane, "drop");
+    fire(row, "dragend");
+    return [clientX, clientY];
+  `);
+  await drop(true);
+  assert.equal(await contains(view, "Sine"), false);
+  await click("#show-palette");
+  await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  const [x, y] = await drop(false);
+  await waitFor(() => contains(view, "Sine"), "draft Sine after blank drop");
+  const rect = await run("const r = document.querySelector('.draft').getBoundingClientRect(); return [r.x, r.y]");
+  assert(Math.abs(rect[0] - x) < 3 && Math.abs(rect[1] - y) < 3, JSON.stringify({ rect, x, y }));
+  await click("#close-palette");
+  await editValue(view, "0.0", "0.5", "Enter");
+  await waitFor(() => view.evaluate("document.querySelector('.draft input')?.defaultValue === '0.5'"), "draft angle updated");
+  assert.equal(wave.getText(), original.toString());
+  assert.equal(wave.isDirty, false);
+  await click("#details");
+  await click("#fit");
+  await drag(true, true, "Sine", "0.01");
+  await replace(wave, "0.01", "0.04");
+  await waitFor(() => contains(view, "0.04"), "user change arrives during draft wire");
+  await view.evaluate("document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))");
+  assert.equal(wave.getText(), original.toString().replace("0.01", "0.04"));
+  await undo(original.toString());
+  await waitFor(() => contains(view, "0.01"), "stale wire keeps the draft for a fresh connection");
+  assert.equal(await view.evaluate("document.querySelector('.draft input')?.value"), "0.5");
+  await click("#fit");
+  await drag(true, false, "Sine", "0.01");
+  const connected = original.toString().replace("0.01", "sin(0.5)");
+  await waitFor(() => wave.getText() === connected, "first draft wire makes one exact edit");
+  if (process.env.TUA_TEST_M1_OUTPUT) await fs.writeFile(process.env.TUA_TEST_M1_OUTPUT, wave.getText());
+  await waitFor(() => contains(view, "sin(0.5)"), "connected sine");
+  await click("#zoom-reset");
+  await waitFor(() => view.evaluate("document.getElementById('zoom-reset').textContent === '100%'"), "inspect at readable zoom");
+  await clickNode(view, "sin(0.5)", "function_call");
+  await click('.node[data-label="sin(0.5)"] .preview-code');
+  const snippet = value => view.evaluate("document.querySelector('.code-card pre')?.textContent === " + JSON.stringify(value));
+  await waitFor(() => snippet("sin(0.5)"), "preview pinned to sine");
+  await clickNode(view, "sin(uv.y * 20.0 + time) * sin(0.5)", "binary_expression");
+  assert(await snippet("sin(0.5)"));
+  await replace(wave, "0.5", "0.625");
+  await waitFor(() => snippet("sin(0.625)"), "pinned preview tracks unsaved edit");
+  await click(".code-card .controls button:nth-child(2)");
+  await waitFor(() => {
+    const editor = vscode.window.activeTextEditor;
+    return editor?.document === wave && wave.getText(editor.selection) === "sin(0.625)";
+  }, "preview reveals the exact GLSL source");
+  if (process.env.TUA_TEST_M1_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M1_SCREENSHOT);
+  await click(".code-header button");
+  await waitFor(() => snippet("sin(uv.y * 20.0 + time) * sin(0.625)"), "unpin follows Multiply");
+  await click(".code-card [aria-label='Remove preview']");
+  await undo(connected);
+  await undo(original.toString());
+  await waitFor(() => contains(view, "0.01"), "draft wire undone");
+  await vscode.commands.executeCommand("redo");
+  await waitFor(() => contains(view, "sin(0.5)"), "connected draft redo");
+  await undo(original.toString());
+  await waitFor(() => contains(view, "0.01"), "draft workflow restored");
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  console.log("SHADER_GRAPH_M1 passed empty canvas, clear, canceled drag, placement, exact wire, Code Preview, undo and redo");
+}
+
+async function exerciseFlow(view, wave, original, layout) {
+  // Drive the canvas inside its iframe so mouse coordinates match the webview.
+  await view.evaluate("document.getElementById('fit').click()");
+  await waitFor(() => view.evaluate(`["20.0", "0.01"].every(text => {
+    const node = Array.from(document.querySelectorAll(".node")).find(item => item.dataset.label === text);
+    const rect = node.getBoundingClientRect();
+    const bounds = document.getElementById("graph").getBoundingClientRect();
+    return rect.left > bounds.left && rect.right < bounds.right && rect.top > bounds.top && rect.bottom < bounds.bottom;
+  })`), "Fit brings both literals into view");
+  async function drag(connect, hold = false, from = "20.0", to = "0.01") {
+    await view.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+    await view.evaluate(`(() => {
+      function part(label, selector) {
+        const code = Array.from(document.querySelectorAll(".node")).find(item => item.dataset.label === label);
+        return code.closest(".react-flow__node").querySelector(selector);
+      }
+      function center(element) {
+        const rect = element.getBoundingClientRect();
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+      }
+      function mouse(element, type, [clientX, clientY]) {
+        element.dispatchEvent(new MouseEvent(type, {
+          view: window, bubbles: true, cancelable: true, clientX, clientY,
+          button: 0, buttons: type === "mouseup" ? 0 : 1,
+        }));
+      }
+      const connect = ${connect};
+      const start = connect ? part(${JSON.stringify(from)}, ".source") : part("0.01", ".node");
+      const [x, y] = center(start);
+      const end = connect ? center(Array.from(document.querySelectorAll(".target")).find(port => port.dataset.input === ${JSON.stringify(to)})) : [x + 12, y + 8];
+      mouse(start, "mousedown", [x, y]);
+      mouse(document, "mousemove", [x + 6, y + 4]);
+      mouse(document, "mousemove", end);
+      if (!${hold}) mouse(document, "mouseup", end);
+    })()`);
+  }
+  await drag(false);
+  await waitFor(async () => {
+    const data = await fs.readFile(layout, "utf8").catch(() => undefined);
+    return data && Object.values(JSON.parse(data).positions).some(point => point.x > 0 && point.y > 0);
+  }, "drag stores a position in the layout file");
+  assert.equal(wave.isDirty, false);
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  await drag(true);
+  const shared = original.toString().replace("    uv.x +=", "    const float tuaValue1 = 20.0;\r\n    uv.x +=")
+    .replace("uv.y * 20.0", "uv.y * tuaValue1").replace("* 0.01", "* tuaValue1");
+  await waitFor(() => wave.getText() === shared, "wire creates a shared GLSL value");
+  await waitFor(() => view.evaluate("document.querySelectorAll('.react-flow__edge.shared').length === 2"),
+    "a single output feeds both operands");
+  await editValue(view, "20.0", "0.025", "blur");
+  await waitFor(() => wave.getText() === shared.replace("20.0", "0.025"), "editing a shared value updates the declaration")
+    .catch(async error => {
+      console.log("WIRE_EDIT", wave.getText(), await view.evaluate("document.getElementById('status').textContent"));
+      throw error;
+    });
+  if (process.env.TUA_TEST_WIRE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_WIRE_OUTPUT, wave.getText());
+  await waitFor(() => contains(view, "0.025"), "shared output refresh");
+  await view.evaluate("Array.from(document.querySelectorAll('.unlink')).find(button => button.closest('.node').dataset.label.startsWith('sin(')).click()");
+  await waitFor(() => wave.getText().includes("* 0.025;"), "disconnect retains current value");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === shared.replace("20.0", "0.025"), "undo disconnect");
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === shared, "undo inline shared edit");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => !wave.isDirty && wave.getText() === original.toString(), "undo numeric handle drag");
+  await waitFor(() => contains(view, "0.01"), "restored graph after dragging a wire");
+  await drag(true, true);
+  await replace(wave, "0.01", "0.04");
+  await waitFor(() => contains(view, "0.04"), "new source reaches a graph during a connection");
+  await view.evaluate("document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  assert.equal(wave.getText(), original.toString().replace("0.01", "0.04"));
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => !wave.isDirty && wave.getText() === original.toString(), "stale wire leaves the newer edit undoable");
+  await waitFor(() => contains(view, "0.01"), "undo after a stale connection");
+  await view.evaluate("document.getElementById('zoom-reset').click()");
+  await exercisePorts(view, wave, original, drag);
+  await exerciseCanvasCards(view, wave, original, drag);
+}
+
+async function exercisePalette(view, wave, original) {
+  const run = script => view.evaluate("(() => {" + script + "})()");
+  const search = query => run(`
+    const field = document.getElementById("search-nodes");
+    field.value = ${JSON.stringify(query)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  const all = () => run(`
+    const scope = document.getElementById("scope");
+    scope.value = "";
+    scope.dispatchEvent(new Event("change", { bubbles: true }));
+  `);
+  await clickNode(view, "0.01");
+  await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "A", shiftKey: true, bubbles: true }))');
+  await search("multiply");
+  assert.equal(await view.evaluate("document.querySelectorAll('#palette-items button').length"), 1);
+  await run('document.getElementById("search-nodes").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}))');
+  const multiplied = original.toString().replace("0.01", "(0.01 * 1.0)");
+  await waitFor(() => wave.getText() === multiplied, "palette wraps the selected literal once");
+  await waitFor(() => view.evaluate("!!document.querySelector('[data-item=extract]')"), "palette returns to all categories after inserting");
+  await clickNode(view, "0.01 * 1.0", "binary_expression");
+  await run('document.querySelector("[data-item=extract]").click()');
+  await waitFor(() => view.evaluate("document.getElementById('extract').open"), "create helper dialog");
+  await replace(wave, "20.0", "22.0");
+  await waitFor(() => view.evaluate("!document.getElementById('extract').open"), "stale creation closes");
+  assert(!wave.getText().includes("tuaGraph"));
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => contains(view, "20.0"), "restored input before creation");
+  await clickNode(view, "0.01 * 1.0", "binary_expression");
+  await run(`
+    document.querySelector("[data-item=extract]").click();
+    document.querySelector("#extract input").value = "tuaGain";
+    document.querySelector("#extract button[value=create]").click();
+  `);
+  await waitFor(() => wave.getText().includes("float tuaGain(float value)") && wave.getText().includes("tuaGain(0.01)"), "helper and call applied together");
+  await waitFor(() => view.evaluate("document.getElementById('scope').selectedOptions[0].text.startsWith('tuaGain')"
+    + " && !document.querySelector('.node[data-label=\"20.0\"]')"), "focused function view");
+  await editValue(view, "1.0", "0.75", "Enter");
+  await waitFor(() => wave.getText().includes("return value * 0.75;"), "edit inside subgraph");
+  await waitFor(() => contains(view, "0.75"), "subgraph stays open after edit");
+  if (process.env.TUA_TEST_PALETTE_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PALETTE_SCREENSHOT);
+  await all();
+  await waitFor(() => contains(view, "20.0"), "return to main graph");
+  await run(`
+    const row = document.querySelector('[data-item="call:tuaGain"]');
+    const card = document.querySelector('.node[data-label="20.0"]');
+    const dataTransfer = new DataTransfer();
+    for (const [target, type] of [[row, "dragstart"], [card, "dragover"], [card, "drop"], [row, "dragend"]]) {
+      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    }
+  `);
+  await waitFor(() => wave.getText().includes("tuaGain(20.0)"), "drag helper onto a second input");
+  await waitFor(() => view.evaluate("document.querySelectorAll('.node .drill').length === 2"), "both instances link to the definition");
+  await run('document.querySelector(".node .drill").click()');
+  await waitFor(() => view.evaluate("!document.querySelector('.node .drill')"), "open subgraph from call");
+  assert(await contains(view, "0.75"));
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  if (process.env.TUA_TEST_PALETTE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_PALETTE_OUTPUT, wave.getText());
+  await all();
+  await run('document.getElementById("close-palette").click()');
+  // The picker returns focus to its toggle. Drive each undo from the text
+  // split and let both views consume it before dispatching another command.
+  for (const [removed, restored] of [
+    ["tuaGain(20.0)", "20.0"],
+    ["0.75", "1.0"],
+    ["tuaGain", "0.01 * 1.0"],
+    ["(0.01 * 1.0)", "0.01"],
+  ]) {
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    assert(wave.getText().includes(removed), "expected an individual undo step for " + removed);
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !wave.getText().includes(removed) && contains(view, restored), "undo " + removed);
+  }
+  assert.equal(wave.getText(), original.toString());
+  await waitFor(() => view.evaluate("!document.querySelector('.node .drill') && document.getElementById('scope').options.length === 2"), "undo restores original function list");
+  console.log("SHADER_GRAPH_PALETTE passed search, insertion, stale dialog, extraction, scoped edit, drag reuse, call navigation and undo");
+}
+
+async function exercisePresets(view, wave, original) {
+  const { presets } = require("../../../src/shader-graph/presets");
+  const expected = presets.find(item => item.id === "wave").source.replaceAll("\n", "\r\n");
+  const open = () => waitFor(() => view.evaluate(`(() => {
+    const button = document.getElementById("show-presets");
+    if (button.disabled) return false;
+    button.click();
+    if (!document.getElementById("presets").open) return false;
+    const search = document.getElementById("preset-search");
+    search.value = "wave";
+    search.dispatchEvent(new Event("input"));
+    return [...document.getElementById("preset-results").options].map(option => option.text);
+  })()`), "preset picker on a current document");
+  assert.deepEqual(await open(), ["Wave", "Vertex Wave"]);
+  assert.equal(await view.evaluate("document.getElementById('preset-source').textContent"), expected.replaceAll("\r", ""));
+  assert.equal(wave.getText(), original.toString());
+  await replace(wave, "20.0", "21.0");
+  await waitFor(() => view.evaluate("!document.getElementById('presets').open"), "new text invalidates preset preview");
+  await waitFor(() => contains(view, "21.0"), "new shader snapshot visible after dismissing the stale preview");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => contains(view, "20.0"), "shader restored after stale preset");
+  await open();
+  if (process.env.TUA_TEST_PICKER_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PICKER_SCREENSHOT);
+  await view.evaluate("document.getElementById('preset-apply').click()");
+  await waitFor(() => wave.getText() === expected, "single CRLF template edit").catch(async error => {
+    console.log("Preset edit status", await view.evaluate("document.getElementById('status').textContent"), wave.getText());
+    throw error;
+  });
+  await waitFor(() => view.evaluate(`document.getElementById("scope").selectedOptions[0].text.startsWith("effect")
+    && document.querySelectorAll(".node[data-family=UV] .scalar").length === 3
+    && document.querySelector(".node[data-family=UV] .out").textContent === "vec4"`), "focused wave card with typed output");
+  await editValue(view, "0.025", "0.035", "Enter");
+  const changed = expected.replace("0.025", "0.035");
+  await waitFor(() => wave.getText() === changed, "preset strength edit");
+  await waitFor(() => view.evaluate(`document.querySelector('[aria-label="Wave · strength"]')?.value === "0.035"`), "updated preset card");
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  if (process.env.TUA_TEST_PRESET_OUTPUT) await fs.writeFile(process.env.TUA_TEST_PRESET_OUTPUT, changed);
+  if (process.env.TUA_TEST_PRESET_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PRESET_SCREENSHOT);
+  await view.evaluate("document.querySelector('.node[data-family=UV] .drill').click()");
+  await waitFor(() => view.evaluate("!!document.querySelector('[data-builtin=Sine]')"), "drill into wave implementation");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (const source of [expected, original.toString()]) {
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === source, "undo preset action");
+  }
+  await waitFor(() => contains(view, "0.01"), "restored shader after preset undo");
+  await clickNode(view, "Texel(texture, uv)", "function_call");
+  await open();
+  assert(await view.evaluate("!document.getElementById('preset-sample').hidden"));
+  await view.evaluate("document.getElementById('preset-sample').click()");
+  const helper = presets.find(item => item.id === "wave").helper.replaceAll("\n", "\r\n");
+  const wrapped = original.toString().replace("vec4 effect", helper + "\r\n\r\nvec4 effect")
+    .replace("Texel(texture, uv)", "tuaWave(texture, uv, time, 0.025, 28.0, 2.0)");
+  await waitFor(() => wave.getText() === wrapped, "one sample wrapped in place with existing time uniform");
+  await waitFor(() => view.evaluate("!!document.querySelector('.node[data-family=UV] .drill')"), "inserted instance is navigable");
+  if (process.env.TUA_TEST_SAMPLE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_SAMPLE_OUTPUT, wave.getText());
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo sample wrapper");
+  await view.evaluate(`(() => {
+    document.getElementById("show-palette").click();
+    const row = document.querySelector('[data-item="sample:posterize"]');
+    const card = document.querySelector('.node[data-builtin=Texel]');
+    const dataTransfer = new DataTransfer();
+    for (const [target, type] of [[row, "dragstart"], [card, "dragover"], [card, "drop"], [row, "dragend"]]) {
+      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await waitFor(() => wave.getText().includes("tuaPosterize(texture, uv, 5.0)"), "drag preset onto Texel");
+  await waitFor(() => view.evaluate(`Array.from(document.querySelectorAll('.node[data-family=Color] .target'))
+    .map(port => port.dataset.glsl).join(",") === "Image,vec2,float"`), "typed texture, UV and float ports");
+  await view.evaluate("document.getElementById('close-palette').click()");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo dropped preset");
+  console.log("SHADER_GRAPH_PRESETS passed preview, stale rejection, replace, named controls, drill, Texel insertion, typed palette drop and undo");
+}
+
+async function verifyShaderGraph(fixtures) {
+  const reference = await vscode.workspace.openTextDocument(fixtures.shaderGraphReference);
+  const wave = await vscode.workspace.openTextDocument(fixtures.shaderGraphWave);
+  const original = await fs.readFile(wave.uri.fsPath);
+  await openReference(reference, "wave.glsl");
+  const [first] = await graphViews("0.01");
+  try {
+    assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+    assert.equal(wave.isDirty, false);
+    await waitFor(() => first.evaluate("!!document.querySelector('.react-flow__edge.expression path')"
+      + " && !!document.querySelector('.react-flow__node .source.connectable')"), "React Flow wires and numeric handles");
+    await clickNode(first, "0.01");
+    await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
+    await captureEvidence(wave);
+    const layout = path.join(path.dirname(fixtures.configPath), "shader-graphs", "wave.glsl.tuashader");
+    await exerciseFlow(first, wave, original, layout);
+    await exercisePalette(first, wave, original);
+    await exercisePresets(first, wave, original);
+    await clickNode(first, "0.01");
+    await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"),
+      "inspector ready after gesture undo");
+    await editValue(first, "0.01", "0.99", "Escape");
+    assert.equal(wave.isDirty, false);
+    await editValue(first, "0.01", "0.02", "Enter");
+    await waitFor(() => wave.getText() === original.toString().replace("0.01", "0.02"), "exact unsaved wave patch");
+    assert.equal(wave.isDirty, true);
+    assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+
+    const source = await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === original.toString(), "undo graph patch in source");
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => wave.getText().includes("0.02"), "redo graph patch in source");
+    await waitFor(() => contains(first, "0.02"), "redo refreshes the graph");
+    await clickNode(first, "0.02");
+    await first.evaluate("document.getElementById('details').click()");
+    await waitFor(() => first.evaluate("!!document.querySelector('[aria-label=\"Numeric input source\"]')"),
+      "numeric reconnection available after redo");
+    await first.evaluate("Array.from(document.querySelectorAll('#inspector button'))"
+      + ".find(button => button.textContent === 'Reconnect Input').click()");
+    await waitFor(() => wave.getText() === original.toString().replace("0.01", "20.0"), "reconnect patches one literal");
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText().includes("0.02"), "undo reconnect in source");
+    await first.evaluate("document.getElementById('details').click()");
+    await vscode.commands.executeCommand("vscode.openWith", wave.uri, "tua.shaderGraph", vscode.ViewColumn.Three);
+    const splits = await graphViews("0.02", 2);
+    try {
+      const [left, right] = splits;
+      await left.evaluate(`(() => {
+        document.getElementById("show-palette").click();
+        document.querySelector("[aria-label='Add Float Constant at center']").click();
+      })()`);
+      await Promise.all(splits.map(view => waitFor(() => contains(view, "Float Constant"), "draft in both splits")));
+      await editValue(left, "0.0", "0.125", "Enter");
+      await waitFor(() => right.evaluate("document.querySelector('.draft input')?.value === '0.125'"), "other split receives the draft value");
+      await right.evaluate("document.querySelector('.draft button').click()");
+      await Promise.all(splits.map(view => waitFor(async () => !await contains(view, "Float Constant"), "discard in both splits")));
+      assert.equal(wave.getText(), original.toString().replace("0.01", "0.02"));
+      await left.evaluate("document.getElementById('close-palette').click(); document.getElementById('details').click()");
+      console.log("SHADER_GRAPH_DRAFT_SPLITS passed center placement, shared value and discard");
+      await first.evaluate(`(() => {
+        const field = Array.from(document.querySelectorAll(".scalar")).find(item => item.value === "0.02");
+        field.focus();
+        field.value = "0.99";
+      })()`);
+      await replace(wave, "0.02", "0.03");
+      await Promise.all(splits.map(view => waitFor(() => contains(view, "0.03"), "unsaved source edit visible in graph split")));
+
+      assert.equal(wave.getText(), original.toString().replace("0.01", "0.03"));
+      await waitFor(() => first.evaluate("Array.from(document.querySelectorAll('.scalar')).some(input => input.value === '0.03')"),
+        "newer source replaces an uncommitted inline draft");
+      await clickNode(first, "0.03");
+      await first.evaluate(`(() => {
+        const active = document.activeElement;
+        active.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      })()`);
+      assert.notEqual(await first.evaluate("document.activeElement.dataset.label"), "0.03");
+      await clickNode(first, "0.03");
+      await first.evaluate("document.getElementById('details').click()");
+      await first.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Open Source').click()");
+      await waitFor(() => source.document.getText(source.selection) === "0.03", "graph navigates to exact GLSL range");
+      await first.evaluate("document.getElementById('details').click()");
+      await vscode.commands.executeCommand("tua.openShaderGraph");
+      await waitFor(() => first.evaluate("document.querySelector('.node[aria-pressed=true]')?.dataset.label === '0.03'"), "shader cursor reveals graph node");
+
+      await replace(wave, "uv.x +=", "uv.x += (");
+      await waitFor(() => first.evaluate("document.getElementById('status').textContent.includes('Incomplete GLSL')"), "malformed shader graph recovers structure");
+      await replace(wave, "uv.x += (", "uv.x +=");
+      await waitFor(() => first.evaluate(
+        "/^[0-9]+ nodes$/.test(document.getElementById('status').textContent)"
+        + " && Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === '0.03')"),
+      "repaired syntax refreshes the graph");
+
+      // Each split has its own viewport. Bring the same literal on screen before
+      // enlarging the shader so this measures a visible edit in both panels.
+      for (const view of splits) {
+        await view.evaluate("document.getElementById('zoom-reset').click()");
+        await clickNode(view, "0.03");
+        await waitFor(() => view.evaluate(`(() => {
+          const bounds = document.getElementById("graph").getBoundingClientRect();
+          const rect = document.querySelector('.node[aria-pressed=true]').getBoundingClientRect();
+          return rect.left >= bounds.left && rect.right <= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        })()`), "edited node in the visible viewport");
+      }
+      const helpers = Array.from({ length: 25 }, (_, i) =>
+        "float helper" + i + "(float x) { for (int j = 0; j < 3; ++j) { if (j > 1) break; x += 0.25; } return x; }"
+      ).join(wave.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+      const last = "return Texel(texture, uv) * color;";
+      const ending = wave.getText().slice(wave.getText().indexOf(last));
+      const largeEnding = ending + helpers;
+      await replace(wave, ending, largeEnding);
+      await Promise.all(splits.map(view => waitFor(() => view.evaluate(
+        "parseInt(document.getElementById('status').textContent) >= 1000"
+        + " && document.querySelectorAll('.react-flow__node').length < 250"
+        + " && Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === '0.03')"),
+      "large graphs only mount the visible area")));
+      console.log("SHADER_GRAPH_SPLITS", await Promise.all(splits.map(view => view.evaluate(
+        "[document.getElementById('status').textContent, document.querySelectorAll('.react-flow__node').length]"))));
+      await replace(wave, "0.03", "0.10");
+      for (let digit = 1; digit <= 8; ++digit) await replace(wave, "0.1" + (digit - 1), "0.1" + digit);
+      const start = performance.now();
+      await Promise.all(splits.map(view => waitFor(() => contains(view, "0.18"), "both splits render the latest edit", 5000)));
+      console.log("SHADER_GRAPH_VISIBLE_SETTLE_MS " + Math.round(performance.now() - start));
+
+      await replace(wave, largeEnding, ending);
+      await replace(wave, "Texel(texture, uv)", "invalidWaveCall(texture, uv)");
+      await waitFor(() => first.evaluate("Array.from(document.querySelectorAll('.node.diagnostic'))"
+        + ".some(node => node.textContent.includes('invalidWaveCall'))"), "stock validator diagnostic appears on the invalid call's node", 20000);
+      await replace(wave, "invalidWaveCall(texture, uv)", "Texel(texture, uv)");
+      await waitFor(() => first.evaluate("!document.querySelector('.node.diagnostic')"), "fixed shader clears validator marker");
+
+      await clickNode(first, "0.18");
+      await waitFor(() => first.evaluate("!!document.querySelector('[aria-label=\"Move node right\"]')"), "layout action becomes available");
+      const expectedX = Object.values(JSON.parse(await fs.readFile(layout, "utf8")).positions)[0].x + 24;
+      await first.evaluate("document.querySelector('[aria-label=\"Move node right\"]').click()");
+      await waitFor(async () => Object.values(JSON.parse(await fs.readFile(layout, "utf8")).positions)
+        .some(point => point.x === expectedX), "keyboard movement updates layout metadata");
+      assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+      assert(await wave.save());
+      assert.deepEqual(await fs.readFile(wave.uri.fsPath), Buffer.from(original.toString().replace("0.01", "0.18")));
+    } finally {
+      for (const view of splits) view.browser.dispose();
+    }
+  } finally {
+    first.browser.dispose();
+  }
+
+  await openReference(reference, "macro.glsl");
+  const macro = await vscode.workspace.openTextDocument(fixtures.shaderGraphMacro);
+  const originalMacro = macro.getText();
+  const selected = "WAVE_GAIN(sin(uv.y * 20.0 + time))";
+  const [view] = await graphViews(selected);
+  try {
+    await clickNode(view, selected, "function_call");
+    await view.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Check Inline Macro').click()");
+    await waitFor(() => view.evaluate("document.getElementById('preview').open"), "macro patch confirmation dialog");
+    assert.equal(macro.getText(), originalMacro);
+    await replace(macro, "* 0.01)", "* 0.012)");
+    await waitFor(() => view.evaluate("!document.getElementById('preview').open"), "newer macro definition closes the stale preview");
+    assert(macro.getText().includes(selected));
+    await waitFor(() => view.evaluate("/^[0-9]+ nodes$/.test(document.getElementById('status').textContent)"),
+      "graph shows the newer macro definition");
+    await clickNode(view, selected, "function_call");
+    await view.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Check Inline Macro').click()");
+    await waitFor(() => view.evaluate("document.getElementById('preview').open"), "current macro patch confirmation");
+    assert(await view.evaluate("document.getElementById('patch').textContent.includes('0.012')"));
+    await view.evaluate("document.querySelector('#preview button[value=apply]').click()");
+    await waitFor(() => !macro.getText().includes(selected), "single-invocation macro patch applied");
+    assert(macro.getText().startsWith("#define WAVE_GAIN(x) ((x) * 0.012)"));
+    assert(await macro.save());
+    if (process.env.TUA_TEST_SHADER_OUTPUT) await fs.copyFile(macro.uri.fsPath, process.env.TUA_TEST_SHADER_OUTPUT);
+  } finally {
+    view.browser.dispose();
+  }
+  console.log("SHADER_GRAPH_INSTALLED passed inline values, wire fan-out, disconnect, stale drafts, Luau resolution, wave round trip, two splits, undo/redo, recovery, navigation, diagnostics, layout, and confirmation");
+}
+
+module.exports = { verifyShaderGraph };

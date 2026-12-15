@@ -59,6 +59,10 @@ async function main() {
       launchArgs: [
         workspacePath,
         "--disable-workspace-trust",
+        ...(process.env.TUA_REAL_SERVER_SUITE === "shader-graph" ? [
+          "--skip-welcome", "--skip-release-notes",
+          "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",
+        ] : []),
         `--user-data-dir=${path.join(tempRoot, "user-data")}`,
         `--extensions-dir=${path.join(tempRoot, "extensions")}`,
         `--remote-debugging-port=${cdpPort}`,
@@ -351,7 +355,25 @@ end
     ].join("\n"),
   );
 
+  const shaderGraphReference = path.join(sourcePath, "shader-graph-reference.luau");
+  const shaderGraphWave = path.join(sourcePath, "wave.glsl");
+  const shaderGraphMacro = path.join(sourcePath, "macro.glsl");
+  const wave = fs.readFileSync(path.resolve(__dirname, "../../../../examples/features/src/assets/wave.glsl"), "utf8");
+  fs.writeFileSync(shaderGraphWave, wave.replace(/\n/g, "\r\n"));
+  fs.writeFileSync(shaderGraphMacro, "#define WAVE_GAIN(x) ((x) * 0.01)\n" +
+    wave.replace("sin(uv.y * 20.0 + time) * 0.01", "WAVE_GAIN(sin(uv.y * 20.0 + time))"));
+  fs.writeFileSync(shaderGraphReference,
+    'local wave = love.graphics.newShader("wave.glsl")\nlocal macro = love.graphics.newShader("macro.glsl")\nreturn { wave, macro }\n');
+  if (process.env.TUA_TEST_SHADER_LOVE) {
+    fs.mkdirSync(path.join(workspacePath, ".vscode"), { recursive: true });
+    fs.writeFileSync(path.join(workspacePath, ".vscode", "settings.json"),
+      JSON.stringify({ "tua.love.command": process.env.TUA_TEST_SHADER_LOVE }));
+  }
+
   return {
+    shaderGraphReference,
+    shaderGraphWave,
+    shaderGraphMacro,
     actorsPath,
     configPath,
     cyclicProtocolAPath,

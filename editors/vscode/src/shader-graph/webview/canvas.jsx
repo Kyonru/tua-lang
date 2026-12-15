@@ -1,0 +1,245 @@
+import React, { memo, useLayoutEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ReactFlow, Background, Handle, Position, MiniMap, applyNodeChanges, useConnection,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import "./graph.css";
+import { width, portY } from "./projection";
+import { DraftCard, CodeCard } from "./canvas-cards.jsx";
+
+const palette = { Vector: "#60a5fa", Texture: "#38bdf8", Extern: "#24b7bc", Uniform: "#24b7bc", Subgraph: "#14b8a6", Input: "#3b82f6", Math: "#f97316", Function: "#a855f7", Macro: "#eab308", Output: "#ef4444", Source: "#71717a" };
+
+function ValueField({ node, actions, version, owner = node, label }) {
+  function commit(field) {
+    const text = field.value.trim();
+    field.value = node.label;
+    if (text !== node.label) actions.replace(node.id, text, version);
+  }
+  return <input className="nodrag nopan nowheel scalar" aria-label={label || "Edit value on line " + (node.range.start.line + 1)}
+    title="Enter or click away to apply. Escape cancels." defaultValue={node.label}
+    autoComplete="off" spellCheck={false}
+    onFocus={event => { actions.select(owner, "inline"); event.currentTarget.select(); }}
+    onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+    onKeyDown={event => {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Escape" || event.key === "Enter") {
+        event.preventDefault();
+        if (event.key === "Escape") event.currentTarget.value = node.label;
+        else commit(event.currentTarget);
+        event.currentTarget.blur();
+        event.currentTarget.closest(".node")?.focus({ preventScroll: true });
+      }
+    }}
+    onBlur={event => commit(event.currentTarget)} />;
+}
+
+const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
+  const { node, category, title, ports, collapsed, index, actions, documentVersion } = data;
+  const from = useConnection(connection => connection.fromNode?.id);
+  const boolean = node.kind === "bool_literal";
+  const output = Boolean(isConnectable && (data.uniform?.connectable || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const outputLabel = data.uniform?.type || data.output || data.builtin?.output || (output ? node.wire.scalar : "Out");
+  const line = node.range.start.line + 1;
+  return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
+    style={{ "--accent": palette[category] }} data-node={node.id} data-kind={node.kind}
+    data-family={data.family} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
+    data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
+    aria-label={actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
+    title={node.label}
+    onKeyDown={event => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key.toLowerCase() === "p" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        actions.preview(node);
+        return;
+      }
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (node.callee != null) actions.openFunction(node.callee);
+        else if (event.currentTarget.querySelector(".scalar")) event.currentTarget.querySelector(".scalar").focus();
+        else actions.inspect(node);
+      } else actions.keyboard(event, node, index);
+    }}
+    onClick={() => actions.select(node)} onDoubleClick={() => actions.source(node)}
+    onContextMenu={event => { event.preventDefault(); actions.preview(node); }}>
+    <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
+      onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
+    <div className="caption">{data.family || category}
+      {data.callee ? <button className="nodrag drill" aria-label={"Open subgraph " + title}
+        onDoubleClick={event => event.stopPropagation()}
+        onClick={event => { event.stopPropagation(); actions.openFunction(node.callee); }}>Open ↗</button>
+        : <span>L{line}</span>}
+    </div>
+    <strong>{title}{collapsed ? " ▸" : ""}</strong>
+    {node.numeric && <ValueField key={documentVersion} node={node} actions={actions} version={documentVersion} />}
+    {boolean && <select className="nodrag nopan scalar" aria-label={"Boolean on line " + line}
+      value={node.label} onChange={event => actions.replace(node.id, event.currentTarget.value, documentVersion)}
+      onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+      <option>true</option><option>false</option>
+    </select>}
+    {output && !data.builtin && node.expressionInput && <Handle type="target" id={node.id} position={Position.Left}
+      style={{ top: portY }} isConnectableStart={false} title="Replace this input with a shared value"
+      className={from && actions.valid(from, node.id, documentVersion) ? "compatible" : ""} />}
+    {ports.map(port => {
+      const { input, linked, id, y } = port;
+      const enabled = Boolean(isConnectable && !input.builtin && input.wire && input.expressionInput);
+      const compatible = from && enabled && actions.valid(from, id, documentVersion);
+      return <React.Fragment key={id}>
+        <Handle type="target" id={id} position={data.vertical ? Position.Top : Position.Left}
+          style={data.vertical ? { left: port.x } : { top: y }}
+          data-input={input.label} data-glsl={port.type} className={compatible ? "compatible" : ""}
+          isConnectable={enabled} isConnectableStart={false}
+          title={enabled ? "Connect " + input.wire.scalar + " to " + port.label : [port.label, port.type].filter(Boolean).join(" · ")} />
+        <div className="port" style={{ top: y }}>
+          <span title={[port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
+          {port.inline ? <ValueField key={documentVersion} node={input} owner={node} actions={actions}
+            version={documentVersion} label={title + " · " + port.label} /> : linked ? <button className="nodrag nopan unlink" title={"Disconnect " + linked + " and keep its value"}
+            aria-label={"Disconnect " + port.label} onClick={event => {
+              event.stopPropagation();
+              actions.unlink(input.id, documentVersion);
+            }}>{linked} ×</button> : <code>{input.expressionInput && !data.callee ? input.label : ""}</code>}
+        </div>
+      </React.Fragment>;
+    })}
+    {(!data.vertical || data.parentId) && <>
+      <span className="out" title={outputLabel}>{outputLabel}</span>
+      <Handle type="source" data-glsl={outputLabel} position={data.vertical ? Position.Bottom : Position.Right}
+        style={data.vertical ? { left: width / 2 } : { top: portY }} isConnectable={output}
+        isConnectableEnd={false} title={output ? "Drag to a matching input to share this value" : outputLabel} />
+    </>}
+  </div>;
+});
+
+const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
+
+export function createCanvas(element, actions) {
+  const root = createRoot(element);
+  let api;
+  let gestureVersion;
+  let gestureRevision;
+  let initialView;
+  let pendingReveal;
+  let activeId;
+  let mounted = false;
+  function focus(id, center) {
+    const button = element.querySelector('[data-node="' + CSS.escape(id) + '"]');
+    button?.focus({ preventScroll: true });
+    if (!api) return;
+    const rect = button?.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    if (center || !rect || rect.left < bounds.left || rect.right > bounds.right ||
+        rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      const node = api.getNode(id);
+      if (!node) return;
+      api.setCenter(node.position.x + node.width / 2, node.position.y + node.height / 2, { zoom: api.getZoom() });
+      if (!button) requestAnimationFrame(() => {
+        if (activeId === id) element.querySelector('[data-node="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+      });
+    }
+  }
+  function onInit(instance) {
+    api = instance;
+    if (pendingReveal) focus(pendingReveal, true);
+  }
+  function Flow({ model, active, focusNode, interactive }) {
+    const [nodes, setNodes] = useState(model.nodes);
+    const [previous, setPrevious] = useState(model);
+    // Replace controlled drag positions atomically when a new snapshot arrives.
+    if (previous !== model) {
+      setPrevious(model);
+      setNodes(model.nodes);
+    }
+    useLayoutEffect(() => {
+      if (focusNode) focus(active, false);
+    }, [active, focusNode, model]);
+    return <ReactFlow
+      nodes={nodes} edges={model.edges} nodeTypes={nodeTypes}
+      defaultViewport={initialView} minZoom={0.1} maxZoom={2}
+      onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
+      onMoveEnd={(_, view) => actions.remember(view)}
+      deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
+      nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} autoPanOnNodeFocus={false}
+      edgesReconnectable={false} zoomOnDoubleClick={false} connectOnClick={false}
+      nodesConnectable={interactive} onlyRenderVisibleElements={nodes.length > 250}
+      onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
+      onNodeDragStart={(_, node) => {
+        gestureVersion = node.data.documentVersion;
+        gestureRevision = node.data.node?.revision;
+      }}
+      onNodeDragStop={(_, node) => {
+        if (node.type === "code") return actions.movePreview(node.position);
+        if (node.type === "draft") return actions.changeDraft("moveDraft",
+          { id: node.id, revision: gestureRevision }, node.position, gestureVersion);
+        const { origin } = node.data;
+        actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
+      }}
+      onConnectStart={(_, { nodeId }) => {
+        gestureVersion = model.version;
+        gestureRevision = api.getNode(nodeId)?.data.node?.revision;
+      }}
+      isValidConnection={({ source, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision)}
+      onConnect={({ source, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision)}
+    >
+      <Background gap={20} size={1} />
+      {nodes.length > 8 && nodes.length <= 250 && <MiniMap pannable zoomable position="bottom-left"
+        nodeColor={node => palette[node.data.category]} ariaLabel="Shader overview" />}
+    </ReactFlow>;
+  }
+  let model;
+  let interactive;
+  function render(focusNode) {
+    const code = actions.codeCard();
+    const displayed = code ? { ...model, nodes: [...model.nodes, code] } : model;
+    root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);
+  }
+  return {
+    refreshPreview: () => render(false),
+    point(clientX, clientY) {
+      const bounds = element.getBoundingClientRect();
+      return api?.screenToFlowPosition({
+        x: clientX ?? bounds.left + bounds.width / 2,
+        y: clientY ?? bounds.top + bounds.height / 2,
+      });
+    },
+    beside(id) {
+      const node = api?.getNode(id);
+      if (!node) return;
+      const { x, y } = node.position;
+      return { x: x + node.width + 30, y: y + node.height / 2 + 12 };
+    },
+    update(projection, version, enabled, view, target, focusNode) {
+      interactive = enabled;
+      activeId = target?.id;
+      model = { ...projection, version, nodes: projection.nodes.map(item => ({
+        ...item, selected: item.id === activeId, data: { ...item.data, actions },
+      })) };
+      if (!mounted) {
+        const position = model.nodes.find(item => item.id === activeId)?.position || { x: 0, y: 0 };
+        const zoom = 0.88;
+        initialView = view ? { x: view.left, y: view.top, zoom: view.zoom } : {
+          x: element.clientWidth / 2 - (position.x + width / 2) * zoom,
+          y: element.clientHeight / 2 - (position.y + portY) * zoom, zoom,
+        };
+        actions.zoom(initialView.zoom);
+        mounted = true;
+      }
+      pendingReveal = focusNode && activeId;
+      render(focusNode);
+    },
+    select(id, focusNode = true) {
+      if (!model) return;
+      const oldId = activeId;
+      activeId = id;
+      model = { ...model, nodes: model.nodes.map(item =>
+        item.id === id || item.id === oldId ? { ...item, selected: item.id === id } : item) };
+      render(focusNode);
+      if (focusNode) focus(id, false);
+    },
+    zoomIn: () => api?.zoomIn(),
+    zoomOut: () => api?.zoomOut(),
+    reset: () => api?.zoomTo(1),
+    center: id => focus(id, true),
+    fit: () => api?.fitView({ padding: 0.12, maxZoom: 1.1 }),
+  };
+}

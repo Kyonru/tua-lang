@@ -1,0 +1,237 @@
+"use strict";
+
+// Fixed port coordinates allow offscreen wires to render before the card mounts.
+const { presets } = require("../presets");
+const templates = new Map(presets.map(preset => [preset.symbol, preset]));
+const width = 176;
+const portY = 62;
+const rowHeight = 26;
+const names = new Map(Object.entries({
+  "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide", "%": "Remainder",
+  "=": "Assign", "+=": "Add and assign", "-=": "Subtract and assign",
+  "*=": "Multiply and assign", "/=": "Divide and assign",
+}));
+const wrappers = new Set(["statement", "simple_statement", "statement_list", "compound_statement",
+  "expression_statement", "declarator_list", "declarator", "argument_list"]);
+
+function describe(node, children, compact) {
+  if (compact && node.uniform) return [node.uniform.external ? "Extern" : "Uniform", node.uniform.name];
+  if (compact && node.builtin) {
+    const title = node.builtin.title;
+    if (title === "Texel") return ["Texture", title];
+    if (title.startsWith("Vector ") || ["Dot product", "Cross product", "Distance", "Normalize", "Length", "Reflect"].includes(title)) {
+      return ["Vector", title];
+    }
+    return ["Math", title];
+  }
+  if (node.function) return ["Subgraph", node.function.name];
+  if (node.callee != null) return ["Subgraph", children[0]?.label || node.label];
+  if (node.kind === "bool_literal") return ["Input", node.wire?.name || "Boolean"];
+  if (node.numeric) return ["Input", node.wire?.name || "Number"];
+  if (node.macroInvocation) return ["Macro", node.label];
+  if (node.kind === "function_call") return ["Function", children[0]?.label || node.label];
+  if (node.operator) return ["Math", names.get(node.operator) || node.operator];
+  if (node.kind === "return_statement") return ["Output", "Return"];
+  if (node.kind === "identifier" || node.kind === "field_expression") return ["Input", node.label];
+  if (node.kind === "ERROR") return ["Source", "Incomplete block"];
+  return ["Source", node.label || node.kind];
+}
+
+function portLabel(kind, index) {
+  if (kind === "assignment_expression") return index ? "Value" : "Target";
+  if (kind === "binary_expression") return index ? "B" : "A";
+  if (kind === "conditional_expression") return ["Test", "True", "False"][index];
+  if (kind === "function_call" || kind === "argument_list") return "In " + (index + 1);
+  return "In";
+}
+
+function handle(type, id, y) {
+  const left = type === "target";
+  return { id, type, position: left ? "left" : "right", x: left ? -6 : width - 6, y: y - 6, width: 12, height: 12 };
+}
+
+function canLink(output, input, sourceIndex) {
+  const a = output?.wire;
+  const b = input?.wire;
+  if (output?.uniform) {
+    return Boolean(output.uniform.connectable && input?.numeric && input.expressionInput && b?.scalar === "float"
+      && input.floatOwner != null && sourceIndex < input.floatOwner && !output.uniform.shadowed.includes(input.floatOwner));
+  }
+  if (input?.builtin || (output?.builtin && output.start <= input?.start && input.start < output.end)) return false;
+  return Boolean((output?.numeric || output?.builtin || output?.kind === "bool_literal") && input?.expressionInput && output.id !== input.id
+    && a && b && a.block === b.block && a.scalar === b.scalar
+    && (!a.name || a.statement < b.statement) && b.binding !== sourceIndex);
+}
+
+// Compact view removes grammar wrappers, never expressions or statements.
+// Keep the original indices for the LSP and the exact destination of each wire.
+function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = false, scope }) {
+  const collapsed = new Set(layout.collapsed);
+  const visible = [];
+  const byIndex = new Map();
+  const roots = [];
+  const children = new Map();
+  const imports = new Set();
+  const focus = nodes[scope];
+  for (const node of nodes) {
+    if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
+      imports.add(node.uniformSource);
+    }
+    if (!children.has(node.parent)) children.set(node.parent, []);
+    children.get(node.parent).push(node);
+  }
+  nodes.forEach((node, index) => {
+    if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
+    const parent = byIndex.get(node.parent);
+    const owner = nodes[node.parent];
+    if (node.parent != null && (!parent || parent.collapsed)) return;
+    if (!syntax && parent?.node.uniform) return;
+    if (!syntax && !node.diagnostics && !node.macroInvocation && parent) {
+      if (node.kind === "comment" && parent.node.builtin) return;
+      if (wrappers.has(node.kind) || (node.kind === "parenthesized_expression" && children.get(index)?.length === 1)) {
+        byIndex.set(index, parent);
+        return;
+      }
+      if (node.kind === "assignment_operator" || owner.kind === "field_expression" || node.kind === "function_declarator"
+          || (owner.kind === "function_call" && node === children.get(node.parent).find(child => child.kind !== "comment"))
+          || (owner.kind === "declarator" && (node.kind === "type_specifier" || node.kind === "identifier"))) return;
+    }
+    const [category, title] = describe(node, children.get(index) || [], !syntax);
+    const entry = {
+      node, category, title, uniform: syntax ? undefined : node.uniform, builtin: syntax ? undefined : node.builtin, children: [], depth: parent ? parent.depth + 1 : 0,
+      parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
+      sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
+    };
+    (parent ? parent.children : roots).push(entry);
+    byIndex.set(index, entry);
+    visible.push(entry);
+  });
+
+  // A focused single-return helper already has its name in the switcher.
+  // Keep its input and output boundaries readable beside the palette.
+  const root = roots.find(entry => entry.sourceIndex === scope);
+  const boundary = !syntax && root?.node.function && !root.node.diagnostics
+    && root.children.length === 1 && root.children[0].node.kind === "return_statement";
+  if (boundary && ["position", "effect"].includes(root.node.function.name)) {
+    const output = root.children[0];
+    roots[roots.indexOf(root)] = output;
+    visible.splice(visible.indexOf(root), 1);
+    output.parentId = undefined;
+    output.title = root.node.function.name === "effect" ? "Pixel color" : "Vertex position";
+  }
+  const vertical = boundary && roots[0] === root && roots.length === 1 && root.node.function.parameter && visible.length <= 10;
+  if (vertical) {
+    visible.shift();
+    roots[0] = root.children[0];
+    roots[0].parentId = undefined;
+    roots[0].title = "Return float";
+    for (const entry of visible) {
+      entry.vertical = true;
+      if (entry.node.kind === "identifier" && entry.node.label === root.node.function.parameter) {
+        entry.title = entry.node.label + " · float";
+      }
+    }
+  }
+
+  // Give each operand a distinct socket, even where two arguments share a value.
+  const edges = [];
+  for (const entry of visible) {
+    const { node } = entry;
+    entry.ports = [];
+    entry.handles = [handle("source", null, portY)];
+    if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
+      entry.handles.push(handle("target", node.id, portY));
+    }
+    const signature = !syntax && entry.callee?.inputs?.length === entry.children.length && entry.children.length > 1
+      ? entry.callee : undefined;
+    if (signature) {
+      entry.output = signature.output;
+      const template = templates.get(signature.name);
+      if (template) {
+        entry.title = template.name;
+        entry.family = template.category;
+      }
+    }
+    const grouped = !signature && entry.children.length > 8 && !entry.children.some(child => child.node.wire?.binding != null || child.node.wire && child.node.expressionInput);
+    for (const [index, child] of entry.children.entries()) {
+      const input = child.node;
+      const uniform = !syntax && !input.diagnostics && byIndex.get(input.uniformSource);
+      const binding = byIndex.get(input.wire?.binding);
+      const linked = !syntax && binding?.node.wire?.name;
+      const inline = Boolean((entry.builtin || signature) && input.numeric && !input.diagnostics && !input.macroInvocation);
+      if (inline) child.inline = true;
+      if (uniform) {
+        child.reference = true;
+        uniform.anchor ??= child;
+        uniform.depth = Math.max(uniform.depth, child.depth);
+      }
+      if (linked) binding.depth = Math.max(binding.depth, entry.depth + 1);
+      const socket = grouped ? "body" : input.id;
+      if (!grouped || index === 0) {
+        const y = portY + entry.ports.length * rowHeight;
+        entry.handles.push(handle("target", socket, y));
+        const type = signature?.inputTypes?.[index] || (entry.builtin?.title === "Texel"
+          ? ["Image", "vec2", "float"][index] : input.wire?.scalar);
+        if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
+        entry.ports.push({ id: socket, y, input, linked, inline, type,
+          label: grouped ? "Body" : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+      }
+      if (inline) continue;
+      edges.push({
+        id: input.id, source: uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
+        className: uniform ? "uniform" : linked ? "shared" : input.expressionInput ? "expression" : "structure",
+      });
+    }
+    if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
+    entry.height = portY + 20 + Math.max(0, entry.ports.length - 1) * rowHeight;
+    if (vertical) {
+      const output = entry.handles[0];
+      Object.assign(output, { position: "bottom", x: width / 2 - 6, y: entry.height - 6 });
+      if (entry === roots[0]) entry.handles.shift();
+      entry.ports.forEach((port, i) => {
+        port.x = width * (i + 1) / (entry.ports.length + 1);
+        const socket = entry.handles.find(h => h.type === "target" && h.id === port.id);
+        Object.assign(socket, { position: "top", x: port.x - 6, y: -6 });
+      });
+    }
+  }
+  let next = 0;
+  function place(entry) {
+    const { children, depth } = entry;
+    const top = next;
+    children.forEach(place);
+    const y = children.length ? (children[0].origin.y + children.at(-1).origin.y) / 2 : next;
+    entry.origin = { x: -depth * (width + 60), y: Math.round(Math.max(top, y)) };
+    next = Math.max(next, entry.origin.y + entry.height + 24);
+  }
+  function stack(entry) {
+    entry.children.forEach(stack);
+    const x = entry.children.length
+      ? (entry.children[0].origin.x + entry.children.at(-1).origin.x) / 2
+      : next++ * (width + 28);
+    const y = entry.children.length
+      ? Math.max(...entry.children.map(child => child.origin.y + child.height)) + 64 : 0;
+    entry.origin = { x, y };
+  }
+  roots.filter(entry => !entry.anchor).forEach(vertical ? stack : place);
+  for (const entry of roots) {
+    if (entry.anchor) entry.origin = { x: -entry.depth * (width + 60), y: entry.anchor.origin.y };
+  }
+  const flowNodes = visible.filter(entry => {
+    if (entry.inline || entry.reference) return false;
+    const binding = byIndex.get(entry.node.wire?.binding);
+    return !binding?.node.wire?.name || syntax;
+  }).map(entry => {
+    const { node, origin, height, handles } = entry;
+    const offset = node.key && layout.positions[node.key];
+    return {
+      id: node.id, type: "shader", data: entry, width, height, handles, measured: { width, height },
+      position: { x: origin.x + (offset?.x || 0), y: origin.y + (offset?.y || 0) },
+      draggable: Boolean(canSaveLayout && node.key),
+    };
+  });
+  flowNodes.forEach((item, index) => { item.data.index = index; });
+  return { nodes: flowNodes, edges };
+}
+
+module.exports = { projectFlow, canLink, width, portY };

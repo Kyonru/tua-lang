@@ -2,9 +2,11 @@
 
 const { checkServerCommand } = require("./health/server-probe");
 
+const { registerShaderGraph } = require("./shader-graph");
 const { synchronizeShaderDocuments } = require("./shader-documents");
 const { synchronizeLuaDocuments } = require("./lua-documents");
 let shaderDocuments;
+let shaderGraphs;
 let luaDocuments;
 
 const childProcess = require("child_process");
@@ -126,6 +128,8 @@ async function activate(context) {
   context.subscriptions.push(registerObjectPoolDevex({ getClient: () => client }));
   context.subscriptions.push(registerAudioDevex({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));
   context.subscriptions.push(registerLocalizationExplorer({ getClient: () => client }));
+  shaderGraphs = registerShaderGraph(context, { getClient: () => client });
+  context.subscriptions.push(shaderGraphs);
   context.subscriptions.push(registerServerHealthFeature({ getClient: () => client }));
   context.subscriptions.push(await registerProjectContext());
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(handleConfigurationChange));
@@ -349,6 +353,7 @@ async function startLanguageServer() {
       fileEvents: [
         vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,tdialogue}"),
         vscode.workspace.createFileSystemWatcher("**/tua.toml"),
+        vscode.workspace.createFileSystemWatcher("**/*.{glsl,vert,frag,vs,fs}"),
       ],
     },
   };
@@ -359,6 +364,7 @@ async function startLanguageServer() {
     await client.start();
     shaderDocuments = synchronizeShaderDocuments(vscode, client, (message) => outputChannel.appendLine(message));
     luaDocuments = synchronizeLuaDocuments(vscode, client, (message) => outputChannel.appendLine(message));
+    shaderGraphs?.refresh();
     currentServerInfo.state = "running";
     setServerStatus("running", serverDetail(serverCommand, cwd, preflight.version));
     void loveDevex?.refreshAssets?.();

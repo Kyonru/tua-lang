@@ -1,0 +1,228 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { projectFlow, canLink } = require("../../src/shader-graph/webview/projection");
+
+function project(layout, canSaveLayout = true) {
+  return projectFlow({
+    nodes: [
+      { id: "0", key: "statement" },
+      { id: "0.0", key: "expression", parent: 0 },
+      { id: "0.0.0", key: "number", parent: 1, expressionInput: true },
+      { id: "0.0.1", parent: 1, expressionInput: true },
+      { id: "1", key: "next" },
+    ],
+    documentVersion: 12,
+    layout: { collapsed: [], positions: {}, ...layout },
+    canSaveLayout,
+  });
+}
+
+test("flow inputs point into their consumer and preserve source order", () => {
+  const { nodes, edges } = project();
+  assert.deepEqual(edges.map(edge => [edge.source, edge.target, edge.className]), [
+    ["0.0", "0", "structure"], ["0.0.0", "0.0", "expression"], ["0.0.1", "0.0", "expression"],
+  ]);
+  assert(nodes[2].position.x < nodes[1].position.x);
+  assert(nodes[2].position.y < nodes[1].position.y);
+  assert(nodes[1].position.y < nodes[3].position.y);
+  assert(nodes[3].position.y < nodes[4].position.y);
+  assert.equal(nodes[2].data.documentVersion, 12);
+  assert.equal(nodes[3].draggable, false);
+  assert(project({}, false).nodes.every(node => !node.draggable));
+});
+
+test("saved offsets move only the matched node and collapsed inputs leave no dangling wires", () => {
+  const before = project().nodes;
+  const { nodes, edges } = project({ positions: { expression: { x: 50, y: -20 } } });
+  assert.deepEqual(nodes[1].position, { x: before[1].position.x + 50, y: before[1].position.y - 20 });
+  assert.deepEqual(nodes[1].data.origin, before[1].position);
+  assert.deepEqual(nodes[2].position, before[2].position);
+  assert.deepEqual(edges, project().edges);
+  const collapsed = project({ collapsed: ["expression"] });
+  assert.deepEqual(collapsed.nodes.map(node => node.id), ["0", "0.0", "1"]);
+  assert.deepEqual(collapsed.edges.map(edge => edge.source), ["0.0"]);
+});
+
+test("operand sockets address the original nodes and persist shared scalar bindings", () => {
+  const wire = { block: 2, statement: 24, scalar: "float" };
+  const source = { id: "a", numeric: true, wire: { ...wire, name: "gain" } };
+  const target = { id: "b", expressionInput: true, wire: { ...wire, statement: 55 } };
+  assert(canLink(source, target, 0));
+  assert(!canLink(source, { ...target, wire: { ...target.wire, scalar: "int" } }, 0));
+  assert(!canLink(source, { ...target, wire: { ...target.wire, block: 3 } }, 0));
+  assert(!canLink(source, { ...target, wire: { ...target.wire, statement: 12 } }, 0));
+  const data = projectFlow({
+    nodes: [source, { id: "op", kind: "binary_expression", operator: "*" },
+      { id: "left", parent: 1 }, { ...target, parent: 1, wire: { ...target.wire, binding: 0 } }],
+    layout: { collapsed: [], positions: {} },
+  });
+  const op = data.nodes.find(node => node.id === "op");
+  assert.equal(op.data.title, "Multiply");
+  assert.deepEqual(op.data.ports.map(port => port.label), ["A", "B"]);
+  assert.deepEqual(data.edges.find(edge => edge.id === "b"),
+    { id: "b", source: "a", target: "op", targetHandle: "b", className: "shared" });
+  assert(!data.nodes.some(node => node.id === "b"));
+});
+
+test("subgraph views retain original indices, scope boundaries and call navigation", () => {
+  const { accepts } = require("../../src/shader-graph/webview/palette");
+  const nodes = [
+    { id: "0", kind: "function_definition", function: { name: "gain", parameter: "level", reusable: true } },
+    { id: "0.0", kind: "return_statement", parent: 0 },
+    { id: "0.0.0", kind: "identifier", label: "level", parent: 1, floatOwner: 0 },
+    { id: "1", kind: "function_definition", function: { name: "effect" } },
+    { id: "1.0", kind: "function_call", callee: 0, parent: 3 },
+    { id: "1.0.0", kind: "identifier", label: "gain", parent: 4 },
+    { id: "1.0.1", kind: "number_literal", numeric: true, floatOwner: 3, parent: 4 },
+  ];
+  const model = scope => projectFlow({ nodes, scope, layout: { positions: {}, collapsed: [] } });
+  const helper = model(0);
+  assert.deepEqual(helper.nodes.map(n => n.id), ["0.0", "0.0.0"]);
+  assert(helper.nodes[1].position.y < helper.nodes[0].position.y);
+  assert.equal(helper.nodes[1].handles[0].position, "bottom");
+  assert.equal(helper.nodes[0].handles[0].position, "top");
+  assert.deepEqual(helper.edges.map(edge => edge.target), ["0.0"]);
+  const instance = model(3).nodes[1].data;
+  assert.equal(instance.title, "gain");
+  assert.equal(instance.category, "Subgraph");
+  assert.equal(instance.ports[0].label, "level");
+  assert(accepts(nodes[6], "call:gain", nodes));
+  assert(!accepts(nodes[2], "call:gain", nodes));
+  assert(accepts(nodes[2], "multiply", nodes));
+  assert(!accepts(nodes[3], "multiply", nodes));
+});
+
+test("compact built-ins keep argument IDs and share one extern across multiple ports", () => {
+  const uniform = { name: "time", type: "number", external: true, connectable: true, shadowed: [] };
+  const builtin = { title: "Mix", inputs: ["A", "B", "Factor"], output: "Result" };
+  const nodes = [
+    { id: "u", kind: "declaration", uniform },
+    { id: "decl", kind: "declarator_list", parent: 0 },
+    { id: "name", kind: "identifier", label: "time", parent: 1 },
+    { id: "f", kind: "function_definition", function: { name: "effect" }, start: 21, end: 100 },
+    { id: "call", kind: "function_call", builtin, parent: 3 },
+    { id: "mix", kind: "identifier", label: "mix", parent: 4 },
+    { id: "args", kind: "argument_list", parent: 4 },
+    { id: "a", kind: "identifier", label: "time", uniformSource: 0, parent: 6, start: 42, end: 46 },
+    { id: "b", kind: "identifier", label: "time", uniformSource: 0, parent: 6, start: 48, end: 52 },
+    { id: "v", kind: "number_literal", numeric: true, label: "0.5", parent: 6, start: 54, end: 57,
+      wire: { scalar: "float" }, expressionInput: true, floatOwner: 3 },
+  ];
+  const project = options => projectFlow({ nodes, layout: { positions: {}, collapsed: [] }, ...options });
+  for (const view of [project(), project({ scope: 3 })]) {
+    assert.deepEqual(view.nodes.map(n => n.id), ["u", "f", "call"]);
+    assert.equal(view.nodes[0].data.category, "Extern");
+    const call = view.nodes[2].data;
+    assert.equal(call.title, "Mix");
+    assert.deepEqual(call.ports.map(p => [p.label, p.id, p.inline]), [["A", "a", false], ["B", "b", false], ["Factor", "v", true]]);
+    assert.deepEqual(view.edges.filter(e => e.source === "u").map(e => e.targetHandle), ["a", "b"]);
+    assert(!view.edges.some(e => e.source === "v"));
+  }
+  assert.equal(project({ syntax: true }).nodes.length, nodes.length);
+  assert(canLink(nodes[0], nodes[9], 0));
+  assert(!canLink({ uniform: { ...uniform, shadowed: [3] } }, nodes[9], 0));
+  assert(!canLink({ ...nodes[4], start: 30, end: 60, wire: { scalar: "float" } }, nodes[9], 4));
+});
+
+test("preset library supplies unique standalone sources and editable helper instances", () => {
+  const { presets } = require("../../src/shader-graph/presets");
+  assert.equal(presets.length, 36);
+  for (const key of ["id", "name", "source", "symbol"]) {
+    assert.equal(new Set(presets.map(preset => preset[key])).size, presets.length);
+  }
+  for (const preset of presets) {
+    assert(preset.source.includes(preset.helper));
+    assert(preset.source.includes("vec4 " + preset.entry + "("));
+    assert.equal(preset.source.includes("extern number time;"), preset.arguments.startsWith("time"));
+    assert(preset.source.endsWith("\n"));
+  }
+  const nodes = [
+    { id: "def", kind: "function_definition", function: { name: "tuaWave", inputs: ["tex", "strength"], output: "vec4" } },
+    { id: "call", kind: "function_call", callee: 0 },
+    { id: "name", parent: 1, kind: "identifier", label: "tuaWave" },
+    { id: "args", parent: 1, kind: "argument_list" },
+    { id: "tex", parent: 3, kind: "identifier", label: "tex" },
+    { id: "value", parent: 3, kind: "number_literal", numeric: true, label: "0.025" },
+  ];
+  const project = syntax => projectFlow({ nodes, syntax, layout: { positions: {}, collapsed: [] } });
+  const instance = project(false).nodes[1].data;
+  assert.equal(instance.title, "Wave");
+  assert.equal(instance.family, "UV");
+  assert.equal(instance.output, "vec4");
+  assert.deepEqual(instance.ports.map(p => [p.label, p.inline]), [["tex", false], ["strength", true]]);
+  assert.equal(project(true).nodes.length, nodes.length);
+});
+
+test("unconnected values have independent revisions, validated fields and bounded positions", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  const place = { type: "place", operation: "sin", x: 52, y: -12 };
+  const from = drafts.change(place);
+  const other = drafts.change({ ...place, operation: "cos" });
+  const original = { from, revision: 0 };
+  assert.equal(drafts.get(original).value, "0.0");
+  assert.throws(() => drafts.change({ ...place, operation: "arbitrary" }));
+  assert.throws(() => drafts.change({ ...place, x: Infinity }));
+  for (const value of ["nan", "1e999", "1+1", "0.1;discard", ""]) {
+    assert.throws(() => drafts.change({ ...original, type: "editDraft", value }));
+  }
+  drafts.change({ ...original, type: "editDraft", value: "2" });
+  assert.throws(() => drafts.get(original), /changed/);
+  assert.equal(drafts.get({ from, revision: 1 }).value, "2.0");
+  assert.equal(drafts.get({ from: other, revision: 0 }).value, "0.0");
+  drafts.change({ from, revision: 1, type: "discard" });
+  assert.throws(() => drafts.get({ from, revision: 1 }));
+});
+
+test("a pin follows range changes and refuses deleted, ambiguous or substituted calls", () => {
+  const { trackRange, resolvePin, canConnectDraft } = require("../../src/shader-graph/webview/cards");
+  const pin = { start: 12, end: 20, kind: "function_call", builtin: { title: "Sine" } };
+  const next = trackRange(pin, [{ start: 2, end: 2, length: 4 }, { start: 16, end: 19, length: 5 }]);
+  assert.deepEqual(next, { ...pin, start: 16, end: 26 });
+  assert.equal(resolvePin(next, [pin, next]), next);
+  assert.equal(resolvePin(pin, [pin, pin]), undefined);
+  assert.equal(resolvePin(pin, [{ ...pin, builtin: { title: "Cosine" } }]), undefined);
+  assert.equal(resolvePin(trackRange(pin, [{ start: 12, end: 20, length: 8 }]), [pin]), undefined);
+  const target = { numeric: true, expressionInput: true, floatOwner: 0, wire: { scalar: "float" } };
+  assert(canConnectDraft(target));
+  assert(!canConnectDraft({ ...target, floatOwner: null }));
+  assert(!canConnectDraft({ ...target, wire: { scalar: "int" } }));
+});
+
+test("Code Preview copies exact unsaved ranges and refuses a stale selection", async () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const { createRequire } = require("node:module");
+  const filename = require.resolve("../../src/shader-graph/index.js");
+  const local = createRequire(filename);
+  const copied = [];
+  const vscode = {
+    Range: class {
+      constructor(line, start, endLine, end) { this.start = start; this.end = end; }
+    },
+    env: { clipboard: { writeText: async text => { copied.push(text); } } },
+  };
+  // Keep the test independent of the machine clipboard and language server.
+  const Controller = vm.runInNewContext(fs.readFileSync(filename, "utf8") + "\nShaderGraphDocument", {
+    module: {}, require: name => name === "vscode" ? vscode : name === "./layout" ? {} : local(name),
+  }, { filename });
+  const source = "// 🌊\r\nreturn sin(0.625);\r\n#if 0\r\n// keep\r\n#endif\r\n";
+  const panel = { webview: { postMessage() {} } };
+  const controller = Object.assign(Object.create(Controller.prototype), {
+    document: { version: 7, getText: range => range ? source.slice(range.start, range.end) : source },
+    snapshot: { documentVersion: 7 },
+    currentNodes: [{ id: "sin", range: {
+      start: { line: 0, character: source.indexOf("sin") },
+      end: { line: 0, character: source.indexOf(";") },
+    } }],
+    panels: new Map([[panel, {}]]),
+  });
+  const request = { type: "copySnippet", id: "sin", documentVersion: 7 };
+  await controller.receive(panel, request);
+  await controller.receive(panel, { type: "copyGLSL", documentVersion: 7 });
+  controller.document.version++;
+  await assert.rejects(controller.receive(panel, request), /changed/);
+  assert.deepEqual(copied, ["sin(0.625)", source]);
+});

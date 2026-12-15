@@ -111,3 +111,6 @@ graph. The reference files in Feather are
 
 All three milestones are part of the first release. Feather import, live
 material preview, and live game controls are follow-ups.
+
+The [authoring plan](shader-graph-authoring.md) builds on these checks and
+tracks the Feather Studio inventory, starting with palette-to-canvas placement.

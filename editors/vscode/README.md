@@ -141,6 +141,23 @@ suggestions and the local Ollama fallback are separate opt-in features.
 
 The **Tua** Activity Bar view groups project files, assets, signals, modules, ECS, pools, audio, run sessions, and project checks. Right-click a Tua file or declaration for relevant previews and source actions.
 
+Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
+Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
+canvas, edit its value and wire it to a float literal. Drafts last until
+you connect them or close the document. Drag **Code Preview** to follow
+selection or press **P** on a node to pin its unsaved GLSL snippet.
+Edit values directly on nodes and drag wires to share a scalar between
+compatible inputs. Edit numeric arguments on built-in ports and drag a float
+extern onto a compatible input. **Syntax** reveals the full declaration tree.
+Browse 36 **Presets** with a GLSL preview. Select a **Texel** node first to
+apply a pixel preset to one sample, or drag a ◇ preset from the palette
+onto **Texel**. **Replace shader** replaces the whole file
+in one undoable edit. Adjust the controls on the card and use **Open ↗** to
+edit its helper function. Press **Shift+A** to search the node palette and wrap a
+selected float expression. Choose **Create subgraph** to extract a reusable
+GLSL helper and **Subgraphs** to navigate functions. Use VS Code undo and redo
+for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua-lang/shaders/#edit-a-shader-in-shader-graph)
+
 ## Optional setup
 
 **Tua: Set Up Tua** offers a theme, a layout preset, file-icon choices,
