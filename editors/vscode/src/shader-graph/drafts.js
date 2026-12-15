@@ -156,6 +156,48 @@ class Drafts {
     return { ...move, card, op };
   }
 
+  // When the moved operation enters GLSL, its old consumers remain drafts.
+  // Only preserve inputs whose original source precedes the entire patch.
+  // Re-resolve the channel on the acknowledged snapshot, never by ID alone.
+  prepareBypass(move, nodes, version, start) {
+    if (!move?.consumers.length) return;
+    const saved = new Map();
+    const seen = new Set();
+    const visit = card => {
+      if (seen.has(card.id)) return;
+      seen.add(card.id);
+      for (const link of Object.values(card.links)) {
+        const edge = link.from === move.card.id ? move.input : link;
+        const upstream = this.items.get(edge.from);
+        if (upstream) {
+          visit(upstream);
+          continue;
+        }
+        if (edge.missing) continue;
+        const node = nodes.find(n => n.id === edge.from);
+        const type = sourceOutputs(node).find(p => p.id === edge.output)?.type;
+        if (edge.documentVersion !== version || !type || !(node.end <= start)) {
+          throw Error("Cannot keep the previous draft wire unchanged. Disconnect it before moving.");
+        }
+        saved.set(edge, { node, type });
+      }
+    };
+    for (const { other } of move.consumers) visit(other);
+    if (!saved.size) return;
+    return (current, nextVersion) => {
+      if (nextVersion !== version + 1) return;
+      const updates = [];
+      for (const [edge, { node, type }] of saved) {
+        const matches = current.filter(n => n.start === node.start && n.end === node.end && n.kind === node.kind
+          && sourceOutputs(n).some(p => p.id === edge.output && p.type === type));
+        if (matches.length !== 1) return;
+        updates.push([edge, matches[0].id]);
+      }
+      for (const [edge, from] of updates) Object.assign(edge, { from, documentVersion: nextVersion });
+      this.epoch++;
+    };
+  }
+
   bypass(move) {
     for (const { other, port } of move.consumers) {
       other.links[port] = move.input;

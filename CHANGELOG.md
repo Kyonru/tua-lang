@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep the original channel connected to a draft’s former consumers after
+  a wire insertion. Refuse moves that could change that source.
+
 - Keep saved Shader Graph positions and collapsed nodes stable across
   whitespace changes and edits to neighboring statements.
 

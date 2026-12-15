@@ -85,7 +85,8 @@ canvas focused, press **V** to box-select or **H** to pan. Hold Space to pan
 temporarily. Shift-click or Ctrl/Cmd-click toggles a node. Shift+Arrow extends
 keyboard selection, Ctrl/Cmd+A selects the visible graph and Escape clears it.
 Drag selected nodes together or press Alt+Arrow to nudge the group. Authored
-nodes need stable layout keys. Moving them never edits GLSL.
+nodes need stable layout keys. Nudging them or dropping them on empty
+canvas changes only the layout. Dropping onto a highlighted wire can edit GLSL.
 
 ### Edit values and expose parameters
 
@@ -342,8 +343,10 @@ This works for math operations and checked single-input helpers in the
 same block when the graph can identify one input to leave behind. Literal
 settings travel with the operation. You can also drag a loose draft by its
 title. For a wired draft, both sides must be connected so Tua can reconnect
-its former consumers. A draft dropped on a draft wire stays editable on
-the canvas.
+its former consumers. When you move a draft onto a GLSL wire, its old
+consumers keep the original channel if the source precedes the entire
+edit. If the edit could change that source, disconnect it first.
+A draft dropped on a draft wire stays editable on the canvas.
 
 Hover a palette item to see its wire type. The incoming value and the
 result must both match the wire and be available in the current shader

@@ -254,6 +254,11 @@ class ShaderGraphDocument {
       const range = vscodeRange(diagnostic.range);
       return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end), line: range.start.line, text: diagnostic.message };
     });
+    if (this.restoreDraftInputs) {
+      const restore = this.restoreDraftInputs;
+      this.restoreDraftInputs = undefined;
+      if (!snapshot.incomplete && !snapshot.truncated) restore(nodes, snapshot.documentVersion);
+    }
     this.currentNodes = nodes;
     for (const [panel, state] of this.panels) {
       if (state.ready && state.catalog !== this.catalogClient) {
@@ -574,9 +579,17 @@ class ShaderGraphDocument {
         const wired = chain || message.preview || inserting;
         const connectionEnd = wired && this.document.offsetAt(range.end) === node.end
           ? this.document.offsetAt(range.start) + patch.newText.length : undefined;
+        const start = this.document.offsetAt(range.start);
+        const restore = this.drafts.prepareBypass(move, this.currentNodes, version, start);
+        const before = restore && this.document.getText();
+        const expected = restore && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
         await this.apply(panel, patch);
         if (chain) {
           if (move) this.drafts.bypass(move);
+          if (restore && this.document.version === version + 1 && this.document.getText() === expected) {
+            if (this.snapshot?.documentVersion === this.document.version) restore(this.currentNodes, this.document.version);
+            else this.restoreDraftInputs = restore;
+          }
           this.drafts.consume(chain);
           this.publishDrafts();
         }

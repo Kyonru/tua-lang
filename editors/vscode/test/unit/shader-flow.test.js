@@ -934,3 +934,39 @@ test("layout keys survive sibling edits, undo and a new view while ambiguous car
   }
   assert.equal(project(original, layout, true), undefined);
 });
+
+test("moving a wired Sine into GLSL preserves Cosine's UV.Y on the exact next snapshot only", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  for (const scenario of ["exact", "newer", "different range", "wrong type"]) {
+    const drafts = new Drafts();
+    drafts.configure(["sin", "cos"].map(id => ({ id, stage: "any", wireInput: "angle",
+      inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] })));
+    const place = operation => drafts.change({ type: "place", operation, x: 1, y: 1 });
+    const sine = place("sin");
+    const cosine = place("cos");
+    const unrelated = place("cos");
+    const uv = { id: "uv", kind: "parameter_declaration", start: 10, end: 17, socket: { type: "vec2" } };
+    const wire = (from, output, target) => drafts.wire({ from, output, target, input: "angle",
+      epoch: drafts.epoch, documentVersion: 7 }, [uv]);
+    wire("uv", "y", sine);
+    wire(sine, "out", cosine);
+    wire("uv", "x", unrelated);
+    const request = { from: sine, revision: 1, operation: "sin", epoch: drafts.epoch, output: "out", documentVersion: 7 };
+    const move = drafts.movement(request);
+    const chain = drafts.proposal(request, move);
+    assert.throws(() => drafts.prepareBypass(move, [uv], 7, 12), /Disconnect/);
+    const restore = drafts.prepareBypass(move, [uv], 7, 80);
+    drafts.bypass(move);
+    drafts.consume(chain);
+    const version = scenario === "newer" ? 9 : 8;
+    const next = { ...uv, id: "new-uv" };
+    if (scenario === "different range") next.start = 11;
+    if (scenario === "wrong type") next.socket = { type: "float" };
+    restore([next], version);
+    const connect = from => drafts.proposal({ from, output: "out", epoch: drafts.epoch, documentVersion: version });
+    if (scenario === "exact") {
+      assert.deepEqual(connect(cosine).nodes[0].links.angle, { from: "new-uv", output: "y" });
+    } else assert.throws(() => connect(cosine), /stale/);
+    assert.throws(() => connect(unrelated), /stale/);
+  }
+});
