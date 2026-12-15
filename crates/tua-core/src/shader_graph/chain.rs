@@ -77,6 +77,16 @@ fn channel(ty: &str, output: &str) -> Result<&'static str> {
     }
 }
 
+// Authored operands can be lower precedence than a surrounding draft
+// operator or its output swizzle. Use the same grouping for all three paths.
+fn grouped(node: &GraphNode, text: String) -> String {
+    if node.kind == "binary_expression" {
+        format!("({text})")
+    } else {
+        text
+    }
+}
+
 fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
     let Some(stmt) = graph.nodes.iter().find(|n| {
         n.bytes.start == start
@@ -248,7 +258,7 @@ impl Planner<'_> {
                 return Err("Choose a resolved value.");
             }
             self.trace_inputs(n);
-            return Ok((port.ty, self.source[n.bytes.clone()].to_owned()));
+            return Ok((port.ty, grouped(n, self.source[n.bytes.clone()].to_owned())));
         };
         if let Some(u) = &n.uniform {
             if index >= s.owner
@@ -499,11 +509,7 @@ impl Planner<'_> {
                 // Use the operand at the receiving end. A compact UV wire
                 // can represent a local alias and can have other consumers.
                 let old = &self.source[node.bytes.clone()];
-                if node.kind == "binary_expression" {
-                    format!("({old})")
-                } else {
-                    old.to_owned()
-                }
+                grouped(node, old.to_owned())
             } else if let Some(link) = draft.links.get(&input.id) {
                 let (ty, value) = self.resolve(chain, link, depth + 1)?;
                 if ty != input.ty {
@@ -798,13 +804,6 @@ pub(super) fn move_on_wire(
             return Err("A declared name conflicts with this operation.");
         }
     }
-    let grouped = |node: &GraphNode, text: String| {
-        if node.kind == "binary_expression" {
-            format!("({text})")
-        } else {
-            text
-        }
-    };
     let wrap = |text: String| {
         let prefix = &source[op.bytes.start..arg.bytes.start];
         let suffix = &source[arg.bytes.end..op.bytes.end];

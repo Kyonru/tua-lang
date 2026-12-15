@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep arithmetic and vector channels grouped in Shader Graph Code Preview
+  so composed expressions match the connected GLSL.
+
 - Refuse a wire when an intervening write could change the value it carries.
 
 - Keep helper calls that can discard pixels or write output parameters when

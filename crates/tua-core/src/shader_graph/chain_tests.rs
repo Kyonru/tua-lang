@@ -300,11 +300,20 @@ fn catalog_love_readback() {
             ));
         }
     }
+    for (i, (preview, committed, red)) in composed_previews().into_iter().enumerate() {
+        for (kind, source) in [("preview", preview), ("committed", committed)] {
+            fixtures.push_str(&format!("  {{'{kind}-{i}', {red}, [[{source}]]}},\n"));
+        }
+    }
     let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
     fs::write(dir.join("main.lua"), program).unwrap();
-    let result = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()))
-        .arg(&dir)
-        .output();
+    let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
+    love.arg(&dir);
+    // Avoid a window restoration prompt in the temporary graphics host.
+    if cfg!(target_os = "macos") {
+        love.args(["-ApplePersistenceIgnoreState", "YES"]);
+    }
+    let result = love.output();
     fs::remove_dir_all(dir).unwrap();
     let output = result.unwrap();
     let report = String::from_utf8_lossy(&output.stdout);
@@ -610,4 +619,28 @@ fn wire_from_a_read_cannot_cross_a_write_to_its_binding() {
     let vector = "float f(vec4 p){ vec4 v=p; float a=length(v); v.x=0.5; return a+0.2; }";
     let request = authored_chain(vector, "v", "length", "vec");
     assert!(apply(vector, "0.2", request).is_err());
+}
+
+fn composed_previews() -> [(String, String, f64); 2] {
+    [
+        ("float", "uv.x + uv.y", "multiply", "a", "((uv.x + uv.y) * 0.5)", "(a * 0.5)", 0.5),
+        ("vec4", "c * vec4(0.25)", "length", "vec", "length((c * vec4(0.25)).rgb)", "length(a.rgb)", 3.0_f64.sqrt() / 4.0),
+    ].map(|(ty, expr, op, input, expected, committed, red)| {
+        let source = format!("vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{ {ty} a = {expr}; return vec4(0.2); }}");
+        let mut request = authored_chain(&source, expr, op, input);
+        if op == "multiply" {
+            request["nodes"][0]["values"] = json!({"b":"0.5"});
+        }
+        let graph = shader_graph(&source, None).unwrap();
+        let preview = super::preview_chain(&source, &graph, &serde_json::from_value(request.clone()).unwrap()).unwrap();
+        let patch = apply(&source, "0.2", request).unwrap();
+        assert_eq!(preview, expected);
+        assert_eq!(patch, source.replace("vec4(0.2)", &format!("vec4({committed})")));
+        (source.replace("vec4(0.2)", &format!("vec4({preview})")), patch, red)
+    })
+}
+
+#[test]
+fn preview_groups_authored_operands_before_arithmetic_and_swizzles() {
+    composed_previews();
 }
