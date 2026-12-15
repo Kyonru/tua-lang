@@ -872,3 +872,29 @@ test("Controls serialize component commits and never replay them over newer sour
   assert.equal(edits.pending, false);
   assert.match(warnings[0], /shader changed/);
 });
+
+test("copy, duplicate and paste normalize one GLSL float suffix without mutating the source", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const { encode, paste } = require("../../src/shader-graph/fragments");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", stage: "any", inputs: [{ id: "angle", type: "float" }],
+    outputs: [{ id: "out", type: "float" }] }]);
+  const copy = angle => {
+    const card = { id: "s", operation: "sin", values: { angle }, links: {} };
+    const text = encode([{ id: "s", x: 0, y: 0 }], drafts, [card], [], 1);
+    assert.equal(card.values.angle, angle);
+    return text;
+  };
+  for (const value of ["0.5f", "0.5F", "-0.2", "1e-2", "1.2e-3F"]) {
+    const text = copy(value);
+    const [duplicate] = paste(text, drafts, [], 1);
+    const [pasted] = paste(text, drafts, [], 2, null, { x: 12, y: 15 });
+    for (const id of [duplicate, pasted]) {
+      assert.equal(drafts.items.get(id).values.angle, value.replace(/[fF]$/, ""));
+    }
+  }
+  for (const bad of ["0.5ff", "1f", "1e999f", "0x2f", "NaNF", null]) {
+    assert.throws(() => copy(bad));
+    assert.throws(() => paste(copy("0.5").replace('"0.5"', JSON.stringify(bad)), drafts, [], 1));
+  }
+});

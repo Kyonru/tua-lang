@@ -13,6 +13,13 @@ function record(value, fields) {
     && (!fields || Object.keys(value).every(key => fields.includes(key))));
 }
 
+// GLSL allows a precision suffix on decimal and exponent literals.
+// Draft values use the same spelling without that suffix.
+function fragmentFloat(value) {
+  if (typeof value === "string" && /[.eE]/.test(value)) value = value.replace(/[fF]$/, "");
+  return floatValue(value);
+}
+
 function encode(items, drafts, authored, nodes, version) {
   const indices = new Map(items.map(({ id }, i) => [id, i]));
   requireValid(indices.size === items.length && items.length > 0 && items.length <= 64);
@@ -27,8 +34,8 @@ function encode(items, drafts, authored, nodes, version) {
       links[key] = indices.has(from) ? { from: indices.get(from), output }
         : uniform ? { uniform, output } : { missing: link.missing || key, output };
     }
-    for (const value of Object.values(card.values)) floatValue(value);
-    return { operation: card.operation, values: card.values, links, x, y };
+    const values = Object.fromEntries(Object.entries(card.values).map(([key, value]) => [key, fragmentFloat(value)]));
+    return { operation: card.operation, values, links, x, y };
   });
   const text = JSON.stringify({ format, version: 1, cards });
   requireValid(text.length <= limit);
@@ -69,7 +76,7 @@ function paste(text, drafts, nodes, version, scope, center) {
     const port = key => op.inputs.find(p => p.id === key);
     for (const [input, value] of Object.entries(values)) {
       requireValid(port(input)?.type === "float");
-      card.values[input] = floatValue(value);
+      card.values[input] = fragmentFloat(value);
     }
     for (const [input, link] of Object.entries(links)) {
       record(link, ["from", "uniform", "missing", "output"]);

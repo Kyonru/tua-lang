@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Copy, duplicate and paste shader values such as `0.5f` and `0.5F` without
+  changing their original GLSL.
+
 - Tab between Shader Graph vector components without losing focus or
   dropping rapid changes. A newer source edit stops the queued changes.
 
