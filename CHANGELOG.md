@@ -12,7 +12,8 @@ language or editor behavior, and migration notes call out those changes.
 - Trace shortcuts keep working after clicking **Frame selected branch**.
 
 - Search from an output socket to choose any compatible operand by
-  keyboard, including **Subtract → B** and **Divide → B**.
+  keyboard, including **Subtract → B** and **Divide → B**. New operations
+  from the socket menu leave existing cards clear.
 
 - Copy and Duplicate keep folded UV channels wired to the shared shader
   parameter, including when you select the parameter with its consumers.

@@ -648,17 +648,19 @@ function portMenu(owner, direction, id, title, anchor) {
       const receiver = input && items.find(item => item.id === owner);
       const height = placementHeight(op, draftHeight(op));
       let point;
-      if (anchor) {
-        if (!drop) return;
+      if (anchor || output) {
+        const origin = anchor ? drop : canvas.beside(owner) || canvas.point();
+        if (!origin) return;
         const occupied = items.slice();
         if (code) occupied.push({ position: code.position, width: 336, height: code.collapsed ? 72 : 204 });
         const bounds = graph.getBoundingClientRect();
         const top = canvas.point(bounds.left + 8, bounds.top + 8);
         const bottom = canvas.point(bounds.right - 8, bounds.bottom - 8);
-        point = wirePosition(occupied, drop, op, port, top, bottom);
+        point = wirePosition(occupied, origin, op, port, top, bottom);
+      } else if (receiver) {
+        point = inputPosition(items, receiver, id, height, op.outputs.length > 1);
       } else {
-        point = receiver ? inputPosition(items, receiver, id, height, op.outputs.length > 1)
-          : canvas.beside(owner) || canvas.point();
+        point = canvas.beside(owner) || canvas.point();
       }
       if (!point) return;
       if (receiver) canvas.showPair(receiver, point, height);

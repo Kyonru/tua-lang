@@ -528,6 +528,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert.equal(wave.getText(), baseline.replace("cos(y)", "cos(0.25)"));
     await undo(baseline, "cos(y)");
     await click("#fit");
+    const inspectorClosed = await run("return document.querySelector('#inspector').hidden");
     for (const [operation, symbol] of [["subtract", "-"], ["divide", "/"]]) {
       await click(uv + " strong");
       await run(`document.querySelector('${outputX}').focus()`);
@@ -543,6 +544,14 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       assert.equal(await run("return document.activeElement.dataset.input"), "b");
       await key("Enter", 13);
       await wait("document.querySelector('.draft .unlink')?.textContent === 'X ×'", "UV.X on B");
+      await frames();
+      assert(await run(`
+        const draft = document.querySelector(".draft").getBoundingClientRect();
+        return [...document.querySelectorAll(".node:not(.draft)")].every(card => {
+          const box = card.getBoundingClientRect();
+          return box.right <= draft.left || draft.right <= box.left || box.bottom <= draft.top || draft.bottom <= box.top;
+        });
+      `), operation + " leaves the other cards reachable");
       await run(`
         const field = document.querySelector(".draft .scalar");
         field.focus();
@@ -555,8 +564,14 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await browser.send("Input.insertText", { text: "Connect · Cosine" });
       await key("Enter", 13);
       const expression = "cos((0.75 " + symbol + " uv.x))";
-      await waitFor(() => wave.getText() === baseline.replace("cos(y)", expression), "preserve " + operation + " order");
+      await waitFor(async () => wave.getText() === baseline.replace("cos(y)", expression)
+        && await contains(view, expression) && !await run("return !!document.querySelector('.draft')"),
+      "preserve " + operation + " order and consume the draft");
       await undo(baseline, "cos(y)");
+      await click("#fit");
+    }
+    if (inspectorClosed && !await run("return document.querySelector('#inspector').hidden")) {
+      await click("#close-inspector");
       await click("#fit");
     }
     console.log("SHADER_GRAPH_OPERANDS passed keyboard Subtract.B, Divide.B, exact GLSL and undo");
