@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Extract GLSL subgraphs with typed inputs and multiple results. Preview
+  custom functions and interface edits, add linked instances, follow nested
+  calls and detach a private helper chain while keeping externs shared.
+
 - Edit vectors, RGB, alpha, booleans and numeric masks in Shader Graph.
   Resize **Inspector → Controls**, expose shared values as externs, preview
   renames and demotions, and choose project images for game binding snippets.

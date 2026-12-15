@@ -73,6 +73,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   const roots = [];
   const children = new Map();
   const imports = new Set();
+  const parameters = new Map();
   const focus = nodes[scope];
   for (const node of nodes) {
     if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
@@ -83,6 +84,16 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   }
   nodes.forEach((node, index) => {
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
+    const parameter = !syntax && node.kind === "parameter_declaration" && node.socket?.owner === scope
+      && focus?.function?.ports?.[node.parameterIndex];
+    if (parameter) {
+      const entry = { node, title: parameter.name, category: "Input", family: "Subgraph input", output: parameter.type,
+        sourceIndex: index, children: [], depth: 1, documentVersion, helperOwner: scope };
+      parameters.set(node.parameterIndex, entry);
+      roots.push(entry);
+      visible.push(entry);
+      return;
+    }
     const parent = byIndex.get(node.parent);
     const owner = nodes[node.parent];
     if (node.parent != null && (!parent || parent.collapsed)) return;
@@ -103,6 +114,17 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
       sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
     };
+    if (!syntax && focus?.function?.helper) {
+      const lhs = node.kind === "assignment_expression" && children.get(index)?.[0];
+      const out = lhs && focus.function.ports[lhs.parameterIndex];
+      if (node.kind === "return_statement" || out?.role === "out") {
+        entry.family = "Subgraph output";
+        entry.category = "Output";
+        entry.title = node.kind === "return_statement" ? "Return · " + focus.function.output : out.name + " · " + out.type;
+        entry.helperOwner = scope;
+        entry.boundary = "helper";
+      }
+    }
     (parent ? parent.children : roots).push(entry);
     byIndex.set(index, entry);
     visible.push(entry);
@@ -134,6 +156,12 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     }
   }
 
+  if (!syntax && root?.node.function?.helper && !root.node.diagnostics && roots.includes(root)) {
+    roots.splice(roots.indexOf(root), 1, ...root.children);
+    for (const child of root.children) child.parentId = undefined;
+    visible.splice(visible.indexOf(root), 1);
+  }
+
   // Give each operand a distinct socket, even where two arguments share a value.
   const edges = [];
   for (const entry of visible) {
@@ -148,7 +176,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
       entry.handles.push(handle("target", node.id, portY));
     }
-    const signature = !syntax && entry.callee?.inputs?.length === entry.children.length && entry.children.length > 1
+    const signature = !syntax && entry.callee?.inputs?.length === entry.children.length && (entry.children.length > 1 || entry.callee?.ports?.length)
       ? entry.callee : undefined;
     if (signature) {
       entry.output = signature.output;
@@ -161,6 +189,21 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     const grouped = !signature && entry.children.length > 8 && !entry.children.some(child => child.node.wire?.binding != null || child.node.wire && child.node.expressionInput);
     for (const [index, child] of entry.children.entries()) {
       const input = child.node;
+      if (signature?.ports?.[index]?.role === "out" ||
+          (entry.boundary === "helper" && node.kind === "assignment_expression" && index === 0)) {
+        child.reference = true;
+        continue;
+      }
+      const argument = !input.diagnostics && parameters.get(input.parameterIndex);
+      const result = !syntax && !input.diagnostics && input.resultSource && byIndex.get(input.resultSource[0]);
+      const local = !syntax && focus?.function?.helper && !input.diagnostics && input.kind === "identifier"
+        && input.uniformSource == null && byIndex.get(input.socket?.binding);
+      const origin = argument || result || local;
+      if (origin) {
+        child.reference = true;
+        if (argument) argument.anchor ??= child;
+        origin.depth = Math.max(origin.depth, child.depth);
+      }
       const uniform = !syntax && !input.diagnostics && byIndex.get(input.uniformSource);
       const binding = byIndex.get(input.wire?.binding);
       const linked = !syntax && binding?.node.wire?.name;
@@ -180,7 +223,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
           ? ["Image", "vec2", "float"][index] : input.wire?.scalar);
         if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
         entry.ports.push({ id: socket, y, input, linked, inline, type,
-          label: grouped ? "Body" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
       // A channel read of a shared vector maps to its own output handle.
@@ -201,9 +244,10 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         producer.depth = Math.max(producer.depth, entry.depth + 1);
       }
       edges.push({
-        ...(shared ? { sourceHandle: channel } : {}),
-        id: input.id, source: shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
-        className: uniform ? "uniform" : linked || shared ? "shared" : input.expressionInput ? "expression" : "structure",
+        ...(result ? { sourceHandle: input.resultSource[1] ? "result" + input.resultSource[1] : "out" }
+          : shared ? { sourceHandle: channel } : !syntax && input.results?.length ? { sourceHandle: "out" } : {}),
+        id: input.id, source: origin ? origin.node.id : shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
+        className: uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
@@ -222,7 +266,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
     }
   }
   for (const entry of visible) {
-    if (!entry.channels) continue;
+    if (!entry.channels && (syntax || !entry.node.results?.length)) continue;
     entry.outputs = sourceOutputs(entry.node);
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));

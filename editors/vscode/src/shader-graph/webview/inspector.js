@@ -224,9 +224,14 @@ function draftSections(node, version, pending, canConnect, actions) {
               event.stopPropagation();
               field.value = value;
             }
-            if (event.key === "Enter" || event.key === "Escape") field.blur();
+            if (event.key === "Enter" || event.key === "Escape") {
+              event.preventDefault();
+              commit();
+              field.blur();
+            }
           };
-          field.onblur = () => {
+          // Enter also works when a split editor loses focus before blur.
+          function commit() {
             const text = field.value.trim();
             field.value = value;
             try {
@@ -235,7 +240,8 @@ function draftSections(node, version, pending, canConnect, actions) {
             } catch (error) {
               actions.report(error.message);
             }
-          };
+          }
+          field.onblur = commit;
           row.append(field);
         } else row.append(make("code", value));
       }
@@ -270,6 +276,16 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (node.op) {
     body.replaceChildren(...items, ...draftSections(node, controls.documentVersion, pending, canConnect, actions));
     return;
+  }
+  const owner = controls.nodes[node.callee ?? entry.helperOwner] || node;
+  if (canConnect && owner.function?.helper) {
+    const target = node.callee != null ? node : owner;
+    const tools = [
+      button("Edit interface", () => actions.subgraphs.open("interface", target)),
+      button("Add linked instance", () => actions.subgraphs.open("instance", target)),
+    ];
+    if (node.callee != null) tools.push(button("Detach instance", () => actions.subgraphs.open("detach", node)));
+    items.push(section("Subgraph", ...tools));
   }
   if (node.diagnostics?.length) {
     const list = make("ul");

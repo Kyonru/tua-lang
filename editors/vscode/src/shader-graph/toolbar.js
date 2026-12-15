@@ -72,6 +72,7 @@ const modes = `<div id="graph-tools" role="group" aria-label="Canvas tools">
     <button data-key="x">Cut<kbd>Ctrl/Cmd+X</kbd></button>
     <button data-key="c">Copy<kbd>Ctrl/Cmd+C</kbd></button>
     <button data-key="v">Paste<kbd>Ctrl/Cmd+V</kbd></button>
+    <button data-key="extract">Extract selection</button>
     <button data-key="d">Duplicate<kbd>Ctrl/Cmd+D</kbd></button>
     <button data-key="delete">Delete<kbd>Del</kbd></button>
   </div>

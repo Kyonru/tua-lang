@@ -87,9 +87,25 @@ const parameters = require("./controls").createControls(controls, send, report, 
   if (point && !pending) send("place", { ...point, operation: "sampleTexture", epoch: controls.epoch,
     attach: { from: node.id, output: "out", input: "texture" } });
 });
+const { createSubgraphs, breadcrumbs } = require("./subgraphs");
+const subgraphs = createSubgraphs(() => ({ ...controls, selection, selectionRevision, pending }), send, report);
+const path = breadcrumbs(controls, (parent, call) => {
+  const owner = controls.nodes.find(n => n.function && n.function.name === parent);
+  scopeKey = owner?.key || owner?.id;
+  selected = undefined;
+  render(undefined, true);
+  focusInstance(call);
+});
+
+function focusInstance(call) {
+  if (!call || !visible.includes(call)) return;
+  select(call);
+  requestAnimationFrame(() => canvas.center(call.id));
+}
+
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
 const palette = require("./palette").createPalette(graph,
-  () => ({ ...controls, selected, pending }), send, report,
+  () => ({ ...controls, selected, pending, selection, subgraphs }), send, report,
   (x, y) => canvas.point(x, y), place);
 
 function place(operation, position, version) {
@@ -141,7 +157,8 @@ function codeCard() {
   };
 }
 
-function openFunction(index) {
+function openFunction(index, call) {
+  path.enter(call);
   const node = controls.nodes[index];
   scopeKey = node?.function ? node.key || node.id : undefined;
   selected = undefined;
@@ -164,6 +181,7 @@ function updateScope(reveal) {
   else options[0].text = "← All GLSL";
   scope.replaceChildren(...options);
   scope.value = String(controls.scope ?? "");
+  path.render();
   scope.title = controls.scope == null ? "Focus a function" : "Viewing " + controls.nodes[controls.scope].function.name;
 }
 
@@ -178,6 +196,17 @@ function showApplied() {
     return;
   }
   palette.resetSearch();
+  if (change.subgraph) {
+    const { kind, name, caller } = change.subgraph;
+    const index = controls.nodes.findIndex(n => n.function?.name === name);
+    if (index < 0) return;
+    if (kind === "interface" || kind === "custom") return openFunction(index);
+    const owner = controls.nodes.find(n => n.function && n.function.name === caller);
+    const call = controls.nodes.findLast(n => n.callee === index && (!owner || n.start > owner.start && n.end < owner.end));
+    openFunction(undefined);
+    focusInstance(call);
+    return;
+  }
   if (change.functionName) {
     const index = controls.nodes.findIndex(node => node.function?.name === change.functionName);
     if (index >= 0) openFunction(index);
@@ -287,12 +316,15 @@ function render(reveal, changingScope = false, placed) {
   if (target) {
     select(target, false, true);
     if (placed) {
-      showInspector(true);
+      // Opening the Inspector can shrink the palette and move the canvas.
+      // Keep the newly placed card at the pointer in screen coordinates.
+      canvas.preserveOrigin(() => showInspector(true));
       requestAnimationFrame(() => graph.querySelector('[data-node="' + CSS.escape(placed) + '"]')?.focus({ preventScroll: true }));
     }
     if (changingScope) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (selected !== target) return;
       if (controls.scope != null) canvas.fit();
-      else canvas.center(target.id);
+      else canvas.center(target.id, false);
     }));
   }
   else {
@@ -309,7 +341,7 @@ function renderInspector() {
     send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
     preview: () => showCode(entry.node),
     change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
-    parameters, report, labelFor, sockets, portMenu,
+    parameters, report, labelFor, sockets, portMenu, subgraphs,
   });
 }
 
@@ -416,6 +448,10 @@ const canvas = createCanvas(graph, {
 });
 
 function command(key) {
+  if (key === "extract" && !pending) {
+    subgraphs.open("extract", selected);
+    return true;
+  }
   const type = { c: "copy", v: "paste", d: "duplicate", x: "cut", delete: "remove", backspace: "remove" }[key];
   if (!type || pending) return false;
   if (selectedEdge && type === "remove") {
@@ -543,7 +579,12 @@ window.addEventListener("message", ({ data }) => {
     case "parameterPreview":
       parameters.receive(data);
       break;
+    case "subgraphPreview":
+      subgraphs.receive(data);
+      break;
     case "pending":
+      subgraphs.cancel();
+      path.track(data.edits);
       parameters.pending();
       modes.cancel();
       setSelection([]);
@@ -584,6 +625,7 @@ window.addEventListener("message", ({ data }) => {
       if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }
       break;
     case "status":
+      subgraphs.receive(data);
       parameters.receive(data);
       report(data.text);
       break;

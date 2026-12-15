@@ -388,7 +388,9 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
   }
   console.log("SHADER_GRAPH_W13 passed group discard, cancel, safe delete, atomic Cut and undo");
   await undo(base);
+  await waitFor(() => contains(view, "0.01"), "undo reaches the active function");
   await scope(0);
+  await waitFor(() => contains(view, "cos(sin(phase))"), "return to all functions before undo");
   await undo(source);
   await waitFor(async () => await contains(view, "0.01") && run("return document.querySelector('#scope').options.length === 2"), "original wave restored");
   if (await run("return !document.querySelector('#inspector').hidden")) await click("#details");
@@ -434,6 +436,7 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   await click(".code-card [aria-label='Collapse preview']");
   await waitFor(() => view.evaluate("!document.querySelector('.code-card pre')"), "collapse preview");
   await click(".code-card [aria-label='Remove preview']");
+  await waitFor(() => view.evaluate("!document.querySelector('.code-card')"), "remove preview before fitting");
   await click("#fit");
   const drop = canceled => run(`
     const row = document.querySelector('[data-item=sin]');
@@ -887,6 +890,143 @@ async function exerciseInspector(view, wave, original) {
   console.log("SHADER_GRAPH_INSPECTOR passed source location, reset, apply, undo and keyboard focus");
 }
 
+async function exerciseSubgraphs(view, wave, original) {
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+  const wait = (condition, title) => waitFor(() => run("return !document.querySelector('#status').textContent.includes('Updating') && (" + condition + ")"), title);
+  const dialog = "#subgraph-editor";
+  const action = (selector, name) => run(`
+    const b = [...document.querySelectorAll(${JSON.stringify(selector + " button")})].find(b => b.textContent === ${JSON.stringify(name)});
+    if (!b) throw Error("Missing " + ${JSON.stringify(name)});
+    b.click();
+  `);
+  const field = (label, value) => run(`document.querySelector('#subgraph-editor [aria-label="${label}"]').value = ${JSON.stringify(value)}`);
+  const confirm = async snippet => {
+    const before = wave.getText();
+    await action(dialog, "Preview");
+    await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes(${JSON.stringify(snippet)})`, "preview " + snippet);
+    assert.equal(wave.getText(), before);
+    await action(dialog, "Apply to GLSL");
+    await waitFor(() => wave.getText().includes(snippet), "apply " + snippet);
+  };
+  const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "subgraphs.glsl"), "utf8");
+  const base = wave.version;
+  await replace(wave, original.toString(), source);
+  await clickNode(view, "signalA(x)", "function_call");
+  await run(`document.querySelector('.node[data-label="cos(y)"]').dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }))`);
+  await wait("document.querySelector('#selection-count').textContent === '2 selected'", "select both call results");
+  await click("#edit-selection");
+  await click('[data-key="extract"]');
+  await field("Function name", "waves");
+  await confirm("float waves(float x, float y, out float tuaOut1)");
+  await clickNode(view, "waves(x, y, b)", "function_call");
+  await wait("document.querySelectorAll('.node[aria-pressed=true] .out').length === 2", "two result sockets");
+  assert.equal(await run("return document.querySelectorAll('[data-family^=\"Subgraph \"]').length"), 0);
+  await run(`if (document.querySelector("#inspector").hidden) document.querySelector("#details").click()`);
+  await action("#inspector-body", "Add linked instance");
+  await confirm("float tuaResult1 = waves(x, y, tuaOutput1);");
+  await clickNode(view, "waves(x, y, tuaOutput1)", "function_call");
+  await action("#inspector-body", "Edit interface");
+  await field("Name of x", "y");
+  await action(dialog, "Preview");
+  await wait("!!document.querySelector('#subgraph-editor [role=alert]')?.textContent", "reject duplicate input");
+  assert.equal(wave.version, base + 3);
+  await field("Name of x", "phase");
+  await confirm("float waves(float phase, float y, out float tuaOut1)");
+  await wait(`document.querySelectorAll('[data-family="Subgraph input"]').length === 2 && document.querySelectorAll('[data-family="Subgraph output"]').length === 2`, "helper boundary cards");
+  await click("#subgraph-path button");
+  await clickNode(view, "waves(x, y, tuaOutput1)", "function_call");
+  await click('.node[aria-pressed=true] .drill');
+  await clickNode(view, "signalA(phase)", "function_call");
+  await click('.node[aria-pressed=true] .drill');
+  await wait("document.querySelectorAll('#subgraph-path button').length === 2", "nested path");
+  await click("#subgraph-path button:last-of-type");
+  await wait(`document.querySelector('.node[aria-pressed=true]')?.dataset.label === "signalA(phase)"`, "return to nested call");
+  await click("#subgraph-path button");
+  await wait(`document.querySelector('.node[aria-pressed=true]')?.dataset.label === "waves(x, y, tuaOutput1)"`, "return to second instance");
+  await replace(wave, "cos(y)", "sin(y)");
+  await wait(`!!document.querySelector('.node[data-label="sin(y)"]')`, "shared definition refreshed");
+  await clickNode(view, "waves(x, y, tuaOutput1)", "function_call");
+  await action("#inspector-body", "Detach instance");
+  await field("Function name", "privateWaves");
+  await confirm("privateWaves(x, y, tuaOutput1)");
+  await replace(wave, "tuaPrivate1(phase)", "tuaPrivate1(phase) * 0.75");
+  await wait(`!!document.querySelector('.node[data-label="0.75"]')`, "private gain refreshed");
+  await run(`
+    const port = document.querySelector('.node[data-label="privateWaves(x, y, tuaOutput1)"] [aria-label^="Return · output"]');
+    port.focus();
+    port.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const rows = [...document.querySelectorAll("#wire-menu[open] section button")];
+    const blue = rows.find(b => b.textContent.startsWith("Connect · ") && b.textContent.endsWith(" · Z"));
+    if (!blue) throw Error("Missing blue input " + rows.map(b => b.textContent).join(", "));
+    blue.click();
+  `);
+  await waitFor(() => wave.getText().includes("vec4(a, b, tuaResult1, 1.0)"), "wire the detached result to blue");
+  await wait(`!!document.querySelector('.node[data-label="vec4(a, b, tuaResult1, 1.0)"]')`, "result wire refreshed");
+  await clickNode(view, "privateWaves(x, y, tuaOutput1)", "function_call");
+  assert(wave.getText().includes("float a = signalA(phase);"));
+  assert.equal(wave.getText().split("extern number time;").length, 2);
+  if (process.env.TUA_TEST_M5_OUTPUT) await fs.writeFile(process.env.TUA_TEST_M5_OUTPUT, wave.getText());
+  await click('.node[aria-pressed=true] .drill');
+  await wait("document.querySelector('#subgraph-path strong')?.textContent === 'privateWaves'", "detached definition");
+  if (process.env.TUA_TEST_M5_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M5_SCREENSHOT);
+  // Open only the edited bytes under a fresh URI, with no layout or view state.
+  const copy = vscode.Uri.joinPath(wave.uri, "..", "reopened.glsl");
+  const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
+  await fs.writeFile(copy.fsPath, wave.getText());
+  await vscode.commands.executeCommand("vscode.openWith", copy, "tua.shaderGraph", vscode.ViewColumn.Three);
+  const reopened = await graphViews("privateWaves(x, y, tuaOutput1)");
+  try {
+    assert(await contains(reopened[0], "waves(x, y, b)"));
+    assert.equal(await reopened[0].evaluate(`document.querySelectorAll('.node[data-label="privateWaves(x, y, tuaOutput1)"] .out').length`), 2);
+    assert.equal(await fs.readFile(copy.fsPath, "utf8"), wave.getText());
+  } finally {
+    for (const item of reopened) item.browser.dispose();
+    const tab = vscode.window.tabGroups.all.flatMap(g => g.tabs).find(t => t.input?.uri?.fsPath === copy.fsPath);
+    if (tab) await vscode.window.tabGroups.close(tab);
+    await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
+  }
+  await click("#subgraph-path button");
+  await run(`if (document.querySelector("#palette").hidden) document.querySelector("#show-palette").click()`);
+  await click('[data-item="custom"]');
+  await field("Helper GLSL", "float tuaCurve1(float x){return tuaCurve1(x);}");
+  await action(dialog, "Preview");
+  await wait("!!document.querySelector('#subgraph-editor [role=alert]')?.textContent", "reject recursion");
+  await field("Helper GLSL", "float tuaCurve1(float x){return cos(x);}");
+  await confirm("float tuaCurve1(float x)");
+  await wait("document.querySelector('#subgraph-path strong')?.textContent === 'tuaCurve1'", "custom helper");
+  await click("#subgraph-path button");
+  await run(`
+    const row = document.querySelector('[data-item="call:tuaCurve1"]');
+    const pane = document.querySelector(".react-flow__pane");
+    const dataTransfer = new DataTransfer();
+    for (const [target, type] of [[row, "dragstart"], [pane, "dragover"], [pane, "drop"], [row, "dragend"]]) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+  `);
+  await confirm("float tuaResult2 = tuaCurve1(0.0);");
+  await clickNode(view, "tuaCurve1(0.0)", "function_call");
+  await action("#inspector-body", "Edit interface");
+  await run(`
+    const role = document.querySelector('#subgraph-editor [aria-label="Role of x"]');
+    role.value = "control";
+    role.dispatchEvent(new Event("change"));
+  `);
+  await field("Default for x", "0.625");
+  await confirm("tuaCurve1(0.625)");
+  await wait("document.querySelector('#subgraph-path strong')?.textContent === 'tuaCurve1'", "control annotation reopened");
+  assert(wave.getText().includes("float /*tua:control=0.625*/ x"));
+  await click("#subgraph-path button");
+  await click("#show-palette");
+  await click("#close-inspector");
+  const changes = wave.version - base;
+  assert.equal(changes, 11);
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M5 edit");
+  console.log("SHADER_GRAPH_M5 passed extraction, linked ports, interface preview, nested return, detachment, custom helper and undo");
+}
+
 async function exerciseControls(view, wave, original) {
   const run = code => view.evaluate("(() => {" + code + "})()");
   const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
@@ -1032,6 +1172,12 @@ async function verifyShaderGraph(fixtures) {
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
     await exerciseInspector(first, wave, original);
+    try {
+      await exerciseSubgraphs(first, wave, original);
+    } catch (error) {
+      console.log("SHADER_M5_FAILURE", await first.evaluate("JSON.stringify(['#status','#subgraph-editor','#subgraph-path','#selection-count','#inspector-body'].map(s => document.querySelector(s)?.innerText.slice(0,400)))"));
+      throw error;
+    }
     try {
       await exerciseControls(first, wave, original);
     } catch (error) {

@@ -56,12 +56,12 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const from = useConnection(connection => connection.fromNode?.id);
   const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
-  const output = Boolean(isConnectable && (node.socket?.input || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const output = Boolean(isConnectable && (node.socket?.input || data.helperOwner != null && node.kind === "parameter_declaration" || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
   const outputLabel = data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
     style={{ "--accent": palette[category] }} data-node={node.id} data-kind={node.kind}
-    data-family={data.family} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
+    data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     aria-label={actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
     title={node.label}
@@ -73,7 +73,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        if (node.callee != null) actions.openFunction(node.callee);
+        if (node.callee != null) actions.openFunction(node.callee, node);
         else if (event.currentTarget.querySelector(".scalar")) event.currentTarget.querySelector(".scalar").focus();
         else actions.inspect(node);
       } else actions.keyboard(event, node, index);
@@ -85,7 +85,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     <div className="caption">{data.family || category}
       {data.callee ? <button className="nodrag drill" aria-label={"Open subgraph " + title}
         onDoubleClick={event => event.stopPropagation()}
-        onClick={event => { event.stopPropagation(); actions.openFunction(node.callee); }}>Open ↗</button>
+        onClick={event => { event.stopPropagation(); actions.openFunction(node.callee, node); }}>Open ↗</button>
         : <span>L{line}</span>}
     </div>
     <strong>{title}{collapsed ? " ▸" : ""}</strong>
@@ -129,7 +129,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         onChange={e => actions.values(node, [e.currentTarget.checked ? "1.0" : "0.0"], documentVersion)} /> 0 / 1 mask
     </label>}
     {data.outputs ? data.outputs.map((port, i) => <React.Fragment key={port.id}>
-      <span className="out" style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
+      <span className="out" title={port.label ? port.label + " · " + port.type : port.type} style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
       <Handle type="source" id={port.id} position={Position.Right} style={{ top: portY + 26 * i }}
         isConnectable={output} isConnectableEnd={false}
         {...socketProps(actions, node, "output", port.id, port.label || title, port.type, output)} />
@@ -155,9 +155,9 @@ export function createCanvas(element, actions) {
   let pendingReveal;
   let activeId;
   let mounted = false;
-  function focus(id, center) {
+  function focus(id, center, moveFocus = true) {
     const button = element.querySelector('[data-node="' + CSS.escape(id) + '"]');
-    button?.focus({ preventScroll: true });
+    if (moveFocus) button?.focus({ preventScroll: true });
     if (!api) return;
     const rect = button?.getBoundingClientRect();
     const bounds = element.getBoundingClientRect();
@@ -166,7 +166,7 @@ export function createCanvas(element, actions) {
       const node = api.getNode(id);
       if (!node) return;
       api.setCenter(node.position.x + node.width / 2, node.position.y + node.height / 2, { zoom: api.getZoom() });
-      if (!button) requestAnimationFrame(() => {
+      if (!button && moveFocus) requestAnimationFrame(() => {
         if (activeId === id) element.querySelector('[data-node="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
       });
     }
@@ -238,6 +238,14 @@ export function createCanvas(element, actions) {
   return {
     items: () => model?.nodes || [],
     refreshPreview: () => render(false),
+    preserveOrigin(resize) {
+      const before = element.getBoundingClientRect();
+      resize();
+      const after = element.getBoundingClientRect();
+      if (!api || (before.left === after.left && before.top === after.top)) return;
+      const { x, y, zoom } = api.getViewport();
+      api.setViewport({ x: x + before.left - after.left, y: y + before.top - after.top, zoom });
+    },
     point(clientX, clientY) {
       const bounds = element.getBoundingClientRect();
       return api?.screenToFlowPosition({
@@ -282,7 +290,7 @@ export function createCanvas(element, actions) {
     zoomIn: () => api?.zoomIn(),
     zoomOut: () => api?.zoomOut(),
     reset: () => api?.zoomTo(1),
-    center: id => focus(id, true),
+    center: (id, moveFocus) => focus(id, true, moveFocus),
     fit: () => api?.fitView({ padding: 0.12, maxZoom: 1.1 }),
   };
 }

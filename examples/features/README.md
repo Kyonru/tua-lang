@@ -258,3 +258,11 @@ For a finished version, open [wave-subgraph.glsl](src/assets/wave-subgraph.glsl)
 with Shader Graph. Choose **Open ↗** on either `tuaGain` call and edit `0.75`.
 To run it in the same ShaderScan example, change the asset path in
 [shaders.tua](src/shaders.tua) to `assets/wave-subgraph.glsl`.
+
+For two results, load [subgraphs.glsl](src/assets/subgraphs.glsl) in the
+same example. Click `signalA(x)`, Shift-click `cos(y)` and choose **… →
+Extract selection**. Name the helper `waves` and preview its return and
+`out` parameter. Apply, select the call and choose **Add linked instance**.
+Wire the new return to the blue channel of the final `vec4`. Use **Detach
+instance** on that second call, open its private helper and change the gain.
+The two calculations still share the `time` extern.

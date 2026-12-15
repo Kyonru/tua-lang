@@ -315,11 +315,53 @@ its definition. Choose **← All GLSL** to return. Drag **tuaGain** from the
 palette to `20.0` to reuse the same helper. Both calls follow edits to its
 body, even after reopening the shader without layout metadata.
 
-The palette can wrap supported float expressions in assignments and returns.
-It can reuse earlier, unambiguous top-level helpers with one plain `float`
-parameter and a `float` result. Other functions are available for navigation
-and source editing. Use the Inspector for multi-input extraction, unsupported
-types, or shaders with directives beyond the language pragma.
+### Extract a helper with multiple results
+
+Open `examples/features/src/assets/subgraphs.glsl` in Shader Graph. Click
+`signalA(x)`, then Shift-click `cos(y)`. Choose **… → Extract selection**,
+name the helper `waves` and choose **Preview**. Check the new signature
+and both local variables before choosing **Apply to GLSL**.
+
+```glsl
+float waves(float x, float y, out float tuaOut1)
+{
+    float a = signalA(x);
+    float b = cos(y);
+    tuaOut1 = b;
+    return a;
+}
+```
+
+The first result initializes `a` at the call site. The second writes `b`
+through an `out` argument. You can wire either result into a later statement
+in the same block. The generated GLSL calls the helper once. Use **Open ↗**
+to see the helper's input and output cards. Follow a nested call and choose
+a breadcrumb to return to the same instance.
+
+- Select the call and choose **Inspector → Add linked instance**. Supply
+  values in scope before the caller's final return. You can also drag the
+  helper from the palette onto the canvas to choose a caller and arguments.
+  The new result locals are available to wire after you confirm the preview.
+  All instances follow edits to their shared definition.
+- Use **Edit interface** to rename the helper or a port. A float or bool
+  control stores its reset value in a GLSL comment such as
+  `float /*tua:control=0.5*/ amount`. Each call still passes an explicit
+  value. Review all calls before applying a type, role or default change.
+  Tua refuses changes that would discard a connected expression or require
+  guessing which overload to update.
+- Choose **Detach instance** to give one call its own definition and
+  private copies of its helper dependencies. Externs stay shared.
+- Choose **Palette → Custom GLSL function** to insert one named definition.
+  Preview checks syntax, typed expressions, dependencies and returns. Fix
+  reported problems before applying. Run the shader in LÖVE to check it
+  against your target graphics driver.
+
+Structured edits support straight-line expressions and consecutive local
+declarations with known types. Helpers use a typed return and optional
+single-write `out` parameters. Keep overloads, `inout`, early exits,
+ambiguous mutations and conditional compilation in GLSL. The graph still
+offers source editing. The existing single-float palette shortcut can wrap
+an input in an earlier helper with one plain float parameter and result.
 
 ## Split shader source across files
 

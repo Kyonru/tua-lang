@@ -404,3 +404,24 @@ test("only an exact preset helper supplies bounds and explicit reset values", ()
   assert.equal(read(preset.helper + " /* custom */"), undefined);
   assert.equal(checked("24.123456"), "24.123456");
 });
+
+test("helper boundaries stay scoped and consumers use the matching result handle", () => {
+  const nodes = [
+    { id: "def", kind: "function_definition", function: { name: "pair", helper: true, output: "float",
+      inputs: ["v", "other"], ports: [{ name: "v", type: "float", role: "input" }, { name: "other", type: "float", role: "out" }] } },
+    { id: "v", parent: 0, kind: "parameter_declaration", socket: { owner: 0 }, parameterIndex: 0 },
+    { id: "return", parent: 0, kind: "return_statement" },
+    { id: "read", parent: 2, kind: "identifier", parameterIndex: 0 },
+    { id: "call", kind: "function_call", callee: 0, results: [{ label: "Return", type: "float" }, { label: "other", type: "float" }] },
+    { id: "consumer", kind: "return_statement" },
+    { id: "other", parent: 5, kind: "identifier", resultSource: [4, 1] },
+  ];
+  const project = scope => projectFlow({ nodes, scope, layout: { positions: {}, collapsed: [] } });
+  const all = project();
+  assert(!all.nodes.some(n => n.data.helperOwner != null));
+  assert.deepEqual(all.nodes.find(n => n.id === "call").data.outputs.map(o => o.id), ["out", "result1"]);
+  assert(all.edges.some(e => e.source === "call" && e.sourceHandle === "result1" && e.target === "consumer"));
+  const focused = project(0);
+  assert.deepEqual(focused.nodes.map(n => n.data.family), ["Subgraph input", "Subgraph output"]);
+  assert.deepEqual(focused.edges.map(e => [e.source, e.target]), [["v", "return"]]);
+});

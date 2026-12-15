@@ -67,7 +67,7 @@ function accepts(node, key, nodes) {
 
 function paletteGroups(helpers, filter) {
   const groups = [];
-  if (filter !== "effects") groups.push(["Subgraphs", [["extract", "Create subgraph"], ...helpers]], ...categories);
+  if (filter !== "effects") groups.push(["Subgraphs", [["extract", "Create subgraph"], ["custom", "Custom GLSL function", "ƒ"], ...helpers]], ...categories);
   if (filter !== "nodes") {
     for (const [name, rows] of effects) {
       // A preset family can have the same name as an operation category.
@@ -122,6 +122,14 @@ function createPalette(graph, getState, send, report, point, place) {
       place(key, { boundary: nodes[output.parent] }, version);
       return;
     }
+    const { selection, subgraphs } = getState();
+    if (key === "custom" || (key === "extract" && (selection.size > 1 || target?.floatOwner == null))) {
+      return subgraphs.open(key, target);
+    }
+    if (key.startsWith("call:") && !accepts(target, key, nodes)) {
+      const helper = nodes.find(n => n.function?.name === key.slice(5));
+      if (helper?.function.helper) return subgraphs.open("instance", helper);
+    }
     if (!accepts(target, key, nodes)) {
       if (key.startsWith("sample:")) return report("Select a two-input Texel card or drag the preset onto one.");
       return report(key === "constant" ? "Select a scalar literal in a simple statement."
@@ -168,7 +176,7 @@ function createPalette(graph, getState, send, report, point, place) {
     }
     if (panel.hidden) return;
     const query = search.value.trim().toLowerCase();
-    const helpers = nodes.filter(node => node.function?.reusable)
+    const helpers = nodes.filter(node => node.function?.helper || node.function?.reusable)
       .map(node => ["call:" + node.function.name, node.function.name, "ƒ"]);
     const groups = paletteGroups(helpers, context ? "nodes" : filter);
     for (const item of filters) item.setAttribute("aria-pressed", String(item.dataset.filter === filter));
@@ -298,7 +306,7 @@ function createPalette(graph, getState, send, report, point, place) {
   graph.addEventListener("dragover", event => {
     if (!drag) return;
     event.preventDefault();
-    const free = onPane(event) && placeable.has(drag.key);
+    const free = onPane(event) && (placeable.has(drag.key) || drag.key.startsWith("call:"));
     event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
     if (free) {
       ghost.textContent = "+ " + drag.name;
@@ -313,6 +321,7 @@ function createPalette(graph, getState, send, report, point, place) {
     const { key, version } = drag;
     endDrag();
     if (event.dataTransfer.getData("text/x-tua-shader-node") !== key) return;
+    if (onPane(event) && key.startsWith("call:")) return use(key, undefined, version);
     if (onPane(event) && placeable.has(key)) {
       place(key, point(event.clientX, event.clientY), version);
       return;

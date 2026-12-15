@@ -156,6 +156,9 @@ class Drafts {
 }
 
 function sourceOutputs(node) {
+  if (node?.results?.length) return node.results.map((port, i) => ({
+    id: i ? "result" + i : "out", type: port.type, label: port.label,
+  }));
   const type = node?.socket?.type || node?.uniform?.type || node?.wire?.scalar;
   if (!type) return [];
   const ports = [{ id: "out", type: type === "number" ? "float" : type }];

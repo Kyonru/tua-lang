@@ -197,7 +197,7 @@ class ShaderGraphDocument {
     }));
     for (const [panel, state] of this.panels) {
       state.preview = undefined;
-      state.parameter = state.bridge = state.removal = undefined;
+      state.parameter = state.bridge = state.removal = state.subgraph = undefined;
       this.post(panel, { type: "pending", edits });
     }
     this.schedule();
@@ -394,7 +394,7 @@ class ShaderGraphDocument {
     }
     if (message.type === "selectionChanged") {
       state.selection = message.selection;
-      state.parameter = state.removal = undefined;
+      state.parameter = state.removal = state.subgraph = undefined;
       return;
     }
     const version = message.documentVersion;
@@ -402,6 +402,47 @@ class ShaderGraphDocument {
       throw new Error("The shader changed. Select the node again.");
     }
     const node = this.currentNodes.find(node => node.id === message.id);
+    if (message.type === "subgraph") {
+      if (message.selection !== state.selection) throw Error("The selection changed. Try again.");
+      const client = this.getClient();
+      if (!client) throw Error("Tua language server is unavailable.");
+      const review = state.subgraph = { client };
+      const patch = await client.sendRequest("tua/shaderGraphEdit", {
+        ...this.params(version), node: node?.id, action: "subgraph", subgraph: message.subgraph,
+      });
+      if (state.subgraph !== review || !this.panels.has(panel)) return;
+      if (patch.documentVersion !== version || client !== this.getClient() || this.document.version !== version) {
+        throw Error("The shader changed. Preview the edit again.");
+      }
+      const token = randomBytes(12).toString("hex");
+      const caller = this.currentNodes.find(n => n.id === message.subgraph.target)?.function?.name;
+      Object.assign(review, { patch, token, subgraph: { ...message.subgraph, caller } });
+      // Keep the exact patch for apply, but show complete lines and include
+      // every existing call in an interface review, even unchanged arguments.
+      const range = vscodeRange(patch.range);
+      let last = range.end.line;
+      if (message.subgraph.kind === "interface" && node) {
+        const owner = node.callee ?? this.currentNodes.indexOf(node);
+        for (const item of this.currentNodes) {
+          if (item.callee === owner) last = Math.max(last, item.range.end.line);
+        }
+      }
+      const prefix = this.document.lineAt(range.start.line).text.slice(0, range.start.character);
+      const suffix = this.document.getText(new vscode.Range(range.end, this.document.lineAt(last).range.end));
+      this.post(panel, { type: "subgraphPreview", documentVersion: version, request: message.request,
+        token, oldText: prefix + patch.oldText + suffix, newText: prefix + patch.newText + suffix });
+      return;
+    }
+    if (message.type === "confirmSubgraph") {
+      const review = state.subgraph;
+      state.subgraph = undefined;
+      if (!review?.patch || review.token !== message.token || review.client !== this.getClient()) {
+        throw Error("Preview the subgraph edit again.");
+      }
+      await this.apply(panel, review.patch);
+      this.post(panel, { type: "paletteApplied", documentVersion: version + 1, subgraph: review.subgraph });
+      return;
+    }
     if (["parameter", "confirmParameter", "textures"].includes(message.type)) {
       return parameterMessage(this, panel, state, node, message);
     }

@@ -19,6 +19,11 @@ function derive({ nodes, values, sourceText }) {
     args.set(node.parent, index + 1);
     const call = nodes[nodes[node.parent].parent];
     const fn = nodes[call?.callee];
+    const port = fn?.function?.ports?.[index];
+    if (port?.role === "control" && (node.numeric || node.kind === "bool_literal")) {
+      node.recipe = { label: fn.function.name + " · " + port.name, reset: port.default };
+      continue;
+    }
     const recipe = recipes.get(fn?.function?.name);
     const key = fn?.function?.inputs[index];
     if (!recipe || !Object.hasOwn(recipe.controls, key)

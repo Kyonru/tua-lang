@@ -172,7 +172,12 @@ your search. **Replace shader** replaces the whole file
 in one undoable edit. Adjust the controls on the card and use **Open ↗** to
 edit its helper function. Press **Shift+A** to search the node palette and wrap a
 selected float expression. Choose **Create subgraph** to extract a reusable
-GLSL helper and **Subgraphs** to navigate functions. Use VS Code undo and redo
+GLSL helper and **Subgraphs** to navigate functions. Shift-click consecutive
+local initializers and choose **… → Extract selection** for typed inputs and
+multiple results. The Inspector lets you preview an interface change, add a
+linked call or detach one call with its dependencies. Follow breadcrumbs back
+to the exact instance. **Palette → Custom GLSL function** checks a definition
+before inserting it. Use VS Code undo and redo
 for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua-lang/shaders/#edit-a-shader-in-shader-graph)
 
 ## Optional setup

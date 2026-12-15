@@ -28,7 +28,7 @@ function endpoints(entries) {
     const draft = node.op;
     const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
     const stage = draft?.stage || node.socket?.stage || "any";
-    if (draft || node.socket?.input || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
+    if (draft || node.socket?.input || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
       for (const port of draft?.outputs || channels || sourceOutputs(node).slice(0, 1)) {
         outputs.set(node.id + ":" + port.id, { node, port, stage, sourceIndex, name: name + " · " + (port.label || port.type) });
       }
@@ -57,7 +57,8 @@ function compatible(a, b, bridge = false) {
   if (a.node.op) return true;
   if (a.node.uniform) return a.sourceIndex < dst.owner && !a.node.uniform.shadowed.includes(dst.owner);
   const src = a.node.socket;
-  return !!(src?.input && src.block === dst.block && src.statement <= dst.statement
+  if (a.node.results?.length && src?.statement >= dst.statement) return false;
+  return !!((src?.input || a.node.kind === "parameter_declaration" && src) && src.block === dst.block && src.statement <= dst.statement
     && (a.node.end <= b.node.start || b.node.end <= a.node.start));
 }
 
