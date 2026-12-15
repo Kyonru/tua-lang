@@ -219,6 +219,11 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --tiles` to see four rows of rotated sprites.
+Open `src/assets/color-tiles.glsl` in Shader Graph and follow **Cell Index**
+to **Random Color**. Try changing **Angle Deg** from 15 to 45, then save
+and rebuild to rotate the sprites without changing their backgrounds.
+
 Run `tua build` and `love build --billboard` to project the player sprite.
 Open `src/assets/billboard.glsl` in Shader Graph and follow the Mask wire
 from **Billboard UV** to **Sprite Texture Sample**. Try changing **Rotate

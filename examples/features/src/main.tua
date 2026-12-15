@@ -1,6 +1,13 @@
 -- Run only the animated shader example with love build --wave.
 local waveDemo = false
 for _, option in ipairs(arg or {}) do
+  if option == "--tiles" then
+    local tiles = require("shaders")
+    love.load = tiles.load_tiles
+    love.update = tiles.update
+    love.draw = tiles.draw
+    return { shaders = tiles }
+  end
   if option == "--billboard" then
     local billboard = require("shaders")
     love.load = billboard.load_billboard

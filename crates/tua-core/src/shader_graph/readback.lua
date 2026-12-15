@@ -88,6 +88,37 @@ local function checkSpatial()
     print("Spatial sprite and independent atlas readback passed")
 end
 
+local function checkTiles()
+    local source = [==[-- TILES]==]
+    for _, mobile in ipairs({false, true}) do
+        local valid, message = love.graphics.validateShader(mobile, source)
+        assert(valid, message)
+    end
+    -- A transparent sprite exposes the per-cell background. The zero
+    -- seed yields the lower HSV bound, independent of the GPU's sine.
+    local sprite = love.graphics.newImage(love.image.newImageData(16, 16))
+    local canvas = love.graphics.newCanvas(16, 16)
+    love.graphics.setCanvas(canvas)
+    love.graphics.setShader(love.graphics.newShader(source))
+    love.graphics.draw(sprite)
+    love.graphics.setShader()
+    love.graphics.setCanvas()
+    local pixels = canvas:newImageData()
+    local r, g, b, a = pixels:getPixel(0, 0)
+    assert(math.abs(r - 0.375) < 0.005 and math.abs(g - 0.16875) < 0.005 and b == g and a == 1)
+    local varied = false
+    for y = 0, 15 do
+        for x = 0, 15 do
+            local rr, gg, bb = pixels:getPixel(x, y)
+            local cr, cg, cb = pixels:getPixel(x - x % 4, y - y % 4)
+            assert(rr == cr and gg == cg and bb == cb, "color changed within a tile")
+            varied = varied or rr ~= r or gg ~= g or bb ~= b
+        end
+    end
+    assert(varied, "all tiles had the same seed")
+    print("Seeded tile backgrounds passed")
+end
+
 local function check()
     local white = love.image.newImageData(1, 1)
     white:setPixel(0, 0, 1, 1, 1, 1)
@@ -96,6 +127,7 @@ local function check()
     love.graphics.setBlendMode("replace", "premultiplied")
     checkLayers()
     checkSpatial()
+    checkTiles()
     local failures = 0
     for _, case in ipairs(cases) do
         local name, expected, source = unpack(case)

@@ -327,3 +327,36 @@ fn tuple_edits_validate_arity_literals_and_stage_bindings_before_emission() {
     rotation["nodes"][0]["values"] = json!({"uv":"1.0 0.0"});
     assert!(apply(PIXEL, "uv", rotation).is_err());
 }
+
+#[test]
+fn color_tiles_example_recovers_seed_wire_and_editable_angle() {
+    let source = include_str!("../../../../examples/features/src/assets/color-tiles.glsl");
+    let graph = shader_graph(source, None).unwrap();
+    let calls = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, n)| {
+            n.socket?;
+            Some((graph.nodes[n.callee?].function.as_ref()?.operation?, index))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        calls.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [
+            "tilingSymmetry",
+            "randomColor",
+            "complexMultiply",
+            "quaternionFromAngleAxis",
+            "quaternionRotateVector"
+        ]
+    );
+    assert!(graph
+        .nodes
+        .iter()
+        .any(|n| n.result_source == Some((calls[0].1, 1)) && &source[n.bytes.clone()] == "cell"));
+    assert_eq!(
+        apply(source, "15.0", single("float", "out")).unwrap(),
+        source.replace("15.0", "0.0")
+    );
+}

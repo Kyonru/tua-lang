@@ -592,6 +592,15 @@ maximum alpha-weighted layer depth. Connect an Image extern to Atlas to
 sample a different sheet from the drawn sprite. Use nearest filtering or
 padded tiles to avoid linear filtering across cell boundaries.
 
+### Color tiles example
+
+From `examples/features`, run `tua build` and `love build --tiles`. Open
+`src/assets/color-tiles.glsl` in Shader Graph. **Tiling Symmetry** sends
+its cell index to **Random Color** and local coordinates through **Complex
+Multiply** to scale the sprite. Change **Quaternion From Angle Axis → Angle
+Deg** from 15 to 45 and rebuild after saving. The sprites rotate inside
+their cells while each background keeps its original color.
+
 ### Complex numbers
 
 Use vec2 for (real, imaginary). **Complex Conjugate** flips the imaginary

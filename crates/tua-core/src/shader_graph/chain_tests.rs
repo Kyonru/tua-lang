@@ -363,6 +363,10 @@ fn catalog_love_readback() {
     math::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
+        .replace(
+            "-- TILES",
+            include_str!("../../../../examples/features/src/assets/color-tiles.glsl"),
+        )
         .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))
         .replace(

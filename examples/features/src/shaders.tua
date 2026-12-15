@@ -37,6 +37,12 @@ local function load_billboard()
   shaders:load_shader("wave", "assets/billboard.glsl")
 end
 
+-- Seed each tile with its grid coordinates so its color stays still.
+local function load_tiles()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/color-tiles.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -65,6 +71,7 @@ return {
   load = load,
   load_colors = load_colors,
   load_billboard = load_billboard,
+  load_tiles = load_tiles,
   update = update,
   draw = draw,
 }

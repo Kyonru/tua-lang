@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Try seeded sprite backgrounds and quaternion rotation with `love build --tiles` in the feature tour.
+
 - Edit numeric vector defaults directly on shader drafts and in the Inspector. Copy and paste keep the components together.
 
 - Add five seeded Random nodes with integer ranges, circle and sphere sampling, unit rotations and paired RGB and HSV outputs.
