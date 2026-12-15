@@ -1,7 +1,9 @@
 use std::ops::Range;
 
 use serde_json::{json, Value};
-use tua_core::shader_graph::{shader_graph, shader_graph_edit, GraphAction, ShaderGraphProject};
+use tua_core::shader_graph::{
+    operations, shader_graph, shader_graph_edit, GraphAction, ShaderGraphProject,
+};
 
 use super::protocol::{error_response, response};
 use super::{uri::path_from_uri, LspServer};
@@ -99,6 +101,7 @@ impl LspServer {
                                 "connectable":u.connectable, "shadowed":u.shadowed})),
                             "uniformSource": node.uniform_source,
                             "floatOwner": node.operand.map(|o| o.function),
+                            "socket":node.socket,
                             "wire": node.wire.map(|wire| json!({
                                 "block": wire.block, "statement": wire.statement,
                                 "scalar": wire.scalar, "name": wire.name, "binding": wire.binding
@@ -108,13 +111,17 @@ impl LspServer {
                         })
                     })
                     .collect();
-                json!({
+                let mut result=json!({
                     "documentVersion": version,
                     "nodes": nodes,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
                     "truncated": graph.truncated
-                })
+                });
+                if params.get("includeOperations") == Some(&Value::Bool(true)) {
+                    result["operations"]=json!(operations());
+                }
+                result
             })
         };
         match result {

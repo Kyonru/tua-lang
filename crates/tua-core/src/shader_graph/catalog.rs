@@ -1,0 +1,137 @@
+//! The editor requests this static catalog once. Socket order and IDs also
+//! identify inputs in proposals. Never accept an expression template from UI.
+use serde::Serialize;
+use std::sync::LazyLock;
+
+#[derive(Serialize)]
+pub struct Port {
+    pub id: String,
+    pub label: &'static str,
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    pub default: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct Operation {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub category: &'static str,
+    pub stage: &'static str,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
+    pub constant: bool,
+    pub pure: bool,
+}
+
+pub fn operations() -> &'static [Operation] {
+    static CATALOG: LazyLock<Vec<Operation>> = LazyLock::new(build);
+    &CATALOG
+}
+
+#[rustfmt::skip]
+fn build() -> Vec<Operation> {
+    let mut items = Vec::new();
+    let mut add = |id: &'static str, title, category, stage, inputs: &'static str, outputs: &'static str| {
+        let ports = |spec: &'static str, output: bool| {
+            spec.split(',').filter(|s| !s.is_empty()).map(|s| {
+                let (label, ty) = s.split_once(':').unwrap_or((s, "float"));
+                let (ty, default) = ty.split_once('=').unwrap_or((ty, match ty {
+                    "Image" => "sprite",
+                    "mat4" => "identity",
+                    _ => "0.0",
+                }));
+                Port {
+                    id: if output && !spec.contains(',') { "out".into() } else { label.replace(' ', "").to_ascii_lowercase() },
+                    label, ty, default,
+                }
+            }).collect()
+        };
+        items.push(Operation {
+            id, title, category, stage, inputs: ports(inputs,false), outputs: ports(outputs,true),
+            constant: id == "float" || id.ends_with("Constant"),
+            pure: !matches!(id, "sampleTexture" | "textureColor"),
+        });
+    };
+    // Each input has a stable name, an optional type and a scalar default
+    // (broadcast for vectors). Pixel and vertex inputs bind by signature.
+    add("float", "Float Constant", "Inputs", "any", "Value", "Value");
+    add("sin", "Sine", "Trigonometry", "any", "Angle", "Sine");
+    add("cos", "Cosine", "Trigonometry", "any", "Angle", "Cos");
+    add("sprite", "Sprite Image", "Inputs", "pixel", "", "Image:Image");
+    add("textureColor", "Texture Color", "Inputs", "pixel", "", "RGBA:vec4");
+    add("textureCoords", "Texture Coords", "Inputs", "pixel", "", "UV:vec2");
+    add("screenCoords", "Screen Coords", "Inputs", "pixel", "", "XY:vec2");
+    add("vertexColor", "Vertex Color", "Inputs", "pixel", "", "RGBA:vec4");
+    add("vec2Constant", "Vec2", "Inputs", "any", "X,Y", "XY:vec2");
+    add("vec3Constant", "Vec3", "Inputs", "any", "X,Y,Z", "XYZ:vec3");
+    add("vec4Constant", "Vec4", "Inputs", "any", "R,G,B,A:float=1.0", "RGBA:vec4");
+    add("add", "Add", "Math", "any", "A,B", "Out");
+    add("subtract", "Subtract", "Math", "any", "A,B", "Out");
+    add("multiply", "Multiply", "Math", "any", "A,B:float=1.0", "Out");
+    add("divide", "Divide", "Math", "any", "A,B:float=1.0", "Out");
+    add("pow", "Power", "Math", "any", "Base,Exp:float=1.0", "Out");
+    add("clamp", "Clamp", "Math", "any", "Val,Min,Max:float=1.0", "Out");
+    add("mix", "Lerp", "Math", "any", "A,B,T", "Out");
+    add("step", "Step", "Math", "any", "Edge,X", "Out");
+    add("smoothstep", "Smoothstep", "Math", "any", "Edge0,Edge1:float=1.0,X", "Out");
+    add("tan", "Tan", "Math", "any", "X", "Out");
+    add("abs", "Abs", "Math", "any", "X", "Out");
+    add("fract", "Fract", "Math", "any", "X", "Out");
+    add("floor", "Floor", "Math", "any", "X", "Out");
+    add("ceil", "Ceil", "Math", "any", "X", "Out");
+    add("round", "Round", "Math", "any", "X", "Out");
+    add("sign", "Sign", "Math", "any", "X", "Out");
+    add("min", "Min", "Math", "any", "A,B", "Out");
+    add("max", "Max", "Math", "any", "A,B", "Out");
+    add("mod", "Modulo", "Math", "any", "A,B:float=1.0", "Out");
+    add("negate", "Negate", "Math", "any", "X", "Out");
+    add("saturate", "Saturate", "Math", "any", "X", "Out");
+    add("remap", "Remap", "Math", "any", "Value,In Min,In Max:float=1.0,Out Min,Out Max:float=1.0", "Out");
+    add("sqrt", "Sqrt", "Math", "any", "X", "Out");
+    add("log", "Log", "Math", "any", "X:float=1.0", "Out");
+    add("exp", "Exp", "Math", "any", "X", "Out");
+    add("atan2", "Atan2", "Math", "any", "Y,X", "Angle");
+    add("combine2", "Combine2", "Vector", "any", "X,Y", "XY:vec2");
+    add("combine3", "Combine3", "Vector", "any", "X,Y,Z", "XYZ:vec3");
+    add("combine4", "Combine4", "Vector", "any", "R,G,B,A:float=1.0", "RGBA:vec4");
+    add("combineRGB", "Combine RGB", "Vector", "any", "R,G,B", "RGB:vec3");
+    add("split4", "Split Vec4", "Vector", "any", "RGBA:vec4", "R,G,B,A");
+    add("splitRGB", "Split RGB", "Vector", "any", "RGB:vec3", "R,G,B");
+    add("splitVec2", "Split Vec2", "Vector", "any", "XY:vec2", "X,Y");
+    add("splitVec3", "Split Vec3", "Vector", "any", "XYZ:vec3", "X,Y,Z");
+    add("swizzleVec2", "Swizzle Vec2", "Vector", "any", "XY:vec2", "XY:vec2,YX:vec2");
+    add("normalize", "Normalize", "Vector", "any", "Vec:vec4=1.0", "Vec:vec4");
+    add("length", "Length", "Vector", "any", "Vec:vec4", "Len");
+    add("dot", "Dot", "Vector", "any", "A:vec4,B:vec4", "Out");
+    add("distanceVec2", "Distance Vec2", "Vector", "any", "A:vec2,B:vec2", "Dist");
+    add("lengthVec2", "Length Vec2", "Vector", "any", "XY:vec2", "Len");
+    add("normalizeVec2", "Normalize Vec2", "Vector", "any", "XY:vec2=1.0", "XY:vec2");
+    add("dotVec2", "Dot Vec2", "Vector", "any", "A:vec2,B:vec2", "Dot");
+    add("addVec2", "Add Vec2", "Vector", "any", "A:vec2,B:vec2", "XY:vec2");
+    add("addVec3", "Add Vec3", "Vector", "any", "A:vec3,B:vec3", "XYZ:vec3");
+    add("addVec4", "Add Vec4", "Vector", "any", "A:vec4,B:vec4", "RGBA:vec4");
+    add("subtractVec2", "Subtract Vec2", "Vector", "any", "A:vec2,B:vec2", "XY:vec2");
+    add("subtractVec3", "Subtract Vec3", "Vector", "any", "A:vec3,B:vec3", "XYZ:vec3");
+    add("subtractVec4", "Subtract Vec4", "Vector", "any", "A:vec4,B:vec4", "RGBA:vec4");
+    add("multiplyVec2", "Multiply Vec2", "Vector", "any", "A:vec2,B:vec2=1.0", "XY:vec2");
+    add("multiplyVec3", "Multiply Vec3", "Vector", "any", "A:vec3,B:vec3=1.0", "XYZ:vec3");
+    add("multiplyVec4", "Multiply Vec4", "Vector", "any", "A:vec4,B:vec4=1.0", "RGBA:vec4");
+    add("divideVec2", "Divide Vec2", "Vector", "any", "A:vec2,B:vec2=1.0", "XY:vec2");
+    add("divideVec3", "Divide Vec3", "Vector", "any", "A:vec3,B:vec3=1.0", "XYZ:vec3");
+    add("divideVec4", "Divide Vec4", "Vector", "any", "A:vec4,B:vec4=1.0", "RGBA:vec4");
+    add("crossVec3", "Cross Vec3", "Vector", "any", "A:vec3,B:vec3", "XYZ:vec3");
+    add("lerpVec4", "Lerp Vec4", "Vector", "any", "A:vec4,B:vec4,T", "RGBA:vec4");
+    add("scaleVec2", "Scale Vec2", "Vector", "any", "XY:vec2,Scale:float=1.0", "XY:vec2");
+    add("scaleVec3", "Scale Vec3", "Vector", "any", "XYZ:vec3,Scale:float=1.0", "XYZ:vec3");
+    add("scaleVec4", "Scale Vec4", "Vector", "any", "RGBA:vec4,Scale:float=1.0", "RGBA:vec4");
+    add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
+    add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
+    add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
+    add("vertexPosition", "Vertex Position", "Vertex", "vertex", "", "Pos:vec4");
+    add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");
+    add("transformMatrix", "Transform Matrix", "Vertex", "vertex", "", "Mat:mat4");
+    add("matVecMul", "Mat × Vec", "Vertex", "vertex", "Mat:mat4=matrix,Vec:vec4=position", "Out:vec4");
+    add("vertexOutput", "Vertex Output", "Vertex", "vertex", "Pos:vec4", "");
+    items
+}

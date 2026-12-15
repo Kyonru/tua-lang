@@ -581,7 +581,7 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
             vec![
                 initialize_with_root(1, temp.uri()),
                 did_open(&uri, source),
-                request(2, "tua/shaderGraph", 1, json!({})),
+                request(2, "tua/shaderGraph", 1, json!({"includeOperations":true})),
             ],
         )],
         Arc::new(AtomicUsize::new(0)),
@@ -594,6 +594,12 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         .find(|node| node["numeric"] == true)
         .unwrap();
     assert!(node["floatOwner"].is_number());
+    assert_eq!(node["socket"]["type"], "float");
+    let operations = snapshot["operations"].as_array().unwrap();
+    assert_eq!(operations.len(), 78);
+    assert!(operations
+        .iter()
+        .any(|op| op["id"] == "splitVec2" && op["outputs"][1]["id"] == "y"));
     let column = source[..source.find("0.01").unwrap()]
         .encode_utf16()
         .count();

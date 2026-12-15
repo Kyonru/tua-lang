@@ -132,6 +132,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
         return;
     }
     wires::annotate(nodes, &children, source);
+    super::sockets::annotate(nodes, &children, &owners, source);
     // Bottom-up, accept only proven scalar subtrees with at most one free
     // input. Moving a subtree must never capture a local or duplicate a call.
     for i in (0..nodes.len()).rev() {

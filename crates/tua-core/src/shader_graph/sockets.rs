@@ -1,0 +1,252 @@
+//! Only annotate expressions whose type, binding and evaluation context are
+//! known. The syntax projection remains available for everything else.
+use super::{wires, Function, GraphNode};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Clone, Copy, Debug)]
+pub struct Socket {
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    pub owner: usize,
+    pub stage: &'static str,
+    pub block: usize,
+    pub statement: usize,
+    pub input: bool,
+    pub binding: Option<usize>,
+    pub boundary: bool,
+}
+
+pub(super) fn ty(s: &str) -> Option<&'static str> {
+    if s == "number" {
+        return Some("float");
+    }
+    [
+        "float", "bool", "vec2", "vec3", "vec4", "mat4", "Image", "int", "uint",
+    ]
+    .into_iter()
+    .find(|t| *t == s)
+}
+
+fn stage(f: &Function) -> &'static str {
+    if f.output.as_deref() == Some("vec4") {
+        if f.name == "effect" && f.input_types == ["vec4", "Image", "vec2", "vec2"] {
+            return "pixel";
+        }
+        if f.name == "position" && f.input_types == ["mat4", "vec4"] {
+            return "vertex";
+        }
+    }
+    "helper"
+}
+
+fn width(t: &str) -> Option<usize> {
+    match t {
+        "float" => Some(1),
+        "vec2" => Some(2),
+        "vec3" => Some(3),
+        "vec4" => Some(4),
+        _ => None,
+    }
+}
+
+fn call(name: &str, args: &[&'static str]) -> Option<&'static str> {
+    let first = *args.first()?;
+    let same = args.iter().all(|&t| t == first);
+    match (name, args) {
+        ("Texel", ["Image", "vec2"] | ["Image", "vec2", "float"]) => Some("vec4"),
+        ("vec2" | "vec3" | "vec4", _) => {
+            let count: usize = args
+                .iter()
+                .map(|t| width(t))
+                .collect::<Option<Vec<_>>>()?
+                .iter()
+                .sum();
+            (args == ["float"] || count == width(name)?).then(|| ty(name))?
+        }
+        ("cross", ["vec3", "vec3"]) => Some("vec3"),
+        ("length" | "distance" | "dot", _) if same && width(first).is_some() => Some("float"),
+        ("mix", [a, b, t]) if a == b && (t == a || *t == "float") && width(a).is_some() => {
+            Some(first)
+        }
+        ("smoothstep", [a, b, x]) if a == b && (*a == "float" || a == x) && width(x).is_some() => {
+            Some(*x)
+        }
+        ("step", ["float", x]) if width(x).is_some() => Some(*x),
+        ("clamp", [_, "float", "float"]) | ("min" | "max" | "mod", [_, "float"])
+            if width(first).is_some() =>
+        {
+            Some(first)
+        }
+        ("Texel" | "cross", _) => None,
+        _ if same && width(first).is_some() => Some(first),
+        _ => None,
+    }
+}
+
+fn binary(op: &str, a: &'static str, b: &'static str) -> Option<&'static str> {
+    match op {
+        "*" if a == "mat4" && b == "vec4" => Some("vec4"),
+        "+" | "-" | "*" | "/" if width(a).is_some() && width(b).is_some() => {
+            if a == b || b == "float" {
+                Some(a)
+            } else if a == "float" {
+                Some(b)
+            } else {
+                None
+            }
+        }
+        "==" | "!=" if a == b => Some("bool"),
+        "<" | ">" | "<=" | ">=" if a == "float" && b == "float" => Some("bool"),
+        _ => None,
+    }
+}
+
+// Restrict source links to straight-line statements. A declaration in a
+// different branch, a shadow or a conditional side effect needs a source edit.
+pub(super) fn annotate(
+    nodes: &mut [GraphNode],
+    children: &[Vec<usize>],
+    owners: &[Option<usize>],
+    source: &str,
+) {
+    let text = |n: &GraphNode| &source[n.bytes.clone()];
+    let mut locals = BTreeMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if n.kind != "declarator" {
+            continue;
+        }
+        let Some(owner) = owners[i] else { continue };
+        let Some(&name) = children[i].iter().find(|&&c| nodes[c].kind == "identifier") else {
+            continue;
+        };
+        let key = (owner, text(&nodes[name]));
+        let local = (|| {
+            let (block, statement) = wires::context(nodes, i)?;
+            let [t, _, init] = children[i].as_slice() else {
+                return None;
+            };
+            let ty = ty(text(&nodes[*t]).trim_start_matches("const ").trim())?;
+            Some((block, statement, ty, *init))
+        })();
+        locals.entry(key).and_modify(|v| *v = None).or_insert(local);
+    }
+    for i in (0..nodes.len()).rev() {
+        let Some(owner) = owners[i] else { continue };
+        let Some(f) = nodes[owner].function.as_ref() else {
+            continue;
+        };
+        let n = &nodes[i];
+        let Some(parent) = n.parent else { continue };
+        let Some((block, statement)) = wires::context(nodes, i) else {
+            continue;
+        };
+        let token = text(n);
+        let mut binding = None;
+        let types = |idx: usize| nodes[idx].socket.map(|s| s.ty);
+        let args = &children[i];
+        let inferred = match n.kind {
+            _ if n.numeric || n.kind == "bool_literal" => wires::scalar(token),
+            "identifier" if nodes[parent].kind != "function_call" => {
+                if let Some(local) = locals.get(&(owner, token)) {
+                    local.and_then(|(b, start, t, init)| {
+                        if block != b || start >= statement {
+                            return None;
+                        }
+                        binding = Some(init);
+                        Some(t)
+                    })
+                } else if let Some(decl) = n.uniform_source {
+                    binding = Some(decl);
+                    nodes[decl].uniform.as_ref().and_then(|u| ty(&u.ty))
+                } else {
+                    f.inputs
+                        .iter()
+                        .position(|v| v == token)
+                        .and_then(|j| ty(&f.input_types[j]))
+                }
+            }
+            "field_expression" if args.len() == 2 => types(args[0]).and_then(|t| {
+                let field = text(&nodes[args[1]]);
+                let size = width(t)?;
+                if size < 2
+                    || !["xyzw", "rgba", "stpq"]
+                        .iter()
+                        .any(|s| field.chars().all(|c| s[..size].contains(c)))
+                {
+                    return None;
+                }
+                ["float", "vec2", "vec3", "vec4"]
+                    .get(field.len().checked_sub(1)?)
+                    .copied()
+            }),
+            "parenthesized_expression" if args.len() == 1 => types(args[0]),
+            "binary_expression" if args.len() == 2 => types(args[0])
+                .zip(types(args[1]))
+                .and_then(|(a, b)| binary(n.operator.as_deref()?, a, b)),
+            "function_call" if n.builtin.is_some() && args.len() == 2 => {
+                let name = text(&nodes[args[0]]);
+                children[args[1]]
+                    .iter()
+                    .map(|&c| types(c))
+                    .collect::<Option<Vec<_>>>()
+                    .and_then(|ts| call(name, &ts))
+            }
+            _ => None,
+        };
+        let Some(ty) = inferred else { continue };
+        let parent_kind = nodes[parent].kind;
+        let boundary = parent_kind == "return_statement" && stage(f) != "helper" && ty == "vec4";
+        let input = match parent_kind {
+            "assignment_expression" => children[parent].last() == Some(&i),
+            "declarator" => children[parent].last() == Some(&i) && children[parent].len() == 3,
+            "argument_list" => nodes[parent]
+                .parent
+                .is_some_and(|p| nodes[p].builtin.is_some()),
+            "return_statement" => f.output.as_deref().and_then(self::ty) == Some(ty),
+            "binary_expression" | "parenthesized_expression" => true,
+            _ => false,
+        } && !token.contains("/*")
+            && !token.contains("//")
+            && !source[statement..].starts_with("const ");
+        nodes[i].socket = Some(Socket {
+            ty,
+            owner,
+            stage: stage(f),
+            block,
+            statement,
+            input,
+            binding,
+            boundary,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stage_and_overload_types_are_source_derived() {
+        let source="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){vec2 q = uv; return Texel(t,q) * c;} vec4 position(mat4 m,vec4 p){return m * p;}";
+        let graph = super::super::shader_graph(source, None).unwrap();
+        let get = |s: &str| {
+            graph
+                .nodes
+                .iter()
+                .find(|n| &source[n.bytes.clone()] == s && n.socket.is_some())
+                .unwrap()
+                .socket
+                .unwrap()
+        };
+        assert_eq!(get("q").ty, "vec2");
+        assert_eq!(get("t").ty, "Image");
+        assert_eq!(get("Texel(t,q)").ty, "vec4");
+        assert_eq!(get("Texel(t,q) * c").stage, "pixel");
+        assert!(get("m * p").boundary);
+        assert_eq!(get("m * p").stage, "vertex");
+        assert_eq!(get("m").ty, "mat4");
+        assert_eq!(call("mix", &["vec4", "vec3", "float"]), None);
+        assert_eq!(binary("<", "float", "float"), Some("bool"));
+        assert_eq!(binary("*", "bool", "float"), None);
+    }
+}

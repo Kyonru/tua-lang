@@ -11,6 +11,10 @@ use crate::{
     asset::shader_includes::expand_shader_includes_owned, shader_validation::ShaderTarget,
 };
 
+mod catalog;
+mod sockets;
+pub use catalog::operations;
+pub use sockets::Socket;
 mod macros;
 mod palette;
 mod ports;
@@ -67,6 +71,7 @@ pub struct GraphNode {
     pub expression_input: bool,
     pub macro_invocation: bool,
     pub operator: Option<String>,
+    pub socket: Option<Socket>,
     pub wire: Option<Wire>,
     pub function: Option<Function>,
     pub callee: Option<usize>,
@@ -207,6 +212,7 @@ fn project_node(
         operator: node
             .child_by_field_name("operator")
             .map(|op| source[op.byte_range()].to_owned()),
+        socket: None,
         wire: None,
         function: None,
         callee: None,

@@ -33,7 +33,7 @@ pub(super) fn scalar(text: &str) -> Option<&'static str> {
 
 // Only share literal values and pure scalar built-ins of float literals.
 // Keep reads, side effects and control flow at their exact authored locations.
-fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize)> {
+pub(super) fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize)> {
     let mut current = index;
     while let Some(parent) = nodes[current].parent {
         match nodes[parent].kind {
@@ -49,6 +49,7 @@ fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize)> {
             | "local_declaration"
             | "declarator_list"
             | "declarator"
+            | "field_expression"
             | "binary_expression"
             | "assignment_expression"
             | "argument_list"
