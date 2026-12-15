@@ -45,7 +45,7 @@ fn calls_declared(code: &str, names: &BTreeSet<&str>) -> bool {
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .next()
             .unwrap();
-        names.contains(name)
+        name != "tuaLabColorConvert" && names.contains(name)
     })
 }
 
@@ -66,6 +66,9 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
         }
         *declarations.entry(&source[n.bytes.clone()]).or_insert(0) += 1;
     }
+    // Scheme definitions depend on a specific earlier conversion. A user
+    // edit to that conversion also invalidates the dependent recipe.
+    let mut conversions = Vec::<String>::new();
     for n in nodes {
         let Some(f) = n
             .function
@@ -79,13 +82,30 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
         }
         let base = f.name.trim_end_matches(|c: char| c.is_ascii_digit());
         if let Some((&id, _)) = RECIPES.iter().find(|(_, r)| {
-            r.name == base
-                && !calls_declared(r.code, &functions)
-                && source[n.bytes.clone()].replace("\r\n", "\n")
-                    == r.code.replacen(r.name, &f.name, 1)
+            if r.name != base || calls_declared(r.code, &functions) {
+                return false;
+            }
+            let actual = source[n.bytes.clone()].replace("\r\n", "\n");
+            let expected = r.code.replacen(r.name, &f.name, 1);
+            if r.needs_conversion() {
+                conversions
+                    .iter()
+                    .any(|name| expected.replace("tuaLabColorConvert", name) == actual)
+            } else {
+                expected == actual
+            }
         }) {
             f.operation = Some(id);
+            if id == "labColorConvert" {
+                conversions.push(f.name.clone());
+            }
         }
+    }
+}
+
+impl Recipe {
+    fn needs_conversion(&self) -> bool {
+        self.name != "tuaLabColorConvert" && self.code.contains("tuaLabColorConvert(")
     }
 }
 
@@ -137,7 +157,14 @@ impl Definitions {
                 name = format!("{}{suffix}", recipe.name);
                 suffix += 1;
             }
-            self.code.push(recipe.code.replacen(recipe.name, &name, 1));
+            let mut code = recipe.code.replacen(recipe.name, &name, 1);
+            if recipe.needs_conversion() {
+                let conversion = self
+                    .resolve("labColorConvert", graph, before, used)?
+                    .unwrap();
+                code = code.replace("tuaLabColorConvert", &conversion);
+            }
+            self.code.push(code);
             name
         };
         self.names.insert(id, name.clone());

@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add Lab Convert, Lab Complementary, Lab Split Scheme and Lab Dual Scheme with independently connectable results.
+
 - Shader Graph adds eleven Color operations with typed inputs and reusable GLSL helpers.
 
 - Negative values work after compact subtraction in Controls and on cards.

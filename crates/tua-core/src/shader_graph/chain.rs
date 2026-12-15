@@ -46,6 +46,7 @@ struct Planner<'a> {
     statements: BTreeMap<usize, Vec<String>>,
     replacements: BTreeMap<usize, (usize, String)>,
     definitions: super::recipes::Definitions,
+    results: BTreeMap<String, BTreeMap<String, String>>,
     cache: BTreeMap<String, String>,
     visiting: BTreeSet<String>,
     uses: BTreeMap<String, usize>,
@@ -114,6 +115,13 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
 }
 
 impl Planner<'_> {
+    fn local_name(&mut self) -> String {
+        (1..)
+            .map(|i| format!("tuaWire{i}"))
+            .find(|n| self.names.insert(n.clone()))
+            .unwrap()
+    }
+
     fn temporary(&mut self, start: usize, ty: &str, value: &str) -> Result<String> {
         // connect already proved the destination statement, including the
         // checked helper-input case. Hoisting at a different source site
@@ -123,10 +131,7 @@ impl Planner<'_> {
         {
             return Err("Sharing would move an evaluation across a side effect or branch.");
         }
-        let name = (1..)
-            .map(|i| format!("tuaWire{i}"))
-            .find(|n| self.names.insert(n.clone()))
-            .unwrap();
+        let name = self.local_name();
         self.statements
             .entry(start)
             .or_default()
@@ -410,8 +415,10 @@ impl Planner<'_> {
                 cached.clone()
             } else {
                 let mut expr = self.evaluate(chain, draft, op, depth)?;
-                if op.outputs.len() > 1
-                    || self.uses.get(&draft.id).copied().unwrap_or(0) > 1 && output.ty != "Image"
+                if !self.results.contains_key(&draft.id)
+                    && (op.outputs.len() > 1
+                        || self.uses.get(&draft.id).copied().unwrap_or(0) > 1
+                            && output.ty != "Image")
                 {
                     let ty = if op.outputs.len() > 1 {
                         op.inputs[0].ty
@@ -423,6 +430,10 @@ impl Planner<'_> {
                 self.cache.insert(draft.id.clone(), expr.clone());
                 expr
             };
+            if let Some(results) = self.results.get(&draft.id) {
+                self.visiting.remove(&edge.from);
+                return Ok((output.ty, results[&output.id].clone()));
+            }
             (output.ty, value)
         } else {
             if let Some((id, _)) = self
@@ -536,6 +547,26 @@ impl Planner<'_> {
             .definitions
             .resolve(op.id, self.graph, before, &mut self.names)?
         {
+            if op.outputs.len() > 1 {
+                let mut results = BTreeMap::new();
+                for port in op.outputs.iter().skip(1) {
+                    let var = self.local_name();
+                    self.statements
+                        .entry(self.statement)
+                        .or_default()
+                        .push(format!("{} {var};", port.ty));
+                    args.push(var.clone());
+                    results.insert(port.id.clone(), var);
+                }
+                // Bind the primary return and the out parameters in a single
+                // invocation even when several consumers use different ports.
+                let first = &op.outputs[0];
+                let call = format!("{name}({})", args.join(", "));
+                let value = self.temporary(self.statement, first.ty, &call)?;
+                results.insert(first.id.clone(), value.clone());
+                self.results.insert(draft.id.clone(), results);
+                return Ok(value);
+            }
             return Ok(format!("{name}({})", args.join(", ")));
         }
         op.expression(&args, inputs)
@@ -721,6 +752,7 @@ fn plan<'a>(
         statements: BTreeMap::new(),
         replacements: BTreeMap::new(),
         definitions: Default::default(),
+        results: BTreeMap::new(),
         cache: BTreeMap::new(),
         visiting: BTreeSet::new(),
     };

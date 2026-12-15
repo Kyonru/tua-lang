@@ -542,6 +542,14 @@ and Blend Overlay use the greater alpha. Try dropping **Invert Color** onto
 a texture wire, then set **Amount** to `0.5` for neutral gray. Choose the node
 under **Color** for an operation, or the diamond under effects for a preset.
 
+**Lab Convert** takes linear RGB (`0`), CIE Lab (`1`) or LCh (`2`) for
+**From** and **To**. The white point is D65. LCh stores hue in radians.
+Keep Lab and LCh values in floating-point wires until conversion back to
+RGB. **Lab Complementary** flips both chromatic axes. **Lab Split Scheme**
+rotates hue in both directions by the supplied angle in degrees. **Lab Dual
+Scheme** returns the positive rotation, the opposite color and the rotated
+opposite. Each output retains the original alpha.
+
 Tua writes ordinary GLSL helpers before the caller. Identical definitions are
 shared. Editing a helper in source turns it into a custom function and leaves
 its callers intact. A new node gets a fresh name if necessary. Focus a helper

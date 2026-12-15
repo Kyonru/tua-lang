@@ -194,6 +194,14 @@ pub(super) fn results(
                 argument: Some(arg),
             });
         }
+        if let Some(op) = def
+            .operation
+            .and_then(|id| super::operations().iter().find(|op| op.id == id))
+        {
+            for (port, output) in ports.iter_mut().zip(&op.outputs) {
+                port.label = output.label.into();
+            }
+        }
         for (j, port) in ports.iter().enumerate() {
             let name = port.argument.unwrap_or(*name);
             bindings.insert((block, text(&nodes[name])), (i, j));

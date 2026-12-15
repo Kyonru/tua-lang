@@ -60,6 +60,50 @@ const A: [f64; 4] = [0.2, 0.6, 0.8, 0.4];
 const B: [f64; 4] = [0.9, 0.5, 0.3, 0.75];
 
 pub(super) fn fixtures(out: &mut String) {
+    // Linear RGB under D65. Normalize signed channels for RGBA8 readback.
+    for (space, expected) in [
+        ("1.0", [0.77838, 0.32723, 0.28678, 0.4]),
+        ("2.0", [0.77838, 0.77443, 0.47748, 0.4]),
+    ] {
+        let shader = sample(
+            "labColorConvert",
+            "out",
+            json!({"to":space}),
+            &[("color", A)],
+        );
+        let (body, call) = shader.rsplit_once("return ").unwrap();
+        let call = call.split_once(';').unwrap().0;
+        let probe = format!(
+            "{body}vec4 v = {call}; return vec4(v.rgb * 0.01 + vec3(0.0, 0.5, 0.5), v.a);}}"
+        );
+        rgba(out, space, &probe, expected);
+    }
+    let opposite = [0.84664, 0.45589, 0.32254, 0.4];
+    rgba(
+        out,
+        "complement",
+        &sample("labComplementary", "out", json!({}), &[("color", A)]),
+        opposite,
+    );
+    for (id, port, expected) in [
+        ("labSplitScheme", "plus", [0.39287, 0.53323, 0.89331, 0.4]),
+        ("labSplitScheme", "minus", [0.20557, 0.62287, 0.55697, 0.4]),
+        ("labDualScheme", "plus", [0.39287, 0.53323, 0.89331, 0.4]),
+        ("labDualScheme", "opposite", opposite),
+        (
+            "labDualScheme",
+            "oppositeplus",
+            [0.61729, 0.52945, 0.26948, 0.4],
+        ),
+    ] {
+        rgba(
+            out,
+            port,
+            &sample(id, port, json!({"angle":"45.0"}), &[("color", A)]),
+            expected,
+        );
+    }
+
     for (id, values, expected) in [
         (
             "desaturate",
@@ -118,4 +162,31 @@ fn rgba(out: &mut String, id: &str, shader: &str, [r, g, b, a]: [f64; 4]) {
 #[test]
 fn color_connections_reopen_as_typed_calls() {
     fixtures(&mut String::new());
+}
+
+#[test]
+fn schemes_bind_each_output_once_and_do_not_trust_a_modified_conversion() {
+    let src = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {return c;}";
+    let chain = json!({"root":{"from":"draft-final","output":"out"},"nodes":[
+        {"id":"draft-final","operation":"blendScreen","links":{
+            "a":{"from":"draft-scheme","output":"plus"},
+            "b":{"from":"draft-scheme","output":"minus"}}},
+        {"id":"draft-scheme","operation":"labSplitScheme","links":{"color":{"from":"draft-tex","output":"out"}}},
+        {"id":"draft-tex","operation":"textureColor"}
+    ]});
+    let shader = apply(src, "c", chain).unwrap();
+    assert_eq!(shader.matches("Texel(").count(), 1);
+    assert_eq!(shader.matches("tuaLabSplitScheme(").count(), 2);
+    assert!(shader.contains("tuaBlendScreen(tuaWire2, tuaWire1)"));
+    let graph = shader_graph(&shader, None).unwrap();
+    let call = graph.nodes.iter().find(|n| n.results.len() == 2).unwrap();
+    assert_eq!(call.results[1].label, "-Angle");
+    let changed = shader.replace("116.0", "115.0");
+    let other = changed.replace(
+        "return tuaBlendScreen",
+        "vec4 extra = c; return tuaBlendScreen",
+    );
+    let next = insert(&other, "c", "labComplementary").unwrap();
+    assert!(next.contains("tuaLabColorConvert2(color, 0.0, 1.0)"));
+    assert!(next.contains("115.0"));
 }

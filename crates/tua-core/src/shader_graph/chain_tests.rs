@@ -291,6 +291,7 @@ fn catalog_love_readback() {
                 | "step" | "exp" | "oneMinus" => 1.0,
                 "screenSize" | "constantColor" | "meshColor" | "viewFromLocal" => 1.0,
                 "vertexTexCoord" | "textureCoords" => 0.5,
+                "labColorConvert" | "labComplementary" | "labSplitScheme" | "labDualScheme" => 1.0,
                 "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
                 "normalMatrix" => 0.25,

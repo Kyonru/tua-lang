@@ -51,6 +51,10 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  labColorConvert: "linear RGB CIELAB LCH perceptual D65",
+  labComplementary: "opposite perceptual",
+  labSplitScheme: "triad degrees harmony LCH",
+  labDualScheme: "tetrad degrees harmony LCH",
   desaturate: "gray grey grayscale luminance",
   hueShift: "rotate turns tint",
   gammaCorrect: "power exponent",

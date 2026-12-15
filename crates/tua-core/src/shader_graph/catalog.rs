@@ -62,7 +62,10 @@ fn build() -> Vec<Operation> {
                     _ => "0.0",
                 }));
                 Port {
-                    id: if output && !spec.contains(',') { "out".into() } else { label.replace(' ', "").to_ascii_lowercase() },
+                    id: if output && !spec.contains(',') { "out".into() } else { match label {
+                        "+Angle" => "plus".into(), "-Angle" => "minus".into(), "Opposite +Angle" => "oppositeplus".into(),
+                        _ => label.replace(' ', "").to_ascii_lowercase(),
+                    } },
                     label, ty, default,
                 }
             }).collect()
@@ -169,6 +172,10 @@ fn build() -> Vec<Operation> {
     add("blendOverlay", "Blend Overlay", "Color", "any", "A:vec4,B:vec4=0.5", "RGBA:vec4");
     add("brightness", "Brightness", "Color", "any", "Color:vec4,Amount:float=1.0", "RGBA:vec4");
     add("gammaCorrect", "Gamma Correct", "Color", "any", "Color:vec4,Gamma:float=2.2", "RGBA:vec4");
+    add("labColorConvert", "Lab Convert", "Color", "any", "Color:vec4=1.0,From,To:float=1.0", "Color:vec4");
+    add("labComplementary", "Lab Complementary", "Color", "any", "Color:vec4=1.0", "RGBA:vec4");
+    add("labSplitScheme", "Lab Split Scheme", "Color", "any", "Color:vec4=1.0,Angle:float=120.0", "+Angle:vec4,-Angle:vec4");
+    add("labDualScheme", "Lab Dual Scheme", "Color", "any", "Color:vec4=1.0,Angle:float=90.0", "+Angle:vec4,Opposite:vec4,Opposite +Angle:vec4");
     add("oneMinus", "One Minus", "Color", "any", "Val", "Out");
     add("sampleTexture", "Sample Texture", "Effect", "pixel", "Texture:Image,UV:vec2=uv", "RGBA:vec4");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
