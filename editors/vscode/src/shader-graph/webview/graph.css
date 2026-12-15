@@ -296,64 +296,200 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   #status:not(.message) { position: absolute; clip-path: inset(50%); }
   .zoom { grid-column: 1 / 3; }
 }
-#viewport { --palette-width: min(198px, 44%); }
-#viewport:has(#palette:not([hidden])) #graph { left: var(--palette-width); }
+#viewport { --palette-width: min(clamp(212px, 23vw, 250px), 46%); }
+#viewport:has(#palette:not([hidden], .picker)) #graph { left: var(--palette-width); }
 #palette:not([hidden]) {
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--palette-width);
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   border-right: 1px solid var(--vscode-panel-border);
   background: var(--vscode-sideBar-background);
-}
-.palette-top { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 5px 12px; }
-.palette-top h2 { margin: 0; font-size: 12px; }
-.palette-top button { background: transparent; padding: 1px 6px; font-size: 16px; }
-#search-nodes { margin: 0 10px 8px; width: calc(100% - 20px); border-radius: 3px; }
-#palette-items { overflow: auto; font-size: 12px; padding: 0 7px; }
-#palette-items details { border-top: 1px solid var(--vscode-panel-border); padding: 4px 0; }
-#palette-items summary { cursor: pointer; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 6px; font-weight: 600; color: var(--vscode-descriptionForeground); }
-#palette-items button {
-  background: transparent;
   color: var(--vscode-foreground);
-  display: block;
+  font-size: 12px;
+  container-type: inline-size;
+}
+.palette-top {
+  display: flex;
+  align-items: center;
+  padding: 7px 6px 6px 12px;
+}
+.palette-top h2 { font-size: 13px; font-weight: 600; margin: 0 auto 0 0; }
+.palette-top button { color: var(--vscode-descriptionForeground); min-width: 25px; padding: 0 3px; }
+.palette-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 10px;
+}
+.palette-search svg { position: absolute; left: 8px; color: var(--vscode-input-placeholderForeground); }
+#search-nodes {
   width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: left;
-  cursor: grab;
-  border-radius: 4px;
-  padding: 5px 3px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px 0 30px;
+  background: var(--vscode-input-background);
+  border-color: var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 5px;
 }
-#palette-items button:hover { background: var(--vscode-list-hoverBackground); }
-#palette-items button:active { cursor: grabbing; }
-#palette-items button span {
-  text-align: center;
-  display: inline-block;
-  width: 31px;
-  margin-right: 4px;
+#search-nodes::placeholder { color: var(--vscode-input-placeholderForeground); }
+#search-nodes:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.palette-filters {
+  display: flex;
+  gap: 12px;
+  padding: 4px 12px 0;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+.palette-filters button {
+  height: 32px;
+  padding: 0 3px;
+  background: transparent;
   color: var(--vscode-descriptionForeground);
-  font-weight: 600;
-  font-family: var(--vscode-editor-font-family);
+  border: none;
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
 }
-.vscode-dark #palette-items button span { color: #f8a363; }
-.vscode-light #palette-items button span { color: #99460c; }
-#palette-items button:is([data-item=extract], [data-item^="call:"]) span { color: var(--vscode-charts-green); }
-#palette-items button[data-item=constant] span { color: var(--vscode-textLink-foreground); }
-#palette-hint { color: var(--vscode-descriptionForeground); font-size: 11px; padding: 10px; border-top: 1px solid var(--vscode-panel-border); overflow-wrap: anywhere; }
+.palette-filters button[aria-pressed=true] {
+  color: var(--vscode-foreground);
+  border-bottom-color: var(--vscode-focusBorder);
+}
+#palette-items {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 6px 6px;
+}
+#palette-items details { padding: 2px 0; }
+#palette-items details + details { border-top: 1px solid var(--vscode-panel-border); }
+#palette-items summary {
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 8px 0 4px;
+  min-height: 30px;
+  position: sticky;
+  top: 0;
+  background: var(--vscode-sideBar-background);
+  font-weight: 600;
+  border-radius: 4px;
+}
+#palette-items summary svg { width: 13px; color: var(--vscode-descriptionForeground); }
+#palette-items details:not([open]) summary svg { transform: rotate(-90deg); }
+#palette-items summary span {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground);
+}
+.palette-line { display: flex; align-items: center; border-radius: 5px; }
+#palette-items summary:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, var(--vscode-sideBar-background));
+}
+#palette-items button { scroll-margin-top: 32px; }
+.palette-line:hover, .palette-line:focus-within {
+  background: var(--vscode-list-hoverBackground);
+}
+#palette-items :focus-visible, .palette-filters button:focus-visible { outline-offset: -2px; }
+#palette-items .palette-line button {
+  background: transparent;
+  color: inherit;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  height: 29px;
+}
+#palette-items .palette-line [data-item] {
+  cursor: grab;
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  padding-left: 8px;
+}
+#palette-items [data-item] span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#palette-items .palette-line [data-item]:active { cursor: grabbing; }
+.palette-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  height: 21px;
+  font: 600 11px var(--vscode-editor-font-family);
+  border-radius: 4px;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.vscode-dark .palette-glyph { color: #ffb57b; }
+.vscode-light .palette-glyph { color: #914408; }
+#palette-items [data-category=Subgraphs] .palette-glyph, #palette-items [data-item^="sample:"] .palette-glyph { color: var(--vscode-charts-green); }
+#palette-items :is([data-category=Inputs], [data-category=Vector]) .palette-glyph { color: var(--vscode-textLink-foreground); }
+#palette-items :is([data-category=View], [data-category=Vertex]) .palette-glyph { color: var(--vscode-charts-purple); }
+#palette-items [data-category="Stage outputs"] .palette-glyph { color: var(--vscode-charts-red); }
+#palette-items .palette-line .add-center {
+  flex: 0 0 25px;
+  height: 24px;
+  justify-content: center;
+  color: var(--vscode-descriptionForeground);
+}
+#palette-items .add-center:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-textLink-foreground);
+}
+.palette-empty { text-align: center; padding: 20px 0; }
+.palette-empty button {
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  display: block;
+  margin: 4px auto 0;
+}
+#palette-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 9px 12px;
+  border-top: 1px solid var(--vscode-panel-border);
+  overflow-wrap: anywhere;
+}
+#palette.picker:not([hidden]) {
+  position: fixed;
+  width: min(214px, 98vw);
+  height: min(328px, 95vh);
+  z-index: 50;
+  border: 1px solid var(--vscode-focusBorder);
+  box-shadow: 0 6px 20px #0003;
+  border-radius: 6px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.picker :is(.palette-filters, #expand-all, #collapse-all) { display: none; }
+.picker .palette-search { margin-bottom: 6px; }
+@media (max-width: 420px) {
+  #viewport { --palette-width: min(188px, 58%); }
+}
+@container (max-width: 190px) {
+  .palette-top { padding-inline: 7px 3px; }
+  .palette-top h2 { font-size: 12px; }
+  .palette-filters { gap: 6px; padding-inline: 7px; }
+  #palette-items .palette-line [data-item] { gap: 5px; padding-left: 2px; }
+}
+@media (max-height: 460px) {
+  #palette-hint { display: none; }
+}
+@media (forced-colors: active) {
+  .palette-filters button[aria-pressed=true], header button[aria-pressed=true],
+  #show-palette[aria-expanded=true] { border-color: Highlight; }
+}
 .node .drill { color: var(--vscode-textLink-foreground); background: transparent; padding: 0 3px; font-size: 11px; text-transform: none; }
 #graph .node.drop-ready { outline: 2px dashed var(--vscode-focusBorder); }
 #graph .node.drop-ready:hover { outline: 3px solid var(--vscode-testing-iconPassed); }
 #extract { width: min(360px, 92vw); }
 #extract .controls { justify-content: end; }
-@media (max-width: 390px) {
-  #viewport { --palette-width: 50%; }
-  #palette-hint { display: none; }
-  #palette-items button span { width: 18px; }
-}
-
 #graph .uniform { --xy-edge-stroke: #24b7bc; --xy-edge-stroke-width: 2; }
 .node .port .scalar { position: static; width: 60px; min-width: 0; height: 23px; padding: 2px 5px; font-size: 12px; }
 .node[data-builtin] .port { max-width: 103px; }
@@ -395,25 +531,6 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #graph .react-flow__handle[data-glsl=vec4] { background: #c084fc; }
 #graph .react-flow__handle[data-glsl=mat4] { background: #fb923c; }
 #graph .react-flow__handle[data-glsl=float] { background: #94a3b8; }
-#palette-items button[data-item^="sample:"] span { color: var(--vscode-charts-green); }
-
-#palette:not([hidden]) { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
-#viewport:has(#palette.picker) #graph { left: 0; }
-#palette.picker:not([hidden]) {
-  position: fixed;
-  width: min(214px, 98vw);
-  height: min(328px, 95vh);
-  z-index: 50;
-  border: 1px solid var(--vscode-focusBorder);
-  box-shadow: 0 6px 20px #0003;
-  border-radius: 6px;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-.picker .palette-tools { display: none; }
-.palette-tools, .palette-line { display: flex; align-items: center; }
-.palette-tools { gap: 4px; padding: 0 8px 6px; }
-.palette-tools button { font-size: 11px; padding: 4px; flex: 1; }
-#palette-items button.add-center { flex: 0 0 22px; cursor: pointer; color: var(--vscode-textLink-foreground); text-align: center; }
 .placement-ghost {
   position: fixed;
   z-index: 100;

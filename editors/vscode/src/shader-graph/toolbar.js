@@ -2,6 +2,10 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  expand: "m7 8 5-5 5 5M7 16l5 5 5-5",
+  collapse: "m7 4 5 5 5-5M7 20l5-5 5 5",
+  close: "M5 5l14 14M5 19 19 5",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6",
   add: "M12 5v14M5 12h14",
   presets: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   branch: "M4 3h6v6H4z M14 15h6v6h-6z M7 9v6q0 3 3 3h4",
@@ -51,4 +55,28 @@ const toolbar = `<header aria-label="Shader Graph">
   ${tool("clear-shader", "clear", "Clear shader", "", 'disabled aria-haspopup="dialog"')}
 </header>`;
 
-module.exports = { toolbar };
+const palette = `<section id="palette" aria-label="Node palette" hidden>
+  <div class="palette-top">
+    <h2>Node palette</h2>
+    ${tool("expand-all", "expand", "Expand all categories")}
+    ${tool("collapse-all", "collapse", "Collapse all categories")}
+    ${tool("close-palette", "close", "Close palette (Escape)")}
+  </div>
+  <label class="palette-search">
+    ${icon("search")}
+    <input id="search-nodes" type="search" aria-label="Search nodes" placeholder="Search nodes…" spellcheck="false">
+  </label>
+  <div class="palette-filters" role="group" aria-label="Filter palette">
+    <button data-filter="all" aria-pressed="true">All</button>
+    <button data-filter="nodes" aria-pressed="false">Nodes</button>
+    <button data-filter="effects" aria-pressed="false">Effects</button>
+  </div>
+  <div id="palette-items"></div>
+  <div id="palette-hint"></div>
+  <template id="palette-add">${icon("add")}</template>
+  <template id="palette-chevron">${icon("down")}</template>
+  <template id="palette-branch">${icon("branch")}</template>
+  <template id="palette-preview">${icon("code")}</template>
+</section>`;
+
+module.exports = { toolbar, palette };

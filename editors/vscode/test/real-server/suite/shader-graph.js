@@ -477,6 +477,18 @@ async function exercisePalette(view, wave, original) {
   `);
   await clickNode(view, "0.01");
   await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "A", shiftKey: true, bubbles: true }))');
+  const filter = name => run(`document.querySelector('[data-filter="${name}"]').click()`);
+  await filter("effects");
+  await search("posterize");
+  assert.deepEqual(await run("return [...document.querySelectorAll('[data-item]')].map(row => row.dataset.item)"),
+    ["sample:posterize"]);
+  await filter("nodes");
+  assert(await run("return !!document.querySelector('.palette-empty')"));
+  await run("document.querySelector('.palette-empty button').click()");
+  assert(await run(`return document.activeElement.id === "search-nodes" && !document.querySelector('[data-item^="sample:"]')`));
+  await filter("all");
+  assert(await run(`return !!document.querySelector("[data-item=sin]") && !!document.querySelector('[data-item^="sample:"]')`));
+  assert(await run("const list = document.querySelector('#palette-items'); return list.scrollWidth <= list.clientWidth"));
   await search("multiply");
   assert.deepEqual(await view.evaluate("[...document.querySelectorAll('#palette-items [data-item]')].map(row => row.dataset.item)"),
     ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4"]);
@@ -654,6 +666,12 @@ async function verifyShaderGraph(fixtures) {
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
     await captureEvidence(wave);
+    if (process.env.TUA_TEST_PANEL_SCREENSHOT) {
+      await first.evaluate("document.getElementById('show-palette').click()");
+      await waitFor(() => first.evaluate("!!document.querySelector('#palette-items [data-item=sin]')"), "palette loaded");
+      await captureEvidence(wave, process.env.TUA_TEST_PANEL_SCREENSHOT);
+      await first.evaluate("document.getElementById('close-palette').click()");
+    }
     const layout = path.join(path.dirname(fixtures.configPath), "shader-graphs", "wave.glsl.tuashader");
     await exerciseFlow(first, wave, original, layout);
     await exercisePalette(first, wave, original);

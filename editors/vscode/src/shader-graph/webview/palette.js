@@ -12,7 +12,7 @@ for (const preset of presets) {
 
 const original = [
   ["Inputs", [["float", "Float Constant", "1.0"], ["constant", "Shared constant", "x"]]],
-  ["View", [["preview", "Code Preview", "‹/›"]]],
+  ["View", [["preview", "Code Preview"]]],
   ["Math", [["add", "Add", "+"], ["subtract", "Subtract", "−"], ["multiply", "Multiply", "×"],
     ["divide", "Divide", "÷"], ["pow", "Power", "xʸ"], ["sqrt", "Square root", "√"],
     ["mod", "Modulo", "%"], ["negate", "Negate", "−x"], ["oneMinus", "One minus", "1−x"]]],
@@ -23,7 +23,7 @@ const original = [
   ["Interpolation", [["mix", "Mix"], ["step", "Step"], ["smoothstep", "Smoothstep"]]],
 ];
 
-const categories = [...original, ...effects];
+const categories = [...original];
 const targetedKeys = new Set(original.flatMap(([, rows]) => rows.map(([key]) => key)));
 
 function configure(items) {
@@ -33,9 +33,12 @@ function configure(items) {
     if (op.outputs.length) placeable.set(op.id, op);
     if (targetedKeys.has(op.id)) continue;
     if (!groups.has(op.category)) groups.set(op.category, []);
-    groups.get(op.category).push([op.id, op.title, op.stage === "vertex" ? "V" : op.stage === "pixel" ? "P" : "ƒ"]);
+    const output = op.outputs[0];
+    const glyph = !output ? "out" : op.outputs.length > 1 ? op.outputs.length + "×" :
+      ({ vec2: "v2", vec3: "v3", vec4: "v4", Image: "img", mat4: "m4" })[output.type];
+    groups.get(op.category).push([op.id, op.title, glyph]);
   }
-  categories.splice(0, categories.length, ...groups, ...effects);
+  categories.splice(0, categories.length, ...groups);
 }
 
 function accepts(node, key, nodes) {
@@ -47,6 +50,18 @@ function accepts(node, key, nodes) {
   return nodes.some((other, i) => i < node.floatOwner && other.function?.reusable && key === "call:" + other.function.name);
 }
 
+function paletteGroups(helpers, filter) {
+  const groups = [];
+  if (filter !== "effects") groups.push(["Subgraphs", [["extract", "Create subgraph"], ...helpers]], ...categories);
+  if (filter !== "nodes") {
+    for (const [name, rows] of effects) {
+      // A preset family can have the same name as an operation category.
+      groups.push([name === "Effect" ? "Pixel effects" : name + " effects", rows]);
+    }
+  }
+  return groups;
+}
+
 function createPalette(graph, getState, send, report, point, place) {
   const panel = document.getElementById("palette");
   const toggle = document.getElementById("show-palette");
@@ -56,6 +71,9 @@ function createPalette(graph, getState, send, report, point, place) {
   const dialog = document.getElementById("extract");
   const field = dialog.querySelector("input");
   const closed = new Set();
+  const filters = panel.querySelectorAll("[data-filter]");
+  const artwork = id => document.getElementById("palette-" + id).content.cloneNode(true);
+  let filter = "all";
   let drag;
   let request;
   let context;
@@ -137,7 +155,11 @@ function createPalette(graph, getState, send, report, point, place) {
     const query = search.value.trim().toLowerCase();
     const helpers = nodes.filter(node => node.function?.reusable)
       .map(node => ["call:" + node.function.name, node.function.name, "ƒ"]);
-    const groups = [["Subgraphs", [["extract", "Create subgraph", "＋"], ...helpers]], ...categories];
+    const groups = paletteGroups(helpers, context ? "nodes" : filter);
+    for (const item of filters) item.setAttribute("aria-pressed", String(item.dataset.filter === filter));
+    const prompt = !context && filter === "effects" ? "Search effects" : "Search nodes";
+    search.placeholder = prompt + "…";
+    search.setAttribute("aria-label", prompt);
     const fragment = document.createDocumentFragment();
     for (const [name, rows] of groups) {
       const results = rows.filter(([key, title]) => (!context || placeable.has(key))
@@ -152,19 +174,29 @@ function createPalette(graph, getState, send, report, point, place) {
         saved();
       });
       const summary = document.createElement("summary");
-      summary.textContent = name + " · " + results.length;
+      const count = document.createElement("span");
+      count.textContent = String(results.length);
+      summary.append(artwork("chevron"), name, count);
+      details.dataset.category = name;
       details.append(summary);
       for (const [key, name, icon] of results) {
         const row = document.createElement("button");
         row.dataset.item = key;
-        row.textContent = name;
+        const label = document.createElement("span");
+        label.textContent = name;
         const canAdd = placeable.has(key);
         const targeted = !context && accepts(selected, key, nodes);
-        row.title = name + (canAdd && !targeted ? " · Place on canvas" : " · Apply to selection or drag onto a node");
+        const op = operations.get(key);
+        const action = op && !op.outputs.length ? "Go to stage output"
+          : canAdd && !targeted ? "Place on canvas" : "Apply to selection or drag onto a node";
+        const stage = op && op.stage !== "any" ? " · " + op.stage + " stage" : "";
+        row.title = name + stage + " · " + action;
         const glyph = document.createElement("span");
         glyph.setAttribute("aria-hidden", "true");
-        glyph.textContent = icon || "ƒ";
-        row.prepend(glyph);
+        glyph.className = "palette-glyph";
+        if (key === "preview" || key === "extract") glyph.append(artwork(key === "preview" ? "preview" : "branch"));
+        else glyph.textContent = icon || (key.length <= 4 ? key : "ƒ");
+        row.append(glyph, label);
         row.draggable = !pending;
         row.disabled = pending;
         row.addEventListener("click", () => canAdd && !targeted
@@ -185,7 +217,7 @@ function createPalette(graph, getState, send, report, point, place) {
         if (canAdd && !context) {
           const center = document.createElement("button");
           center.className = "add-center";
-          center.textContent = "+";
+          center.append(artwork("add"));
           center.title = "Add " + name + " at center";
           center.setAttribute("aria-label", center.title);
           center.disabled = pending;
@@ -196,12 +228,27 @@ function createPalette(graph, getState, send, report, point, place) {
       }
       fragment.append(details);
     }
-    if (!fragment.childNodes.length) fragment.append("No matching nodes");
+    if (!fragment.childNodes.length) {
+      const empty = document.createElement("div");
+      empty.className = "palette-empty";
+      empty.setAttribute("role", "status");
+      empty.textContent = !context && filter === "effects" ? "No matching effects" : "No matching nodes";
+      const reset = document.createElement("button");
+      reset.textContent = "Clear search";
+      reset.onclick = () => {
+        search.value = "";
+        update();
+        search.focus();
+      };
+      empty.append(reset);
+      fragment.append(empty);
+    }
     list.replaceChildren(fragment);
-    hint.textContent = context ? "Choose a node to place here." : pending ? "Updating shader…" : selected?.builtin?.title === "Texel"
-      ? "Choose a ◇ preset to wrap this sample." : selected?.floatOwner != null
-      ? "Apply to " + selected.label.slice(0, 28) + " or drag onto another node."
-          : "Drag + items onto empty canvas. Drop ◇ presets on Texel.";
+    hint.textContent = context ? "Choose a node to place here." : pending ? "Updating shader…"
+      : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
+        ? "Drop an effect on a Texel node."
+        : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
+          : "Drag onto the canvas or use + to add at center.";
   }
 
   function endDrag() {
@@ -275,17 +322,29 @@ function createPalette(graph, getState, send, report, point, place) {
     }
   }
   toggle.onclick = () => show(panel.hidden);
+  for (const item of filters) {
+    item.onclick = () => {
+      filter = item.dataset.filter;
+      update();
+      list.scrollTop = 0;
+    };
+  }
   for (const mode of ["expand", "collapse"]) {
     document.getElementById(mode + "-all").onclick = () => {
       search.value = "";
-      closed.clear();
-      if (mode === "collapse") for (const [name] of [["Subgraphs"], ...categories]) closed.add(name);
+      for (const [name] of paletteGroups([], filter)) {
+        if (mode === "collapse") closed.add(name);
+        else closed.delete(name);
+      }
       saved();
       update();
     };
   }
   document.getElementById("close-palette").onclick = () => show(false);
-  search.addEventListener("input", update);
+  search.addEventListener("input", () => {
+    update();
+    list.scrollTop = 0;
+  });
   search.addEventListener("keydown", event => {
     if (event.key === "Enter") list.querySelector("details[open] button")?.click();
     if (event.key === "ArrowDown") list.querySelector("details[open] button")?.focus();
@@ -300,6 +359,7 @@ function createPalette(graph, getState, send, report, point, place) {
     if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "a"
         && !event.target.matches?.("input,textarea,select")) {
       event.preventDefault();
+      filter = "all";
       show(true);
     }
   });
@@ -316,4 +376,4 @@ function createPalette(graph, getState, send, report, point, place) {
   };
 }
 
-module.exports = { createPalette, accepts, configure };
+module.exports = { createPalette, accepts, configure, paletteGroups };

@@ -153,7 +153,8 @@ one undo step. Edit numeric arguments on built-in ports and drag a float
 extern onto a compatible input. **Syntax** reveals the full declaration tree.
 Browse 36 **Presets** with a GLSL preview. Select a **Texel** node first to
 apply a pixel preset to one sample, or drag a ◇ preset from the palette
-onto **Texel**. **Replace shader** replaces the whole file
+onto **Texel**. Filter the palette by **Nodes** or **Effects** while keeping
+your search. **Replace shader** replaces the whole file
 in one undoable edit. Adjust the controls on the card and use **Open ↗** to
 edit its helper function. Press **Shift+A** to search the node palette and wrap a
 selected float expression. Choose **Create subgraph** to extract a reusable

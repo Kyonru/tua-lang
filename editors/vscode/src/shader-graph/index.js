@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { randomBytes, createHash } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
-const { toolbar } = require("./toolbar");
+const { toolbar, palette } = require("./toolbar");
 const { presets } = require("./presets");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
@@ -137,11 +137,7 @@ class ShaderGraphDocument {
       + '<title>Shader Graph</title><link rel="stylesheet" href="' + asset("graph.css") + '"></head>'
       + '<body>' + toolbar
       + '<main><div id="viewport" aria-label="Shader nodes"><div id="graph"></div>'
-      + '<section id="palette" aria-label="Node palette" hidden>'
-      + '<div class="palette-top"><h2>Node palette</h2><button id="close-palette" aria-label="Close palette">×</button></div>'
-      + '<input id="search-nodes" type="search" aria-label="Search nodes" placeholder="Search nodes…">'
-      + '<div class="palette-tools"><button id="expand-all">Expand all</button><button id="collapse-all">Collapse all</button></div>'
-      + '<div id="palette-items"></div><div id="palette-hint"></div></section></div>'
+      + palette + '</div>'
       + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
       + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'
       + '<button value="cancel" autofocus>Cancel</button> <button value="clear">Clear shader</button></form></dialog>'

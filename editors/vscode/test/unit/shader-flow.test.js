@@ -265,3 +265,16 @@ test("port menu distinguishes shader stages, bool and numeric masks, and explici
   assert.deepEqual(recipes("vec4", "vec4", "pixel").map(([id]) => id), ["mix", "multiply", "over"]);
   assert.deepEqual(recipes("float", "vec3", "pixel").map(([id]) => id), ["combine", "scale"]);
 });
+
+test("palette filters partition the catalog and keep reusable helpers with nodes", () => {
+  const { paletteGroups } = require("../../src/shader-graph/webview/palette");
+  const helpers = [["call:tuaGain", "tuaGain"]];
+  const keys = filter => paletteGroups(helpers, filter).flatMap(([, rows]) => rows.map(([key]) => key));
+  const nodes = keys("nodes");
+  const effects = keys("effects");
+  assert(nodes.includes("preview") && nodes.includes("call:tuaGain") && nodes.includes("sin"));
+  assert(effects.includes("sample:posterize"));
+  assert(effects.every(key => key.startsWith("sample:")));
+  assert.deepEqual(keys("all"), [...nodes, ...effects]);
+  assert.equal(new Set(keys("all")).size, keys("all").length);
+});

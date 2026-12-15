@@ -187,6 +187,11 @@ Select the wave shader’s `0.01` card and choose **＋ Palette** or press
 palette item onto a highlighted card. The drop target determines where the
 new expression belongs in GLSL. Dropping on empty space leaves the shader alone.
 
+Use **Nodes** to browse operations and subgraphs or **Effects** to find
+pixel presets you can drop on **Texel**. **All** searches both lists.
+Switching filters keeps your search. The expand and collapse buttons beside
+**Node palette** act on the categories in the current filter.
+
 The palette groups arithmetic, range, trigonometry, and interpolation nodes.
 **Shared constant** turns a scalar literal into a local constant you can wire
 to other inputs. Select **Create subgraph** on the new Multiply card and name

@@ -8,6 +8,7 @@ language or editor behavior, and migration notes call out those changes.
 
 - Group Shader Graph tools by task and switch to compact icons in narrow
   editor splits. Clear shader has a separate trash button and confirmation.
+  Filter the node palette by **Nodes** or **Effects** without losing your search.
 
 - Connect typed Shader Graph drafts, split and recombine vector channels,
   share a computed result, and edit pixel and vertex inputs. Click a socket
