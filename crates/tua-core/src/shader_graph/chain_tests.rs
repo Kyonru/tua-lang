@@ -576,3 +576,38 @@ fn canvas_chain_insertion_keeps_settings_and_rejects_an_occupied_input() {
         .push(json!({"id":"draft-b","operation":"cos"}));
     assert!(apply(src, "x", chain).is_err());
 }
+
+fn authored_chain(source: &str, expr: &str, operation: &str, input: &str) -> Value {
+    let graph = shader_graph(source, None).unwrap();
+    let node = graph
+        .nodes
+        .iter()
+        .find(|n| &source[n.bytes.clone()] == expr && n.socket.is_some_and(|s| s.input))
+        .unwrap();
+    json!({"root":{"from":"draft-op","output":"out"},"nodes":[{
+        "id":"draft-op","operation":operation,"links":{(input):{"from":node.id,"output":"out"}}
+    }]})
+}
+
+#[test]
+fn wire_from_a_read_cannot_cross_a_write_to_its_binding() {
+    let shader = "void change(out float v){v=0.7;}
+        vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){
+            float u=uv.x; float a=cos(u); WRITE return vec4(a,0.2,0.0,1.0);
+        }";
+    for change in ["u=0.7;", "u++;", "(u) += 0.3;", "change(u);"] {
+        let source = shader.replace("WRITE", change);
+        let request = authored_chain(&source, "u", "sin", "angle");
+        assert!(apply(&source, "0.2", request).is_err(), "{change}");
+    }
+    let unchanged = shader.replace("WRITE", "float b=sin(u);");
+    let request = authored_chain(&unchanged, "u", "sin", "angle");
+    assert_eq!(
+        apply(&unchanged, "0.2", request).unwrap(),
+        unchanged.replace("0.2", "sin(u)")
+    );
+
+    let vector = "float f(vec4 p){ vec4 v=p; float a=length(v); v.x=0.5; return a+0.2; }";
+    let request = authored_chain(vector, "v", "length", "vec");
+    assert!(apply(vector, "0.2", request).is_err());
+}

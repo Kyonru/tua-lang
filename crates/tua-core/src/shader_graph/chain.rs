@@ -187,6 +187,33 @@ impl Planner<'_> {
         }
     }
 
+    // Reusing the spelling of an earlier read is safe only while that
+    // binding still has the same value. Unknown uses may be out arguments.
+    fn unchanged(&self, name: &str, binding: Option<usize>, start: usize) -> Result<()> {
+        for other in &self.graph.nodes {
+            if other.kind != "identifier"
+                || !(start..self.statement).contains(&other.bytes.start)
+                || &self.source[other.bytes.clone()] != name
+            {
+                continue;
+            }
+            let mut outer = other;
+            while let Some(parent) = outer
+                .parent
+                .map(|i| &self.graph.nodes[i])
+                .filter(|p| matches!(p.kind, "parenthesized_expression" | "field_expression"))
+            {
+                outer = parent;
+            }
+            if other.socket.is_none_or(|read| read.binding != binding)
+                || !outer.socket.is_some_and(|s| s.input)
+            {
+                return Err("The value may have changed before this input.");
+            }
+        }
+        Ok(())
+    }
+
     fn source_value(&mut self, edge: &Endpoint) -> Result<(&'static str, String)> {
         let (index, n) = self
             .graph
@@ -256,6 +283,7 @@ impl Planner<'_> {
                 .as_ref()
                 .and_then(|f| f.ports.get(n.parameter_index?))
                 .ok_or("Choose an input boundary.")?;
+            self.unchanged(&port.name, None, n.bytes.end)?;
             return Ok((from.ty, port.name.clone()));
         }
         let value = &self.source[n.bytes.clone()];
@@ -264,6 +292,7 @@ impl Planner<'_> {
             && n.parent
                 .is_none_or(|p| self.graph.nodes[p].kind != "declarator")
         {
+            self.unchanged(value, from.binding, n.bytes.end)?;
             return Ok((from.ty, value.to_owned()));
         }
         if let Some(name) = self.cache.get(&n.id) {
@@ -292,18 +321,10 @@ impl Planner<'_> {
             let name = parts.nth(1).ok_or("Choose a named local.")?;
             if parts.next().is_some()
                 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                || self.graph.nodes.iter().any(|other| {
-                    other.bytes.start >= n.bytes.end
-                        && other.bytes.start < s.statement
-                        && other.kind == "identifier"
-                        && &self.source[other.bytes.clone()] == name
-                        && !other
-                            .socket
-                            .is_some_and(|read| read.input && read.binding == Some(index))
-                })
             {
-                return Err("The local may have changed before this input.");
+                return Err("Choose a named local.");
             }
+            self.unchanged(name, Some(index), n.bytes.end)?;
             return Ok((from.ty, name.into()));
         }
         let name = self.temporary(from.statement, from.ty, value)?;

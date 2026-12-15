@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Refuse a wire when an intervening write could change the value it carries.
+
 - Keep helper calls that can discard pixels or write output parameters when
   using Shader Graph Delete or Cut.
 
