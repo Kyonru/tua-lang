@@ -1,7 +1,8 @@
 "use strict";
 
 const vscode = require("vscode");
-const { randomBytes, createHash } = require("node:crypto");
+const { assignKeys, migrateKeys } = require("./layout-keys");
+const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
 const { toolbar, palette, inspector, modes } = require("./toolbar");
@@ -104,6 +105,7 @@ class ShaderGraphDocument {
     this.drafts = new Drafts();
     this.viewKey = "shaderGraph.flowView." + document.uri.toString();
     this.layout = emptyLayout();
+    this.layoutAliases = new Map();
     this.busy = false;
     this.applying = false;
     this.needsRefresh = false;
@@ -238,25 +240,16 @@ class ShaderGraphDocument {
   publish() {
     const snapshot = this.snapshot;
     if (!snapshot || snapshot.documentVersion !== this.document.version) return;
-    const ids = new Map();
+    const sourceText = this.document.getText();
     const nodes = snapshot.nodes.map(node => {
       const range = vscodeRange(node.range);
       const start = this.document.offsetAt(range.start);
       const end = this.document.offsetAt(range.end);
-      const text = this.document.getText(range);
-      const firstLine = text.trimStart().split(/\r?\n/, 1)[0];
-      const label = firstLine.slice(0, 120);
-      const parent = snapshot.nodes[node.parent];
-      const scope = parent ? ids.get(parent.id) : "";
-      const syntax = node.kind === "function_definition" ? firstLine.split("{", 1)[0].trimEnd()
-        : firstLine.replace(/\b[0-9][.0-9a-z]*/gi, "#").slice(0, 160);
-      const key = createHash("sha256").update([scope, node.kind, syntax].join("\0")).digest("hex");
-      ids.set(node.id, key);
-      return { ...node, start, end, label, key };
+      const label = sourceText.slice(start, end).trimStart().split(/\r?\n/, 1)[0].slice(0, 120);
+      return { ...node, start, end, label };
     });
-    const counts = new Map();
-    for (const node of nodes) counts.set(node.key, (counts.get(node.key) || 0) + 1);
-    for (const node of nodes) if (counts.get(node.key) !== 1) node.key = undefined;
+    assignKeys(nodes, sourceText, this.layout, this.layoutAliases);
+    migrateKeys(this.layout, this.layoutAliases);
     const diagnostics = (snapshot.diagnostics || []).slice(0, 100).map(diagnostic => {
       const range = vscodeRange(diagnostic.range);
       return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end), line: range.start.line, text: diagnostic.message };
@@ -269,7 +262,7 @@ class ShaderGraphDocument {
       }
       if (state.ready) this.post(panel, {
         type: "snapshot",
-        sourceText: this.document.getText(),
+        sourceText,
         drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
         documentVersion: snapshot.documentVersion,
         nodes,
@@ -620,7 +613,7 @@ class ShaderGraphDocument {
       await this.layoutReady;
       if (!this.location || !vscode.workspace.isTrusted) throw Error("Shared layout is unavailable.");
       this.write = this.write.catch(() => {}).then(async () => {
-        const layout = await readLayout(this.location);
+        const layout = migrateKeys(await readLayout(this.location), this.layoutAliases);
         check();
         for (const key of keys) layout.positions[key] = moved(layout.positions[key] || { x: 0, y: 0 }, 2000);
         await writeLayout(this.location, layout);
@@ -645,7 +638,7 @@ class ShaderGraphDocument {
     if (!this.location || !node.key || !vscode.workspace.isTrusted) return;
     const { x, y, collapsed } = message;
     this.write = this.write.catch(() => {}).then(async () => {
-      const layout = await readLayout(this.location);
+      const layout = migrateKeys(await readLayout(this.location), this.layoutAliases);
       if (typeof collapsed === "boolean") {
         const groups = new Set(layout.collapsed);
         if (collapsed) groups.add(node.key);

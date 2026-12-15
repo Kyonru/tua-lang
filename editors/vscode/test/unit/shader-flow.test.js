@@ -898,3 +898,39 @@ test("copy, duplicate and paste normalize one GLSL float suffix without mutating
     assert.throws(() => paste(copy("0.5").replace('"0.5"', JSON.stringify(bad)), drafts, [], 1));
   }
 });
+
+test("layout keys survive sibling edits, undo and a new view while ambiguous cards stay automatic", () => {
+  const { assignKeys, migrateKeys } = require("../../src/shader-graph/layout-keys");
+  const { createHash } = require("node:crypto");
+  const original = "float x = uv.x;";
+  const project = (first, layout, duplicate = false) => {
+    const source = first + "\nfloat b = cos(y);";
+    const start = source.indexOf("float b");
+    const nodes = [
+      { kind: "statement_list", start: 0, end: source.length },
+      { kind: "local_declaration", parent: 0, start, end: source.length },
+      { kind: "function_call", parent: 1, start: source.indexOf("cos"), end: source.length - 1 },
+    ];
+    if (duplicate) nodes.push({ ...nodes[2] });
+    const aliases = new Map();
+    assignKeys(nodes, source, layout, aliases);
+    migrateKeys(layout, aliases);
+    return nodes[2].key;
+  };
+  let old = "";
+  for (const [kind, text] of [["statement_list", original], ["local_declaration", "float b = cos(y);"], ["function_call", "cos(y)"]]) {
+    old = createHash("sha256").update([old, kind, text].join("\0")).digest("hex");
+  }
+  const point = { x: 72, y: 16 };
+  const layout = { positions: { [old]: point }, collapsed: [old] };
+  const key = project(original, layout);
+  assert(key);
+  for (const first of ["float x=uv.x;", "float added = 0.0;\n" + original, original]) {
+    const saved = JSON.parse(JSON.stringify(layout));
+    const next = project(first, saved);
+    assert.equal(next, key);
+    assert.deepEqual(saved.positions[next], point);
+    assert.deepEqual(saved.collapsed, [next]);
+  }
+  assert.equal(project(original, layout, true), undefined);
+});

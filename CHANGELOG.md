@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep saved Shader Graph positions and collapsed nodes stable across
+  whitespace changes and edits to neighboring statements.
+
 - Keep distinct call arguments when creating a subgraph control. Choose
   **Replace values** to apply its default to existing literals.
 
