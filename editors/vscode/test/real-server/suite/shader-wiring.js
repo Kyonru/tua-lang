@@ -434,6 +434,21 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await checkChannel("x", helper);
     await checkChannel("y", cosine);
     await screenshot("uv");
+    await click(uv + " strong");
+    await run(`
+      document.querySelector('.node[data-label="cos(y)"]').dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }));
+      const graph = document.querySelector("#graph");
+      graph.focus();
+      graph.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true }));
+    `);
+    await wait("document.querySelector('.draft[data-label=Cosine] .unlink')?.textContent === 'Y ×'",
+      "duplicate keeps the folded UV.Y wire");
+    assert.equal(await run("return document.querySelectorAll('.draft').length"), 1);
+    assert.equal(wave.getText(), baseline);
+    await run("document.querySelector('.draft [aria-label=\"Discard draft\"]').click()");
+    await wait("!document.querySelector('.draft')", "discard duplicate without losing UV");
+    await click("#fit");
     const outputX = uv + " .source[data-handleid=x]";
     const pane = ".react-flow__pane";
     const picker = "#wire-menu.wire-create[open]";

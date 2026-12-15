@@ -20,7 +20,15 @@ function fragmentFloat(value) {
   return floatValue(value);
 }
 
+function stageParameter(node) {
+  if (node?.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)
+    && Number.isInteger(node.parameterIndex)) return node.socket.stage + "_" + node.parameterIndex;
+}
+
 function encode(items, drafts, authored, nodes, version) {
+  const sources = new Map(nodes.map(node => [node.id, node]));
+  items = items.filter(item => !stageParameter(sources.get(item.id)));
+  if (!items.length) throw Error("Select a consumer with the shared shader parameter to copy its branch.");
   const indices = new Map(items.map(({ id }, i) => [id, i]));
   requireValid(indices.size === items.length && items.length > 0 && items.length <= 64);
   const cards = items.map(({ id, x, y }) => {
@@ -30,9 +38,11 @@ function encode(items, drafts, authored, nodes, version) {
     for (const [key, link] of Object.entries(card.links)) {
       if (link.documentVersion != null && link.documentVersion !== version) throw Error("Repair stale inputs before copying.");
       const { from, output } = link;
-      const uniform = link.uniform || nodes.find(n => n.id === from)?.uniform?.name;
+      const source = sources.get(from);
+      const uniform = link.uniform || source?.uniform?.name;
+      const parameter = stageParameter(source);
       links[key] = indices.has(from) ? { from: indices.get(from), output }
-        : uniform ? { uniform, output } : { missing: link.missing || key, output };
+        : parameter ? { parameter, output } : uniform ? { uniform, output } : { missing: link.missing || key, output };
     }
     const values = Object.fromEntries(Object.entries(card.values).map(([key, value]) => [key, fragmentFloat(value)]));
     return { operation: card.operation, values, links, x, y };
@@ -79,7 +89,7 @@ function paste(text, drafts, nodes, version, scope, center) {
       card.values[input] = fragmentFloat(value);
     }
     for (const [input, link] of Object.entries(links)) {
-      record(link, ["from", "uniform", "missing", "output"]);
+      record(link, ["from", "uniform", "parameter", "missing", "output"]);
       requireValid(Object.keys(link).length === 2 && typeof link.output === "string"
         && !!port(input) && !op.constant);
       const { output } = link;
@@ -88,12 +98,17 @@ function paste(text, drafts, nodes, version, scope, center) {
         requireValid(Number.isInteger(link.from) && link.from >= 0 && link.from < ids.length);
         from = ids[link.from];
       } else {
-        const name = link.uniform ?? link.missing;
+        const parameter = Object.hasOwn(link, "parameter");
+        if (parameter) requireValid(typeof link.parameter === "string" && /^(pixel_[0-3]|vertex_[01])$/.test(link.parameter));
+        const name = link.parameter ?? link.uniform ?? link.missing;
         requireValid(typeof name === "string" && /^[A-Za-z_][A-Za-z_0-9]{0,119}$/.test(name)
           && /^(out|[xyzwrgba]|xy|yx)$/.test(output));
-        const matches = nodes.filter(n => n.uniform?.name === link.uniform && n.uniform
-          && (scope == null || !n.uniform.shadowed.includes(scope))
-          && sourceOutputs(n).some(p => p.id === output && p.type === port(input).type));
+        const matches = nodes.filter(n => {
+          const bound = parameter
+            ? stageParameter(n) === link.parameter && (scope == null || scope === n.socket.owner)
+            : n.uniform && n.uniform.name === link.uniform && (scope == null || !n.uniform.shadowed.includes(scope));
+          return bound && sourceOutputs(n).some(p => p.id === output && p.type === port(input).type);
+        });
         if (matches.length !== 1) {
           card.links[input] = { missing: name, output };
           continue;

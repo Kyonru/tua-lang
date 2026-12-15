@@ -149,6 +149,10 @@ are generated, uploaded or stored in layout metadata.
 Select typed operations or drafts. Use the **…** menu beside the hand or
 press Ctrl/Cmd+C, then Ctrl/Cmd+V to paste near the center of the canvas.
 Ctrl/Cmd+D duplicates the group with a small offset. Both actions make drafts.
+Stage parameters stay shared. For example, duplicate **UV** and **Cosine**
+in `subgraphs.glsl` to create a Cosine draft wired to **UV.Y**. Copying
+Cosine alone keeps that same channel. Paste asks for a replacement if the
+destination lacks a unique compatible stage input.
 The clipboard accepts up to 64 cards in a versioned Tua fragment. For source
 blocks without a matching operation, use **Code Preview** to copy GLSL.
 

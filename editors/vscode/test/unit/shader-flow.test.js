@@ -1632,3 +1632,29 @@ test("arrows at a compact fork follow the stepped branch or return along the las
   assert.equal(neighbor(edges, "output", false, edges[3], "signal"), "cos");
   assert.equal(neighbor(edges, "uv", false), undefined);
 });
+
+test("copy, paste and duplicate share the resolved UV declaration and preserve both channels", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const { encode, paste } = require("../../src/shader-graph/fragments");
+  const drafts = new Drafts();
+  drafts.configure(["sin", "cos"].map(id => ({ id, stage: "any", inputs: [{ id: "angle", type: "float" }],
+    outputs: [{ id: "out", type: "float" }] })));
+  const uv = { id: "uv", kind: "parameter_declaration", parameterIndex: 2, socket: { stage: "pixel", type: "vec2", owner: 7 } };
+  const consumers = ["sin", "cos"].map((operation, i) => ({ id: operation, operation, values: {},
+    links: { angle: { from: uv.id, output: i ? "y" : "x" } } }));
+  const items = [uv, ...consumers].map(({ id }, i) => ({ id, x: i * 150, y: 0 }));
+  const text = encode(items, drafts, consumers, [uv], 1);
+  assert.equal(JSON.parse(text).cards.length, 2);
+  assert.throws(() => encode(items.slice(0, 1), drafts, [], [uv], 1), /consumer/);
+  for (const center of [undefined, { x: 350, y: 220 }]) {
+    const renamed = { ...uv, id: "coords" };
+    const ids = paste(text, drafts, [renamed], 2, 7, center);
+    assert.deepEqual(ids.map(id => drafts.items.get(id).links.angle),
+      ["x", "y"].map(output => ({ from: "coords", output, documentVersion: 2 })));
+  }
+  for (const [nodes, scope] of [[[uv], 4], [[uv, { ...uv, id: "other" }], null], [[], null]]) {
+    const [id] = paste(text, drafts, nodes, 3, scope);
+    assert.equal(drafts.items.get(id).links.angle.missing, "pixel_2");
+  }
+  assert.throws(() => paste(text.replace("pixel_2", "pixel_99"), drafts, [uv], 4));
+});

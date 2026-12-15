@@ -31,6 +31,22 @@ enum Link {
 
 const UNSUPPORTED: &str = "This selection includes a source block without an equivalent draft. Select typed operations or copy GLSL.";
 
+// Follow only the same proven reads as the compact canvas. A folded
+// coordinate may have one local between the consumer and the stage input.
+fn stage_input(nodes: &[GraphNode], input: &GraphNode) -> Option<Link> {
+    let (mut index, mut output) = input.socket?.flow?;
+    if output == "out" && nodes[index].kind == "field_expression" {
+        (index, output) = nodes[index].socket?.flow?;
+    }
+    let origin = &nodes[index];
+    (origin.kind == "parameter_declaration" && origin.socket?.stage != "helper").then(|| {
+        Link::Internal {
+            from: origin.id.clone(),
+            output,
+        }
+    })
+}
+
 pub fn fragment(
     graph: &ShaderGraph,
     source: &str,
@@ -54,12 +70,19 @@ pub fn fragment(
     }
     let text = |n: &GraphNode| &source[n.bytes.clone()];
     let mut result = Vec::new();
+    let mut boundaries = 0;
     for (i, n) in nodes
         .iter()
         .enumerate()
         .filter(|(_, n)| selected.contains(&n.id))
     {
         let socket = n.socket.ok_or(UNSUPPORTED)?;
+        if n.kind == "parameter_declaration" && socket.stage != "helper" {
+            // The parameter already belongs to the shader. Copy its references
+            // with the consumers instead of creating another declaration.
+            boundaries += 1;
+            continue;
+        }
         let mut args = children[i].as_slice();
         let key = if n.numeric && socket.ty == "float" {
             "float".to_owned()
@@ -175,6 +198,8 @@ pub fn fragment(
                     uniform: u.name.clone(),
                     output: "out",
                 }
+            } else if let Some(parameter) = stage_input(nodes, input) {
+                parameter
             } else if let Some(producer) = s
                 .binding
                 .map(|idx| &nodes[idx])
@@ -209,7 +234,7 @@ pub fn fragment(
         }
         result.push(card);
     }
-    if result.len() != ids.len() {
+    if result.len() + boundaries != ids.len() {
         return Err("The selection changed.");
     }
     Ok(result)
@@ -219,6 +244,46 @@ pub fn fragment(
 mod tests {
     use super::*;
     use crate::shader_graph::shader_graph;
+    #[test]
+    fn copy_follows_only_stable_stage_channels_through_folded_locals() {
+        let src = include_str!("../../../../examples/features/src/assets/subgraphs.glsl")
+            .replace("signalA(x)", "sin(uv.x)");
+        let graph = shader_graph(&src, None).unwrap();
+        let id = |label: &str| {
+            graph
+                .nodes
+                .iter()
+                .find(|n| &src[n.bytes.clone()] == label)
+                .unwrap()
+                .id
+                .clone()
+        };
+        let uv = id("vec2 uv");
+        for ids in [
+            vec![uv.clone(), id("sin(uv.x)"), id("cos(y)")],
+            vec![id("cos(y)")],
+        ] {
+            let cards = fragment(&graph, &src, &ids).unwrap();
+            assert_eq!(cards.len(), ids.len().min(2));
+            for card in cards {
+                let expected = if card.operation == "sin" { "x" } else { "y" };
+                assert!(matches!(&card.links["angle"], Link::Internal {from, output}
+                    if from == &uv && *output == expected));
+            }
+        }
+        for write in ["y = 0.5;", "uv.y = 0.5;"] {
+            let changed = src.replace("float b =", &format!("{write} float b ="));
+            let graph = shader_graph(&changed, None).unwrap();
+            let cos = graph
+                .nodes
+                .iter()
+                .find(|n| &changed[n.bytes.clone()] == "cos(y)")
+                .unwrap();
+            let cards = fragment(&graph, &changed, std::slice::from_ref(&cos.id)).unwrap();
+            assert!(matches!(cards[0].links["angle"], Link::Missing { .. }));
+        }
+    }
+
     #[test]
     fn fragment_preserves_internal_edges_literals_and_external_identity() {
         let source =

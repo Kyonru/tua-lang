@@ -1036,7 +1036,11 @@ input indices whose literal arguments should take the new default.
 The server checks the candidate graph again before returning
 one versioned patch. Result handles resolve to existing GLSL locals. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
-portable typed operations, internal links and external inputs for copying. The server proposes
+portable typed operations, internal links and external inputs for copying.
+A stage parameter stays in the shader. Its consumer can reference the
+declaration ID and output channel through a proven local alias. VS Code stores
+the stage and parameter slot in the clipboard and rebinds only a unique match.
+The server proposes
 versioned patches for typed draft chains, named output channels, explicit
 bridges, disconnection, removing a selection, connecting a scalar draft to a float
 literal, clearing the shader, palette insertion, subgraph extraction,

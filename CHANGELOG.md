@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Copy and Duplicate keep folded UV channels wired to the shared shader
+  parameter, including when you select the parameter with its consumers.
+
 - Changing a subgraph control type requires explicit replacement for
   each affected port before a preview can reset call-site overrides.
 
