@@ -84,6 +84,10 @@ vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
     vec2 scaled = tuaComplexMultiply(tile - 0.5, vec2(4.0, 0.0));
     vec4 rotation = tuaQuaternionFromAngleAxis(15.0, vec3(0.0, 0.0, 1.0));
     vec3 turned = tuaQuaternionRotateVector(vec3(scaled, 0.0), rotation);
-    vec4 sprite = Texel(image, clamp(turned.xy + 0.5, 0.0, 1.0));
-    return vec4(mix(tint * 0.5, sprite.rgb, sprite.a), 1.0) * color;
+    // player.png has 128 px frames with a one-pixel gutter. Sample inside the frame.
+    vec2 frame = cell + vec2(2.0, 1.0);
+    vec2 pixel = clamp(turned.xy * 1.25 + 0.5, 0.0, 1.0) * 127.0 + 0.5;
+    vec4 sprite = Texel(image, (frame * 129.0 + pixel) / 902.0);
+    float coverage = step(max(abs(turned.x), abs(turned.y)), 0.4);
+    return vec4(mix(tint * 0.5, sprite.rgb, sprite.a * coverage), 1.0) * color;
 }

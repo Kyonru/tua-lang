@@ -116,7 +116,35 @@ local function checkTiles()
         end
     end
     assert(varied, "all tiles had the same seed")
-    print("Seeded tile backgrounds passed")
+    -- A synthetic 7 × 7 atlas identifies each frame by its column and row.
+    local atlas = love.image.newImageData(7, 7)
+    atlas:mapPixel(function(x, y)
+        return x / 6, y / 6, 0, 1
+    end)
+    local frames = love.graphics.newImage(atlas)
+    frames:setFilter("nearest", "nearest")
+    love.graphics.setCanvas(canvas)
+    love.graphics.setShader(love.graphics.newShader(source))
+    love.graphics.draw(frames, 0, 0, 0, 16 / 7)
+    love.graphics.setShader()
+    love.graphics.setCanvas()
+    local rendered = canvas:newImageData()
+    for y = 0, 15 do
+        for x = 0, 15 do
+            local column, row, blue = rendered:getPixel(x, y)
+            local dx, dy = math.abs(x % 4 - 1.5), math.abs(y % 4 - 1.5)
+            if dx == 1.5 and dy == 1.5 then
+                -- The four corners lie outside a 15 degree rotated frame.
+                -- Clamping alone would stretch its edge into the background.
+                local r, g, b = pixels:getPixel(x, y)
+                assert(column == r and row == g and blue == b, "sprite edge bled into tile")
+            else
+                assert(math.abs(column * 6 - math.floor(x / 4) - 2) < 0.02, "wrong sprite column")
+                assert(math.abs(row * 6 - math.floor(y / 4) - 1) < 0.02, "wrong sprite row")
+            end
+        end
+    end
+    print("Seeded tile backgrounds and sprite frames passed")
 end
 
 local function check()
