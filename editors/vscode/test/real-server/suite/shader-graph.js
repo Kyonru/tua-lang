@@ -194,6 +194,13 @@ async function exerciseTypedWires(view, wave, original, drag) {
   await choose(split + ".source[data-handleid=x]", "Add · Combine2");
   await waitFor(() => contains(view, "Combine2"), "Combine2 draft");
   await click("#fit");
+  await waitFor(() => run(`
+    return [".draft .source[data-handleid=y]", ".draft[data-label=Combine2] .target[data-input=y]"].every(selector => {
+      const handle = document.querySelector(selector);
+      const rect = handle?.getBoundingClientRect();
+      return rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === handle;
+    });
+  `), "both channel sockets are under the pointer after Fit");
   await drag(true, false, "Split Vec2", "y", ".source[data-handleid=y]");
   await waitFor(() => run("return document.querySelectorAll('.draft .unlink').length === 3"), "three draft wires");
   assert.equal(wave.getText(), original.toString());
@@ -615,6 +622,23 @@ async function exercisePresets(view, wave, original) {
   console.log("SHADER_GRAPH_PRESETS passed preview, stale rejection, replace, named controls, drill, Texel insertion, typed palette drop and undo");
 }
 
+async function checkToolbar(view) {
+  const result = await view.evaluate(`(() => {
+    const header = document.querySelector("header");
+    const controls = [...header.querySelectorAll("button, select")];
+    const bounds = controls.map(control => control.getBoundingClientRect());
+    return {
+      accessible: controls.every(control => control.getAttribute("aria-label") && control.title),
+      fits: bounds.every(rect => rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth),
+      rows: new Set(bounds.map(rect => Math.round(rect.top))).size,
+      width: innerWidth
+    };
+  })()`);
+  assert(result.accessible, "compact toolbar actions have names and tooltips");
+  assert(result.fits, "all toolbar controls fit at " + result.width + " px");
+  assert(result.rows <= (result.width <= 510 ? 2 : 1), "prevent stray toolbar rows at " + result.width + " px");
+}
+
 async function verifyShaderGraph(fixtures) {
   const reference = await vscode.workspace.openTextDocument(fixtures.shaderGraphReference);
   const wave = await vscode.workspace.openTextDocument(fixtures.shaderGraphWave);
@@ -628,6 +652,7 @@ async function verifyShaderGraph(fixtures) {
       + " && !!document.querySelector('.react-flow__node .source.connectable')"), "React Flow wires and numeric handles");
     await clickNode(first, "0.01");
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
+    await checkToolbar(first);
     await captureEvidence(wave);
     const layout = path.join(path.dirname(fixtures.configPath), "shader-graphs", "wave.glsl.tuashader");
     await exerciseFlow(first, wave, original, layout);
@@ -664,6 +689,7 @@ async function verifyShaderGraph(fixtures) {
     const splits = await graphViews("0.02", 2);
     try {
       const [left, right] = splits;
+      await Promise.all(splits.map(checkToolbar));
       await left.evaluate(`(() => {
         document.getElementById("show-palette").click();
         document.querySelector("[aria-label='Add Float Constant at center']").click();

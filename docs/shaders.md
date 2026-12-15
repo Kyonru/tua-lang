@@ -43,6 +43,10 @@ The same fallback is available for expressions that cannot safely be shared.
 **Syntax** reveals the complete source tree, including grammar details folded
 into the compact cards.
 
+The toolbar groups **Palette**, **Presets** and **Subgraphs** on the left.
+Zoom and view controls sit on the right. In narrow splits, hover over an
+icon for its action. The trash icon opens the **Clear shader** confirmation.
+
 Drag the canvas to pan, scroll to zoom, or choose **Fit** to see the full graph.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.

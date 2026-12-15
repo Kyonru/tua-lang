@@ -1,0 +1,54 @@
+"use strict";
+
+// Static, offline artwork. Never interpolate shader text into the controls.
+const paths = {
+  add: "M12 5v14M5 12h14",
+  presets: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  branch: "M4 3h6v6H4z M14 15h6v6h-6z M7 9v6q0 3 3 3h4",
+  down: "m6 9 6 6 6-6",
+  syntax: "M8 3H4v18h4M16 3h4v18h-4M9 12h.1m2.9 0h.1m2.9 0h.1",
+  inspector: "M3 4h18v16H3z M14 4v16",
+  code: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+  minus: "M5 12h14",
+  fit: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 9h8v6H8z",
+  clear: "M3 6h18m-12 0V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
+};
+
+function icon(key) {
+  return `<svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="${paths[key]}"/></svg>`;
+}
+
+function tool(id, glyph, title, label = "", attrs = "") {
+  return `<button id="${id}" title="${title}" aria-label="${title}" ${attrs}>
+    ${icon(glyph)}${label ? `<span>${label}</span>` : ""}</button>`;
+}
+
+const toolbar = `<header aria-label="Shader Graph">
+  <div class="tools authoring" role="group" aria-label="Add to shader">
+    ${tool("show-palette", "add", "Node palette (Shift+A)", "Palette",
+      'aria-expanded="false" aria-controls="palette" aria-keyshortcuts="Shift+A"')}
+    ${tool("show-presets", "presets", "Browse presets", "Presets", 'disabled aria-haspopup="dialog"')}
+  </div>
+  <div class="scope-picker">
+    ${icon("branch")}
+    <select id="scope" aria-label="Subgraphs"><option>Subgraphs</option></select>
+    ${icon("down")}
+  </div>
+  <div id="status" role="status">Loading shader…</div>
+  <div class="tools zoom" role="group" aria-label="Canvas zoom">
+    ${tool("zoom-out", "minus", "Zoom out")}
+    <button id="zoom-reset" aria-label="Reset zoom" title="Reset zoom">100%</button>
+    ${tool("zoom-in", "add", "Zoom in")}
+    ${tool("fit", "fit", "Fit graph to view", "Fit")}
+  </div>
+  <div class="tools views" role="group" aria-label="Shader views">
+    ${tool("syntax", "syntax", "Show all GLSL syntax", "Syntax", 'aria-pressed="false"')}
+    ${tool("details", "inspector", "Inspector", "Inspector", 'aria-pressed="false" aria-controls="inspector"')}
+    ${tool("open-text", "code", "Open GLSL source", "GLSL")}
+  </div>
+  ${tool("clear-shader", "clear", "Clear shader", "", 'disabled aria-haspopup="dialog"')}
+</header>`;
+
+module.exports = { toolbar };

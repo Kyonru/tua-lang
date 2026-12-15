@@ -11,6 +11,10 @@ const menu = createMenu();
 let sockets;
 const inspector = document.getElementById("inspector");
 const status = document.getElementById("status");
+function report(text, compact = false) {
+  status.classList.toggle("message", !compact);
+  status.textContent = text;
+}
 const preview = document.getElementById("preview");
 const controls = { documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 let code;
@@ -26,7 +30,7 @@ let applied;
 const scope = document.getElementById("scope");
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
 const palette = require("./palette").createPalette(graph,
-  () => ({ ...controls, selected, pending }), send, text => { status.textContent = text; },
+  () => ({ ...controls, selected, pending }), send, report,
   (x, y) => canvas.point(x, y), place);
 
 function place(operation, position, version) {
@@ -208,7 +212,7 @@ function render(reveal, changingScope = false, placed) {
   }
   visible = entries.map(item => item.node);
   if (!pending && !controls.incomplete && !controls.truncated) {
-    status.textContent = (controls.scope == null ? controls.nodes.length : visible.length) + " nodes";
+    report((controls.scope == null ? controls.nodes.length : visible.length) + " nodes", true);
   }
   const containing = reveal === undefined ? [] : visible.filter(node => node.start <= reveal && reveal < node.end);
   containing.sort((a, b) => (a.end - a.start) - (b.end - b.start));
@@ -352,7 +356,7 @@ function portMenu(owner, direction, id, title) {
 const canvas = createCanvas(graph, {
   select, keyboard, labelFor, openFunction,
   codeCard, preview: showCode, changeDraft,
-  report(text) { status.textContent = text; },
+  report,
   movePreview(position) { if (code) code.position = position; },
   inspect(node) {
     select(node);
@@ -435,11 +439,11 @@ window.addEventListener("message", ({ data }) => {
       pending = false;
       updatePresets();
       draft = undefined;
-      status.textContent = data.incomplete ? "Incomplete GLSL. Edit a source block to recover."
-        : data.truncated ? "Showing part of this large shader." : data.nodes.length + " nodes";
+      if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
+      else if (data.truncated) report("Showing part of this large shader.");
       render(data.reveal);
       showApplied();
-      if (stale) status.textContent = "The shader changed. The active field was refreshed.";
+      if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
     case "drafts":
@@ -463,7 +467,7 @@ window.addEventListener("message", ({ data }) => {
       }
       updatePresets();
       palette.update();
-      status.textContent = "Updating shader…";
+      report("Updating shader…", true);
       if (preview.open) { preview.returnValue = "cancel"; preview.close(); }
       renderInspector();
       break;
@@ -488,7 +492,7 @@ window.addEventListener("message", ({ data }) => {
       if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }
       break;
     case "status":
-      status.textContent = data.text;
+      report(data.text);
       break;
   }
 });

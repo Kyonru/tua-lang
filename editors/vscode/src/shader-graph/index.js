@@ -4,6 +4,7 @@ const vscode = require("vscode");
 const { randomBytes, createHash } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
+const { toolbar } = require("./toolbar");
 const { presets } = require("./presets");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
@@ -134,13 +135,7 @@ class ShaderGraphDocument {
       + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src '
       + csp + '; script-src \'nonce-' + nonce + '\'">'
       + '<title>Shader Graph</title><link rel="stylesheet" href="' + asset("graph.css") + '"></head>'
-      + '<body><header><div id="status" role="status">Loading shader…</div>'
-      + '<div class="controls"><button id="show-palette" title="Add a node (Shift+A)" aria-expanded="false" aria-controls="palette">＋ Palette</button>'
-      + '<button id="show-presets" disabled aria-haspopup="dialog">Presets</button><button id="clear-shader" disabled>Clear</button>'
-      + '<select id="scope" aria-label="Subgraphs"><option>Subgraphs</option></select>'
-      + '<button id="syntax" aria-pressed="false" title="Show all GLSL syntax">Syntax</button><button id="details" aria-pressed="false">Inspector</button><button id="open-text">GLSL</button><button id="zoom-out" aria-label="Zoom out">−</button>'
-      + '<button id="zoom-reset" aria-label="Reset zoom">100%</button>'
-      + '<button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div></header>'
+      + '<body>' + toolbar
       + '<main><div id="viewport" aria-label="Shader nodes"><div id="graph"></div>'
       + '<section id="palette" aria-label="Node palette" hidden>'
       + '<div class="palette-top"><h2>Node palette</h2><button id="close-palette" aria-label="Close palette">×</button></div>'
