@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Framing a branch in a narrow Shader Graph split keeps Restore view
+  and the canvas tools clear of the palette buttons.
+
 - Left and Right follow visible Shader Graph wires through folded locals
   and return along the same branch at a fork.
 

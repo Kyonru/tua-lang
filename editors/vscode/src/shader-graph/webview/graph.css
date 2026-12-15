@@ -330,7 +330,17 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   .zoom { grid-column: 1 / 3; }
 }
 #viewport { --palette-width: min(clamp(212px, 23vw, 250px), 46%); }
-#viewport:has(#palette:not([hidden], .picker)) #graph { left: var(--palette-width); }
+#viewport:has(#palette:not([hidden], .picker)) { --palette-offset: var(--palette-width); }
+#graph { left: var(--palette-offset, 0px); }
+/* Dock to the usable canvas. Wrap controls within the split so that no
+   floating button covers palette actions, even while a branch is framed. */
+#view-actions, #graph-tools {
+  max-width: calc(100% - var(--palette-offset, 0px) - 24px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#view-actions button, #graph-tools > * { flex-shrink: 0; }
+#view-actions button { max-width: 100%; }
 #palette:not([hidden]) {
   position: absolute;
   inset: 0 auto 0 0;
@@ -515,6 +525,11 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .picker .palette-search { margin-bottom: 6px; }
 @media (max-width: 420px) {
   #viewport { --palette-width: min(188px, 58%); }
+}
+@container (max-width: 450px) {
+  #viewport:has(#palette:not([hidden], .picker)) #trace-detail { max-width: 100%; }
+  #viewport:has(#palette:not([hidden], .picker)) #selection-actions { min-width: 0; width: 100%; }
+  #viewport:has(#palette:not([hidden], .picker)) #selection-actions kbd { display: none; }
 }
 @container (max-width: 190px) {
   .palette-top { padding-inline: 7px 3px; }

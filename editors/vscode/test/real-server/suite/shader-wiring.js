@@ -844,6 +844,23 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
         return [innerWidth, document.querySelector("#graph").clientWidth];
       `);
       widths.push(beforeFocus);
+      await click("#trace-next");
+      await click("#frame-branch");
+      await wait("!document.querySelector('#restore-view').hidden", "framed controls available");
+      assert(await run(`
+        const graph = document.querySelector("#graph").getBoundingClientRect();
+        return ["#graph-tools", "#view-actions", "#trace-detail"].every(selector => {
+          const bounds = document.querySelector(selector).getBoundingClientRect();
+          return bounds.left >= graph.left && bounds.right <= graph.right;
+        });
+      `), "canvas tools stay inside the graph at " + beforeFocus[0]);
+      if (beforeFocus[1] < 200) await screenshot("frame-narrow");
+      await click("#collapse-all");
+      await click("#expand-all");
+      await click("#close-palette");
+      await wait("document.querySelector('#palette').hidden", "palette closes with Restore view visible");
+      await click("#show-palette");
+      await click("#restore-view");
       await click("#focus-selection");
       await wait("document.querySelector('#zoom-reset').textContent === '100%'", "focus at editing scale");
       await frames();
