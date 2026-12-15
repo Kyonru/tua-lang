@@ -164,6 +164,9 @@ restores GLSL, including the copied chain in the example above.
 
 ### Navigate the graph
 
+The canvas follows your VS Code color theme. Switching themes keeps your
+selection, zoom and pan position.
+
 Scroll to zoom or choose **Fit** to see the full graph. At low zoom the
 overview simplifies cards while keeping the wires and sockets visible.
 Select a node and choose **Focus selection** to center it at 100% for editing.

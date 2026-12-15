@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep the Shader Graph canvas and controls in sync with the VS Code theme
+  and improve wire contrast in light and high-contrast views.
+
 - Choose **Focus selection** in a zoomed-out Shader Graph to center the node
   at 100%. Tight splits make room for the node by closing the docked palette
   when you focus a selection or place a draft.

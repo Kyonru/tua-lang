@@ -1210,6 +1210,11 @@ async function verifyShaderGraph(fixtures) {
     await clickNode(first, "0.01");
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
+    await require("./shader-themes")(first, async name => {
+      const prefix = process.env.TUA_TEST_THEME_SCREENSHOT;
+      if (prefix) await captureEvidence(wave, prefix + "-" + name + ".png");
+    });
+    assert.equal(wave.isDirty, false, "changing themes leaves the shader untouched");
     await require("./shader-wiring")(first, wave, original, { replace, contains });
     await clickNode(first, "0.01");
     await exerciseInspector(first, wave, original);

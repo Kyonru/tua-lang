@@ -3,18 +3,21 @@
 @import "./controls.css";
 
 :root {
-  color-scheme: light dark;
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
 }
+/* Follow the workbench even when the OS uses a different appearance. */
+body:is(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; }
+body:is(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
 * { box-sizing: border-box; }
 body { padding: 0; margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 .controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--panel-width, min(26%, 304px)), 60%); min-height: 0; }
 #viewport { overflow: hidden; position: relative; }
-#graph { position: absolute; inset: 0; }
+#graph { position: absolute; inset: 0; background: var(--vscode-editor-background); }
 #graph .react-flow {
-  --xy-background-pattern-dots-color: color-mix(in srgb, var(--vscode-editor-foreground) 18%, transparent);
+  --xy-background-color: var(--vscode-editor-background);
+  --xy-background-pattern-color: color-mix(in srgb, var(--vscode-editor-foreground) 18%, transparent);
   --xy-edge-stroke: var(--vscode-descriptionForeground);
   --xy-connectionline-stroke: var(--vscode-textLink-foreground);
   --xy-attribution-background-color: var(--vscode-editor-background);
@@ -39,7 +42,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
 }
 #graph.overview .node strong { font-size: 18px; line-height: 21px; }
 #graph.overview .react-flow__edge-path { vector-effect: non-scaling-stroke; }
-#graph .structure { opacity: .48; }
+#graph .structure { opacity: .8; }
 #graph .shared { --xy-edge-stroke: var(--vscode-charts-green, #44c999); --xy-edge-stroke-width: 2.5; }
 #graph .react-flow__minimap {
   width: 124px;
@@ -515,7 +518,10 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #graph .node.drop-ready:hover { outline: 3px solid var(--vscode-testing-iconPassed); }
 #extract { width: min(360px, 92vw); }
 #extract .controls { justify-content: end; }
-#graph .uniform { --xy-edge-stroke: #24b7bc; --xy-edge-stroke-width: 2; }
+#graph .uniform {
+  --xy-edge-stroke: color-mix(in srgb, #24b7bc 65%, var(--vscode-editor-foreground));
+  --xy-edge-stroke-width: 2;
+}
 .node .port .scalar { position: static; width: 60px; min-width: 0; height: 23px; padding: 2px 5px; font-size: 12px; }
 .node[data-builtin] .port { max-width: 103px; }
 .node[data-builtin] .out { max-width: 45px; font-size: 10px; }
