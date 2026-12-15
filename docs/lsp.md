@@ -1008,7 +1008,10 @@ missing. The `parameter` edit action checks literal types and binding safety
 on the current version before proposing a change. Helper signatures include
 port names, types, roles and explicit control defaults. The `subgraph` action
 proposes extraction, instance creation, interface updates, custom definitions
-and dependency cloning. It checks the candidate graph again before returning
+and dependency cloning. Interface edits preserve arguments when a port
+becomes a control. The optional `replaceInputs` list identifies zero-based
+input indices whose literal arguments should take the new default.
+The server checks the candidate graph again before returning
 one versioned patch. Result handles resolve to existing GLSL locals. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
 portable typed operations, internal links and external inputs for copying. The server proposes

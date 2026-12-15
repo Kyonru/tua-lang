@@ -24,6 +24,14 @@
   border-top: 1px solid var(--vscode-panel-border);
   padding-top: 10px;
 }
+.signature-row .replace-arguments:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.signature-row .replace-arguments[hidden] { display: none; }
+.signature-row .replace-arguments input { width: auto; }
 @media (max-width: 490px) { .signature-row { grid-template-columns: 1fr 1fr; } }
 #subgraph-editor .controls { display: flex; gap: 6px; justify-content: flex-end; }
 #subgraph-editor .primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }

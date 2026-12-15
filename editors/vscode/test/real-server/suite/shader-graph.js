@@ -1015,6 +1015,11 @@ async function exerciseSubgraphs(view, wave, original) {
     role.dispatchEvent(new Event("change"));
   `);
   await field("Default for x", "0.625");
+  await action(dialog, "Preview");
+  await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes("tuaCurve1(0.0)")`,
+    "creating a control keeps the original value");
+  await action(dialog, "Back");
+  await click('#subgraph-editor [aria-label="Replace existing values for x"]');
   await confirm("tuaCurve1(0.625)");
   await wait("document.querySelector('#subgraph-path strong')?.textContent === 'tuaCurve1'", "control annotation reopened");
   assert(wave.getText().includes("float /*tua:control=0.625*/ x"));

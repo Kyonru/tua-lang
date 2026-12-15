@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep distinct call arguments when creating a subgraph control. Choose
+  **Replace values** to apply its default to existing literals.
+
 - Catch reserved helper parameters, locals and LÖVE-provided names such as
   `MainTex` before applying a Shader Graph edit.
 

@@ -356,7 +356,12 @@ impl Context<'_> {
         if f.name != edit.name {
             self.name(&edit.name)?;
         }
-        if f.ports.len() != edit.ports.len() || edit.ports.len() > 32 {
+        if f.ports.len() != edit.ports.len()
+            || edit.ports.len() > 32
+            || edit.replace_inputs.iter().any(|&i| {
+                i >= f.ports.len() || f.ports[i].role != "input" || edit.ports[i].role != "control"
+            })
+        {
             return Err(CALL);
         }
         let sig = self.children[owner][0];
@@ -406,12 +411,24 @@ impl Context<'_> {
                     edit.name.clone(),
                 ));
             }
-            for ((old, new), &arg) in f.ports.iter().zip(&edit.ports).zip(self.args(call)?) {
-                if old.ty != new.ty
-                    || new.role == "control"
-                        && old.default != new.default
-                        && (old.default.is_empty() || old.default == self.text(arg))
-                {
+            for (i, ((old, new), &arg)) in f
+                .ports
+                .iter()
+                .zip(&edit.ports)
+                .zip(self.args(call)?)
+                .enumerate()
+            {
+                let replace = edit.replace_inputs.contains(&i);
+                let follows_default = old.role == "control"
+                    && new.role == "control"
+                    && old.default != new.default
+                    && old.default == self.text(arg);
+                if old.ty != new.ty && old.role == "input" && !replace {
+                    return Err(
+                        "Changing the type requires explicitly replacing existing arguments.",
+                    );
+                }
+                if old.ty != new.ty || replace || follows_default {
                     if new.role != "control" || !literal(&old.ty, self.text(arg)) {
                         return Err(
                             "A connected or computed argument cannot be replaced by a default.",

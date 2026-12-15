@@ -453,7 +453,10 @@ a breadcrumb to return to the same instance.
 - Use **Edit interface** to rename the helper or a port. A float or bool
   control stores its reset value in a GLSL comment such as
   `float /*tua:control=0.5*/ amount`. Each call still passes an explicit
-  value. Review all calls before applying a type, role or default change.
+  value. Converting an input keeps each call’s arguments. Select **Replace
+  values** to reset literals in all calls for that input. Later default edits
+  update literals matching the previous default and keep overrides.
+  Review all calls before applying a type, role or default change.
   Tua refuses changes that would discard a connected expression or require
   guessing which overload to update.
 - Choose **Detach instance** to give one call its own definition and

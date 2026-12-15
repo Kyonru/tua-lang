@@ -42,16 +42,24 @@ function instanceInputs(graph, call, def, form, destination) {
   return () => fields.map(input => input.value.trim());
 }
 
-function interfaceFields(def, form) {
+function interfaceFields(def, form, count) {
+  const replacements = [];
   const rows = def.ports.map(port => {
     const row = make("div", undefined, "signature-row");
     const input = field("Name of " + port.name, port.name);
     const type = field("Type of " + port.name, port.type, ["float", "bool", "vec2", "vec3", "vec4", "Image"]);
     const role = field("Role of " + port.name, port.role, port.role === "out" ? ["out"] : ["input", "control", "texture"]);
     const value = field("Default for " + port.name, port.default);
+    const replace = field("Replace existing values for " + port.name, "");
+    replace.type = "checkbox";
+    const choice = make("label", undefined, "replace-arguments");
+    choice.append(replace, "Replace values in " + count + (count === 1 ? " call" : " calls"));
+    replacements.push(replace);
     type.disabled = role.disabled = port.role === "out";
     function update() {
       value.disabled = role.value !== "control";
+      choice.hidden = !count || value.disabled || port.role !== "input";
+      if (choice.hidden) replace.checked = false;
       if (role.value === "texture") type.value = "Image";
       if (role.value === "control" && !value.value) value.value = type.value === "bool" ? "false" : "0.0";
     }
@@ -62,11 +70,14 @@ function interfaceFields(def, form) {
     };
     role.onchange = update;
     update();
-    row.append(group("Name", input), group("Type", type), group("Role", role), group("Default", value));
+    row.append(group("Name", input), group("Type", type), group("Role", role), group("Default", value), choice);
     form.append(row);
     return () => ({ name: input.value.trim(), type: type.value, role: role.value, default: value.disabled ? "" : value.value.trim() });
   });
-  return () => rows.map(read => read());
+  return () => ({
+    ports: rows.map(read => read()),
+    replaceInputs: replacements.flatMap((box, i) => box.checked ? [i] : []),
+  });
 }
 
 function createSubgraphs(getState, send, report) {
@@ -130,10 +141,9 @@ function createSubgraphs(getState, send, report) {
       note = "Supply in-scope values. Wire the new results to a later input to use them.";
       read = () => ({ target: target.value, arguments: args() });
     } else if (kind === "interface") {
-      const ports = interfaceFields(def, form);
       const count = nodes.filter(n => nodes[n.callee] === defNode).length;
-      note = "Return · " + def.output + "   /   " + count + " calls. Controls use explicit float or bool defaults. Review every affected call.";
-      read = () => ({ ports: ports() });
+      note = "Return · " + def.output + "   /   " + count + " calls. New controls keep existing arguments unless you choose to replace them. Review every affected call.";
+      read = interfaceFields(def, form, count);
     } else note = "Clone this definition and its helper dependencies. Externs stay shared.";
     const preview = () => {
       error.textContent = "";

@@ -221,6 +221,8 @@ pub struct SubgraphEdit {
     pub source: String,
     pub arguments: Vec<String>,
     pub ports: Vec<Parameter>,
+    #[serde(rename = "replaceInputs")]
+    pub replace_inputs: BTreeSet<usize>,
     pub target: String,
 }
 

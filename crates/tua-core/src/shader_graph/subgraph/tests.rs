@@ -106,7 +106,7 @@ fn signature_rewrites_all_calls_or_none() {
         });
     })
     .unwrap();
-    assert_eq!(changed.matches("scaleValue(0.75)").count(), 2);
+    assert_eq!(changed.matches("scaleValue(0.5)").count(), 2);
     assert!(changed.contains("float /*tua:control=0.75*/ amount"));
     assert!(changed.contains("return amount * 0.5;"));
     let ambiguous = src.replace(
@@ -125,6 +125,31 @@ fn signature_rewrites_all_calls_or_none() {
     )
     .is_err());
 }
+#[test]
+fn creating_a_control_keeps_arguments_unless_replacement_is_explicit() {
+    let src = "float pair(float x){return x+0.1;} float f(){return pair(0.2)+pair(0.8);}";
+    let convert = |src: &str, replace: bool| {
+        run(src, "pair(0.2)", "interface", "pair", |_, edit| {
+            edit.ports
+                .push(Parameter::parse("float /*tua:control=0.5*/ x").unwrap());
+            if replace {
+                edit.replace_inputs.insert(0);
+            }
+        })
+    };
+    assert!(convert(src, false).unwrap().contains("pair(0.2)+pair(0.8)"));
+    assert!(convert(src, true).unwrap().contains("pair(0.5)+pair(0.5)"));
+    let computed = src.replace("pair(0.8)", "pair(cos(0.8))");
+    assert!(convert(&computed, false)
+        .unwrap()
+        .contains("pair(cos(0.8))"));
+    assert!(convert(&computed, true).is_err());
+    let existing = src.replace("float x", "float /*tua:control=0.2*/ x");
+    assert!(convert(&existing, false)
+        .unwrap()
+        .contains("pair(0.5)+pair(0.8)"));
+}
+
 #[test]
 fn custom_checks_signature_and_body_before_insertion() {
     let custom = |code: &str| {
