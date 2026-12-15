@@ -975,6 +975,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
 }
 
 module.exports = exerciseInspectorWiring;
+module.exports.pointerTools = pointerTools;
 
 module.exports.parameters = async function exerciseParameters(view, wave, original, { replace, contains }) {
   const { browser, run, wait, frames, screenshot, click, paletteDrop } = await pointerTools(view);

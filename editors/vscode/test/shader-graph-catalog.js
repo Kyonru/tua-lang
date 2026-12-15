@@ -50,6 +50,49 @@ function checkCatalog(operations) {
   console.log("Shader catalog", rows.length, "operations and boundaries,", checked, "input pairs accepted and mismatches refused");
 }
 
+// Save each exact proposal in a disposable project and re-open the file.
+// A new snapshot must recover the chosen result from GLSL alone.
+async function reopenColors(client, root, operations) {
+  const file = path.join(root, "colors.glsl");
+  const textDocument = { uri: pathToFileURL(file).href };
+  let version = 0;
+  async function open(text) {
+    fs.writeFileSync(file, text);
+    client.notify("textDocument/didOpen", { textDocument: {
+      ...textDocument, version: ++version, languageId: "glsl", text: fs.readFileSync(file, "utf8"),
+    } });
+    return client.request("tua/shaderGraph", { textDocument, documentVersion: version });
+  }
+  const close = () => client.notify("textDocument/didClose", { textDocument });
+  let checked = 0;
+  for (const op of operations.filter(op => ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus")) {
+    for (const [index, output] of op.outputs.entries()) {
+      const source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 xy) { return vec4(0.25); }";
+      const graph = await open(source);
+      const target = graph.nodes.find(n => n.socket?.input && n.socket.type === output.type);
+      assert(target, op.title);
+      const chain = { root: { from: "draft-test", output: output.id }, nodes: [{ id: "draft-test", operation: op.id }] };
+      const patch = await client.request("tua/shaderGraphEdit", { textDocument, documentVersion: version,
+        action: "chain", node: target.id, chain });
+      close();
+      const saved = source.slice(0, patch.range.start.character) + patch.newText + source.slice(patch.range.end.character);
+      const { nodes, incomplete, truncated } = await open(saved);
+      assert(!incomplete && !truncated, op.title);
+      const call = nodes.findIndex(n => nodes[n.callee]?.function?.operation === op.id);
+      assert(call >= 0 && nodes[call].socket, op.title);
+      if (op.outputs.length > 1) {
+        assert.deepEqual(nodes[call].results.map(p => p.label), op.outputs.map(p => p.label));
+        assert(nodes.some(n => n.resultSource?.[0] === call && n.resultSource[1] === index
+          && n.socket?.type === output.type), op.title + " · " + output.label);
+      }
+      close();
+      checked++;
+    }
+  }
+  assert.equal(checked, 41);
+  console.log("M6A reopened", checked, "saved results with the selected channel and type");
+}
+
 async function run() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-catalog-"));
   const client = new LspClient(path.resolve(process.argv[2] || "target/release/tua"), root);
@@ -66,6 +109,7 @@ async function run() {
     const params = { textDocument, documentVersion: 1 };
     const graph = await client.request("tua/shaderGraph", { ...params, includeOperations: true });
     checkCatalog(graph.operations);
+    await reopenColors(client, root, graph.operations);
     const outputs = graph.nodes.filter(n => n.socket?.boundary);
     assert.deepEqual(outputs.map(n => n.socket.stage), ["vertex", "pixel"]);
     for (const node of outputs) {

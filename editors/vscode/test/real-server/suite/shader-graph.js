@@ -1367,6 +1367,7 @@ async function verifyShaderGraph(fixtures) {
     });
     assert.equal(wave.isDirty, false, "changing themes leaves the shader untouched");
     await require("./shader-themes").values(first, wave, original, { replace, contains });
+    await require("./shader-colors")(first, wave, original);
     await require("./shader-wiring")(first, wave, original, { replace, contains });
     await clickNode(first, "0.01");
     await exerciseInspector(first, wave, original);

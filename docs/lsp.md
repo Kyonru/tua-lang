@@ -997,7 +997,10 @@ unchanged local reads and stage inputs. The target remains the original expressi
 in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
-the operation catalog once with `includeOperations`. Its `love` metadata
+the operation catalog once with `includeOperations`. An exact catalog
+helper has a `function.operation` ID. The compact graph uses its catalog
+title and port labels. Edit the GLSL body and it becomes a regular helper.
+Multiple results use the return value and typed `out` arguments. Its `love` metadata
 describes the GLSL symbol, compatibility alias and type. For operations
 that can be inserted on a wire, `wireInput` names the port that receives
 the existing expression. A single-input helper can advertise a matching

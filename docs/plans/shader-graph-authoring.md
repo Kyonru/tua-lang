@@ -281,6 +281,13 @@ from GLSL alone. Reject an ambiguous signature change without a partial edit.
 
 ## M6 · Expand the node library in five batches
 
+**Batch A implemented.** The [Color and Composite walkthrough](../shaders.md#color-and-composite-nodes)
+covers all 26 operations. The real-server suite exercises 41 output connections
+in `shader-colors.js`. Run `node editors/vscode/test/shader-graph-catalog.js target/debug/tua`
+to check saved result channels. With a graphics session, run
+`cargo test -p tua-core --lib catalog_love_readback -- --ignored --nocapture`
+for desktop and GLES validation and RGBA readback in stock LÖVE.
+
 Complete each batch independently. Begin with operations needed by the next
 preset batch, then finish the remaining rows in that family. Reuse supported
 built-ins and helper definitions. Check helper identity and collisions before
