@@ -59,18 +59,22 @@ function wireDrop(graph, snapshot, insert) {
   function begin(operation) {
     end();
     const state = snapshot();
-    if (state) active = { version: state.version, epoch: state.epoch, operation };
-    if (active) {
-      graph.classList.add("dragging-wire-node");
-      // React Flow checks this on ancestors before applying trackpad zoom.
-      graph.classList.add("nowheel");
-    }
+    if (!state) return beginLayout();
+    active = { version: state.version, epoch: state.epoch, operation };
+    graph.classList.add("dragging-wire-node");
+    // React Flow checks this on ancestors before applying trackpad zoom.
+    graph.classList.add("nowheel");
+  }
+  function beginLayout() {
+    end();
+    active = { layoutOnly: true };
   }
   function move(event) {
+    if (!active || active.layoutOnly) return;
     const point = event.changedTouches?.[0] || event;
     const { clientX: x, clientY: y } = point;
     const state = snapshot();
-    if (!active || !state || active.version !== state.version || active.epoch !== state.epoch) {
+    if (!state || active.version !== state.version || active.epoch !== state.epoch) {
       end();
       return;
     }
@@ -105,15 +109,19 @@ function wireDrop(graph, snapshot, insert) {
     }
     return hit && { source, edge: hit.edge, operation: active.operation, x, y };
   }
-  function drop(event) {
+  function finish(event) {
     const hit = move(event);
+    // A canceled gesture can still receive React Flow's final pointer-up.
+    // Only a live drag that missed the wires may change the layout.
+    if (!active) return "canceled";
     end();
-    if (hit) insert(hit);
-    return !!hit;
+    if (!hit) return "move";
+    insert(hit);
+    return "inserted";
   }
   document.defaultView.addEventListener("blur", end);
   document.defaultView.addEventListener("keydown", event => { if (event.key === "Escape") end(); });
-  return { begin, move, clear, end, drop };
+  return { begin, beginLayout, move, clear, end, finish };
 }
 
 module.exports = { wireTarget, wireDrop };

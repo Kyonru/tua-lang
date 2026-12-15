@@ -13,6 +13,10 @@ async function pointerTools(view) {
   const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
   const page = targets.find(t => t.type === "page" && t.url.includes("workbench"));
   const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
+  // Keep both the workbench and its separate webview focused during
+  // pointer input. Exercise focus loss explicitly at a known drop target.
+  await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await view.browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   const run = code => view.evaluate("(() => {" + code + "})()");
   const wait = (condition, label) => waitFor(() => run("return " + condition), label);
   const frames = () => view.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
@@ -72,7 +76,7 @@ async function pointerTools(view) {
     await mouse("mouseReleased", ...p, false);
     await frames();
   };
-  const drag = async (from, to, wire = false) => {
+  const drag = async (from, to, wire = false, interrupt) => {
     const [x, y] = await point(from);
     const [endX, endY] = await point(to, wire);
     await mouse("mouseMoved", x, y, false);
@@ -93,6 +97,7 @@ async function pointerTools(view) {
       await frames();
       assert.equal(await viewport(), before, "keep the highlighted wire under the pointer during a drag");
     }
+    if (interrupt) await interrupt();
     await mouse("mouseReleased", endX, endY, false);
     await frames();
   };
@@ -158,9 +163,6 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
   const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
   const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "subgraphs.glsl"), "utf8");
   try {
-    // Backgrounding the test window mid-gesture correctly cancels a drop.
-    // Keep focus in this isolated workbench while driving the pointer.
-    await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
@@ -271,6 +273,13 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");
       return '.react-flow__edge[data-id="' + id + '"]';
     };
+    const prior = await geometry(cosine, uv);
+    await drag(cosine + " strong", await branch(helper), true, async () => {
+      await run('window.dispatchEvent(new Event("blur"))');
+      assert(!await run("return !!document.querySelector('.wire-drop-target')"));
+    });
+    assert.deepEqual(await geometry(cosine, uv), prior, "canceled wire drag restores the card and viewport");
+    assert.equal(wave.getText(), baseline);
     const across = baseline.replace("signalA(x)", "signalA(cos(x))").replace("cos(y)", "y");
     await drag(cosine + " strong", await branch(helper), true);
     await waitFor(() => wave.getText() === across && contains(view, "signalA(cos(x))"), "move the original cosine");
@@ -606,8 +615,6 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
   try {
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("notifications.clearAll");
-    await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await view.browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.24 }, { size: 0.76 }] });
     await replace(wave, original.toString(), shader);
     await waitFor(() => contains(view, "return color;"), "minimal effect");

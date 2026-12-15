@@ -366,6 +366,8 @@ To move the **Sine** you just inserted, drag its title onto the wire from
 **uv → X** to **signalA**. When that wire highlights, release. The two
 expressions become `signalA(sin(x))` and `cos(y)`. One **Undo** restores
 both branches. Dropping away from a highlighted wire only moves the card.
+Press **Escape** to cancel a drag. If the graph loses focus during the drag,
+releasing the pointer also restores the card without changing the shader.
 
 This works for math operations and checked single-input helpers in the
 same block when the graph can identify one input to leave behind. Literal

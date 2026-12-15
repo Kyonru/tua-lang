@@ -374,9 +374,9 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
     event.preventDefault();
     const { key, version } = drag;
     const valid = event.dataTransfer.getData("text/x-tua-shader-node") === key;
-    const inserted = valid && drag.wire && wireDrops.drop(event);
+    const placeNormally = valid && (!drag.wire || wireDrops.finish(event) === "move");
     endDrag();
-    if (!valid || inserted) return;
+    if (!placeNormally) return;
     if (onPane(event) && key.startsWith("call:")) return use(key, undefined, version);
     if (onPane(event) && canPlace(key)) {
       place(key, point(event.clientX, event.clientY), version);

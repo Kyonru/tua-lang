@@ -754,11 +754,21 @@ test("a canceled or stale preview drag clears the highlight and cannot insert a 
     drag.move(event);
     assert(group.classList.contains("wire-drop-target"));
     cancel();
-    assert.equal(drag.drop(event), false);
+    assert.equal(drag.finish(event), "canceled");
     assert(!group.classList.contains("wire-drop-target"));
     assert(!graph.classList.contains("dragging-wire-node"));
     assert(!graph.classList.contains("nowheel"));
   }
+  drag.beginLayout();
+  drag.move(event);
+  assert.equal(drag.finish(event), "move");
+  drag.beginLayout();
+  ownerDocument.defaultView.dispatchEvent(new Event("blur"));
+  assert.equal(drag.finish(event), "canceled");
+  ownerDocument.elementsFromPoint = () => [];
+  drag.begin();
+  assert.equal(drag.finish(event), "move");
+  assert.equal(drag.finish(event), "canceled", "late release cannot move the node again");
 });
 
 test("a movable shader card stays draggable without layout storage", () => {

@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Restore dragged Shader Graph cards when Escape, focus loss or a shader edit
+  cancels a drop. Releasing the pointer no longer saves an accidental move.
+
 - Skip the unread uniform warning (`TL2014`) for `send` and `sendColor`
   guarded by a matching `Shader:hasUniform` check. Unknown names and
   incompatible values still produce errors.

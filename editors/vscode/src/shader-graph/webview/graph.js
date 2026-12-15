@@ -114,10 +114,12 @@ const updatePresets = require("./preset-picker").createPresetPicker(send, () => 
 function beginWireMove(node) {
   if (node.op) {
     const move = draftMove(controls.drafts, node, node.op, controls.documentVersion);
-    if (!move) return;
+    if (!move) return wireDrops.beginLayout();
     wireDrops.begin({ ...node.op, movingId: node.id, revision: node.revision, blocked: move.blocked });
   } else if (node.socket?.moveInput != null) {
     wireDrops.begin({ movingId: node.id, authored: node.socket });
+  } else {
+    wireDrops.beginLayout();
   }
 }
 

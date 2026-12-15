@@ -225,22 +225,22 @@ export function createCanvas(element, actions) {
       onNodeDragStart={(_, node, moved) => {
         if (node.type === "code") actions.wireDrops.begin();
         else if (moved.length === 1) actions.beginWireMove(node.data.node);
+        else actions.wireDrops.beginLayout();
         gestureVersion = node.data.documentVersion;
         dragRevision = node.data.node?.revision;
         gestureRevision = actions.epoch();
       }}
       onNodeDrag={event => actions.wireDrops.move(event)}
       onNodeDragStop={(event, node, moved) => {
-        if (node.type === "code") {
-          if (!actions.wireDrops.drop(event)) actions.movePreview(node.position);
+        if (gestureVersion !== model.version || gestureRevision !== actions.epoch()) actions.wireDrops.end();
+        const result = actions.wireDrops.finish(event);
+        if (result !== "move") {
+          // Restore the snapshot after cancellation or while waiting for an edit.
+          // A successful preview tap already rendered its new position.
+          if (result === "canceled" || node.type !== "code") setNodes(model.nodes);
           return;
         }
-        if (moved.length === 1 && actions.wireDrops.drop(event)) {
-          // The shared document or draft snapshot owns the final position.
-          // Do not persist a layout offset, even if the edit is rejected.
-          setNodes(model.nodes);
-          return;
-        }
+        if (node.type === "code") return actions.movePreview(node.position);
         if (moved.length > 1) {
           const start = model.nodes.find(n => n.id === node.id).position;
           return actions.groupMove(moved.map(n => n.id), node.position.x - start.x, node.position.y - start.y,
