@@ -590,6 +590,19 @@ maximum alpha-weighted layer depth. Connect an Image extern to Atlas to
 sample a different sheet from the drawn sprite. Use nearest filtering or
 padded tiles to avoid linear filtering across cell boundaries.
 
+### Complex numbers
+
+Use vec2 for (real, imaginary). **Complex Conjugate** flips the imaginary
+sign. **Complex Multiply** by (0, 1) rotates by a quarter turn. **Complex
+Reciprocal** and **Complex Divide** floor the squared denominator at
+0.000001, so a zero denominator yields (0, 0).
+
+**Complex Exp**, **Complex Log** and **Complex Power** use radians and the
+principal phase. At zero, Log uses a magnitude of 0.001 and a phase of zero.
+Power returns one for a zero exponent and zero for a zero base with a
+nonzero exponent. Exponential magnitudes use a bounded exponent to keep
+large results finite.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

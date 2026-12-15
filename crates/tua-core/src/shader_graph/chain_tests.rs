@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 
 #[path = "color_tests.rs"]
 mod colors;
+#[path = "math_tests.rs"]
+mod math;
 #[path = "spatial_tests.rs"]
 mod spatial;
 
@@ -316,6 +318,9 @@ fn catalog_love_readback() {
                 "billboardShadow" if output.id == "mask" => 0.42,
                 "atlasSliceUV" if output.id == "uv" => 0.125,
                 "atlasSliceUV" if output.id == "mask" => 1.0,
+                "complexConjugate" => 0.5,
+                "complexReciprocal" | "complexDivide" => 1.0,
+                "complexExp" => 1.0_f64.cos(),
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -349,6 +354,7 @@ fn catalog_love_readback() {
     }
     colors::fixtures(&mut fixtures);
     spatial::fixtures(&mut fixtures);
+    math::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
         .replace("-- DEPTH", include_str!("depth.glsl"))

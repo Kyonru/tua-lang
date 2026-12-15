@@ -51,6 +51,11 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  complexConjugate: "imaginary negate",
+  complexReciprocal: "inverse",
+  complexExp: "exponential",
+  complexLog: "logarithm phase",
+  complexPower: "exponent polar warp",
   spriteTextureSample: "clamp alpha image",
   billboardUV: "tilt perspective pivot mask depth",
   parallaxUV: "height view offset",

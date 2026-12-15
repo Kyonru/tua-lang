@@ -538,7 +538,9 @@ impl Planner<'_> {
                     "shadow" => "vec2(0.06, 0.08)".into(),
                     "texel" => format!("Texel({}, {})", inputs[1], inputs[2]),
                     number if input.ty == "float" => number.to_owned(),
-                    number => format!("{}({number})", input.ty),
+                    // Vector defaults are trusted catalog components. Commas
+                    // separate ports in the catalog, so spaces separate lanes.
+                    lanes => format!("{}({})", input.ty, lanes.replace(' ', ", ")),
                 }
             };
             if matches!(

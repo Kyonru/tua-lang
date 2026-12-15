@@ -86,7 +86,7 @@ fn build() -> Vec<Operation> {
     };
     let mut add = |id, title, category, stage, inputs, outputs| items.push(operation(id, title, category, stage, inputs, outputs));
     // Each input has a stable name, an optional type and a scalar default
-    // (broadcast for vectors). Pixel and vertex inputs bind by signature.
+    // (broadcast or space-separated lanes for vectors). Pixel and vertex inputs bind by signature.
     add("float", "Float Constant", "Inputs", "any", "Value", "Value");
     add("sin", "Sine", "Trigonometry", "any", "Angle", "Sine");
     add("cos", "Cosine", "Trigonometry", "any", "Angle", "Cos");
@@ -218,6 +218,13 @@ fn build() -> Vec<Operation> {
     add("billboardShadow", "Billboard Shadow", "Fake 3D", "pixel", "UV:vec2=uv,Mask:float=1.0,Depth:float=0.5,Offset:vec2=shadow,Soft:float=0.14,Opacity:float=0.42,Color:vec4=black", "RGBA:vec4,Mask");
     add("atlasSliceUV", "Atlas Slice UV", "Fake 3D", "pixel", "UV:vec2=uv,Slice,Columns:float=4.0,Rows:float=4.0", "UV:vec2,Mask,Depth");
     add("stackedSpriteSample", "Stacked Sprite Sample", "Fake 3D", "pixel", "Atlas:Image,UV:vec2=uv,Columns:float=4.0,Rows:float=4.0,Layers:float=8.0,View:vec2=view,Depth Amt:float=0.08,Alpha Cut:float=0.01", "RGBA:vec4,Mask,Depth");
+    add("complexConjugate", "Complex Conjugate", "Complex", "any", "A:vec2=0.5 0.25", "A*:vec2");
+    add("complexReciprocal", "Complex Reciprocal", "Complex", "any", "A:vec2=1.0 0.0", "1 / A:vec2");
+    add("complexMultiply", "Complex Multiply", "Complex", "any", "A:vec2=1.0 0.0,B:vec2=0.0 1.0", "A x B:vec2");
+    add("complexDivide", "Complex Divide", "Complex", "any", "A:vec2=1.0 0.0,B:vec2=1.0 0.0", "A / B:vec2");
+    add("complexExp", "Complex Exp", "Complex", "any", "A:vec2=0.0 1.0", "e^A:vec2");
+    add("complexLog", "Complex Log", "Complex", "any", "A:vec2=1.0 0.0", "log(A):vec2");
+    add("complexPower", "Complex Power", "Complex", "any", "A:vec2=0.5,B:vec2=2.0 0.0", "A^B:vec2");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

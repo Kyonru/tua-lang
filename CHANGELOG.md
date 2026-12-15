@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add seven complex-number operations with signed vec2 values and guards at zero.
+
 - Keep catalog nodes such as Pixelate in their own palette family when a preset shares the helper name.
 
 - Keep sampler outputs connectable when the graph reloads an exact built-in shader helper with Image arguments.
