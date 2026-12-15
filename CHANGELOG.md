@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Hide connections that would create a cycle or carry a vertex-only or
+  fragment-only value through a chain into the wrong shader stage.
+
 - Keep the original channel connected to a draft’s former consumers after
   a wire insertion. Refuse moves that could change that source.
 

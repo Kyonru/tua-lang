@@ -2,6 +2,7 @@
 
 const { canLink } = require("./projection");
 const { operations } = require("./cards");
+const { draftConstraints, stageMatches } = require("../draft-constraints");
 const { sourceOutputs } = require("../drafts");
 
 function recipes(a, b, stage) {
@@ -15,29 +16,28 @@ function recipes(a, b, stage) {
   return list;
 }
 
-function stageMatches(a, b) {
-  return a === "any" || b === "any" || a === b;
-}
-
 // The menu and drag affordances use the same snapshot. Core checks the
 // complete reachable chain before the controller can apply any change.
-function endpoints(entries) {
+function endpoints(entries, nodes, version) {
+  const drafts = entries.filter(e => e.node.op).map(e => e.node);
+  const trace = drafts.length && draftConstraints(drafts, nodes || entries.map(e => e.outputSource || e.node), version);
   const inputs = new Map();
   const outputs = new Map();
   for (const { node, title, ports = [], sourceIndex, outputs: channels, outputSource } of entries) {
     const draft = node.op;
     const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
     const source = outputSource || node;
-    const stage = draft?.stage || source.socket?.stage || "any";
+    const origin = draft && trace(node.id);
+    const stage = draft ? origin.stage : source.socket?.stage || "any";
     if (draft || source.socket?.input || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
       for (const port of draft?.outputs || channels || sourceOutputs(source).slice(0, 1)) {
-        outputs.set(node.id + ":" + port.id, { node: source, owner: node.id, port, stage, sourceIndex, name: name + " · " + (port.label || port.type) });
+        outputs.set(node.id + ":" + port.id, { node: source, owner: node.id, port, stage, upstream: origin?.upstream, unresolved: origin?.unresolved, sourceIndex, name: name + " · " + (port.label || port.type) });
       }
     }
     if (draft && !draft.constant) {
       for (const port of draft.inputs) {
         const id = node.id + ":" + port.id;
-        inputs.set(id, { id, type: port.type, stage, node, port, name: name + " · " + port.label });
+        inputs.set(id, { id, type: port.type, stage: trace(node.id, port.id).stage, node, port, name: name + " · " + port.label });
       }
     }
     for (const { input, label, id, type, inline } of ports) {
@@ -52,11 +52,11 @@ function compatible(a, b, bridge = false) {
   if (b?.preview) return !!a && !a.preview && !bridge;
   if (!a || !b || (a.node.id === b.node.id && !a.node.socket?.love) || (!bridge && a.port.type !== b.type)) return false;
   if (!stageMatches(a.stage, b.stage)) return false;
-  if (b.node.op) return !bridge;
+  if (b.node.op) return !bridge && !a.upstream?.has(b.node.id);
   if (!bridge && !a.node.op && a.port.id === "out" && canLink(a.node, b.node, a.sourceIndex)) return true;
   const dst = b.node.socket;
   if (!dst?.input) return false;
-  if (a.node.op) return true;
+  if (a.node.op) return !a.unresolved;
   if (a.node.socket?.love) return a.node.socket.owner === dst.owner
     && (a.node.id !== b.node.id || a.port.id !== a.node.socket.love[1]);
   if (a.node.uniform) return a.sourceIndex < dst.owner && !a.node.uniform.shadowed.includes(dst.owner);

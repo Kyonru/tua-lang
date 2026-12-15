@@ -970,3 +970,36 @@ test("moving a wired Sine into GLSL preserves Cosine's UV.Y on the exact next sn
     assert.throws(() => connect(unrelated), /stale/);
   }
 });
+
+test("picker and controller reject indirect cycles and inherited stage conflicts before a drop", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const { endpoints, compatible } = require("../../src/shader-graph/webview/connections");
+  const drafts = new Drafts();
+  const ops = ["vertex", "pixel", "any"].map(stage => ({
+    id: stage, stage, inputs: [{ id: "v", type: "vec4" }], outputs: [{ id: "out", type: "vec4" }],
+  }));
+  drafts.configure(ops);
+  const place = operation => drafts.change({ type: "place", operation, x: 0, y: 0 });
+  const vertex = place("vertex");
+  const pixel = place("pixel");
+  const normalize = place("any");
+  const other = place("any");
+  const wire = (from, target) => drafts.wire({ from, target, input: "v", output: "out",
+    epoch: drafts.epoch, documentVersion: 1 }, []);
+  const ports = () => endpoints([...drafts.items.values()].map(card => ({
+    node: { ...card, op: drafts.catalog.get(card.operation) },
+  })));
+  wire(vertex, normalize);
+  wire(normalize, other);
+  const index = ports();
+  const output = index.outputs.get(other + ":out");
+  assert.equal(output.stage, "vertex");
+  assert(!compatible(output, { node: { id: "fragment", socket: { input: true } }, type: "vec4", stage: "pixel" }));
+  assert(!compatible(output, index.inputs.get(pixel + ":v")));
+  assert(!compatible(output, index.inputs.get(normalize + ":v")));
+  assert.throws(() => wire(other, normalize), /cycle/);
+  assert.throws(() => wire(other, pixel), /stages/);
+  assert(compatible(index.outputs.get(pixel + ":out"), index.inputs.get(normalize + ":v")));
+  wire(pixel, normalize);
+  assert.equal(ports().outputs.get(other + ":out").stage, "pixel");
+});

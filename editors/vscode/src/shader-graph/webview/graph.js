@@ -399,7 +399,7 @@ function render(reveal, changingScope = false, placed) {
   const projection = projectFlow(controls);
   for (const card of controls.drafts) projection.nodes.push(draftNode(card, projection.nodes.length, controls.documentVersion));
   entries = projection.nodes.map(item => item.data);
-  sockets = endpoints(entries);
+  sockets = endpoints(entries, controls.nodes, controls.documentVersion);
   const shown = new Set(projection.nodes.map(n => n.id));
   // Draft links keep their authored initializer ID even when Locals is folded.
   const sources = new Map();

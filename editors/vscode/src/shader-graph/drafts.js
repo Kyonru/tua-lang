@@ -1,5 +1,7 @@
 "use strict";
 
+const { draftConstraints, stageMatches } = require("./draft-constraints");
+
 // View-only cards live for the shared TextDocument's lifetime. The server
 // supplies signatures. Source endpoints expire on *any* document change.
 function point({ x, y }) {
@@ -131,15 +133,11 @@ class Drafts {
     const type = def ? def.outputs.find(p => p.id === output)?.type
       : sourceOutputs(authored).find(p => p.id === output)?.type;
     if (!port || op.constant || type !== port.type) throw Error("Choose a matching socket.");
-    if (def && def.stage !== "any" && op.stage !== "any" && def.stage !== op.stage) throw Error("Different shader stages.");
-    const visited = new Set();
-    const visit = id => {
-      if (id === target) throw Error("This wire would create a cycle.");
-      if (visited.has(id)) return;
-      visited.add(id);
-      for (const link of Object.values(this.items.get(id)?.links || {})) visit(link.from);
-    };
-    visit(from);
+    const cards = [...this.items.values()].map(card => ({ ...card, op: this.catalog.get(card.operation) }));
+    const trace = draftConstraints(cards, nodes, documentVersion);
+    const origin = trace(from);
+    if (origin.upstream.has(target)) throw Error("This wire would create a cycle.");
+    if (!stageMatches(origin.stage, trace(target, input).stage)) throw Error("Different shader stages or stale inputs.");
     dest.links[input] = source ? { from, output } : { from, output, documentVersion };
     dest.revision++;
     this.epoch++;
