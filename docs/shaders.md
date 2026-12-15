@@ -571,6 +571,10 @@ or Sprite W changes the repeat rate.
 
 ### Fake 3D sprites
 
+From `examples/features`, run `tua build` and `love build --billboard`.
+Open `src/assets/billboard.glsl`, change **Billboard UV → Perspective**
+from 0.65 to 0.0 and rebuild after saving to remove the perspective effect.
+
 Connect **Billboard UV** to **Sprite Texture Sample** using both UV and Mask.
 The sampler clamps the coordinates and multiplies alpha by Mask. Connect
 the billboard's Depth to **Fake Depth Shade** for lighting from screen-space

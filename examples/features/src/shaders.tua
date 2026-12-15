@@ -31,6 +31,12 @@ local function load_colors()
   shaders:load_shader("wave", "assets/color-layers.glsl")
 end
 
+-- Project the sprite and keep its mask and depth as independent outputs.
+local function load_billboard()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/billboard.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -58,6 +64,7 @@ return {
   shaders = shaders,
   load = load,
   load_colors = load_colors,
+  load_billboard = load_billboard,
   update = update,
   draw = draw,
 }

@@ -278,3 +278,41 @@ fn atlas_and_sprite_keep_separate_image_bindings() {
     assert!(result.contains("Texel(t, /* keep */ uv) * tuaWire"));
     assert_eq!(result.matches("tuaStackedSpriteSample(").count(), 2);
 }
+
+#[test]
+fn billboard_example_reopens_with_independent_mask_and_depth() {
+    let source = include_str!("../../../../examples/features/src/assets/billboard.glsl");
+    let graph = shader_graph(source, None).unwrap();
+    let calls = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, n)| {
+            n.socket?;
+            Some((graph.nodes[n.callee?].function.as_ref()?.operation?, index))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        calls.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [
+            "rotateUV",
+            "billboardUV",
+            "spriteTextureSample",
+            "opacity2D"
+        ]
+    );
+    for (i, name) in ["projected", "visible", "depth"].into_iter().enumerate() {
+        assert!(
+            graph
+                .nodes
+                .iter()
+                .any(|n| n.result_source == Some((calls[1].1, i))
+                    && &source[n.bytes.clone()] == name),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        apply(source, "0.85", single("float", "out")).unwrap(),
+        source.replace("0.85", "0.0")
+    );
+}

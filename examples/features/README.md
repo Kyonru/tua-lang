@@ -219,6 +219,11 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --billboard` to project the player sprite.
+Open `src/assets/billboard.glsl` in Shader Graph and follow the Mask wire
+from **Billboard UV** to **Sprite Texture Sample**. Try changing **Rotate
+UV → Angle** from 0.12 to 0.6, then save and rebuild for ShaderScan.
+
 Run `tua build` and `love build --colors` for a masked hue shift. Open
 [color-layers.glsl](src/assets/color-layers.glsl) from the second shader
 path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from
