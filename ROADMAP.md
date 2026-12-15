@@ -160,6 +160,12 @@ results.
   and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating
   localization, audio, saves or queues. This is planned work, not released support.
 
+### Add Two-Way Shader Graph Editing
+
+- Follow the [Shader Graph plan](docs/plans/shader-graph.md) to edit the same
+  LÖVE shader in text and graph views in VS Code. Qualify unsaved edits,
+  undo and redo, macro inlining, and the existing build and package workflow.
+
 ### Connect Terminal Agents To Live Editor Debugging
 
 - Terminal agents can discover the bundled CLI from MCP project summaries and
