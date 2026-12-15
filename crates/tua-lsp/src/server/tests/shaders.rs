@@ -596,7 +596,15 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
     assert!(node["floatOwner"].is_number());
     assert_eq!(node["socket"]["type"], "float");
     let operations = snapshot["operations"].as_array().unwrap();
-    assert_eq!(operations.len(), 78);
+    assert_eq!(operations.len(), tua_core::shader_graph::operations().len());
+    let screen = operations
+        .iter()
+        .find(|op| op["id"] == "screenSize")
+        .unwrap();
+    assert_eq!(screen["category"], "LÖVE Inputs");
+    assert_eq!(screen["love"]["symbol"], "love_ScreenSize");
+    assert_eq!(screen["outputs"][2]["id"], "size");
+    assert_eq!(screen["outputs"][2]["type"], "vec2");
     assert!(operations
         .iter()
         .any(|op| op["id"] == "splitVec2" && op["outputs"][1]["id"] == "y"));
