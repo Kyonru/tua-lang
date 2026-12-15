@@ -248,6 +248,13 @@ fn build() -> Vec<Operation> {
     add("randomSphere", "Random Sphere", "Random", "any", "Seed:vec2,Mode", "XYZ:vec3");
     add("randomRotation", "Random Rotation", "Random", "any", "Seed:vec2", "Q:vec4");
     add("randomColor", "Random Color", "Random", "any", "Seed:vec2,Min HSV:vec3=0.0 0.55 0.75,Max HSV:vec3=1.0", "RGB:vec3,HSV:vec3");
+    add("simpleNoise", "Simple Noise", "Noise", "pixel", "UV:vec2=uv", "Noise");
+    add("gradientNoise", "Gradient Noise", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Noise");
+    add("fBMNoise", "FBM Noise", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Noise");
+    add("truchetTiles", "Truchet Tiles", "Noise", "pixel", "Position:vec2=uv,Size:float=0.18,Variants:float=2.0,Seed:float=1.0,Tile Mode,Rotate:float=1.0,Reflect:float=1.0,Width:float=0.08,Time,Scroll:vec2", "Tile UV:vec2,Index,Mask");
+    add("ripple", "Ripple", "Noise", "pixel", "UV:vec2=uv,Time,Freq:float=20.0,Amp:float=0.01", "UV:vec2");
+    add("voronoiCells", "Voronoi Cells", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Cells");
+    add("checkerboard", "Checkerboard", "Noise", "pixel", "UV:vec2=uv,Scale:float=8.0", "Mask");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

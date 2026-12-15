@@ -1,0 +1,136 @@
+use super::{spatial::probe, *};
+
+#[test]
+fn nested_noise_dependencies_preserve_custom_helpers_and_share_exact_definitions() {
+    let source = "float tuaSimpleNoise(vec2 p){return 0.7;}\nvec4 effect(vec4 c, Image t, vec2 coords, vec2 sc){float m = 0.43; return vec4(0.25, m, 0.75, 1.0);}";
+    let first = apply(source, "0.25", single("fBMNoise", "out")).unwrap();
+    assert!(first.starts_with("float tuaSimpleNoise(vec2 p){return 0.7;}"));
+    assert!(first.contains("tuaSimpleNoise2(cell)"));
+    let next = apply(&first, "0.75", single("gradientNoise", "out")).unwrap();
+    assert_eq!(next.matches("float tuaGradientNoise").count(), 1);
+    assert_eq!(next.matches("float tuaSimpleNoise2").count(), 1);
+    assert!(next.contains("tuaGradientNoise(coords, 8.0)"));
+    let edited = next.replace("4093.0", "23.0");
+    let graph = shader_graph(&edited, None).unwrap();
+    assert!(!graph
+        .nodes
+        .iter()
+        .any(|n| n.function.as_ref().is_some_and(|f| f.operation.is_some())));
+    let fresh = apply(&edited, "0.43", single("fBMNoise", "out")).unwrap();
+    assert!(fresh.contains("uv * 23.0") && fresh.contains("tuaFBMNoise2(coords, 8.0)"));
+}
+
+#[test]
+fn truchet_ports_reopen_from_the_same_call_and_bind_position_by_signature() {
+    for (i, port) in ["tileuv", "index", "mask"].into_iter().enumerate() {
+        let (source, target) = fixture(if i == 0 { "vec2" } else { "float" }, "pixel");
+        let shader = apply(
+            &source.replace("vec2 uv", "vec2 coords"),
+            target,
+            single("truchetTiles", port),
+        )
+        .unwrap();
+        assert_eq!(shader.matches("tuaTruchetTiles(coords,").count(), 1);
+        let graph = shader_graph(&shader, None).unwrap();
+        assert!(graph
+            .nodes
+            .iter()
+            .any(|n| n.result_source.is_some_and(|(call, result)| result == i
+                && graph.nodes[call].callee.is_some_and(|d| graph.nodes[d]
+                    .function
+                    .as_ref()
+                    .unwrap()
+                    .operation
+                    == Some("truchetTiles")))));
+    }
+}
+
+pub(super) fn fixtures(out: &mut String) {
+    probe(
+        out,
+        "simpleNoise",
+        "out",
+        json!({}),
+        "vec2(1.0, 0.0)",
+        &[268.0 / 289.0],
+    );
+    probe(
+        out,
+        "gradientNoise",
+        "out",
+        json!({"scale":"2.0"}),
+        "vec2(0.25, 0.0)",
+        &[134.0 / 289.0],
+    );
+    probe(
+        out,
+        "fBMNoise",
+        "out",
+        json!({"scale":"2.0"}),
+        "vec2(0.5)",
+        &[(213.0 * 8.0 + 86.0 * 4.0 + 257.0 * 2.0 + 276.0) / (15.0 * 289.0)],
+    );
+    probe(
+        out,
+        "ripple",
+        "out",
+        json!({"time":"1.57079633","freq":"0.0","amp":"0.3"}),
+        "vec2(0.1, 0.6)",
+        &[0.4, 0.6],
+    );
+    probe(
+        out,
+        "checkerboard",
+        "out",
+        json!({"scale":"2.0"}),
+        "vec2(-0.25, 0.25)",
+        &[1.0],
+    );
+    probe(
+        out,
+        "voronoiCells",
+        "out",
+        json!({"scale":"0.0"}),
+        "vec2(0.0)",
+        &[50.0 / 289.0],
+    );
+    for (mode, center) in [
+        ("0.0", "vec2(0.5)"),
+        ("1.0", "vec2(0.5, 0.28867513)"),
+        ("2.0", "vec2(0.0)"),
+    ] {
+        probe(
+            out,
+            "truchetTiles",
+            "tileuv",
+            json!({"size":"1.0","tilemode":mode}),
+            center,
+            &[0.5, 0.5],
+        );
+    }
+    let options = json!({"rotate":"0.0","reflect":"0.0","variants":"2.0","size":"1.0","seed":"0.0","time":"2.0","scroll":"0.25 0.0"});
+    probe(
+        out,
+        "truchetTiles",
+        "mask",
+        options.clone(),
+        "vec2(0.0)",
+        &[1.0],
+    );
+    probe(
+        out,
+        "truchetTiles",
+        "tileuv",
+        options.clone(),
+        "vec2(0.75, 0.5)",
+        &[0.25, 0.5],
+    );
+    probe(
+        out,
+        "truchetTiles",
+        "index",
+        options,
+        "vec2(0.75, 0.5)",
+        &[1.0],
+    );
+}

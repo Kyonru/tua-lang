@@ -51,6 +51,13 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  simpleNoise: "hash grain",
+  gradientNoise: "smooth value lattice",
+  fBMNoise: "fractal brownian motion octaves",
+  truchetTiles: "square triangle hexagon arc scroll",
+  ripple: "sine distortion",
+  voronoiCells: "cellular distance",
+  checkerboard: "checker grid",
   randomIntegerRange: "seed discrete min max",
   randomCircle: "disk perimeter seed",
   randomSphere: "ball surface seed",

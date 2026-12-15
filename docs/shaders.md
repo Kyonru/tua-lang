@@ -656,6 +656,26 @@ the boundary in mode 1. **Random Rotation** returns a unit quaternion.
 **Random Color** produces RGB and HSV from one sample. Hue wraps around
 one, so Min HSV (0.9, 0.5, 0.8) and Max HSV (0.1, 1, 1) span red.
 
+### Noise and tiles
+
+These pixel nodes use the effect's texture coordinates until you connect
+a different vec2. **Simple Noise** hashes the coordinates into fine grain.
+**Gradient Noise** smoothly interpolates lattice values. **FBM Noise**
+combines four octaves, doubling frequency and halving weight at each step.
+**Voronoi Cells** measures distance to the nearest neighboring site.
+Increase **Scale** for smaller features. **Checkerboard** averages across
+the pixel footprint when checks get small.
+
+**Ripple** moves U by a sine of V. Connect an extern to Time to animate it.
+**Truchet Tiles** uses Position plus Time × Scroll. Tile Mode 0 makes
+squares, 1 makes triangles and 2 makes hexagons. Size is the cell scale
+in UV units. Seed controls the layout, Rotate and Reflect enable random
+orientations, and Width sets the arc half-width. The three outputs share
+one calculation. Use **Tile UV** to sample a texture, **Index** to choose
+a variant from zero through Variants minus one (1–16 variants), or **Mask**
+to blend along the arcs. Choose the Noise node for these sockets and the
+Pattern preset to replace a whole shader.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

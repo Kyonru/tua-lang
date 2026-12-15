@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 mod colors;
 #[path = "math_tests.rs"]
 mod math;
+#[path = "procedural_tests.rs"]
+mod procedural;
 #[path = "spatial_tests.rs"]
 mod spatial;
 
@@ -327,6 +329,14 @@ fn catalog_love_readback() {
                 "tilingSymmetry" if output.id == "cellindex" => 1.0,
                 "tilingSymmetry" => 0.5,
                 "randomColor" if output.id == "rgb" => 0.75,
+                "simpleNoise" => 97.0 / 289.0,
+                "gradientNoise" => 257.0 / 289.0,
+                "fBMNoise" => (8.0 * 257.0 + 4.0 * 276.0 + 2.0 * 178.0 + 16.0) / (15.0 * 289.0),
+                "truchetTiles" if output.id == "tileuv" => 2.0 / 9.0,
+                "truchetTiles" if output.id == "mask" => 0.253,
+                "ripple" => 0.5 + 0.01 * 10.0_f64.sin(),
+                "voronoiCells" => 0.59128,
+                "checkerboard" => 0.5,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -361,6 +371,7 @@ fn catalog_love_readback() {
     colors::fixtures(&mut fixtures);
     spatial::fixtures(&mut fixtures);
     math::fixtures(&mut fixtures);
+    procedural::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
         .replace(

@@ -3,16 +3,27 @@ use std::fmt::Write;
 
 // Feed off-center coordinates through the actual graph edit. The generated
 // effect signature uses noncanonical names to exercise positional binding.
-fn probe(out: &mut String, id: &str, result: &str, values: Value, uv: &str, expected: &[f64]) {
+pub(super) fn probe(
+    out: &mut String,
+    id: &str,
+    result: &str,
+    values: Value,
+    uv: &str,
+    expected: &[f64],
+) {
     let operation = operations().iter().find(|op| op.id == id).unwrap();
     let port = operation.outputs.iter().find(|p| p.id == result).unwrap();
     let (source, target) = fixture(port.ty, "pixel");
+    // A probe can contain the fixture's 0.25. Give the return operand
+    // its own spelling before injecting the coordinate expression.
+    let operand = target.replace("0.25", "0.314159");
     let source = source
+        .replace(target, &operand)
         .replace("Image t, vec2 uv", "Image sheet, vec2 coord")
         .replace("{return", &format!("{{coord = {uv}; return"));
     let mut chain = single(id, result);
     chain["nodes"][0]["values"] = values;
-    let shader = apply(&source, target, chain).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let shader = apply(&source, &operand, chain).unwrap_or_else(|e| panic!("{id}: {e}"));
     let graph = shader_graph(&shader, None).unwrap();
     assert!(
         graph.nodes.iter().any(|n| n.socket.is_some()

@@ -14,6 +14,7 @@ static RECIPES: LazyLock<BTreeMap<&str, Recipe>> = LazyLock::new(|| {
     for code in [
         include_str!("color.glsl"),
         include_str!("composite.glsl"),
+        include_str!("noise.glsl"),
         include_str!("random.glsl"),
         include_str!("symmetry.glsl"),
         include_str!("quaternion.glsl"),
@@ -51,14 +52,15 @@ fn declares(node: &GraphNode, nodes: &[GraphNode]) -> bool {
         })
 }
 
-fn calls_declared(code: &str, names: &BTreeSet<&str>) -> bool {
-    let body = code.split_once('{').unwrap().1;
+fn calls_declared(recipe: &Recipe, names: &BTreeSet<&str>) -> bool {
+    let dependency = recipe.dependency().map(|id| RECIPES[id].name);
+    let body = recipe.code.split_once('{').unwrap().1;
     body.match_indices('(').any(|(i, _)| {
         let name = body[..i]
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .next()
             .unwrap();
-        !matches!(name, "tuaLabColorConvert" | "tuaWaterDisplace") && names.contains(name)
+        Some(name) != dependency && names.contains(name)
     })
 }
 
@@ -103,7 +105,7 @@ pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
                 .name
                 .strip_prefix(r.name)
                 .is_some_and(|tail| tail.bytes().all(|b| b.is_ascii_digit()))
-                || calls_declared(r.code, &functions)
+                || calls_declared(r, &functions)
             {
                 return false;
             }
@@ -131,6 +133,8 @@ impl Recipe {
             "tuaLabComplementary" | "tuaLabSplitScheme" | "tuaLabDualScheme" => {
                 Some("labColorConvert")
             }
+            "tuaGradientNoise" | "tuaVoronoiCells" | "tuaTruchetTiles" => Some("simpleNoise"),
+            "tuaFBMNoise" => Some("gradientNoise"),
             "tuaMaskedWaterDisplace" => Some("waterDisplace"),
             _ => None,
         }
@@ -167,7 +171,7 @@ impl Definitions {
             .iter()
             .filter_map(|n| n.function.as_ref().map(|f| f.name.as_str()))
             .collect();
-        if calls_declared(recipe.code, &functions) {
+        if calls_declared(recipe, &functions) {
             return Err("A declared function conflicts with a shader operation.");
         }
         let existing = graph

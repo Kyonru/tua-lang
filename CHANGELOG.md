@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add seven Noise nodes, including independent Truchet tile coordinates, variant indices and arc masks.
+
 - Try seeded sprite backgrounds and quaternion rotation with `love build --tiles` in the feature tour.
 
 - Edit numeric vector defaults directly on shader drafts and in the Inspector. Copy and paste keep the components together.
