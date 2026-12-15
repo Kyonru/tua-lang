@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Shader Graph stops tracing and reusing a helper output after a possible
+  write to its local, including writes through parentheses or vector fields.
+  Reading a component still allows the original vector to be connected.
+
 - Frame a selected Shader Graph branch with **F** or choose **Frame branch**
   on Code Preview to follow a specific use of a value. **Shift+F** restores
   the previous view.

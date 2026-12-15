@@ -560,7 +560,10 @@ float waves(float x, float y, out float tuaOut1)
 
 The first result initializes `a` at the call site. The second writes `b`
 through an `out` argument. You can wire either result into a later statement
-in the same block. The generated GLSL calls the helper once. Use **Open ↗**
+in the same block while its local still holds the original value. If the
+shader overwrites one result, later reads stop tracing back to that port.
+Use a separate local for the new value if you need both. The generated
+GLSL calls the helper once. Use **Open ↗**
 to see the helper's input and output cards. Follow a nested call and choose
 a breadcrumb to return to the same instance.
 

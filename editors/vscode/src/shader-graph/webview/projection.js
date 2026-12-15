@@ -420,7 +420,8 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       const argument = !input.diagnostics && parameters.get(input.parameterIndex);
       const result = !syntax && !input.diagnostics && input.resultSource && byIndex.get(input.resultSource[0]);
       const local = !syntax && focus?.function?.helper && !input.diagnostics && input.kind === "identifier"
-        && input.uniformSource == null && byIndex.get(input.socket?.binding);
+        && input.uniformSource == null && !nodes[input.socket?.binding]?.results?.length
+        && byIndex.get(input.socket?.binding);
       const [from, handleId] = input.socket?.flow || [];
       const direct = coordinates.get(from);
       const route = input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource

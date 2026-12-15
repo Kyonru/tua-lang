@@ -308,6 +308,14 @@ fn catalog_love_readback() {
     for (i, (source, red)) in remap_cases().enumerate() {
         fixtures.push_str(&format!("  {{'remap-{i}', {red}, [[{source}]]}},\n"));
     }
+    // A refused wire leaves the original red channel in place. If the
+    // planner accepts it by mistake, draw the actual patch to catch sin(0.7).
+    for (change, red) in [("float copy=a;", 0.25_f64.sin()), ("(a)=0.7;", 0.2)] {
+        let source = RESULT_SHADER.replace("WRITE", change);
+        let request = helper_sine(&source, "out");
+        let shader = apply(&source, "0.2", request).unwrap_or(source);
+        fixtures.push_str(&format!("  {{'helper {change}', {red}, [[{shader}]]}},\n"));
+    }
     let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
@@ -664,6 +672,78 @@ fn wire_from_a_read_cannot_cross_a_write_to_its_binding() {
     let vector = "float f(vec4 p){ vec4 v=p; float a=length(v); v.x=0.5; return a+0.2; }";
     let request = authored_chain(vector, "v", "length", "vec");
     assert!(apply(vector, "0.2", request).is_err());
+}
+
+fn helper_sine(source: &str, output: &str) -> Value {
+    let graph = shader_graph(source, None).unwrap();
+    let call = graph.nodes.iter().find(|n| !n.results.is_empty()).unwrap();
+    let mut request = single("sin", "out");
+    request["nodes"][0]["links"] = json!({"angle":{"from":call.id,"output":output}});
+    request
+}
+
+const RESULT_SHADER: &str = "float signal(float x){return x * 0.5;}
+    vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){
+        float a = signal(uv.x);
+        float before = a;
+        WRITE
+        return vec4(0.2, a, before, 1.0);
+    }";
+
+#[test]
+fn helper_results_stop_at_possible_writes_but_keep_earlier_reads() {
+    for change in [
+        "a=0.7;",
+        "(a)=0.7;",
+        "((a)) += 0.3;",
+        "(a)++;",
+        "change(a);",
+        "if (uv.y > 0.0) { a=0.7; }",
+    ] {
+        let source = format!(
+            "void change(out float v){{v=0.7;}}\n{}",
+            RESULT_SHADER.replace("WRITE", change)
+        );
+        let graph = shader_graph(&source, None).unwrap();
+        let reads: Vec<_> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == "identifier" && &source[n.bytes.clone()] == "a")
+            .collect();
+        assert!(reads[1].result_source.is_some(), "{change}");
+        for n in &reads[2..] {
+            assert!(n.result_source.is_none(), "{change}");
+            assert!(n.socket.is_none_or(|s| s.flow.is_none()), "{change}");
+        }
+        let chain = helper_sine(&source, "out");
+        assert!(apply(&source, "0.2", chain.clone()).is_err(), "{change}");
+        assert!(apply(&source, "a", chain).is_ok(), "{change}");
+    }
+}
+
+#[test]
+fn helper_output_writes_are_per_port_and_component_reads_are_safe() {
+    let pair = "float pair(float x, out float y){y=x*0.5; return x;}
+        vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){
+            float b; float a=pair(uv.x,b); (b)=0.7; return vec4(0.2,a,b,1.0);
+        }";
+    assert!(apply(pair, "0.2", helper_sine(pair, "result1")).is_err());
+    assert!(apply(pair, "0.2", helper_sine(pair, "out")).is_ok());
+    let vector = "vec2 warp(vec2 v){return v*0.5;}
+        vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){
+            vec2 p=warp(uv); USE return Texel(t,sc);
+        }";
+    for (action, safe) in [
+        ("float r=p.x;", true),
+        ("float r=(p).x;", true),
+        ("(p).x=0.7;", false),
+        ("(p.x)++;", false),
+    ] {
+        let source = vector.replace("USE", action);
+        let request = helper_sine(&source, "out");
+        let link = json!({"root":request["nodes"][0]["links"]["angle"],"nodes":[]});
+        assert_eq!(apply(&source, "sc", link).is_ok(), safe, "{action}");
+    }
 }
 
 fn composed_previews() -> [(String, String, f64); 2] {

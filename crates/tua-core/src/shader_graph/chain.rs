@@ -207,16 +207,8 @@ impl Planner<'_> {
             {
                 continue;
             }
-            let mut outer = other;
-            while let Some(parent) = outer
-                .parent
-                .map(|i| &self.graph.nodes[i])
-                .filter(|p| matches!(p.kind, "parenthesized_expression" | "field_expression"))
-            {
-                outer = parent;
-            }
             if other.socket.is_none_or(|read| read.binding != binding)
-                || !outer.socket.is_some_and(|s| s.input)
+                || !sockets::proven_read(&self.graph.nodes, other)
             {
                 return Err("The value may have changed before this input.");
             }
@@ -353,11 +345,12 @@ impl Planner<'_> {
         if depth > 24 || !self.visiting.insert(edge.from.clone()) {
             return Err("A draft chain is cyclic or deeper than 24 nodes.");
         }
-        if let Some(call) = self
+        if let Some((call_index, call)) = self
             .graph
             .nodes
             .iter()
-            .find(|n| n.id == edge.from && !n.results.is_empty())
+            .enumerate()
+            .find(|(_, n)| n.id == edge.from && !n.results.is_empty())
         {
             let origin = call.socket.ok_or("Choose a typed helper call.")?;
             let index = if edge.output == "out" {
@@ -376,15 +369,9 @@ impl Planner<'_> {
             if self.destination.is_some_and(|(_, socket)| {
                 origin.block != socket.block
                     || origin.statement >= self.statement
-                    || self.graph.nodes.iter().any(|n| {
-                        n.kind == "identifier"
-                            && n.bytes.start >= call.bytes.end
-                            && n.bytes.start < self.statement
-                            && self.source[n.bytes.clone()] == result.name
-                            && !n
-                                .socket
-                                .is_some_and(|s| s.input && n.result_source.is_some())
-                    })
+                    || self
+                        .unchanged(&result.name, Some(call_index), call.bytes.end)
+                        .is_err()
             }) {
                 return Err("Choose a later consumer of an unchanged helper result.");
             }

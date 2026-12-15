@@ -445,6 +445,15 @@ test("helper boundaries stay scoped and consumers use the matching result handle
   const focused = project(0);
   assert.deepEqual(focused.nodes.map(n => n.data.family), ["Subgraph input", "Subgraph output"]);
   assert.deepEqual(focused.edges.map(e => [e.source, e.target]), [["v", "return"]]);
+
+  // Inside a helper the lexical binding still identifies the declaration
+  // after a write, but only a proven resultSource may supply a call edge.
+  nodes[4].parent = 0;
+  nodes[5].parent = 0;
+  nodes[6].socket = { binding: 4 };
+  assert(project(0).edges.some(e => e.source === "call" && e.target === "consumer"));
+  delete nodes[6].resultSource;
+  assert(!project(0).edges.some(e => e.source === "call" && e.target === "consumer"));
 });
 
 test("connected split preserves the receiving row, typed XY input and editable broadcast value", () => {

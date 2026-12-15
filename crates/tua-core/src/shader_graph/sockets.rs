@@ -316,7 +316,49 @@ pub(super) fn annotate(
                 .flatten(),
         });
     }
+    // Result names supply types during inference. Only now can we tell
+    // which occurrences actually read the original helper output.
+    if nodes.iter().any(|n| !n.results.is_empty()) {
+        retain_result_reads(nodes, owners, source);
+    }
     stable_sources(nodes, children, owners, source);
+}
+
+// A socket inside (v).x may look like an input even when the whole
+// expression is an assignment target, increment or out argument.
+pub(super) fn proven_read<'a>(nodes: &'a [GraphNode], mut node: &'a GraphNode) -> bool {
+    while let Some(parent) = node
+        .parent
+        .map(|i| &nodes[i])
+        .filter(|p| matches!(p.kind, "parenthesized_expression" | "field_expression"))
+    {
+        node = parent;
+    }
+    node.socket.is_some_and(|s| s.input)
+}
+
+fn retain_result_reads(nodes: &mut [GraphNode], owners: &[Option<usize>], source: &str) {
+    // Track possible writes in source order, including ones in nested blocks.
+    // A later write must not erase earlier edges or other outputs of the call.
+    let mut last_write = BTreeMap::new();
+    for (i, owner) in owners.iter().enumerate() {
+        let n = &nodes[i];
+        if n.kind != "identifier" {
+            continue;
+        }
+        let key = (owner, &source[n.bytes.clone()]);
+        if !proven_read(nodes, n) {
+            last_write.insert(key, n.bytes.start);
+        }
+        if let Some((call, _)) = n.result_source {
+            if last_write
+                .get(&key)
+                .is_some_and(|&at| at >= nodes[call].bytes.end)
+            {
+                nodes[i].result_source = None;
+            }
+        }
+    }
 }
 
 // Only move the operator itself and literal settings. Other expressions
@@ -419,17 +461,9 @@ fn stable_sources(
                 _ => "",
             };
         }
-        // Parenthesized lvalues may have an input socket inside the parens.
-        let mut outer = value;
-        while let Some(p) = nodes[outer]
-            .parent
-            .filter(|&p| nodes[p].kind == "parenthesized_expression")
-        {
-            outer = p;
-        }
         let Some(input) = nodes[value]
             .socket
-            .filter(|s| s.input && nodes[outer].socket.is_some_and(|outer| outer.input))
+            .filter(|s| s.input && proven_read(nodes, &nodes[value]))
         else {
             blocked.insert(key);
             continue;
@@ -442,6 +476,10 @@ fn stable_sources(
         let Some(producer) = parameter.or_else(|| node.socket?.binding) else {
             continue;
         };
+        // Helper ports have their own per-output, statement-sensitive edges.
+        if !nodes[producer].results.is_empty() {
+            continue;
+        }
         if let Some(s) = nodes[producer].socket {
             if s.block == input.block && s.statement < input.statement {
                 links.push((key, value, producer, channel));
