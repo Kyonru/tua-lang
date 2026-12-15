@@ -1540,6 +1540,11 @@ test("inline commits follow the same syntax path after an exact acknowledgement 
   snapshot(4, "0.51", "0.9");
   assert(!edits.refresh());
   assert.match(edits.conflict, /shader changed/);
+  assert(!edits.refresh());
+  assert.match(edits.conflict, /shader changed/);
+  snapshot(5, "0.51", "0.95");
+  assert(!edits.refresh());
+  assert.equal(edits.conflict, undefined, "an older conflict cannot mask a new version's diagnostics");
   assert.equal(sent.length, 3);
   assert(!edits.pending);
 });

@@ -852,11 +852,11 @@ window.addEventListener("message", ({ data }) => {
       pending = false;
       updatePresets();
       draft = undefined;
-      if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
-      else if (data.truncated) report("Showing part of this large shader.");
       render(data.reveal, false, data.placedParameter);
       showApplied();
-      if (parameters.edits.conflict) report(parameters.edits.conflict);
+      if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
+      else if (data.truncated) report("Showing part of this large shader.");
+      else if (parameters.edits.conflict) report(parameters.edits.conflict);
       else if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }

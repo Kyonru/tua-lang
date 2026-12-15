@@ -9,19 +9,20 @@ function controlEdits(graph, send, report) {
   const queue = [];
   let active;
   let sequence = 0;
-  let conflict;
+  let conflictVersion;
+  const conflictMessage = "The shader changed. Check your values before editing again.";
 
   function cancel() {
     active = undefined;
     queue.length = 0;
-    conflict = "The shader changed. Check your values before editing again.";
-    report(conflict);
+    conflictVersion = graph.documentVersion;
+    report(conflictMessage);
   }
 
   function enqueue(node, edit) {
     const { node: index, ty, parts } = node.control;
     if (graph.nodes[index]?.id !== node.id) return cancel();
-    conflict = undefined;
+    conflictVersion = undefined;
     queue.push({ index, ty, count: parts.length, ...edit });
     next();
   }
@@ -60,9 +61,9 @@ function controlEdits(graph, send, report) {
   }
 
   return {
-    get conflict() { return conflict; },
+    get conflict() { return conflictVersion != null && conflictVersion === graph.documentVersion ? conflictMessage : undefined; },
     replace(id, text) {
-      conflict = undefined;
+      conflictVersion = undefined;
       queue.push({ inline: id, text });
       next();
     },
