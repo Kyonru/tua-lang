@@ -82,7 +82,8 @@ button, textarea, select, input {
   padding: 5px 8px;
   font: inherit;
 }
-button { cursor: pointer; border-color: var(--vscode-button-border, transparent); }
+/* Plain graph actions keep their hit area without a box around every icon or row. */
+button { cursor: pointer; border-color: var(--vscode-contrastBorder, transparent); }
 button:hover:not(:disabled) { background: var(--vscode-list-hoverBackground); }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }

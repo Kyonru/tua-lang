@@ -42,7 +42,6 @@
 #inspector button:not(.primary) {
   background: color-mix(in srgb, currentColor 7%, transparent);
   color: var(--vscode-foreground);
-  border-color: var(--vscode-contrastBorder, transparent);
 }
 #inspector button[aria-label] {
   flex: 0 0 27px;

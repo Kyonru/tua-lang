@@ -28,7 +28,15 @@ function measureGraph() {
     const line = style(edge + " .react-flow__edge-path");
     wires[kind] = paint(line.stroke, style(edge).opacity * line.opacity * line.strokeOpacity, background);
   }
+  const contrast = paint(style("body").getPropertyValue("--vscode-contrastBorder").trim() || "transparent");
+  const borders = {};
+  for (const selector of ["#show-presets", "#zoom-in", "#close-palette", "#palette-items [data-item]",
+    "#palette-items .add-center", "#mode-select"]) {
+    borders[selector] = paint(style(selector).borderTopColor);
+  }
   return {
+    contrast,
+    borders,
     scheme: style("body").colorScheme,
     editor: paint(style("body").getPropertyValue("--vscode-editor-background")),
     canvas: paint(style(".react-flow").backgroundColor),
@@ -55,8 +63,17 @@ module.exports = async function checkGraphThemes(view, capture) {
     ["Default High Contrast Light", "vscode-high-contrast-light"],
   ];
   const selected = await view.evaluate(`document.querySelector('.node[aria-pressed="true"]').dataset.node`);
+  function checkBorders(sample, label) {
+    for (const [button, color] of Object.entries(sample.borders)) {
+      assert.deepEqual(color, sample.contrast, label + " unexpected border on " + button);
+    }
+  }
   let minimum = Infinity;
+  const paletteWasHidden = await view.evaluate('document.getElementById("palette").hidden');
   try {
+    // Exercise the host's actual default as well as the named reference themes.
+    if (paletteWasHidden) await view.evaluate('document.getElementById("show-palette").click()');
+    checkBorders(await view.evaluate(`(${measureGraph})()`), "Default theme");
     for (const zoom of ["fit", "zoom-reset"]) {
       await view.evaluate(`new Promise(resolve => {
         document.getElementById("${zoom}").click();
@@ -71,6 +88,7 @@ module.exports = async function checkGraphThemes(view, capture) {
         await waitFor(() => view.evaluate(`document.body.dataset.vscodeThemeKind === "${kind}"`), name);
         const sample = await view.evaluate(`(${measureGraph})()`);
         const label = name + " at " + zoom;
+        checkBorders(sample, label);
         assert.equal(sample.scheme, kind.endsWith("-light") ? "light" : "dark", label + " native controls");
         assert.deepEqual(sample.canvas, sample.editor, label + " canvas");
         assert.deepEqual(sample.background, sample.editor, label + " grid background");
@@ -88,7 +106,8 @@ module.exports = async function checkGraphThemes(view, capture) {
       }
     }
   } finally {
+    if (paletteWasHidden) await view.evaluate('document.getElementById("close-palette").click()');
     await settings.update("colorTheme", previous, vscode.ConfigurationTarget.Global);
   }
-  console.log("SHADER_GRAPH_THEMES passed dark, light and both high contrast themes at Fit and 100%, minimum wire contrast", minimum.toFixed(2));
+  console.log("SHADER_GRAPH_THEMES passed action borders, dark, light and both high contrast themes at Fit and 100%, minimum wire contrast", minimum.toFixed(2));
 };

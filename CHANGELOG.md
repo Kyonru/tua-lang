@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Remove the blue boxes around Shader Graph palette rows and toolbar buttons
+  while retaining keyboard focus outlines and high-contrast borders.
+
 - Installing Tua no longer adds Indigo Carbon to the color theme picker. Use
   **Tua: Install or Use Indigo Carbon Theme** to install it offline, with a
   separate choice to switch themes. Existing users of the bundled theme can
