@@ -247,19 +247,29 @@ textures and external sends. Run a saved example with two distinct images.
 
 ## M5 · Extract and reuse subgraphs
 
-- [ ] Infer incoming and outgoing values for a selection. Extract a named
+- [x] Infer incoming and outgoing values for a selection. Extract a named
   function and call with collision-free names. Support a return and typed
   `out` values where the call can be placed safely. Reject unsafe captures,
   recursion, early exits and mutations across the boundary.
-- [ ] Show boundary cards only inside helpers. Derive instance ports from the
+- [x] Show boundary cards only inside helpers. Derive instance ports from the
   signature. Edit names, types, roles and defaults with a preview of affected
   calls. Require a complete safe rewrite or leave the signature in source.
-- [ ] Validate custom GLSL functions and show diagnostics before insertion.
+- [x] Validate custom GLSL functions and show diagnostics before insertion.
   Keep unsupported `inout`, overloads and complex control flow editable in GLSL.
   Navigate nested calls with breadcrumbs and return to the original instance.
-- [ ] Use shared definitions or bindings for linked copies. Detach by cloning
+- [x] Use shared definitions or bindings for linked copies. Detach by cloning
   the required private dependency chain with fresh names, preserving unrelated
   calls and shared externs.
+
+**Verified workflow.** The installed VS Code test `exerciseSubgraphs`
+extracted two inputs and two results, changed a shared helper and detached
+one call with its nested dependency. It returned to the exact instance,
+connected its result by keyboard and reopened a fresh copy from GLSL alone.
+It also rejected a duplicate name and recursion, inserted a corrected custom
+function, dragged it from the palette and changed an explicit control
+default. Every document edit was undone. The core suite rejects ambiguous
+overloads. Stock LÖVE read back the private branch at 75% of the shared
+result. See the [two-result example](../shaders.md#extract-a-helper-with-multiple-results).
 
 **Exit test.** Extract two inputs and two results, instantiate twice, edit the
 shared definition, detach one instance and change it independently. Reopen
