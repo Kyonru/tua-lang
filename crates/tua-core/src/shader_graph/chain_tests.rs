@@ -237,3 +237,24 @@ fn catalog_love_readback() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn split_channel_into_a_checked_helper_input_preserves_the_call() {
+    let source = include_str!("../../../../examples/features/src/assets/subgraphs.glsl");
+    for channel in ["x", "y"] {
+        let expected = source.replace(
+            "float a = signalA(x);",
+            &format!("vec2 tuaWire1 = vec2(0.0);\n    float a = signalA(tuaWire1.{channel});"),
+        );
+        assert_eq!(
+            apply(source, "x", single("splitVec2", channel)).unwrap(),
+            expected
+        );
+    }
+    let conflict = source.replace("float x = uv.x;", "float sin = 0.0; float x = uv.x;");
+    assert!(apply(&conflict, "y", single("sin", "out")).is_err());
+    let impure = source.replace("return sin(v", "v++; return sin(v");
+    assert!(apply(&impure, "x", single("splitVec2", "x")).is_err());
+    let sibling = source.replace("signalA(x);", "signalA(x) + signalA(y);");
+    assert!(apply(&sibling, "x", single("splitVec2", "x")).is_err());
+}

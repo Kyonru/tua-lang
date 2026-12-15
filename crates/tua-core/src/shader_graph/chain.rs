@@ -97,7 +97,12 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
 
 impl Planner<'_> {
     fn temporary(&mut self, start: usize, ty: &str, value: &str) -> Result<String> {
-        if ty == "Image" || !statement_safe(self.graph, self.source, start) {
+        // connect already proved the destination statement, including the
+        // checked helper-input case. Hoisting at a different source site
+        // requires its own proof. Never hoist out of short-circuit operands.
+        if ty == "Image"
+            || (start != self.socket.statement && !statement_safe(self.graph, self.source, start))
+        {
             return Err("Sharing would move an evaluation across a side effect or branch.");
         }
         let name = (1..)
@@ -506,15 +511,18 @@ pub(super) fn connect(
     if value.starts_with('-') && source[..target.bytes.start].ends_with('-') {
         value = format!("({value})");
     }
-    let patch = planner.patch(value)?;
-    let calls: BTreeSet<_> = patch
-        .new_text
-        .match_indices('(')
-        .map(|(offset, _)| {
-            patch.new_text[..offset]
-                .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .next()
-                .unwrap()
+    // The patch spans the original text between an inserted temporary
+    // and its use. Only generated code can introduce a new name collision.
+    let calls: BTreeSet<_> = std::iter::once(&value)
+        .chain(planner.statements.values().flatten())
+        .chain(planner.replacements.values().map(|(_, expr)| expr))
+        .flat_map(|expr| {
+            expr.match_indices('(').map(move |(offset, _)| {
+                expr[..offset]
+                    .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap()
+            })
         })
         .collect();
     for n in &graph.nodes {
@@ -532,7 +540,7 @@ pub(super) fn connect(
             }
         }
     }
-    Ok(patch)
+    planner.patch(value)
 }
 
 pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {

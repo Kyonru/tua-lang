@@ -391,6 +391,10 @@ pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphN
     }) else {
         return false;
     };
+    let text = &source[stmt.bytes.clone()];
+    if text.contains("&&") || text.contains("||") {
+        return false;
+    }
     let mut found = false;
     for node in graph
         .nodes
