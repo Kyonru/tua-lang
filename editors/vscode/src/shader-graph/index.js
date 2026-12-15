@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { randomBytes, createHash } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
-const { toolbar, palette } = require("./toolbar");
+const { toolbar, palette, inspector } = require("./toolbar");
 const { presets } = require("./presets");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
@@ -145,7 +145,7 @@ class ShaderGraphDocument {
       + '<label>Function name<input name="symbol" required pattern="tua[A-Za-z0-9]+" maxlength="64"></label>'
       + '<p>Use a unique name starting with tua. The selected expression becomes a float function with one input and one output.</p>'
       + '<div class="controls"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="create">Create</button></div></form></dialog>'
-      + '<aside hidden id="inspector" aria-label="Selected node"></aside></main>'
+      + inspector + '</main>'
       + '<dialog id="presets" aria-labelledby="presets-heading"><h2 id="presets-heading">Shader presets</h2>'
       + '<div class="preset-browser"><div class="preset-filters">'
       + '<input id="preset-search" type="search" aria-label="Find a preset" placeholder="Search presets…">'

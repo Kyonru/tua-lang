@@ -10,6 +10,7 @@ const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
 const inspector = document.getElementById("inspector");
+const { drawInspector, make } = require("./inspector");
 const status = document.getElementById("status");
 function report(text, compact = false) {
   status.classList.toggle("message", !compact);
@@ -128,19 +129,6 @@ function showApplied() {
   }
 }
 
-function make(tag, text) {
-  const element = document.createElement(tag);
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
-
-function button(label, listener, primary = false) {
-  const element = make("button", label);
-  element.addEventListener("click", listener);
-  if (primary) element.className = "primary";
-  return element;
-}
-
 function send(type, extra = {}) {
   vscode.postMessage({ type, id: selected?.id, documentVersion: controls.documentVersion, ...extra });
 }
@@ -221,6 +209,7 @@ function render(reveal, changingScope = false, placed) {
     || visible.find(node => node.wire?.name)
     || visible.find(node => node.kind === "identifier" && node.floatOwner != null)
     || visible.find(node => node.numeric && node.expressionInput) || visible[0];
+  if (selected?.id !== target?.id) draft = undefined;
   selected = target;
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus || reveal !== undefined));
@@ -239,75 +228,19 @@ function render(reveal, changingScope = false, placed) {
   else {
     selected = undefined;
     palette.update();
-    inspector.replaceChildren(make("p", "This shader has no syntax to show."));
+    renderInspector();
   }
 }
 
 function renderInspector() {
-  if (!selected) return;
-  if (selected.operation) {
-    const card = selected;
-    inspector.replaceChildren(make("h2", card.label + " · Draft"),
-      make("p", "Drag between matching ports or click a socket for connections. Connect to an authored input to write GLSL."),
-      make("p", card.op.outputs.map(p => p.label + " · " + p.type).join(", ")),
-      make("p", "Unconnected drafts disappear when the document closes."),
-      button("Discard draft", () => changeDraft("discard", card)));
-    return;
-  }
-  const nodes = [make("h2", labelFor(selected))];
-  if (!selected.editable || pending || draft === undefined) nodes.push(make("pre", selected.label));
-  nodes.push(button("Open Source", () => send("source")));
-  nodes.push(button("Preview Code", () => showCode(selected)));
-  if (selected.diagnostics?.length) {
-    const list = make("ul");
-    list.setAttribute("aria-label", "Validator diagnostics");
-    for (const message of selected.diagnostics) list.append(make("li", message));
-    nodes.push(list);
-  }
-  if (selected.editable && !pending && draft !== undefined) {
-    const field = make(selected.numeric ? "input" : "textarea");
-    field.value = draft;
-    field.setAttribute("aria-label", selected.numeric ? "GLSL numeric literal" : "GLSL source block");
-    field.addEventListener("input", () => { draft = field.value; });
-    const save = button("Apply Source Edit", () => send("replace", { text: field.value }), true);
-    field.addEventListener("keydown", event => {
-      if (event.key === "Enter" && (selected.numeric || event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        save.click();
-      }
-    });
-    nodes.push(field, save);
-  }
-  if (!pending && !controls.incomplete && selected.numeric && selected.expressionInput) {
-    const choices = make("select");
-    choices.setAttribute("aria-label", "Numeric input source");
-    for (const node of controls.nodes.filter(node => node.numeric && node.id !== selected.id)) {
-      const option = make("option", node.label + " · line " + (node.range.start.line + 1));
-      option.value = node.id;
-      choices.append(option);
-    }
-    if (choices.length) nodes.push(choices, button("Reconnect Input", () => send("reconnect", { from: choices.value })));
-  }
-  if (!pending && selected.macroInvocation) {
-    nodes.push(button("Check Inline Macro", () => send("inlineMacro")));
-  }
-  if (!pending && controls.canSaveLayout && selected.key) {
-    const point = controls.layout.positions[selected.key] || { x: 0, y: 0 };
-    const move = (label, x, y) => button(label, () => send("layout", { x: point.x + x, y: point.y + y }));
-    const movement = make("div");
-    movement.className = "controls";
-    for (const [glyph, direction, x, y] of [["←", "left", -24, 0], ["→", "right", 24, 0], ["↑", "up", 0, -16], ["↓", "down", 0, 16]]) {
-      const control = move(glyph, x, y);
-      control.setAttribute("aria-label", "Move node " + direction);
-      movement.append(control);
-    }
-    nodes.push(movement);
-    if (controls.nodes.some(node => controls.nodes[node.parent] === selected)) {
-      const collapsed = controls.layout.collapsed.includes(selected.key);
-      nodes.push(button(collapsed ? "Expand Group" : "Collapse Group", () => send("layout", { collapsed: !collapsed })));
-    }
-  }
-  inspector.replaceChildren(...nodes);
+  const entry = entries.find(item => item.node === selected);
+  const documentVersion = controls.documentVersion;
+  drawInspector(entry, controls, draft, pending, {
+    send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
+    preview: () => showCode(entry.node),
+    change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
+    report, labelFor,
+  });
 }
 
 function changeDraft(type, node, extra = {}, version = controls.documentVersion) {
@@ -361,7 +294,7 @@ const canvas = createCanvas(graph, {
   inspect(node) {
     select(node);
     showInspector(true);
-    inspector.querySelector("textarea, input, button")?.focus();
+    focusInspector();
   },
   replace(id, text, version) {
     if (!pending && version === controls.documentVersion) send("replace", { id, text, documentVersion: version });
@@ -391,11 +324,19 @@ const canvas = createCanvas(graph, {
   },
 });
 
+function focusInspector() {
+  (inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button"))?.focus();
+}
+
 function showInspector(show) {
   inspector.hidden = !show;
   document.getElementById("details").setAttribute("aria-pressed", String(show));
 }
 document.getElementById("details").onclick = () => showInspector(inspector.hidden);
+document.getElementById("close-inspector").onclick = () => {
+  showInspector(false);
+  document.getElementById("details").focus();
+};
 document.getElementById("syntax").onclick = event => {
   controls.syntax = !controls.syntax;
   event.currentTarget.setAttribute("aria-pressed", String(controls.syntax));
@@ -475,8 +416,10 @@ window.addEventListener("message", ({ data }) => {
       if (data.id === selected?.id && data.documentVersion === controls.documentVersion && !pending) {
         const active = inspector.contains(document.activeElement);
         if (!active || draft === undefined) {
-          draft = data.text;
+          const returnFocus = active && document.activeElement.closest("#inspector-body");
+          draft = { original: data.text, text: data.text };
           renderInspector();
+          if (returnFocus) focusInspector();
         }
       }
       break;

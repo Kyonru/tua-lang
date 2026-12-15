@@ -47,6 +47,18 @@ The toolbar groups **Palette**, **Presets** and **Subgraphs** on the left.
 Zoom and view controls sit on the right. In narrow splits, hover over an
 icon for its action. The trash icon opens the **Clear shader** confirmation.
 
+Select a node and open **Inspector** to see its source line and any validator
+messages. The panel sits below the canvas in narrow splits. Edit **Value** or
+**GLSL source** and choose **Apply Source Edit**. Enter applies a number.
+Ctrl+Enter or Cmd+Enter applies a source block. Escape or the reset button
+discards the unapplied field edit. Use **Open Source** to jump to the selection
+or **Preview Code** to pin its GLSL on the canvas.
+
+For a draft, the Inspector lists the named inputs and outputs with their types.
+Edit an unconnected float input and press Enter or click away to update the
+card. Escape cancels the change. The draft stays outside the GLSL until you
+connect it to a shader input.
+
 Drag the canvas to pan, scroll to zoom, or choose **Fit** to see the full graph.
 Drag a node to rearrange it when shared layout is available. Double-click a
 node or choose **Open Source** to reveal its GLSL range.

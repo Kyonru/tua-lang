@@ -330,7 +330,15 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   const rect = await run("const r = document.querySelector('.draft').getBoundingClientRect(); return [r.x, r.y]");
   assert(Math.abs(rect[0] - x) < 3 && Math.abs(rect[1] - y) < 3, JSON.stringify({ rect, x, y }));
   await click("#close-palette");
-  await editValue(view, "0.0", "0.5", "Enter");
+  await run(`
+    const field = document.querySelector('#inspector [aria-label="Draft Angle"]');
+    field.focus();
+    field.value = "0.25";
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  `);
+  await waitFor(() => view.evaluate("document.querySelector('.draft input')?.value === '0.25'"), "Inspector edits the draft angle");
+  if (process.env.TUA_TEST_DRAFT_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_DRAFT_SCREENSHOT);
+  await editValue(view, "0.25", "0.5", "Enter");
   await waitFor(() => view.evaluate("document.querySelector('.draft input')?.defaultValue === '0.5'"), "draft angle updated");
   assert.equal(wave.getText(), original.toString());
   assert.equal(wave.isDirty, false);
@@ -634,6 +642,57 @@ async function exercisePresets(view, wave, original) {
   console.log("SHADER_GRAPH_PRESETS passed preview, stale rejection, replace, named controls, drill, Texel insertion, typed palette drop and undo");
 }
 
+async function exerciseInspector(view, wave, original) {
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  await run("document.querySelector('#details').click()");
+  assert.deepEqual(await run(`
+    const panel = document.querySelector("#inspector-body");
+    return [panel.querySelector("h3").textContent, panel.querySelector(".inspect-meta").lastChild.textContent,
+      panel.scrollWidth <= panel.clientWidth, panel.querySelector(".primary").disabled];
+  `), ["Number", "Line " + (wave.positionAt(wave.getText().indexOf("0.01")).line + 1), true, true]);
+  if (process.env.TUA_TEST_INSPECTOR_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_INSPECTOR_SCREENSHOT);
+  const edit = key => run(`
+    const field = document.querySelector("#inspector input");
+    field.focus();
+    field.value = "0.025";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true }));
+    return field.value;
+  `);
+  assert.equal(await edit("Escape"), "0.01");
+  assert.equal(wave.isDirty, false);
+  await edit("Enter");
+  await waitFor(() => wave.getText() === original.toString().replace("0.01", "0.025"), "inspector applies the literal");
+  await waitFor(() => contains(view, "0.025"), "inspector update reaches the canvas");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo inspector edit");
+  const expression = "sin(uv.y * 20.0 + time)";
+  await clickNode(view, expression, "function_call");
+  await waitFor(() => run(`return document.querySelector("#inspector textarea")?.value === ${JSON.stringify(expression)}`),
+    "source block follows the selected function");
+  if (process.env.TUA_TEST_SOURCE_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_SOURCE_SCREENSHOT);
+  await run(`
+    const field = document.querySelector("#inspector textarea");
+    field.focus();
+    field.value = field.value.replace("sin(", "cos(");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
+  `);
+  await waitFor(() => wave.getText() === original.toString().replace("sin(", "cos(")
+    && contains(view, expression.replace("sin(", "cos(")), "Inspector applies only the selected function");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, expression), "undo source block edit");
+  await clickNode(view, "0.01");
+  assert(await run(`
+    document.querySelector("#close-inspector").click();
+    return document.querySelector("#inspector").hidden && document.activeElement.id === "details"
+      && document.querySelector("#details").getAttribute("aria-pressed") === "false";
+  `));
+  console.log("SHADER_GRAPH_INSPECTOR passed source location, reset, apply, undo and keyboard focus");
+}
+
 async function checkToolbar(view) {
   const result = await view.evaluate(`(() => {
     const header = document.querySelector("header");
@@ -665,6 +724,7 @@ async function verifyShaderGraph(fixtures) {
     await clickNode(first, "0.01");
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
+    await exerciseInspector(first, wave, original);
     await captureEvidence(wave);
     if (process.env.TUA_TEST_PANEL_SCREENSHOT) {
       await first.evaluate("document.getElementById('show-palette').click()");
@@ -739,6 +799,14 @@ async function verifyShaderGraph(fixtures) {
       assert.notEqual(await first.evaluate("document.activeElement.dataset.label"), "0.03");
       await clickNode(first, "0.03");
       await first.evaluate("document.getElementById('details').click()");
+      assert(await first.evaluate(`(() => {
+        const body = document.getElementById("inspector-body");
+        const graph = document.getElementById("graph").getBoundingClientRect();
+        const panel = document.getElementById("inspector").getBoundingClientRect();
+        return body.scrollWidth <= body.clientWidth && panel.width > 0 &&
+          (innerWidth <= 670 ? panel.top >= graph.bottom : panel.left >= graph.right);
+      })()`), "Inspector fits alongside or below the split canvas");
+      if (process.env.TUA_TEST_NARROW_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_NARROW_SCREENSHOT);
       await first.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Open Source').click()");
       await waitFor(() => source.document.getText(source.selection) === "0.03", "graph navigates to exact GLSL range");
       await first.evaluate("document.getElementById('details').click()");
@@ -788,6 +856,9 @@ async function verifyShaderGraph(fixtures) {
       await replace(wave, "Texel(texture, uv)", "invalidWaveCall(texture, uv)");
       await waitFor(() => first.evaluate("Array.from(document.querySelectorAll('.node.diagnostic'))"
         + ".some(node => node.textContent.includes('invalidWaveCall'))"), "stock validator diagnostic appears on the invalid call's node", 20000);
+      await first.evaluate("document.querySelector('.node.diagnostic').click()");
+      await waitFor(() => first.evaluate("!!document.querySelector('#inspector:not([hidden]) .inspect-diagnostics li')"),
+        "selected node shows its diagnostic in the Inspector");
       await replace(wave, "invalidWaveCall(texture, uv)", "Texel(texture, uv)");
       await waitFor(() => first.evaluate("!document.querySelector('.node.diagnostic')"), "fixed shader clears validator marker");
 

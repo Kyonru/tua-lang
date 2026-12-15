@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Inspect a shader node’s source lines and diagnostics together, reset an
+  unapplied edit, and edit draft float inputs from the Shader Graph Inspector.
+
 - Group Shader Graph tools by task and switch to compact icons in narrow
   editor splits. Clear shader has a separate trash button and confirmation.
   Filter the node palette by **Nodes** or **Effects** without losing your search.

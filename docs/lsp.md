@@ -968,7 +968,9 @@ setting.
 
 Use **Tua: Open Shader Graph** on resolved shader paths or open a GLSL file with
 the Shader Graph editor. The graph and text views share a single VS Code
-document. Edit values directly on cards or drag an output to a matching input.
+document. Edit values on cards or in the **Inspector**, or drag an output to
+a matching input. The Inspector shows the selected source range by line,
+validator messages and typed draft ports.
 The language server analyzes the unsaved buffer, resolves shared scalar
 constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions

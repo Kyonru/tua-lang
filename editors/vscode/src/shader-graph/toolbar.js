@@ -2,6 +2,10 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  reset: "M3 4v6h6M3 10a9 9 0 1 1 1 7",
+  source: "M13 3h8v8m0-8L10 14M9 5H4v15h15v-5",
+  warning: "M12 3 2 20h20L12 3zm0 6v5m0 3v.1",
   expand: "m7 8 5-5 5 5M7 16l5 5 5-5",
   collapse: "m7 4 5 5 5-5M7 20l5-5 5 5",
   close: "M5 5l14 14M5 19 19 5",
@@ -20,8 +24,7 @@ const paths = {
 
 function icon(key) {
   return `<svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="${paths[key]}"/></svg>`;
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
 }
 
 function tool(id, glyph, title, label = "", attrs = "") {
@@ -79,4 +82,14 @@ const palette = `<section id="palette" aria-label="Node palette" hidden>
   <template id="palette-preview">${icon("code")}</template>
 </section>`;
 
-module.exports = { toolbar, palette };
+const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title">
+  <div class="inspector-top">
+    ${icon("inspector")}<h2 id="inspector-title">Inspector</h2>
+    ${tool("close-inspector", "close", "Close inspector")}
+  </div>
+  <div id="inspector-body"><p>Loading selection…</p></div>
+  ${["source", "code", "reset", "arrow", "warning", "clear"].map(key =>
+    `<template id="inspect-${key}">${icon(key)}</template>`).join("")}
+</aside>`;
+
+module.exports = { toolbar, palette, inspector };

@@ -1,3 +1,5 @@
+@import "./inspector.css";
+
 :root {
   color-scheme: light dark;
   font-family: var(--vscode-font-family);
@@ -6,7 +8,7 @@
 * { box-sizing: border-box; }
 body { padding: 0; margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 .controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 28%); min-height: 0; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 26%, 304px); min-height: 0; }
 #viewport { overflow: hidden; position: relative; }
 #graph { position: absolute; inset: 0; }
 #graph .react-flow {
@@ -33,7 +35,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 28%); 
 #graph .react-flow__handle.connectable { cursor: crosshair; pointer-events: all; }
 main:has(aside[hidden]) { display: block; }
 main:has(aside[hidden]) #viewport { height: 100%; }
-aside[hidden] { display: none; }
 #graph .expression { --xy-edge-stroke: var(--vscode-textLink-foreground); --xy-edge-stroke-width: 2; }
 #graph .react-flow__handle {
   width: 8px;
@@ -127,18 +128,6 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
 }
 .node.diagnostic { border-color: var(--vscode-editorError-foreground); }
 .node.diagnostic .caption { color: var(--vscode-errorForeground); }
-aside {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  overflow: auto;
-  background: var(--vscode-sideBar-background);
-  border-left: 1px solid var(--vscode-panel-border);
-}
-aside > * { margin: 0; flex-shrink: 0; }
 form > * { margin: 0 0 10px; }
 h2 { font-size: 1.1em; }
 label { display: grid; gap: 4px; }
@@ -157,7 +146,6 @@ dialog {
 dialog::backdrop { background: rgb(0 0 0 / 50%); }
 @media (max-width: 670px) {
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 1fr) minmax(100px, 42%); }
-  aside { border-left: none; border-top: 1px solid var(--vscode-panel-border); }
 }
 @media (forced-colors: active) {
   .node[aria-pressed="true"], .node.diagnostic { border: 2px solid Highlight; }

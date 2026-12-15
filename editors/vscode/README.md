@@ -142,6 +142,9 @@ suggestions and the local Ollama fallback are separate opt-in features.
 The **Tua** Activity Bar view groups project files, assets, signals, modules, ECS, pools, audio, run sessions, and project checks. Right-click a Tua file or declaration for relevant previews and source actions.
 
 Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
+Select a node and open **Inspector** for its source location, diagnostics and
+layout controls. You can reset an unapplied edit with Escape or edit draft
+float inputs before connecting them.
 Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
 canvas, edit its value and wire it to a float literal. Drafts last until
 you connect them or close the document. Drag **Code Preview** to follow
