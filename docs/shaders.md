@@ -293,6 +293,16 @@ or press `[` and `]` on the canvas to follow one at a time. The label names
 both ends of the wire. Press **Escape** or close the label to see all the
 paths again. Stepping keeps the selection, zoom and node positions in place.
 
+Press **F** or click **Frame selected branch** beside the pan and select
+tools to fit the highlighted cards in the canvas. Step to one wire first
+to frame only that path. You can also click a wire and press **F** to
+follow it in both directions. With several cards selected, **F** fits
+just those cards. **Fit** still shows the whole graph.
+
+Choose **Restore view** or press **Shift+F** to return to the zoom and
+position you had before framing. You can frame several paths before
+returning. Framing leaves the selection, node layout and GLSL unchanged.
+
 Try selecting **uv** in `examples/features/src/assets/subgraphs.glsl`. Step
 between **X** feeding `signalA` and **Y** feeding **Cosine**. Select **Cosine**
 to follow its result toward the pixel output.
@@ -467,6 +477,11 @@ Drag **Code Preview** from the palette onto an existing wire. Release when
 the wire highlights. Tua connects **In** and **Out** on that branch and
 leaves other consumers connected directly. Drag the preview by its header
 onto another wire to inspect that connection instead.
+
+Click **Frame branch** on the preview to see the card, its inputs and
+where its result goes. When you dropped the preview onto one wire, other
+uses of that output stay out of the frame calculation. A pinned preview
+frames its original card even if you have selected another one.
 
 You can also place **Code Preview** on empty canvas and connect an output
 to **In** to see the GLSL that produces that value. The preview follows

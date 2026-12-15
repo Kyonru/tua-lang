@@ -505,6 +505,12 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   assert(await snippet("sin(0.5)"));
   await replace(wave, "0.5", "0.625");
   await waitFor(() => snippet("sin(0.625)"), "pinned preview tracks unsaved edit");
+  await click(".code-card .code-ports button");
+  await waitFor(() => view.evaluate("!document.querySelector('#restore-view').hidden"), "frame the pin after a text change");
+  assert(await snippet("sin(0.625)"), "framing keeps the unsaved source pin");
+  assert(await view.evaluate("document.querySelector('.node[aria-pressed=true]').dataset.label.endsWith('* sin(0.625)')"),
+    "framing the pin does not select the producer");
+  await click("#restore-view");
   await click(".code-card .controls button:nth-child(2)");
   await waitFor(() => {
     const editor = vscode.window.activeTextEditor;

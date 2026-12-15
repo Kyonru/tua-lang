@@ -93,8 +93,8 @@ async function pointerTools(view) {
     assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
     return [origin[0] + part.x, origin[1] + part.y];
   }
-  const click = async selector => {
-    const p = await point(selector);
+  const click = async (selector, wire = false) => {
+    const p = await point(selector, wire);
     await mouse("mouseMoved", ...p, false);
     await mouse("mousePressed", ...p, true);
     await mouse("mouseReleased", ...p, false);
@@ -211,9 +211,9 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
     return [...document.querySelectorAll(".react-flow__viewport, .react-flow__node")].map(el => el.style.transform);
   `);
   const initial = await geometry();
-  const key = async (key, code, windowsVirtualKeyCode) => {
+  const key = async (key, code, windowsVirtualKeyCode, modifiers = 0) => {
     for (const type of ["keyDown", "keyUp"]) {
-      await browser.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode });
+      await browser.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers });
     }
     await frames();
   };
@@ -266,10 +266,35 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   await key("[", "BracketLeft", 219);
   assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[1]);
   await screenshot("trace-step");
+  await key("f", "KeyF", 70);
+  const framed = await geometry();
+  assert.notEqual(framed[0], initial[0], "frame moves the viewport");
+  assert.deepEqual(framed.slice(1), initial.slice(1), "frame leaves every card in place");
+  assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[1]);
+  assert(await run(`
+    const graph = document.querySelector("#graph").getBoundingClientRect();
+    const cards = document.querySelectorAll(".react-flow__node[data-trace], .node[aria-pressed=true]");
+    return cards.length >= 2 && [...cards].every(card => {
+      const box = card.getBoundingClientRect();
+      return box.left > graph.left && box.right < graph.right && box.top > graph.top && box.bottom < graph.bottom;
+    });
+  `), "the whole stepped path fits");
+  await screenshot("frame-branch");
+  await click("#frame-branch");
+  await key("F", "KeyF", 70, 8);
+  assert.deepEqual(await geometry(), initial, "repeated framing retains the original view");
+  assert(await run("return document.querySelector('#restore-view').hidden"));
+  console.log("SHADER_GRAPH_FRAME passed stepped branch, keyboard, toolbar and exact restore");
   await key("Escape", "Escape", 27);
   await wait(all, "restore all paths");
   assert(await run("return document.querySelector('.node[aria-pressed=true]').dataset.label === 'vec2 uv'"));
   assert.deepEqual(await geometry(), initial, "tracing does not move the camera or nodes");
+  await click(".react-flow__edge.coordinate", true);
+  assert(await run("return !!document.querySelector('.picked-wire')"));
+  await key("f", "KeyF", 70);
+  assert.notEqual((await geometry())[0], initial[0], "a directly selected wire can be framed");
+  await click("#restore-view");
+  assert.deepEqual(await geometry(), initial);
   assert.equal(wave.version, before, "tracing creates no shader edits");
   console.log("SHADER_GRAPH_TRACE passed direction, three X users, Y isolation, stepping and stable geometry");
 }
@@ -521,6 +546,21 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     };
     await routed(second, first);
     await screenshot("wire-drop");
+    await click(".code-card .code-ports button");
+    const previewView = await geometry(cosine, uv);
+    assert.notEqual(previewView.viewport, beforeDrop.viewport, "preview frames the tapped branch");
+    assert(await run(`
+      const graph = document.querySelector("#graph").getBoundingClientRect();
+      const cards = [".code-card", ${JSON.stringify(uv)}, ${JSON.stringify(cosine)}, ".node[data-boundary=pixel]"];
+      return document.querySelector(".code-card pre").textContent === "uv.x" && cards.every(selector => {
+        const b = document.querySelector(selector).getBoundingClientRect();
+        return b.left > graph.left && b.right < graph.right && b.top > graph.top && b.bottom < graph.bottom;
+      });
+    `), "keep preview, producer, chosen operation and pixel output in view beside the palette");
+    await screenshot("frame-preview");
+    await click("#restore-view");
+    await routed(second, first);
+    console.log("SHADER_GRAPH_PREVIEW_FRAME passed specific X tap, preview text and exact restore");
     await drag(".code-card .code-header strong", first, true);
     await routed(first, second);
     try {

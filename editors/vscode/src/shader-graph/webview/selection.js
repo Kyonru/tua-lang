@@ -78,6 +78,15 @@ function tools(graph, canvas, getIds, choose, move, command) {
       if (command(key)) event.preventDefault();
     });
   }
+  document.getElementById("viewport").addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey
+        || event.key.toLowerCase() !== "f" || !event.target.closest("#graph, #graph-tools, #view-actions")
+        || event.target.closest("input,select,textarea,[contenteditable]")) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (event.shiftKey) canvas.restoreView();
+    else canvas.frameBranch(!!event.target.closest(".code-card"));
+  });
   graph.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.target.closest("input,select,textarea,button,.react-flow__handle,.code-card,[contenteditable]")) return;
     const key = event.key.toLowerCase();

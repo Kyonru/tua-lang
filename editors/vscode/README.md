@@ -203,6 +203,11 @@ just that branch. You can also connect a value to **In** to inspect its GLSL,
 including draft operations. Wire **Out** onward to pass the same value through.
 Removing the preview keeps the connection. With no input it follows selection,
 and **P** on a node pins its unsaved GLSL snippet.
+
+Click **Frame branch** on Code Preview to fit the path it inspects. On the
+canvas, press **F** to frame the selected path or group. Step with `[` and
+`]` first to isolate one connection. **Shift+F** restores the earlier view.
+
 Build typed chains with **Split Vec2**, **Combine2**, **Sample Texture** and
 vertex transforms. Click a port or press Enter to find matching connections
 and preview explicit bridges. Connect to the shader to apply the chain in

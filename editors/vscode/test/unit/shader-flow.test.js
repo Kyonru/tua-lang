@@ -1399,3 +1399,55 @@ test("trace traversal terminates on cyclic and deep projections", () => {
   assert(model.edges.every(edge => edge.domAttributes["data-trace"] === "downstream"));
   assert.equal(model.nodes[0].domAttributes, undefined);
 });
+
+test("framing follows the stepped path, a specific wire or an explicit group without changing selection", () => {
+  const { traceConnections, frameIds } = require("../../src/shader-graph/webview/trace");
+  const nodes = ["uv", "sine", "cosine", "sum", "extra", "pixel", "loose"]
+    .map(id => ({ id, data: { title: id }, selected: id === "uv" }));
+  const edges = [["uv", "sine"], ["uv", "cosine"], ["sine", "sum"], ["extra", "sum"], ["sum", "pixel"]]
+    .map(([source, target]) => ({ source, target, id: source + target, targetHandle: target + ":" + source }));
+  const model = { nodes, edges };
+  // Several syntax wires can land on the same grouped body handle.
+  edges[2].targetHandle = edges[3].targetHandle = "body";
+  const frame = branch => frameIds(traceConnections(model, branch));
+  assert.deepEqual(frame(), ["uv", "sine", "cosine", "sum", "pixel"]);
+  assert.deepEqual(frame(edges[0]), ["uv", "sine", "sum", "pixel"]);
+  assert.deepEqual(frame(edges[1]), ["uv", "cosine"]);
+  nodes[1].selected = true;
+  assert.deepEqual(frame(), ["uv", "sine"]);
+  nodes[0].selected = nodes[1].selected = false;
+  assert.deepEqual(frame(), []);
+  const trace = traceConnections(model);
+  assert.deepEqual(frameIds(trace, { selectedWire: edges[2] }).sort(), ["pixel", "sine", "sum", "uv"]);
+  assert.deepEqual(frameIds(trace, { selectedWire: edges[0] }).sort(), ["pixel", "sine", "sum", "uv"]);
+  assert.deepEqual(frameIds(trace, { selectedWire: edges[3] }).sort(), ["extra", "pixel", "sum"]);
+  assert.deepEqual(frameIds(trace, { selectedWire: { ...edges[3], source: "gone" } }), []);
+  nodes.at(-1).selected = true;
+  assert.deepEqual(frame(), ["loose"]);
+});
+
+test("Code Preview frames only its routed use or current pin, independent of the selected card", () => {
+  const { traceConnections, frameIds } = require("../../src/shader-graph/webview/trace");
+  const { previewId, previewEdges } = require("../../src/shader-graph/webview/code-preview");
+  const data = { canFrame: true, connected: true, target: { id: "uv" } };
+  const nodes = ["uv", "sine", "cosine", "output"].map(id => ({ id, data: { title: id }, selected: id === "sine" }));
+  nodes.push({ id: previewId, type: "code", data });
+  const edges = [
+    { id: "a", source: "uv", sourceHandle: "x", target: "sine" },
+    { id: "b", source: "uv", sourceHandle: "x", target: "cosine" },
+    { id: "c", source: "cosine", target: "output" },
+  ];
+  const routed = previewEdges(edges, { owner: "uv", port: { id: "x", type: "float" } }, nodes, "b");
+  const preview = trace => frameIds(trace, { preview: true }).sort();
+  const trace = traceConnections({ nodes, edges: routed });
+  assert.deepEqual(preview(trace), [previewId, "cosine", "output", "uv"]);
+  assert.deepEqual(frameIds(trace), ["uv", "sine"]);
+  data.connected = false;
+  data.target = { id: "cosine" };
+  assert.deepEqual(preview(traceConnections({ nodes, edges })), [previewId, "cosine", "output", "uv"]);
+  data.target = { id: "sine" };
+  assert.deepEqual(preview(traceConnections({ nodes, edges })), [previewId, "sine", "uv"]);
+  data.canFrame = false;
+  assert.deepEqual(preview(traceConnections({ nodes, edges })), []);
+  assert.deepEqual(nodes.filter(n => n.selected).map(n => n.id), ["sine"]);
+});

@@ -282,9 +282,11 @@ instance** on that second call, open its private helper and change the gain.
 The two calculations still share the `time` extern.
 
 Select **uv** in [subgraphs.glsl](src/assets/subgraphs.glsl). Use `[` and `]`
-to follow X into `signalA` and Y into **Cosine**. Press **Escape** to see
-both paths. Selecting **Cosine** highlights its incoming wire with dashes
-and its downstream path with solid lines.
+to follow X into `signalA` and Y into **Cosine**. On the Y path, press **F**
+to frame that branch, then **Shift+F** to restore your view. Press **Escape**
+to see both paths. Drop **Code Preview** on the wire into **Cosine** and
+click **Frame branch** on the preview. Check that the preview still shows
+`uv.y` and the shader text is unchanged.
 
 To build a branch in the original [subgraphs.glsl](src/assets/subgraphs.glsl),
 drag **uv → X** onto empty canvas, type `sine` and press **Enter**. Wire

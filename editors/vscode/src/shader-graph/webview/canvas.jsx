@@ -2,12 +2,12 @@ import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ReactFlow, Background, Handle, Position, MiniMap, applyNodeChanges, useConnection,
-  BaseEdge, getBezierPath, getSmoothStepPath, useReactFlow,
+  BaseEdge, getBezierPath, getSmoothStepPath, getViewportForBounds, useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { rgb, recolor, checked } from "./values";
-import { traceConnections } from "./trace";
+import { frameIds, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
@@ -284,7 +284,7 @@ export function createCanvas(element, actions) {
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
-      onEdgeClick={(event, edge) => actions.edge(edge.targetHandle, event.currentTarget)}
+      onEdgeClick={(event, edge) => actions.edge(edge, event.currentTarget)}
       onConnectStart={event => {
         const start = event.touches?.[0] || event;
         wireStart = { x: start.clientX, y: start.clientY };
@@ -307,6 +307,39 @@ export function createCanvas(element, actions) {
   let model;
   let interactive;
   let trace;
+  let previousView;
+  const restore = document.getElementById("restore-view");
+  function forgetView() {
+    previousView = undefined;
+    restore.hidden = true;
+  }
+  function restoreView() {
+    if (!previousView) return;
+    api.setViewport(previousView);
+    if (!element.contains(document.activeElement)) element.focus({ preventScroll: true });
+    forgetView();
+  }
+  function frameBranch(preview = false) {
+    if (!api || !trace) return;
+    const ids = frameIds(trace, { preview, selectedWire: actions.selectedWire() });
+    if (!ids.length) return actions.report("Select a card or wire to frame");
+    // React Flow knows the latest dragged positions, even for virtualized
+    // cards. Keep room for the view controls and the minimap or wire label.
+    const bounds = api.getNodesBounds(ids);
+    const w = element.clientWidth;
+    const h = element.clientHeight;
+    if (!bounds.width || !bounds.height || !w || !h) return;
+    const bottom = trace.active || element.querySelector(".react-flow__minimap")?.offsetHeight ? 112 : 68;
+    const view = getViewportForBounds(bounds, w, h, 0.1, 1.1, {
+      x: Math.min(28, w * 0.1) + "px", top: Math.min(52, h * 0.15) + "px",
+      bottom: Math.min(bottom, h * 0.3) + "px",
+    });
+    previousView ??= api.getViewport();
+    restore.hidden = false;
+    api.setViewport(view);
+  }
+  restore.onclick = restoreView;
+  document.getElementById("frame-branch").onclick = () => frameBranch();
   const tools = document.getElementById("trace-tools");
   const detail = document.getElementById("trace-detail");
   const count = document.getElementById("trace-count");
@@ -342,7 +375,7 @@ export function createCanvas(element, actions) {
   }
   return {
     items: () => model?.nodes || [],
-    stepTrace,
+    stepTrace, frameBranch, restoreView, forgetView,
     refreshPreview: () => render(false, trace?.active),
     preserveOrigin(resize) {
       const before = element.getBoundingClientRect();

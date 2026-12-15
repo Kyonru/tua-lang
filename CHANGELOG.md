@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Frame a selected Shader Graph branch with **F** or choose **Frame branch**
+  on Code Preview to follow a specific use of a value. **Shift+F** restores
+  the previous view.
+
 - Preview the operation and receiving input before dropping a Shader Graph
   card onto a wire. Hold **Alt** (**Option** on macOS) while moving a canvas
   card to keep its connections intact.

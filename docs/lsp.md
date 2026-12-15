@@ -975,7 +975,8 @@ Cards, sockets and wires use the [value colors](shaders.md#connect-typed-sockets
 for the type reported by the graph. A component of a vector uses the scalar color.
 The editor [traces connections](shaders.md#trace-a-connection) using the wires
 shown in the current view, including drafts and connected Code Previews.
-Stepping through them leaves the shared document unchanged.
+Stepping through them and framing a branch with **F** use the current
+canvas projection. Neither action edits the shared document or its layout.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
 connect the branch to a shader expression.

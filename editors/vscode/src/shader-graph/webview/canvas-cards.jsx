@@ -149,7 +149,10 @@ export function CodeCard({ data, isConnectable }) {
       className={from && actions.valid(from, data.input, data.documentVersion, undefined, output) ? "compatible" : ""}
       {...socketProps(actions, data, "input", data.input, "Preview", port?.type || "any", enabled)} />
     <div className="code-ports">
-      <span>In</span><span>{port ? [port.label, port.type].filter(Boolean).join(" · ") : "Connect a value"}</span><span>Out</span>
+      <span>In</span><span>{port ? [port.label, port.type].filter(Boolean).join(" · ") : "Connect a value"}</span>
+      <button className="nodrag" title="Frame preview branch (F)" aria-keyshortcuts="F"
+        disabled={!data.canFrame} onClick={actions.frame}>Frame branch</button>
+      <span>Out</span>
     </div>
     <Handle type="source" id="out" position={Position.Right} style={{ top: 53 }}
       isConnectable={enabled && !!port} isConnectableEnd={false}

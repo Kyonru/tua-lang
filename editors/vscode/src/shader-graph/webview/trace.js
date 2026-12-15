@@ -7,11 +7,7 @@ function sameWire(edge, other) {
 
 // Follow the rendered wires, including folded locals, drafts and preview
 // detours. Never turn around at a fork or merge into a sibling's inputs.
-function traceConnections(model, branch) {
-  const selected = model.nodes.filter(node => node.selected);
-  const plain = { model, direct: [] };
-  if (selected.length !== 1) return plain;
-  const root = selected[0].id;
+function paths(model, { root, branch, wire }) {
   const nodes = new Map(model.nodes.map(node => [node.id, node]));
   const incoming = new Map();
   const outgoing = new Map();
@@ -23,12 +19,11 @@ function traceConnections(model, branch) {
     outgoing.get(edge.source).push(edge);
   }
   const direct = [...(outgoing.get(root) || []), ...(incoming.get(root) || [])];
-  if (!direct.length) return plain;
   const active = branch && direct.length > 1 ? direct.find(edge => sameWire(edge, branch)) : undefined;
   const cards = new Map();
   const wires = new Map();
-  function walk(index, endpoint, direction) {
-    const seen = new Set([root]);
+  function walk(index, endpoint, direction, start) {
+    const seen = new Set([start]);
     for (const id of seen) {
       for (const edge of index.get(id) || []) {
         if (active && id === root && edge !== active) continue;
@@ -40,8 +35,19 @@ function traceConnections(model, branch) {
       }
     }
   }
-  walk(incoming, "source", "upstream");
-  walk(outgoing, "target", "downstream");
+  // On a picked wire, walk away from its two ends. Starting both walks
+  // at the producer would also include every other use of that output.
+  walk(incoming, "source", "upstream", wire ? wire.source : root);
+  walk(outgoing, "target", "downstream", wire ? wire.target : root);
+  return { nodes, direct, active, cards, wires };
+}
+
+function traceConnections(model, branch) {
+  const selected = model.nodes.filter(node => node.selected);
+  const plain = { model, direct: [] };
+  if (selected.length !== 1) return plain;
+  const { nodes, direct, active, cards, wires } = paths(model, { root: selected[0].id, branch });
+  if (!direct.length) return plain;
   function mark(item, direction) {
     return { ...item, domAttributes: { ...item.domAttributes, "data-trace": direction } };
   }
@@ -54,6 +60,26 @@ function traceConnections(model, branch) {
       edges: model.edges.map(edge => mark(edge, wires.get(edge.id) || "other")),
     },
   };
+}
+
+// Resolve against the displayed projection, including offscreen cards.
+// Framing a tap or pin must never change selection to obtain its paths.
+function frameIds({ model, active }, { preview, selectedWire } = {}) {
+  if (preview) {
+    const card = model.nodes.find(node => node.type === "code");
+    if (!card?.data.canFrame) return [];
+    const root = card.data.connected ? card.id : card.data.target.id;
+    const branch = model.nodes.some(node => node.selected && node.id === root) ? active : undefined;
+    const { cards } = paths(model, { root, branch });
+    return [...new Set([card.id, root, ...cards.keys()])];
+  }
+  if (selectedWire) {
+    const wire = model.edges.find(edge => sameWire(edge, selectedWire));
+    if (!wire) return [];
+    const { cards } = paths(model, { wire });
+    return [...new Set([wire.source, wire.target, ...cards.keys()])];
+  }
+  return model.nodes.filter(node => node.selected || node.domAttributes?.["data-trace"]).map(node => node.id);
 }
 
 function cardName(data) {
@@ -74,4 +100,4 @@ function describe(edge, nodes) {
   return from + " → " + destination(edge, target);
 }
 
-module.exports = { traceConnections, destination, sameWire };
+module.exports = { traceConnections, frameIds, destination, sameWire };

@@ -286,11 +286,13 @@ function withPreview(model) {
     ],
     data: {
       category: "Source", target, pinned: !!code.pin, collapsed: code.collapsed, documentVersion,
+      canFrame: !blocked && !!target && (tap ? !tap.error : model.nodes.some(node => node.id === target.id)),
       connected: !!tap, port: source?.port, blocked, input: previewInput, id: previewId,
       waiting: pending || (source && !tap.text && !tap.error),
       error: tap && (!source ? "Output unavailable. Reconnect a value." : tap.error),
       text: tap ? source && tap.text : target?.range ? controls.sourceText.slice(target.start, target.end) : "",
       actions: {
+        frame: () => canvas.frameBranch(true),
         portMenu, disconnect, valid: validConnection,
         send: (type, node) => type === "copySnippet" && tap
           ? send("copyChain", { request: tap.request, documentVersion })
@@ -450,7 +452,9 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   const oldId = selected?.id;
   const oldKind = selected?.kind;
   attachDiagnostics();
+  const previousScope = controls.scope;
   updateScope(reveal);
+  if (changingScope || previousScope !== controls.scope) canvas.forgetView();
   // A draft or preview can be the first use of an otherwise hidden parameter.
   // Reveal it only while connected, without creating a layout entry.
   const drafts = controls.drafts.map(card => draftNode(card, 0, controls.documentVersion));
@@ -653,6 +657,7 @@ function portMenu(owner, direction, id, title, anchor) {
 const canvas = createCanvas(graph, {
   select, click, keyboard, labelFor, openFunction, groupMove,
   selected: id => selection.has(id),
+  selectedWire: () => selectedEdge,
   pan: () => modes.pan(),
   withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft,
   toggleLocals(node) {
@@ -683,12 +688,12 @@ const canvas = createCanvas(graph, {
   valid: validConnection,
   epoch: () => controls.epoch,
   portMenu, disconnect, createFromWire,
-  edge(id, element) {
+  edge(wire, element) {
     choose([]);
-    selectedEdge = id;
+    selectedEdge = wire;
     send("selectionChanged", { selection: ++selectionRevision });
     element?.classList.add("picked-wire");
-    report("Wire selected · Delete to disconnect");
+    report("Wire selected · F to frame · Delete to disconnect");
   },
   connect(from, id, version, epoch, output) {
     if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
@@ -719,7 +724,7 @@ function command(key) {
   const type = { c: "copy", v: "paste", d: "duplicate", x: "cut", delete: "remove", backspace: "remove" }[key];
   if (!type || pending) return false;
   if (selectedEdge && type === "remove") {
-    disconnect(selectedEdge);
+    disconnect(selectedEdge.targetHandle);
     return true;
   }
   const items = canvas.items().filter(n => selection.has(n.id)).map(n => ({ id: n.id, ...n.position }));

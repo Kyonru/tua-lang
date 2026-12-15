@@ -146,7 +146,8 @@ class ShaderGraphDocument {
       + '<title>Shader Graph</title><link rel="stylesheet" href="' + asset("graph.css") + '"></head>'
       + '<body>' + toolbar
       + '<main><div id="viewport" aria-label="Shader nodes"><div id="graph"></div>'
-      + '<button hidden id="focus-selection" title="Center the selected node at 100% zoom">Focus selection</button>'
+      + '<div id="view-actions"><button hidden id="restore-view" title="Restore view (Shift+F)" aria-keyshortcuts="Shift+F">Restore view</button>'
+      + '<button hidden id="focus-selection" title="Center the selected node at 100% zoom">Focus selection</button></div>'
       + modes + palette + '</div>'
       + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
       + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'

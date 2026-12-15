@@ -22,11 +22,15 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   --xy-connectionline-stroke: var(--drag-color, var(--vscode-textLink-foreground));
   --xy-attribution-background-color: var(--vscode-editor-background);
 }
-#focus-selection {
+#view-actions {
   position: absolute;
   z-index: 5;
   top: 10px;
   right: 10px;
+  display: flex;
+  gap: 6px;
+}
+#view-actions button {
   padding: 6px 10px;
   font-size: 12px;
   border-radius: 5px;
@@ -34,7 +38,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   color: var(--vscode-button-foreground);
   box-shadow: 0 1px 5px var(--vscode-widget-shadow);
 }
-#focus-selection:hover { background: var(--vscode-button-hoverBackground); }
+#view-actions button:hover { background: var(--vscode-button-hoverBackground); }
 /* Keep the port geometry and the keyboard's active field intact in overview. */
 #graph.overview .node:not(:hover, :focus-within) :is(.port, .out, .scalar, .color-row) {
   opacity: 0;
@@ -581,7 +585,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .node.draft { --accent: var(--vscode-textLink-foreground); border-style: dashed; }
 .node.draft .caption { color: var(--value-color, var(--accent)); }
 .node.draft small { position: absolute; bottom: 10px; font-size: 11px; color: var(--vscode-descriptionForeground); }
-.node.draft .caption button, .preview-code, .code-header button {
+.node.draft .caption button, .preview-code, .code-header button, .code-ports button {
   font-size: 12px;
   line-height: 14px;
   padding: 0 4px;
@@ -606,7 +610,14 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   font-size: 11px;
   line-height: 20px;
 }
-.code-ports span:nth-child(2) { color: var(--vscode-foreground); }
+.code-ports span:nth-child(2) {
+  color: var(--vscode-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-inline: 6px;
+}
+.code-ports button { flex: none; margin-right: 6px; }
 .code-header { display: flex; align-items: center; gap: 6px; }
 .code-header strong { margin: 0 auto 0 0; }
 .code-header span { font-size: 11px; color: var(--vscode-descriptionForeground); }
