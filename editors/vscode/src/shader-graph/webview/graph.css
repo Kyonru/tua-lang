@@ -672,6 +672,17 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   font-size: 12px;
 }
 #selection-actions kbd { font: inherit; font-size: 11px; color: var(--vscode-descriptionForeground); }
+#graph.dragging-preview .react-flow__edge-interaction {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 20;
+}
+#graph.dragging-preview .react-flow__node-code.dragging { opacity: .58; }
+#graph.dragging-preview .react-flow__edge.preview-drop .react-flow__edge-path {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 4;
+  filter: drop-shadow(0 0 3px var(--vscode-focusBorder));
+}
 #graph .picked-wire .react-flow__edge-path {
   stroke: var(--vscode-focusBorder);
   stroke-width: 4;

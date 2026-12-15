@@ -168,11 +168,12 @@ Delete removes drafts directly. For GLSL, review the proposed fallback before
 deleting, cutting or disconnecting. Undo restores the document edit.
 Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
 canvas, edit its value and wire it to a float literal. Drafts last until
-you connect them or close the document. Drag **Code Preview** onto the
-canvas and connect a value to **In** to inspect its GLSL, including draft
-operations. Wire **Out** onward to pass the same value through. Removing the
-preview keeps the connection. With no input it follows selection, and **P**
-on a node pins its unsaved GLSL snippet.
+you connect them or close the document. Drag **Code Preview** from the palette
+or by its header onto a wire. Release when the wire highlights to inspect
+just that branch. You can also connect a value to **In** to inspect its GLSL,
+including draft operations. Wire **Out** onward to pass the same value through.
+Removing the preview keeps the connection. With no input it follows selection,
+and **P** on a node pins its unsaved GLSL snippet.
 Build typed chains with **Split Vec2**, **Combine2**, **Sample Texture** and
 vertex transforms. Click a port or press Enter to find matching connections
 and preview explicit bridges. Connect to the shader to apply the chain in

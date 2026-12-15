@@ -319,7 +319,12 @@ source and can be undone in VS Code.
 
 ### Inspect a value along a wire
 
-Drag **Code Preview** from the palette onto the canvas. Connect an output
+Drag **Code Preview** from the palette onto an existing wire. Release when
+the wire highlights. Tua connects **In** and **Out** on that branch and
+leaves other consumers connected directly. Drag the preview by its header
+onto another wire to inspect that connection instead.
+
+You can also place **Code Preview** on empty canvas and connect an output
 to **In** to see the GLSL that produces that value. The preview follows
 the wire when you select other cards. It includes earlier local declarations
 that Tua can trace to the expression and leaves out downstream calculations.

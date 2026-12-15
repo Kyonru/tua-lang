@@ -24,7 +24,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
     type, x, y, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
   });
-  async function point(selector) {
+  async function point(selector, wire = false) {
     const origin = await browser.evaluate(`(() => {
       const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
       const rect = frame?.getBoundingClientRect();
@@ -34,8 +34,13 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       const element = document.querySelector(${JSON.stringify(selector)});
       if (!element) return;
       const b = element.getBoundingClientRect();
-      const x = b.x + b.width / 2, y = b.y + b.height / 2;
-      const hit = document.elementFromPoint(x, y);
+      const path = ${wire} && element.querySelector(".react-flow__edge-path");
+      const p = path && path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      const x = p ? p.x : b.x + b.width / 2, y = p ? p.y : b.y + b.height / 2;
+      // A preview's return path can cross the next target. It is transparent
+      // to drop hit testing, so check the underlying wire in that case.
+      const hit = path ? document.elementsFromPoint(x, y).find(el => !el.closest(".preview-out, .preview-wire"))
+        : document.elementFromPoint(x, y);
       return { x, y, ok: element.contains(hit), hit: hit?.outerHTML.slice(0, 120) };
     `);
     assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
@@ -48,18 +53,52 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await mouse("mouseReleased", ...p, false);
     await frames();
   };
-  const drag = async (from, to) => {
+  const drag = async (from, to, wire = false) => {
     const [x, y] = await point(from);
-    const [endX, endY] = await point(to);
+    const [endX, endY] = await point(to, wire);
     await mouse("mouseMoved", x, y, false);
     await mouse("mousePressed", x, y, true);
     for (let i = 1; i <= 12; i++) {
       await mouse("mouseMoved", x + (endX - x) * i / 12, y + (endY - y) * i / 12, true);
       await view.evaluate("new Promise(r => requestAnimationFrame(() => r(true)))");
     }
+    if (wire) {
+      await frames();
+      await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('preview-drop')", "highlight the wire under the pointer");
+    }
     await mouse("mouseReleased", endX, endY, false);
     await frames();
   };
+  // Electron hands palette drags to the OS. Intercept the native payload
+  // and deliver it to the SVG at real workbench coordinates.
+  async function paletteDrop(from, to) {
+    const [x, y] = await point(from);
+    const [endX, endY] = await point(to, true);
+    let data;
+    const receive = event => {
+      const message = JSON.parse(String(event.data));
+      if (message.method === "Input.dragIntercepted") data = message.params.data;
+    };
+    browser.socket.addEventListener("message", receive);
+    await browser.send("Input.setInterceptDrags", { enabled: true });
+    try {
+      await mouse("mouseMoved", x, y, false);
+      await mouse("mousePressed", x, y, true);
+      await mouse("mouseMoved", x + 12, y, true);
+      await mouse("mouseMoved", x + 27, y, true);
+      await waitFor(() => data, "start native Code Preview drag");
+      const fire = type => browser.send("Input.dispatchDragEvent", { type, x: endX, y: endY, data });
+      await fire("dragEnter");
+      await fire("dragOver");
+      await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('preview-drop')", "highlight palette wire");
+      await fire("drop");
+    } finally {
+      await mouse("mouseReleased", endX, endY, false);
+      await browser.send("Input.setInterceptDrags", { enabled: false });
+      browser.socket.removeEventListener("message", receive);
+    }
+    await frames();
+  }
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -152,7 +191,9 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     }
     const undo = async (text, label, command = "undo") => {
       await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
       await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shared text document");
+      await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "text editor keyboard focus");
       await frames();
       await vscode.commands.executeCommand(command);
       await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
@@ -184,6 +225,43 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       await fs.writeFile(process.env.TUA_TEST_CONNECTIONS + "-uv.glsl", wave.getText());
     }
     assert.deepEqual(await geometry(cosine, uv), initial);
+    const dropVersion = wave.version;
+    await click("#show-palette");
+    await click("#fit");
+    const branch = async receiver => {
+      const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");
+      return '.react-flow__edge[data-id="' + id + '"]';
+    };
+    const first = await branch(helper);
+    const second = await branch(cosine);
+    const beforeDrop = await geometry(cosine, uv);
+    const previewRow = '[data-item="preview"]';
+    await run("document.querySelector(" + JSON.stringify(previewRow) + ").scrollIntoView({block:'center'})");
+    await frames();
+    await paletteDrop(previewRow, second);
+    await wait("document.querySelector('.code-card pre')?.textContent === 'uv.x'", "wire drop previews only the X channel");
+    const routed = async (picked, other) => {
+      await wait("document.querySelector(" + JSON.stringify(picked) + ")?.classList.contains('preview-out')", "split the chosen branch");
+      assert(await run(`
+        return document.querySelectorAll(".react-flow__edge.preview-out").length === 1
+          && document.querySelectorAll(".react-flow__edge.preview-wire").length === 1
+          && !document.querySelector(${JSON.stringify(other)}).classList.contains("preview-out")
+          && !document.querySelector(".preview-drop, .dragging-preview");
+      `), "keep the other branch direct and clear the hover state");
+      assert.deepEqual(await geometry(cosine, uv), beforeDrop, "don't move the shader or camera");
+      assert.equal(wave.version, dropVersion);
+    };
+    await routed(second, first);
+    await screenshot("wire-drop");
+    await drag(".code-card .code-header strong", first, true);
+    await routed(first, second);
+    await click(".code-card [aria-label='Remove preview']");
+    await checkChannel("x", helper);
+    await checkChannel("x", cosine);
+    assert.equal(wave.version, dropVersion);
+    await click("#close-palette");
+    await click("#fit");
+    console.log("SHADER_GRAPH_WIRE_DROP passed palette and canvas drops, branch isolation, stable viewport and no source edits");
     await undo(baseline, "cos(y)");
     await checkChannel("y", cosine);
     await drag(uv + " .source[data-handleid=y]", helper + " .target");

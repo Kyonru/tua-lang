@@ -660,3 +660,61 @@ test("automatically placed cards leave existing handles reachable without moving
   assert.deepEqual(items[0].position, { x: 0, y: 0 });
   assert.deepEqual(freePosition(items, { x: 350, y: 20 }, 336, 204), { x: 350, y: 20 });
 });
+
+test("dropping Code Preview splits just the chosen branch without rewriting other consumers", () => {
+  const { previewEdges, previewId, wireTarget } = require("../../src/shader-graph/webview/code-preview");
+  const source = { owner: "uv", port: { id: "x", type: "float" } };
+  const edges = ["a", "b", "c"].map((id, index) => ({
+    id, source: "uv", sourceHandle: index < 2 ? "x" : "y", target: "node-" + id, targetHandle: id, className: "shared",
+  }));
+  const sockets = { inputs: new Map(), outputs: new Map([["uv:x", source]]) };
+  assert.equal(wireTarget(edges[1], sockets), source);
+  assert.equal(wireTarget(edges[2], sockets), undefined);
+  assert.equal(wireTarget({ ...edges[0], className: "structure" }, sockets), undefined);
+  assert.equal(wireTarget({ ...edges[0], targetHandle: "body" }, sockets), undefined);
+  const result = previewEdges(edges, source, [], "b");
+  assert.deepEqual(result.map(e => [e.source, e.sourceHandle, e.target]), [
+    ["uv", "x", "node-a"], [previewId, "out", "node-b"], ["uv", "y", "node-c"], ["uv", "x", previewId],
+  ]);
+  assert.equal(result[1].targetHandle, "b");
+  assert.equal(wireTarget(result.at(-1), sockets), undefined);
+  assert.equal(result[0], edges[0]);
+  assert.equal(result[2], edges[2]);
+  assert.equal(edges[1].source, "uv");
+  assert.equal(previewEdges(edges, undefined), edges);
+});
+
+test("a canceled or stale preview drag clears the highlight and cannot insert a tap", () => {
+  const { wireDrop } = require("../../src/shader-graph/webview/code-preview");
+  const classes = () => {
+    const names = new Set();
+    return { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name) };
+  };
+  const group = { dataset: { id: "a" }, classList: classes() };
+  const path = {
+    matches: selector => selector === ".react-flow__edge-interaction",
+    closest: selector => selector === ".react-flow__edge" ? group : null,
+  };
+  const ownerDocument = { defaultView: new EventTarget(), elementsFromPoint: () => [path] };
+  const graph = { ownerDocument, contains: el => el === path, classList: classes() };
+  const state = {
+    version: 1, epoch: 1, edges: new Map([["a", { id: "a", source: "uv", sourceHandle: "x" }]]),
+    sockets: { inputs: new Map(), outputs: new Map([["uv:x", { owner: "uv" }]]) },
+  };
+  const drag = wireDrop(graph, () => ({ ...state }), () => assert.fail("stale insertion"));
+  const event = { clientX: 8, clientY: 14 };
+  for (const cancel of [
+    () => state.version++,
+    () => state.epoch++,
+    () => ownerDocument.defaultView.dispatchEvent(new Event("blur")),
+    () => ownerDocument.defaultView.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" })),
+  ]) {
+    drag.begin();
+    drag.move(event);
+    assert(group.classList.contains("preview-drop"));
+    cancel();
+    assert.equal(drag.drop(event), false);
+    assert(!group.classList.contains("preview-drop"));
+    assert(!graph.classList.contains("dragging-preview"));
+  }
+});

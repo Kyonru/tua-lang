@@ -101,7 +101,7 @@ function paletteGroups(helpers, filter) {
   return groups;
 }
 
-function createPalette(graph, getState, send, report, point, place) {
+function createPalette(graph, getState, send, report, point, place, dropPreview) {
   const panel = document.getElementById("palette");
   const toggle = document.getElementById("show-palette");
   const search = document.getElementById("search-nodes");
@@ -255,6 +255,7 @@ function createPalette(graph, getState, send, report, point, place) {
           ? add(key, documentVersion) : use(key, selected, documentVersion));
         row.addEventListener("dragstart", event => {
           drag = { key, version: documentVersion, name };
+          if (key === "preview") dropPreview.begin();
           event.dataTransfer.effectAllowed = "copy";
           event.dataTransfer.setData("text/x-tua-shader-node", key);
           const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
@@ -304,6 +305,7 @@ function createPalette(graph, getState, send, report, point, place) {
   }
 
   function endDrag() {
+    if (drag?.key === "preview") dropPreview.end();
     drag = undefined;
     ghost.remove();
     for (const card of graph.querySelectorAll(".drop-ready")) card.classList.remove("drop-ready");
@@ -329,16 +331,20 @@ function createPalette(graph, getState, send, report, point, place) {
   });
   window.addEventListener("blur", endDrag);
   graph.addEventListener("dragleave", event => {
-    if (!graph.contains(event.relatedTarget)) ghost.remove();
+    if (!graph.contains(event.relatedTarget)) {
+      ghost.remove();
+      if (drag?.key === "preview") dropPreview.clear();
+    }
   });
 
   graph.addEventListener("dragover", event => {
     if (!drag) return;
     event.preventDefault();
-    const free = onPane(event) && (placeable.has(drag.key) || drag.key.startsWith("call:"));
+    const wire = drag.key === "preview" && dropPreview.move(event);
+    const free = wire || onPane(event) && (placeable.has(drag.key) || drag.key.startsWith("call:"));
     event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
     if (free) {
-      ghost.textContent = "+ " + drag.name;
+      ghost.textContent = wire ? "Insert Code Preview · " + wire.source.port.type : "+ " + drag.name;
       ghost.style.left = event.clientX + 10 + "px";
       ghost.style.top = event.clientY + 12 + "px";
       document.body.append(ghost);
@@ -348,8 +354,10 @@ function createPalette(graph, getState, send, report, point, place) {
     if (!drag) return;
     event.preventDefault();
     const { key, version } = drag;
+    const valid = event.dataTransfer.getData("text/x-tua-shader-node") === key;
+    const inserted = valid && key === "preview" && dropPreview.drop(event);
     endDrag();
-    if (event.dataTransfer.getData("text/x-tua-shader-node") !== key) return;
+    if (!valid || inserted) return;
     if (onPane(event) && key.startsWith("call:")) return use(key, undefined, version);
     if (onPane(event) && placeable.has(key)) {
       place(key, point(event.clientX, event.clientY), version);

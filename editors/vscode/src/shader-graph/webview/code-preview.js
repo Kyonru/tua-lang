@@ -35,7 +35,7 @@ function previewPorts(sockets, open, source) {
 
 // Only the displayed paths change. Keep original target handles for disconnect,
 // selection, and undo, and keep sibling channels on their own wires.
-function previewEdges(edges, source, nodes = []) {
+function previewEdges(edges, source, nodes = [], branch) {
   if (!source) return edges;
   if (source.inline) return [...edges, {
     id: previewId + ":inline", source: previewId, sourceHandle: "out", target: source.inline.inlineOwner,
@@ -43,7 +43,7 @@ function previewEdges(edges, source, nodes = []) {
   }];
   const output = source.port.id;
   const routed = edges.map(edge => edge.source === source.owner && (edge.sourceHandle || "out") === output
-    && edge.className !== "structure"
+    && (branch === undefined ? edge.className !== "structure" : edge.id === branch)
     ? { ...edge, source: previewId, sourceHandle: "out", type: "preview", className: edge.className + " preview-out" }
     : edge);
   const handles = nodes.find(n => n.id === source.owner)?.handles;
@@ -55,4 +55,88 @@ function previewEdges(edges, source, nodes = []) {
   return routed;
 }
 
-module.exports = { previewId, previewInput, tapSource, previewPorts, previewEdges };
+// Arrow endpoints use the original snapshot, even when React Flow is
+// temporarily drawing the preview in front of the wire during a drag.
+function wireTarget(edge, sockets) {
+  if (!edge || edge.targetHandle === "body" || edge.source === previewId || edge.target === previewId) return;
+  const input = sockets.inputs.get(edge.targetHandle);
+  const source = sockets.outputs.get(edge.source + ":" + (edge.sourceHandle || "out"));
+  if (!source || (!input && edge.className === "structure")) return;
+  return source;
+}
+
+// The invisible SVG interaction strokes are constant-width during a drag.
+// At a crossing, prefer the wire closest to the pointer over DOM paint order.
+function distance(path, x, y) {
+  const matrix = path.getScreenCTM();
+  const length = path.getTotalLength();
+  const steps = Math.min(80, Math.max(4, Math.ceil(length * matrix.a / 4)));
+  let best = Infinity;
+  for (let i = 0; i <= steps; i++) {
+    const p = path.getPointAtLength(length * i / steps).matrixTransform(matrix);
+    best = Math.min(best, Math.hypot(p.x - x, p.y - y));
+  }
+  return best;
+}
+
+function wireDrop(graph, snapshot, insert) {
+  const document = graph.ownerDocument;
+  let active;
+  let highlighted;
+  function clear() {
+    highlighted?.classList.remove("preview-drop");
+    highlighted = undefined;
+  }
+  function end() {
+    clear();
+    active = undefined;
+    graph.classList.remove("dragging-preview");
+  }
+  function begin() {
+    end();
+    active = snapshot();
+    if (active) graph.classList.add("dragging-preview");
+  }
+  function move(event) {
+    const point = event.changedTouches?.[0] || event;
+    const { clientX: x, clientY: y } = point;
+    const state = snapshot();
+    if (!active || !state || active.version !== state.version || active.epoch !== state.epoch) {
+      end();
+      return;
+    }
+    const hits = [];
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (!graph.contains(element)) continue;
+      if (element.closest(".react-flow__node:not(.react-flow__node-code), .react-flow__panel")) break;
+      if (!element.matches(".react-flow__edge-interaction")) continue;
+      const group = element.closest(".react-flow__edge");
+      if (!group || group.classList.contains("preview-wire") || group.classList.contains("preview-out")) continue;
+      const edge = state.edges.get(group.dataset.id);
+      const source = wireTarget(edge, state.sockets);
+      if (source) hits.push({ group, path: element, source, edge });
+    }
+    if (hits.length > 1) {
+      for (const hit of hits) hit.distance = distance(hit.path, x, y);
+      hits.sort((a, b) => a.distance - b.distance);
+    }
+    const hit = hits[0];
+    if (highlighted !== hit?.group) {
+      clear();
+      highlighted = hit?.group;
+      highlighted?.classList.add("preview-drop");
+    }
+    return hit && { source: hit.source, edge: hit.edge, x, y };
+  }
+  function drop(event) {
+    const hit = move(event);
+    end();
+    if (hit) insert(hit);
+    return !!hit;
+  }
+  document.defaultView.addEventListener("blur", end);
+  document.defaultView.addEventListener("keydown", event => { if (event.key === "Escape") end(); });
+  return { begin, move, clear, end, drop };
+}
+
+module.exports = { previewId, previewInput, tapSource, previewPorts, previewEdges, wireTarget, wireDrop };

@@ -6,9 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
-- Inspect a wire with **Code Preview** in Shader Graph. Connect **In** to
-  see the GLSL up to that point, then wire **Out** onward with the same type
-  and channel. Removing the preview preserves the connection.
+- Drop **Code Preview** from the Shader Graph palette onto a wire to see
+  the GLSL up to that point. Drag its header to inspect another branch.
+  You can also wire **In** and **Out** manually to pass through the same
+  type and channel. Removing the preview preserves the connection.
 
 - Keep macOS window restoration prompts from blocking Tua's temporary
   LÖVE shader validator after an interrupted check.
