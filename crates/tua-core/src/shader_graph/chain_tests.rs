@@ -309,6 +309,13 @@ fn catalog_love_readback() {
                 "waterDisplace" => 0.5 + (2.0 * 225.0 / 251.0 - 1.0) * 0.02,
                 "waterDisplaceV2" => 0.5 - 0.05 * 0.7071,
                 "pixelate" => 4.0 / 9.0,
+                "spriteTextureSample" | "fakeDepthShade" | "stackedSpriteSample" => 1.0,
+                "billboardUV" if output.id == "mask" => 1.0,
+                "billboardUV" => 0.5,
+                "parallaxUV" if output.id == "uv" => 0.5,
+                "billboardShadow" if output.id == "mask" => 0.42,
+                "atlasSliceUV" if output.id == "uv" => 0.125,
+                "atlasSliceUV" if output.id == "mask" => 1.0,
                 "maskRange" => 0.5,
                 "compositeAlpha" | "invertColor" => 1.0,
                 "gammaCorrect" => 0.0001_f64.powf(1.0 / 2.2),
@@ -344,6 +351,7 @@ fn catalog_love_readback() {
     spatial::fixtures(&mut fixtures);
     let program = include_str!("readback.lua")
         .replace("-- FIXTURES", &fixtures)
+        .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))
         .replace(
             "-- LAYERS",

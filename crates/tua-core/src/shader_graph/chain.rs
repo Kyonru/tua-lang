@@ -532,6 +532,10 @@ impl Planner<'_> {
                     "green" => "vec4(0.0, 1.0, 0.0, 1.0)".into(),
                     "blue" => "vec4(0.0, 0.0, 1.0, 1.0)".into(),
                     "uv" => inputs[2].clone(),
+                    "tilt" => "vec2(0.28, -0.18)".into(),
+                    "view" => "vec2(0.25, -0.18)".into(),
+                    "light" => "vec2(-0.4, -0.7)".into(),
+                    "shadow" => "vec2(0.06, 0.08)".into(),
                     "texel" => format!("Texel({}, {})", inputs[1], inputs[2]),
                     number if input.ty == "float" => number.to_owned(),
                     number => format!("{}({number})", input.ty),
@@ -557,7 +561,7 @@ impl Planner<'_> {
             // so the ordinary GLSL helper also works with renamed parameters.
             if matches!(
                 op.id,
-                "outline2D" | "maskedWaterDisplace" | "chromaticAberration"
+                "spriteTextureSample" | "outline2D" | "maskedWaterDisplace" | "chromaticAberration"
             ) {
                 args.push(inputs[1].clone());
             }

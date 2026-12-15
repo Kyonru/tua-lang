@@ -51,6 +51,12 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  spriteTextureSample: "clamp alpha image",
+  billboardUV: "tilt perspective pivot mask depth",
+  parallaxUV: "height view offset",
+  fakeDepthShade: "lighting normal derivatives rim",
+  atlasSliceUV: "spritesheet grid frame",
+  stackedSpriteSample: "sprite sheet atlas layers",
   opacity2D: "fade alpha",
   fresnel2D: "edge radial mask",
   outline2D: "border stroke thickness",

@@ -72,7 +72,20 @@ local function checkSpatial()
     render(effects, "return tuaTextureStrength(Texel(s,uv),1.0,0.5);", 3, {0.1,0.35,0.2,0.36})
     render(effects, "return tuaHitFlash(Texel(s,uv),vec4(1.0),0.5);", 3, {0.6,0.85,0.7,0.6})
     render(effects, "return vec4(tuaPixelate(uv,2.0),0.0,1.0);", 3, {0.4,0.0,0.0,1.0})
-    print("Spatial sprite readback passed")
+    local depth = [==[-- DEPTH]==]
+    render(depth, "return tuaSpriteTextureSample(vec2(1.4,0.5),0.5,s);", 2, {0.8,0.1,0.2,0.5})
+    render(depth, "return tuaFakeDepthShade(vec4(1.0),uv.x,0.6,vec2(-1.0,0.0),0.0,0.5,0.0);",
+        2, {0.49694,0.49694,0.49694,0.6})
+    local tiles = love.image.newImageData(2, 1)
+    tiles:setPixel(0, 0, 1, 0, 0, 0.5)
+    tiles:setPixel(1, 0, 0, 0, 1, 0.75)
+    local atlas = love.graphics.newImage(tiles)
+    atlas:setFilter("nearest", "nearest")
+    local stack = "float m; float d; vec4 layer = tuaStackedSpriteSample(tiles,uv,2.0,1.0,20.0,vec2(0.0),0.0,0.9,m,d); "
+    local withAtlas = "extern Image tiles;\n" .. depth
+    render(withAtlas, stack .. "return layer;", 2, {4/7,0,3/7,0.875}, atlas)
+    render(withAtlas, stack .. "return vec4(m,d,Texel(s,uv).gb);", 3, {0,0.75,0.7,0.4}, atlas)
+    print("Spatial sprite and independent atlas readback passed")
 end
 
 local function check()

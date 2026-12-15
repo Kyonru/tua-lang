@@ -31,6 +31,7 @@ fn probe(out: &mut String, id: &str, result: &str, values: Value, uv: &str, expe
 
 pub(super) fn fixtures(out: &mut String) {
     effects(out);
+    depth(out);
     let corner = "vec2(0.25, 0.75)";
     for (id, result, values, expected) in [
         ("tilingOffset", "out", json!({}), [0.25, 0.75]),
@@ -173,4 +174,107 @@ fn edited_water_dependency_and_versioned_name_stay_distinct() {
     let v2 = insert(&PIXEL.replace("uv", "coords"), "coords", "waterDisplaceV2").unwrap();
     let next = insert(&v2, "coords", "waterDisplaceV2").unwrap();
     assert_eq!(next.matches("vec2 tuaWaterDisplaceV2(").count(), 1);
+}
+
+fn depth(out: &mut String) {
+    let p = "vec2(0.75, 0.5)";
+    let outside = "vec2(1.5, -0.25)";
+    probe(
+        out,
+        "spriteTextureSample",
+        "out",
+        json!({"mask":"0.4"}),
+        outside,
+        &[1.0, 1.0, 1.0, 0.4],
+    );
+    probe(
+        out,
+        "billboardUV",
+        "uv",
+        json!({}),
+        p,
+        &[0.5 + 0.25 / 1.0315, 0.5],
+    );
+    probe(out, "billboardUV", "depth", json!({}), p, &[0.57]);
+    probe(out, "billboardUV", "mask", json!({}), outside, &[0.0]);
+    let parallax = json!({"height":"1.0","strength":"0.4"});
+    probe(out, "parallaxUV", "uv", parallax.clone(), p, &[0.8, 0.464]);
+    probe(out, "parallaxUV", "offset", parallax, p, &[0.05, 0.0]);
+    probe(
+        out,
+        "fakeDepthShade",
+        "out",
+        json!({"mask":"0.25","ambient":"0.2","lightamt":"0.4"}),
+        p,
+        &[0.48284, 0.48284, 0.48284, 0.25],
+    );
+    probe(
+        out,
+        "billboardShadow",
+        "rgba",
+        json!({"mask":"0.5"}),
+        p,
+        &[0.0, 0.0, 0.0, 0.21],
+    );
+    probe(out, "billboardShadow", "mask", json!({}), outside, &[0.0]);
+    let grid = json!({"columns":"3.0","rows":"2.0","slice":"4.0"});
+    probe(
+        out,
+        "atlasSliceUV",
+        "uv",
+        grid.clone(),
+        p,
+        &[1.75 / 3.0, 0.75],
+    );
+    probe(out, "atlasSliceUV", "depth", grid.clone(), p, &[0.8]);
+    probe(out, "atlasSliceUV", "mask", grid, outside, &[0.0]);
+    probe(
+        out,
+        "atlasSliceUV",
+        "depth",
+        json!({"columns":"0.0","rows":"0.0","slice":"99.0"}),
+        p,
+        &[0.0],
+    );
+    probe(
+        out,
+        "stackedSpriteSample",
+        "rgba",
+        json!({}),
+        outside,
+        &[0.0; 4],
+    );
+    probe(
+        out,
+        "stackedSpriteSample",
+        "mask",
+        json!({}),
+        outside,
+        &[0.0],
+    );
+    probe(
+        out,
+        "stackedSpriteSample",
+        "depth",
+        json!({"layers":"1.0"}),
+        p,
+        &[0.0],
+    );
+}
+
+#[test]
+fn atlas_and_sprite_keep_separate_image_bindings() {
+    let src = format!("extern Image tiles;\n{PIXEL}");
+    let graph = shader_graph(&src, None).unwrap();
+    let tiles = graph
+        .nodes
+        .iter()
+        .find(|n| n.uniform.as_ref().is_some_and(|u| u.name == "tiles"))
+        .unwrap();
+    let mut chain = single("stackedSpriteSample", "rgba");
+    chain["nodes"][0]["links"]["atlas"] = json!({"from":tiles.id,"output":"out"});
+    let result = apply(&src, "c", chain).unwrap();
+    assert!(result.contains("tuaStackedSpriteSample(tiles, uv,"));
+    assert!(result.contains("Texel(t, /* keep */ uv) * tuaWire"));
+    assert_eq!(result.matches("tuaStackedSpriteSample(").count(), 2);
 }

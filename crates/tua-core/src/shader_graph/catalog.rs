@@ -81,7 +81,7 @@ fn build() -> Vec<Operation> {
         };
         Operation {
             id, title, category, stage, inputs, outputs, love: None, wire_input, constant,
-            pure: !matches!(id, "sampleTexture" | "textureColor" | "outline2D" | "maskedWaterDisplace" | "chromaticAberration"),
+            pure: !matches!(id, "sampleTexture" | "textureColor" | "spriteTextureSample" | "stackedSpriteSample" | "fakeDepthShade" | "outline2D" | "maskedWaterDisplace" | "chromaticAberration"),
         }
     };
     let mut add = |id, title, category, stage, inputs, outputs| items.push(operation(id, title, category, stage, inputs, outputs));
@@ -211,6 +211,13 @@ fn build() -> Vec<Operation> {
     add("vignette", "Vignette", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Power:float=0.8,Soft:float=0.3", "RGBA:vec4");
     add("pixelate", "Pixelate", "Effect", "pixel", "UV:vec2=uv,Amount:float=4.0", "UV:vec2");
     add("chromaticAberration", "Chromatic Aberration", "Effect", "pixel", "UV:vec2=uv,Amount:float=0.01,Offset:vec2", "RGBA:vec4");
+    add("spriteTextureSample", "Sprite Texture Sample", "Fake 3D", "pixel", "UV:vec2=uv,Mask:float=1.0", "RGBA:vec4");
+    add("billboardUV", "Billboard UV", "Fake 3D", "pixel", "UV:vec2=uv,Tilt:vec2=tilt,Perspective:float=0.45,Scale:vec2=1.0,Pivot:vec2=0.5", "UV:vec2,Mask,Depth");
+    add("parallaxUV", "Parallax UV", "Fake 3D", "pixel", "UV:vec2=uv,Height:float=0.5,View:vec2=view,Strength:float=0.06,Center:float=0.5", "UV:vec2,Offset:vec2");
+    add("fakeDepthShade", "Fake Depth Shade", "Fake 3D", "pixel", "Color:vec4=texel,Depth:float=0.5,Mask:float=1.0,Light:vec2=light,Ambient:float=0.82,Light Amt:float=0.35,Rim Amt:float=0.18", "RGBA:vec4");
+    add("billboardShadow", "Billboard Shadow", "Fake 3D", "pixel", "UV:vec2=uv,Mask:float=1.0,Depth:float=0.5,Offset:vec2=shadow,Soft:float=0.14,Opacity:float=0.42,Color:vec4=black", "RGBA:vec4,Mask");
+    add("atlasSliceUV", "Atlas Slice UV", "Fake 3D", "pixel", "UV:vec2=uv,Slice,Columns:float=4.0,Rows:float=4.0", "UV:vec2,Mask,Depth");
+    add("stackedSpriteSample", "Stacked Sprite Sample", "Fake 3D", "pixel", "Atlas:Image,UV:vec2=uv,Columns:float=4.0,Rows:float=4.0,Layers:float=8.0,View:vec2=view,Depth Amt:float=0.08,Alpha Cut:float=0.01", "RGBA:vec4,Mask,Depth");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

@@ -569,6 +569,23 @@ connect an Image extern to Texture and send its RGBA to **Water Displace V2
 → Noise**. Feed the resulting UV into the sprite sampler. Changing Noise W
 or Sprite W changes the repeat rate.
 
+### Fake 3D sprites
+
+Connect **Billboard UV** to **Sprite Texture Sample** using both UV and Mask.
+The sampler clamps the coordinates and multiplies alpha by Mask. Connect
+the billboard's Depth to **Fake Depth Shade** for lighting from screen-space
+depth derivatives, or to **Billboard Shadow** to vary its offset. Shadow
+returns straight RGBA and a separate soft mask. **Parallax UV** exposes
+both the displacement and the shifted coordinate.
+
+**Atlas Slice UV** indexes from zero across each row. Its Mask tests local
+coordinates before clamping. Depth runs from zero to one across the grid.
+**Stacked Sprite Sample** uses the first 1–16 available cells, composites
+front to back, and returns straight RGBA, an alpha threshold mask and the
+maximum alpha-weighted layer depth. Connect an Image extern to Atlas to
+sample a different sheet from the drawn sprite. Use nearest filtering or
+padded tiles to avoid linear filtering across cell boundaries.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

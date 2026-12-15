@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add seven Fake 3D nodes for projected sprites, parallax, depth lighting, shadows and atlas layers.
+
 - Add fifteen pixel effects including derivative-based outlines, water distortion and chromatic aberration.
 
 - Add six UV transforms with texture coordinate defaults and separate Flip X, Y and XY wires.
