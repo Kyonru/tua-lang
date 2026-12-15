@@ -400,6 +400,9 @@ protocol `2025-11-25` and applies no edits.
 `tua check` uses LÖVE's `love.graphics.validateShader` for statically referenced
 shader assets. `TL2016` identifies the shader line and its loader calls. This runs
 Tua's bundled validator in a fresh temporary directory, without loading your game.
+On macOS, the validator skips window restoration so a previous interrupted
+check cannot leave it waiting for a prompt. This setting applies only to the
+validator process.
 Build, watch, dev, and lint do not run this compilation check.
 
 Use `tua check --love /path/to/love`, `TUA_LOVE`, or put LÖVE on `PATH`. On macOS

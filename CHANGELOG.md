@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep macOS window restoration prompts from blocking Tua's temporary
+  LÖVE shader validator after an interrupted check.
+
 - Find LÖVE shader inputs by name, GLSL spelling or stage in the Shader Graph
   palette. Wire width, height or both from one **Screen Size** card, and use
   LÖVE's matrices and vertex attributes without creating externs.
