@@ -28,6 +28,10 @@ evidence. The baseline includes the working-tree implementation on top of
 | M8 | 3 | Exercise throughout, finish after M1–M7 | Diagnostics, file workflow and release evidence |
 | Later | 8 | Separate scope decision | Seven workflows and the rendered Preview node |
 
+The [future editor milestones](#future-editor-milestones) track proposals
+from four other editors separately. Their G IDs leave the pinned Feather
+inventory, its counts and the M8 release criteria unchanged.
+
 - **Workflows** use IDs W01–W46. W04, W05 and W06 separately cover an empty
   drop, drag feedback and cancellation, and a drop onto an existing card.
 - **Nodes** use the 201 reference type IDs across 21 categories. At review,
@@ -392,6 +396,134 @@ git diff --check
 These commands cover the existing baseline. Add the new cases to the suites
 as each milestone lands. Record the real-host, runtime and package outcomes
 separately from CI. A blocked check stays open.
+
+## Future editor milestones
+
+M9–M12 are proposed follow-ups. The sources below describe the reference
+editors. Each checkbox describes a Tua adaptation and a test to run before
+marking it complete. Record the test name or installed build and evidence
+beside the ID. Keep the existing wire picker, Controls, tracing, insertion
+feedback and branch framing as the baseline.
+
+During M6, keep useful search terms and small input/output examples with
+the catalog test cases. During M7, retain a layered preset with repeated
+operations and a Vertex Wave mesh as fixtures. Reuse the M8 split-view,
+layout, package and rendering checks for each later milestone it affects.
+
+### M9 · Find and understand nodes
+
+Start with **Find in graph**. A user looking for the second Cosine in a
+large shader should be able to reach it without creating another one.
+
+- [ ] **G01 · Find in graph.** Search placed operations, local names,
+  parameters and drafts. Show the owning function and source line or a
+  draft label. Cycle through identical calls with the keyboard, including
+  offscreen matches. Reveal the exact source range and return to the
+  previous view. Edit the text mid-search and verify stale matches disappear.
+- [ ] **G02 · Isolate branch.** Temporarily hide unrelated cards in one
+  split. Step to one of three uses of `uv.x`, isolate it and confirm only
+  that path remains. Indicate hidden connections and diagnostics. Restore
+  the original selection and camera without moving nodes in either split.
+- [ ] **G03 · Search by intent.** Extend the palette and compatible picker
+  with shared synonyms, highlighted matches and keyboard completion.
+  Search for `linear interpolation` to find Lerp. Keep incompatible ports
+  out of the results. Accepting a suggestion only completes the query.
+- [ ] **G04 · Node examples.** Give each supported operation an offline
+  example with port types, units, valid stages and a small GLSL expression.
+  Open Sine from the palette and Inspector. Check that both explain radians
+  and show the same tested result for an input of zero. Browsing leaves the
+  document and drafts untouched.
+
+References include Unreal's [graph search][ue-find] and [Hide Unrelated
+Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and
+[Node Reference samples][unity-samples].
+
+### M10 · Organize a dense canvas
+
+- [ ] **G05 · Arrange selection.** Offer automatic arrangement, alignment
+  and even spacing for selected cards. Arrange a branch twice beside an
+  unselected helper. The second pass should leave positions unchanged,
+  with no overlaps or movement of the helper. Report when space is tight.
+- [ ] **G06 · Labeled frames.** Put a movable, resizable frame around a
+  selection. Move the frame and remove it. Each member moves once and
+  survives removal. No function, declaration or GLSL comment is created.
+- [ ] **G07 · Wire bends.** Add, move and remove a bend on one wire by
+  pointer or keyboard. Route one use of UV around another card. Confirm
+  that tracing, Code Preview and insertion work on either segment and
+  target the same original input. Leave sibling wires alone.
+- [ ] **G08 · Named reroutes.** After G07, let users fold a long wire into
+  labeled endpoints. Jump between the producer and individual uses, then
+  show the continuous wire again. Repeated labels in different functions
+  must never redirect a connection.
+
+Use optional layout metadata for geometry and presentation labels only.
+Derive all connections from the current projection. Ignore orphaned or
+ambiguous decorations. Reopen with old, missing and malformed layouts,
+verify direct wires still work and compare GLSL bytes and package hashes.
+
+References include [Godot's selection arrangement][godot-editor],
+[Blender Node Wrangler's alignment tools][blender-wrangler] and
+[Unreal's comment boxes and reroutes][ue-organize].
+
+### M11 · Change wiring without rebuilding a branch
+
+- [ ] **G09 · Mark a socket.** Mark an output, pan or search to a distant
+  input, then finish the connection without holding the pointer down.
+  Support keyboard use. Escape, a scope change or a stale endpoint must
+  clear the mark without edits. Keep the existing direct drag available.
+- [ ] **G10 · Replace operation.** Offer compatible replacements with a
+  port mapping. Change Sine to Cosine on a shared local. Keep the angle,
+  consumers, comments and card position. Refuse a replacement that would
+  silently drop an input, output or nondefault value.
+- [ ] **G11 · Swap inputs.** Exchange two compatible operands of Subtract
+  in one action. Verify `a - b` becomes `b - a` and Undo restores the exact
+  bytes. Refuse operands whose evaluation order could affect the result.
+- [ ] **G12 · Transfer consumers.** Preview every destination before moving
+  a set of outgoing wires to another output. Move two of three uses and
+  leave the third intact. If one chosen use is out of scope, stale or would
+  form a cycle, refuse the whole change and identify the failing input.
+
+Start with G09 using the existing compatibility checks. For G10–G12,
+prove each edit in `tua-core` before exposing it in the editor. Test drafts
+without source writes and authored changes as one versioned document edit.
+Check undo and redo from opposite splits and compare the resulting pixels
+with a hand-written shader. Keep Alt/Option available for move-only drags.
+
+References include [Unreal's connector marking][ue-ui], [Blender's node
+replacement and link transfer][blender-edit] and [Node Wrangler's input
+swap][blender-wrangler].
+
+### M12 · Work across vertex and pixel stages
+
+- [ ] **G13 · Inspect varyings.** List each user-defined varying with its
+  type, vertex writes and pixel reads. Navigate both ways in unsaved GLSL.
+  Distinguish engine-provided values and show ambiguities across conditional
+  branches. Check selection against the source after a rename.
+- [ ] **G14 · Pass a value between stages.** Start with a float or `vec2`
+  and existing vertex and pixel entry points. Preview the declaration,
+  vertex assignment and pixel use together. Require a valid write on every
+  reachable path and reject name collisions, unsupported types and unsafe
+  configurations. Leave the original expression in its stage unless the
+  user explicitly requests a change.
+
+Test G14 with an asymmetric UV gradient on a subdivided mesh. Compare
+interpolated values at interior pixels with an independent LÖVE fixture,
+validate desktop and GLES, then undo the entire change once. Include a
+missing-write case and verify both splits remain byte-identical on refusal.
+
+References include [Godot's varying management][godot-varyings] and
+[Unity's custom interpolators][unity-stages].
+
+[unity-search]: https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Create-Node-Menu.html
+[unity-samples]: https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Shader-Graph-Sample-Node-Reference.html
+[unity-stages]: https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Custom-Interpolators.html
+[ue-find]: https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-material-editor-user-guide
+[ue-ui]: https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-material-editor-ui
+[ue-organize]: https://dev.epicgames.com/documentation/en-us/unreal-engine/organizing-a-material-graph-in-unreal-engine
+[godot-editor]: https://docs.godotengine.org/en/stable/tutorials/shaders/visual_shaders.html
+[godot-varyings]: https://docs.godotengine.org/en/stable/classes/class_visualshader.html
+[blender-edit]: https://docs.blender.org/manual/en/5.0/interface/controls/nodes/editing.html
+[blender-wrangler]: https://docs.blender.org/manual/en/latest/addons/node_wrangler.html
 
 ## Separate follow-ups
 

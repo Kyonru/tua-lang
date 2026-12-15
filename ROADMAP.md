@@ -168,8 +168,12 @@ results.
 - Follow the [Shader Graph authoring plan](docs/plans/shader-graph-authoring.md)
   to add selection and clipboard workflows, expose parameters, expand reusable
   subgraphs and verify the behavior of each preset against Feather Studio.
-  Track each workflow, node and preset in the
+  Track Feather workflows, nodes and presets in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
+- After M8, follow the [proposed editor milestones](docs/plans/shader-graph-authoring.md#future-editor-milestones)
+  to find and isolate existing branches (M9), organize frames and wire
+  routes (M10), replace operations and rewire several uses safely (M11),
+  then inspect and author vertex-to-pixel varyings (M12).
 
 ### Connect Terminal Agents To Live Editor Debugging
 
