@@ -189,3 +189,51 @@ fn catalog_outputs_reparse_and_reject_wrong_types() {
         }
     }
 }
+
+// Keep this opt-in: unlike parser tests it starts the stock graphics host.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn catalog_love_readback() {
+    use std::{env, fs, process::Command};
+    let dir = env::temp_dir().join(format!("tua-graph-readback-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut fixtures = String::new();
+    for op in operations() {
+        for output in &op.outputs {
+            let (mut source, target) = fixture(output.ty, op.stage);
+            if matches!(op.id, "vertexPosition" | "vertexWave2D") {
+                source = source.replace("return vec4(0.25);", "return m * vec4(0.25);");
+            }
+            let shader = apply(&source, target, single(op.id, &output.id)).unwrap();
+            // White sprite, white vertex color, center pixel of a 9x9 target.
+            // Probe the red component including the catalog's scalar defaults.
+            let expected: f64 = match op.id {
+                "sprite" | "textureColor" | "screenCoords" | "vertexColor" | "sampleTexture"
+                | "vertexPosition" | "matVecMul" | "transformMatrix" | "vertexWave2D" | "cos"
+                | "step" | "exp" | "oneMinus" => 1.0,
+                "textureCoords" => 0.5,
+                "normalize" => 1.0 / 3.0_f64.sqrt(),
+                "normalizeVec2" => 1.0 / 2.0_f64.sqrt(),
+                _ => 0.0,
+            };
+            fixtures.push_str(&format!(
+                "  {{'{}.{}', {expected}, [[{shader}]]}},\n",
+                op.id, output.id
+            ));
+        }
+    }
+    let program = include_str!("readback.lua").replace("-- FIXTURES", &fixtures);
+    fs::write(dir.join("main.lua"), program).unwrap();
+    let result = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()))
+        .arg(&dir)
+        .output();
+    fs::remove_dir_all(dir).unwrap();
+    let output = result.unwrap();
+    let report = String::from_utf8_lossy(&output.stdout);
+    println!("{report}");
+    assert!(
+        output.status.success() && report.contains("M2 readback passed"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
