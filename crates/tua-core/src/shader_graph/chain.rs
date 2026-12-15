@@ -148,7 +148,12 @@ impl Planner<'_> {
             return Err("Choose an earlier independent value in the same block.");
         }
         let value = &self.source[n.bytes.clone()];
-        if n.kind == "identifier" && from.input {
+        if n.kind == "identifier"
+            && from.input
+            && !n
+                .parent
+                .is_some_and(|p| self.graph.nodes[p].kind == "declarator")
+        {
             return Ok((from.ty, value.to_owned()));
         }
         if let Some(name) = self.cache.get(&n.id) {

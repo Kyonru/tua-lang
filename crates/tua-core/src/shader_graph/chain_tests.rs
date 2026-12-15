@@ -35,6 +35,19 @@ fn uv_split_combine_reopens_and_reconnects_one_channel() {
             .replace("return", "vec2 tuaWire1 = uv;\r\n    return")
             .replace("keep */ uv", "keep */ vec2(tuaWire1.x, tuaWire1.y)")
     );
+    let g = shader_graph(&connected, None).unwrap();
+    let initializer = g
+        .nodes
+        .iter()
+        .find(|n| n.socket.is_some_and(|s| s.input) && &connected[n.bytes.clone()] == "uv")
+        .unwrap();
+    let swap = apply(
+        &connected,
+        "tuaWire1.x",
+        json!({"root":{"from":initializer.id,"output":"y"},"nodes":[]}),
+    )
+    .unwrap();
+    assert_eq!(swap, connected.replace("tuaWire1.x", "tuaWire1.y"));
     let changed = apply(&connected, "tuaWire1.x", single("sin", "out")).unwrap();
     assert_eq!(changed, connected.replace("tuaWire1.x", "sin(0.0)"));
     let wave = include_str!("../../../../examples/features/src/assets/wave.glsl");
