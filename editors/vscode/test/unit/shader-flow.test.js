@@ -155,6 +155,25 @@ test("preset library supplies unique standalone sources and editable helper inst
   assert.equal(project(true).nodes.length, nodes.length);
 });
 
+test("a recognized Pixelate operation keeps its own family when a preset shares the GLSL name", () => {
+  const nodes = [
+    { id: "def", kind: "function_definition", function: { name: "tuaPixelate", operation: "pixelate",
+      inputs: ["uv", "amount"], output: "vec2" } },
+    { id: "call", kind: "function_call", callee: 0, socket: { type: "vec2", input: true } },
+    { id: "name", parent: 1, kind: "identifier", label: "tuaPixelate" },
+    { id: "args", parent: 1, kind: "argument_list" },
+    { id: "uv", parent: 3, kind: "identifier", label: "uv" },
+    { id: "amount", parent: 3, kind: "number_literal", numeric: true, label: "4.0" },
+  ];
+  const operations = new Map([["pixelate", { title: "Pixelate", category: "Effect",
+    inputs: [{ label: "UV" }, { label: "Amount" }], outputs: [{ label: "UV" }] }]]);
+  const result = projectFlow({ nodes, operations, layout: { positions: {}, collapsed: [] } });
+  const call = result.nodes.find(n => n.id === "call").data;
+  assert.equal(call.family, "Effect");
+  assert.equal(call.outputLabel, "UV");
+  assert.deepEqual(call.ports.map(port => port.label), ["UV", "Amount"]);
+});
+
 test("unconnected values have independent revisions, validated fields and bounded positions", () => {
   const { Drafts } = require("../../src/shader-graph/drafts");
   const drafts = new Drafts();

@@ -16,8 +16,8 @@ function portList(ports) {
 function checkCatalog(operations) {
   const aliases = { Power: "pow", Modulo: "mod", Lerp: "mix" };
   const rows = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
-    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,A,)/.test(line) && !line.startsWith("W"));
-  assert.equal(rows.length, 74 + 26);
+    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,[AB],)/.test(line) && !/^W\d+,/.test(line));
+  assert.equal(rows.length, 74 + 26 + 28);
   const drafts = new Drafts();
   drafts.configure(operations);
   const sources = new Map();
@@ -36,7 +36,7 @@ function checkCatalog(operations) {
     assert(row.includes(contract), id + " differs from inventory: " + contract);
     const vertex = ["VertexPosition", "VertexWave2D", "TransformMatrix", "MatVecMul", "VertexOutput"];
     const pixel = ["TextureColor", "TextureCoords", "ScreenCoords", "VertexColor", "SampleTexture", "FragmentOutput"];
-    assert.equal(op.stage, vertex.includes(id) ? "vertex" : pixel.includes(id) ? "pixel" : "any", id);
+    assert.equal(op.stage, vertex.includes(id) ? "vertex" : pixel.includes(id) || row.includes(",M6,B,") ? "pixel" : "any", id);
     if (!op.outputs.length) continue;
     const target = add(key);
     for (const input of inputs) {
@@ -46,14 +46,15 @@ function checkCatalog(operations) {
       wire(input.type);
       checked++;
     }
+    drafts.discard([target]);
   }
   console.log("Shader catalog", rows.length, "operations and boundaries,", checked, "input pairs accepted and mismatches refused");
 }
 
 // Save each exact proposal in a disposable project and re-open the file.
 // A new snapshot must recover the chosen result from GLSL alone.
-async function reopenColors(client, root, operations) {
-  const file = path.join(root, "colors.glsl");
+async function reopenOperations(client, root, operations, batch, expected) {
+  const file = path.join(root, batch + ".glsl");
   const textDocument = { uri: pathToFileURL(file).href };
   let version = 0;
   async function open(text) {
@@ -65,9 +66,10 @@ async function reopenColors(client, root, operations) {
   }
   const close = () => client.notify("textDocument/didClose", { textDocument });
   let checked = 0;
-  for (const op of operations.filter(op => ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus")) {
+  for (const op of operations) {
     for (const [index, output] of op.outputs.entries()) {
-      const source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 xy) { return vec4(0.25); }";
+      const body = output.type === "vec2" ? "Texel(t, uv)" : "vec4(0.25)";
+      const source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 xy) { return " + body + "; }";
       const graph = await open(source);
       const target = graph.nodes.find(n => n.socket?.input && n.socket.type === output.type);
       assert(target, op.title);
@@ -89,8 +91,8 @@ async function reopenColors(client, root, operations) {
       checked++;
     }
   }
-  assert.equal(checked, 41);
-  console.log("M6A reopened", checked, "saved results with the selected channel and type");
+  assert.equal(checked, expected);
+  console.log(batch, "reopened", checked, "saved results with the selected channel and type");
 }
 
 async function run() {
@@ -109,7 +111,11 @@ async function run() {
     const params = { textDocument, documentVersion: 1 };
     const graph = await client.request("tua/shaderGraph", { ...params, includeOperations: true });
     checkCatalog(graph.operations);
-    await reopenColors(client, root, graph.operations);
+    const catalog = graph.operations;
+    await reopenOperations(client, root, catalog.filter(op =>
+      ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus"), "M6A", 41);
+    await reopenOperations(client, root, catalog.filter(op =>
+      ["UV", "Effect", "Fake 3D"].includes(op.category) && op.id !== "sampleTexture"), "M6B", 39);
     const outputs = graph.nodes.filter(n => n.socket?.boundary);
     assert.deepEqual(outputs.map(n => n.socket.stage), ["vertex", "pixel"]);
     for (const node of outputs) {

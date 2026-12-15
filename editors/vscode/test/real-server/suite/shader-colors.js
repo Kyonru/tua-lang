@@ -11,25 +11,26 @@ const { waitFor } = require("../../webview/cdp");
 module.exports = async function exerciseColors(view, wave, original) {
   const { browser, frames } = await require("./shader-wiring").pointerTools(view);
   try {
-    await checkColors(view, wave, original, browser, frames);
+    await checkOperations(view, wave, original, browser, frames, "A", 26, 41);
+    await checkOperations(view, wave, original, browser, frames, "B", 28, 39);
   } finally {
     browser.dispose();
   }
 };
 
-async function checkColors(view, wave, original, browser, frames) {
+async function checkOperations(view, wave, original, browser, frames, batch, nodeCount, outputs) {
   const inventory = await fs.readFile(path.resolve(__dirname, "../../shader-graph-inventory.csv"), "utf8");
-  const rows = inventory.split(/\r?\n/).filter(line => /^[^,]+,M6,A,/.test(line));
-  assert.equal(rows.length, 26);
+  const rows = inventory.split(/\r?\n/).filter(line => line.split(",").slice(1, 3).join(",") === "M6," + batch);
+  assert.equal(rows.length, nodeCount);
   const initial = original.toString();
   const run = (fn, ...args) => view.evaluate("(" + fn + ")(..." + JSON.stringify(args) + ")");
-  const idle = () => run(() => !document.querySelector(".draft, .node[data-family=Color], .node[data-family=Composite]")
+  const idle = () => run(() => !document.querySelector(".draft, .node[data-family=Color], .node[data-family=Composite], .node[data-family=UV], .node[data-family='Fake 3D']")
     && !!document.querySelector(".node[data-label='0.01']") && !document.querySelector("#status").textContent.includes("Updating"));
   let count = 0;
   for (const row of rows) {
-    const [id, , , , , title] = row.split(",");
+    const [id, , , , , title, family] = row.split(",");
     const key = id[0].toLowerCase() + id.slice(1);
-    const ports = [...row.split(" | Out ")[1].matchAll(/(?:^|, )([^",]+) · (float|vec4)/g)];
+    const ports = [...row.split(" | Out ")[1].matchAll(/(?:^|, )([^",]+) · (float|vec2|vec4)/g)];
     assert(ports.length, id);
     for (const [index, [, label, type]] of ports.entries()) {
       await waitFor(idle, title + " restored wave");
@@ -50,6 +51,9 @@ async function checkColors(view, wave, original, browser, frames) {
         field.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
         return true;
       });
+      if (row.split(" | Out ")[0].split("In ").at(-1).includes(" · float")) {
+        assert(edited, title + " should expose a scalar field");
+      }
       if (edited) await waitFor(() => run(() => document.querySelector(".draft .scalar")?.value === "0.375"), title + " draft value");
       assert.equal(wave.getText(), initial);
       const choice = await run((index, type) => {
@@ -57,19 +61,20 @@ async function checkColors(view, wave, original, browser, frames) {
         socket.focus();
         socket.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
         const options = [...document.querySelectorAll("#wire-menu[open] section button")];
-        const destination = type === "float" ? "Connect · Sine" : "Connect · Fragment Output";
-        const row = options.find(button => button.textContent.startsWith(destination));
+        const destination = { float: "Connect · Sine", vec2: "Connect · Texel", vec4: "Connect · Fragment Output" }[type];
+        const row = options.find(button => button.textContent.startsWith(destination)
+          && (type !== "vec2" || button.textContent.endsWith(" · UV")));
         if (!row) return options.slice(0, 8).map(button => button.textContent);
         row.click();
         return socket.getAttribute("aria-label");
       }, index, type);
       assert.equal(choice, label + " · output · " + type, title);
       await waitFor(() => wave.getText().includes("tua" + id + "("), title + " · " + label);
-      await waitFor(() => run((title, edited, count) => {
+      await waitFor(() => run((title, edited, count, family) => {
         const card = [...document.querySelectorAll(".node:not(.draft)")].find(n => n.querySelector("strong")?.textContent === title);
-        return card && card.querySelectorAll(".source.connectable").length === count
+        return card?.dataset.family === family && card.querySelectorAll(".source.connectable").length === count
           && (!edited || card.querySelector(".scalar")?.value === "0.375");
-      }, title, edited, ports.length), title + " reopened typed ports");
+      }, title, edited, ports.length, family), title + " reopened typed ports");
       const layout = await run(title => {
         const nodes = [...document.querySelectorAll(".node")];
         const card = nodes.find(n => n.querySelector("strong")?.textContent === title);
@@ -96,8 +101,9 @@ async function checkColors(view, wave, original, browser, frames) {
       await frames();
     }
   }
-  assert.equal(count, 41);
-  await waitFor(idle, "wave after colors");
+  assert.equal(count, outputs);
+  await waitFor(idle, "wave after M6" + batch);
   if (await run(() => !document.querySelector("#inspector").hidden)) await run(() => document.querySelector("#details").click());
-  console.log("SHADER_GRAPH_M6A passed 26 palette nodes, 41 output connections, editable defaults, reparse and undo");
+  console.log("SHADER_GRAPH_M6" + batch, "passed", nodeCount, "palette nodes,", count,
+    "output connections, editable defaults, reparse and undo");
 }

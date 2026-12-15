@@ -433,7 +433,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
         entry.outputLabel = operation.outputs[0].label;
       }
       const template = templates.get(signature.name);
-      if (template) {
+      if (!operation && template) {
         entry.title = template.name;
         entry.family = template.category;
       }

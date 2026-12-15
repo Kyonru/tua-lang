@@ -288,6 +288,13 @@ to check saved result channels. With a graphics session, run
 `cargo test -p tua-core --lib catalog_love_readback -- --ignored --nocapture`
 for desktop and GLES validation and RGBA readback in stock LÖVE.
 
+**Batch B implemented.** The [billboard example](../shaders.md#fake-3d-sprites)
+combines UV, Effect and Fake 3D nodes. The same palette and reopen tests
+cover 28 more operations and 39 outputs. The LÖVE readback gate includes
+a non-square sprite, a separate two-cell atlas and a varying depth gradient.
+The pixel-stage helpers target desktop and GLES shader validation. The
+readbacks exercise the host graphics backend.
+
 Complete each batch independently. Begin with operations needed by the next
 preset batch, then finish the remaining rows in that family. Reuse supported
 built-ins and helper definitions. Check helper identity and collisions before

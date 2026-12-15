@@ -999,7 +999,12 @@ in the current snapshot. A recognized LÖVE global can carry a socket
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
 the operation catalog once with `includeOperations`. An exact catalog
 helper has a `function.operation` ID. The compact graph uses its catalog
-title and port labels. Edit the GLSL body and it becomes a regular helper.
+title and port labels, even when a preset uses the same name. Edit the GLSL
+body and it becomes a regular helper. [UV transforms](shaders.md#uv-transforms),
+[pixel effects](shaders.md#pixel-effects) and [Fake 3D](shaders.md#fake-3d-sprites)
+bind the effect's image and coordinates by position. Sprite samplers pass
+the image as an explicit argument in GLSL. Stacked Sprite Sample exposes
+Atlas as a separate Image input in the palette.
 Multiple results use the return value and typed `out` arguments. A result
 with `storage` points to its local declarator in this snapshot. Compact
 view folds standalone storage into the matching socket. Syntax keeps it visible. Its `love` metadata
