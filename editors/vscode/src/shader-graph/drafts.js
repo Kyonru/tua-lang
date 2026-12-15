@@ -15,6 +15,26 @@ function floatValue(text) {
   return /[.eE]/.test(text) ? text : text + ".0";
 }
 
+// The catalog decides which inputs are numeric. Keep tuples as checked
+// float spellings so a clipboard fragment cannot carry a GLSL expression.
+function draftValue(port, text) {
+  if (port?.type === "float") return floatValue(text);
+  if (!port?.components || typeof text !== "string" || text.length > 120) throw Error("Choose a numeric input.");
+  const lanes = text.trim().split(/\s*,\s*|\s+/);
+  if (lanes.length !== port.components) throw Error("Enter " + port.components + " numbers separated by spaces or commas.");
+  const value = lanes.map(floatValue).join(" ");
+  if (value.length > 120) throw Error("Use a shorter vector value.");
+  return value;
+}
+
+function displayValue(port, stored) {
+  const value = stored ?? port.default;
+  if (!port.components) return value;
+  const lanes = value.split(" ");
+  return (lanes.length === 1 ? Array(port.components).fill(value) : lanes)
+    .map(lane => lane.replace(/\.0$/, "")).join(" ");
+}
+
 // A loose card needs a free input and output. For a connected card,
 // bypass it only when every former consumer can keep its upstream value.
 function draftMove(cards, card, op, version) {
@@ -95,8 +115,8 @@ class Drafts {
           Object.assign(card.values, Object.fromEntries(changes));
           break;
         }
-        if (input?.type !== "float" || card.links[input.id]) throw Error("Choose an editable scalar.");
-        card.values[input.id] = floatValue(message.value);
+        if (!input || card.links[input.id]) throw Error("Choose an unconnected numeric input.");
+        card.values[input.id] = draftValue(input, message.value);
         break;
       case "unwireDraft":
         if (!input) throw Error("Choose a draft input.");
@@ -303,4 +323,4 @@ function sourceOutputs(node, catalog) {
   return ports;
 }
 
-module.exports = { Drafts, draftMove, floatValue, sourceOutputs };
+module.exports = { Drafts, draftMove, floatValue, draftValue, displayValue, sourceOutputs };

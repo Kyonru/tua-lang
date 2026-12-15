@@ -2,7 +2,7 @@ import React from "react";
 import { Handle, Position, useConnection } from "@xyflow/react";
 import { rgb, recolor } from "./values";
 import { cardType } from "./value-types";
-import { floatValue } from "../drafts";
+import { draftValue, displayValue } from "../drafts";
 
 export function socketProps(actions, node, direction, id, label, type, enabled) {
   const name = label + " · " + direction + " · " + (type || "source structure");
@@ -29,18 +29,19 @@ export function socketProps(actions, node, direction, id, label, type, enabled) 
 }
 
 function DraftValue({ node, actions, documentVersion, port }) {
-  const current = node.values[port.id] ?? port.default;
+  const current = displayValue(port, node.values[port.id]);
   function save(field) {
     const raw = field.value.trim();
     field.value = current;
     try {
-      const value = floatValue(raw);
-      if (value !== current) actions.changeDraft("editDraft", node, { input: port.id, value }, documentVersion);
+      const value = draftValue(port, raw);
+      if (displayValue(port, value) !== current) actions.changeDraft("editDraft", node, { input: port.id, value }, documentVersion);
     } catch (error) {
       actions.report(error.message);
     }
   }
-  return <input className="nodrag nopan nowheel scalar"
+  return <input className={"nodrag nopan nowheel " + (port.components ? "vector-field" : "scalar")}
+    title={port.components ? port.label + " · " + current + " · Enter " + port.components + " numbers" : undefined}
     aria-label={node.label + " · " + port.label} defaultValue={current} maxLength={120}
     onFocus={event => { actions.select(node, "inline"); event.target.select(); }}
     onClick={event => event.stopPropagation()}
@@ -84,7 +85,7 @@ export function DraftCard({ data, selected, isConnectable }) {
           data-input={port.id} style={{ top }} isConnectable={isConnectable}
           className={from && actions.valid(from, id, documentVersion, undefined, output) ? "compatible" : ""}
           {...socketProps(actions, node, "input", id, port.label, port.type, isConnectable)} />}
-        <div className="port" data-paired={op.outputs.length > 1 && i < op.outputs.length || undefined} data-glsl={port.type} data-drop-input={op.constant ? undefined : id} style={{ top }}>
+        <div className="port" data-paired={i < op.outputs.length && (op.outputs.length > 1 || port.components) || undefined} data-glsl={port.type} data-drop-input={op.constant ? undefined : id} style={{ top }}>
           <span>{port.label}</span>
           {link ? <button className="unlink nodrag" aria-label={"Disconnect " + port.label}
             title={link.missing ? "Repair " + link.missing + " or restore the default" : "Disconnect " + port.label}
@@ -93,7 +94,7 @@ export function DraftCard({ data, selected, isConnectable }) {
               if (link.missing) actions.portMenu(node.id, "input", id, "Repair " + link.missing);
               else actions.changeDraft("unwireDraft", node, { input: port.id });
             }}>
-            {link.missing ? "Repair " + link.missing : stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float"
+            {link.missing ? "Repair " + link.missing : stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float" || port.components
             ? <DraftValue key={node.revision} {...data} port={port} /> : <code>{port.default === "0.0" ? port.type : port.default}</code>}
         </div>
       </React.Fragment>;

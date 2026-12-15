@@ -587,6 +587,17 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .node .port ~ .port { max-width: 145px; }
 .node .port > span { overflow: hidden; text-overflow: ellipsis; }
 .node .port .scalar { flex-shrink: 0; }
+.node .port .vector-field {
+  width: 78px;
+  min-width: 46px;
+  height: 23px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font: 11px var(--vscode-editor-font-family);
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.node .port .vector-field:focus { text-overflow: clip; }
 .placement-ghost {
   position: fixed;
   z-index: 100;

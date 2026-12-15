@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Edit numeric vector defaults directly on shader drafts and in the Inspector. Copy and paste keep the components together.
+
 - Add five seeded Random nodes with integer ranges, circle and sphere sampling, unit rotations and paired RGB and HSV outputs.
 
 - Add reflection, rotational symmetry and four tile patterns with independent coordinates, cell indices and centers.

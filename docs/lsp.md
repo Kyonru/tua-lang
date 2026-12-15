@@ -997,7 +997,10 @@ unchanged local reads and stage inputs. The target remains the original expressi
 in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
-the operation catalog once with `includeOperations`. An exact catalog
+the operation catalog once with `includeOperations`. A numeric vector port
+with `components` accepts that many space-separated float literals in the
+draft's `values`. The server validates the count and each literal before
+emitting a constructor. An exact catalog
 helper has a `function.operation` ID. The compact graph uses its catalog
 title and port labels, even when a preset uses the same name. Edit the GLSL
 body and it becomes a regular helper. [UV transforms](shaders.md#uv-transforms),

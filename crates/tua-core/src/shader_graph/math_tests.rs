@@ -306,3 +306,24 @@ fn cell_index_drives_random_color_without_duplicating_the_tile_call() {
     assert!(src.contains("tuaRandomColor(tuaWire1, vec3(0.0, 0.55, 0.75), vec3(1.0), tuaWire4)"));
     assert!(src.contains("return vec4(tuaWire4, 1.0)"));
 }
+
+#[test]
+fn tuple_edits_validate_arity_literals_and_stage_bindings_before_emission() {
+    let mut power = single("complexPower", "out");
+    power["nodes"][0]["values"] = json!({"b":"-1.0 0.5"});
+    let src = apply(PIXEL, "uv", power.clone()).unwrap();
+    assert!(src.contains("tuaComplexPower(vec2(0.5), vec2(-1.0, 0.5))"));
+    for forged in [
+        "1.0",
+        "1.0 2.0 3.0",
+        "1.0 0.5);discard;(",
+        "1.0 1e999",
+        "NaN 1.0",
+    ] {
+        power["nodes"][0]["values"]["b"] = json!(forged);
+        assert!(apply(PIXEL, "uv", power.clone()).is_err());
+    }
+    let mut rotation = single("rotateUV", "out");
+    rotation["nodes"][0]["values"] = json!({"uv":"1.0 0.0"});
+    assert!(apply(PIXEL, "uv", rotation).is_err());
+}

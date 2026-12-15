@@ -10,6 +10,10 @@ pub struct Port {
     #[serde(rename = "type")]
     pub ty: &'static str,
     pub default: &'static str,
+    /// Numeric vector defaults may be edited as a tuple. Stage bindings
+    /// and symbolic defaults keep their existing connection behavior.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub components: Option<usize>,
 }
 
 /// A graphics-supplied GLSL value, available without a user uniform.
@@ -68,6 +72,9 @@ fn build() -> Vec<Operation> {
                         _ => label.replace(' ', "").to_ascii_lowercase(),
                     } },
                     label, ty, default,
+                    components: if !output && default.split_whitespace().all(|v| v.parse::<f32>().is_ok()) {
+                        match ty { "vec2" => Some(2), "vec3" => Some(3), "vec4" => Some(4), _ => None }
+                    } else { None },
                 }
             }).collect()
         };

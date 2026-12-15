@@ -1,6 +1,6 @@
 "use strict";
 
-const { Drafts, floatValue, sourceOutputs } = require("./drafts");
+const { Drafts, draftValue, sourceOutputs } = require("./drafts");
 const format = "tua.shader-graph";
 const limit = 64 * 1024;
 
@@ -15,9 +15,9 @@ function record(value, fields) {
 
 // GLSL allows a precision suffix on decimal and exponent literals.
 // Draft values use the same spelling without that suffix.
-function fragmentFloat(value) {
+function fragmentValue(port, value) {
   if (typeof value === "string" && /[.eE]/.test(value)) value = value.replace(/[fF]$/, "");
-  return floatValue(value);
+  return draftValue(port, value);
 }
 
 function stageParameter(node) {
@@ -44,7 +44,9 @@ function encode(items, drafts, authored, nodes, version) {
       links[key] = indices.has(from) ? { from: indices.get(from), output }
         : parameter ? { parameter, output } : uniform ? { uniform, output } : { missing: link.missing || key, output };
     }
-    const values = Object.fromEntries(Object.entries(card.values).map(([key, value]) => [key, fragmentFloat(value)]));
+    const inputs = drafts.catalog.get(card.operation)?.inputs;
+    const values = Object.fromEntries(Object.entries(card.values).map(([key, value]) =>
+      [key, fragmentValue(inputs?.find(p => p.id === key), value)]));
     return { operation: card.operation, values, links, x, y };
   });
   const text = JSON.stringify({ format, version: 1, cards });
@@ -85,8 +87,8 @@ function paste(text, drafts, nodes, version, scope, center) {
     const op = stage.catalog.get(operation);
     const port = key => op.inputs.find(p => p.id === key);
     for (const [input, value] of Object.entries(values)) {
-      requireValid(port(input)?.type === "float");
-      card.values[input] = fragmentFloat(value);
+      requireValid(port(input));
+      card.values[input] = fragmentValue(port(input), value);
     }
     for (const [input, link] of Object.entries(links)) {
       record(link, ["from", "uniform", "parameter", "missing", "output"]);

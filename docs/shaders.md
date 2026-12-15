@@ -82,8 +82,10 @@ Use the arrows to nudge a node or **Reset position** to clear both offsets.
 These changes affect only the optional layout file.
 
 For a draft, **Inputs** and **Outputs** show port names, types and link actions.
-Edit an unconnected float input and press Enter or click away to update the
-card. Escape cancels the change. The draft stays outside the GLSL until you
+Edit a numeric default on the card or in the Inspector. For a vector,
+enter one number per component separated by spaces or commas, such as
+`0 0 1` for a Z axis. Press Enter or click away to apply. Escape cancels
+the change. The draft stays outside the GLSL until you
 connect it to a shader input.
 
 Use the pointer and hand tools in the lower right to switch modes. With the

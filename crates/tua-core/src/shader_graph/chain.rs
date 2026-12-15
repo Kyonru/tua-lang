@@ -518,10 +518,17 @@ impl Planner<'_> {
                 }
                 value
             } else if let Some(value) = draft.values.get(&input.id) {
-                if input.ty != "float" {
-                    return Err("Only scalar defaults accept numeric edits.");
+                if let Some(width) = input.components {
+                    if value.len() > 120 || value.split(' ').count() != width {
+                        return Err("Supply one finite float per vector component.");
+                    }
+                    let lanes = value.split(' ').map(literal).collect::<Result<Vec<_>>>()?;
+                    format!("{}({})", input.ty, lanes.join(", "))
+                } else if input.ty == "float" {
+                    literal(value)?
+                } else {
+                    return Err("Only numeric defaults accept value edits.");
                 }
-                literal(value)?
             } else {
                 match input.default {
                     "sprite" | "position" => inputs[1].clone(),

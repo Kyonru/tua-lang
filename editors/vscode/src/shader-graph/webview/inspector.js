@@ -1,6 +1,6 @@
 "use strict";
 
-const { floatValue } = require("../drafts");
+const { draftValue, displayValue } = require("../drafts");
 const { cardType } = require("./value-types");
 const { selectionGlyph } = require("./palette");
 
@@ -218,11 +218,11 @@ function draftSections(node, version, pending, canConnect, actions) {
       const row = portRow(port.label, port.type);
       if (name === "Inputs") {
         const link = node.links[port.id];
-        const value = node.values[port.id] ?? port.default;
+        const value = displayValue(port, node.values[port.id]);
         if (link) {
           const stale = link.documentVersion != null && link.documentVersion !== version;
           row.append(make("span", link.missing ? "Repair " + link.missing : stale ? "Stale" : "Connected"));
-        } else if (port.type === "float") {
+        } else if (port.type === "float" || port.components) {
           const field = make("input");
           field.value = value;
           field.disabled = pending;
@@ -245,8 +245,8 @@ function draftSections(node, version, pending, canConnect, actions) {
             const text = field.value.trim();
             field.value = value;
             try {
-              const next = floatValue(text);
-              if (next !== value) actions.change("editDraft", { input: port.id, value: next });
+              const next = draftValue(port, text);
+              if (displayValue(port, next) !== value) actions.change("editDraft", { input: port.id, value: next });
             } catch (error) {
               actions.report(error.message);
             }

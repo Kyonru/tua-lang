@@ -1725,3 +1725,26 @@ test("compact catalog calls fold only their resolved, unpinned out storage", () 
   nodes[2].label = "vec4 rgba, keep;";
   assert(show().includes("slot"));
 });
+
+test("numeric vector drafts validate the whole tuple and round-trip copy without overwriting linked inputs", () => {
+  const { Drafts, displayValue } = require("../../src/shader-graph/drafts");
+  const { encode, paste } = require("../../src/shader-graph/fragments");
+  const axis = { id: "axis", type: "vec3", default: "0.0 0.0 1.0", components: 3 };
+  const drafts = new Drafts();
+  drafts.configure([{ id: "rotation", stage: "any", inputs: [axis], outputs: [{ id: "out", type: "vec4" }] }]);
+  const from = drafts.change({ type: "place", operation: "rotation", x: 0, y: 0 });
+  const set = value => drafts.change({ type: "editDraft", from, revision: 0, input: "axis", value });
+  assert.equal(displayValue(axis), "0 0 1");
+  assert.equal(displayValue({ ...axis, default: "0.5" }), "0.5 0.5 0.5");
+  for (const bad of ["1", "0,,1", "1 0 NaN", "1 0 1e999", "0 1 0);discard;("]) assert.throws(() => set(bad));
+  set("-1, 0, 0.25");
+  assert.throws(() => set("1 2 3"), /changed/);
+  const text = encode([{ id: from, x: 1, y: 2 }], drafts, [], [], 1);
+  const [copy] = paste(text, drafts, [], 1);
+  const card = drafts.items.get(copy);
+  assert.equal(card.values.axis, "-1.0 0.0 0.25");
+  assert.throws(() => paste(text.replace("-1.0 0.0 0.25", "0.0 1.0"), drafts, [], 1));
+  assert.equal(drafts.items.size, 2);
+  card.links.axis = { from: "vector", output: "out" };
+  assert.throws(() => drafts.change({ type: "editDraft", from: copy, revision: card.revision, input: "axis", value: "1 0 0" }));
+});
