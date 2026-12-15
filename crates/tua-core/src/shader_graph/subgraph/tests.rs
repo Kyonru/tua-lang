@@ -1,6 +1,6 @@
 use super::*;
 
-const SHADER:&str="extern number speed;\r\nfloat signalA(float v){return sin(v) * speed;}\r\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\r\n{\r\n    float x = uv.x;\r\n    float y = uv.y;\r\n    float a = signalA(x);\r\n    // retain this note\r\n    float b = cos(y);\r\n    return vec4(a, b, 0.0, 1.0);\r\n}\r\n";
+const SHADER: &str = "extern number speed;\r\nfloat signalA(float v){return sin(v) * speed;}\r\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\r\n{\r\n    float x = uv.x;\r\n    float y = uv.y;\r\n    float a = signalA(x);\r\n    // retain this note\r\n    float b = cos(y);\r\n    return vec4(a, b, 0.0, 1.0);\r\n}\r\n";
 
 fn run(
     source: &str,
@@ -167,4 +167,25 @@ fn result_wires_use_the_existing_local_without_repeating_the_call() {
         .find(|n| &src[n.bytes.clone()] == "uv.x")
         .unwrap();
     assert!(super::super::chain::connect(&src, &graph, earlier, &chain).is_err());
+}
+
+#[test]
+fn linked_arguments_cannot_smuggle_in_a_sibling_or_mutating_call() {
+    let shader = "float gain(float v){return v;} float side(float v){v++;return v;} float mainGain(float x){return gain(x);}";
+    let link = |arg: &str| {
+        run(shader, "gain(x)", "instance", "gain", |cx, e| {
+            e.arguments = vec![arg.into()];
+            e.target = cx
+                .graph
+                .nodes
+                .iter()
+                .find(|n| n.function.as_ref().is_some_and(|f| f.name == "mainGain"))
+                .unwrap()
+                .id
+                .clone();
+        })
+    };
+    assert!(link("sin(x)").is_ok());
+    assert!(link("side(x)").is_err());
+    assert!(link("x) + side(x").is_err());
 }

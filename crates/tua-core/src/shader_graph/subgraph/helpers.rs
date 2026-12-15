@@ -196,6 +196,43 @@ impl Context<'_> {
         self.patch(vec![(pos..pos, format!("{nl}{code}{nl}{nl}"))])
     }
 
+    // Reparse the inserted statement to check the exact boundaries of each
+    // argument. A typed outer call alone cannot rule out a side effect or
+    // a closing parenthesis that turns part of the input into a sibling.
+    pub(super) fn verify_instance(&self, edit: &SubgraphEdit, span: Range<usize>) -> Result<()> {
+        let call = self
+            .graph
+            .nodes
+            .iter()
+            .position(|n| {
+                span.contains(&n.bytes.start)
+                    && n.callee.is_some_and(|i| {
+                        self.n(i)
+                            .function
+                            .as_ref()
+                            .is_some_and(|f| f.name == edit.name)
+                    })
+            })
+            .ok_or(CALL)?;
+        let f = self.function(self.n(call).callee.ok_or(CALL)?)?;
+        let mut given = edit.arguments.iter();
+        for (&arg, p) in self.args(call)?.iter().zip(&f.ports) {
+            if p.role == "out" {
+                continue;
+            }
+            if self.text(arg) != given.next().ok_or(CALL)?.trim() {
+                return Err(CALL);
+            }
+            self.pure(arg)?;
+            for i in std::iter::once(arg).chain(self.within(arg)) {
+                if let Some(def) = self.n(i).callee {
+                    self.dependencies(def)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn instance(&self, index: usize, edit: &SubgraphEdit) -> Result<ShaderPatch> {
         let owner = self.n(index).callee.unwrap_or(index);
         let f = self.function(owner)?;

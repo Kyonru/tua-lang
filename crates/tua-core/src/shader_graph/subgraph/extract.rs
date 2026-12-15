@@ -95,12 +95,11 @@ impl Context<'_> {
                         .filter(|s| s.binding == Some(value))
                         .ok_or(UNSAFE)?;
                     if self.n(j).bytes.start >= span.end {
-                        if !s.input
-                            && self
-                                .n(j)
-                                .parent
-                                .is_none_or(|p| self.n(p).kind != "field_expression")
-                        {
+                        let read_field = self.n(j).parent.is_some_and(|p| {
+                            self.n(p).kind == "field_expression"
+                                && self.n(p).socket.is_some_and(|field| field.input)
+                        });
+                        if !s.input && !read_field {
                             return Err(UNSAFE);
                         }
                         escapes = true;
@@ -137,6 +136,20 @@ impl Context<'_> {
                 })
             {
                 return Err(UNSAFE);
+            }
+            // Moving part of a statement ahead of a sibling call is safe
+            // only when that call and its dependencies are also pure.
+            let value = *self.children[stmt].last().ok_or(UNSAFE)?;
+            let value = if self.n(stmt).kind == "local_declaration" {
+                self.local(stmt)?.2.ok_or(UNSAFE)?
+            } else {
+                value
+            };
+            self.pure(value)?;
+            for i in self.within(stmt) {
+                if let Some(def) = self.n(i).callee {
+                    self.dependencies(def)?;
+                }
             }
             let span = first.statement..first.statement;
             let inputs = self.captures(&roots, span.clone())?;

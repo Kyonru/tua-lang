@@ -11,7 +11,7 @@ mod extract;
 mod helpers;
 
 type Result<T> = std::result::Result<T, &'static str>;
-const UNSAFE:&str="Choose a straight-line helper with typed inputs, single writes to out parameters and a final return. Edit complex flow in GLSL.";
+const UNSAFE: &str = "Choose a straight-line helper with typed inputs, single writes to out parameters and a final return. Edit complex flow in GLSL.";
 const CALL: &str = "Cannot prove the types and scope of every call. Edit the signature in GLSL.";
 const RECURSIVE: &str = "Use only earlier, non-recursive helpers with unambiguous definitions.";
 
@@ -364,6 +364,12 @@ pub(super) fn edit(
     let after = shader_graph(&updated, None)?;
     let next = Context::new(&updated, &after)?;
     next.verify_edit(edit)?;
+    if edit.kind == "instance" {
+        next.verify_instance(
+            edit,
+            patch.bytes.start..patch.bytes.start + patch.new_text.len(),
+        )?;
+    }
     Ok(patch)
 }
 
