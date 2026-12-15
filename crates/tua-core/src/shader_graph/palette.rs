@@ -260,9 +260,9 @@ pub(super) fn connect_draft(
     {
         return Err("Enter a finite float such as 0.5.");
     }
-    super::verify_number(source, node, value)?;
+    let literal = super::verify_number(source, node, value)?;
     let expression = match operation {
-        "float" => value.to_owned(),
+        "float" => literal,
         "sin" | "cos" => {
             if graph.nodes.iter().any(|n| {
                 n.kind == "identifier"

@@ -289,7 +289,9 @@ pub(super) fn edit(
                 if !literal(c.ty, value) {
                     return Err(INVALID);
                 }
-                edits.push((nodes[part].bytes.clone(), value.clone()));
+                let bytes = nodes[part].bytes.clone();
+                let replacement = super::literal_text(source, bytes.start, value);
+                edits.push((bytes, replacement));
             }
         }
         return apply(source, edits);
@@ -468,6 +470,21 @@ mod tests {
         let shadow =
             format!("{decl} bool f(bool enabled){{if (enabled) return false; return true;}}");
         assert!(change(&shadow, decl, "rename", "activeFlag", &[]).is_err());
+    }
+
+    #[test]
+    fn negative_controls_preserve_spacing_and_comments() {
+        for (before, after) in [
+            ("uv.x-0.5", "uv.x- -0.7"),
+            ("uv.x - 0.5", "uv.x - -0.7"),
+            ("uv.x-/*keep*/0.5", "uv.x-/*keep*/-0.7"),
+        ] {
+            let src = format!("float f(vec2 uv){{return {before};}}");
+            assert_eq!(
+                change(&src, "0.5", "set", "", &["-0.7"]).unwrap(),
+                src.replace(before, after)
+            );
+        }
     }
 
     #[test]

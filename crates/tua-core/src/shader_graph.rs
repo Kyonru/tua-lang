@@ -321,11 +321,13 @@ pub fn shader_graph_edit(
                 return Err("Edited shader exceeds the graph size limit.");
             }
             if node.numeric {
-                verify_number(source, node, text)?;
-            } else if node.kind == "bool_literal" && !matches!(text, "true" | "false") {
-                return Err("Choose true or false for this input.");
+                verify_number(source, node, text)?
+            } else {
+                if node.kind == "bool_literal" && !matches!(text, "true" | "false") {
+                    return Err("Choose true or false for this input.");
+                }
+                text.to_owned()
             }
-            text.to_owned()
         }
         GraphAction::Replace(_) => {
             return Err("Edit the enclosing source block for this expression.")
@@ -350,8 +352,7 @@ pub fn shader_graph_edit(
                 return Err("This input requires a source edit.");
             }
             let text = &source[from.bytes.clone()];
-            verify_number(source, node, text)?;
-            text.to_owned()
+            verify_number(source, node, text)?
         }
     };
     Ok(ShaderPatch {
@@ -369,7 +370,17 @@ fn is_number(node: Node<'_>, source: &str) -> bool {
             }))
 }
 
-fn verify_number(source: &str, node: &GraphNode, text: &str) -> Result<(), &'static str> {
+// Keep a negative literal separate from a preceding minus token. Only
+// add whitespace when direct substitution would create a decrement.
+fn literal_text(source: &str, start: usize, value: &str) -> String {
+    if value.starts_with('-') && source[..start].ends_with('-') {
+        format!(" {value}")
+    } else {
+        value.to_owned()
+    }
+}
+
+fn verify_number(source: &str, node: &GraphNode, text: &str) -> Result<String, &'static str> {
     if text.is_empty()
         || text.len() > 128
         || !text
@@ -386,10 +397,15 @@ fn verify_number(source: &str, node: &GraphNode, text: &str) -> Result<(), &'sta
     {
         return Err("Keep the constant’s scalar type. Use a decimal point for float values.");
     }
+    let replacement = literal_text(source, node.bytes.start, text);
+    if source.len() - node.bytes.len() + replacement.len() > MAX_BYTES {
+        return Err("Edited shader exceeds the graph size limit.");
+    }
     let mut edited = source.to_owned();
-    edited.replace_range(node.bytes.clone(), text);
+    edited.replace_range(node.bytes.clone(), &replacement);
     let parsed = parse(&edited)?;
-    let range = node.bytes.start..node.bytes.start + text.len();
+    let end = node.bytes.start + replacement.len();
+    let range = end - text.len()..end;
     let valid = parsed
         .root_node()
         .named_descendant_for_byte_range(range.start, range.end)
@@ -398,7 +414,9 @@ fn verify_number(source: &str, node: &GraphNode, text: &str) -> Result<(), &'sta
                 && replacement.byte_range() == range
                 && !replacement.has_error()
         });
-    valid.then_some(()).ok_or("Enter one GLSL numeric literal.")
+    valid
+        .then_some(replacement)
+        .ok_or("Enter one GLSL numeric literal.")
 }
 
 #[cfg(test)]
@@ -423,6 +441,32 @@ mod tests {
         let mut result = source.to_owned();
         result.replace_range(patch.bytes, &patch.new_text);
         result
+    }
+
+    #[test]
+    fn negative_replacements_do_not_form_decrement_tokens() {
+        for (before, after) in [
+            ("uv.x-0.5", "uv.x- -0.7"),
+            ("uv.x - 0.5", "uv.x - -0.7"),
+            ("uv.x-/*keep*/0.5", "uv.x-/*keep*/-0.7"),
+            ("uv.x/*keep*/-0.5", "uv.x/*keep*/- -0.7"),
+            ("uv.x/0.5", "uv.x/-0.7"),
+        ] {
+            let source = format!("float f(vec2 uv){{ return {before}; }} // 0.5");
+            let g = shader_graph(&source).unwrap();
+            let target = g
+                .nodes
+                .iter()
+                .find(|n| n.numeric && &source[n.bytes.clone()] == "0.5")
+                .unwrap();
+            let patch =
+                shader_graph_edit(&source, &target.id, GraphAction::Replace("-0.7")).unwrap();
+            assert_eq!(patch.bytes, target.bytes);
+            assert_eq!(apply(&source, patch), source.replace(before, after));
+            assert!(
+                shader_graph_edit(&source, &target.id, GraphAction::Replace("-0.7+0.1")).is_err()
+            );
+        }
     }
 
     #[test]

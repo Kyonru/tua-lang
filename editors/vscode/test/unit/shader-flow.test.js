@@ -1663,3 +1663,22 @@ test("copy, paste and duplicate share the resolved UV declaration and preserve b
   }
   assert.throws(() => paste(text.replace("pixel_2", "pixel_99"), drafts, [uv], 4));
 });
+
+test("inline and Controls accept only the exact negative literal separator", () => {
+  const { controlEdits } = require("../../src/shader-graph/webview/control-edits");
+  for (const prefix of ["uv.x-", "uv.x - ", "uv.x-/*keep*/"]) {
+    for (const inline of [true, false]) {
+      const node = { id: "n", numeric: true, start: prefix.length, end: prefix.length + 3,
+        control: { node: 0, parts: [0], ty: "float" } };
+      const graph = { documentVersion: 2, sourceText: prefix + "0.5", nodes: [node] };
+      const edits = controlEdits(graph, () => {}, assert.fail);
+      if (inline) edits.replace("n", "-0.7");
+      else edits.set(node, ["-0.7"]);
+      graph.documentVersion++;
+      graph.sourceText = prefix + (prefix === "uv.x-" ? " " : "") + "-0.7";
+      assert(edits.refresh());
+      assert(!edits.pending);
+      assert.equal(edits.conflict, undefined);
+    }
+  }
+});

@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Negative values work after compact subtraction in Controls and on cards.
+  Editing `uv.x-0.5` to use `-0.7` produces `uv.x- -0.7`.
+
 - Trace shortcuts keep working after clicking **Frame selected branch**.
 
 - Search from an output socket to choose any compatible operand by

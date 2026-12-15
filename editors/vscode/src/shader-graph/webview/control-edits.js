@@ -2,6 +2,12 @@
 
 const { recolor } = require("./values");
 
+// Mirror the token separator in tua-core for exact acknowledgement checks.
+function withLiteral(source, { start, end }, value) {
+  const gap = value.startsWith("-") && source[start - 1] === "-" ? " " : "";
+  return source.slice(0, start) + gap + value + source.slice(end);
+}
+
 // Only one set may be outstanding per view. A second component can be
 // committed before the first response, while the user is already typing
 // in the next field. Rebind queued changes only after the exact edit lands.
@@ -35,7 +41,7 @@ function controlEdits(graph, send, report) {
         // literal changes the number of nodes and shifts every later offset.
         const node = graph.nodes.find(n => n.id === edit.inline);
         if (!node || !(node.numeric || node.kind === "bool_literal")) return cancel();
-        const expected = graph.sourceText.slice(0, node.start) + edit.text + graph.sourceText.slice(node.end);
+        const expected = withLiteral(graph.sourceText, node, edit.text);
         if (expected === graph.sourceText) continue;
         const request = "set-" + ++sequence;
         active = { request, expected, version: graph.documentVersion };
@@ -51,7 +57,7 @@ function controlEdits(graph, send, report) {
       for (let i = values.length - 1; i >= 0; i--) {
         if (values[i] == null) continue;
         const part = graph.nodes[node.control.parts[i]];
-        expected = expected.slice(0, part.start) + values[i] + expected.slice(part.end);
+        expected = withLiteral(expected, part, values[i]);
       }
       if (expected === graph.sourceText) continue;
       const request = "set-" + ++sequence;

@@ -180,6 +180,18 @@ async function exercisePorts(view, wave, original, drag) {
     await waitFor(() => wave.getText() === expected, "undo port edit");
   }
   await waitFor(() => contains(view, before), "original shader restored");
+  for (const [term, expected] of [["uv.y-0.5", "uv.y- -0.7"], ["uv.y - 0.5", "uv.y - -0.7"]]) {
+    const expression = term + " /* keep */";
+    await replace(wave, before, expression);
+    await editValue(view, "0.5", "-0.7", "Enter");
+    await waitFor(() => wave.getText() === original.toString().replace(before, expected + " /* keep */"), "negative subtraction");
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (const value of [expression, before]) {
+      await vscode.commands.executeCommand("undo");
+      await waitFor(() => wave.getText() === original.toString().replace(before, value), "undo negative subtraction");
+    }
+    await waitFor(() => contains(view, before), "restore the authored wave");
+  }
   console.log("SHADER_GRAPH_PORTS passed named sockets, inline input, uniform fan-out, result wire, Syntax and undo");
 }
 
