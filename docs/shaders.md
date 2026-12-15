@@ -95,7 +95,9 @@ alone. Filter by name, type, literal or line. The list shows up to 100 matches.
 Use a line button to open GLSL or **Show card** to center a runtime binding.
 
 Try [controls.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/controls.glsl).
-Change X in the offset and pick a tint. A picker edits only changed RGB
+Change X in the offset and press Tab to edit Y. You can keep typing as the
+graph refreshes. Controls apply changes in order and stop if the source
+changes unexpectedly. Pick a tint. A picker edits only changed RGB
 channels. Use W for alpha and the numeric fields for HDR. A float mask
 switches between `0.0` and `1.0`. A GLSL `bool` uses true and false.
 Recognized preset calls offer reset values from the recipe and enforce any

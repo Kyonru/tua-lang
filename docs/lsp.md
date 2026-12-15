@@ -999,7 +999,9 @@ with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward
 uses the original source node and output in the regular edit request.
 Snapshot `controls`
-identify literal components and binding uses by node index. For a binding
+identify literal components and binding uses by node index. The Controls panel
+sends one literal edit at a time. It checks the next snapshot against the
+expected source before sending a queued component edit. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32
 statically resolved loader modules. Dynamic or indirect consumers can be
 missing. The `parameter` edit action checks literal types and binding safety

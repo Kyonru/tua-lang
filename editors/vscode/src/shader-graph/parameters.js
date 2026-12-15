@@ -40,6 +40,17 @@ async function parameterMessage(controller, panel, state, node, message) {
     }
     return;
   }
+  // A literal commit belongs to the document, independent of the active
+  // selection, binding review and texture picker. apply checks version and bytes.
+  if (type === "parameter" && parameter?.kind === "set") {
+    const patch = await client.sendRequest("tua/shaderGraphEdit", {
+      ...controller.params(documentVersion), node: node?.id, action: "parameter", parameter,
+    });
+    if (controller.getClient() !== client || patch.documentVersion !== documentVersion) {
+      throw Error("The shader changed. Check the control value again.");
+    }
+    return controller.apply(panel, patch);
+  }
   const request = state.parameter = {};
   const current = () => state.parameter === request && controller.document.version === documentVersion
     && controller.getClient() === client;
@@ -52,7 +63,6 @@ async function parameterMessage(controller, panel, state, node, message) {
   const patch = await client.sendRequest("tua/shaderGraphEdit", { ...params, node: node?.id,
     action: "parameter", parameter });
   if (!current() || patch.documentVersion !== documentVersion) return;
-  if (parameter.kind === "set") return controller.apply(panel, patch);
   const consumers = node?.uniform?.name;
   const sites = consumers && ["rename", "demote"].includes(parameter.kind)
     ? (await client.sendRequest("tua/shaderGraph", { ...params, consumers })).sites : [];

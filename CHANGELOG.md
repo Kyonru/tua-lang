@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Tab between Shader Graph vector components without losing focus or
+  dropping rapid changes. A newer source edit stops the queued changes.
+
 - Fix reversed and small input ranges in Remap. Equal input bounds now
   return the lower output endpoint (Out Min).
 

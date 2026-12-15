@@ -56,6 +56,7 @@ function createControls(graph, send, report, reveal, sample) {
   const tab = document.getElementById("controls-tab");
   const inspect = document.getElementById("inspect-tab");
   const dialog = document.getElementById("parameter-dialog");
+  const edits = require("./control-edits").controlEdits(graph, send, report);
   let request = 0;
   let current;
   let query = "";
@@ -164,7 +165,7 @@ function createControls(graph, send, report, reveal, sample) {
     const { tokens, ty, exposable } = node.control;
     const version = graph.documentVersion;
     const set = values => {
-      if (values.some(v => v != null)) send("parameter", { id: node.id, documentVersion: version, parameter: { kind: "set", values } });
+      if (version === graph.documentVersion) edits.set(node, values);
     };
     const row = make("div", undefined, "value-fields");
     if (ty === "bool") {
@@ -178,6 +179,8 @@ function createControls(graph, send, report, reveal, sample) {
       const caption = tokens.length === 1 ? "Value" : ["X", "Y", "Z", "W / A"][i];
       const label = make("label", caption);
       const input = field(caption, token);
+      input.dataset.component = node.control.node + "-" + i;
+      input.oninput = () => { input.dataset.typing = "true"; };
       if (node.recipe?.step) {
         input.type = "number";
         Object.assign(input, { min: node.recipe.min, max: node.recipe.max, step: node.recipe.step });
@@ -186,7 +189,13 @@ function createControls(graph, send, report, reveal, sample) {
         if (e.key === "Escape") input.value = token;
         if (["Escape", "Enter"].includes(e.key)) input.blur();
       };
+      // A field restored mid-keystroke has a programmatic value. Commit
+      // on blur too, since the browser may no longer emit a change event.
+      input.onblur = () => {
+        if (input.dataset.typing) input.onchange();
+      };
       input.onchange = () => {
+        delete input.dataset.typing;
         if (input.value === token) return;
         try { set(tokens.map((_, j) => i === j ? checked(input.value, node.recipe) : null)); }
         catch (error) { input.value = token; report(error.message); }
@@ -263,12 +272,38 @@ function createControls(graph, send, report, reveal, sample) {
   inspect.onclick = () => show(false);
   return {
     show, edit,
-    pending() { if (dialog.open) close(); body.inert = true; },
+    pending() {
+      if (dialog.open) close();
+      body.inert = !edits.pending;
+    },
     refresh() {
-      if (body.inert || !body.contains(document.activeElement)) draw();
+      const waiting = edits.pending;
+      const acknowledged = edits.refresh();
+      const active = document.activeElement;
+      const focused = body.contains(active);
+      if (!body.inert && focused && (!waiting || (!acknowledged && edits.pending))) return;
+      const scroll = body.scrollTop;
+      const component = acknowledged && focused && active.dataset.component;
+      const typing = component && active.dataset.typing;
+      const selection = component && [active.selectionStart, active.selectionEnd, active.selectionDirection];
       body.inert = false;
+      draw();
+      body.scrollTop = scroll;
+      if (!component) return;
+      const field = body.querySelector('[data-component="' + component + '"]');
+      if (!field) return;
+      if (typing) {
+        field.value = active.value;
+        field.dataset.typing = "true";
+      }
+      field.focus({ preventScroll: true });
+      if (selection[0] != null) field.setSelectionRange(...selection);
     },
     receive(data) {
+      if (data.type === "status" && edits.failed(data.request)) {
+        draw();
+        return;
+      }
       if (data.request !== request || !dialog.open || data.documentVersion !== graph.documentVersion) return;
       if (data.type === "textures") showTextures(data);
       else if (data.type === "parameterPreview") review(data);

@@ -830,3 +830,45 @@ test("canvas insertion reuses the draft, preserves settings, bypasses its prior 
   assert.throws(() => drafts.insertWire(drop(left), nodes));
   assert.equal(JSON.stringify([...drafts.items]), before);
 });
+
+test("Controls serialize component commits and never replay them over newer source", () => {
+  const { controlEdits } = require("../../src/shader-graph/webview/control-edits");
+  const messages = [];
+  const warnings = [];
+  const graph = {};
+  function snapshot(documentVersion, x, y) {
+    graph.documentVersion = documentVersion;
+    graph.sourceText = "vec2(" + x + ", " + y + ")";
+    const start = 7 + x.length;
+    graph.nodes = [
+      { id: "offset-" + documentVersion, control: { node: 0, ty: "vec2", parts: [1, 2] } },
+      { start: 5, end: 5 + x.length },
+      { start, end: start + y.length },
+    ];
+  }
+  const edits = controlEdits(graph, (_, data) => messages.push(data), text => warnings.push(text));
+  snapshot(3, "0.0", "0.0200");
+  edits.set(graph.nodes[0], ["0.250", null]);
+  edits.set(graph.nodes[0], [null, "0.26"]);
+  assert.equal(messages.length, 1);
+  assert.equal(edits.refresh(), false);
+  snapshot(4, "0.250", "0.0200");
+  assert.equal(edits.refresh(), true);
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[1].parameter.values, [null, "0.26"]);
+  assert.equal(messages[1].id, "offset-4");
+  assert.equal(messages[1].documentVersion, 4);
+  assert.equal(edits.failed(messages[0].request), false);
+  snapshot(5, "0.250", "0.26");
+  assert.equal(edits.refresh(), true);
+  assert.equal(edits.pending, false);
+  assert.equal(warnings.length, 0);
+
+  edits.set(graph.nodes[0], ["0.8", null]);
+  edits.set(graph.nodes[0], [null, "0.9"]);
+  snapshot(6, "0.5", "0.26");
+  assert.equal(edits.refresh(), false);
+  assert.equal(messages.length, 3);
+  assert.equal(edits.pending, false);
+  assert.match(warnings[0], /shader changed/);
+});

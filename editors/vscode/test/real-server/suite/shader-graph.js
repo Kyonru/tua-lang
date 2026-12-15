@@ -1078,8 +1078,40 @@ async function exerciseControls(view, wave, original) {
     const input = document.querySelector(${JSON.stringify(row(prefix) + ' [aria-label="' + label + '"]')});
     input.value = ${JSON.stringify(value)};
     input.dispatchEvent(new Event("change", { bubbles: true }));`);
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+  const page = targets.find(t => t.type === "page" && t.url.includes("workbench"));
+  const keyboard = await BrowserSession.connect(page.webSocketDebuggerUrl);
+  try {
+    await keyboard.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await run(`const x = document.querySelector('[data-parameter^="vec2("] [aria-label="X"]');
+      x.focus();
+      x.select();`);
+    await keyboard.send("Input.insertText", { text: "0.08" });
+    for (const type of ["keyDown", "keyUp"]) {
+      await keyboard.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    }
+    await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.0200"]')`, "preserve Y token");
+    assert.equal(await run("return document.activeElement.getAttribute('aria-label')"), "Y");
+    await run("document.activeElement.blur()");
+  } finally {
+    keyboard.dispose();
+  }
+  // Issue both changes in the same turn, before the first LSP reply.
+  await run(`
+    const row = document.querySelector('[data-parameter^="vec2("]');
+    for (const [axis, value] of [["X", "0.250"], ["Y", "0.26"]]) {
+      const input = row.querySelector('[aria-label="' + axis + '"]');
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  `);
+  await wait(`!!document.querySelector('[data-parameter^="vec2(0.250, 0.26"]')`, "both overlapping vector edits");
+  assert(wave.getText().includes("vec2(0.250, 0.26)"));
   await set("vec2(", "X", "0.08");
-  await wait("!!document.querySelector('[data-parameter^=\"vec2(0.08, 0.0200\"]')", "preserve Y token");
+  await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.26"]')`, "restore X");
+  await set("vec2(", "Y", "0.0200");
+  await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.0200"]')`, "restore sample offset");
   await set("vec4(", "RGB", "#66ff00");
   await wait("!!document.querySelector('[data-parameter^=\"vec4(0.4, 1.0, 0.0, 0.7500\"]')", "preserve alpha token");
   await set("vec4(", "W / A", "0.6");
@@ -1135,11 +1167,11 @@ async function exerciseControls(view, wave, original) {
   await click("#inspect-tab");
   await click("#close-inspector");
   const changes = wave.version - baseVersion;
-  assert.equal(changes, 6 + families.length);
+  assert.equal(changes, 10 + families.length);
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
   await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M4 edit");
-  console.log("SHADER_GRAPH_M4 passed pinned preview, resize, shared extern, vector, RGBA, send warning, texture picker, missing image, demotion and undo");
+  console.log("SHADER_GRAPH_M4 passed pinned preview, resize, shared extern, Tab focus, overlapping vector edits, RGBA, send warning, texture picker, missing image, demotion and undo");
 }
 
 async function checkToolbar(view) {
