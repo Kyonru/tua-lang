@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- **Show uses**, Rename and Demote now recognize boolean externs used
+  directly in an `if` condition.
+
 - Shader Graph can rename or demote an exposed value used as a single
   argument, such as `sin(level)`.
 

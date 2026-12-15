@@ -442,6 +442,35 @@ mod tests {
     }
 
     #[test]
+    fn condition_uses_point_at_the_boolean_identifier() {
+        let decl = "extern bool enabled;";
+        for condition in ["enabled", "!enabled", "(enabled)"] {
+            let src = format!("{decl} bool f(){{if ({condition}) {{return true;}} return false;}}");
+            let graph = super::super::shader_graph(&src, None).unwrap();
+            let control = controls(&src, &graph)
+                .into_iter()
+                .find(|c| graph.nodes[c.node].uniform.is_some())
+                .unwrap();
+            assert_eq!(control.uses.len(), 1);
+            let start = src.rfind("enabled").unwrap();
+            assert_eq!(
+                graph.nodes[control.uses[0]].bytes,
+                start..start + "enabled".len()
+            );
+            assert_eq!(
+                change(&src, decl, "rename", "activeFlag", &[]).unwrap(),
+                src.replace("enabled", "activeFlag")
+            );
+            assert!(change(&src, decl, "demote", "", &["true"])
+                .unwrap()
+                .contains(&format!("if ({})", condition.replace("enabled", "true"))));
+        }
+        let shadow =
+            format!("{decl} bool f(bool enabled){{if (enabled) return false; return true;}}");
+        assert!(change(&shadow, decl, "rename", "activeFlag", &[]).is_err());
+    }
+
+    #[test]
     fn typed_values_keep_authored_tokens() {
         let token = "vec4(2.000, 0.20, 3e-1, 0.7500)";
         let src = format!("vec4 f(){{bool flag=true; return {token};}}");

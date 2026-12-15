@@ -160,7 +160,7 @@ pub(super) fn uniforms(
             || !(n.expression_input
                 || n.parent.is_some_and(|p| {
                     let parent = &nodes[p];
-                    parent.kind == "return_statement"
+                    matches!(parent.kind, "return_statement" | "if_statement")
                         || parent.kind == "field_expression" && parent.bytes.start == n.bytes.start
                         || parent.kind == "declarator"
                             && source[parent.bytes.start..n.bytes.start]
