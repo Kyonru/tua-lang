@@ -887,6 +887,119 @@ async function exerciseInspector(view, wave, original) {
   console.log("SHADER_GRAPH_INSPECTOR passed source location, reset, apply, undo and keyboard focus");
 }
 
+async function exerciseControls(view, wave, original) {
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+  const wait = (condition, title) => waitFor(() => run("return !document.querySelector('#controls-body').inert && (" + condition + ")"), title);
+  const row = name => '[data-parameter^="' + name + '"]';
+  const action = (selector, text) => run(`
+    const b = [...document.querySelectorAll(${JSON.stringify(selector + " button")})].find(b => b.textContent === ${JSON.stringify(text)});
+    if (!b) throw Error("Missing " + ${JSON.stringify(text)} + " in " + document.querySelector("#controls-body").innerText);
+    b.click();
+  `);
+  const dialog = "#parameter-dialog";
+  const review = async (name, snippet) => {
+    await run(`document.querySelector("#parameter-dialog input").value = ${JSON.stringify(name)}`);
+    await action(dialog, "Preview");
+    await wait(`document.querySelector("#parameter-dialog").innerText.includes(${JSON.stringify(snippet)})`, "preview " + snippet);
+  };
+  const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "controls.glsl"), "utf8");
+  const baseVersion = wave.version;
+  await replace(wave, original.toString(), source);
+  await clickNode(view, "0.125");
+  await click('.node[aria-pressed=true] .preview-code');
+  await wait("document.querySelector('.code-card pre')?.textContent === '0.125'", "pin the shared value");
+  const viewport = () => run(`return [document.querySelector('.react-flow__viewport').style.transform,
+    document.querySelector('.code-card').closest('.react-flow__node').style.transform, document.querySelector('.code-card pre').textContent]`);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const pinned = await viewport();
+  await click("#details");
+  await click("#controls-tab");
+  const size = () => run("return document.querySelector('#inspector').getBoundingClientRect().width + document.querySelector('#inspector').getBoundingClientRect().height");
+  const before = await size();
+  await run(`const grip = document.querySelector('#panel-grip');
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: innerWidth <= 670 ? 'ArrowUp' : 'ArrowLeft', bubbles: true }));`);
+  assert(await size() > before);
+  assert.deepEqual(await viewport(), pinned);
+  await click("#close-inspector");
+  assert.deepEqual(await viewport(), pinned);
+  await click("#details");
+  await click('.code-card [aria-label="Remove preview"]');
+  await action(row("gain"), "Expose as extern");
+  await review("amount", 'shader:send("amount", 0.125)');
+  assert(wave.getText().includes("const float gain"));
+  await action(dialog, "Apply to GLSL");
+  await wait("document.querySelectorAll('[data-uniform=amount]').length === 1 && !!document.querySelector('[data-parameter=amount]')", "one shared extern card");
+  assert(wave.getText().includes("amount + amount"));
+  assert.equal(await run("return document.querySelectorAll('[data-parameter=amount] .controls:last-child button').length"), 2);
+  const set = (prefix, label, value) => run(`
+    const input = document.querySelector(${JSON.stringify(row(prefix) + ' [aria-label="' + label + '"]')});
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event("change", { bubbles: true }));`);
+  await set("vec2(", "X", "0.08");
+  await wait("!!document.querySelector('[data-parameter^=\"vec2(0.08, 0.0200\"]')", "preserve Y token");
+  await set("vec4(", "RGB", "#66ff00");
+  await wait("!!document.querySelector('[data-parameter^=\"vec4(0.4, 1.0, 0.0, 0.7500\"]')", "preserve alpha token");
+  await set("vec4(", "W / A", "0.6");
+  await wait("!!document.querySelector('[data-parameter^=\"vec4(0.4, 1.0, 0.0, 0.6\"]')", "edit translucent alpha");
+  await action(row("time"), "Rename");
+  await review("clockTime", "Shader:send");
+  assert.match(await run("return document.querySelector('#parameter-dialog').innerText"), /shader-graph-reference\.luau:2/);
+  await action(dialog, "Cancel");
+  await action(row("noiseMap"), "Choose noise");
+  await wait("!!document.querySelector('#parameter-dialog select')", "resolved project images");
+  await run("document.querySelector('#parameter-dialog select').value = 'detail.png'");
+  await action(dialog, "Show binding");
+  await wait(`document.querySelector('#parameter-dialog').innerText.includes('shader:send("noiseMap", love.graphics.newImage("detail.png"))')`, "image binding");
+  await action(dialog, "Done");
+  await action(row("noiseMap"), "Choose noise");
+  await wait("!!document.querySelector('#parameter-dialog select')", "reload project images");
+  const image = path.join(path.dirname(wave.uri.fsPath), "detail.png");
+  const bytes = await fs.readFile(image);
+  try {
+    await run("document.querySelector('#parameter-dialog select').value = 'detail.png'");
+    await fs.unlink(image);
+    await action(dialog, "Show binding");
+    await wait("document.querySelector('#parameter-dialog').innerText.includes('missing')", "reject missing texture");
+    await action(dialog, "Cancel");
+  } finally { await fs.writeFile(image, bytes); }
+  await action(row("amount"), "Show card");
+  await wait("!!document.querySelector('[data-uniform=amount][aria-pressed=true]')", "select the extern card");
+  if (process.env.TUA_TEST_M4_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M4_SCREENSHOT);
+  await action(row("amount"), "Demote");
+  await review("0.125", "0.125 + 0.125");
+  await action(dialog, "Apply to GLSL");
+  await wait("!document.querySelector('[data-parameter=amount]') && !!document.querySelector('[data-parameter=\"0.125\"]')", "demote every use");
+  assert(wave.getText().includes("0.125 + 0.125"));
+  assert(!wave.getText().includes("amount"));
+  if (process.env.TUA_TEST_M4_OUTPUT) await fs.writeFile(process.env.TUA_TEST_M4_OUTPUT, wave.getText());
+  const families = ["float", "vec2", "vec3", "vec4", "vec4", "bool", "float", "float", "vec2", "Image", "Image"];
+  for (const [index, type] of families.entries()) {
+    await action("#controls-body", "+ Parameter");
+    await run(`const select = document.querySelector('#parameter-dialog select');
+      select.selectedIndex = ${index};
+      select.dispatchEvent(new Event('change'));`);
+    const name = "param" + index;
+    await review(name, "extern " + (type === "float" ? "number" : type) + " " + name + ";");
+    await action(dialog, "Apply to GLSL");
+    await wait(`!!document.querySelector('[data-uniform=${name}]') && !!document.querySelector('[data-parameter=${name}]')`, "create " + name);
+  }
+  await action(row("noiseMap"), "Sample at UV");
+  await wait("!!document.querySelector('.draft[data-label=\"Sample Texture\"] .unlink')", "sample linked Image at UV");
+  await run(`const graph = document.querySelector("#graph");
+    graph.focus();
+    graph.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));`);
+  await wait("!document.querySelector('.draft')", "discard sample draft");
+  await click("#inspect-tab");
+  await click("#close-inspector");
+  const changes = wave.version - baseVersion;
+  assert.equal(changes, 6 + families.length);
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M4 edit");
+  console.log("SHADER_GRAPH_M4 passed pinned preview, resize, shared extern, vector, RGBA, send warning, texture picker, missing image, demotion and undo");
+}
+
 async function checkToolbar(view) {
   const result = await view.evaluate(`(() => {
     const header = document.querySelector("header");
@@ -919,6 +1032,12 @@ async function verifyShaderGraph(fixtures) {
     await waitFor(() => first.evaluate("document.querySelector('[aria-label=\"GLSL numeric literal\"]')?.value === '0.01'"), "editable wave node");
     await checkToolbar(first);
     await exerciseInspector(first, wave, original);
+    try {
+      await exerciseControls(first, wave, original);
+    } catch (error) {
+      console.log("SHADER_M4_FAILURE", await first.evaluate("JSON.stringify(['#status','#parameter-dialog','#controls-body'].map(s => document.querySelector(s)?.innerText.slice(0,800)))"));
+      throw error;
+    }
     await captureEvidence(wave);
     if (process.env.TUA_TEST_PANEL_SCREENSHOT) {
       await first.evaluate("document.getElementById('show-palette').click()");

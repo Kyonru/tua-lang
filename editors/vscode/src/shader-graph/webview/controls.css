@@ -1,0 +1,45 @@
+#inspector { position: relative; }
+#panel-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+#panel-grip:is(:focus-visible, :hover, :active) { background: var(--vscode-focusBorder); }
+@media (max-width: 670px) {
+  #panel-grip { top: -3px; right: 0; bottom: auto; height: 7px; width: auto; cursor: row-resize; }
+}
+#inspector .inspector-top h2 { display: flex; gap: 3px; }
+#inspector .inspector-top h2 button { background: transparent; border-color: transparent; }
+#inspector .inspector-top h2 button[aria-pressed=true] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+  font-weight: 600;
+}
+#controls-body { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#controls-body[inert] { opacity: .6; }
+#controls-body section, .control-tools, #controls-body p { padding: 10px 12px; }
+#controls-body section, .control-tools { border-bottom: 1px solid var(--vscode-panel-border); }
+#controls-body section { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.control-tools, .value-title, .value-fields { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.control-tools input { flex: 1; width: 0; }
+#controls-body > .control-tools { position: sticky; top: 0; background: var(--vscode-sideBar-background); z-index: 1; }
+.value-title strong { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#inspector .value-title button { padding: 2px 5px; min-height: 22px; color: var(--vscode-textLink-foreground); }
+.value-fields label, #controls-body small, #controls-body span { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.value-fields label { min-width: 0; flex: 1; }
+.value-fields input { display: block; width: 100%; margin-top: 3px; font-family: var(--vscode-editor-font-family); padding: 5px; }
+#controls-body pre, #parameter-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: var(--vscode-textCodeBlock-background); border-radius: 4px; margin: 0; }
+#parameter-dialog { width: min(490px, 92vw); overflow: auto; max-height: 85vh; border-radius: 8px; padding: 18px; }
+#parameter-dialog :is(h2,h3) { font-weight: 600; margin: 0; font-size: 15px; }
+#parameter-dialog h3 { color: var(--vscode-descriptionForeground); font-size: 12px; }
+#parameter-dialog > * + * { margin-top: 12px; }
+#parameter-dialog > :is(select,input) { width: 100%; }
+#parameter-dialog .controls { justify-content: end; }
+.parameter-error { color: var(--vscode-errorForeground); }
+.node .color-row { position: absolute; bottom: 6px; left: 12px; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.node .color-row input[type=color], #controls-body input[type=color] { width: 46px; height: 24px; padding: 1px 2px; cursor: pointer; border-radius: 5px; }

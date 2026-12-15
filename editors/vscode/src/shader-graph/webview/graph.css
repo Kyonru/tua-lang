@@ -1,4 +1,5 @@
 @import "./inspector.css";
+@import "./controls.css";
 
 :root {
   color-scheme: light dark;
@@ -8,7 +9,7 @@
 * { box-sizing: border-box; }
 body { padding: 0; margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
 .controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 26%, 304px); min-height: 0; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--panel-width, min(26%, 304px)), 60%); min-height: 0; }
 #viewport { overflow: hidden; position: relative; }
 #graph { position: absolute; inset: 0; }
 #graph .react-flow {
@@ -145,7 +146,7 @@ dialog {
 }
 dialog::backdrop { background: rgb(0 0 0 / 50%); }
 @media (max-width: 670px) {
-  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 1fr) minmax(100px, 42%); }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 1fr) clamp(100px, var(--panel-height, 42%), 75%); }
 }
 @media (forced-colors: active) {
   .node[aria-pressed="true"], .node.diagnostic { border: 2px solid Highlight; }

@@ -74,6 +74,39 @@ keyboard selection, Ctrl/Cmd+A selects the visible graph and Escape clears it.
 Drag selected nodes together or press Alt+Arrow to nudge the group. Authored
 nodes need stable layout keys. Moving them never edits GLSL.
 
+### Edit values and expose parameters
+
+Open **Inspector → Controls**. Drag the divider or focus it and use the
+arrow keys. Resizing leaves the canvas zoom, position and pinned Code Preview
+alone. Filter by name, type, literal or line. The list shows up to 100 matches.
+Use a line button to open GLSL or **Show card** to center a runtime binding.
+
+Try [controls.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/controls.glsl).
+Change X in the offset and pick a tint. A picker edits only changed RGB
+channels. Use W for alpha and the numeric fields for HDR. A float mask
+switches between `0.0` and `1.0`. A GLSL `bool` uses true and false.
+Recognized preset calls offer reset values from the recipe and enforce any
+declared range and step. Custom helpers keep their authored arguments.
+
+Choose **Expose as extern** on the shared `gain` value. Name it `amount`
+and review both uses. Apply the patch and send `shader:send("amount", 0.125)`
+before drawing. An extern has no initialized value from the original literal.
+**+ Parameter** can also declare an unused input. Wire its card to a
+compatible socket. For time or resolution, send the clock or dimensions
+from the game. The snippets are examples and never execute in the editor.
+
+**Rename** and **Demote** preview the GLSL changes and warn about game calls.
+Demotion needs explicit replacement values. Review dynamic and indirect
+sends separately and change game code yourself. Tua leaves ambiguous names,
+conditional declarations and unsupported types available as source.
+
+For a two-image example, open
+[shader_controls.tua](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/shader_controls.tua).
+**Choose sprite** shows the draw call. **Choose image** or **Choose noise**
+on an Image binding shows how to send an existing project texture.
+**Sample at UV** creates a wired Sample Texture draft. No image files
+are generated, uploaded or stored in layout metadata.
+
 ### Copy a wired selection
 
 Select typed operations or drafts. Use the **…** menu beside the hand or

@@ -1,0 +1,85 @@
+"use strict";
+
+const { presets } = require("../presets");
+const { floatValue } = require("../drafts");
+
+const recipes = new Map(presets.map(preset => [preset.symbol, preset]));
+const families = [
+  ["Float", "float", "gain"], ["Vector 2", "vec2", "offset"], ["Vector 3", "vec3", "direction"],
+  ["Vector 4", "vec4", "weights"], ["Color", "vec4", "tintColor"], ["Boolean", "bool", "enabled"],
+  ["Mask · 0 or 1", "float", "mask"], ["Time", "float", "time"], ["Resolution", "vec2", "resolution"],
+  ["Image", "Image", "detailMap"], ["Noise", "Image", "noiseMap"],
+];
+
+function derive({ nodes, values, sourceText }) {
+  const args = new Map();
+  for (const node of nodes) {
+    if (nodes[node.parent]?.kind !== "argument_list" || node.kind === "comment") continue;
+    const index = args.get(node.parent) || 0;
+    args.set(node.parent, index + 1);
+    const call = nodes[nodes[node.parent].parent];
+    const fn = nodes[call?.callee];
+    const recipe = recipes.get(fn?.function?.name);
+    const key = fn?.function?.inputs[index];
+    if (!recipe || !Object.hasOwn(recipe.controls, key)
+        || sourceText.slice(fn.start, fn.end).replaceAll("\r\n", "\n") !== recipe.helper) continue;
+    node.recipe = { label: recipe.name + " · " + key, reset: floatValue(String(recipe.controls[key])),
+      ...recipe.bounds?.[key] };
+  }
+  for (const value of values) {
+    const node = nodes[value.node];
+    node.control = { ...value, tokens: value.parts.map(i => nodes[i].label) };
+  }
+}
+
+function checked(text, recipe) {
+  const token = floatValue(text.trim());
+  if (recipe?.step) {
+    const n = Number(token);
+    const ticks = (n - recipe.min) / recipe.step;
+    if (n < recipe.min || n > recipe.max || Math.abs(Math.round(ticks) - ticks) > 1e-7) {
+      throw Error("Choose " + recipe.min + " to " + recipe.max + " in steps of " + recipe.step + ".");
+    }
+  }
+  return token;
+}
+
+function rgb(tokens) {
+  return "#" + tokens.slice(0, 3).map(token => {
+    const value = Math.min(1, Math.max(0, parseFloat(token)));
+    return Math.round(255 * value).toString(16).padStart(2, "0");
+  }).join("");
+}
+
+// Picker channels are quantized. Preserve original spellings, HDR and alpha
+// whenever a channel's displayed byte hasn't changed.
+function recolor(tokens, color) {
+  const before = rgb(tokens);
+  return tokens.map((_, i) => {
+    const byte = text => text.slice(1 + i * 2, 3 + i * 2);
+    return i >= 3 || byte(before) === byte(color) ? null : floatValue(String(parseInt(byte(color), 16) / 255));
+  });
+}
+
+function binding(name, ty, tokens = [], family) {
+  const values = tokens.map(s => s.replace(/[fF]$/, ""));
+  let value = values.length > 1 ? "{ " + values.join(", ") + " }" : values[0];
+  if (!value) {
+    if (ty === "Image") value = "image";
+    else if (family === "Time" || (ty === "float" && name === "time")) value = "love.timer.getTime()";
+    else if (family === "Resolution" || (ty === "vec2" && name === "resolution")) value = "{ love.graphics.getDimensions() }";
+    else if (family === "Runtime") value = "value";
+    else if (family?.startsWith("Mask")) value = "enabled and 1 or 0";
+    else if (ty === "bool") value = "true";
+    else if (ty === "float") value = "1.0";
+    else value = "{ " + Array(Number(ty.at(-1))).fill("1.0").join(", ") + " }";
+  }
+  return 'shader:send("' + name + '", ' + value + ')';
+}
+
+function textureBinding(name, path) {
+  const load = "love.graphics.newImage(" + JSON.stringify(path) + ")";
+  return name ? 'shader:send("' + name + '", ' + load + ')' : "local sprite = " + load + "\nlove.graphics.draw(sprite)";
+}
+
+module.exports = { derive, families, checked, rgb, recolor, binding, textureBinding };

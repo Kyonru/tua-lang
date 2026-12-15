@@ -205,7 +205,7 @@ test("Code Preview copies exact unsaved ranges and refuses a stale selection", a
   };
   // Keep the test independent of the machine clipboard and language server.
   const Controller = vm.runInNewContext(fs.readFileSync(filename, "utf8") + "\nShaderGraphDocument", {
-    module: {}, require: name => name === "vscode" ? vscode : name === "./layout" ? {} : local(name),
+    module: {}, require: name => name === "vscode" ? vscode : ["./layout", "./parameters"].includes(name) ? {} : local(name),
   }, { filename });
   const source = "// 🌊\r\nreturn sin(0.625);\r\n#if 0\r\n// keep\r\n#endif\r\n";
   const panel = { webview: { postMessage() {} } };
@@ -358,4 +358,36 @@ test("Cut confirms once and rolls back the text clipboard on rejected edits or s
   clipboard.writeText = async () => { throw Error("Clipboard unavailable"); };
   await assert.rejects(confirm(), /Clipboard unavailable/);
   assert(drafts.items.has(id));
+});
+
+test("RGB preserves HDR, authored precision and alpha outside changed channels", () => {
+  const { rgb, recolor, binding, textureBinding } = require("../../src/shader-graph/webview/values");
+  const values = ["1.5000", "0.202", "0.00", "0.333333"];
+  assert.equal(rgb(values), "#ff3400");
+  assert.deepEqual(recolor(values, "#ff34ff"), [null, null, "1.0", null]);
+  assert.equal(binding("tone", "vec4", values), 'shader:send("tone", { 1.5000, 0.202, 0.00, 0.333333 })');
+  assert.equal(binding("enabled", "bool"), 'shader:send("enabled", true)');
+  assert.equal(binding("mask", "float", [], "Mask · 0 or 1"), 'shader:send("mask", enabled and 1 or 0)');
+  assert.equal(textureBinding("noise", 'art/a"b.png'), 'shader:send("noise", love.graphics.newImage("art/a\\"b.png"))');
+});
+
+test("only an exact preset helper supplies bounds and explicit reset values", () => {
+  const { derive, checked } = require("../../src/shader-graph/webview/values");
+  const preset = require("../../src/shader-graph/presets").presets.find(p => p.name === "Opacity Fade");
+  const read = sourceText => {
+    const nodes = [
+      { function: { name: preset.symbol, inputs: ["tex", "uv", "opacity"] }, start: 0, end: sourceText.length },
+      { callee: 0 }, { parent: 1, kind: "argument_list" }, { parent: 2 }, { parent: 2 },
+      { parent: 2, label: "0.600" },
+    ];
+    derive({ nodes, sourceText, values: [{ node: 5, parts: [5], ty: "float" }] });
+    return nodes[5].recipe;
+  };
+  const recipe = read(preset.helper);
+  assert.equal(recipe.reset, "0.5");
+  assert.equal(checked("0.600", recipe), "0.600");
+  assert.throws(() => checked("0.601", recipe));
+  assert.throws(() => checked("1.01", recipe));
+  assert.equal(read(preset.helper + " /* custom */"), undefined);
+  assert.equal(checked("24.123456"), "24.123456");
 });

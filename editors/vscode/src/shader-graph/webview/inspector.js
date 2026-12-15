@@ -282,6 +282,8 @@ function drawInspector(entry, controls, draft, pending, actions) {
     items.push(problems);
   }
   const source = sourceEditor(node, draft, pending, actions.send);
+  if (canConnect && node.control?.exposable) source.append(button("Expose as extern", () => actions.parameters.edit("expose", node)));
+  if (node.uniform && node.control) source.append(button("Open Controls", () => actions.parameters.show(true)));
   if (!pending && node.macroInvocation) source.append(button("Check Inline Macro", () => actions.send("inlineMacro")));
   items.push(source);
   if (canConnect && node.numeric && node.expressionInput) {

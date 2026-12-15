@@ -228,6 +228,14 @@ Select `0.01`, press **Shift+A**, and add **Multiply**. Select that Multiply
 card and choose **Create subgraph** in the palette. Name it `tuaGain`, change
 its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
 
+Try [shader_controls.tua](src/shader_controls.tua) for a two-image draw.
+Open [controls.glsl](src/assets/controls.glsl) from the shader path. In
+**Inspector → Controls**, expose `gain` as `amount` and inspect both uses.
+Send `shader:send("amount", 0.125)` before drawing if you keep the change.
+Edit offset X and tint alpha, then demote `amount` to `0.125` and remove its
+send. The example uses `player.png` as its sprite and `detail.png` for
+`noiseMap`. Choose these in Controls to see the corresponding game calls.
+
 Open [selection.glsl](src/assets/selection.glsl) and copy Sine and Cosine
 from `helper` into `effect`. Connect `time` to Sine and replace the wave
 amplitude `0.01` with Cosine. Undo restores the original wave. The same

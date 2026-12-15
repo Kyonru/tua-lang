@@ -5,6 +5,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
+import { rgb, recolor, checked } from "./values";
 import { width, portY } from "./projection";
 import { DraftCard, CodeCard, socketProps } from "./canvas-cards.jsx";
 
@@ -14,10 +15,15 @@ function ValueField({ node, actions, version, owner = node, label }) {
   function commit(field) {
     const text = field.value.trim();
     field.value = node.label;
-    if (text !== node.label) actions.replace(node.id, text, version);
+    if (text !== node.label) {
+      try {
+        actions.replace(node.id, node.recipe ? checked(text, node.recipe) : text, version);
+      } catch (error) { actions.report(error.message); }
+    }
   }
   return <input className="nodrag nopan nowheel scalar" aria-label={label || "Edit value on line " + (node.range.start.line + 1)}
-    title="Enter or click away to apply. Escape cancels." defaultValue={node.label}
+    title={node.recipe?.step ? "0 to 1, step 0.01 · Default " + node.recipe.reset : "Enter or click away to apply. Escape cancels."}
+    defaultValue={node.label}
     autoComplete="off" spellCheck={false}
     onFocus={event => { actions.select(owner, "inline"); event.currentTarget.select(); }}
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
@@ -103,6 +109,15 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         </div>
       </React.Fragment>;
     })}
+    {data.hasColor && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+      <input type="color" aria-label="Edit RGB" value={rgb(node.control.tokens)}
+        onChange={e => actions.values(node, recolor(node.control.tokens, e.currentTarget.value), documentVersion)} />
+      {node.control.ty === "vec4" ? "RGB · W = alpha" : "RGB"}
+    </label>}
+    {data.hasMask && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+      <input type="checkbox" aria-label="Toggle numeric mask" checked={Number(node.label) === 1}
+        onChange={e => actions.values(node, [e.currentTarget.checked ? "1.0" : "0.0"], documentVersion)} /> 0 / 1 mask
+    </label>}
     {data.outputs ? data.outputs.map((port, i) => <React.Fragment key={port.id}>
       <span className="out" style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
       <Handle type="source" id={port.id} position={Position.Right} style={{ top: portY + 26 * i }}

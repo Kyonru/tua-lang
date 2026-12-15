@@ -71,6 +71,22 @@ let pending = false;
 let scopeKey;
 let applied;
 const scope = document.getElementById("scope");
+function revealBinding(node) {
+  if (!visible.includes(node)) {
+    controls.syntax = false;
+    document.getElementById("syntax").setAttribute("aria-pressed", "false");
+    scopeKey = undefined;
+    render(node.start);
+  }
+  select(node, false);
+  requestAnimationFrame(() => canvas.center(node.id));
+}
+
+const parameters = require("./controls").createControls(controls, send, report, revealBinding, node => {
+  const point = canvas.beside(node.id) || canvas.point();
+  if (point && !pending) send("place", { ...point, operation: "sampleTexture", epoch: controls.epoch,
+    attach: { from: node.id, output: "out", input: "texture" } });
+});
 const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
 const palette = require("./palette").createPalette(graph,
   () => ({ ...controls, selected, pending }), send, report,
@@ -156,6 +172,11 @@ function showApplied() {
   const change = applied;
   applied = undefined;
   if (pending || change.documentVersion !== controls.documentVersion) return;
+  if (change.binding) {
+    const node = controls.nodes.find(n => n.uniform?.name === change.binding);
+    if (node) revealBinding(node);
+    return;
+  }
   palette.resetSearch();
   if (change.functionName) {
     const index = controls.nodes.findIndex(node => node.function?.name === change.functionName);
@@ -288,7 +309,7 @@ function renderInspector() {
     send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
     preview: () => showCode(entry.node),
     change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
-    report, labelFor, sockets, portMenu,
+    parameters, report, labelFor, sockets, portMenu,
   });
 }
 
@@ -353,6 +374,11 @@ const canvas = createCanvas(graph, {
     select(node);
     showInspector(true);
     focusInspector();
+  },
+  values(node, values, version) {
+    if (!pending && version === controls.documentVersion && values.some(v => v != null)) {
+      send("parameter", { id: node.id, parameter: { kind: "set", values } });
+    }
   },
   replace(id, text, version) {
     if (!pending && version === controls.documentVersion) send("replace", { id, text, documentVersion: version });
@@ -426,6 +452,7 @@ actionsMenu.onkeydown = event => {
 };
 
 function focusInspector() {
+  parameters.show(false);
   const target = inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button");
   const group = target?.closest("details");
   if (group) group.open = true;
@@ -485,6 +512,8 @@ window.addEventListener("message", ({ data }) => {
     case "snapshot": {
       const stale = data.documentVersion !== controls.documentVersion && document.activeElement.matches(".scalar");
       Object.assign(controls, data);
+      require("./values").derive(controls);
+      parameters.refresh();
       clearButton.disabled = !data.sourceText;
       if (code?.pin && !data.incomplete && !resolvePin(code.pin, data.nodes)) code.pin = { lost: true };
       pending = false;
@@ -510,7 +539,12 @@ window.addEventListener("message", ({ data }) => {
       applied = data;
       showApplied();
       break;
+    case "textures":
+    case "parameterPreview":
+      parameters.receive(data);
+      break;
     case "pending":
+      parameters.pending();
       modes.cancel();
       setSelection([]);
       menu.close();
@@ -550,6 +584,7 @@ window.addEventListener("message", ({ data }) => {
       if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }
       break;
     case "status":
+      parameters.receive(data);
       report(data.text);
       break;
   }

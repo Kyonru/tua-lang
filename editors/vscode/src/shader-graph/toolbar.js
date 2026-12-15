@@ -102,10 +102,14 @@ const palette = `<section id="palette" aria-label="Node palette" hidden>
 </section>`;
 
 const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title">
+  <div id="panel-grip" role="separator" aria-label="Resize side panel" tabindex="0"></div>
   <div class="inspector-top">
-    ${icon("inspector")}<h2 id="inspector-title">Inspector</h2>
+    <h2 id="inspector-title"><button id="inspect-tab" aria-pressed="true">Inspector</button>
+      <button id="controls-tab" aria-pressed="false">Controls</button></h2>
     ${tool("close-inspector", "close", "Close inspector")}
   </div>
+  <div id="controls-body" hidden></div>
+  <dialog id="parameter-dialog"></dialog>
   <div id="inspector-body"><p>Loading selection…</p></div>
   ${["source", "code", "reset", "arrow", "warning", "clear", "down", "check", "link", "branch"].map(key =>
     `<template id="inspect-${key}">${icon(key)}</template>`).join("")}

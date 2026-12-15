@@ -26,7 +26,7 @@ function preset(name, category, description, controls, body, options = {}) {
     vertex ? "vec4 position(mat4 transformProjection, vec4 vertex)"
       : "vec4 effect(vec4 tint, Image image, vec2 coords, vec2 screenCoords)", "{",
     "    return " + (vertex ? "transformProjection * " + call : call + " * tint") + ";", "}", "");
-  return { id, name, symbol, category, description, controls, entry, helper, arguments: args.slice(vertex ? 1 : 2).join(" "), source: lines.join("\n") };
+  return { id, name, symbol, category, description, controls, bounds: options.bounds, entry, helper, arguments: args.slice(vertex ? 1 : 2).join(" "), source: lines.join("\n") };
 }
 
 const spin = `vec2 p = uv - 0.5;
@@ -72,7 +72,7 @@ base.a *= step(progress, n);
 return base;`),
   preset("Hit Flash", "Effect", "Tint visible pixels without changing the silhouette.", { strength: 0.8, red: 1, green: 1, blue: 1 },
     `vec4 base = Texel(tex, uv);
-return vec4(mix(base.rgb, vec3(red, green, blue), strength), base.a);`),
+return vec4(mix(base.rgb, vec3(red, green, blue), strength), base.a);`, { bounds: { strength: { min: 0, max: 1, step: 0.01 } } }),
   preset("Alpha Composite", "Composite", "Place the sprite over a colored background using straight alpha.", { opacity: 0.7, red: 0.12, green: 0.24, blue: 0.5 },
     `vec4 front = Texel(tex, uv);
 float back = (1.0 - front.a) * opacity;
@@ -142,7 +142,7 @@ return Texel(tex, 0.5 + length(p) * vec2(cos(a), sin(a)));`),
 float n = dot(cell, vec2(37.14, 15.72)) + seed;
 vec3 paint = fract(sin(n + vec3(0.4, 2.3, 5.7)) * 3217.52);
 vec4 base = Texel(tex, uv);
-return vec4(mix(base.rgb, paint, strength), base.a);`),
+return vec4(mix(base.rgb, paint, strength), base.a);`, { bounds: { strength: { min: 0, max: 1, step: 0.01 } } }),
   preset("Checker Flash", "Pattern", "Pulse alternating squares to white.", { density: 8, speed: 4, strength: 0.8 },
     `vec2 cell = floor(uv * density);
 float parity = mod(cell.x + cell.y, 2.0);
@@ -180,11 +180,11 @@ return vec4(vec3(1.0 - smoothstep(thickness, thickness + 0.02, d)), Texel(tex, u
     "return Texel(tex, fract(uv * tiles + vec2(offsetX, offsetY)));"),
   preset("Texture Strength", "Color", "Fade the texture toward white while preserving alpha.", { strength: 0.65 },
     `vec4 base = Texel(tex, uv);
-return vec4(mix(vec3(1.0), base.rgb, strength), base.a);`),
+return vec4(mix(vec3(1.0), base.rgb, strength), base.a);`, { bounds: { strength: { min: 0, max: 1, step: 0.01 } } }),
   preset("Opacity Fade", "Composite", "Fade all visible pixels together.", { opacity: 0.5 },
     `vec4 base = Texel(tex, uv);
 base.a *= opacity;
-return base;`),
+return base;`, { bounds: { opacity: { min: 0, max: 1, step: 0.01 } } }),
   preset("Vertex Wave", "Vertex", "Move vertices vertically. Use a subdivided mesh for a smooth wave.", { amplitude: 6, frequency: 0.05, speed: 2 },
     `point.y += amplitude * sin(point.x * frequency + clockTime * speed);
 return point;`, { time: true }),

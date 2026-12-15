@@ -6,6 +6,7 @@ const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layo
 
 const { toolbar, palette, inspector, modes } = require("./toolbar");
 const { presets } = require("./presets");
+const { parameterMessage } = require("./parameters");
 const { remove } = require("./removal");
 const { encode, paste } = require("./fragments");
 const { Drafts } = require("./drafts");
@@ -167,7 +168,7 @@ class ShaderGraphDocument {
     const messages = panel.webview.onDidReceiveMessage(message => {
       void this.receive(panel, message).catch(error => {
         if (message?.type === "moveGroup") this.publish();
-        this.post(panel, { type: "status", text: error.message });
+        this.post(panel, { type: "status", text: error.message, request: message?.request, documentVersion: message?.documentVersion });
       });
     });
     panel.onDidDispose(() => {
@@ -196,7 +197,7 @@ class ShaderGraphDocument {
     }));
     for (const [panel, state] of this.panels) {
       state.preview = undefined;
-      state.bridge = state.removal = undefined;
+      state.parameter = state.bridge = state.removal = undefined;
       this.post(panel, { type: "pending", edits });
     }
     this.schedule();
@@ -272,6 +273,7 @@ class ShaderGraphDocument {
         drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
         documentVersion: snapshot.documentVersion,
         nodes,
+        values: snapshot.controls || [],
         incomplete: snapshot.incomplete,
         truncated: snapshot.truncated,
         diagnostics,
@@ -392,7 +394,7 @@ class ShaderGraphDocument {
     }
     if (message.type === "selectionChanged") {
       state.selection = message.selection;
-      state.removal = undefined;
+      state.parameter = state.removal = undefined;
       return;
     }
     const version = message.documentVersion;
@@ -400,6 +402,9 @@ class ShaderGraphDocument {
       throw new Error("The shader changed. Select the node again.");
     }
     const node = this.currentNodes.find(node => node.id === message.id);
+    if (["parameter", "confirmParameter", "textures"].includes(message.type)) {
+      return parameterMessage(this, panel, state, node, message);
+    }
     if (["place", "moveDraft", "editDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach) this.drafts.check(message.epoch);

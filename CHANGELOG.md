@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Edit vectors, RGB, alpha, booleans and numeric masks in Shader Graph.
+  Resize **Inspector → Controls**, expose shared values as externs, preview
+  renames and demotions, and choose project images for game binding snippets.
+
 - Preview Shader Graph deletions, cuts and disconnections before editing GLSL.
   Delete draft selections and wires directly.
 

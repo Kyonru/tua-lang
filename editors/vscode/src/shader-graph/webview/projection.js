@@ -207,7 +207,9 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
-    entry.height = portY + 20 + Math.max(0, entry.ports.length - 1) * rowHeight;
+    entry.hasColor = !syntax && !entry.collapsed && node.control?.parts.length >= 3;
+    entry.hasMask = !syntax && node.numeric && node.control?.ty === "float" && [0, 1].includes(Number(node.label));
+    entry.height = (entry.hasColor || entry.hasMask ? 30 : 0) + portY + 20 + Math.max(0, entry.ports.length - 1) * rowHeight;
     if (vertical) {
       const output = entry.handles[0];
       Object.assign(output, { position: "bottom", x: width / 2 - 6, y: entry.height - 6 });
