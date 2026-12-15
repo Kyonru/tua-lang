@@ -41,6 +41,21 @@ function configure(items) {
   categories.splice(0, categories.length, ...groups);
 }
 
+function operationGlyph(key, glyph) {
+  return glyph || (key.length <= 4 ? key : "ƒ");
+}
+
+function selectionGlyph(entry) {
+  const { node, title } = entry;
+  if (node.numeric) return "1.0";
+  if (node.uniform) return "x";
+  if (!node.op && !node.builtin && !node.operator) return;
+  for (const [, rows] of categories) {
+    const match = rows.find(([id, label]) => node.op ? id === node.op.id : label === title);
+    if (match) return operationGlyph(match[0], match[2]);
+  }
+}
+
 function accepts(node, key, nodes) {
   if (!node || (placeable.has(key) && !targetedKeys.has(key)) || ["float", "preview"].includes(key)) return false;
   if (key.startsWith("sample:")) return node.builtin?.title === "Texel" && node.builtin.inputs.length === 2;
@@ -195,7 +210,7 @@ function createPalette(graph, getState, send, report, point, place) {
         glyph.setAttribute("aria-hidden", "true");
         glyph.className = "palette-glyph";
         if (key === "preview" || key === "extract") glyph.append(artwork(key === "preview" ? "preview" : "branch"));
-        else glyph.textContent = icon || (key.length <= 4 ? key : "ƒ");
+        else glyph.textContent = operationGlyph(key, icon);
         row.append(glyph, label);
         row.draggable = !pending;
         row.disabled = pending;
@@ -376,4 +391,4 @@ function createPalette(graph, getState, send, report, point, place) {
   };
 }
 
-module.exports = { createPalette, accepts, configure, paletteGroups };
+module.exports = { createPalette, accepts, configure, paletteGroups, selectionGlyph };

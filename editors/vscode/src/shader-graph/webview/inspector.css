@@ -8,7 +8,6 @@
   background: var(--vscode-sideBar-background);
   color: var(--vscode-foreground);
   font-size: 12px;
-  container-type: inline-size;
 }
 #inspector[hidden] { display: none; }
 .inspector-top {
@@ -20,17 +19,6 @@
 }
 .inspector-top h2 { margin: 0 auto 0 0; font-size: 13px; font-weight: 600; }
 .inspector-top > svg { color: var(--vscode-descriptionForeground); }
-#close-inspector {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-}
-#close-inspector:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
 #inspector-body {
   overflow: auto;
   scrollbar-width: thin;
@@ -38,61 +26,117 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
-#inspector-body > p { padding: 12px; }
-#inspector-body section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  min-width: 0;
-}
-#inspector-body section + section { border-top: 1px solid var(--vscode-panel-border); }
 #inspector-body :is(h3, p, ul, pre) { margin: 0; }
-#inspector-body h3 {
-  display: flex;
+#inspector-body > p { padding: 12px; }
+#inspector-body > * + * { border-top: 1px solid var(--vscode-panel-border); }
+#inspector :is(button, input, select, textarea) { min-width: 0; font-size: 12px; border-radius: 5px; }
+#inspector button {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 7px;
+  font-weight: 500;
+}
+#inspector button:not(.primary) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--vscode-foreground);
+  border-color: var(--vscode-contrastBorder, transparent);
+}
+#inspector button[aria-label] {
+  flex: 0 0 27px;
+  width: 27px;
+  padding: 0;
+}
+#inspector button[aria-label]:not(.primary) {
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+}
+#inspector button:not(.primary):hover:not(:disabled) {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+#inspector-body .inspect-selection {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 9px;
+  padding: 14px 8px 14px 12px;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+}
+.inspect-selection .palette-glyph {
+  grid-row: span 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
   font-size: 12px;
-  font-weight: 600;
 }
-#inspector-body .inspect-selection { gap: 4px; }
+#inspector .inspect-selection:is([data-category=Input], [data-category=Inputs], [data-category=Vector]) .palette-glyph {
+  color: var(--vscode-textLink-foreground);
+}
+#inspector .inspect-selection:is([data-category=Subgraph], [data-category=Extern], [data-category=Uniform]) .palette-glyph {
+  color: var(--vscode-charts-green);
+}
+#inspector .inspect-selection:is([data-category=Source], [data-category=Vertex]) .palette-glyph {
+  color: var(--vscode-charts-purple);
+}
 #inspector-body .inspect-selection h3 {
-  display: block;
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.inspect-meta, .inspect-port {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .inspect-meta {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  align-items: center;
   color: var(--vscode-descriptionForeground);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.inspect-meta span + span { margin-left: auto; }
-.inspect-actions, .inspect-move { display: flex; gap: 5px; }
-.inspect-selection .inspect-actions { margin-top: 6px; }
-#inspector-body :is(input, textarea, select, button) {
-  min-width: 0;
-  font-size: 12px;
-  border-radius: 5px;
-  min-height: 29px;
+.inspect-meta span + span::before { content: "·"; margin-right: 6px; }
+.inspect-actions { grid-column: 3; grid-row: 1 / 3; display: flex; }
+.inspect-selection:has(.inspect-actions) .inspect-meta { grid-column: 2; }
+#inspector-body details { min-width: 0; padding: 0 12px; }
+#inspector-body details[open] { padding-bottom: 11px; }
+#inspector-body summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 35px;
+  margin-inline: -12px;
+  padding: 0 12px;
+  font-weight: 600;
 }
+#inspector-body summary:hover { background: var(--vscode-list-hoverBackground); }
+#inspector-body summary:focus-visible { outline-offset: -2px; }
+#inspector-body summary svg { width: 13px; color: var(--vscode-descriptionForeground); }
+#inspector-body details:not([open]) summary svg { transform: rotate(-90deg); }
+#inspector-body code {
+  padding: 0;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  font-size: 11px;
+  font-weight: 400;
+}
+#inspector-body summary code { margin-left: auto; }
 #inspector-body :is(input, textarea, pre, select) {
   width: 100%;
   font-family: var(--vscode-editor-font-family);
   font-size: 12px;
   line-height: 1.5;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
 }
 #inspector-body :is(textarea, pre) {
-  min-height: 64px;
+  min-height: 74px;
   max-height: 40vh;
   tab-size: 2;
 }
@@ -107,69 +151,51 @@
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
 }
-#inspector-body button {
-  display: inline-flex;
+.inspect-edit, .inspect-axis, .inspect-port, .inspect-stepper {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 4px 6px;
-  font-weight: 500;
+  gap: 4px;
 }
-#inspector-body button:not(.primary) {
-  color: var(--vscode-foreground);
-  background: color-mix(in srgb, currentColor 7%, transparent);
-  border-color: var(--vscode-contrastBorder, transparent);
+.inspect-edit :is(input, select) { flex: 1; height: 31px; }
+#inspector .inspect-edit:not(.changed) .primary { background: transparent; color: var(--vscode-descriptionForeground); }
+.inspect-source .inspect-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-#inspector-body button:not(.primary):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+.inspect-source textarea { grid-row: span 2; }
+#inspector-body .inspect-source > button, #inspector-body .inspect-layout > button { width: 100%; margin-top: 7px; }
+.inspect-port { gap: 7px; min-height: 31px; }
+.inspect-port + .inspect-port, .inspect-axis + .inspect-axis { margin-top: 4px; }
+.inspect-port .inspect-socket {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  outline: 1px solid var(--vscode-contrastBorder, transparent);
 }
-.inspect-actions button { flex: 1; }
-.inspect-actions button[aria-label] { flex: 0 0 30px; }
-#inspector-body .inspect-selection button {
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-  padding-inline: 0;
-  font-size: 11px;
-  white-space: nowrap;
+.inspect-port span:nth-child(2) { flex: 1; min-width: 0; }
+#inspector-body .inspect-port input { width: 33%; padding: 3px 6px; }
+#inspector-body .inspect-port button { margin-right: -3px; }
+.inspect-axis { justify-content: space-between; }
+.inspect-axis > span { color: var(--vscode-descriptionForeground); }
+.inspect-stepper {
+  gap: 0;
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  border-radius: 5px;
 }
-#inspector-body .inspect-selection button svg { width: 14px; }
-.inspect-move { gap: 1px; }
-#inspector-body .inspect-move button { flex: 1; border-radius: 0; }
-#inspector-body .inspect-move button:first-child { border-radius: 5px 0 0 5px; }
-#inspector-body .inspect-move button:last-child { border-radius: 0 5px 5px 0; }
-.inspect-move [data-direction=left] svg { transform: rotate(180deg); }
-.inspect-move [data-direction=up] svg { transform: rotate(-90deg); }
-.inspect-move [data-direction=down] svg { transform: rotate(90deg); }
-.inspect-diagnostics h3 { color: var(--vscode-errorForeground); }
-.inspect-diagnostics ul { padding-left: 16px; }
+.inspect-stepper output { width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.inspect-stepper svg { width: 14px; }
+.inspect-stepper [data-direction=left] svg { transform: rotate(180deg); }
+.inspect-stepper [data-direction=up] svg { transform: rotate(-90deg); }
+.inspect-stepper [data-direction=down] svg { transform: rotate(90deg); }
+.inspect-diagnostics, .inspect-draft { padding: 12px; }
+.inspect-diagnostics h3 { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--vscode-errorForeground); }
+#inspector-body .inspect-diagnostics ul { padding-left: 16px; margin-top: 8px; }
 .inspect-diagnostics li:last-child { margin: 0; }
-#inspector-body code {
-  color: var(--vscode-descriptionForeground);
-  font-weight: 400;
-  font-size: 11px;
-  padding: 0;
-  background: none;
-}
-#inspector-body h3 code, .inspect-port :last-child { margin-left: auto; }
-#inspector-body .inspect-port input { width: 42%; }
 .inspect-draft p { color: var(--vscode-descriptionForeground); }
-#inspector-body .inspect-draft button { color: var(--vscode-errorForeground); }
+#inspector-body .inspect-draft button { width: 100%; margin-top: 10px; color: var(--vscode-errorForeground); }
 @media (max-width: 670px) {
   #inspector { border-left: none; border-top: 1px solid var(--vscode-panel-border); }
   #inspector-body { display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-  #inspector-body .inspect-selection, #inspector-body .inspect-diagnostics { grid-column: 1 / -1; }
-}
-@container (min-width: 440px) {
-  #inspector-body .inspect-selection { display: grid; grid-template-columns: minmax(0, 1fr) 210px; }
-  .inspect-selection .inspect-actions { grid-column: 2; grid-row: 1 / 3; align-self: center; margin-top: 0; }
-  #inspector-body .inspect-layout {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  #inspector-body .inspect-layout h3 { margin-right: auto; }
-  .inspect-move { min-width: 156px; }
-  .inspect-meta { justify-content: start; }
-  .inspect-meta span + span { margin-left: 0; }
+  #inspector-body :is(.inspect-selection, .inspect-diagnostics, .inspect-draft) { grid-column: 1 / -1; }
+  #inspector-body .inspect-selection { padding-block: 8px; }
 }

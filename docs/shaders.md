@@ -48,13 +48,21 @@ Zoom and view controls sit on the right. In narrow splits, hover over an
 icon for its action. The trash icon opens the **Clear shader** confirmation.
 
 Select a node and open **Inspector** to see its source line and any validator
-messages. The panel sits below the canvas in narrow splits. Edit **Value** or
-**GLSL source** and choose **Apply Source Edit**. Enter applies a number.
+messages. The panel sits below the canvas in narrow splits. Collapse sections
+you don't need. They stay folded as you select other nodes in that view.
+Edit **Value** or **GLSL source** and click the checkmark to apply the edit.
+Enter applies a number.
 Ctrl+Enter or Cmd+Enter applies a source block. Escape or the reset button
 discards the unapplied field edit. Use **Open Source** to jump to the selection
-or **Preview Code** to pin its GLSL on the canvas.
+or **Preview Code** to pin its GLSL on the canvas. Both icons sit beside the
+node name.
 
-For a draft, the Inspector lists the named inputs and outputs with their types.
+In **Connections**, click the link icon beside a port to open the same menu
+as its canvas socket. **Layout** shows X and Y offsets from automatic placement.
+Use the arrows to nudge a node or **Reset position** to clear both offsets.
+These changes affect only the optional layout file.
+
+For a draft, **Inputs** and **Outputs** show port names, types and link actions.
 Edit an unconnected float input and press Enter or click away to update the
 card. Escape cancels the change. The draft stays outside the GLSL until you
 connect it to a shader input.

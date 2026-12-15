@@ -2,6 +2,8 @@
 
 // Static, offline artwork. Never interpolate shader text into the controls.
 const paths = {
+  check: "m4 12 5 5L20 6",
+  link: "m9 15 6-6m-5-2 2-2a5 5 0 0 1 7 7l-2 2m-3 3-2 2a5 5 0 0 1-7-7l2-2",
   arrow: "M4 12h16m-7-7 7 7-7 7",
   reset: "M3 4v6h6M3 10a9 9 0 1 1 1 7",
   source: "M13 3h8v8m0-8L10 14M9 5H4v15h15v-5",
@@ -88,7 +90,7 @@ const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title
     ${tool("close-inspector", "close", "Close inspector")}
   </div>
   <div id="inspector-body"><p>Loading selection…</p></div>
-  ${["source", "code", "reset", "arrow", "warning", "clear"].map(key =>
+  ${["source", "code", "reset", "arrow", "warning", "clear", "down", "check", "link", "branch"].map(key =>
     `<template id="inspect-${key}">${icon(key)}</template>`).join("")}
 </aside>`;
 

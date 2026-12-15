@@ -338,6 +338,9 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   `);
   await waitFor(() => view.evaluate("document.querySelector('.draft input')?.value === '0.25'"), "Inspector edits the draft angle");
   if (process.env.TUA_TEST_DRAFT_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_DRAFT_SCREENSHOT);
+  await click('#inspector [aria-label^="Connections for Angle"]');
+  assert(await run(`return !!document.querySelector("#wire-menu[open] section button")`));
+  await run(`document.querySelector("#wire-menu").close()`);
   await editValue(view, "0.25", "0.5", "Enter");
   await waitFor(() => view.evaluate("document.querySelector('.draft input')?.defaultValue === '0.5'"), "draft angle updated");
   assert.equal(wave.getText(), original.toString());
@@ -651,6 +654,12 @@ async function exerciseInspector(view, wave, original) {
       panel.scrollWidth <= panel.clientWidth, panel.querySelector(".primary").disabled];
   `), ["Number", "Line " + (wave.positionAt(wave.getText().indexOf("0.01")).line + 1), true, true]);
   if (process.env.TUA_TEST_INSPECTOR_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_INSPECTOR_SCREENSHOT);
+  assert.equal(await run(`return document.querySelector("#inspector .palette-glyph").textContent`), "1.0");
+  await run(`document.querySelector("#inspector .inspect-layout summary").click()`);
+  assert(await run(`return !document.querySelector("#inspector .inspect-layout").open`));
+  await run(`document.querySelector('#inspector [aria-label^="Connections for Output"]').click()`);
+  assert(await run(`return !!document.querySelector("#wire-menu[open] section button")`));
+  await run(`document.querySelector("#wire-menu").close()`);
   const edit = key => run(`
     const field = document.querySelector("#inspector input");
     field.focus();
@@ -671,6 +680,9 @@ async function exerciseInspector(view, wave, original) {
   await clickNode(view, expression, "function_call");
   await waitFor(() => run(`return document.querySelector("#inspector textarea")?.value === ${JSON.stringify(expression)}`),
     "source block follows the selected function");
+  assert.equal(await run(`return document.querySelector("#inspector .palette-glyph").textContent`), "sin");
+  assert(await run(`return !document.querySelector("#inspector .inspect-layout").open`), "fold state survives selection changes");
+  await run(`document.querySelector("#inspector .inspect-layout summary").click()`);
   if (process.env.TUA_TEST_SOURCE_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_SOURCE_SCREENSHOT);
   await run(`
     const field = document.querySelector("#inspector textarea");
@@ -756,8 +768,7 @@ async function verifyShaderGraph(fixtures) {
     await first.evaluate("document.getElementById('details').click()");
     await waitFor(() => first.evaluate("!!document.querySelector('[aria-label=\"Numeric input source\"]')"),
       "numeric reconnection available after redo");
-    await first.evaluate("Array.from(document.querySelectorAll('#inspector button'))"
-      + ".find(button => button.textContent === 'Reconnect Input').click()");
+    await first.evaluate(`document.querySelector('#inspector [aria-label="Reconnect Input"]').click()`);
     await waitFor(() => wave.getText() === original.toString().replace("0.01", "20.0"), "reconnect patches one literal");
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("undo");
@@ -807,7 +818,7 @@ async function verifyShaderGraph(fixtures) {
           (innerWidth <= 670 ? panel.top >= graph.bottom : panel.left >= graph.right);
       })()`), "Inspector fits alongside or below the split canvas");
       if (process.env.TUA_TEST_NARROW_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_NARROW_SCREENSHOT);
-      await first.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Open Source').click()");
+      await first.evaluate(`document.querySelector('#inspector [aria-label="Open Source"]').click()`);
       await waitFor(() => source.document.getText(source.selection) === "0.03", "graph navigates to exact GLSL range");
       await first.evaluate("document.getElementById('details').click()");
       await vscode.commands.executeCommand("tua.openShaderGraph");
@@ -868,6 +879,11 @@ async function verifyShaderGraph(fixtures) {
       await first.evaluate("document.querySelector('[aria-label=\"Move node right\"]').click()");
       await waitFor(async () => Object.values(JSON.parse(await fs.readFile(layout, "utf8")).positions)
         .some(point => point.x === expectedX), "keyboard movement updates layout metadata");
+      await waitFor(() => first.evaluate(`document.querySelector('#inspector [aria-label="X offset"]')?.value === "${expectedX}"`),
+        "Inspector offset follows the layout file");
+      await first.evaluate(`[...document.querySelectorAll('.inspect-layout button')].find(b => b.textContent === 'Reset position').click()`);
+      await waitFor(() => first.evaluate(`[...document.querySelectorAll('.inspect-layout output')].map(el => el.value).join(",") === "0,0"`),
+        "Inspector can reset both offsets without editing GLSL");
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
       assert(await wave.save());
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), Buffer.from(original.toString().replace("0.01", "0.18")));

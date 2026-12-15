@@ -513,12 +513,12 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .node .port ~ .port { max-width: 145px; }
 .node .port > span { overflow: hidden; text-overflow: ellipsis; }
 .node .port .scalar { flex-shrink: 0; }
-#graph .react-flow__handle[data-glsl=Image] { background: #38bdf8; }
-#graph .react-flow__handle[data-glsl=vec2] { background: #4ade80; }
-#graph .react-flow__handle[data-glsl=vec3] { background: #60a5fa; }
-#graph .react-flow__handle[data-glsl=vec4] { background: #c084fc; }
-#graph .react-flow__handle[data-glsl=mat4] { background: #fb923c; }
-#graph .react-flow__handle[data-glsl=float] { background: #94a3b8; }
+#graph .react-flow__handle[data-glsl=Image], .inspect-socket[data-glsl=Image] { background: #38bdf8; }
+#graph .react-flow__handle[data-glsl=vec2], .inspect-socket[data-glsl=vec2] { background: #4ade80; }
+#graph .react-flow__handle[data-glsl=vec3], .inspect-socket[data-glsl=vec3] { background: #60a5fa; }
+#graph .react-flow__handle[data-glsl=vec4], .inspect-socket[data-glsl=vec4] { background: #c084fc; }
+#graph .react-flow__handle[data-glsl=mat4], .inspect-socket[data-glsl=mat4] { background: #fb923c; }
+#graph .react-flow__handle[data-glsl=float], .inspect-socket[data-glsl=float] { background: #94a3b8; }
 .placement-ghost {
   position: fixed;
   z-index: 100;
@@ -576,8 +576,8 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .vscode-light .glsl-number { color: #924a0a; }
 .glsl-comment { color: var(--vscode-descriptionForeground); }
 
-#graph .react-flow__handle[data-glsl=bool] { background: #f472b6; }
-#graph .react-flow__handle[data-glsl=int], #graph .react-flow__handle[data-glsl=uint] { background: #fbbf24; }
+#graph .react-flow__handle[data-glsl=bool], .inspect-socket[data-glsl=bool] { background: #f472b6; }
+#graph .react-flow__handle[data-glsl=int], .inspect-socket[data-glsl=int], #graph .react-flow__handle[data-glsl=uint], .inspect-socket[data-glsl=uint] { background: #fbbf24; }
 #graph .react-flow__handle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
 #wire-menu { width: min(90vw, 410px); padding: 14px; }
 #wire-menu h2 { font-size: 14px; margin: 0 0 12px; }

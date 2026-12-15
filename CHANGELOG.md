@@ -6,8 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
-- Inspect a shader node’s source lines and diagnostics together, reset an
-  unapplied edit, and edit draft float inputs from the Shader Graph Inspector.
+- Collapse sections in the Shader Graph Inspector, open port menus and reset
+  a node's position. Inspect source lines and diagnostics together, reset an
+  unapplied edit and edit draft float inputs.
 
 - Group Shader Graph tools by task and switch to compact icons in narrow
   editor splits. Clear shader has a separate trash button and confirmation.

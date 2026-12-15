@@ -239,7 +239,7 @@ function renderInspector() {
     send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
     preview: () => showCode(entry.node),
     change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
-    report, labelFor,
+    report, labelFor, sockets, portMenu,
   });
 }
 
@@ -325,7 +325,10 @@ const canvas = createCanvas(graph, {
 });
 
 function focusInspector() {
-  (inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button"))?.focus();
+  const target = inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button");
+  const group = target?.closest("details");
+  if (group) group.open = true;
+  target?.focus();
 }
 
 function showInspector(show) {

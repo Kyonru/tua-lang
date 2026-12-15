@@ -1,6 +1,10 @@
 "use strict";
 
 const { floatValue } = require("../drafts");
+const { selectionGlyph } = require("./palette");
+
+// Keep disclosure preferences local to this editor, including across snapshots.
+const folded = new Set();
 
 function make(tag, text, className) {
   const element = document.createElement(tag);
@@ -25,8 +29,16 @@ function button(label, listener, glyph, iconOnly = false) {
 }
 
 function section(title, ...items) {
-  const group = make("section");
-  group.append(make("h3", title), ...items);
+  const group = make("details");
+  const summary = make("summary");
+  summary.append(icon("down"), title);
+  group.append(summary, ...items);
+  group.open = !folded.has(title);
+  group.ontoggle = () => {
+    if (!group.isConnected) return;
+    if (group.open) folded.delete(title);
+    else folded.add(title);
+  };
   return group;
 }
 
@@ -49,11 +61,15 @@ function selection(entry, actions, pending) {
     meta.append(make("span", start.line === end.line ? "Line " + (start.line + 1)
       : "Lines " + (start.line + 1) + "–" + (end.line + 1)));
   }
-  group.append(heading, meta);
+  const mark = make("span", undefined, "palette-glyph");
+  mark.setAttribute("aria-hidden", "true");
+  mark.append(selectionGlyph(entry) || icon(category === "Subgraph" ? "branch" : "code"));
+  group.dataset.category = category;
+  group.append(mark, heading, meta);
   if (!node.op) {
     const tools = make("div", undefined, "inspect-actions");
-    const source = button("Open Source", () => actions.send("source"), "source");
-    const preview = button("Preview Code", actions.preview, "code");
+    const source = button("Open Source", () => actions.send("source"), "source", true);
+    const preview = button("Preview Code", actions.preview, "code", true);
     source.disabled = preview.disabled = pending;
     tools.append(source, preview);
     group.append(tools);
@@ -63,6 +79,7 @@ function selection(entry, actions, pending) {
 
 function sourceEditor(node, draft, pending, send) {
   const group = section(node.numeric ? "Value" : "GLSL source");
+  group.className = node.numeric ? "inspect-number" : "inspect-source";
   const type = node.socket?.type || node.wire?.scalar || node.uniform?.type;
   if (type) group.firstChild.append(make("code", type));
   if (pending || !node.editable || !draft) {
@@ -73,8 +90,8 @@ function sourceEditor(node, draft, pending, send) {
   field.value = draft.text;
   field.spellcheck = false;
   field.setAttribute("aria-label", node.numeric ? "GLSL numeric literal" : "GLSL source block");
-  const actions = make("div", undefined, "inspect-actions");
-  const apply = button("Apply Source Edit", () => send("replace", { text: field.value }));
+  const actions = make("div", undefined, "inspect-edit");
+  const apply = button("Apply Source Edit", () => send("replace", { text: field.value }), "check", true);
   apply.className = "primary";
   apply.title = node.numeric ? "Apply with Enter" : "Apply with Ctrl+Enter or Cmd+Enter";
   const reset = button("Reset source edit (Escape)", () => {
@@ -85,6 +102,7 @@ function sourceEditor(node, draft, pending, send) {
   }, "reset", true);
   function update() {
     apply.disabled = reset.disabled = draft.text === draft.original;
+    actions.classList.toggle("changed", !apply.disabled);
   }
   update();
   field.oninput = () => {
@@ -102,21 +120,36 @@ function sourceEditor(node, draft, pending, send) {
       reset.click();
     }
   };
-  actions.append(apply, reset);
-  group.append(field, actions);
+  actions.append(field, reset, apply);
+  group.append(actions);
   return group;
 }
 
 function layoutSection(node, controls, send) {
   const point = controls.layout.positions[node.key] || { x: 0, y: 0 };
-  const movement = make("div", undefined, "inspect-move");
-  for (const [direction, x, y] of [["left", -24, 0], ["up", 0, -16], ["down", 0, 16], ["right", 24, 0]]) {
-    const move = button("Move node " + direction, () => send("layout", { x: point.x + x, y: point.y + y }), "arrow", true);
-    move.dataset.direction = direction;
-    movement.append(move);
-  }
-  const group = section("Layout", movement);
+  const group = section("Layout");
   group.className = "inspect-layout";
+  for (const [axis, before, after, step] of [["x", "left", "right", 24], ["y", "up", "down", 16]]) {
+    const row = make("div", undefined, "inspect-axis");
+    const stepper = make("div", undefined, "inspect-stepper");
+    const move = (direction, delta) => {
+      const next = point[axis] + delta;
+      const action = button("Move node " + direction,
+        () => send("layout", { ...point, [axis]: next }), "arrow", true);
+      action.dataset.direction = direction;
+      action.disabled = Math.abs(next) > 2000;
+      return action;
+    };
+    const value = make("output", String(point[axis]));
+    const label = axis.toUpperCase() + " offset";
+    value.setAttribute("aria-label", label);
+    stepper.append(move(before, -step), value, move(after, step));
+    row.append(make("span", label), stepper);
+    group.append(row);
+  }
+  if (point.x || point.y) {
+    group.append(button("Reset position", () => send("layout", { x: 0, y: 0 }), "reset"));
+  }
   if (controls.nodes.some(child => controls.nodes[child.parent] === node)) {
     const collapsed = controls.layout.collapsed.includes(node.key);
     group.append(button(collapsed ? "Expand Group" : "Collapse Group", () => send("layout", { collapsed: !collapsed })));
@@ -124,14 +157,55 @@ function layoutSection(node, controls, send) {
   return group;
 }
 
-function draftSections(node, version, pending, actions) {
+function portAction(node, direction, id, label, type, actions) {
+  const title = label + " · " + direction + " · " + type;
+  const action = button("Connections for " + title,
+    () => actions.portMenu(node.id, direction, id, title), "link", true);
+  action.setAttribute("aria-haspopup", "dialog");
+  return action;
+}
+
+function portRow(label, type) {
+  const row = make("div", undefined, "inspect-port");
+  const socket = make("span", undefined, "inspect-socket");
+  socket.dataset.glsl = type;
+  row.append(socket, make("span", label), make("code", type));
+  return row;
+}
+
+// Use the same indexed endpoints as the canvas. A structural edge alone
+// does not authorize a connection.
+function connections(entry, actions) {
+  const { node, ports = [], outputs } = entry;
+  const rows = [];
+  const inputs = node.numeric || node.kind === "bool_literal" ? [{ id: node.id, label: "Value" }] : ports;
+  for (const { id, label } of inputs) {
+    const input = actions.sockets.inputs.get(id);
+    if (!input?.type) continue;
+    const row = portRow(label, input.type);
+    row.append(portAction(node, "input", id, label, input.type, actions));
+    rows.push(row);
+  }
+  if (!entry.boundary && (!entry.vertical || entry.parentId)) {
+    for (const { id } of outputs || [{ id: "out" }]) {
+      const output = actions.sockets.outputs.get(node.id + ":" + id);
+      if (!output) continue;
+      const { label = "Output", type } = output.port;
+      const row = portRow(label, type);
+      row.append(portAction(node, "output", id, label, type, actions));
+      rows.push(row);
+    }
+  }
+  if (rows.length) return section("Connections", ...rows);
+}
+
+function draftSections(node, version, pending, canConnect, actions) {
   const groups = [];
   for (const [name, ports] of [["Inputs", node.op.inputs], ["Outputs", node.op.outputs]]) {
     if (!ports.length) continue;
     const group = section(name);
     for (const port of ports) {
-      const row = make("div", undefined, "inspect-port");
-      row.append(make("span", port.label), make("code", port.type));
+      const row = portRow(port.label, port.type);
       if (name === "Inputs") {
         const link = node.links[port.id];
         const value = node.values[port.id] ?? port.default;
@@ -165,6 +239,11 @@ function draftSections(node, version, pending, actions) {
           row.append(field);
         } else row.append(make("code", value));
       }
+      const input = name === "Inputs";
+      if (canConnect && !(input && node.op.constant)) {
+        const id = input ? node.id + ":" + port.id : port.id;
+        row.append(portAction(node, input ? "input" : "output", id, port.label, port.type, actions));
+      }
       group.append(row);
     }
     groups.push(group);
@@ -187,15 +266,17 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (body.dataset.node !== node.id) body.scrollTop = 0;
   body.dataset.node = node.id;
   const items = [selection(entry, actions, pending)];
+  const canConnect = !pending && !controls.incomplete && !controls.truncated;
   if (node.op) {
-    body.replaceChildren(...items, ...draftSections(node, controls.documentVersion, pending, actions));
+    body.replaceChildren(...items, ...draftSections(node, controls.documentVersion, pending, canConnect, actions));
     return;
   }
   if (node.diagnostics?.length) {
     const list = make("ul");
     list.setAttribute("aria-label", "Validator diagnostics");
     for (const message of node.diagnostics) list.append(make("li", message));
-    const problems = section("Diagnostics", list);
+    const problems = make("section");
+    problems.append(make("h3", "Diagnostics"), list);
     problems.className = "inspect-diagnostics";
     problems.firstChild.prepend(icon("warning"));
     items.push(problems);
@@ -203,15 +284,22 @@ function drawInspector(entry, controls, draft, pending, actions) {
   const source = sourceEditor(node, draft, pending, actions.send);
   if (!pending && node.macroInvocation) source.append(button("Check Inline Macro", () => actions.send("inlineMacro")));
   items.push(source);
-  if (!pending && !controls.incomplete && node.numeric && node.expressionInput) {
+  if (canConnect && node.numeric && node.expressionInput) {
     const choices = make("select");
     choices.setAttribute("aria-label", "Numeric input source");
     for (const other of controls.nodes) {
       if (!other.numeric || other.id === node.id) continue;
       choices.add(new Option(other.label + " · line " + (other.range.start.line + 1), other.id));
     }
-    if (choices.length) items.push(section("Input source", choices,
-      button("Reconnect Input", () => actions.send("reconnect", { from: choices.value }))));
+    if (choices.length) {
+      const row = make("div", undefined, "inspect-edit");
+      row.append(choices, button("Reconnect Input", () => actions.send("reconnect", { from: choices.value }), "link", true));
+      items.push(section("Reconnect input", row));
+    }
+  }
+  if (canConnect) {
+    const ports = connections(entry, actions);
+    if (ports) items.push(ports);
   }
   if (!pending && controls.canSaveLayout && node.key) items.push(layoutSection(node, controls, actions.send));
   body.replaceChildren(...items);
