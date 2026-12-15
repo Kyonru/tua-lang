@@ -165,7 +165,7 @@ async function exercisePorts(view, wave, original, drag) {
   console.log("SHADER_GRAPH_PORTS passed named sockets, inline input, uniform fan-out, result wire, Syntax and undo");
 }
 
-async function exerciseTypedWires(view, wave, original) {
+async function exerciseTypedWires(view, wave, original, drag) {
   const run = code => view.evaluate("(() => {" + code + "})()");
   const click = async selector => {
     await waitFor(() => run("return !!document.querySelector(" + JSON.stringify(selector) + ")"), selector);
@@ -193,9 +193,17 @@ async function exerciseTypedWires(view, wave, original) {
   const split = ".draft[data-label='Split Vec2'] ";
   await choose(split + ".source[data-handleid=x]", "Add · Combine2");
   await waitFor(() => contains(view, "Combine2"), "Combine2 draft");
-  await choose(split + ".source[data-handleid=y]", "Connect · Combine2", " · Y");
+  await click("#fit");
+  await drag(true, false, "Split Vec2", "y", ".source[data-handleid=y]");
   await waitFor(() => run("return document.querySelectorAll('.draft .unlink').length === 3"), "three draft wires");
   assert.equal(wave.getText(), original.toString());
+  const y = ".draft[data-label=Combine2] .target[data-input=y]";
+  assert.equal(await run("return getComputedStyle(document.querySelector(" + JSON.stringify(y) + ")).pointerEvents"), "all");
+  await click(y);
+  await click("#wire-menu section button:first-child");
+  await waitFor(() => run("return document.querySelectorAll('.draft .unlink').length === 2"), "restore typed default");
+  await choose(split + ".source[data-handleid=y]", "Connect · Combine2", " · Y");
+  await waitFor(() => run("return document.querySelectorAll('.draft .unlink').length === 3"), "wire the default again");
   await choose(".draft[data-label=Combine2] .source", "Connect · Texel", " · UV");
   const expected = original.toString().replace("    return Texel(texture, uv)",
     "    vec2 tuaWire1 = texture_coords;\r\n    return Texel(texture, vec2(tuaWire1.x, tuaWire1.y))");
@@ -232,6 +240,18 @@ async function exerciseTypedWires(view, wave, original) {
   await waitFor(() => wave.getText().includes("Texel(texture, ((uv) * 0.0))"), "confirmed scale bridge");
   await undo(original.toString());
   await waitFor(() => contains(view, "Texel(texture, uv)"), "bridge undone");
+  const vertex = "vec4 position(mat4 transform, vec4 pos) { return transform * pos; }";
+  await replace(wave, original.toString(), vertex);
+  await waitFor(() => contains(view, "transform * pos"), "vertex stage");
+  await click("#show-palette");
+  await click("[aria-label='Add Mat × Vec at center']");
+  await click("#close-palette");
+  await choose(".draft .source", "Connect · Vertex Output", " · Pos");
+  await waitFor(() => wave.getText() === vertex.replace("transform * pos", "(transform * pos)"),
+    "matrix operation binds actual parameter names");
+  await undo(vertex);
+  await undo(original.toString());
+  await waitFor(() => contains(view, "Texel(texture, uv)"), "wave restored after vertex edit");
   assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
   if (await run("return !document.querySelector('#inspector').hidden")) await click("#details");
   console.log("SHADER_GRAPH_M2 passed keyboard sockets, UV split, combine, scoped sharing, reconnect, bridge cancel/apply and undo");
@@ -362,7 +382,7 @@ async function exerciseFlow(view, wave, original, layout) {
     const bounds = document.getElementById("graph").getBoundingClientRect();
     return rect.left > bounds.left && rect.right < bounds.right && rect.top > bounds.top && rect.bottom < bounds.bottom;
   })`), "Fit brings both literals into view");
-  async function drag(connect, hold = false, from = "20.0", to = "0.01") {
+  async function drag(connect, hold = false, from = "20.0", to = "0.01", output = ".source") {
     await view.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
     await view.evaluate(`(() => {
       function part(label, selector) {
@@ -380,7 +400,7 @@ async function exerciseFlow(view, wave, original, layout) {
         }));
       }
       const connect = ${connect};
-      const start = connect ? part(${JSON.stringify(from)}, ".source") : part("0.01", ".node");
+      const start = connect ? part(${JSON.stringify(from)}, ${JSON.stringify(output)}) : part("0.01", ".node");
       const [x, y] = center(start);
       const end = connect ? center(Array.from(document.querySelectorAll(".target")).find(port => port.dataset.input === ${JSON.stringify(to)})) : [x + 12, y + 8];
       mouse(start, "mousedown", [x, y]);
@@ -433,7 +453,7 @@ async function exerciseFlow(view, wave, original, layout) {
   await view.evaluate("document.getElementById('zoom-reset').click()");
   await exercisePorts(view, wave, original, drag);
   await exerciseCanvasCards(view, wave, original, drag);
-  await exerciseTypedWires(view, wave, original);
+  await exerciseTypedWires(view, wave, original, drag);
 }
 
 async function exercisePalette(view, wave, original) {

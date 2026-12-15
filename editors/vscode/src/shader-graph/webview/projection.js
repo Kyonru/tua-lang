@@ -192,6 +192,11 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         && sourceOutputs(producer.node).some(port => port.id === channel);
       if (shared) {
         producer.channels = true;
+        if (field && producer.node.kind === "identifier") {
+          const type = producer.node.socket.type;
+          producer.title = "Split " + type[0].toUpperCase() + type.slice(1);
+          producer.category = "Vector";
+        }
         child.reference = true;
         producer.depth = Math.max(producer.depth, entry.depth + 1);
       }

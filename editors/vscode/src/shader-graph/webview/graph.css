@@ -39,7 +39,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 28%); 
 #graph .react-flow__minimap svg { width: 100%; height: 100%; }
 #graph .react-flow__node-shader { background: transparent; }
 #graph .react-flow__handle.compatible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--vscode-charts-green) 35%, transparent); }
-#graph .react-flow__handle.connectable { cursor: crosshair; }
+#graph .react-flow__handle.connectable { cursor: crosshair; pointer-events: all; }
 header button { border-radius: 4px; font-size: 12px; }
 header button[aria-pressed=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 main:has(aside[hidden]) { display: block; }
