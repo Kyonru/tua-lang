@@ -1579,3 +1579,35 @@ test("a moving Add inherits the stage of its retained B input before highlight a
   assert.equal(drafts.items.get(from).links.b.from, position);
   assert.equal(drafts.items.get(target).links.pos.from, from);
 });
+
+test("moving a draft restores each Screen Size channel only on an exact unambiguous snapshot", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const outputs = ["width", "height", "size", "raw"].map((id, i) => ({
+    id, type: ["float", "float", "vec2", "vec4"][i],
+  }));
+  for (const { id, type } of outputs) {
+    const drafts = new Drafts();
+    const op = { id: "math", stage: "any", wireInput: "a",
+      inputs: [{ id: "a", type }], outputs: [{ id: "out", type }] };
+    drafts.configure([op, { id: "screenSize", outputs }]);
+    const place = () => drafts.change({ type: "place", operation: op.id, x: 0, y: 0 });
+    const from = place();
+    const target = place();
+    const node = { id: "screen", kind: "identifier", start: 5, end: 20,
+      socket: { type: "vec4", stage: "pixel", love: ["screenSize", "raw"] } };
+    const wire = (from, output, target) => drafts.wire({ from, output, target,
+      input: "a", epoch: drafts.epoch, documentVersion: 4 }, [node]);
+    wire(node.id, id, from);
+    wire(from, "out", target);
+    const move = drafts.movement({ from, operation: op.id, epoch: drafts.epoch, revision: 1, documentVersion: 4 });
+    const restore = drafts.prepareBypass(move, [node], 4, 40);
+    drafts.bypass(move);
+    const link = drafts.items.get(target).links.a;
+    const next = { ...node, id: "after" };
+    restore([{ ...next, socket: { ...node.socket, love: ["screenSize", "width"] } }], 5);
+    restore([next, { ...next, id: "duplicate" }], 5);
+    assert.equal(link.documentVersion, 4);
+    restore([next], 5);
+    assert.deepEqual(link, { from: "after", output: id, documentVersion: 5 });
+  }
+});

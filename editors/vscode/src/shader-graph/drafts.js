@@ -134,9 +134,8 @@ class Drafts {
     const port = op?.inputs.find(p => p.id === input);
     const source = this.items.get(from);
     const authored = nodes.find(n => n.id === from);
-    const def = this.catalog.get(source?.operation || authored?.socket?.love?.[0]);
-    const type = def ? def.outputs.find(p => p.id === output)?.type
-      : sourceOutputs(authored).find(p => p.id === output)?.type;
+    const outputs = source ? this.catalog.get(source.operation).outputs : sourceOutputs(authored, this.catalog);
+    const type = outputs.find(p => p.id === output)?.type;
     if (!port || op.constant || type !== port.type) throw Error("Choose a matching socket.");
     const trace = this.constraints(nodes, documentVersion);
     const origin = trace(from);
@@ -177,7 +176,7 @@ class Drafts {
         }
         if (edge.missing) continue;
         const node = nodes.find(n => n.id === edge.from);
-        const type = sourceOutputs(node).find(p => p.id === edge.output)?.type;
+        const type = sourceOutputs(node, this.catalog).find(p => p.id === edge.output)?.type;
         if (edge.documentVersion !== version || !type || !(node.end <= start)) {
           throw Error("Cannot keep the previous draft wire unchanged. Disconnect it before moving.");
         }
@@ -191,7 +190,9 @@ class Drafts {
       const updates = [];
       for (const [edge, { node, type }] of saved) {
         const matches = current.filter(n => n.start === node.start && n.end === node.end && n.kind === node.kind
-          && sourceOutputs(n).some(p => p.id === edge.output && p.type === type));
+          && n.socket?.love?.[0] === node.socket?.love?.[0]
+          && n.socket?.love?.[1] === node.socket?.love?.[1]
+          && sourceOutputs(n, this.catalog).some(p => p.id === edge.output && p.type === type));
         if (matches.length !== 1) return;
         updates.push([edge, matches[0].id]);
       }
@@ -289,7 +290,8 @@ class Drafts {
   }
 }
 
-function sourceOutputs(node) {
+function sourceOutputs(node, catalog) {
+  if (catalog && node?.socket?.love) return catalog.get(node.socket.love[0])?.outputs || [];
   if (node?.results?.length) return node.results.map((port, i) => ({
     id: i ? "result" + i : "out", type: port.type, label: port.label,
   }));

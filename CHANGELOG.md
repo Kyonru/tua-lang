@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Moving a connected draft onto a GLSL wire keeps the original Screen
+  Size channel connected to its previous consumers.
+
 - Wire insertion checks the shader stage of retained inputs before
   highlighting or changing a draft connection.
 
