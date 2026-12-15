@@ -390,6 +390,10 @@ fn catalog_love_readback() {
             "-- TILES",
             include_str!("../../../../examples/features/src/assets/color-tiles.glsl"),
         )
+        .replace(
+            "-- PRINT",
+            include_str!("../../../../examples/features/src/assets/screen-print.glsl"),
+        )
         .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))
         .replace(

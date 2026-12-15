@@ -656,6 +656,15 @@ the boundary in mode 1. **Random Rotation** returns a unit quaternion.
 **Random Color** produces RGB and HSV from one sample. Hue wraps around
 one, so Min HSV (0.9, 0.5, 0.8) and Max HSV (0.1, 1, 1) span red.
 
+### Screen-print example
+
+Run `tua build` and `love build --print` from `examples/features`. In
+`src/assets/screen-print.glsl`, **Gradient Noise** shapes the ridge and
+**Ripple** moves the **Sine Waves** mask across the water. Stop the motion
+by setting Amp to zero. Double **Halftone Color → Scale** from 0.75 to
+1.5 to halve the dot spacing. Save the shader and rebuild to see the
+change in the running demo through ShaderScan.
+
 ### Noise and tiles
 
 These pixel nodes use the effect's texture coordinates until you connect

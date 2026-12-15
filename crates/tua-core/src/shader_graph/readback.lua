@@ -147,6 +147,50 @@ local function checkTiles()
     print("Seeded tile backgrounds and sprite frames passed")
 end
 
+local function checkPrint(sprite)
+    local source = [==[-- PRINT]==]
+    local canvas = love.graphics.newCanvas(192, 192)
+    local function compile(text)
+        for _, mobile in ipairs({false, true}) do
+            local valid, message = love.graphics.validateShader(mobile, text)
+            assert(valid, message)
+        end
+        return love.graphics.newShader(text)
+    end
+    local function render(shader, time)
+        shader:send("time", time)
+        love.graphics.setCanvas(canvas)
+        love.graphics.setShader(shader)
+        love.graphics.draw(sprite, 0, 0, 0, 192, 192)
+        love.graphics.setShader()
+        love.graphics.setCanvas()
+        return canvas:newImageData()
+    end
+    local shader = compile(source)
+    local first = render(shader, 0)
+    local nextFrame = render(shader, 1)
+    assert(render(shader, 0):getString() == first:getString(), "time drift in procedural texture")
+    local finer = render(compile((source:gsub("0%.75, 1%.0%);", "1.5, 1.0);"))), 0)
+    local moving, rescreened = 0, 0
+    for y = 0, 191 do
+        for x = 0, 191 do
+            local r, g, b, a = first:getPixel(x, y)
+            local rr, gg, bb = nextFrame:getPixel(x, y)
+            if y < 96 then
+                assert(r == rr and g == gg and b == bb, "time changed the sky")
+            elseif math.abs(g - gg) > 0.05 then
+                moving = moving + 1
+            end
+            assert(a == 1)
+            if math.abs(r - finer:getPixel(x, y)) > 0.05 then
+                rescreened = rescreened + 1
+            end
+        end
+    end
+    assert(moving > 300 and rescreened > 1000, "missing motion or dot-spacing change")
+    print("Screen-print motion and dot spacing passed")
+end
+
 local function check()
     local white = love.image.newImageData(1, 1)
     white:setPixel(0, 0, 1, 1, 1, 1)
@@ -156,6 +200,7 @@ local function check()
     checkLayers()
     checkSpatial()
     checkTiles()
+    checkPrint(sprite)
     local failures = 0
     for _, case in ipairs(cases) do
         local name, expected, source = unpack(case)

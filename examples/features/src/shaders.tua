@@ -43,6 +43,12 @@ local function load_tiles()
   shaders:load_shader("wave", "assets/color-tiles.glsl")
 end
 
+-- A procedural print uses the image quad for its UVs and time for its waves.
+local function load_print()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/screen-print.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -72,6 +78,7 @@ return {
   load_colors = load_colors,
   load_billboard = load_billboard,
   load_tiles = load_tiles,
+  load_print = load_print,
   update = update,
   draw = draw,
 }

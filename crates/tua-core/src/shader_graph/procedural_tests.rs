@@ -291,3 +291,32 @@ fn halftone_wire_insertion_preserves_one_sample_and_checks_the_mono_dependency()
         }
     }
 }
+
+#[test]
+fn screen_print_reopens_with_editable_density_and_exact_catalog_helpers() {
+    let source = include_str!("../../../../examples/features/src/assets/screen-print.glsl");
+    let graph = shader_graph(source, None).unwrap();
+    assert!(!graph.incomplete && !graph.truncated);
+    let operations = graph
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            n.socket?;
+            graph.nodes[n.callee?].function.as_ref()?.operation
+        })
+        .collect::<Vec<_>>();
+    for id in [
+        "gradientNoise",
+        "ripple",
+        "patternSineWaves",
+        "halftoneColor",
+    ] {
+        assert!(operations.contains(&id), "{id}");
+    }
+    let mut edit = single("float", "out");
+    edit["nodes"][0]["values"] = json!({"value":"1.5"});
+    assert_eq!(
+        apply(source, "0.75", edit).unwrap(),
+        source.replace("0.75", "1.5")
+    );
+}

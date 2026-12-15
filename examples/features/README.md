@@ -219,6 +219,11 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --print` for a moving screen-print sunset.
+Open `src/assets/screen-print.glsl` in Shader Graph. Try **Halftone Color →
+Scale** at 0.75 and 1.5. Save and rebuild to compare dot spacing. Follow
+**Ripple → Sine Waves** to change the motion of the sea.
+
 Run `tua build` and `love build --tiles` to see four rows of rotated sprites.
 Open `src/assets/color-tiles.glsl` in Shader Graph and follow **Cell Index**
 to **Random Color**. Try changing **Angle Deg** from 15 to 45, then save
