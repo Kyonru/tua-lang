@@ -162,20 +162,27 @@ history untouched. Repeat during malformed typing, recovery and M8 rapid edits.
 
 ## M2 · Typed wires and reusable operations
 
-- [ ] First expose names, direction, type and keyboard-accessible labels on
+- [x] First expose names, direction, type and keyboard-accessible labels on
   every supported socket. Test scalar math, vector constructors, split and
   combine, then shader inputs, Image sampling, matrices and stage outputs.
   Distinguish GLSL booleans from numeric masks. Support overloads explicitly.
-- [ ] Extend the M1 proposal to an acyclic chain of drafts. Resolve the whole
+- [x] Extend the M1 proposal to an acyclic chain of drafts. Resolve the whole
   reachable chain before writing. Check scope, dominance, stage, types and
   side effects. Refuse cycles, stale endpoints, cross-branch captures and
   writes that would reorder or duplicate evaluation. Bound graph depth and size.
-- [ ] Allow fan-out and named outputs. Use one scoped temporary when necessary
+- [x] Allow fan-out and named outputs. Use one scoped temporary when necessary
   and safe. Reconnect in a single patch. Disconnect to an explicit typed
   default or request a replacement. Preserve surrounding expressions.
-- [ ] Offer compatible endpoints from a port menu. Preview explicit bridge
+- [x] Offer compatible endpoints from a port menu. Preview explicit bridge
   operations for combining, scaling, sampling, mixing and compositing. Show
   recipes only as their operations become available. Keep conversions visible.
+
+**Verified workflow.** See [Connect typed sockets](../shaders.md#connect-typed-sockets).
+The catalog check compares the live server with all 74 operation and boundary
+rows. It exercises 117 input pairs plus the two authored stage returns. The
+graphics test validates desktop and GLES and samples the center pixel on the
+desktop host for each of 85 outputs, including M1 values and the sprite.
+These are default-value checks. Preset image comparisons remain in M7.
 
 **Exit test.** Wire UV through Split and Combine into Texel, share a result,
 then reconnect one consumer. Verify exact text, independent output handles
@@ -344,8 +351,10 @@ cargo test -p tua-core --lib shader_graph
 cargo test -p tua-lsp --lib shader_graph
 node --test editors/vscode/test/unit/shader-flow.test.js
 cargo test -p tua-cli --lib shaders:: -- --ignored
+cargo test -p tua-core --lib catalog_love_readback -- --ignored --nocapture
 node editors/vscode/test/shader-presets-love.js
 make extension-package
+node editors/vscode/test/shader-graph-catalog.js target/release/tua
 TUA_TEST_VSIX="$PWD/editors/vscode/tua-1.0.0-alpha.vsix" \
   TUA_REAL_SERVER_SUITE=shader-graph \
   node editors/vscode/test/real-server/run.js

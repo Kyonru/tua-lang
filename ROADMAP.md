@@ -166,7 +166,7 @@ results.
   LÖVE shader in text and graph views in VS Code. Qualify unsaved edits,
   undo and redo, macro inlining, and the existing build and package workflow.
 - Follow the [Shader Graph authoring plan](docs/plans/shader-graph-authoring.md)
-  to place nodes on the canvas, wire typed inputs, expose parameters, reuse
+  to add selection and clipboard workflows, expose parameters, expand reusable
   subgraphs and verify the behavior of each preset against Feather Studio.
   Track each workflow, node and preset in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
