@@ -304,9 +304,7 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
     await key("d");
     await count(4);
     assert.equal(await run('return document.querySelectorAll(".draft[aria-pressed=true]").length'), 2);
-    await click('.draft[aria-pressed=true] [aria-label="Discard draft"]');
-    await count(3);
-    await click('.draft[aria-pressed=true] [aria-label="Discard draft"]');
+    await key("Delete");
     await count(2);
   } finally {
     if ((await vscode.env.clipboard.readText()).startsWith('{"format":"tua.shader-graph"')) {
@@ -314,13 +312,81 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
     }
   }
   assert.equal(wave.getText(), base);
+  await run(`
+    const input = document.querySelector(".draft[data-label=Cosine] .target");
+    const edge = document.querySelector('.react-flow__edge[data-id="' + input.dataset.handleid + '"]');
+    edge.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  `);
+  await key("Delete");
+  await waitFor(() => run("return !document.querySelector('.draft[data-label=Cosine] .unlink')"), "remove draft edge");
+  await choose(".draft[data-label=Sine] .source", "Connect · Cosine", " · Angle");
+  await waitFor(() => run("return !!document.querySelector('.draft[data-label=Cosine] .unlink')"), "restore draft edge");
   await choose(".draft[data-label=Sine] .target", "Connect · time");
   await waitFor(() => run(`return !document.querySelector(".draft[data-label=Sine] .unlink").textContent.includes("Repair")`), "repair phase");
-  if (process.env.TUA_TEST_M3_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M3_SCREENSHOT);
+  if (process.env.TUA_TEST_M3_SCREENSHOT) {
+    await click(".draft[data-label=Cosine]");
+    await click("#zoom-reset");
+    await waitFor(() => run("return document.getElementById('zoom-reset').textContent === '100%'"), "draft evidence zoom");
+    await click(".draft[data-label=Sine]");
+    await run(`document.querySelector(".draft[data-label=Cosine]").dispatchEvent(
+      new MouseEvent("click", { bubbles: true, shiftKey: true }));`);
+    await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    await captureEvidence(wave, process.env.TUA_TEST_M3_SCREENSHOT);
+  }
   await choose(".draft[data-label=Cosine] .source", "Connect · Multiply", " · B");
   const connected = base.replace("0.01;", "cos(sin(time));");
   await waitFor(() => wave.getText() === connected, "copied chain connected in the other scope");
   await waitFor(() => contains(view, "cos(sin(time))"), "copied chain visible");
+  if (process.env.TUA_TEST_M3_OUTPUT) await fs.writeFile(process.env.TUA_TEST_M3_OUTPUT, wave.getText());
+  const preview = () => waitFor(() => run("return !!document.querySelector('#wire-menu[open] > ul')"), "removal preview")
+    .catch(async error => {
+      console.log("SHADER_M3_REMOVE", await run("return document.querySelector('#status').innerText"));
+      throw error;
+    });
+  await clickNode(view, "cos(sin(time))", "function_call");
+  await run(`
+    const node = document.querySelector('.node[data-label="cos(sin(time))"]');
+    const edge = document.querySelector('.react-flow__edge[data-id="' + node.dataset.node + '"]');
+    edge.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  `);
+  await key("Delete");
+  await preview();
+  assert.equal(await run('return document.querySelector("#wire-heading").textContent'), "Disconnect selection?");
+  await click("#wire-menu > button:first-of-type");
+  assert.equal(wave.getText(), connected);
+  await clickNode(view, "cos(sin(time))", "function_call");
+  const clipboard = await vscode.env.clipboard.readText();
+  await key("x");
+  await preview();
+  assert.equal(await run('return document.querySelector("#wire-menu pre").textContent'), "cos(sin(time))");
+  assert.equal(await run('return document.querySelector("#wire-menu pre:last-of-type").textContent'), "0.0");
+  await click("#wire-menu > button:first-of-type");
+  assert.equal(wave.getText(), connected);
+  assert.equal(await vscode.env.clipboard.readText(), clipboard);
+  await key("Delete");
+  await preview();
+  await click("#wire-menu > button:last-of-type");
+  const removed = base.replace("0.01;", "0.0;");
+  await waitFor(() => wave.getText() === removed && contains(view, "0.0"), "delete only the copy");
+  await undo(connected);
+  await waitFor(() => contains(view, "cos(sin(time))"), "undo restores the copy");
+  await clickNode(view, "cos(sin(time))", "function_call");
+  await run(`document.querySelector('.node[data-label="sin(time)"]').dispatchEvent(
+    new MouseEvent("click", { bubbles: true, shiftKey: true }));`);
+  try {
+    await key("x");
+    await preview();
+    await click("#wire-menu > button:last-of-type");
+    await waitFor(() => wave.getText() === removed && contains(view, "0.0"), "confirmed group cut");
+    assert.equal(JSON.parse(await vscode.env.clipboard.readText()).cards.length, 2);
+    await undo(connected);
+    await waitFor(() => contains(view, "cos(sin(time))"), "undo restores cut selection");
+  } finally {
+    if ((await vscode.env.clipboard.readText()).startsWith('{"format":"tua.shader-graph"')) {
+      await vscode.env.clipboard.writeText(clipboard);
+    }
+  }
+  console.log("SHADER_GRAPH_W13 passed group discard, cancel, safe delete, atomic Cut and undo");
   await undo(base);
   await scope(0);
   await undo(source);
@@ -560,6 +626,9 @@ async function exerciseFlow(view, wave, original, layout) {
   if (process.env.TUA_TEST_WIRE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_WIRE_OUTPUT, wave.getText());
   await waitFor(() => contains(view, "0.025"), "shared output refresh");
   await view.evaluate("Array.from(document.querySelectorAll('.unlink')).find(button => button.closest('.node').dataset.label.startsWith('sin(')).click()");
+  await waitFor(() => view.evaluate("!!document.querySelector('#wire-menu[open] > ul')"), "preview retained constant");
+  assert.equal(wave.getText(), shared.replace("20.0", "0.025"));
+  await view.evaluate("document.querySelector('#wire-menu > button:last-of-type').click()");
   await waitFor(() => wave.getText().includes("* 0.025;"), "disconnect retains current value");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");

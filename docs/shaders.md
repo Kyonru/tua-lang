@@ -91,6 +91,24 @@ Only that last connection writes GLSL. An unambiguous matching uniform can
 rebind by name and type. For a missing input, connect a replacement or
 disconnect it to accept the default. Tua checks scope again at connection time.
 
+### Remove nodes and wires
+
+Select a node, a group or a wire and press Delete or Backspace. You can also
+focus an input socket and press Delete. A draft disappears immediately and
+its downstream draft inputs return to their saved values or defaults. Draft
+changes have no document undo history.
+
+For GLSL, check the affected lines and proposed replacement before confirming.
+Disconnecting a shared scalar keeps its value. Other supported expressions
+use a typed fallback, such as `0.0` for a float. Unused simple locals can be
+removed. Tua refuses unsafe edits, including deleting the stage output,
+dropping side effects and leaving a declaration's references unresolved.
+Use the source editor for those changes.
+
+Ctrl/Cmd+X cuts a copyable selection. Canceling the preview leaves the
+clipboard and shader unchanged. Confirming applies one document edit. Undo
+restores GLSL, including the copied chain in the example above.
+
 ### Navigate the graph
 
 Scroll to zoom or choose **Fit** to see the full graph.

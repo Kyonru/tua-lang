@@ -37,6 +37,8 @@ function tools(graph, canvas, getIds, choose, move, command) {
     graph.focus();
     const bounds = graph.getBoundingClientRect();
     const start = canvas.point(event.clientX, event.clientY);
+    if (!start) return;
+    cancel?.();
     const box = document.createElement("div");
     box.className = "selection-box";
     graph.parentElement.append(box);
@@ -70,6 +72,12 @@ function tools(graph, canvas, getIds, choose, move, command) {
   }
   window.addEventListener("blur", () => { cancel?.(); release(); });
   window.addEventListener("keyup", event => { if (event.key === " ") release(); });
+  for (const [name, key] of [["copy", "c"], ["paste", "v"], ["cut", "x"]]) {
+    graph.addEventListener(name, event => {
+      if (event.target.closest("input,textarea,select,[contenteditable],.code-card")) return;
+      if (command(key)) event.preventDefault();
+    });
+  }
   graph.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.target.closest("input,select,textarea,button,.react-flow__handle,.code-card,[contenteditable]")) return;
     const key = event.key.toLowerCase();

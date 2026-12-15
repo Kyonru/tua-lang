@@ -14,7 +14,11 @@ export function socketProps(actions, node, direction, id, label, type, enabled) 
     title: name + (enabled ? " · Click or press Enter for connections" : " · Edit this expression in source"),
     onClick: open,
     onKeyDown(event) {
-      if (event.key === "Enter" || event.key === " ") {
+      if (direction === "input" && enabled && ["Delete", "Backspace"].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        actions.disconnect(id);
+      } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         open(event);
       }
@@ -61,7 +65,6 @@ export function DraftCard({ data, selected, isConnectable }) {
     onClick={event => actions.click(node, event)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter") event.currentTarget.querySelector("input, .source")?.focus();
-      else if (event.key === "Delete" || event.key === "Backspace") actions.changeDraft("discard", node);
       else actions.keyboard(event, node, index);
     }}>
     <div className="caption">Draft{op.stage !== "any" && " · " + op.stage}

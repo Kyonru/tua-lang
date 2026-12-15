@@ -626,6 +626,18 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                 did_change(&uri, &newer, 2),
                 edit(3, 1),
                 edit(4, 2),
+                request(
+                    14,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"action":"remove","selection":[node["id"]]}),
+                ),
+                request(
+                    15,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"action":"remove","selection":[node["id"]]}),
+                ),
                 request(12, "tua/shaderGraph", 2, json!({"fragment":[node["id"]]})),
                 request(13, "tua/shaderGraph", 1, json!({"fragment":[node["id"]]})),
                 request(5, "tua/shaderGraph", 2, json!({})),
@@ -684,6 +696,8 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         "0.02"
     );
     assert_eq!(response_with_id(&output, 13)["error"]["code"], -32801);
+    assert_eq!(response_with_id(&output, 14)["result"]["newText"], "0.0");
+    assert_eq!(response_with_id(&output, 15)["error"]["code"], -32801);
     assert!(response_with_id(&output, 5)["result"]
         .get("operations")
         .is_none());

@@ -53,7 +53,12 @@ impl LspServer {
                 .get("chain")
                 .filter(|_| text("action") == Some("chain"))
                 .and_then(|value| serde_json::from_value(value.clone()).ok());
+            let selection = params
+                .get("selection")
+                .filter(|_| text("action") == Some("remove"))
+                .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
             let action = match text("action") {
+                Some("remove") => selection.as_deref().map(GraphAction::Remove),
                 Some("chain") => chain.as_ref().map(GraphAction::Chain),
                 Some("disconnect") => Some(GraphAction::Disconnect),
                 Some("clear") => Some(GraphAction::Clear),

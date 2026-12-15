@@ -189,6 +189,7 @@ export function createCanvas(element, actions) {
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
+      onEdgeClick={(event, edge) => actions.edge(edge.targetHandle, event.currentTarget)}
       onConnectStart={() => {
         gestureVersion = model.version;
         gestureRevision = actions.epoch();
@@ -204,6 +205,7 @@ export function createCanvas(element, actions) {
   let model;
   let interactive;
   function render(focusNode) {
+    if (!model) return;
     const code = actions.codeCard();
     const displayed = code ? { ...model, nodes: [...model.nodes, code] } : model;
     root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);

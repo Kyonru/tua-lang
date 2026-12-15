@@ -488,7 +488,7 @@ pub(super) fn connect(
     Ok(patch)
 }
 
-pub(super) fn disconnect(source: &str, target: &GraphNode) -> Result<ShaderPatch> {
+pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {
     let socket = target
         .socket
         .filter(|s| s.input)
@@ -502,5 +502,9 @@ pub(super) fn disconnect(source: &str, target: &GraphNode) -> Result<ShaderPatch
         "bool" => "false",
         _ => return Err("Choose a replacement binding before disconnecting."),
     };
-    wires::checked_patch(source, target.bytes.clone(), value.to_owned())
+    // The complete selection is reparsed once by removal::remove.
+    Ok(ShaderPatch {
+        bytes: target.bytes.clone(),
+        new_text: value.to_owned(),
+    })
 }

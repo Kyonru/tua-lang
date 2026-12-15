@@ -6,6 +6,7 @@ const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layo
 
 const { toolbar, palette, inspector, modes } = require("./toolbar");
 const { presets } = require("./presets");
+const { remove } = require("./removal");
 const { encode, paste } = require("./fragments");
 const { Drafts } = require("./drafts");
 const VIEW = "tua.shaderGraph";
@@ -195,7 +196,7 @@ class ShaderGraphDocument {
     }));
     for (const [panel, state] of this.panels) {
       state.preview = undefined;
-      state.bridge = undefined;
+      state.bridge = state.removal = undefined;
       this.post(panel, { type: "pending", edits });
     }
     this.schedule();
@@ -385,6 +386,15 @@ class ShaderGraphDocument {
       state.preview = undefined;
       return;
     }
+    if (message.type === "cancelRemoval") {
+      if (state.removal?.request === message.token) state.removal = undefined;
+      return;
+    }
+    if (message.type === "selectionChanged") {
+      state.selection = message.selection;
+      state.removal = undefined;
+      return;
+    }
     const version = message.documentVersion;
     if (version !== this.document.version || version !== this.snapshot?.documentVersion) {
       throw new Error("The shader changed. Select the node again.");
@@ -409,9 +419,8 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, focus);
       return;
     }
-    if (message.type === "selectionChanged") {
-      state.selection = message.selection;
-      return;
+    if (["remove", "cut", "disconnect", "confirmRemoval"].includes(message.type)) {
+      return remove(this, panel, message, vscode.env.clipboard);
     }
     if (["copy", "paste", "duplicate"].includes(message.type)) {
       const text = message.type === "paste" ? await vscode.env.clipboard.readText()
@@ -459,7 +468,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message);
-    } else if (["chain", "disconnect", "clear", "sample", "preset", "replace", "reconnect", "link", "unlink", "insert", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;

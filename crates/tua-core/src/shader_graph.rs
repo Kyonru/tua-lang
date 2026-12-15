@@ -15,14 +15,15 @@ mod catalog;
 mod chain;
 mod emit;
 mod fragment;
-pub use fragment::fragment;
 pub use chain::Chain;
+pub use fragment::fragment;
 mod sockets;
 pub use catalog::operations;
 pub use sockets::Socket;
 mod macros;
 mod palette;
 mod ports;
+mod removal;
 mod wires;
 pub use palette::{Function, Operand};
 pub use ports::{Builtin, Uniform};
@@ -89,6 +90,7 @@ pub struct GraphNode {
 pub enum GraphAction<'a> {
     Chain(&'a Chain),
     Disconnect,
+    Remove(&'a [String]),
     Clear,
     ConnectDraft { operation: &'a str, value: &'a str },
     Preset(&'a str),
@@ -270,6 +272,9 @@ pub fn shader_graph_edit(
         return wires::checked_patch(source, 0..source.len(), new_text);
     }
     let graph = shader_graph(source, project)?;
+    if let GraphAction::Remove(ids) = action {
+        return removal::remove(source, &graph, ids, false);
+    }
     let node = graph
         .nodes
         .iter()
@@ -277,7 +282,8 @@ pub fn shader_graph_edit(
         .ok_or("The selected shader node has changed.")?;
     let new_text = match action {
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
-        GraphAction::Disconnect => return chain::disconnect(source, node),
+        GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
+        GraphAction::Remove(_) => unreachable!(),
         GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
         GraphAction::ConnectDraft { operation, value } => {
             return palette::connect_draft(source, &graph, node, operation, value);

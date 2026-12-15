@@ -22,9 +22,15 @@ let code;
 let selected;
 let selection = new Set();
 let selectionRevision = 0;
+let selectedEdge;
 const { tools, modified } = require("./selection");
 
 function setSelection(ids) {
+  if (selectedEdge) {
+    send("selectionChanged", { selection: ++selectionRevision });
+    selectedEdge = undefined;
+    graph.querySelector(".picked-wire")?.classList.remove("picked-wire");
+  }
   if (!selectionRevision || ids.length !== selection.size || ids.some(id => !selection.has(id))) {
     send("selectionChanged", { selection: ++selectionRevision });
   }
@@ -309,14 +315,21 @@ function connect(from, id, output, bridge) {
   send(scalar ? "link" : "chain", { id, ...args, bridge });
 }
 
+function disconnect(id) {
+  const input = sockets.inputs.get(id);
+  if (input?.node.op) {
+    if (input.node.links[input.port.id]) changeDraft("unwireDraft", input.node, { input: input.port.id });
+    else report("This draft input is already disconnected.");
+  } else if (controls.nodes.some(n => n.id === id)) {
+    send("disconnect", { id, epoch: controls.epoch, selection: selectionRevision });
+  } else report("This connection represents source structure. Edit its GLSL instead.");
+}
+
 function portMenu(owner, direction, id, title) {
   if (pending || controls.incomplete || controls.truncated) return;
   menu.choose({
     owner, direction, id, title, index: sockets, nodes: controls.nodes, connect,
-    disconnect(input) {
-      if (input.node.op) changeDraft("unwireDraft", input.node, { input: input.port.id });
-      else send(input.node.wire?.binding != null ? "unlink" : "disconnect", { id });
-    },
+    disconnect: () => disconnect(id),
     insert(op, port, input, output) {
       const point = canvas.beside(owner) || canvas.point();
       if (!point) return;
@@ -345,12 +358,19 @@ const canvas = createCanvas(graph, {
     if (!pending && version === controls.documentVersion) send("replace", { id, text, documentVersion: version });
   },
   unlink(id, version) {
-    if (!pending && version === controls.documentVersion) send("unlink", { id, documentVersion: version });
+    if (!pending && version === controls.documentVersion) disconnect(id);
   },
   source: node => send("source", { id: node.id }),
   valid: validConnection,
   epoch: () => controls.epoch,
-  portMenu,
+  portMenu, disconnect,
+  edge(id, element) {
+    choose([]);
+    selectedEdge = id;
+    send("selectionChanged", { selection: ++selectionRevision });
+    element?.classList.add("picked-wire");
+    report("Wire selected · Delete to disconnect");
+  },
   connect(from, id, version, epoch, output) {
     if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
   },
@@ -370,8 +390,12 @@ const canvas = createCanvas(graph, {
 });
 
 function command(key) {
-  const type = { c: "copy", v: "paste", d: "duplicate" }[key];
+  const type = { c: "copy", v: "paste", d: "duplicate", x: "cut", delete: "remove", backspace: "remove" }[key];
   if (!type || pending) return false;
+  if (selectedEdge && type === "remove") {
+    disconnect(selectedEdge);
+    return true;
+  }
   const items = canvas.items().filter(n => selection.has(n.id)).map(n => ({ id: n.id, ...n.position }));
   send(type, { items, selection: selectionRevision, epoch: controls.epoch, center: canvas.point(), scope: controls.scope });
   return true;
@@ -446,6 +470,12 @@ window.addEventListener("message", ({ data }) => {
   switch (data.type) {
     case "catalog":
       require("./palette").configure(data.operations);
+      break;
+    case "removalPreview":
+      if (!pending && controls.documentVersion === data.documentVersion && data.epoch === controls.epoch) {
+        menu.removal(data, token => send("confirmRemoval", { token, documentVersion: data.documentVersion }),
+          token => send("cancelRemoval", { token }));
+      }
       break;
     case "bridgePreview":
       if (!pending && controls.documentVersion === data.documentVersion) {

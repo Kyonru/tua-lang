@@ -51,16 +51,7 @@ class Drafts {
     const input = op.inputs.find(p => p.id === message.input);
     switch (message.type) {
       case "discard":
-        this.items.delete(card.id);
-        for (const other of this.items.values()) {
-          for (const [id, link] of Object.entries(other.links)) {
-            if (link.from === card.id) {
-              delete other.links[id];
-              other.revision++;
-            }
-          }
-        }
-        break;
+        return this.discard([card.id]);
       case "moveDraft":
         card.position = point(message);
         break;
@@ -75,6 +66,20 @@ class Drafts {
       default: throw Error("Unknown draft action.");
     }
     card.revision++;
+    this.epoch++;
+  }
+
+  discard(ids) {
+    const removed = new Set(ids);
+    for (const id of removed) this.items.delete(id);
+    for (const other of this.items.values()) {
+      for (const [input, link] of Object.entries(other.links)) {
+        if (removed.has(link.from)) {
+          delete other.links[input];
+          other.revision++;
+        }
+      }
+    }
     this.epoch++;
   }
 

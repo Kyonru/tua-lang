@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Preview Shader Graph deletions, cuts and disconnections before editing GLSL.
+  Delete draft selections and wires directly.
+
 - Copy and duplicate wired Shader Graph selections as drafts. Repair missing
   inputs when moving operations between functions or shaders.
 

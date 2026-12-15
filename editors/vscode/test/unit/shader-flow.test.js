@@ -316,3 +316,46 @@ test("fragment paste remaps internal IDs, rebinds uniforms and rejects invalid d
     assert.deepEqual([drafts.items.size, drafts.next, drafts.epoch], before);
   }
 });
+
+test("Cut confirms once and rolls back the text clipboard on rejected edits or stale selections", async () => {
+  const { remove } = require("../../src/shader-graph/removal");
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", inputs: [], outputs: [{ id: "out" }] }]);
+  const id = drafts.change({ type: "place", operation: "sin", x: 0, y: 0 });
+  let contents = "prior";
+  const clipboard = {
+    readText: async () => contents,
+    writeText: async text => { contents = text; },
+  };
+  const panel = {};
+  const state = { selection: 5 };
+  const client = { sendRequest: async () => ({ documentVersion: 7, oldText: "0.5", newText: "0.0" }) };
+  let posted;
+  const graph = {
+    drafts, panels: new Map([[panel, state]]), document: { version: 7 },
+    params: () => ({}), getClient: () => client,
+    fragment: async () => "fragment",
+    currentNodes: [{ id: "a", range: { start: { line: 0 } }, label: "0.5" }],
+    post: (_, data) => { posted = data; },
+    apply: async () => { throw Error("Edit rejected"); },
+  };
+  const start = () => remove(graph, panel, { type: "cut", items: [{ id: "a" }, { id }],
+    documentVersion: 7, epoch: drafts.epoch, selection: state.selection }, clipboard);
+  const confirm = () => remove(graph, panel, { type: "confirmRemoval", token: posted.token }, clipboard);
+  await start();
+  assert.equal(contents, "prior");
+  await assert.rejects(confirm(), /rejected/);
+  assert.equal(contents, "prior");
+  assert(drafts.items.has(id));
+  await assert.rejects(confirm(), /Preview/);
+  await start();
+  state.selection++;
+  await assert.rejects(confirm(), /changed/);
+  assert.equal(contents, "prior");
+  assert(drafts.items.has(id));
+  await start();
+  clipboard.writeText = async () => { throw Error("Clipboard unavailable"); };
+  await assert.rejects(confirm(), /Clipboard unavailable/);
+  assert(drafts.items.has(id));
+});

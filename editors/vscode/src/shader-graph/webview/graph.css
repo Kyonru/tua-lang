@@ -646,3 +646,8 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   font-size: 12px;
 }
 #selection-actions kbd { font: inherit; font-size: 11px; color: var(--vscode-descriptionForeground); }
+#graph .picked-wire .react-flow__edge-path {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 4;
+}
+#wire-menu > ul { padding-left: 20px; overflow-wrap: anywhere; max-height: 18vh; overflow: auto; }

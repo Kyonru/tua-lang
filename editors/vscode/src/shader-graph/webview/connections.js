@@ -84,6 +84,20 @@ function createMenu() {
   }
   return {
     close() { if (dialog.open) dialog.close(); },
+    removal({ action, references, drafts, oldText, newText, token }, confirm, cancel) {
+      const verb = action === "cut" ? "Cut" : action === "disconnect" ? "Disconnect" : "Delete";
+      open(verb + " selection?");
+      const list = element("ul", "");
+      for (const reference of references) list.append(element("li", reference));
+      dialog.append(list);
+      if (drafts) dialog.append(element("p", "Also discard " + drafts + " draft(s). Undo restores GLSL only."));
+      let accepted = false;
+      dialog.addEventListener("close", () => { if (!accepted) cancel(token); }, { once: true });
+      dialog.append(element("h3", "Current GLSL"), element("pre", oldText),
+        element("h3", newText ? "Replacement GLSL" : "Remove declaration"), element("pre", newText),
+        button("Cancel", () => {}), button(verb, () => { accepted = true; confirm(token); }));
+      dialog.querySelector("button").focus();
+    },
     preview({ oldText, newText, token }, confirm) {
       open("Preview connection");
       dialog.append(element("h3", "Current GLSL"), element("pre", oldText),

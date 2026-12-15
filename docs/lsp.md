@@ -979,10 +979,11 @@ the operation catalog once with `includeOperations`. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
 portable typed operations, internal links and external inputs for copying. The server proposes
 versioned patches for typed draft chains, named output channels, explicit
-bridges, disconnection, connecting a scalar draft to a float
+bridges, disconnection, removing a selection, connecting a scalar draft to a float
 literal, clearing the shader, palette insertion, subgraph extraction,
 whole-shader presets, and wrapping one texture sample. VS Code applies each
-patch to the open GLSL document. See [the Shader Graph walkthrough](shaders.md#edit-a-shader-in-shader-graph).
+patch to the open GLSL document. Cut, Delete and authored wire removal preview
+the replacement first. A change to the selection or document invalidates the preview. See [the Shader Graph walkthrough](shaders.md#edit-a-shader-in-shader-graph).
 
 ### Shader uniform editing
 

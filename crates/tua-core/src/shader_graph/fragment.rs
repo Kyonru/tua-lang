@@ -149,7 +149,13 @@ pub fn fragment(
             card.values.insert("value".into(), text(n).into());
         }
         for (port, &arg) in op.inputs.iter().zip(args) {
-            let input = &nodes[arg];
+            // Compact projection hides single-child parentheses. Preserve the
+            // wire to the visible operation on the other side of that wrapper.
+            let mut index = arg;
+            while nodes[index].kind == "parenthesized_expression" && children[index].len() == 1 {
+                index = children[index][0];
+            }
+            let input = &nodes[index];
             let s = input
                 .socket
                 .filter(|s| s.ty == port.ty)
@@ -217,7 +223,7 @@ mod tests {
     #[test]
     fn fragment_preserves_internal_edges_literals_and_external_identity() {
         let source =
-            "extern number time; float f(float phase) {return mix(sin(phase),cos(time),0.4);}";
+            "extern number time; float f(float phase) {return mix((sin(phase)),cos(time),0.4);}";
         let graph = shader_graph(source, None).unwrap();
         let ids: Vec<_> = graph
             .nodes
