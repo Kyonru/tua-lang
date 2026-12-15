@@ -321,9 +321,10 @@ class ShaderGraphDocument {
     }
   }
 
-  publishDrafts(origin, focus, selection) {
+  publishDrafts(origin, focus, selection, previewOutput) {
     for (const panel of this.panels.keys()) {
       this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
+        previewOutput: panel === origin ? previewOutput : undefined,
         selection: panel === origin ? selection : undefined, focus: panel === origin ? focus : undefined });
     }
   }
@@ -485,7 +486,7 @@ class ShaderGraphDocument {
     }
     if (["place", "moveDraft", "editDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
-      if (message.attach) this.drafts.check(message.epoch);
+      if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
       const focus = message.type === "wireDraft"
         ? this.drafts.wire(message, this.currentNodes) : this.drafts.change(message);
       if (focus && message.attach) {
@@ -499,7 +500,7 @@ class ShaderGraphDocument {
           throw error;
         }
       }
-      this.publishDrafts(panel, focus);
+      this.publishDrafts(panel, focus, undefined, message.previewOutput);
       return;
     }
     if (["remove", "cut", "disconnect", "confirmRemoval"].includes(message.type)) {
@@ -590,7 +591,7 @@ class ShaderGraphDocument {
         const before = restore && this.document.getText();
         const expected = restore && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
         await this.apply(panel, patch);
-        if (chain) {
+        if (chain && (move || message.operation == null)) {
           if (move) this.drafts.bypass(move);
           if (restore && this.document.version === version + 1 && this.document.getText() === expected) {
             if (this.snapshot?.documentVersion === this.document.version) restore(this.currentNodes, this.document.version);

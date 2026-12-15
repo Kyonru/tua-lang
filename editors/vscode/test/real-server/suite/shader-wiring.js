@@ -133,6 +133,10 @@ async function pointerTools(view) {
           await frames();
         }
         await wait("!!document.querySelector('.placement-ghost')", "show the input placement for " + from);
+      } else if (to.includes(".target") || to.includes(".port")) {
+        const highlighted = "!!document.querySelector('.target.input-drop-ready.input-drop-target')";
+        if (compatible) await wait(highlighted, "highlight input for " + from);
+        else assert(!await run("return " + highlighted), "reject incompatible socket");
       } else if (compatible) {
         await wait("document.querySelector(" + JSON.stringify(to) + ")?.classList.contains('wire-drop-target')", "highlight wire for " + from);
       } else {
@@ -629,6 +633,59 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
     await click("#fit");
     assert.deepEqual(await rows(), [["color", "vec4"], ["texture", "Image"], ["texture_coords", "vec2"],
       ["screen_coords", "vec2"], ["time", "number"]]);
+    const output = ".node[data-boundary=pixel] .target.connectable";
+    const binding = name => '[data-item][data-binding="' + name + '"]';
+    const sample = shader.replace("return color;", "return Texel(texture, texture_coords);");
+    const previous = wave.version;
+    await paletteDrop(binding("time"), output, false);
+    assert.equal(wave.version, previous, "a scalar cannot replace the fragment color");
+    await paletteDrop("[data-item=sampleTexture]", output);
+    await waitFor(() => wave.getText() === sample && contains(view, "Texel(texture, texture_coords)"), "sample into fragment color");
+    await click("#fit");
+    await paletteDrop(binding("screen_coords"), '.node[data-builtin=Texel] .target[data-glsl=vec2]');
+    const screen = sample.replace("Texel(texture, texture_coords)", "Texel(texture, screen_coords)");
+    await waitFor(() => wave.getText() === screen && contains(view, "Texel(texture, screen_coords)"), "change only UV");
+    await screenshot("input-drop");
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === sample && contains(view, "Texel(texture, texture_coords)"), "undo one socket change");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === shader && contains(view, "return color;"), "undo sample");
+    await click("#fit");
+    await paletteDrop("[data-item=sampleTexture]", ".react-flow__pane");
+    await wait("!!document.querySelector('.draft .target[data-glsl=Image]')", "place a Sample Texture draft");
+    if (await run("return document.querySelector('#palette').hidden")) await click("#show-palette");
+    await click("#fit");
+    const draftVersion = wave.version;
+    await paletteDrop(binding("texture"), ".draft .target[data-glsl=Image]");
+    await wait(`!!document.querySelector('.node[data-label="Image texture"] .source')`, "reveal hidden texture");
+    await click("#fit");
+    await paletteDrop(binding("texture_coords"), ".draft .target[data-glsl=vec2]");
+    await wait("document.querySelectorAll('.draft .unlink').length === 2", "connect both sample inputs");
+    await click("#fit");
+    await screenshot("draft-input");
+    assert.equal(wave.version, draftVersion);
+    assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+    await click(".draft [aria-label='Discard draft']");
+    await wait("!document.querySelector('.draft')", "discard sample");
+    await click("#fit");
+    await paletteDrop("[data-item=preview]", ".react-flow__pane");
+    await wait("!!document.querySelector('.code-card .target')", "place preview");
+    await click("#fit");
+    await paletteDrop(binding("texture"), ".code-card .target");
+    await wait("document.querySelector('.code-card pre')?.textContent === 'texture'", "preview a hidden input");
+    await click("#fit");
+    await paletteDrop("[data-item=screenSize]", ".code-card .target");
+    await wait("!!document.querySelector('#wire-menu[open] section button')", "choose Screen Size channel");
+    await click("#wire-menu section button");
+    await wait("document.querySelector('.code-card pre')?.textContent === 'love_ScreenSize.x'", "preview Width");
+    await click("#fit");
+    await click(".code-card [aria-label='Remove preview']");
+    await click(".draft [aria-label='Discard draft']");
+    await wait("!document.querySelector('.draft, .code-card')", "clear preview");
+    assert.equal(wave.version, draftVersion, "preview drops leave GLSL untouched");
+    await click("#fit");
+    console.log("SHADER_GRAPH_INPUT_DROP passed direct sample, parameter replacement, draft inputs, incompatible type and undo");
     const version = wave.version;
     await drop("screen_coords", '.node[data-label="vec2 screen_coords"]');
     await drop("texture", '.node[data-label="Image texture"]');
@@ -661,6 +718,33 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
     `);
     await replace(wave, "return color;", "return vec4(0.5);");
     await waitFor(() => contains(view, "vec4(0.5)"), "editable scalar after rename");
+    const scalar = '.node[data-label="vec4(0.5)"] .target[data-glsl=float]';
+    const originalScalar = wave.getText();
+    const connected = originalScalar.replace("vec4(0.5)", "vec4(elapsed)");
+    await click("#fit");
+    await paletteDrop(binding("elapsed"), scalar);
+    await waitFor(() => wave.getText() === connected && contains(view, "vec4(elapsed)"), "extern replaces one scalar");
+    await click("#fit");
+    const sine = connected.replace("vec4(elapsed)", "vec4(sin(elapsed))");
+    await paletteDrop("[data-item=sin]", '.node[data-label="vec4(elapsed)"] .target[data-glsl=float]');
+    await waitFor(() => wave.getText() === sine && contains(view, "sin(elapsed)"), "preserve operand under Sine");
+    await click("#fit");
+    await paletteDrop(binding("screen_coords"), '.node[data-label="sin(elapsed)"] .port span');
+    await wait("!!document.querySelector('#wire-menu[open] section button')", "choose a coordinate");
+    assert.equal(wave.getText(), sine, "no edit before choosing an output");
+    assert.deepEqual(await run("return [...document.querySelectorAll('#wire-menu section button')].map(b => b.textContent)"),
+      ["X · float", "Y · float"]);
+    await click("#wire-menu section button");
+    const channel = sine.replace("sin(elapsed)", "sin(screen_coords.x)");
+    await waitFor(() => wave.getText() === channel && contains(view, "sin(screen_coords.x)"), "choose X on a scalar input");
+    await screenshot("choose-channel");
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (const text of [sine, connected, originalScalar]) {
+      await vscode.commands.executeCommand("undo");
+      await waitFor(() => wave.getText() === text, "undo one palette drop");
+    }
+    await waitFor(() => contains(view, "vec4(0.5)"), "restore scalar after palette edits");
+    console.log("SHADER_GRAPH_INPUT_CHANNEL passed extern, Sine, X/Y selection, input label and independent undo");
     await run(`
       const search = document.querySelector("#search-nodes");
       search.value = "extern elapsed";

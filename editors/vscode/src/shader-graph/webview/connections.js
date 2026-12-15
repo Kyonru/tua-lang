@@ -110,6 +110,15 @@ function createMenu() {
         button("Cancel", () => {}), button("Apply connection", () => confirm(token)));
       dialog.querySelector("button").focus();
     },
+    outputs(title, ports, choose) {
+      open("Connect " + title);
+      const list = element("section", "");
+      for (const port of ports) {
+        list.append(button((port.label || port.id) + " · " + port.type, () => choose(port)));
+      }
+      dialog.append(list, button("Cancel", () => {}));
+      list.firstChild.focus();
+    },
     choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes }) {
       const input = direction === "input" && index.inputs.get(id);
       const output = direction === "output" && index.outputs.get(owner + ":" + id);

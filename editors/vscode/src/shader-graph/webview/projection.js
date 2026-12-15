@@ -2,6 +2,7 @@
 
 // Fixed port coordinates allow offscreen wires to render before the card mounts.
 const { sourceOutputs } = require("../drafts");
+const { parameterOutputs } = require("./shader-parameters");
 const { presets } = require("../presets");
 const templates = new Map(presets.map(preset => [preset.symbol, preset]));
 const width = 176;
@@ -139,7 +140,8 @@ function foldableTypes(nodes, layout, collapsed) {
 }
 
 // Keep the original indices for the LSP and the exact destination of each wire.
-function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope, expandedInputs = new Set() }) {
+function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope,
+  expandedInputs = new Set(), receivers = new Map(), draftNodes = [] }) {
   const collapsed = new Set(layout.collapsed);
   const visible = [];
   const byIndex = new Map();
@@ -154,7 +156,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   const types = syntax ? undefined : foldableTypes(nodes, layout, collapsed);
   const hasCode = nodes.some(node => node.kind !== "comment");
   for (const [index, node] of nodes.entries()) {
-    if (!syntax && focus && node.uniform && layout.positions[node.key] && index < scope
+    if (!syntax && focus && node.uniform && (layout.positions[node.key] || receivers.has(node.id)) && index < scope
         && !node.uniform.shadowed.includes(scope)) imports.add(index);
     if (!syntax && focus && node.uniformSource != null && node.start >= focus.start && node.end <= focus.end) {
       imports.add(node.uniformSource);
@@ -167,10 +169,11 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
       // Keep ordinary stage reads compact until the user places their
       // declaration. Coordinate cards already share X and Y by default.
-      if (node.socket.type !== "vec2" && !layout.positions[node.key]) return;
+      const needed = layout.positions[node.key] || receivers.has(node.id);
+      if (node.socket.type !== "vec2" && !needed) return;
       const owner = byIndex.get(node.socket.owner);
       const port = owner?.node.function?.ports[node.parameterIndex];
-      if (!port || (owner.collapsed && !layout.positions[node.key])) return;
+      if (!port || !owner || (owner.collapsed && !needed)) return;
       const entry = { node, title: port.name, category: "Input", family: "Input · " + port.type,
         sourceIndex: index, children: [], depth: 1, documentVersion, coordinate: true,
         aliases: [], expanded: expandedInputs.has(node.key || node.id) };
@@ -505,8 +508,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   }
   for (const entry of visible) {
     if (!entry.love && !entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
-    entry.outputs = entry.love?.outputs || sourceOutputs(entry.node);
-    if (entry.coordinate) entry.outputs = entry.outputs.filter(p => p.id === "out" || p.type === "float");
+    entry.outputs = entry.coordinate ? parameterOutputs(entry.node) : entry.love?.outputs || sourceOutputs(entry.node);
     if (entry.split || entry.coordinate) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
@@ -568,12 +570,19 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   for (const entry of coordinates.values()) {
     const owner = byIndex.get(entry.node.socket.owner);
     const automatic = entry.node.socket.type === "vec2" && (entry.anchor || entry.aliases.length);
-    if (!automatic && !layout.positions[entry.node.key]) continue;
+    const receiver = !layout.positions[entry.node.key] && receivers.get(entry.node.id);
+    if (!automatic && !receiver && !layout.positions[entry.node.key]) continue;
     const first = owner.children[0] || owner;
     const target = { position: first.origin, data: first };
     entry.origin = automatic ? inputPosition(flowNodes, target, undefined, entry.height)
       : { x: first.origin.x - width - 60, y: first.origin.y };
-    flowNodes.push(card(entry));
+    const item = card(entry);
+    // Keep the canonical origin for a later manual drag, even while the
+    // transient card is positioned beside its draft or preview receiver.
+    if (!automatic && receiver) {
+      item.position = inputPosition([...flowNodes, ...draftNodes], receiver, undefined, entry.height);
+    }
+    flowNodes.push(item);
   }
   for (const entry of splits) {
     const { owner, input, operand } = entry.destination || {};

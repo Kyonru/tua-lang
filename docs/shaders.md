@@ -223,11 +223,22 @@ its existing card or reveals an unused input. It keeps the declaration and
 its wires intact. In a project, positions use the optional layout file.
 Loose shaders keep placements while the document is open.
 
-Try this with `examples/features/src/assets/wave.glsl`. Drag `texture` and
-`texture_coords` from **Shader Parameters**. Connect their **Image** and
-**vec2** outputs to **Texture** and **UV** on a **Sample Texture** draft.
-Connect its **RGBA** output to **Fragment Output → Color** to replace the
-wave with a direct sample. Undo to restore the wave.
+To connect in one gesture, drag a row onto a highlighted input socket or
+its label. Try this in `examples/features/src/assets/wave.glsl` by dropping
+`screen_coords` on **Texel → UV**. Only that argument changes. Undo once
+to restore `uv`. A vector supplies its full value to a matching vector input.
+For a float input, choose a channel such as **X** or **Y**. Press **Escape**
+to cancel the choice.
+
+You can also drop **Sample Texture** straight onto **Fragment Output → Color**.
+It uses the shader's image and texture coordinates. Drop **Sine** on a float
+input to wrap its current GLSL value in `sin(…)`. Constants and LÖVE inputs
+replace the selected value. Incompatible drops leave the shader unchanged.
+
+To build a chain first, drop **Sample Texture** on empty canvas. Drop
+`texture` and `texture_coords` directly onto its **Texture** and **UV**
+inputs. The draft shows both wires without editing GLSL. Connect **RGBA**
+to **Fragment Output → Color** to apply the chain in one undo step.
 
 The full graph lists typed `effect` and `position` inputs and global bindings.
 Focus a helper in **Subgraphs** to see its own inputs and available globals.

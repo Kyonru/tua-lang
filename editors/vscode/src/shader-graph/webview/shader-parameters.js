@@ -1,9 +1,21 @@
 "use strict";
 
+const { sourceOutputs } = require("../drafts");
+
 const typedUniforms = new Set(["Image", "vec2", "vec3", "vec4", "mat3", "mat4", "bool", "int", "uint"]);
 
 function uniformOutput(uniform) {
   return uniform?.connectable || typedUniforms.has(uniform?.type);
+}
+
+// Stage cards expose the full value and its individual components.
+// Helper inputs and uniforms have one output on the compact canvas.
+function parameterOutputs(node) {
+  const ports = sourceOutputs(node);
+  if (node.kind === "parameter_declaration" && node.socket?.stage !== "helper") {
+    return ports.filter(port => port.id === "out" || port.type === "float");
+  }
+  return ports.slice(0, 1);
 }
 
 // Each row refers to an authored declaration in this snapshot. Never add a
@@ -38,4 +50,4 @@ function row(id, { name, type }, owner) {
   return ["parameter:" + id, name, type, { parameter: true, type, owner }];
 }
 
-module.exports = { parameterRows, uniformOutput };
+module.exports = { parameterRows, parameterOutputs, uniformOutput };

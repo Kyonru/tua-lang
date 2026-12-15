@@ -1,5 +1,6 @@
 "use strict";
 
+const { paletteSource, inputChoices } = require("./palette-inputs");
 const { parameterRows } = require("./shader-parameters");
 const { presets } = require("../presets");
 const { operations } = require("./cards");
@@ -109,7 +110,7 @@ function paletteGroups(helpers, filter, parameters = []) {
   return groups;
 }
 
-function createPalette(graph, getState, send, report, point, place, wireDrops) {
+function createPalette(graph, getState, send, report, point, place, wireDrops, connectInput) {
   const panel = document.getElementById("palette");
   const toggle = document.getElementById("show-palette");
   const search = document.getElementById("search-nodes");
@@ -262,7 +263,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
         if (info?.parameter) {
           row.dataset.binding = name;
           if (info.owner === "extern" || info.owner === "uniform") row.dataset.stage = info.owner;
-          row.title = name + " · " + info.type + " · " + info.owner + " · Place existing input on canvas";
+          row.title = name + " · " + info.type + " · " + info.owner + " · Drop on an input or empty canvas";
           row.setAttribute("aria-label", row.title);
         } else if (op?.category === "LÖVE Inputs" && op.stage !== "any") {
           row.dataset.stage = op.stage;
@@ -273,7 +274,14 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
         row.addEventListener("click", () => canAdd && !targeted
           ? add(key, documentVersion) : use(key, selected, documentVersion));
         row.addEventListener("dragstart", event => {
-          drag = { key, version: documentVersion, name, wire: key === "preview" || !!wireType };
+          const state = getState();
+          const source = paletteSource(key, info, op, nodes);
+          drag = { key, version: documentVersion, epoch: state.epoch, scope, name, source, wire: key === "preview" || !!wireType };
+          if (source && state.sockets) {
+            for (const el of graph.querySelectorAll(".target.connectable")) {
+              if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
+            }
+          }
           if (drag.wire) wireDrops.begin(info || op);
           event.dataTransfer.effectAllowed = "copy";
           event.dataTransfer.setData("text/x-tua-shader-node", key);
@@ -320,14 +328,44 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
         ? "Drop an effect on a Texel node."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
-          : "Drop on a matching wire or empty canvas. Use + to add at center.";
+          : "Drop on a matching input, wire or empty canvas.";
+  }
+
+  function choices(item, id, state = getState()) {
+    if (state.pending || state.incomplete || state.truncated || item.version !== state.documentVersion
+        || item.epoch !== state.epoch || item.scope !== state.scope) return [];
+    return inputChoices(item.source, state.sockets?.inputs.get(id));
+  }
+
+  function inputAt(event) {
+    if (!drag.source) return;
+    const el = event.target.closest(".react-flow__handle.target, [data-drop-input]");
+    if (!el) return;
+    const id = el.dataset.handleid || el.dataset.dropInput;
+    const handle = el.matches(".target") ? el : el.previousElementSibling;
+    const ports = handle?.matches(".target.connectable") ? choices(drag, id) : [];
+    return { id, handle, ports };
+  }
+
+  function clearInput() {
+    drag?.highlight?.classList.remove("input-drop-target");
+    if (drag) drag.highlight = undefined;
   }
 
   function endDrag() {
+    clearInput();
+    for (const el of graph.querySelectorAll(".input-drop-ready")) el.classList.remove("input-drop-ready");
     if (drag?.wire) wireDrops.end();
     drag = undefined;
     ghost.remove();
     for (const card of graph.querySelectorAll(".drop-ready")) card.classList.remove("drop-ready");
+  }
+
+  function showGhost(event, text) {
+    ghost.textContent = text;
+    ghost.style.left = event.clientX + 10 + "px";
+    ghost.style.top = event.clientY + 12 + "px";
+    if (!ghost.isConnected) document.body.append(ghost);
   }
 
   function onPane(event) {
@@ -352,6 +390,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
   graph.addEventListener("dragleave", event => {
     if (!graph.contains(event.relatedTarget)) {
       ghost.remove();
+      clearInput();
       if (drag?.wire) wireDrops.clear();
     }
   });
@@ -359,21 +398,37 @@ function createPalette(graph, getState, send, report, point, place, wireDrops) {
   graph.addEventListener("dragover", event => {
     if (!drag) return;
     event.preventDefault();
+    const input = inputAt(event);
+    if (drag.highlight !== input?.handle || !input?.ports.length) clearInput();
+    if (input) {
+      if (drag.wire) wireDrops.clear();
+      event.dataTransfer.dropEffect = input.ports.length ? "copy" : "none";
+      if (!input.ports.length) return ghost.remove();
+      drag.highlight = input.handle;
+      input.handle.classList.add("input-drop-target");
+      const action = input.ports.length > 1 ? "Choose output · " : "Connect ";
+      return showGhost(event, action + drag.name + " → " + input.handle.getAttribute("aria-label").split(" · ")[0]);
+    }
     const wire = drag.wire && wireDrops.move(event);
     const free = wire || onPane(event) && (canPlace(drag.key) || drag.key.startsWith("call:"));
     event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
-    if (free) {
-      ghost.textContent = wire ? "Insert " + drag.name + " · " + wire.source.port.type : "+ " + drag.name;
-      ghost.style.left = event.clientX + 10 + "px";
-      ghost.style.top = event.clientY + 12 + "px";
-      document.body.append(ghost);
-    } else ghost.remove();
+    if (free) showGhost(event, wire ? "Insert " + drag.name + " · " + wire.source.port.type : "+ " + drag.name);
+    else ghost.remove();
   });
   graph.addEventListener("drop", event => {
     if (!drag) return;
     event.preventDefault();
     const { key, version } = drag;
     const valid = event.dataTransfer.getData("text/x-tua-shader-node") === key;
+    const input = inputAt(event);
+    if (input) {
+      const item = drag;
+      endDrag();
+      if (valid && input.ports.length) {
+        connectInput(item, input.id, input.ports, port => choices(item, input.id).some(p => p.id === port.id));
+      }
+      return;
+    }
     const placeNormally = valid && (!drag.wire || wireDrops.finish(event) === "move");
     endDrag();
     if (!placeNormally) return;

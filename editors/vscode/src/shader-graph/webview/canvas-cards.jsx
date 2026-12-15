@@ -83,7 +83,7 @@ export function DraftCard({ data, selected, isConnectable }) {
           data-input={port.id} style={{ top }} isConnectable={isConnectable}
           className={from && actions.valid(from, id, documentVersion, undefined, output) ? "compatible" : ""}
           {...socketProps(actions, node, "input", id, port.label, port.type, isConnectable)} />}
-        <div className="port" style={{ top }}>
+        <div className="port" data-drop-input={op.constant ? undefined : id} style={{ top }}>
           <span>{port.label}</span>
           {link ? <button className="unlink nodrag" aria-label={"Disconnect " + port.label}
             title={link.missing ? "Repair " + link.missing + " or restore the default" : "Disconnect " + port.label}

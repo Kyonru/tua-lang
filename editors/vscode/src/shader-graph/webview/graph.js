@@ -22,6 +22,7 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { operationDrop } = require("./palette-inputs");
 const { wireDrop } = require("./wire-drop");
 let code;
 let previewSequence = 0;
@@ -157,8 +158,34 @@ const wireDrops = wireDrop(graph, () => {
 });
 
 const palette = require("./palette").createPalette(graph,
-  () => ({ ...controls, selected, pending, selection, subgraphs }), send, report,
-  (x, y) => canvas.point(x, y), place, wireDrops);
+  () => ({ ...controls, selected, pending, selection, subgraphs, sockets }), send, report,
+  (x, y) => canvas.point(x, y), place, wireDrops, connectInput);
+
+function connectInput(item, id, ports, current) {
+  function apply(port) {
+    if (!current(port)) return report("The input changed. Drop again.");
+    const input = sockets.inputs.get(id);
+    const { source, epoch } = item;
+    if (source.helper) return send("insertWire", { id, text: item.key, epoch });
+    const op = source.node.op;
+    if (!op) {
+      connectSource({ ...source, port }, input);
+      if (input.preview) render();
+      return;
+    }
+    let position;
+    if (input.node?.op || input.preview) {
+      const items = canvas.items();
+      const receiver = input.preview ? { position: code.position, data: {} } : items.find(n => n.id === input.node.id);
+      if (!receiver) return;
+      position = inputPosition(items, receiver, id, placementHeight(op, draftHeight(op)), op.outputs.length > 1);
+    }
+    const { type, ...args } = operationDrop(op, port, input, epoch, position);
+    send(type, args);
+  }
+  if (ports.length === 1) apply(ports[0]);
+  else menu.outputs(item.name, ports, apply);
+}
 
 function place(operation, position, version, centered = false) {
   if (!position || pending || version !== controls.documentVersion) return;
@@ -272,7 +299,7 @@ function withPreview(model) {
           canvas.refreshPreview();
         },
         collapse() { code.collapsed = !code.collapsed; canvas.refreshPreview(); },
-        close() { code = undefined; menu.close(); canvas.refreshPreview(); },
+        close() { code = undefined; menu.close(); render(); },
       },
     },
   };
@@ -422,8 +449,22 @@ function render(reveal, changingScope = false, placed) {
   const oldKind = selected?.kind;
   attachDiagnostics();
   updateScope(reveal);
-  const projection = projectFlow(controls);
-  for (const card of controls.drafts) projection.nodes.push(draftNode(card, projection.nodes.length, controls.documentVersion));
+  // A draft or preview can be the first use of an otherwise hidden parameter.
+  // Reveal it only while connected, without creating a layout entry.
+  const drafts = controls.drafts.map(card => draftNode(card, 0, controls.documentVersion));
+  const receivers = new Map();
+  for (const draft of drafts) {
+    for (const link of Object.values(draft.data.node.links)) {
+      if (link.documentVersion === controls.documentVersion) receivers.set(link.from, draft);
+    }
+  }
+  const pin = code?.tap?.pin && resolvePin(code.tap.pin, controls.nodes);
+  if (pin) receivers.set(pin.id, { position: code.position, data: {} });
+  const projection = projectFlow({ ...controls, receivers, draftNodes: drafts });
+  for (const card of drafts) {
+    card.data.index = projection.nodes.length;
+    projection.nodes.push(card);
+  }
   entries = projection.nodes.map(item => item.data);
   sockets = endpoints(entries, controls.nodes, controls.documentVersion);
   const shown = new Set(projection.nodes.map(n => n.id));
@@ -523,7 +564,11 @@ function connect(from, id, output, bridge) {
   const target = sockets.inputs.get(id);
   if (!target || pending) return;
   const src = sockets.outputs.get(from + ":" + (output || "out"));
-  if (!src) return;
+  if (src) connectSource(src, target, bridge);
+}
+
+function connectSource(src, target, bridge) {
+  const id = target.id;
   if (target.preview) return tapOutput(src);
   const args = { from: src.node.id, output: src.port.id, epoch: controls.epoch,
     preview: src.preview ? code.tap.token : undefined };
@@ -539,7 +584,7 @@ function disconnect(id) {
   if (id === previewInput) {
     if (code) code.tap = undefined;
     setSelection([...selection]);
-    canvas.refreshPreview();
+    render();
     return;
   }
   const input = sockets.inputs.get(id);
@@ -765,7 +810,11 @@ window.addEventListener("message", ({ data }) => {
       controls.epoch = data.epoch;
       controls.drafts = data.drafts;
       if (!pending) {
-        render(undefined, false, data.focus);
+        render(undefined, false, data.previewOutput ? undefined : data.focus);
+        if (data.previewOutput && code) {
+          const output = sockets.outputs.get(data.focus + ":" + data.previewOutput);
+          if (output) tapOutput(output);
+        }
         if (data.selection) choose(data.selection, true);
       }
       break;

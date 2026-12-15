@@ -1067,6 +1067,12 @@ test("placing an unused input keeps one authored card, exact channels and stable
   const card = graph.nodes.find(node => node.id === "color");
   assert(card.draggable, "loose GLSL files allow session placement");
   assert.deepEqual(card.data.outputs.map(port => port.id), ["r", "g", "b", "a", "out"]);
+  const receiver = { position: { x: 500, y: 100 }, data: {}, width: 176, height: 150 };
+  const transient = projectFlow({ nodes, layout: { positions: {}, collapsed: [] },
+    receivers: new Map([["color", receiver]]), draftNodes: [receiver] });
+  const revealed = transient.nodes.find(n => n.id === "color");
+  assert(revealed.position.x + revealed.width < receiver.position.x);
+  assert.deepEqual(revealed.data.origin, card.data.origin, "manual drag offsets keep a stable reference");
   assert.equal(graph.nodes.filter(node => node.id === "color").length, 1);
   assert(!graph.nodes.some(node => node.id === "read"));
   assert(graph.edges.some(edge => edge.source === "color" && edge.sourceHandle === "out" && edge.targetHandle === "read"));
@@ -1090,4 +1096,62 @@ test("numeric suffixes distinguish authored input cards without guessing duplica
   nodes.push({ ...nodes[1], id: "duplicate" });
   assignKeys(nodes, source);
   assert.deepEqual(parameterRows(nodes).map(([, name]) => name), ["uv1"]);
+});
+
+test("palette drops resolve hidden declarations by ID, normalize number and respect scope and stage", () => {
+  const { paletteSource, inputChoices } = require("../../src/shader-graph/webview/palette-inputs");
+  const nodes = [
+    { id: "time", uniform: { type: "number", connectable: true, shadowed: [4] } },
+    { id: "uv", kind: "parameter_declaration", start: 2, end: 5,
+      socket: { type: "vec2", stage: "pixel", owner: 1, block: 2, statement: 0 } },
+  ];
+  const parameter = id => paletteSource("parameter:" + id, { parameter: true }, undefined, nodes);
+  const input = { type: "float", stage: "pixel", node: { id: "value", start: 16, end: 21,
+    socket: { input: true, owner: 1, block: 2, statement: 3 } } };
+  const ids = (source, target = input) => inputChoices(source, target).map(port => port.id);
+  assert.deepEqual(ids(parameter("time")), ["out"]);
+  assert.deepEqual(ids(parameter("uv")), ["x", "y"]);
+  assert.deepEqual(ids(parameter("uv"), { ...input, type: "vec2" }), ["out"]);
+  assert.deepEqual(ids(parameter("uv"), { ...input, stage: "vertex" }), []);
+  assert.deepEqual(ids(parameter("uv"), { ...input, type: "Image" }), []);
+  assert.deepEqual(ids(parameter("missing")), []);
+  assert.deepEqual(ids(parameter("uv"), { preview: true }), ["out"]);
+  input.node.socket.owner = 4;
+  input.node.socket.block = 5;
+  assert.deepEqual(ids(parameter("time")), []);
+  assert.deepEqual(ids(parameter("uv")), []);
+  const helper = paletteSource("call:curve", { helperIndex: 3, wireType: "float" });
+  assert.deepEqual(ids(helper), ["out"]);
+  input.node.socket.owner = 2;
+  assert.deepEqual(ids(helper), []);
+});
+
+test("palette operations choose matching outputs, preserve connected operands and reject stale proposals", () => {
+  const { paletteSource, inputChoices, operationDrop } = require("../../src/shader-graph/webview/palette-inputs");
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const size = { id: "screenSize", stage: "any", outputs: [
+    { id: "width", type: "float" }, { id: "height", type: "float" }, { id: "size", type: "vec2" },
+  ] };
+  const source = paletteSource(size.id, undefined, size);
+  const input = { id: "value", type: "float", stage: "pixel", node: { id: "value", socket: { input: true } } };
+  assert.deepEqual(inputChoices(source, input).map(p => p.id), ["width", "height"]);
+  assert.deepEqual(inputChoices(source, { ...input, type: "vec2" }), [size.outputs[2]]);
+  const drafts = new Drafts();
+  drafts.configure([size]);
+  const request = operationDrop(size, size.outputs[1], input, drafts.epoch);
+  const chain = drafts.proposal(request);
+  assert.equal(chain.root.output, "height");
+  assert.equal(chain.nodes[0].operation, size.id);
+  assert.equal(drafts.items.size, 0);
+  assert.equal(drafts.epoch, 0);
+  assert.throws(() => drafts.proposal({ ...request, output: "bad" }), /valid palette output/);
+  assert.throws(() => drafts.proposal({ ...request, epoch: -1 }), /changed/);
+  const sin = { id: "sin", wireInput: "angle" };
+  const drop = target => operationDrop(sin, { id: "out" }, target, 7, { x: 5, y: 8 });
+  assert.deepEqual(drop(input), { type: "insertWire", text: "sin", id: "value", epoch: 7 });
+  const draft = { node: { id: "draft-2", op: sin, links: {} }, port: { id: "angle" } };
+  assert.deepEqual(drop(draft).attach, { target: "draft-2", input: "angle", output: "out" });
+  draft.node.links.angle = { from: "time", output: "out" };
+  assert.equal(drop(draft).type, "insertDraft");
+  assert.equal(drop({ preview: true }).previewOutput, "out");
 });

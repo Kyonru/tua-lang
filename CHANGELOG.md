@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drop Shader Parameters, LÖVE inputs and palette operations directly onto
+  compatible input sockets or their labels. Choose a channel when several
+  outputs fit. Each GLSL change takes one undo step.
+
 - Restore dragged Shader Graph cards when Escape, focus loss or a shader edit
   cancels a drop. Releasing the pointer no longer saves an accidental move.
 

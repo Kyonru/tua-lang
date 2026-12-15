@@ -971,7 +971,10 @@ the Shader Graph editor. The graph and text views share a single VS Code
 document. Edit values on cards or in the **Inspector**, or drag an output to
 a matching input. The Inspector shows the selected source range by line,
 validator messages and typed draft ports.
-Open **Palette → Shader Parameters** to place an input by its GLSL name.
+Drag a named **Shader Parameter** or a palette operation onto an input socket
+or its label. Matching outputs connect directly. If several channels match,
+choose one. A drop on a GLSL input uses the same version-checked edit as
+wiring a card. Draft and Code Preview inputs keep the shader unchanged.
 The palette uses the current snapshot's parameter sockets, function ports
 and extern or uniform declarations. It follows the focused function and
 refreshes on unsaved changes. [Try a parameter connection](shaders.md#use-the-parameters-declared-in-your-shader).

@@ -218,8 +218,10 @@ To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
 number card. Drag the `20.0` output to the multiplier's **B** input to see how
 a shared constant appears in GLSL. Undo to restore independent values.
 Press **Shift+A** and drag `screen_coords` from **Shader Parameters**
-to reveal its **X**, **Y** and **vec2** outputs. Search `extern` and drag
-`time` to move its connected card without changing the shader.
+onto **Texel → UV** to replace just the `uv` argument. Undo once. Drop
+`screen_coords` on empty canvas to reveal **X**, **Y** and **vec2**.
+Search `extern` and drag `time` onto empty canvas to move its connected
+card without changing the shader.
 The **Extern** card for `time` supplies the wave calculation. Try selecting
 `0.01` and adding **Cosine** from the palette to edit its **Angle** input
 in place. Undo before continuing.

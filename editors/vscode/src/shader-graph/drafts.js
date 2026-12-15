@@ -240,8 +240,16 @@ class Drafts {
     return id;
   }
 
-  proposal({ from, output, epoch, documentVersion, bridge }, move) {
+  proposal({ from, output, epoch, documentVersion, bridge, operation }, move) {
     this.check(epoch);
+    if (!move && operation != null) {
+      const op = this.catalog.get(operation);
+      if (from != null || bridge || !op?.outputs.some(p => p.id === output)) throw Error("Choose a valid palette output.");
+      // A direct drop uses the same server-checked defaults as a new draft,
+      // without ever publishing or consuming a temporary canvas card.
+      const id = "draft-palette";
+      return { root: { from: id, output }, nodes: [{ id, operation, values: {}, links: {} }] };
+    }
     const nodes = new Map();
     const visit = id => {
       const card = this.items.get(id);

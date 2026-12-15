@@ -148,9 +148,10 @@ Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
 Choose **Locals** on the card to see unchanged channel assignments, or
 **Syntax** to inspect the full declarations and comments.
 Press **Shift+A** and drag a named input from **Shader Parameters** onto
-the canvas. Search by its GLSL name, type or `extern`. The list follows
-unsaved edits and the focused function. Placing a card reuses the same
-declaration and leaves your shader text untouched.
+a matching input socket or its label. For example, drop `texture_coords`
+on **Sample Texture → UV**. If multiple channels fit, choose one. The palette
+follows unsaved edits and the focused function. Search by GLSL name, type
+or `extern`. Drop on empty canvas to place a card without editing the shader.
 Press **Shift+A** and search **LÖVE Inputs** for coordinates, colors, images,
 matrices and vertex attributes. Search `resolution` or `love_ScreenSize` to
 drag **Screen Size** onto the canvas. Use **Width**, **Height**, **Size**
