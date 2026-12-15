@@ -191,14 +191,22 @@ vertex shader. Test one incompatible type, stage and scope for each family.
 
 ## M3 · Select, copy and remove
 
-- [ ] Add select and pan modes, box and modifier selection, group movement,
+- [x] Add select and pan modes, box and modifier selection, group movement,
   keyboard equivalents and focus handling for inline inputs.
-- [ ] Copy bounded, versioned fragments with internal edges. Paste and
+- [x] Copy bounded, versioned fragments with internal edges. Paste and
   duplicate as offset drafts. Re-resolve external bindings and conflicting
   names in the destination. Reject malformed clipboard data.
-- [ ] Delete draft selections directly. Preview source deletions and edge
+- [x] Delete draft selections directly. Preview source deletions and edge
   removal with references and fallbacks. Refuse dangling uses, lost side
   effects and unsafe output deletion. Keep Cut atomic.
+
+**Verified workflow.** The installed VS Code suite exercises box selection,
+movement and keyboard focus in `exerciseSelection`. In `exerciseFragments`,
+the test copies a Sine/Cosine pair into `effect`, reconnects its missing
+parameter to `time`, then deletes, cuts and restores the result. Try the
+[selection walkthrough](../shaders.md#copy-a-wired-selection). Clipboard
+fragments contain typed draft operations and references. A source block
+without a matching operation stays available as GLSL.
 
 **Exit test.** Duplicate a wired selection into a different scope, repair an
 unresolved reference and connect it. Check that moving the group changes only
