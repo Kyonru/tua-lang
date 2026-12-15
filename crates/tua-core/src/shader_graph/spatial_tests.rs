@@ -47,7 +47,12 @@ pub(super) fn fixtures(out: &mut String) {
             json!({"strength":"5.363034"}),
             [0.25, 0.25],
         ),
-        ("polarCoordinates", "out", json!({}), [0.707107, 0.875]),
+        (
+            "polarCoordinates",
+            "out",
+            json!({}),
+            [std::f64::consts::FRAC_1_SQRT_2, 0.875],
+        ),
         ("zoomUV", "out", json!({"zoom":"0.0"}), [0.5, 0.5]),
         ("flipUV", "flipx", json!({}), [0.75, 0.75]),
         ("flipUV", "flipy", json!({}), [0.25, 0.25]),
@@ -315,4 +320,30 @@ fn billboard_example_reopens_with_independent_mask_and_depth() {
         apply(source, "0.85", single("float", "out")).unwrap(),
         source.replace("0.85", "0.0")
     );
+}
+
+#[test]
+fn exact_sampler_calls_retain_connectable_outputs_after_reopening() {
+    for id in [
+        "spriteTextureSample",
+        "outline2D",
+        "maskedWaterDisplace",
+        "chromaticAberration",
+    ] {
+        let (source, target) = fixture("vec4", "pixel");
+        let shader = apply(&source, target, single(id, "out")).unwrap();
+        let graph = shader_graph(&shader, None).unwrap();
+        let call = graph
+            .nodes
+            .iter()
+            .find(|n| {
+                n.callee
+                    .and_then(|i| graph.nodes[i].function.as_ref())
+                    .is_some_and(|f| f.operation == Some(id))
+            })
+            .unwrap();
+        assert!(call.socket.is_some_and(|s| s.input), "{id}");
+        let wrapped = insert(&shader, &shader[call.bytes.clone()], "opacity2D").unwrap();
+        assert!(wrapped.contains("return tuaOpacity2D(tua"), "{wrapped}");
+    }
 }

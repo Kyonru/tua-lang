@@ -307,7 +307,7 @@ fn catalog_love_readback() {
                 "waterNoiseUV" => 0.5 * 65.0 / 64.0,
                 "waveDistort" => 0.5 + 0.01 * 10.0_f64.sin(),
                 "waterDisplace" => 0.5 + (2.0 * 225.0 / 251.0 - 1.0) * 0.02,
-                "waterDisplaceV2" => 0.5 - 0.05 * 0.7071,
+                "waterDisplaceV2" => 0.5 - 0.05 * std::f64::consts::FRAC_1_SQRT_2,
                 "pixelate" => 4.0 / 9.0,
                 "spriteTextureSample" | "fakeDepthShade" | "stackedSpriteSample" => 1.0,
                 "billboardUV" if output.id == "mask" => 1.0,

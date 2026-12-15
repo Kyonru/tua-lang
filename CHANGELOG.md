@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep sampler outputs connectable when the graph reloads an exact built-in shader helper with Image arguments.
+
 - Explore UV rotation, billboard projection and sprite opacity with `love build --billboard` in the feature tour.
 
 - Add seven Fake 3D nodes for projected sprites, parallax, depth lighting, shadows and atlas layers.

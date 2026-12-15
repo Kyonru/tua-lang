@@ -61,7 +61,12 @@ fn calls_declared(code: &str, names: &BTreeSet<&str>) -> bool {
 pub(super) fn pure_call(nodes: &[GraphNode], node: &GraphNode) -> bool {
     node.callee
         .and_then(|d| nodes[d].function.as_ref())
-        .is_some_and(|f| f.operation.is_some() && f.ports.iter().all(|p| p.role == "input"))
+        .is_some_and(|f| {
+            f.operation.is_some()
+                && f.ports
+                    .iter()
+                    .all(|p| matches!(p.role.as_str(), "input" | "texture"))
+        })
 }
 
 pub(super) fn identify(nodes: &mut [GraphNode], source: &str) {
