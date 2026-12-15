@@ -16,8 +16,8 @@ function portList(ports) {
 function checkCatalog(operations) {
   const aliases = { Power: "pow", Modulo: "mod", Lerp: "mix" };
   const rows = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
-    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,[ABCD],)/.test(line) && !/^W\d+,/.test(line));
-  assert.equal(rows.length, 74 + 26 + 28 + 23 + 15);
+    .split(/\r?\n/).filter(line => /^[^,]+,(?:M2,|M6,[ABCDE],)/.test(line) && !/^W\d+,/.test(line));
+  assert.equal(rows.length, 74 + 108);
   const drafts = new Drafts();
   drafts.configure(operations);
   const sources = new Map();
@@ -36,7 +36,8 @@ function checkCatalog(operations) {
     assert(row.includes(contract), id + " differs from inventory: " + contract);
     const vertex = ["VertexPosition", "VertexWave2D", "TransformMatrix", "MatVecMul", "VertexOutput"];
     const pixel = ["TextureColor", "TextureCoords", "ScreenCoords", "VertexColor", "SampleTexture", "FragmentOutput"];
-    const pixelOnly = pixel.includes(id) || /,M6,[BD],/.test(row) || row.split(",")[6] === "Symmetry";
+    const pixelOnly = pixel.includes(id) || /,M6,[BD],/.test(row) || row.split(",")[6] === "Symmetry"
+      || (row.includes(",M6,E,") && !["SDFBoolean", "SDFSoftBoolean"].includes(id));
     assert.equal(op.stage, vertex.includes(id) ? "vertex" : pixelOnly ? "pixel" : "any", id);
     if (!op.outputs.length) continue;
     const target = add(key);
@@ -125,6 +126,8 @@ async function run() {
       ["Complex", "Quaternion", "Symmetry", "Random"].includes(op.category)), "M6C", 27);
     await reopenOperations(client, root, catalog.filter(op =>
       ["Noise", "Pattern", "Halftone"].includes(op.category)), "M6D", 17);
+    await reopenOperations(client, root, catalog.filter(op =>
+      ["Pixel Perfect", "SDF"].includes(op.category)), "M6E", 20);
     const outputs = graph.nodes.filter(n => n.socket?.boundary);
     assert.deepEqual(outputs.map(n => n.socket.stage), ["vertex", "pixel"]);
     for (const node of outputs) {

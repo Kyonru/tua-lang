@@ -15,6 +15,7 @@ module.exports = async function exerciseColors(view, wave, original) {
     await checkOperations(view, wave, original, browser, frames, "B", 28, 39);
     await checkOperations(view, wave, original, browser, frames, "C", 23, 27);
     await checkOperations(view, wave, original, browser, frames, "D", 15, 17);
+    await checkOperations(view, wave, original, browser, frames, "E", 16, 20);
   } finally {
     browser.dispose();
   }
@@ -60,7 +61,7 @@ async function checkOperations(view, wave, original, browser, frames, batch, nod
         assert(edited && !edited.vector, title + " should expose a scalar field");
       } else if (key === "simpleNoise") {
         assert.equal(edited, null, "Simple Noise binds the pixel UV without a numeric default");
-      } else if (batch === "C" || batch === "D") {
+      } else if (["C", "D", "E"].includes(batch)) {
         assert(edited?.vector, title + " should expose a vector field");
       }
       if (edited) await waitFor(() => run(({ vector, value }) =>

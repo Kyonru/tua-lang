@@ -310,6 +310,13 @@ hexagonal tiles, scrolling, fractional pixel coverage, RGB screen
 orientation, preserved alpha and repeatable frames at the same time.
 LÖVE validates desktop and GLES shaders and renders on the host backend.
 
+**Batch E implemented.** The [eclipse example](../shaders.md#eclipse-example)
+combines Pixel Perfect and SDF. Palette and reopen checks cover 16 nodes
+and 20 outputs, bringing M6 to 108 nodes and 144 outputs. LÖVE tests
+compare pixel masks, signed distances, hard and smooth combinations,
+subpixel strips at three resolutions and the edited eclipse. Validation
+covers desktop and GLES. Rendering uses the host graphics backend.
+
 Complete each batch independently. Begin with operations needed by the next
 preset batch, then finish the remaining rows in that family. Reuse supported
 built-ins and helper definitions. Check helper identity and collisions before

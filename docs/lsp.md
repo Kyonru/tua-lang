@@ -1017,6 +1017,11 @@ operations. Truchet Tiles uses a vec2 return and two float outputs for
 Index and Mask. FBM Noise reuses Gradient Noise and Simple Noise. Halftone
 Color reuses Halftone Mono. Recognition checks each dependency, including
 its body and the spelling used at the call site.
+[Pixel Perfect and SDF shapes and samplers](shaders.md#eclipse-example)
+use pixel-stage coordinates or derivatives. Both SDF Boolean operations
+also work in the vertex stage. One call produces Union as its return
+value, followed by Intersect and Diff A-B as float outputs.
+
 Multiple results use the return value and typed `out` arguments. A result
 with `storage` points to its local declarator in this snapshot. Compact
 view folds standalone storage into the matching socket. Syntax keeps it visible. Its `love` metadata
