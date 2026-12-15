@@ -165,6 +165,78 @@ async function exercisePorts(view, wave, original, drag) {
   console.log("SHADER_GRAPH_PORTS passed named sockets, inline input, uniform fan-out, result wire, Syntax and undo");
 }
 
+async function exerciseTypedWires(view, wave, original) {
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  const click = async selector => {
+    await waitFor(() => run("return !!document.querySelector(" + JSON.stringify(selector) + ")"), selector);
+    await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+  };
+  const choose = async (selector, prefix, suffix = "") => {
+    await waitFor(() => run("return !!document.querySelector(" + JSON.stringify(selector) + ")"), selector);
+    const result = await run(`
+      const handle = document.querySelector(${JSON.stringify(selector)});
+      handle.focus();
+      handle.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+      const candidates = [...document.querySelectorAll("#wire-menu[open] section button")];
+      const row = candidates.find(item => item.textContent.startsWith(${JSON.stringify(prefix)})
+        && item.textContent.endsWith(${JSON.stringify(suffix)}));
+      if (!row) return candidates.map(item => item.textContent).slice(0, 18);
+      row.click();
+      return true;
+    `);
+    assert.equal(result, true, "Expected " + prefix + ", found " + JSON.stringify(result));
+  };
+  await click("#show-palette");
+  await click("[aria-label='Add Texture Coords at center']");
+  await click("#close-palette");
+  await choose(".draft[data-label='Texture Coords'] .source", "Add · Split Vec2");
+  const split = ".draft[data-label='Split Vec2'] ";
+  await choose(split + ".source[data-handleid=x]", "Add · Combine2");
+  await waitFor(() => contains(view, "Combine2"), "Combine2 draft");
+  await choose(split + ".source[data-handleid=y]", "Connect · Combine2", " · Y");
+  await waitFor(() => run("return document.querySelectorAll('.draft .unlink').length === 3"), "three draft wires");
+  assert.equal(wave.getText(), original.toString());
+  await choose(".draft[data-label=Combine2] .source", "Connect · Texel", " · UV");
+  const expected = original.toString().replace("    return Texel(texture, uv)",
+    "    vec2 tuaWire1 = texture_coords;\r\n    return Texel(texture, vec2(tuaWire1.x, tuaWire1.y))");
+  await waitFor(() => wave.getText() === expected, "UV split and combine write an exact shared local")
+    .catch(async error => {
+      console.log("SHADER_M2_FAILURE", wave.getText(), await run("return document.querySelector('#status').innerText"));
+      throw error;
+    });
+  await waitFor(() => run("return !!document.querySelector('.node:not(.draft) .source[data-handleid=y]')"), "reopened Y socket");
+  await click("#fit");
+  if (process.env.TUA_TEST_M2_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M2_SCREENSHOT);
+  await choose(".node:not(.draft) .source[data-handleid=y]", "Connect · Vector 2", " · X");
+  await waitFor(() => wave.getText() === expected.replace("tuaWire1.x", "tuaWire1.y"), "reconnect only X");
+  const undo = async text => {
+    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === text, "one undo per typed edit");
+  };
+  await undo(expected);
+  await undo(original.toString());
+  await waitFor(() => contains(view, "Texel(texture, uv)"), "original UV restored");
+  await click("#show-palette");
+  await click("[aria-label='Add Float Constant at center']");
+  await click("#close-palette");
+  const preview = async () => {
+    await choose(".draft .source", "Scale · Texel", "UV…");
+    await waitFor(() => run("return document.querySelector('#wire-menu[open] pre:last-of-type')?.textContent === '((uv) * 0.0)'"), "bridge preview");
+  };
+  await preview();
+  await click("#wire-menu > button:first-of-type");
+  assert.equal(wave.getText(), original.toString());
+  await preview();
+  await click("#wire-menu > button:last-of-type");
+  await waitFor(() => wave.getText().includes("Texel(texture, ((uv) * 0.0))"), "confirmed scale bridge");
+  await undo(original.toString());
+  await waitFor(() => contains(view, "Texel(texture, uv)"), "bridge undone");
+  assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
+  if (await run("return !document.querySelector('#inspector').hidden")) await click("#details");
+  console.log("SHADER_GRAPH_M2 passed keyboard sockets, UV split, combine, scoped sharing, reconnect, bridge cancel/apply and undo");
+}
+
 async function exerciseCanvasCards(view, wave, original, drag) {
   const run = script => view.evaluate("(() => {" + script + "})()");
   const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
@@ -361,6 +433,7 @@ async function exerciseFlow(view, wave, original, layout) {
   await view.evaluate("document.getElementById('zoom-reset').click()");
   await exercisePorts(view, wave, original, drag);
   await exerciseCanvasCards(view, wave, original, drag);
+  await exerciseTypedWires(view, wave, original);
 }
 
 async function exercisePalette(view, wave, original) {
@@ -378,7 +451,8 @@ async function exercisePalette(view, wave, original) {
   await clickNode(view, "0.01");
   await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "A", shiftKey: true, bubbles: true }))');
   await search("multiply");
-  assert.equal(await view.evaluate("document.querySelectorAll('#palette-items button').length"), 1);
+  assert.deepEqual(await view.evaluate("[...document.querySelectorAll('#palette-items [data-item]')].map(row => row.dataset.item)"),
+    ["multiply", "multiplyVec2", "multiplyVec3", "multiplyVec4"]);
   await run('document.getElementById("search-nodes").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}))');
   const multiplied = original.toString().replace("0.01", "(0.01 * 1.0)");
   await waitFor(() => wave.getText() === multiplied, "palette wraps the selected literal once");

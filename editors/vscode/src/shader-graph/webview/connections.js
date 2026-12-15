@@ -1,0 +1,149 @@
+"use strict";
+
+const { canLink } = require("./projection");
+const { operations } = require("./cards");
+const { sourceOutputs } = require("../drafts");
+
+function recipes(a, b, stage) {
+  const list = [];
+  const sizes = ["float", "vec2", "vec3", "vec4"];
+  if (sizes.includes(a) && sizes.indexOf(a) < sizes.indexOf(b)) list.push(["combine", "Combine"]);
+  if (a === "float" && sizes.indexOf(b) > 0) list.push(["scale", "Scale"]);
+  if (a === "Image" && b === "vec4" && stage === "pixel") list.push(["sample", "Sample at UV"]);
+  if (a === b && sizes.includes(a)) list.push(["mix", "Mix 50%"]);
+  if (a === "vec4" && b === "vec4") list.push(["multiply", "Multiply blend"], ["over", "Alpha over"]);
+  return list;
+}
+
+function stageMatches(a, b) {
+  return a === "any" || b === "any" || a === b;
+}
+
+// The menu and drag affordances use the same snapshot. Core checks the
+// complete reachable chain before the controller can apply any change.
+function endpoints(entries) {
+  const inputs = new Map();
+  const outputs = new Map();
+  for (const { node, title, ports = [], sourceIndex, outputs: channels } of entries) {
+    const draft = node.op;
+    const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
+    const stage = draft?.stage || node.socket?.stage || "any";
+    if (draft || node.socket?.input || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
+      for (const port of draft?.outputs || channels || sourceOutputs(node).slice(0, 1)) {
+        outputs.set(node.id + ":" + port.id, { node, port, stage, sourceIndex, name: name + " · " + (port.label || port.type) });
+      }
+    }
+    if (draft && !draft.constant) {
+      for (const port of draft.inputs) {
+        const id = node.id + ":" + port.id;
+        inputs.set(id, { id, type: port.type, stage, node, port, name: name + " · " + port.label });
+      }
+    }
+    for (const { input, label, id, type } of ports) {
+      if (!input.socket?.input && !(input.wire && input.expressionInput && !input.builtin)) continue;
+      inputs.set(id, { id, type, stage: input.socket?.stage || "any", node: input, name: name + " · " + label });
+    }
+  }
+  return { inputs, outputs };
+}
+
+function compatible(a, b, bridge = false) {
+  if (!a || !b || a.node.id === b.node.id || (!bridge && a.port.type !== b.type)) return false;
+  if (!stageMatches(a.stage, b.stage)) return false;
+  if (b.node.op) return !bridge;
+  if (!bridge && !a.node.op && a.port.id === "out" && canLink(a.node, b.node, a.sourceIndex)) return true;
+  const dst = b.node.socket;
+  if (!dst?.input) return false;
+  if (a.node.op) return true;
+  if (a.node.uniform) return a.sourceIndex < dst.owner && !a.node.uniform.shadowed.includes(dst.owner);
+  const src = a.node.socket;
+  return !!(src?.input && src.block === dst.block && src.statement <= dst.statement
+    && (a.node.end <= b.node.start || b.node.end <= a.node.start));
+}
+
+function createMenu() {
+  const dialog = document.createElement("dialog");
+  dialog.id = "wire-menu";
+  dialog.setAttribute("aria-labelledby", "wire-heading");
+  document.body.append(dialog);
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+  function button(label, action) {
+    const b = element("button", label);
+    b.onclick = () => { dialog.close(); action(); };
+    return b;
+  }
+  function open(title) {
+    const heading = element("h2", title);
+    heading.id = "wire-heading";
+    dialog.replaceChildren(heading);
+    if (!dialog.open) dialog.showModal();
+  }
+  return {
+    close() { if (dialog.open) dialog.close(); },
+    preview({ oldText, newText, token }, confirm) {
+      open("Preview connection");
+      dialog.append(element("h3", "Current GLSL"), element("pre", oldText),
+        element("h3", "Proposed GLSL"), element("pre", newText),
+        button("Cancel", () => {}), button("Apply connection", () => confirm(token)));
+      dialog.querySelector("button").focus();
+    },
+    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes }) {
+      const input = direction === "input" && index.inputs.get(id);
+      const output = direction === "output" && index.outputs.get(owner + ":" + id);
+      if (!input && !output) return;
+      open(title);
+      const query = element("input", "");
+      query.placeholder = "Find a port or operation…";
+      query.setAttribute("aria-label", "Find a connection");
+      const list = element("section", "");
+      const rows = [];
+      if (input && (!input.node.op || input.node.links[input.port.id])) {
+        if (input.node.op || ["float","vec2","vec3","vec4","mat4","bool"].includes(input.type)) {
+          rows.push(button(input.node.op ? "Disconnect · restore default" : "Disconnect · reset " + input.type, () => disconnect(input)));
+        } else rows.push(element("p", "Choose a replacement binding to disconnect."));
+      }
+      const bridges = [];
+      for (const candidate of (input ? index.outputs : index.inputs).values()) {
+        const a = output || candidate;
+        const b = input || candidate;
+        const use = kind => connect(a.node.id, b.id, a.port.id, kind);
+        if (compatible(a, b)) rows.push(button("Connect · " + candidate.name, () => use()));
+        if (compatible(a, b, true)) {
+          for (const [kind, label] of recipes(a.port.type, b.type, b.stage)) {
+            bridges.push(button(label + " · " + candidate.name + "…", () => use(kind)));
+          }
+        }
+      }
+      rows.push(...bridges);
+      if (input && input.node.floatOwner != null) {
+        nodes.forEach((n, i) => {
+          if (n.function?.reusable && i < input.node.floatOwner) rows.push(button("Wrap · " + n.function.name, () => helper(n.function.name)));
+        });
+      }
+      for (const op of operations.values()) {
+        if (!stageMatches(op.stage, (input || output).stage) || !op.outputs.length) continue;
+        const port = input ? op.outputs.find(p => p.type === input.type)
+          : !op.constant && op.inputs.find(p => p.type === output.port.type);
+        if (port) rows.push(button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output)));
+      }
+      const refresh = () => {
+        const found = rows.filter(row => row.textContent.toLowerCase().includes(query.value.toLowerCase()));
+        list.replaceChildren(...(found.length ? found : [element("p", "No compatible ports in this scope and stage.")]));
+      };
+      query.oninput = refresh;
+      query.onkeydown = event => {
+        if (event.key === "Enter") list.querySelector("button")?.click();
+        if (event.key === "ArrowDown") list.querySelector("button")?.focus();
+      };
+      refresh();
+      dialog.append(query, list, button("Cancel", () => {}));
+      query.focus();
+    },
+  };
+}
+
+module.exports = { endpoints, compatible, createMenu, recipes };

@@ -1,51 +1,97 @@
 import React from "react";
-import { Handle, Position } from "@xyflow/react";
+import { Handle, Position, useConnection } from "@xyflow/react";
 import { floatValue } from "../drafts";
 
-export function DraftCard({ data, selected, isConnectable }) {
-  const { node, actions, documentVersion, index } = data;
+export function socketProps(actions, node, direction, id, label, type, enabled) {
+  const name = label + " · " + direction + " · " + (type || "source structure");
+  function open(event) {
+    event.stopPropagation();
+    if (enabled) actions.portMenu(node.id, direction, id, name);
+  }
+  return {
+    "data-glsl": type, "aria-label": name, role: "button", tabIndex: enabled ? 0 : -1,
+    "aria-disabled": !enabled, "aria-haspopup": enabled ? "dialog" : undefined,
+    title: name + (enabled ? " · Click or press Enter for connections" : " · Edit this expression in source"),
+    onClick: open,
+    onKeyDown(event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(event);
+      }
+    },
+  };
+}
+
+function DraftValue({ node, actions, documentVersion, port }) {
+  const current = node.values[port.id] ?? port.default;
   function save(field) {
     const raw = field.value.trim();
-    field.value = node.value;
+    field.value = current;
     try {
       const value = floatValue(raw);
-      if (value !== node.value) actions.changeDraft("editDraft", node, { value }, documentVersion);
+      if (value !== current) actions.changeDraft("editDraft", node, { input: port.id, value }, documentVersion);
     } catch (error) {
       actions.report(error.message);
     }
   }
+  return <input className="nodrag nopan nowheel scalar"
+    aria-label={node.label + " · " + port.label} defaultValue={current} maxLength={120}
+    onFocus={event => { actions.select(node, "inline"); event.target.select(); }}
+    onClick={event => event.stopPropagation()}
+    onKeyDown={event => {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Escape" || event.key === "Enter") {
+        event.preventDefault();
+        if (event.key === "Escape") event.target.value = current;
+        else save(event.currentTarget);
+        event.target.blur();
+        event.currentTarget.closest(".node")?.focus({ preventScroll: true });
+      }
+    }} onBlur={event => save(event.currentTarget)} />;
+}
+
+export function DraftCard({ data, selected, isConnectable }) {
+  const { node, actions, documentVersion, index } = data;
+  const { op } = node;
+  const from = useConnection(c => c.fromNode?.id);
+  const output = useConnection(c => c.fromHandle?.id);
   return <div className="node draft" data-node={node.id} data-label={node.label} data-kind="draft"
     role="group" aria-label={node.label + " draft"} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     onClick={() => actions.select(node)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
-      if (event.key === "Enter") event.currentTarget.querySelector("input").focus();
+      if (event.key === "Enter") event.currentTarget.querySelector("input, .source")?.focus();
       else if (event.key === "Delete" || event.key === "Backspace") actions.changeDraft("discard", node);
       else actions.keyboard(event, node, index);
     }}>
-    <div className="caption">Draft<button className="nodrag" aria-label="Discard draft"
-      onClick={event => { event.stopPropagation(); actions.changeDraft("discard", node); }}>×</button></div>
+    <div className="caption">Draft{op.stage !== "any" && " · " + op.stage}
+      <button className="nodrag" aria-label="Discard draft"
+        onClick={event => { event.stopPropagation(); actions.changeDraft("discard", node); }}>×</button></div>
     <strong>{node.label}</strong>
-    <div className="port" style={{ top: 62 }}>
-      <span>{node.input}</span>
-      <input key={node.revision} className="nodrag nopan nowheel scalar"
-        aria-label={node.label + " · " + node.input} defaultValue={node.value} maxLength={120}
-        onFocus={event => { actions.select(node, "inline"); event.target.select(); }}
-        onClick={event => event.stopPropagation()}
-        onKeyDown={event => {
-          event.stopPropagation();
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" || event.key === "Enter") {
-            event.preventDefault();
-            if (event.key === "Escape") event.target.value = node.value;
-            else save(event.currentTarget);
-            event.target.blur();
-            event.currentTarget.closest(".node")?.focus({ preventScroll: true });
-          }
-        }} onBlur={event => save(event.currentTarget)} />
-    </div>
-    <span className="out">float</span>
-    <Handle type="source" position={Position.Right} style={{ top: 62 }} isConnectable={isConnectable}
-      isConnectableEnd={false} title="Drag to a float input to write GLSL" />
+    {op.inputs.map((port, i) => {
+      const id = node.id + ":" + port.id;
+      const link = node.links[port.id];
+      const stale = link?.documentVersion != null && link.documentVersion !== documentVersion;
+      const top = 62 + i * 26;
+      return <React.Fragment key={port.id}>
+        {!op.constant && <Handle type="target" id={id} position={Position.Left} isConnectableStart={false}
+          data-input={port.id} style={{ top }} isConnectable={isConnectable}
+          className={from && actions.valid(from, id, documentVersion, undefined, output) ? "compatible" : ""}
+          {...socketProps(actions, node, "input", id, port.label, port.type, isConnectable)} />}
+        <div className="port" style={{ top }}>
+          <span>{port.label}</span>
+          {link ? <button className="unlink nodrag" aria-label={"Disconnect " + port.label}
+            onClick={event => { event.stopPropagation(); actions.changeDraft("unwireDraft", node, { input: port.id }); }}>
+            {stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float"
+            ? <DraftValue key={node.revision} {...data} port={port} /> : <code>{port.default === "0.0" ? port.type : port.default}</code>}
+        </div>
+      </React.Fragment>;
+    })}
+    {op.outputs.map((port, i) => <React.Fragment key={port.id}>
+      <span className="out" style={{ top: 62 + 26 * i }}>{port.label}</span>
+      <Handle type="source" id={port.id} position={Position.Right} style={{ top: 62 + 26 * i }} isConnectable={isConnectable}
+        isConnectableEnd={false} {...socketProps(actions, node, "output", port.id, port.label, port.type, isConnectable)} />
+    </React.Fragment>)}
     <small>Connect to write GLSL</small>
   </div>;
 }

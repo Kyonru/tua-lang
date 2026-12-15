@@ -6,7 +6,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { width, portY } from "./projection";
-import { DraftCard, CodeCard } from "./canvas-cards.jsx";
+import { DraftCard, CodeCard, socketProps } from "./canvas-cards.jsx";
 
 const palette = { Vector: "#60a5fa", Texture: "#38bdf8", Extern: "#24b7bc", Uniform: "#24b7bc", Subgraph: "#14b8a6", Input: "#3b82f6", Math: "#f97316", Function: "#a855f7", Macro: "#eab308", Output: "#ef4444", Source: "#71717a" };
 
@@ -38,9 +38,10 @@ function ValueField({ node, actions, version, owner = node, label }) {
 const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const { node, category, title, ports, collapsed, index, actions, documentVersion } = data;
   const from = useConnection(connection => connection.fromNode?.id);
+  const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
-  const output = Boolean(isConnectable && (data.uniform?.connectable || ((node.numeric || boolean || data.builtin) && node.wire)));
-  const outputLabel = data.uniform?.type || data.output || data.builtin?.output || (output ? node.wire.scalar : "Out");
+  const output = Boolean(isConnectable && (node.socket?.input || data.uniform?.connectable || (data.uniform && ["Image","vec2","vec3","vec4","mat4","bool"].includes(data.uniform.type)) || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const outputLabel = data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
     style={{ "--accent": palette[category] }} data-node={node.id} data-kind={node.kind}
@@ -78,19 +79,19 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
       <option>true</option><option>false</option>
     </select>}
-    {output && !data.builtin && node.expressionInput && <Handle type="target" id={node.id} position={Position.Left}
-      style={{ top: portY }} isConnectableStart={false} title="Replace this input with a shared value"
-      className={from && actions.valid(from, node.id, documentVersion) ? "compatible" : ""} />}
+    {output && (node.numeric || boolean) && node.expressionInput && <Handle type="target" id={node.id} position={Position.Left}
+      style={{ top: portY }} isConnectableStart={false} {...socketProps(actions, node, "input", node.id, "Value", node.socket?.type || node.wire?.scalar, output)}
+      className={from && actions.valid(from, node.id, documentVersion, undefined, fromOutput) ? "compatible" : ""} />}
     {ports.map(port => {
       const { input, linked, id, y } = port;
-      const enabled = Boolean(isConnectable && !input.builtin && input.wire && input.expressionInput);
-      const compatible = from && enabled && actions.valid(from, id, documentVersion);
+      const enabled = Boolean(isConnectable && (input.socket?.input || (!input.builtin && input.wire && input.expressionInput)));
+      const compatible = from && enabled && actions.valid(from, id, documentVersion, undefined, fromOutput);
       return <React.Fragment key={id}>
         <Handle type="target" id={id} position={data.vertical ? Position.Top : Position.Left}
           style={data.vertical ? { left: port.x } : { top: y }}
           data-input={input.label} data-glsl={port.type} className={compatible ? "compatible" : ""}
           isConnectable={enabled} isConnectableStart={false}
-          title={enabled ? "Connect " + input.wire.scalar + " to " + port.label : [port.label, port.type].filter(Boolean).join(" · ")} />
+          {...socketProps(actions, node, "input", id, port.label, port.type, enabled)} />
         <div className="port" style={{ top: y }}>
           <span title={[port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
           {port.inline ? <ValueField key={documentVersion} node={input} owner={node} actions={actions}
@@ -102,11 +103,17 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         </div>
       </React.Fragment>;
     })}
-    {(!data.vertical || data.parentId) && <>
+    {data.outputs ? data.outputs.map((port, i) => <React.Fragment key={port.id}>
+      <span className="out" style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
+      <Handle type="source" id={port.id} position={Position.Right} style={{ top: portY + 26 * i }}
+        isConnectable={output} isConnectableEnd={false}
+        {...socketProps(actions, node, "output", port.id, port.label || title, port.type, output)} />
+    </React.Fragment>) : !data.boundary && (!data.vertical || data.parentId) && <>
       <span className="out" title={outputLabel}>{outputLabel}</span>
       <Handle type="source" data-glsl={outputLabel} position={data.vertical ? Position.Bottom : Position.Right}
         style={data.vertical ? { left: width / 2 } : { top: portY }} isConnectable={output}
-        isConnectableEnd={false} title={output ? "Drag to a matching input to share this value" : outputLabel} />
+        isConnectableEnd={false} {...socketProps(actions, node, "output", "out", outputLabel,
+          node.socket?.type || (data.uniform?.type === "number" ? "float" : data.uniform?.type) || node.wire?.scalar, output)} />
     </>}
   </div>;
 });
@@ -174,12 +181,12 @@ export function createCanvas(element, actions) {
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
-      onConnectStart={(_, { nodeId }) => {
+      onConnectStart={() => {
         gestureVersion = model.version;
-        gestureRevision = api.getNode(nodeId)?.data.node?.revision;
+        gestureRevision = actions.epoch();
       }}
-      isValidConnection={({ source, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision)}
-      onConnect={({ source, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision)}
+      isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
+      onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
     >
       <Background gap={20} size={1} />
       {nodes.length > 8 && nodes.length <= 250 && <MiniMap pannable zoomable position="bottom-left"

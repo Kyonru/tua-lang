@@ -358,3 +358,16 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .vscode-dark .glsl-number { color: #ffc081; }
 .vscode-light .glsl-number { color: #924a0a; }
 .glsl-comment { color: var(--vscode-descriptionForeground); }
+
+#graph .react-flow__handle[data-glsl=bool] { background: #f472b6; }
+#graph .react-flow__handle[data-glsl=int], #graph .react-flow__handle[data-glsl=uint] { background: #fbbf24; }
+#graph .react-flow__handle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
+#wire-menu { width: min(90vw, 410px); padding: 14px; }
+#wire-menu h2 { font-size: 14px; margin: 0 0 12px; }
+#wire-menu input { width: 100%; }
+#wire-menu section { display: grid; max-height: 50vh; overflow: auto; gap: 2px; margin: 8px 0; }
+#wire-menu section button { background: transparent; text-align: left; overflow-wrap: anywhere; }
+#wire-menu section button:hover, #wire-menu section button:focus { background: var(--vscode-list-hoverBackground); }
+#wire-menu pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25vh; overflow: auto; }
+#wire-menu > button + button { margin-left: 8px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.draft .out { max-width: 46px; font-size: 10px; }

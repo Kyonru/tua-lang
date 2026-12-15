@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Connect typed Shader Graph drafts, split and recombine vector channels,
+  share a computed result, and edit pixel and vertex inputs. Click a socket
+  or press Enter to find compatible ports and preview a conversion or blend.
+
 - Place Sine, Cosine and Float Constant drafts on the Shader Graph canvas,
   edit values on the cards and wire them into the shared GLSL document.
   Pin a Code Preview node or let it follow the selected expression.

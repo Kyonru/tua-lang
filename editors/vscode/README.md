@@ -146,8 +146,10 @@ Drag **Sine**, **Cosine** or **Float Constant** from the palette onto empty
 canvas, edit its value and wire it to a float literal. Drafts last until
 you connect them or close the document. Drag **Code Preview** to follow
 selection or press **P** on a node to pin its unsaved GLSL snippet.
-Edit values directly on nodes and drag wires to share a scalar between
-compatible inputs. Edit numeric arguments on built-in ports and drag a float
+Build typed chains with **Split Vec2**, **Combine2**, **Sample Texture** and
+vertex transforms. Click a port or press Enter to find matching connections
+and preview explicit bridges. Connect to the shader to apply the chain in
+one undo step. Edit numeric arguments on built-in ports and drag a float
 extern onto a compatible input. **Syntax** reveals the full declaration tree.
 Browse 36 **Presets** with a GLSL preview. Select a **Texel** node first to
 apply a pixel preset to one sample, or drag a ◇ preset from the palette

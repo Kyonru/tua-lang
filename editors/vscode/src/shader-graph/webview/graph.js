@@ -5,7 +5,10 @@ const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
 const { projectFlow, canLink } = require("./projection");
-const { draftNode, canConnectDraft, trackRange, resolvePin } = require("./cards");
+const { draftNode, trackRange, resolvePin } = require("./cards");
+const { endpoints, compatible, createMenu } = require("./connections");
+const menu = createMenu();
+let sockets;
 const inspector = document.getElementById("inspector");
 const status = document.getElementById("status");
 const preview = document.getElementById("preview");
@@ -28,6 +31,12 @@ const palette = require("./palette").createPalette(graph,
 
 function place(operation, position, version) {
   if (!position || pending || version !== controls.documentVersion) return;
+  if (position.boundary) {
+    scopeKey = undefined;
+    render(position.boundary.start);
+    canvas.center(position.boundary.id);
+    return;
+  }
   if (operation === "preview") return showCode(undefined, position);
   send("place", { operation, ...position });
 }
@@ -186,6 +195,17 @@ function render(reveal, changingScope = false, placed) {
   const projection = projectFlow(controls);
   for (const card of controls.drafts) projection.nodes.push(draftNode(card, projection.nodes.length, controls.documentVersion));
   entries = projection.nodes.map(item => item.data);
+  sockets = endpoints(entries);
+  const shown = new Set(projection.nodes.map(n => n.id));
+  for (const card of controls.drafts) {
+    for (const [input, link] of Object.entries(card.links)) {
+      if (!shown.has(link.from) || (link.documentVersion != null && link.documentVersion !== controls.documentVersion)) continue;
+      const handle = card.id + ":" + input;
+      const source = entries.find(entry => entry.node.id === link.from);
+      projection.edges.push({ id: handle, source: link.from, target: card.id, targetHandle: handle,
+        sourceHandle: source.node.op || source.outputs ? link.output : undefined, className: "expression" });
+    }
+  }
   visible = entries.map(item => item.node);
   if (!pending && !controls.incomplete && !controls.truncated) {
     status.textContent = (controls.scope == null ? controls.nodes.length : visible.length) + " nodes";
@@ -224,7 +244,8 @@ function renderInspector() {
   if (selected.operation) {
     const card = selected;
     inspector.replaceChildren(make("h2", card.label + " · Draft"),
-      make("p", "Edit " + card.input + " on the card. Drag its output to a float input to write GLSL."),
+      make("p", "Drag between matching ports or click a socket for connections. Connect to an authored input to write GLSL."),
+      make("p", card.op.outputs.map(p => p.label + " · " + p.type).join(", ")),
       make("p", "Unconnected drafts disappear when the document closes."),
       button("Discard draft", () => changeDraft("discard", card)));
     return;
@@ -289,13 +310,43 @@ function changeDraft(type, node, extra = {}, version = controls.documentVersion)
   if (!pending && version === controls.documentVersion) send(type, { from: node.id, revision: node.revision, ...extra });
 }
 
-function validConnection(from, id, version, revision) {
-  if (pending || controls.incomplete || controls.documentVersion !== version || from === id) return false;
-  const card = controls.drafts.find(item => item.id === from);
-  if (card) return (revision === undefined || revision === card.revision)
-    && canConnectDraft(controls.nodes.find(node => node.id === id));
-  const index = controls.nodes.findIndex(node => node.id === from);
-  return canLink(controls.nodes[index], controls.nodes.find(node => node.id === id), index);
+function validConnection(from, id, version, epoch, output) {
+  if (pending || controls.incomplete || controls.truncated || controls.documentVersion !== version
+      || (epoch !== undefined && epoch !== controls.epoch)) return false;
+  return compatible(sockets.outputs.get(from + ":" + (output || "out")), sockets.inputs.get(id));
+}
+
+function connect(from, id, output, bridge) {
+  const target = sockets.inputs.get(id);
+  if (!target || pending) return;
+  const args = { from, output: output || "out", epoch: controls.epoch };
+  if (target.node.op) {
+    send("wireDraft", { ...args, target: target.node.id, input: target.port.id });
+    return;
+  }
+  const src = sockets.outputs.get(from + ":" + args.output);
+  const scalar = !bridge && src && !src.node.op && args.output === "out" && canLink(src.node, target.node, src.sourceIndex);
+  send(scalar ? "link" : "chain", { id, ...args, bridge });
+}
+
+function portMenu(owner, direction, id, title) {
+  if (pending || controls.incomplete || controls.truncated) return;
+  menu.choose({
+    owner, direction, id, title, index: sockets, nodes: controls.nodes, connect,
+    disconnect(input) {
+      if (input.node.op) changeDraft("unwireDraft", input.node, { input: input.port.id });
+      else send(input.node.wire?.binding != null ? "unlink" : "disconnect", { id });
+    },
+    insert(op, port, input, output) {
+      const point = canvas.beside(owner) || canvas.point();
+      if (!point) return;
+      if (input) point.x -= 420;
+      send("place", { ...point, operation: op.id, epoch: controls.epoch,
+        attach: output ? { from: owner, output: id, input: port.id }
+          : input.node.op ? { target: input.node.id, input: input.port.id, output: port.id } : undefined });
+    },
+    helper: name => send("insert", { id, text: "call:" + name }),
+  });
 }
 
 const canvas = createCanvas(graph, {
@@ -316,10 +367,10 @@ const canvas = createCanvas(graph, {
   },
   source: node => send("source", { id: node.id }),
   valid: validConnection,
-  connect(from, id, version, revision) {
-    if (validConnection(from, id, version, revision)) {
-      send(revision == null ? "link" : "connectDraft", { id, from, revision, documentVersion: version });
-    }
+  epoch: () => controls.epoch,
+  portMenu,
+  connect(from, id, version, epoch, output) {
+    if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
   },
   move(id, version, x, y) {
     if (pending || version !== controls.documentVersion) return;
@@ -368,6 +419,14 @@ preview.addEventListener("close", () => send(preview.returnValue === "apply" ? "
 
 window.addEventListener("message", ({ data }) => {
   switch (data.type) {
+    case "catalog":
+      require("./palette").configure(data.operations);
+      break;
+    case "bridgePreview":
+      if (!pending && controls.documentVersion === data.documentVersion) {
+        menu.preview(data, token => send("confirmBridge", { token, documentVersion: data.documentVersion }));
+      }
+      break;
     case "snapshot": {
       const stale = data.documentVersion !== controls.documentVersion && document.activeElement.matches(".scalar");
       Object.assign(controls, data);
@@ -384,6 +443,8 @@ window.addEventListener("message", ({ data }) => {
       break;
     }
     case "drafts":
+      menu.close();
+      controls.epoch = data.epoch;
       controls.drafts = data.drafts;
       if (!pending) render(undefined, false, data.focus);
       break;
@@ -392,6 +453,7 @@ window.addEventListener("message", ({ data }) => {
       showApplied();
       break;
     case "pending":
+      menu.close();
       pending = true;
       clearButton.disabled = true;
       if (clearDialog.open) clearDialog.close("cancel");

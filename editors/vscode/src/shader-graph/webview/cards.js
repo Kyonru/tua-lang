@@ -1,23 +1,23 @@
 "use strict";
 
-const { operations } = require("../drafts");
+const operations = new Map();
 const { width, portY } = require("./projection");
 
 function draftNode(card, index, documentVersion) {
-  const { title, input } = operations.get(card.operation);
-  const node = { ...card, kind: "draft", label: title, input };
-  const height = 110;
+  const op = operations.get(card.operation);
+  const node = { ...card, kind: "draft", label: op.title, op };
+  const height = 110 + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+  const handles = (ports, source) => ports.map((port, i) => ({
+    id: source ? port.id : card.id + ":" + port.id, type: source ? "source" : "target",
+    position: source ? "right" : "left", x: source ? width - 6 : -6,
+    y: portY + 26 * i - 6, width: 12, height: 12,
+  }));
   return {
     id: card.id, type: "draft", width, height, measured: { width, height },
     position: card.position, zIndex: 10, draggable: true,
-    handles: [{ id: null, type: "source", position: "right", x: width - 6, y: portY - 6, width: 12, height: 12 }],
-    data: { node, index, category: "Math", documentVersion },
+    handles: [...handles(op.outputs, true), ...handles(op.constant ? [] : op.inputs, false)],
+    data: { node, index, category: op.category, documentVersion },
   };
-}
-
-function canConnectDraft(node) {
-  return !!(node?.numeric && node.expressionInput && node.floatOwner != null
-    && node.wire?.scalar === "float" && !node.wire.name);
 }
 
 // Follow the actual range through document changes, never a recycled syntax
@@ -47,4 +47,4 @@ function resolvePin(pin, nodes) {
   if (matches.length === 1) return matches[0];
 }
 
-module.exports = { draftNode, canConnectDraft, trackRange, resolvePin };
+module.exports = { operations, draftNode, trackRange, resolvePin };

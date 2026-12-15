@@ -158,11 +158,14 @@ test("preset library supplies unique standalone sources and editable helper inst
 test("unconnected values have independent revisions, validated fields and bounded positions", () => {
   const { Drafts } = require("../../src/shader-graph/drafts");
   const drafts = new Drafts();
+  drafts.configure(["sin", "cos"].map(id => ({
+    id, inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }],
+  })));
   const place = { type: "place", operation: "sin", x: 52, y: -12 };
   const from = drafts.change(place);
   const other = drafts.change({ ...place, operation: "cos" });
-  const original = { from, revision: 0 };
-  assert.equal(drafts.get(original).value, "0.0");
+  const original = { from, revision: 0, input: "angle" };
+  assert.equal(drafts.get(original).values.angle, undefined);
   assert.throws(() => drafts.change({ ...place, operation: "arbitrary" }));
   assert.throws(() => drafts.change({ ...place, x: Infinity }));
   for (const value of ["nan", "1e999", "1+1", "0.1;discard", ""]) {
@@ -170,14 +173,14 @@ test("unconnected values have independent revisions, validated fields and bounde
   }
   drafts.change({ ...original, type: "editDraft", value: "2" });
   assert.throws(() => drafts.get(original), /changed/);
-  assert.equal(drafts.get({ from, revision: 1 }).value, "2.0");
-  assert.equal(drafts.get({ from: other, revision: 0 }).value, "0.0");
+  assert.equal(drafts.get({ from, revision: 1 }).values.angle, "2.0");
+  assert.equal(drafts.get({ from: other, revision: 0 }).values.angle, undefined);
   drafts.change({ from, revision: 1, type: "discard" });
   assert.throws(() => drafts.get({ from, revision: 1 }));
 });
 
 test("a pin follows range changes and refuses deleted, ambiguous or substituted calls", () => {
-  const { trackRange, resolvePin, canConnectDraft } = require("../../src/shader-graph/webview/cards");
+  const { trackRange, resolvePin } = require("../../src/shader-graph/webview/cards");
   const pin = { start: 12, end: 20, kind: "function_call", builtin: { title: "Sine" } };
   const next = trackRange(pin, [{ start: 2, end: 2, length: 4 }, { start: 16, end: 19, length: 5 }]);
   assert.deepEqual(next, { ...pin, start: 16, end: 26 });
@@ -185,10 +188,6 @@ test("a pin follows range changes and refuses deleted, ambiguous or substituted 
   assert.equal(resolvePin(pin, [pin, pin]), undefined);
   assert.equal(resolvePin(pin, [{ ...pin, builtin: { title: "Cosine" } }]), undefined);
   assert.equal(resolvePin(trackRange(pin, [{ start: 12, end: 20, length: 8 }]), [pin]), undefined);
-  const target = { numeric: true, expressionInput: true, floatOwner: 0, wire: { scalar: "float" } };
-  assert(canConnectDraft(target));
-  assert(!canConnectDraft({ ...target, floatOwner: null }));
-  assert(!canConnectDraft({ ...target, wire: { scalar: "int" } }));
 });
 
 test("Code Preview copies exact unsaved ranges and refuses a stale selection", async () => {
@@ -225,4 +224,44 @@ test("Code Preview copies exact unsaved ranges and refuses a stale selection", a
   controller.document.version++;
   await assert.rejects(controller.receive(panel, request), /changed/);
   assert.deepEqual(copied, ["sin(0.625)", source]);
+});
+
+test("draft chains are revision checked, acyclic and preserve fan-out in other drafts", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", title: "Sine", stage: "any",
+    inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] }]);
+  const add = () => drafts.change({ type: "place", operation: "sin", x: 12, y: 20 });
+  const a = add();
+  const b = add();
+  const c = add();
+  const wire = (from, target) => drafts.wire({
+    from, target, input: "angle", output: "out", documentVersion: 3, epoch: drafts.epoch,
+  }, [{ id: "source", socket: { type: "float" } }]);
+  wire(a, b);
+  wire(a, c);
+  assert.throws(() => wire(b, a), /cycle/);
+  const request = { from: b, output: "out", documentVersion: 3, epoch: drafts.epoch };
+  const plan = drafts.proposal(request);
+  assert.deepEqual(plan.nodes.map(n => n.id), [b, a]);
+  drafts.consume(plan);
+  assert.deepEqual([...drafts.items.keys()], [a, c]);
+  assert.throws(() => drafts.proposal(request), /changed/);
+  wire("source", a);
+  assert.throws(() => drafts.proposal({ ...request, epoch: drafts.epoch, from: c, documentVersion: 4 }), /stale/);
+  drafts.change({ type: "discard", from: a, revision: 1 });
+  assert.deepEqual(drafts.items.get(c).links, {});
+});
+
+test("port menu distinguishes shader stages, bool and numeric masks, and explicit bridges", () => {
+  const { compatible, recipes } = require("../../src/shader-graph/webview/connections");
+  const a = { node: { id: "out", op: {} }, port: { type: "vec4" }, stage: "pixel" };
+  const b = { node: { id: "in", socket: { input: true } }, type: "vec4", stage: "vertex" };
+  assert(!compatible(a, b));
+  b.stage = "pixel";
+  assert(compatible(a, b));
+  assert(!compatible({ ...a, port: { type: "float" } }, { ...b, type: "bool" }));
+  assert.deepEqual(recipes("Image", "vec4", "vertex"), []);
+  assert.deepEqual(recipes("vec4", "vec4", "pixel").map(([id]) => id), ["mix", "multiply", "over"]);
+  assert.deepEqual(recipes("float", "vec3", "pixel").map(([id]) => id), ["combine", "scale"]);
 });

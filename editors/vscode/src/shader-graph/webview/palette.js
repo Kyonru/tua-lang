@@ -1,7 +1,7 @@
 "use strict";
 
 const { presets } = require("../presets");
-const { operations } = require("../drafts");
+const { operations } = require("./cards");
 const placeable = new Map([...operations, ["preview", { title: "Code Preview", glyph: "‹/›" }]]);
 const effects = new Map();
 for (const preset of presets) {
@@ -10,7 +10,7 @@ for (const preset of presets) {
   effects.get(preset.category).push(["sample:" + preset.id, preset.name, "◇"]);
 }
 
-const categories = [
+const original = [
   ["Inputs", [["float", "Float Constant", "1.0"], ["constant", "Shared constant", "x"]]],
   ["View", [["preview", "Code Preview", "‹/›"]]],
   ["Math", [["add", "Add", "+"], ["subtract", "Subtract", "−"], ["multiply", "Multiply", "×"],
@@ -21,11 +21,25 @@ const categories = [
   ["Trigonometry", [["sin", "Sine"], ["cos", "Cosine"], ["tan", "Tangent"],
     ["asin", "Arc sine"], ["acos", "Arc cosine"], ["atan", "Arc tangent"], ["radians", "Radians"], ["degrees", "Degrees"]]],
   ["Interpolation", [["mix", "Mix"], ["step", "Step"], ["smoothstep", "Smoothstep"]]],
-  ...effects,
 ];
 
+const categories = [...original, ...effects];
+const targetedKeys = new Set(original.flatMap(([, rows]) => rows.map(([key]) => key)));
+
+function configure(items) {
+  const groups = new Map(original.map(([name, rows]) => [name, rows.slice()]));
+  for (const op of items) {
+    operations.set(op.id, op);
+    if (op.outputs.length) placeable.set(op.id, op);
+    if (targetedKeys.has(op.id)) continue;
+    if (!groups.has(op.category)) groups.set(op.category, []);
+    groups.get(op.category).push([op.id, op.title, op.stage === "vertex" ? "V" : op.stage === "pixel" ? "P" : "ƒ"]);
+  }
+  categories.splice(0, categories.length, ...groups, ...effects);
+}
+
 function accepts(node, key, nodes) {
-  if (!node || placeable.has(key) && !["sin", "cos"].includes(key)) return false;
+  if (!node || (placeable.has(key) && !targetedKeys.has(key)) || ["float", "preview"].includes(key)) return false;
   if (key.startsWith("sample:")) return node.builtin?.title === "Texel" && node.builtin.inputs.length === 2;
   if (key === "constant") return Boolean(node.expressionInput && node.wire && (node.numeric || node.kind === "bool_literal"));
   if (node.floatOwner == null) return false;
@@ -67,6 +81,14 @@ function createPalette(graph, getState, send, report, point, place) {
   function use(key, target, version) {
     const { pending, nodes, documentVersion } = getState();
     if (pending || version !== documentVersion) return report("The shader changed. Choose the input again.");
+    const op = operations.get(key);
+    if (op && !op.outputs.length) {
+      const output = nodes.find(n => n.socket?.boundary && n.socket.stage === op.stage);
+      if (!output) return report("Open a shader with a " + op.stage + " return value first.");
+      show(false);
+      place(key, { boundary: nodes[output.parent] }, version);
+      return;
+    }
     if (!accepts(target, key, nodes)) {
       if (key.startsWith("sample:")) return report("Select a two-input Texel card or drag the preset onto one.");
       return report(key === "constant" ? "Select a scalar literal in a simple statement."
@@ -294,4 +316,4 @@ function createPalette(graph, getState, send, report, point, place) {
   };
 }
 
-module.exports = { createPalette, accepts };
+module.exports = { createPalette, accepts, configure };

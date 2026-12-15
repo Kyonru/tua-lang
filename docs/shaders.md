@@ -35,7 +35,7 @@ Change the constant on its card to update every connected use. Click **×**
 beside an input to disconnect it and keep the current value. A disconnected
 constant remains in the shader until you remove it. Undo reverses each step.
 
-Wires connect matching scalar types in simple statements in the same block.
+Wires connect matching types in simple statements in the same block.
 An existing local constant must precede the destination. For shaders with
 preprocessor directives other than the language pragma, use **Inspector**
 to edit the source or copy a numeric literal once with **Reconnect Input**.
@@ -86,6 +86,38 @@ local constant when all its arguments are float literals. Tua keeps calls
 that depend on runtime values in place. Use **Syntax** to inspect the source
 tree, including declaration details and individual arguments.
 
+### Connect typed sockets
+
+Click a socket or focus it and press **Enter** for a searchable list of
+connections. Each socket identifies its direction, type and name. The palette
+offers scalar math, vector constructors and arithmetic, channel operations,
+texture sampling and vertex transforms. A boolean cannot feed a float mask.
+**Fragment Output** and **Vertex Output** locate existing stage returns.
+Use a shader with a standard LÖVE `effect` or `position` signature for stage
+inputs. Tua uses the actual parameter names in that function.
+
+1. Open the wave shader, press **Shift+A** and drag **Texture Coords** onto
+   blank canvas. Click its **UV** output and choose **Add · Split Vec2**.
+2. From **X**, add **Combine2**. Drag **Y** to **Y** on Combine2. This
+   disconnected chain lives in both graph splits without changing the file.
+3. Connect **XY** to **UV** on **Texel**. Tua writes the reachable chain in
+   one undo step. A scoped local holds the split input. Each channel keeps
+   its own handle when you reopen the file. This example samples the original
+   coordinates, bypassing the wave offset. Undo to restore the wave.
+
+The socket menu offers explicit recipes where types permit them. Try **Scale**
+from a float to UV, **Combine** to construct a larger vector, or **Sample at
+UV** from an Image to a color. **Mix 50%**, **Multiply blend** and **Alpha
+over** combine the new value with the existing input. Review the proposed GLSL
+before accepting. Cancel leaves the source and drafts intact.
+
+Disconnect a draft wire to restore its previous field. For authored inputs,
+reset to zero, false or the identity matrix, or choose a replacement for an
+Image. The sprite fallback uses the pixel function's Image parameter. After
+a text edit, reconnect any draft links marked **Stale**. Tua checks up to
+64 reachable operations and 24 levels per edit. Use source for ambiguous
+bindings, conditional evaluation or expressions with side effects.
+
 ### Start from a preset or apply one to a sample
 
 Choose **Presets** to browse 36 LÖVE templates. Search by name, category,
@@ -120,7 +152,7 @@ They do not require any additional textures.
 
 ### Place a draft and preview its GLSL
 
-Press **Shift+A** and drag **Sine**, **Cosine** or **Float Constant** onto
+Press **Shift+A** and drag a node such as **Sine**, **Cosine** or **Float Constant** onto
 empty canvas. The **+** beside each item places it at the center. You can also
 right-click empty canvas and search for a node. On an empty shader, choose
 **Start from a preset** to create an entry point.
@@ -128,7 +160,7 @@ right-click empty canvas and search for a node. On an empty shader, choose
 In the wave shader, drop **Sine**, type `0.5` into **Angle** and press Enter.
 Drag the draft’s right port to **B** on the **Multiply** card that uses
 `0.01`. The expression now ends in `* sin(0.5)`. Undo restores the original
-literal. A draft can replace a float literal in a supported simple statement.
+literal. A draft can replace a matching input in a supported simple statement.
 Dropping directly on an eligible card wraps its existing value instead.
 
 Drafts are shared across graph splits. They stay out of GLSL and layout files

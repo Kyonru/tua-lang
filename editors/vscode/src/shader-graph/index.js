@@ -200,6 +200,7 @@ class ShaderGraphDocument {
     }));
     for (const [panel, state] of this.panels) {
       state.preview = undefined;
+      state.bridge = undefined;
       this.post(panel, { type: "pending", edits });
     }
     this.schedule();
@@ -219,8 +220,12 @@ class ShaderGraphDocument {
     const version = this.document.version;
     try {
       if (!client) throw new Error("Tua language server is unavailable.");
-      const result = await client.sendRequest("tua/shaderGraph", this.params(version));
+      const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), includeOperations: client !== this.catalogClient });
       if (this.getClient() !== client || result.documentVersion !== this.document.version) return;
+      if (result.operations) {
+        this.drafts.configure(result.operations);
+        this.catalogClient = client;
+      }
       this.snapshot = result;
       this.publish();
     } catch (error) {
@@ -261,10 +266,14 @@ class ShaderGraphDocument {
     });
     this.currentNodes = nodes;
     for (const [panel, state] of this.panels) {
+      if (state.ready && state.catalog !== this.catalogClient) {
+        this.post(panel, { type: "catalog", operations: [...this.drafts.catalog.values()] });
+        state.catalog = this.catalogClient;
+      }
       if (state.ready) this.post(panel, {
         type: "snapshot",
         sourceText: this.document.getText(),
-        drafts: [...this.drafts.items.values()],
+        drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
         documentVersion: snapshot.documentVersion,
         nodes,
         incomplete: snapshot.incomplete,
@@ -312,7 +321,7 @@ class ShaderGraphDocument {
 
   publishDrafts(origin, focus) {
     for (const panel of this.panels.keys()) {
-      this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()],
+      this.post(panel, { type: "drafts", drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
         focus: panel === origin ? focus : undefined });
     }
   }
@@ -322,6 +331,7 @@ class ShaderGraphDocument {
     if (!state || !message || typeof message.type !== "string") return;
     if (message.type === "ready") {
       state.ready = true;
+      state.catalog = undefined;
       this.post(panel, { type: "view", view: this.workspaceState.get(this.viewKey),
         closed: this.workspaceState.get("shaderGraph.closedCategories", []) });
       this.publish();
@@ -371,10 +381,33 @@ class ShaderGraphDocument {
       throw new Error("The shader changed. Select the node again.");
     }
     const node = this.currentNodes.find(node => node.id === message.id);
-    if (["place", "moveDraft", "editDraft", "discard"].includes(message.type)) {
+    if (["place", "moveDraft", "editDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
-      const focus = this.drafts.change(message);
+      if (message.attach) this.drafts.check(message.epoch);
+      const focus = message.type === "wireDraft"
+        ? this.drafts.wire(message, this.currentNodes) : this.drafts.change(message);
+      if (focus && message.attach) {
+        const { from, target, input, output } = message.attach;
+        try {
+          this.drafts.wire({ from: from || focus, target: target || focus, input, output,
+            documentVersion: version, epoch: this.drafts.epoch }, this.currentNodes);
+        } catch (error) {
+          this.drafts.items.delete(focus);
+          this.publishDrafts();
+          throw error;
+        }
+      }
       this.publishDrafts(panel, focus);
+      return;
+    }
+    if (message.type === "confirmBridge") {
+      const saved = state.bridge;
+      state.bridge = undefined;
+      if (!saved || message.token !== saved.token || this.getClient() !== saved.client) throw Error("Preview this connection again.");
+      this.drafts.check(saved.epoch);
+      await this.apply(panel, saved.patch);
+      this.drafts.consume(saved.chain);
+      this.publishDrafts();
       return;
     }
     if (message.type === "copyGLSL" || (node && message.type === "copySnippet")) {
@@ -394,13 +427,13 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message);
-    } else if (["connectDraft", "clear", "sample", "preset", "replace", "reconnect", "link", "unlink", "insert", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (["chain", "disconnect", "clear", "sample", "preset", "replace", "reconnect", "link", "unlink", "insert", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
-      const card = message.type === "connectDraft" ? this.drafts.get(message) : undefined;
+      const chain = message.type === "chain" ? this.drafts.proposal(message) : undefined;
       const params = {
-        operation: card?.operation, value: card?.value,
+        chain,
         ...this.params(version), node: node?.id, action: message.type,
         text: sample ? preset.helper : preset ? preset.source : typeof message.text === "string" ? message.text : undefined,
         arguments: sample ? preset.arguments : undefined,
@@ -411,17 +444,21 @@ class ShaderGraphDocument {
       if (patch.documentVersion !== this.document.version || client !== this.getClient()) {
         throw new Error("The shader changed. Select the node again before editing.");
       }
-      if (message.type === "inlineMacro") {
+      if (chain) this.drafts.check(message.epoch);
+      if (chain?.bridge) {
+        const token = randomBytes(12).toString("hex");
+        state.bridge = { token, patch, client, chain, epoch: message.epoch };
+        this.post(panel, { type: "bridgePreview", token, oldText: patch.oldText, newText: patch.newText, documentVersion: version });
+      } else if (message.type === "inlineMacro") {
         state.preview = { patch, params, client };
         this.post(panel, { type: "macroPreview", oldText: patch.oldText, newText: patch.newText });
       } else {
-        if (card) this.drafts.get(message);
         await this.apply(panel, patch);
-        if (card) {
-          this.drafts.items.delete(card.id);
+        if (chain) {
+          this.drafts.consume(chain);
           this.publishDrafts();
         }
-        if ((card || preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
+        if ((chain || preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)
               + (sample ? patch.newText.lastIndexOf(preset.symbol + "(") : 0),

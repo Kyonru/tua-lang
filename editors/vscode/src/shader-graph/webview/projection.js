@@ -1,6 +1,7 @@
 "use strict";
 
 // Fixed port coordinates allow offscreen wires to render before the card mounts.
+const { sourceOutputs } = require("../drafts");
 const { presets } = require("../presets");
 const templates = new Map(presets.map(preset => [preset.symbol, preset]));
 const width = 176;
@@ -94,7 +95,7 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       }
       if (node.kind === "assignment_operator" || owner.kind === "field_expression" || node.kind === "function_declarator"
           || (owner.kind === "function_call" && node === children.get(node.parent).find(child => child.kind !== "comment"))
-          || (owner.kind === "declarator" && (node.kind === "type_specifier" || node.kind === "identifier"))) return;
+          || (owner.kind === "declarator" && (node.kind === "type_specifier" || node.kind === "identifier" && !node.socket?.input))) return;
     }
     const [category, title] = describe(node, children.get(index) || [], !syntax);
     const entry = {
@@ -138,6 +139,11 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
   for (const entry of visible) {
     const { node } = entry;
     entry.ports = [];
+    const boundary = entry.children.find(child => child.node.socket?.boundary);
+    if (boundary && !syntax) {
+      entry.title = boundary.node.socket.stage === "pixel" ? "Fragment Output" : "Vertex Output";
+      entry.boundary = boundary.node.socket.stage;
+    }
     entry.handles = [handle("source", null, portY)];
     if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
       entry.handles.push(handle("target", node.id, portY));
@@ -170,16 +176,29 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
       if (!grouped || index === 0) {
         const y = portY + entry.ports.length * rowHeight;
         entry.handles.push(handle("target", socket, y));
-        const type = signature?.inputTypes?.[index] || (entry.builtin?.title === "Texel"
+        const type = input.socket?.type || signature?.inputTypes?.[index] || (entry.builtin?.title === "Texel"
           ? ["Image", "vec2", "float"][index] : input.wire?.scalar);
         if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
         entry.ports.push({ id: socket, y, input, linked, inline, type,
-          label: grouped ? "Body" : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+          label: grouped ? "Body" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
+      // A channel read of a shared vector maps to its own output handle.
+      const field = input.kind === "field_expression" && children.get(child.sourceIndex);
+      const base = field ? field[0] : input;
+      const producer = !syntax && !input.diagnostics && byIndex.get(base?.socket?.binding);
+      const channel = field ? field.at(-1).label : "out";
+      const shared = producer && !linked && /^tuaWire[0-9]+$/.test(base.label)
+        && sourceOutputs(producer.node).some(port => port.id === channel);
+      if (shared) {
+        producer.channels = true;
+        child.reference = true;
+        producer.depth = Math.max(producer.depth, entry.depth + 1);
+      }
       edges.push({
-        id: input.id, source: uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
-        className: uniform ? "uniform" : linked ? "shared" : input.expressionInput ? "expression" : "structure",
+        ...(shared ? { sourceHandle: channel } : {}),
+        id: input.id, source: shared ? producer.node.id : uniform ? uniform.node.id : linked ? binding.node.id : input.id, target: node.id, targetHandle: socket,
+        className: uniform ? "uniform" : linked || shared ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
     if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
@@ -194,6 +213,13 @@ function projectFlow({ nodes, layout, canSaveLayout, documentVersion, syntax = f
         Object.assign(socket, { position: "top", x: port.x - 6, y: -6 });
       });
     }
+  }
+  for (const entry of visible) {
+    if (!entry.channels) continue;
+    entry.outputs = sourceOutputs(entry.node);
+    entry.handles.shift();
+    entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
+    entry.height = Math.max(entry.height, portY + 20 + rowHeight * (entry.outputs.length - 1));
   }
   let next = 0;
   function place(entry) {
