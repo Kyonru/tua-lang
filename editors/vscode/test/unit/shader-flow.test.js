@@ -1234,3 +1234,39 @@ test("wire placement aligns the selected input with the release and clears occup
   const corner = position({ x: 685, y: 15 }, [{ position: { x: 520, y: 12 }, width: 176, height: 120 }]);
   assert(corner.x >= 0 && corner.y >= 0 && corner.x + 176 <= 700 && corner.y + 136 <= 400);
 });
+
+test("Controls groups bindings by role and searches declaration names, types, components and lines", () => {
+  const { controlGroups, filterGroups } = require("../../src/shader-graph/webview/control-groups");
+  const nodes = [
+    { kind: "function_definition", function: { name: "effect", inputs: ["color", "tex"], inputTypes: ["vec4", "Image"] } },
+    { kind: "parameter_declaration", parameterIndex: 1, socket: { owner: 0 } },
+    { kind: "declarator" },
+    { parent: 2, kind: "type", label: "vec2" },
+    { parent: 2, kind: "identifier", label: "offset" },
+    { parent: 2, kind: "comment", label: "/* gain */" },
+    { parent: 2, kind: "function_call", label: "vec2(0.01, 0.0200)",
+      control: { ty: "vec2", tokens: ["0.01", "0.0200"], uses: [10] } },
+    { uniform: { name: "clock", type: "number", external: true }, control: { ty: "float", tokens: [], uses: [11, 12] } },
+    { uniform: { name: "maskMap", type: "Image" }, control: { ty: "Image", tokens: [], uses: [] } },
+    { kind: "identifier", label: "tex", socket: { flow: [1, "out"] } },
+    { kind: "identifier", label: "offset" },
+    { kind: "identifier", label: "clock" },
+    { kind: "identifier", label: "clock" },
+    { kind: "identifier", label: "tex" },
+  ].map((node, line) => ({ ...node, range: { start: { line } } }));
+  const groups = controlGroups(nodes);
+  const found = query => filterGroups(groups, query).flatMap(group => group.rows.map(row => [group.id, row.label, row.uses]));
+  assert.deepEqual(found(" OffSET  L7 vec2 0.0200 "), [["defaults", "offset", [10]]]);
+  assert.deepEqual(found("number extern"), [["runtime", "clock", [11, 12]]]);
+  assert.deepEqual(found("texture"), [["textures", "tex", [9]], ["textures", "maskMap", []]]);
+  assert.deepEqual(found("gain"), []);
+  assert.deepEqual(filterGroups(controlGroups([]), ""), []);
+});
+
+test("Show uses distinguishes repeated identifiers on one line and clips snippets at line boundaries", () => {
+  const { useContext } = require("../../src/shader-graph/webview/control-groups");
+  const source = "// gain\r\n  /* 🌊 */ gain + gain;\r\nnext();";
+  const snippet = start => useContext(source, { start, end: start + 4 });
+  assert.deepEqual(snippet(source.indexOf("gain +")), { before: "/* 🌊 */ ", value: "gain", after: " + gain;" });
+  assert.deepEqual(snippet(source.lastIndexOf("gain")), { before: "/* 🌊 */ gain + ", value: "gain", after: ";" });
+});

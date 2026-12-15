@@ -194,7 +194,7 @@
 #inspector-body .inspect-draft button { width: 100%; margin-top: 10px; color: var(--vscode-errorForeground); }
 @media (max-width: 670px) {
   #inspector { border-left: none; border-top: 1px solid var(--vscode-panel-border); }
-  #inspector-body { display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+  #inspector-body:not([hidden]) { display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
   #inspector-body :is(.inspect-selection, .inspect-diagnostics, .inspect-draft) { grid-column: 1 / -1; }
   #inspector-body .inspect-selection { padding-block: 8px; }
 }

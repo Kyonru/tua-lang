@@ -11,6 +11,10 @@ const families = [
   ["Image", "Image", "detailMap"], ["Noise", "Image", "noiseMap"],
 ];
 
+function declarationName(parts, value) {
+  if (parts?.length === 3 && parts[1].kind === "identifier" && parts[2] === value) return parts[1].label;
+}
+
 function derive({ nodes, values, sourceText }) {
   const args = new Map();
   for (const node of nodes) {
@@ -87,4 +91,4 @@ function textureBinding(name, path) {
   return name ? 'shader:send("' + name + '", ' + load + ')' : "local sprite = " + load + "\nlove.graphics.draw(sprite)";
 }
 
-module.exports = { derive, families, checked, rgb, recolor, binding, textureBinding };
+module.exports = { declarationName, derive, families, checked, rgb, recolor, binding, textureBinding };

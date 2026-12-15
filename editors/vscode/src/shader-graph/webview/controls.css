@@ -20,11 +20,11 @@
   color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
   font-weight: 600;
 }
-#controls-body { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#controls-body { container-type: inline-size; overflow-anchor: none; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #controls-body[inert] { opacity: .6; }
 #controls-body section, .control-tools, #controls-body p { padding: 10px 12px; }
 #controls-body section, .control-tools { border-bottom: 1px solid var(--vscode-panel-border); }
-#controls-body section { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+#controls-body section { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .control-tools, .value-title, .value-fields { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
 .control-tools input { flex: 1; width: 0; }
 #controls-body > .control-tools { position: sticky; top: 0; background: var(--vscode-sideBar-background); z-index: 1; }
@@ -44,3 +44,68 @@
 .node .color-row { position: absolute; bottom: 6px; left: 12px; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--vscode-descriptionForeground); }
 .node.draft .color-row { bottom: 30px; }
 .node .color-row input[type=color], #controls-body input[type=color] { width: 46px; height: 24px; padding: 1px 2px; cursor: pointer; border-radius: 5px; }
+
+#controls-body .control-tools { padding: 10px; }
+#controls-body .control-tools input { min-height: 28px; }
+#controls-body .control-tools button { white-space: nowrap; }
+#controls-body summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 8px 9px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editorWidget-background));
+}
+#controls-body summary svg { width: 14px; height: 14px; color: var(--vscode-descriptionForeground); }
+#controls-body details:not([open]) summary svg { transform: rotate(-90deg); }
+#controls-body summary span { margin-left: auto; font-variant-numeric: tabular-nums; }
+#controls-body summary:hover { background: var(--vscode-list-hoverBackground); }
+#controls-body summary:focus-visible { outline-offset: -2px; }
+#controls-body details > button { margin: 8px 12px; }
+#controls-body .value-title { gap: 7px; }
+#controls-body .value-title strong { font-size: 13px; margin-right: auto; }
+#controls-body .value-title code {
+  flex: none;
+  font-size: 11px;
+  color: var(--value-color, var(--vscode-descriptionForeground));
+  font-family: var(--vscode-editor-font-family);
+}
+#controls-body .value-title button { background: transparent; flex: none; }
+#controls-body .value-fields { gap: 4px; }
+#controls-body .value-fields label { gap: 0; }
+#controls-body .value-fields input { min-width: 0; }
+#controls-body .controls button { min-height: 25px; }
+#inspector #controls-body .use-toggle {
+  justify-self: start;
+  padding: 0 3px;
+  min-height: 22px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+}
+#controls-body .use-toggle::before { content: "›"; font-size: 15px; }
+#controls-body .use-toggle[aria-expanded=true]::before { transform: rotate(90deg); }
+#inspector #controls-body :is(.use-toggle, .binding-uses button):hover { background: var(--vscode-list-hoverBackground); }
+.binding-uses { max-height: 200px; overflow: auto; scrollbar-width: thin; }
+#inspector #controls-body .binding-uses button {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  background: transparent;
+  gap: 8px;
+}
+#controls-body .binding-uses button:focus-visible { outline-offset: -2px; }
+#controls-body .binding-uses span { flex: none; font-variant-numeric: tabular-nums; }
+#controls-body .binding-uses code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; background: none; }
+#controls-body mark {
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editor-findMatchHighlightBackground, var(--vscode-list-inactiveSelectionBackground));
+  font-weight: 700;
+  text-decoration: underline;
+}
+@container (max-width: 255px) {
+  #controls-body .control-tools { padding: 8px; }
+  #controls-body .control-tools input { padding-inline: 5px; }
+  #controls-body .value-fields:has(label:nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

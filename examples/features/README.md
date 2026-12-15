@@ -235,7 +235,10 @@ its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
 
 Try [shader_controls.tua](src/shader_controls.tua) for a two-image draw.
 Open [controls.glsl](src/assets/controls.glsl) from the shader path. In
-**Inspector → Controls**, expose `gain` as `amount` and inspect both uses.
+**Inspector → Controls**, search for `offset vec2` and press Tab to move
+from X to Y. Search for `gain`, choose **Show 2 uses** and open each
+highlighted occurrence on the same line. Clear the search and expose
+`gain` as `amount`.
 Send `shader:send("amount", 0.125)` before drawing if you keep the change.
 Edit offset X and tint alpha, then demote `amount` to `0.125` and remove its
 send. The example uses `player.png` as its sprite and `detail.png` for

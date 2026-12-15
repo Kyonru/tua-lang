@@ -165,7 +165,10 @@ diagnostics and adjust its position. Collapse sections to keep the fields
 you use in view. Link icons open the same connection menus as canvas sockets.
 Escape resets an unapplied edit. **Reset position** clears only the node's
 layout offsets.
-Switch to **Controls** for grouped vectors, RGB, alpha and runtime bindings.
+Switch to **Controls** and expand **Runtime inputs**, **Local defaults**
+or **Textures**. Search by binding name, type, value or line. Choose
+**Show uses** on a binding to jump to a specific GLSL read. The panel
+keeps your search and scroll position when you return.
 Drag the panel divider or use its arrow keys. **Expose as extern** previews
 the GLSL and required game binding. **Rename** and **Demote** flag possible
 game-side sends for review. Pick a project image to see its binding snippet.

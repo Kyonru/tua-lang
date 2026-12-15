@@ -90,10 +90,22 @@ canvas changes only the layout. Dropping onto a highlighted wire can edit GLSL.
 
 ### Edit values and expose parameters
 
-Open **Inspector → Controls**. Drag the divider or focus it and use the
-arrow keys. Resizing leaves the canvas zoom, position and pinned Code Preview
-alone. Filter by name, type, literal or line. The list shows up to 100 matches.
-Use a line button to open GLSL or **Show card** to center a runtime binding.
+Open **Inspector → Controls**. Expand **Runtime inputs**, **Local defaults**
+or **Textures** to see the bindings in that group. Drag the divider or focus
+it and use the arrow keys. Resizing keeps the canvas zoom, position and
+pinned Code Preview.
+
+Search by name, type, value or line. Try `offset vec2` or `L8`. Search
+includes collapsed groups and opens matches temporarily. Clear the search
+to restore the previous groups. Each group lists 100 matches at a time.
+Choose **Show more** to see the next page.
+
+Use the line button to open a declaration or value. **Show card** centers
+a runtime binding. **Show 2 uses** on `gain` lists both resolved GLSL reads
+with highlighted snippets. Pick a line and column to select that exact use,
+even when both reads share one line. Returning to Controls keeps the search
+and scroll position. The count covers resolved shader references only.
+Game-side sends appear separately in binding previews.
 
 Try [controls.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/controls.glsl).
 Change X in the offset and press Tab to edit Y. You can keep typing as the

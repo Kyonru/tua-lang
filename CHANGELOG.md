@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Group Shader Graph Controls into collapsible runtime inputs, local defaults
+  and textures. Find bindings by name, type, value or line and use **Show uses**
+  to jump to individual GLSL references. The Controls panel stays visible in
+  narrow splits.
+
 - Drag a Shader Graph output to empty canvas to search compatible nodes
   and connect the chosen input in one step. Escape cancels the picker.
 

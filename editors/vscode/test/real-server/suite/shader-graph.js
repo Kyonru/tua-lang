@@ -1050,6 +1050,7 @@ async function exerciseControls(view, wave, original) {
     await action(dialog, "Preview");
     await wait(`document.querySelector("#parameter-dialog").innerText.includes(${JSON.stringify(snippet)})`, "preview " + snippet);
   };
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   const source = await fs.readFile(path.join(path.dirname(wave.uri.fsPath), "controls.glsl"), "utf8");
   const baseVersion = wave.version;
   await replace(wave, original.toString(), source);
@@ -1062,6 +1063,22 @@ async function exerciseControls(view, wave, original) {
   const pinned = await viewport();
   await click("#details");
   await click("#controls-tab");
+  const layout = await vscode.commands.executeCommand("vscode.getEditorLayout");
+  try {
+    await vscode.commands.executeCommand("vscode.setEditorLayout", {
+      orientation: 0, groups: [{ size: 0.74 }, { size: 0.26 }],
+    });
+    await wait("innerWidth <= 670", "narrow Controls split");
+    assert(await run(`
+      const body = document.querySelector("#controls-body");
+      const box = body.querySelector("input[type=search]").getBoundingClientRect();
+      return body.clientHeight > 80 && body.scrollWidth <= body.clientWidth
+        && document.querySelector("#inspector-body").getClientRects().length === 0
+        && document.elementFromPoint(box.left + 5, box.top + 5)?.type === "search";
+    `), "only Controls occupies the narrow panel and search is reachable");
+  } finally {
+    await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
+  }
   const size = () => run("return document.querySelector('#inspector').getBoundingClientRect().width + document.querySelector('#inspector').getBoundingClientRect().height");
   const before = await size();
   await run(`const grip = document.querySelector('#panel-grip');
@@ -1071,6 +1088,64 @@ async function exerciseControls(view, wave, original) {
   await click("#close-inspector");
   assert.deepEqual(await viewport(), pinned);
   await click("#details");
+  const filter = value => run(`
+    const field = document.querySelector("#controls-body input[type=search]");
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  const groupState = () => run(`
+    return [...document.querySelectorAll("#controls-body [data-group]")].map(g =>
+      [g.dataset.group, g.open, [...g.querySelectorAll("section")].map(row => row.dataset.parameter)]);
+  `);
+  assert.deepEqual(await groupState(), [
+    ["runtime", true, ["time"]],
+    ["defaults", true, ["gain", "offset", "tint", "enabled"]],
+    ["textures", true, ["noiseMap", "sprite"]],
+  ]);
+  await filter("sprite");
+  await action(row("sprite"), "Show 1 use");
+  assert.equal(await run("return document.querySelector('[data-parameter=sprite] mark').textContent"), "sprite");
+  await action(row("sprite"), "Hide 1 use");
+  await filter("");
+  await click("[data-group=defaults] summary");
+  await wait("!document.querySelector('[data-group=defaults]').open", "collapse defaults");
+  await filter("OFFset vec2");
+  assert.deepEqual(await groupState(), [["defaults", true, ["offset"]]]);
+  await filter("not-a-binding");
+  assert.equal(await run("return document.querySelector('#controls-body p').textContent"), "No matching controls.");
+  await filter("");
+  assert.equal((await groupState())[1][1], false, "clearing a search restores the collapsed group");
+  await click("[data-group=defaults] summary");
+  await filter("gain");
+  await action(row("gain"), "Show 2 uses");
+  const uses = '[data-parameter=gain] .binding-uses button';
+  assert.deepEqual(await run("return [...document.querySelectorAll('" + uses + " mark')].map(m => m.textContent)"), ["gain", "gain"]);
+  for (const i of [0, 1]) {
+    await click(uses + ":nth-child(" + (i + 1) + ")");
+    const expected = wave.getText().indexOf("gain + gain") + 7 * i;
+    await waitFor(() => {
+      const editor = vscode.window.activeTextEditor;
+      return editor?.document === wave && wave.offsetAt(editor.selection.start) === expected
+        && editor.document.getText(editor.selection) === "gain";
+    }, "open exact gain read " + (i + 1));
+  }
+  await click("#inspect-tab");
+  await click("#controls-tab");
+  assert.equal(await run("return document.querySelector('#controls-body input[type=search]').value"), "gain");
+  assert(await run("return !!document.querySelector('[data-parameter=gain] .use-toggle[aria-expanded=true]')"));
+  await filter("");
+  const scroll = await run("const body = document.querySelector('#controls-body'); body.scrollTop = 100; return body.scrollTop");
+  assert(scroll > 0);
+  await click("#inspect-tab");
+  await click("#controls-tab");
+  assert.equal(await run("return document.querySelector('#controls-body').scrollTop"), scroll);
+  assert.deepEqual(await viewport(), pinned);
+  assert.equal(wave.version, baseVersion + 1, "grouping and navigation create no edits");
+  if (process.env.TUA_TEST_CONNECTIONS) {
+    await run("document.querySelector('#controls-body').scrollTop = 0");
+    await captureEvidence(wave, process.env.TUA_TEST_CONNECTIONS + "-groups.png");
+  }
+  console.log("SHADER_GRAPH_GROUPS passed grouped search, collapse, exact same-line reads and return state");
   await click('.code-card [aria-label="Remove preview"]');
   await action(row("gain"), "Expose as extern");
   await review("amount", 'shader:send("amount", 0.125)');
@@ -1078,7 +1153,9 @@ async function exerciseControls(view, wave, original) {
   await action(dialog, "Apply to GLSL");
   await wait("document.querySelectorAll('[data-uniform=amount]').length === 1 && !!document.querySelector('[data-parameter=amount]')", "one shared extern card");
   assert(wave.getText().includes("amount + amount"));
-  assert.equal(await run("return document.querySelectorAll('[data-parameter=amount] .controls:last-child button').length"), 2);
+  await action(row("amount"), "Show 2 uses");
+  assert.equal(await run("return document.querySelectorAll('[data-parameter=amount] .binding-uses button').length"), 2);
+  await filter("offset");
   const set = (prefix, label, value) => run(`
     const input = document.querySelector(${JSON.stringify(row(prefix) + ' [aria-label="' + label + '"]')});
     input.value = ${JSON.stringify(value)};
@@ -1089,38 +1166,44 @@ async function exerciseControls(view, wave, original) {
   const keyboard = await BrowserSession.connect(page.webSocketDebuggerUrl);
   try {
     await keyboard.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await run(`const x = document.querySelector('[data-parameter^="vec2("] [aria-label="X"]');
+    // Show uses moves focus to the GLSL editor. Return to the graph
+    // before sending native keystrokes through the workbench.
+    await vscode.commands.executeCommand("workbench.action.focusSecondEditorGroup");
+    await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.input?.viewType === "tua.shaderGraph", "refocus graph");
+    await run(`const x = document.querySelector('[data-parameter=offset] [aria-label="X"]');
       x.focus();
       x.select();`);
     await keyboard.send("Input.insertText", { text: "0.08" });
     for (const type of ["keyDown", "keyUp"]) {
       await keyboard.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
-    await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.0200"]')`, "preserve Y token");
-    assert.equal(await run("return document.activeElement.getAttribute('aria-label')"), "Y");
+    await waitFor(() => contains(view, "vec2(0.08, 0.0200)"), "preserve Y token");
+    assert.equal(await run("return document.activeElement.getAttribute('aria-label')"), "Y",
+      await run("return document.activeElement.outerHTML.slice(0, 180)"));
     await run("document.activeElement.blur()");
   } finally {
     keyboard.dispose();
   }
   // Issue both changes in the same turn, before the first LSP reply.
   await run(`
-    const row = document.querySelector('[data-parameter^="vec2("]');
+    const row = document.querySelector('[data-parameter=offset]');
     for (const [axis, value] of [["X", "0.250"], ["Y", "0.26"]]) {
       const input = row.querySelector('[aria-label="' + axis + '"]');
       input.value = value;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
   `);
-  await wait(`!!document.querySelector('[data-parameter^="vec2(0.250, 0.26"]')`, "both overlapping vector edits");
+  await waitFor(() => contains(view, "vec2(0.250, 0.26)"), "both overlapping vector edits");
   assert(wave.getText().includes("vec2(0.250, 0.26)"));
-  await set("vec2(", "X", "0.08");
-  await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.26"]')`, "restore X");
-  await set("vec2(", "Y", "0.0200");
-  await wait(`!!document.querySelector('[data-parameter^="vec2(0.08, 0.0200"]')`, "restore sample offset");
-  await set("vec4(", "RGB", "#66ff00");
-  await wait("!!document.querySelector('[data-parameter^=\"vec4(0.4, 1.0, 0.0, 0.7500\"]')", "preserve alpha token");
-  await set("vec4(", "W / A", "0.6");
-  await wait("!!document.querySelector('[data-parameter^=\"vec4(0.4, 1.0, 0.0, 0.6\"]')", "edit translucent alpha");
+  await set("offset", "X", "0.08");
+  await waitFor(() => contains(view, "vec2(0.08, 0.26)"), "restore X");
+  await set("offset", "Y", "0.0200");
+  await waitFor(() => contains(view, "vec2(0.08, 0.0200)"), "restore sample offset");
+  await filter("");
+  await set("tint", "RGB", "#66ff00");
+  await waitFor(() => contains(view, "vec4(0.4, 1.0, 0.0, 0.7500)"), "preserve alpha token");
+  await set("tint", "W / A", "0.6");
+  await waitFor(() => contains(view, "vec4(0.4, 1.0, 0.0, 0.6)"), "edit translucent alpha");
   await action(row("time"), "Rename");
   await review("clockTime", "Shader:send");
   assert.match(await run("return document.querySelector('#parameter-dialog').innerText"), /shader-graph-reference\.luau:2/);

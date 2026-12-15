@@ -3,6 +3,7 @@
 // Fixed port coordinates allow offscreen wires to render before the card mounts.
 const { sourceOutputs } = require("../drafts");
 const { parameterOutputs } = require("./shader-parameters");
+const { declarationName } = require("./values");
 const { presets } = require("../presets");
 const templates = new Map(presets.map(preset => [preset.symbol, preset]));
 const width = 176;
@@ -288,9 +289,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
           || entry.node.diagnostics || entry.children.length !== 1) continue;
       const value = entry.children[0];
       const parts = children.get(value.node.parent);
-      if (nodes[value.node.parent]?.kind !== "declarator" || parts.length !== 3
-          || parts[1].kind !== "identifier" || parts[2] !== value.node) continue;
-      const name = parts[1].label;
+      if (nodes[value.node.parent]?.kind !== "declarator") continue;
+      const name = declarationName(parts, value.node);
+      if (!name) continue;
       entry.title = name;
       entry.category = "Input";
       entry.family = "Local";

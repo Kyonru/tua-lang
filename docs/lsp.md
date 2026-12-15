@@ -1010,10 +1010,13 @@ For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
 with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward
 uses the original source node and output in the regular edit request.
-Snapshot `controls`
-identify literal components and binding uses by node index. The Controls panel
-sends one literal edit at a time. It checks the next snapshot against the
-expected source before sending a queued component edit. For a binding
+Snapshot `controls` identify literal components and binding uses by node
+index. The [Controls panel](shaders.md#edit-values-and-expose-parameters)
+groups runtime inputs, local defaults and textures. **Show uses** follows
+resolved GLSL references to their exact source ranges, including separate
+reads on the same line. The panel sends one literal edit at a time. It
+checks the next snapshot against the expected source before sending a
+queued component edit. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32
 statically resolved loader modules. Dynamic or indirect consumers can be
 missing. The `parameter` edit action checks literal types and binding safety

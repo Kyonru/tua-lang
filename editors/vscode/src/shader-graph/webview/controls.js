@@ -1,5 +1,6 @@
 "use strict";
 
+const { controlGroups, filterGroups, useContext } = require("./control-groups");
 const { make } = require("./inspector");
 const { families, checked, rgb, recolor, binding, textureBinding } = require("./values");
 
@@ -60,6 +61,11 @@ function createControls(graph, send, report, reveal, sample) {
   let request = 0;
   let current;
   let query = "";
+  let savedScroll = 0;
+  let unfilteredScroll = 0;
+  const folded = new Set();
+  const expanded = new Set();
+  const pages = new Map();
   const close = () => { request++; dialog.close(); };
   function open(title, ...children) {
     dialog.replaceChildren(make("h2", title), ...children);
@@ -74,7 +80,8 @@ function createControls(graph, send, report, reveal, sample) {
     const creating = kind === "declare";
     const demote = kind === "demote";
     const title = { declare: "New parameter", expose: "Expose as extern", rename: "Rename binding", demote: "Demote to value" }[kind];
-    const name = field("Uniform name", node?.uniform?.name || (node?.wire?.name ? node.wire.name + "Uniform" : "gain"));
+    const local = node?.wire?.name;
+    const name = field("Uniform name", node?.uniform?.name || (local ? local + "Uniform" : "gain"));
     const family = make("select");
     family.setAttribute("aria-label", "Parameter type");
     families.forEach(([label], i) => family.add(new Option(label, i)));
@@ -143,7 +150,7 @@ function createControls(graph, send, report, reveal, sample) {
   }
   function runtime(section, node) {
     const { name } = node.uniform;
-    const { uses, ty } = node.control;
+    const { ty } = node.control;
     const actions = make("div", undefined, "controls");
     actions.append(button("Show card", () => reveal(node)), button("Rename", () => edit("rename", node)));
     if (ty === "Image") {
@@ -151,15 +158,6 @@ function createControls(graph, send, report, reveal, sample) {
         button("Sample at UV", () => sample(node)));
     } else actions.append(button("Demote", () => edit("demote", node)));
     section.append(make("pre", binding(name, ty, [], "Runtime")), actions);
-    if (uses.length) {
-      const jumps = make("div", undefined, "controls");
-      jumps.append(make("span", "Uses"));
-      for (const i of uses) {
-        const use = graph.nodes[i];
-        jumps.append(button("L" + (use.range.start.line + 1) + "·" + (use.range.start.character + 1), () => send("source", { id: use.id })));
-      }
-      section.append(jumps);
-    }
   }
   function literals(section, node) {
     const { tokens, ty, exposable } = node.control;
@@ -218,54 +216,126 @@ function createControls(graph, send, report, reveal, sample) {
     if (exposable) actions.append(button("Expose as extern", () => edit("expose", node)));
     if (actions.childElementCount) section.append(actions);
   }
+  function showUses(section, row, version) {
+    const { node, label, uses } = row;
+    if (!uses.length) return;
+    const key = (node.key || node.id) + ":" + label;
+    const list = make("div", undefined, "binding-uses");
+    list.id = "control-uses-" + node.id;
+    const toggle = button("", () => {
+      if (expanded.has(key)) expanded.delete(key);
+      else expanded.add(key);
+      update();
+    });
+    toggle.className = "use-toggle";
+    toggle.setAttribute("aria-controls", list.id);
+    function update() {
+      const open = expanded.has(key);
+      toggle.textContent = (open ? "Hide " : "Show ") + uses.length + (uses.length === 1 ? " use" : " uses");
+      toggle.setAttribute("aria-expanded", String(open));
+      list.hidden = !open;
+      if (!open || list.childElementCount || version !== graph.documentVersion) return;
+      for (const index of uses) {
+        const use = graph.nodes[index];
+        const { line, character } = use.range.start;
+        const position = "L" + (line + 1) + ":" + (character + 1);
+        const snippet = useContext(graph.sourceText, use);
+        const code = make("code");
+        code.append(snippet.before, make("mark", snippet.value), snippet.after);
+        const jump = button("", () => send("source", { id: use.id, documentVersion: version }));
+        jump.title = position + " · " + code.textContent;
+        jump.append(make("span", position), code);
+        list.append(jump);
+      }
+    }
+    update();
+    section.append(toggle, list);
+  }
+
+  function controlRow(row) {
+    const { node, label, ty, line, sprite } = row;
+    const version = graph.documentVersion;
+    const section = make("section");
+    section.dataset.parameter = label;
+    const head = make("div", undefined, "value-title");
+    const name = make("strong", label);
+    name.title = label;
+    const type = make("code", ty);
+    type.dataset.glsl = ty;
+    const jump = button(line, () => send("source", { id: node.id, documentVersion: version }));
+    jump.title = "Open " + label + " in GLSL";
+    head.append(name, type, jump);
+    section.append(head);
+    if (sprite) section.append(button("Choose sprite", () => textures()));
+    else if (node.uniform) runtime(section, node);
+    else literals(section, node);
+    showUses(section, row, version);
+    return section;
+  }
+
   function draw() {
     if (body.hidden) return;
+    const groups = controlGroups(graph.nodes);
     const search = field("Filter controls", query);
     search.type = "search";
-    search.placeholder = "Filter values or bindings";
+    search.placeholder = "Search bindings";
+    search.title = "Filter by binding, type, value or line";
     const list = make("div");
     const header = make("div", undefined, "control-tools");
-    header.append(search, button("+ Parameter", () => edit("declare"), true));
-    const render = () => {
-      query = search.value;
+    const add = button("+ Parameter", () => edit("declare"), true);
+    header.append(search, add);
+    function render() {
+      const matches = filterGroups(groups, query);
       list.replaceChildren();
-      const matches = text => text.toLowerCase().includes(query.trim().toLowerCase());
-      const sprite = graph.nodes.find(n => n.function?.name === "effect" && n.function.inputTypes[1] === "Image");
-      if (sprite && matches("sprite image")) {
-        const row = make("div", undefined, "control-tools");
-        row.append(make("strong", "Sprite · Image"), button("Choose sprite", () => textures()));
-        list.append(row);
+      for (const { id, title, rows } of matches) {
+        const group = make("details");
+        group.dataset.group = id;
+        const summary = make("summary");
+        summary.append(document.getElementById("inspect-down").content.cloneNode(true), title, make("span", rows.length));
+        group.append(summary);
+        group.open = !!query.trim() || !folded.has(id);
+        group.ontoggle = () => {
+          if (!group.isConnected || query.trim()) return;
+          if (group.open) folded.delete(id);
+          else folded.add(id);
+        };
+        // Bound the number of editors on large shaders. The full set
+        // stays searchable, including bindings beyond the first page.
+        const page = pages.get(id) || 100;
+        for (const row of rows.slice(0, page)) group.append(controlRow(row));
+        if (rows.length > page) {
+          const more = button("Show more", () => {
+            pages.set(id, page + 100);
+            render();
+            list.querySelector('[data-group="' + id + '"] section:nth-of-type(' + (page + 1) + ') button')?.focus();
+          });
+          group.append(more);
+        }
+        list.append(group);
       }
-      const rows = graph.nodes.filter(n => n.control).sort((a,b) => Number(!!b.uniform) - Number(!!a.uniform) || Number(!!b.recipe) - Number(!!a.recipe));
-      let count = 0;
-      for (const node of rows) {
-        const { ty } = node.control;
-        const line = "L" + (node.range.start.line + 1);
-        const label = node.uniform?.name || node.recipe?.label || node.wire?.name || node.label;
-        if (!matches([label, ty, line, node.uniform ? "runtime" : "literal"].join(" "))) continue;
-        if (++count > 100) { list.append(make("p", "Filter by name, value or line to see more.")); break; }
-        const section = make("section");
-        section.dataset.parameter = label;
-        const head = make("div", undefined, "value-title");
-        head.append(make("strong", label), button(line, () => send("source", { id: node.id })));
-        section.append(head, make("small", (node.uniform ? "Runtime" : "GLSL") + " · " + ty));
-        if (node.uniform) runtime(section, node);
-        else literals(section, node);
-        list.append(section);
-      }
-      if (!list.childElementCount) list.append(make("p", "No matching controls."));
+      if (!matches.length) list.append(make("p", groups.some(group => group.rows.length)
+        ? "No matching controls." : "No editable controls in this shader."));
+    }
+    search.oninput = () => {
+      if (!query.trim()) unfilteredScroll = body.scrollTop;
+      query = search.value;
+      render();
+      body.scrollTop = query.trim() ? 0 : unfilteredScroll;
     };
-    search.oninput = render;
     render();
     body.replaceChildren(header, list);
   }
   function show(active) {
+    if (active === !body.hidden) return;
+    if (!body.hidden) savedScroll = body.scrollTop;
     body.hidden = !active;
     inspector.hidden = active;
     tab.setAttribute("aria-pressed", String(active));
     inspect.setAttribute("aria-pressed", String(!active));
-    if (active) draw();
-    else body.replaceChildren();
+    if (active) {
+      draw();
+      body.scrollTop = savedScroll;
+    } else body.replaceChildren();
   }
   dialog.oncancel = () => { request++; };
   tab.onclick = () => show(true);
@@ -283,14 +353,15 @@ function createControls(graph, send, report, reveal, sample) {
       const focused = body.contains(active);
       if (!body.inert && focused && (!waiting || (!acknowledged && edits.pending))) return;
       const scroll = body.scrollTop;
+      const searching = focused && active.type === "search";
       const component = acknowledged && focused && active.dataset.component;
       const typing = component && active.dataset.typing;
-      const selection = component && [active.selectionStart, active.selectionEnd, active.selectionDirection];
+      const selection = (component || searching) && [active.selectionStart, active.selectionEnd, active.selectionDirection];
       body.inert = false;
       draw();
       body.scrollTop = scroll;
-      if (!component) return;
-      const field = body.querySelector('[data-component="' + component + '"]');
+      if (!component && !searching) return;
+      const field = body.querySelector(searching ? 'input[type="search"]' : '[data-component="' + component + '"]');
       if (!field) return;
       if (typing) {
         field.value = active.value;
