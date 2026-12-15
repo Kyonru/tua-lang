@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Catch reserved helper parameters, locals and LÖVE-provided names such as
+  `MainTex` before applying a Shader Graph edit.
+
 - Copy, duplicate and paste shader values such as `0.5f` and `0.5F` without
   changing their original GLSL.
 

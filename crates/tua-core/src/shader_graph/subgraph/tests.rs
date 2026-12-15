@@ -134,6 +134,9 @@ fn custom_checks_signature_and_body_before_insertion() {
     };
     assert!(custom("float customWave(float v, out float a){a=cos(v);return sin(v);}").is_ok());
     for bad in [
+        "float customWave(float gl_gain){return gl_gain;}",
+        "float customWave(float x){float gl_local=x; return gl_local;}",
+        "float customWave(float x){float bad__name=x; return bad__name;}",
         "float customWave(float x){return true;}",
         "float customWave(inout float x){return x;}",
         "float customWave(float x){return customWave(x);}",

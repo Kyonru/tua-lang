@@ -38,6 +38,7 @@ impl Context<'_> {
         let mut names = BTreeSet::new();
         let mut outputs = BTreeSet::new();
         for p in &f.ports {
+            controls::check_identifier(self.graph, &p.name)?;
             if !names.insert(p.name.as_str()) {
                 return Err("Duplicate helper parameter.");
             }
@@ -65,6 +66,7 @@ impl Context<'_> {
                 "local_declaration" => {
                     let (ty, key, init) = self.local(stmt)?;
                     let init = init.ok_or(UNSAFE)?;
+                    controls::check_identifier(self.graph, self.text(key))?;
                     if !names.insert(self.text(key))
                         || self.n(init).socket.is_none_or(|s| s.ty != self.text(ty))
                     {

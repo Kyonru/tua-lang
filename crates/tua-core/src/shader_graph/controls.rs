@@ -158,6 +158,35 @@ pub(super) fn check_name(
     graph: &ShaderGraph,
     name: &str,
 ) -> Result<(), &'static str> {
+    check_identifier(graph, name)?;
+    if graph.nodes.iter().any(|n| &source[n.bytes.clone()] == name) {
+        return Err("Choose an unused, non-reserved GLSL identifier without shadowing.");
+    }
+    Ok(())
+}
+
+// The wrapper declares uniforms, attributes and varyings before user code.
+// A custom void effect supplies its own main texture.
+fn supplied_name(graph: &ShaderGraph, name: &str) -> bool {
+    if super::catalog::supplied(name, "any").is_some() {
+        return true;
+    }
+    graph
+        .nodes
+        .iter()
+        .filter_map(|n| n.function.as_ref())
+        .any(|f| {
+            let vertex = f.name == "position";
+            let pixel = f.name == "effect";
+            (vertex || pixel) && matches!(name, "VaryingTexCoord" | "VaryingColor")
+                || vertex
+                    && (name == "VertexPosition"
+                        || super::catalog::supplied(name, "vertex").is_some())
+                || pixel && name == "MainTex" && f.output.as_deref() == Some("vec4")
+        })
+}
+
+pub(super) fn check_identifier(graph: &ShaderGraph, name: &str) -> Result<(), &'static str> {
     const RESERVED:&str="attribute const uniform varying buffer shared coherent volatile restrict readonly writeonly atomic_uint layout centroid flat smooth noperspective patch sample invariant precise break continue do for while switch case default if else subroutine in out inout float double int void bool true false uint lowp mediump highp precision discard return struct extern number Image CubeImage ArrayImage VolumeImage Texel effect position main texture sampler filter sizeof cast namespace using class union enum typedef template this resource goto inline noinline public static input output interface long short half fixed unsigned superp asm common partition active packed row_major then";
     if name.is_empty()
         || name.len() > 96
@@ -177,9 +206,13 @@ pub(super) fn check_name(
                 s.starts_with(|c: char| c.is_ascii_digit()) || s.starts_with("Cube")
             })
         })
-        || graph.nodes.iter().any(|n| &source[n.bytes.clone()] == name)
+        || supplied_name(graph, name)
+        || matches!(
+            name,
+            "PIXEL" | "VERTEX" | "texture2D" | "textureCube" | "texture3D" | "texture2DArray"
+        )
     {
-        return Err("Choose an unused, non-reserved GLSL identifier without shadowing.");
+        return Err("Choose a name that GLSL and LÖVE do not reserve or supply.");
     }
     Ok(())
 }
@@ -405,6 +438,26 @@ mod tests {
             assert!(change(&src, token, "set", "", &[value, "", "", ""]).is_err());
         }
     }
+    #[test]
+    fn graph_names_respect_the_active_love_stage() {
+        let pixel = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){return vec4(0.5);}";
+        for name in [
+            "MainTex",
+            "VaryingTexCoord",
+            "VaryingColor",
+            "TransformMatrix",
+            "ClipSpaceFromView",
+        ] {
+            assert!(change(pixel, "0.5", "expose", name, &[]).is_err(), "{name}");
+            assert!(change(pixel, "", "declare", name, &[]).is_err(), "{name}");
+        }
+        assert!(change(pixel, "0.5", "expose", "amp", &[]).is_ok());
+        let vertex = "vec4 position(mat4 m, vec4 v){return m*v;}";
+        assert!(change(vertex, "", "declare", "VertexPosition", &[]).is_err());
+        assert!(change(vertex, "", "declare", "MainTex", &[]).is_ok());
+        assert!(change(pixel, "", "declare", "VertexPosition", &[]).is_ok());
+    }
+
     #[test]
     fn parameter_edits_fail_closed() {
         let decl = "extern number gain;";
