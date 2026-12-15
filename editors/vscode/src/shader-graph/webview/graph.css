@@ -566,6 +566,15 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   gap: 8px;
   padding: 10px 12px;
 }
+.code-ports {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  line-height: 20px;
+}
+.code-ports span:nth-child(2) { color: var(--vscode-foreground); }
 .code-header { display: flex; align-items: center; gap: 6px; }
 .code-header strong { margin: 0 auto 0 0; }
 .code-header span { font-size: 11px; color: var(--vscode-descriptionForeground); }

@@ -234,9 +234,30 @@ test("Code Preview copies exact unsaved ranges and refuses a stale selection", a
   const request = { type: "copySnippet", id: "sin", documentVersion: 7 };
   await controller.receive(panel, request);
   await controller.receive(panel, { type: "copyGLSL", documentVersion: 7 });
+  const queued = [];
+  const replies = [];
+  const client = { sendRequest: (method, params) => {
+    assert.equal(method, "tua/shaderGraph");
+    assert.equal(params.previewChain.root.output, "out");
+    return new Promise(resolve => queued.push(text => resolve({ documentVersion: 7, text })));
+  } };
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  Object.assign(controller, { drafts: new Drafts(), getClient: () => client, params: () => ({}),
+    post: (_, message) => replies.push(message) });
+  const tap = { type: "previewChain", documentVersion: 7, epoch: 0, from: "sin", output: "out" };
+  const first = controller.receive(panel, { ...tap, request: 1 });
+  const latest = controller.receive(panel, { ...tap, request: 2 });
+  queued[1]("sin(0.625)");
+  queued[0]("obsolete");
+  await Promise.all([first, latest]);
+  assert.deepEqual(replies.map(r => r.text), ["sin(0.625)"]);
+  const copy = { type: "copyChain", request: 2, documentVersion: 7 };
+  await controller.receive(panel, copy);
+  controller.drafts.epoch++;
+  await assert.rejects(controller.receive(panel, copy), /again/);
   controller.document.version++;
   await assert.rejects(controller.receive(panel, request), /changed/);
-  assert.deepEqual(copied, ["sin(0.625)", source]);
+  assert.deepEqual(copied, ["sin(0.625)", source, "sin(0.625)"]);
 });
 
 test("draft chains are revision checked, acyclic and preserve fan-out in other drafts", () => {
@@ -582,4 +603,60 @@ test("LÖVE dimensions share one card while retaining each operand and channel",
     [["width", "width", "a"], ["width", "height", "b"]]);
   assert.deepEqual(compact.nodes.find(n => n.id === "ratio").data.ports.map(p => p.connection.channel), ["Width", "Height"]);
   assert.equal(projectFlow({ ...graph, syntax: true }).nodes.length, nodes.length);
+});
+
+test("Code Preview passes through exactly one live channel and never becomes a shader operation", () => {
+  const { previewId, previewInput, previewPorts, previewEdges, tapSource } = require("../../src/shader-graph/webview/code-preview");
+  const { endpoints, compatible } = require("../../src/shader-graph/webview/connections");
+  const node = { id: "uv", start: 20, end: 27, range: { start: { line: 1 } }, kind: "parameter_declaration",
+    socket: { stage: "pixel", type: "vec2" } };
+  const outputs = [{ id: "x", type: "float" }, { id: "y", type: "float" }, { id: "out", type: "vec2" }];
+  const index = endpoints([{ node, title: "Coordinates", outputs }]);
+  const tap = { pin: node, output: "x", type: "float" };
+  const src = tapSource(tap, [node], index);
+  previewPorts(index, true, src);
+  const alias = index.outputs.get(previewId + ":out");
+  assert.equal(alias.node, node);
+  assert.equal(alias.port.id, "x");
+  assert(compatible(src, index.inputs.get(previewInput)));
+  assert(!compatible(alias, index.inputs.get(previewInput)));
+  const input = { node: { op: {}, id: "cos" }, type: "float", stage: "pixel" };
+  assert(compatible(alias, input));
+  assert(!compatible(alias, { ...input, type: "vec2" }));
+  assert(!compatible(alias, { ...input, stage: "vertex" }));
+  const edges = ["x", "y", "x"].map((sourceHandle, i) => ({ source: "uv", sourceHandle, targetHandle: "a" + i }));
+  const paths = previewEdges(edges, src);
+  assert.deepEqual(paths.map(e => e.source), [previewId, "uv", previewId, "uv"]);
+  assert.equal(paths[3].sourceHandle, "x");
+  assert.equal(paths[3].targetHandle, previewInput);
+  assert.deepEqual(edges.map(e => e.source), ["uv", "uv", "uv"]);
+  assert.equal(tapSource(tap, [{ ...node, start: 17 }], index), undefined);
+  assert.equal(tapSource({ ...tap, type: "bool" }, [node], index), undefined);
+  previewPorts(index, false);
+  assert(!index.inputs.has(previewInput));
+  assert(!index.outputs.has(previewId + ":out"));
+});
+
+test("a constant passed into an inline angle keeps its preview on the exact numeric input", () => {
+  const { tapSource, previewEdges } = require("../../src/shader-graph/webview/code-preview");
+  const { endpoints } = require("../../src/shader-graph/webview/connections");
+  const number = { id: "value", start: 4, end: 7, numeric: true, socket: { type: "float", input: true } };
+  const cosine = { id: "cos", range: { start: { line: 0 } } };
+  const sockets = endpoints([{ node: cosine, ports: [{ id: "value", input: number, type: "float", inline: true }] }]);
+  const tap = { pin: number, output: "out", type: "float" };
+  const source = tapSource(tap, [cosine, number], sockets);
+  assert.equal(source.node, number);
+  const [wire] = previewEdges([], source);
+  assert.equal(wire.target, "cos");
+  assert.equal(wire.targetHandle, "value");
+  assert.equal(tapSource({ ...tap, pin: { lost: true } }, [cosine, number], sockets), undefined);
+});
+
+test("automatically placed cards leave existing handles reachable without moving other nodes", () => {
+  const { freePosition } = require("../../src/shader-graph/webview/projection");
+  const items = [{ position: { x: 0, y: 0 }, width: 176, height: 110 }];
+  const cursor = { x: 40, y: 20 };
+  assert.deepEqual(freePosition(items, cursor, 176, 110), { x: 40, y: 134 });
+  assert.deepEqual(items[0].position, { x: 0, y: 0 });
+  assert.deepEqual(freePosition(items, { x: 350, y: 20 }, 336, 204), { x: 350, y: 20 });
 });

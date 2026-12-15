@@ -152,6 +152,8 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     }
     const undo = async (text, label, command = "undo") => {
       await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shared text document");
+      await frames();
       await vscode.commands.executeCommand(command);
       await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
       await frames();
@@ -191,6 +193,26 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await undo(baseline, "signalA(x)");
     await checkChannel("x", helper);
     console.log("SHADER_GRAPH_UV passed UV fan-out, exact input edits, visible paths, geometry and undo");
+    // Probe an existing value, then replace it with a draft output. The
+    // preview must keep the selected channel when the draft is committed.
+    let probeVersion = wave.version;
+    await click(cosine + " .preview-code");
+    await click("#fit");
+    const probe = ".code-card";
+    const snippet = text => wait("document.querySelector('.code-card pre')?.textContent === "
+      + JSON.stringify(text), "preview " + text);
+    await drag(uv + " .source[data-handleid=x]", probe + " .target");
+    await snippet("uv.x");
+    await click(cosine + " strong");
+    await snippet("uv.x");
+    assert.equal(wave.version, probeVersion);
+    await drag(probe + " .source", cosine + " .target");
+    await waitFor(() => wave.getText() === baseline.replace("cos(y)", "cos(uv.x)"), "pass through exactly the UV X channel");
+    await snippet("uv.x");
+    await wait("document.querySelectorAll('.react-flow__edge.preview-out').length === 2", "show X fan-out through preview");
+    await undo(baseline, "cos(y)");
+    await snippet("uv.x");
+    probeVersion = wave.version;
     await click("#show-palette");
     const loveGroup = '[data-category="LÖVE Inputs"]';
     await wait("!!document.querySelector(" + JSON.stringify(loveGroup) + ")", "automatic LÖVE input group");
@@ -203,11 +225,30 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     if (!await run("return document.querySelector('#palette').hidden")) await click("#close-palette");
     await click("#fit");
     assert.equal(wave.getText(), baseline);
-    await drag(".draft .source[data-handleid=width]", cosine + " .target");
+    await point(uv + " .source[data-handleid=x]");
+    await click(probe + " .target");
+    await wait("!!document.querySelector('#wire-menu[open] input')", "preview connection menu");
+    await browser.send("Input.insertText", { text: "Disconnect preview" });
+    await click("#wire-menu section button");
+    await wait("!document.querySelector('.code-card .source.connectable')", "preview output waits for a new input");
+    await drag(".draft .source[data-handleid=width]", probe + " .target");
+    await snippet("love_ScreenSize.x");
+    assert.equal(wave.version, probeVersion, "tapping a wire must not edit the document");
+    await wait("!!document.querySelector('.code-card .source.connectable[data-glsl=float]')", "typed preview output");
+    await drag(probe + " .source", cosine + " .target");
     const width = baseline.replace("cos(y)", "cos(love_ScreenSize.x)");
     await waitFor(() => wave.getText() === width && contains(view, "love_ScreenSize.x"), "LÖVE width without an extern");
     await click("#fit");
     const screen = '.node[data-label="love_ScreenSize.x"]';
+    await snippet("love_ScreenSize.x");
+    await wait("!!document.querySelector('.react-flow__edge.preview-wire')", "preview stays wired after commit");
+    await wait("!!document.querySelector('.react-flow__edge.preview-out path.react-flow__edge-path')", "paint the outgoing preview wire");
+    await screenshot("code-preview");
+    await click(probe + " [aria-label='Remove preview']");
+    assert.equal(wave.getText(), width);
+    assert.equal(wave.version, probeVersion + 1, "one edit for the downstream connection only");
+    await click("#fit");
+    console.log("SHADER_GRAPH_PROBE passed UV tap, draft channel, pass-through, exact edit and removal");
     await drag(screen + " .source[data-handleid=height]", helper + " .target");
     const both = width.replace("signalA(x)", "signalA(love_ScreenSize.y)");
     await waitFor(() => wave.getText() === both && contains(view, "love_ScreenSize.y"), "reuse screen height on another port");

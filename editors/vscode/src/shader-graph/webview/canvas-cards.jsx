@@ -124,26 +124,40 @@ function snippet(text) {
   });
 }
 
-export function CodeCard({ data }) {
-  const { target, text, pinned, collapsed, actions, waiting } = data;
+export function CodeCard({ data, isConnectable }) {
+  const { target, text, pinned, collapsed, actions, waiting, port, connected, blocked } = data;
   const hasSource = !!target?.range && !waiting;
-  const message = waiting ? "Updating…" : target?.kind === "draft" ? "Connect to write GLSL"
-    : pinned ? "Source unavailable" : "Select a shader node";
+  const canCopy = !!text && !waiting && !data.error;
+  const enabled = isConnectable && !blocked;
+  const from = useConnection(c => c.fromNode?.id);
+  const output = useConnection(c => c.fromHandle?.id);
+  const message = waiting ? "Updating…" : data.error || (target?.kind === "draft" ? "Connect an output to preview its GLSL"
+    : pinned ? "Source unavailable" : "Connect an output or select a shader node");
   return <section className="node code-card" aria-label="Code Preview" tabIndex={0}>
     <div className="code-header">
       <strong>Code Preview</strong>
       <span>{hasSource ? "L" + (target.range.start.line + 1) : "GLSL"}</span>
-      <button className="nodrag" disabled={!pinned && !hasSource}
-        aria-pressed={pinned} onClick={actions.pin}>{pinned ? "Unpin" : "Pin"}</button>
+      <button className="nodrag" disabled={!connected && !pinned && !hasSource}
+        aria-pressed={pinned || connected} onClick={actions.pin}>{connected ? "Disconnect" : pinned ? "Unpin" : "Pin"}</button>
       <button className="nodrag" aria-label={collapsed ? "Expand preview" : "Collapse preview"}
         onClick={actions.collapse}>{collapsed ? "+" : "−"}</button>
       <button className="nodrag" aria-label="Remove preview" onClick={actions.close}>×</button>
     </div>
+    <Handle type="target" id={data.input} position={Position.Left} style={{ top: 53 }}
+      isConnectable={enabled} isConnectableStart={false}
+      className={from && actions.valid(from, data.input, data.documentVersion, undefined, output) ? "compatible" : ""}
+      {...socketProps(actions, data, "input", data.input, "Preview", port?.type || "any", enabled)} />
+    <div className="code-ports">
+      <span>In</span><span>{port ? [port.label, port.type].filter(Boolean).join(" · ") : "Connect a value"}</span><span>Out</span>
+    </div>
+    <Handle type="source" id="out" position={Position.Right} style={{ top: 53 }}
+      isConnectable={enabled && !!port} isConnectableEnd={false}
+      {...socketProps(actions, data, "output", "out", "Pass through", port?.type || "any", enabled && !!port)} />
     {!collapsed && <>
-      <pre className="nodrag nopan nowheel" tabIndex={0}>{hasSource ? snippet(text) : message}
-        {hasSource && text.length > 8192 && "… (excerpt)"}</pre>
+      <pre className="nodrag nopan nowheel" tabIndex={0}>{canCopy ? snippet(text) : message}
+        {canCopy && text.length > 8192 && "… (excerpt)"}</pre>
       <div className="controls nodrag">
-        <button disabled={!hasSource} onClick={() => actions.send("copySnippet", target)}>Copy Snippet</button>
+        <button disabled={!canCopy} onClick={() => actions.send("copySnippet", target)}>Copy Snippet</button>
         <button disabled={!hasSource} onClick={() => actions.send("source", target)}>Open Source</button>
         <button disabled={waiting} onClick={() => actions.send("copyGLSL")}>Copy GLSL</button>
       </div>

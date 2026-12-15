@@ -34,7 +34,7 @@ pub(super) fn ty(s: &str) -> Option<&'static str> {
     .find(|t| *t == s)
 }
 
-fn stage(f: &Function) -> &'static str {
+pub(super) fn stage(f: &Function) -> &'static str {
     if f.output.as_deref() == Some("vec4") {
         if f.name == "effect" && f.input_types == ["vec4", "Image", "vec2", "vec2"] {
             return "pixel";

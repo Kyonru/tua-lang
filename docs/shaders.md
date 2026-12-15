@@ -317,12 +317,28 @@ until you connect them. **Discard draft** removes one. Closing the document
 discards all unconnected drafts. **Clear** asks before removing the shader
 source and can be undone in VS Code.
 
-Drag **Code Preview** from the palette to follow your selection. Press **P**
-on a focused shader card or choose **Preview Code** to pin the snippet to it.
-Edit the angle in text or on the card to see the unsaved expression change.
-**Unpin** follows selection again. **Copy Snippet** copies that range,
-**Copy GLSL** copies the whole document, and **Open Source** jumps to the
-editable text. Moving or closing a preview leaves the shader unchanged.
+### Inspect a value along a wire
+
+Drag **Code Preview** from the palette onto the canvas. Connect an output
+to **In** to see the GLSL that produces that value. The preview follows
+the wire when you select other cards. It includes earlier local declarations
+that Tua can trace to the expression and leaves out downstream calculations.
+
+Try this in `examples/features/src/assets/subgraphs.glsl`. Connect **uv → X**
+to **In**. The preview shows `uv.x`. Drag **Out** to **Cosine → Angle**.
+The result is `cos(uv.x)`. The preview passes along the original float,
+so using **Out** has the same scope and type checks as wiring **X** directly.
+You can also inspect a draft chain before it writes any GLSL.
+
+Connecting **In**, moving the card, disconnecting the preview or removing
+it leaves the shader and undo history alone. Existing connections appear
+directly again when you remove the preview. Connecting **Out** to a new
+shader input is a normal undoable edit.
+
+With **In** disconnected, the preview follows your selection. Press **P**
+on a shader card to pin its exact source range. **Unpin** follows selection
+again. **Copy Snippet** copies the preview, **Copy GLSL** copies the whole
+document, and **Open Source** jumps to an authored value.
 
 ### Add nodes and reuse a subgraph
 

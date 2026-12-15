@@ -17,7 +17,7 @@ mod controls;
 pub use controls::{controls, ParameterEdit};
 mod emit;
 mod fragment;
-pub use chain::Chain;
+pub use chain::{preview_chain, Chain};
 pub use fragment::fragment;
 mod sockets;
 mod subgraph;

@@ -35,8 +35,11 @@ struct Draft {
 struct Planner<'a> {
     source: &'a str,
     graph: &'a ShaderGraph,
-    target: &'a GraphNode,
-    socket: Socket,
+    destination: Option<(&'a GraphNode, Socket)>,
+    owner: Option<usize>,
+    stage: &'static str,
+    statement: usize,
+    excerpts: BTreeMap<usize, usize>,
     names: BTreeSet<String>,
     statements: BTreeMap<usize, Vec<String>>,
     replacements: BTreeMap<usize, (usize, String)>,
@@ -101,7 +104,7 @@ impl Planner<'_> {
         // checked helper-input case. Hoisting at a different source site
         // requires its own proof. Never hoist out of short-circuit operands.
         if ty == "Image"
-            || (start != self.socket.statement && !statement_safe(self.graph, self.source, start))
+            || (start != self.statement && !statement_safe(self.graph, self.source, start))
         {
             return Err("Sharing would move an evaluation across a side effect or branch.");
         }
@@ -123,7 +126,7 @@ impl Planner<'_> {
             .iter()
             .find(|p| p.id == output)
             .ok_or("Unknown LÖVE output.")?;
-        if op.stage != "any" && op.stage != self.socket.stage {
+        if op.stage != "any" && op.stage != self.stage {
             return Err("This operation is unavailable in this shader stage.");
         }
         if self.graph.nodes.iter().any(|node| {
@@ -148,6 +151,40 @@ impl Planner<'_> {
         Ok((port.ty, format!("{}{suffix}", input.symbol)))
     }
 
+    // Include only the earlier declarations reached through proven value
+    // flow. Preserve their spelling and order, including inline comments.
+    fn include_statement(&mut self, start: usize) {
+        if self.excerpts.contains_key(&start) || self.excerpts.len() >= 64 {
+            return;
+        }
+        if let Some(n) = self.graph.nodes.iter().find(|n| {
+            n.bytes.start == start && matches!(n.kind, "local_declaration" | "expression_statement")
+        }) {
+            self.excerpts.insert(start, n.bytes.end);
+            self.trace_inputs(n);
+        }
+    }
+
+    fn trace_inputs(&mut self, node: &GraphNode) {
+        for n in &self.graph.nodes {
+            if !node.bytes.contains(&n.bytes.start) {
+                continue;
+            }
+            if let Some(producer) = n
+                .socket
+                .and_then(|s| s.flow)
+                .map(|p| p.0)
+                .or_else(|| n.result_source.map(|p| p.0))
+            {
+                if let Some(port) = self.graph.nodes[producer].socket {
+                    if port.statement < node.bytes.start {
+                        self.include_statement(port.statement);
+                    }
+                }
+            }
+        }
+    }
+
     fn source_value(&mut self, edge: &Endpoint) -> Result<(&'static str, String)> {
         let (index, n) = self
             .graph
@@ -156,7 +193,34 @@ impl Planner<'_> {
             .enumerate()
             .find(|(_, n)| n.id == edge.from)
             .ok_or("The source socket has changed.")?;
-        let s = self.socket;
+        let Some((target, s)) = self.destination else {
+            if let Some(u) = &n.uniform {
+                return Ok((
+                    sockets::ty(&u.ty).ok_or("Unknown uniform type.")?,
+                    u.name.clone(),
+                ));
+            }
+            if let Some(w) = &n.wire {
+                if n.numeric || n.builtin.is_some() || n.kind == "bool_literal" {
+                    self.trace_inputs(n);
+                    return Ok((w.scalar, self.source[n.bytes.clone()].to_owned()));
+                }
+            }
+            let port = n.socket.ok_or("Choose a typed shader output.")?;
+            if n.kind == "parameter_declaration" {
+                let name = self.graph.nodes[port.owner]
+                    .function
+                    .as_ref()
+                    .and_then(|f| f.inputs.get(n.parameter_index?))
+                    .ok_or("Choose a named parameter.")?;
+                return Ok((port.ty, name.clone()));
+            }
+            if !port.input {
+                return Err("Choose a resolved value.");
+            }
+            self.trace_inputs(n);
+            return Ok((port.ty, self.source[n.bytes.clone()].to_owned()));
+        };
         if let Some(u) = &n.uniform {
             if index >= s.owner
                 || u.shadowed.contains(&s.owner)
@@ -179,8 +243,8 @@ impl Planner<'_> {
         if from.block != s.block
             || from.owner != s.owner
             || from.statement > s.statement
-            || n.bytes.contains(&self.target.bytes.start)
-            || self.target.bytes.contains(&n.bytes.start)
+            || n.bytes.contains(&target.bytes.start)
+            || target.bytes.contains(&n.bytes.start)
         {
             return Err("Choose an earlier independent value in the same block.");
         }
@@ -272,18 +336,23 @@ impl Planner<'_> {
                     .ok_or("Choose a helper output.")?
             };
             let result = call.results.get(index).ok_or("Unknown helper output.")?;
-            if origin.block != self.socket.block
-                || origin.statement >= self.socket.statement
-                || self.graph.nodes.iter().any(|n| {
-                    n.kind == "identifier"
-                        && n.bytes.start >= call.bytes.end
-                        && n.bytes.start < self.socket.statement
-                        && self.source[n.bytes.clone()] == result.name
-                        && !n
-                            .socket
-                            .is_some_and(|s| s.input && n.result_source.is_some())
-                })
-            {
+            if self.destination.is_none() {
+                self.trace_inputs(call);
+                self.include_statement(origin.statement);
+            }
+            if self.destination.is_some_and(|(_, socket)| {
+                origin.block != socket.block
+                    || origin.statement >= self.statement
+                    || self.graph.nodes.iter().any(|n| {
+                        n.kind == "identifier"
+                            && n.bytes.start >= call.bytes.end
+                            && n.bytes.start < self.statement
+                            && self.source[n.bytes.clone()] == result.name
+                            && !n
+                                .socket
+                                .is_some_and(|s| s.input && n.result_source.is_some())
+                    })
+            }) {
                 return Err("Choose a later consumer of an unchanged helper result.");
             }
             self.visiting.remove(&edge.from);
@@ -302,7 +371,7 @@ impl Planner<'_> {
                 .iter()
                 .find(|o| o.id == edge.output)
                 .ok_or("Unknown output socket.")?;
-            if op.stage != "any" && op.stage != self.socket.stage {
+            if op.stage != "any" && op.stage != self.stage {
                 return Err("This operation is unavailable in this shader stage.");
             }
             if op.love.is_some() {
@@ -326,7 +395,7 @@ impl Planner<'_> {
                     } else {
                         output.ty
                     };
-                    expr = self.temporary(self.socket.statement, ty, &expr)?;
+                    expr = self.temporary(self.statement, ty, &expr)?;
                 }
                 self.cache.insert(draft.id.clone(), expr.clone());
                 expr
@@ -374,10 +443,10 @@ impl Planner<'_> {
         {
             return Err("Unknown or read-only input.");
         }
-        let f = self.graph.nodes[self.socket.owner]
-            .function
-            .as_ref()
-            .unwrap();
+        let owner = self.owner.map(|i| &self.graph.nodes[i]);
+        let inputs = owner
+            .and_then(|n| n.function.as_ref())
+            .map_or(&[][..], |f| f.inputs.as_slice());
         if op.stage != "any"
             && self.graph.nodes.iter().any(|n| {
                 n.kind == "identifier"
@@ -386,10 +455,8 @@ impl Planner<'_> {
                     && n.parent.is_some_and(|p| {
                         !self.source[self.graph.nodes[p].bytes.start..n.bytes.start].contains('=')
                     })
-                    && self.graph.nodes[self.socket.owner]
-                        .bytes
-                        .contains(&n.bytes.start)
-                    && f.inputs
+                    && owner.is_some_and(|f| f.bytes.contains(&n.bytes.start))
+                    && inputs
                         .iter()
                         .any(|name| name == &self.source[n.bytes.clone()])
             })
@@ -411,9 +478,9 @@ impl Planner<'_> {
                 literal(value)?
             } else {
                 match input.default {
-                    "sprite" | "position" => f.inputs[1].clone(),
-                    "matrix" => f.inputs[0].clone(),
-                    "uv" => f.inputs[2].clone(),
+                    "sprite" | "position" => inputs[1].clone(),
+                    "matrix" => inputs[0].clone(),
+                    "uv" => inputs[2].clone(),
                     number if input.ty == "float" => number.to_owned(),
                     number => format!("{}({number})", input.ty),
                 }
@@ -425,16 +492,17 @@ impl Planner<'_> {
                     | ("remap", "inmin")
             ) && value.contains('(')
             {
-                value = self.temporary(self.socket.statement, input.ty, &value)?;
+                value = self.temporary(self.statement, input.ty, &value)?;
             }
             args.push(value);
         }
-        op.expression(&args, &f.inputs)
+        op.expression(&args, inputs)
     }
 
     fn bridge(&mut self, kind: &str, ty: &str, v: String) -> Result<String> {
-        let old = &self.source[self.target.bytes.clone()];
-        let to = self.socket.ty;
+        let (target, socket) = self.destination.ok_or("A bridge needs a destination.")?;
+        let old = &self.source[target.bytes.clone()];
+        let to = socket.ty;
         match (kind, ty, to) {
             ("combine", "float", "vec2" | "vec3" | "vec4") => Ok(format!("{to}({v})")),
             ("combine", "vec2", "vec3") => Ok(format!("vec3({v}, 0.0)")),
@@ -444,19 +512,16 @@ impl Planner<'_> {
             ("mix", a, b) if a == b && matches!(a, "float" | "vec2" | "vec3" | "vec4") => {
                 Ok(format!("mix({old}, {v}, 0.5)"))
             }
-            ("sample", "Image", "vec4") if self.socket.stage == "pixel" => {
-                let f = self.graph.nodes[self.socket.owner]
-                    .function
-                    .as_ref()
-                    .unwrap();
+            ("sample", "Image", "vec4") if self.stage == "pixel" => {
+                let f = self.graph.nodes[socket.owner].function.as_ref().unwrap();
                 Ok(format!("Texel({v}, {})", f.inputs[2]))
             }
             ("multiply", "vec4", "vec4") => Ok(format!("(({old}) * {v})")),
             ("over", "vec4", "vec4") => {
-                let fg = self.temporary(self.socket.statement, "vec4", &v)?;
-                let bg = self.temporary(self.socket.statement, "vec4", old)?;
+                let fg = self.temporary(self.statement, "vec4", &v)?;
+                let bg = self.temporary(self.statement, "vec4", old)?;
                 let alpha = self.temporary(
-                    self.socket.statement,
+                    self.statement,
                     "float",
                     &format!("{fg}.a + {bg}.a * (1.0 - {fg}.a)"),
                 )?;
@@ -467,7 +532,7 @@ impl Planner<'_> {
     }
 
     fn patch(mut self, value: String) -> Result<ShaderPatch> {
-        let t = self.target;
+        let (t, _) = self.destination.ok_or("An edit needs a destination.")?;
         let mut start = t.bytes.start;
         self.replacements.insert(start, (t.bytes.end, value));
         if let Some(&first) = self.statements.keys().next() {
@@ -509,6 +574,110 @@ impl Planner<'_> {
     }
 }
 
+/// Evaluate the same typed chain as a connection, without a destination,
+/// moving any source expression, or manufacturing a document edit.
+pub fn preview_chain(source: &str, graph: &ShaderGraph, chain: &Chain) -> Result<String> {
+    if graph.truncated || graph.incomplete || chain.bridge.is_some() {
+        return Err("Choose a complete expression without a bridge.");
+    }
+    let (planner, _, value) = plan(source, graph, None, chain)?;
+    let mut lines: Vec<&str> = planner
+        .excerpts
+        .into_iter()
+        .map(|(a, b)| &source[a..b])
+        .collect();
+    lines.extend(planner.statements.values().flatten().map(String::as_str));
+    lines.push(&value);
+    Ok(lines.join("\n"))
+}
+
+fn plan<'a>(
+    source: &'a str,
+    graph: &'a ShaderGraph,
+    destination: Option<(&'a GraphNode, Socket)>,
+    chain: &Chain,
+) -> Result<(Planner<'a>, &'static str, String)> {
+    if chain.nodes.len() > 64 {
+        return Err("Choose at most 64 operations.");
+    }
+    let mut ids = BTreeSet::new();
+    let mut uses = BTreeMap::new();
+    for d in &chain.nodes {
+        if !d.id.starts_with("draft-")
+            || !ids.insert(&d.id)
+            || d.links.len() > 8
+            || d.values.len() > 8
+        {
+            return Err("Invalid or duplicate draft.");
+        }
+        for edge in d.links.values() {
+            *uses.entry(edge.from.clone()).or_default() += 1;
+        }
+    }
+    let mut owner = destination.map(|(_, s)| s.owner);
+    if destination.is_none() {
+        for edge in
+            std::iter::once(&chain.root).chain(chain.nodes.iter().flat_map(|d| d.links.values()))
+        {
+            if let Some(s) = graph
+                .nodes
+                .iter()
+                .find(|n| n.id == edge.from)
+                .and_then(|n| n.socket)
+            {
+                if owner.replace(s.owner).is_some_and(|i| i != s.owner) {
+                    return Err("Choose values from one function.");
+                }
+            }
+        }
+        if owner.is_none() {
+            let required = chain
+                .nodes
+                .iter()
+                .filter_map(|d| {
+                    operations()
+                        .iter()
+                        .find(|op| op.id == d.operation && op.stage != "any")
+                })
+                .map(|op| op.stage)
+                .next();
+            if let Some(stage) = required {
+                owner = graph.nodes.iter().position(|n| {
+                    n.function
+                        .as_ref()
+                        .is_some_and(|f| sockets::stage(f) == stage)
+                });
+            }
+        }
+    }
+    let stage = owner
+        .and_then(|i| graph.nodes[i].function.as_ref())
+        .map_or("any", sockets::stage);
+    let mut planner = Planner {
+        source,
+        graph,
+        destination,
+        owner,
+        stage,
+        statement: destination.map_or(source.len(), |(_, s)| s.statement),
+        excerpts: BTreeMap::new(),
+        uses,
+        names: source
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .map(String::from)
+            .collect(),
+        statements: BTreeMap::new(),
+        replacements: BTreeMap::new(),
+        cache: BTreeMap::new(),
+        visiting: BTreeSet::new(),
+    };
+    let (ty, value) = planner.resolve(chain, &chain.root, 1)?;
+    if ids.iter().any(|id| !planner.cache.contains_key(*id)) {
+        return Err("Unreachable draft in chain.");
+    }
+    Ok((planner, ty, value))
+}
+
 pub(super) fn connect(
     source: &str,
     graph: &ShaderGraph,
@@ -525,39 +694,7 @@ pub(super) fn connect(
     {
         return Err("Choose at most 64 operations and a statement without side effects.");
     }
-    let mut ids = BTreeSet::new();
-    let mut uses = BTreeMap::new();
-    for d in &chain.nodes {
-        if !d.id.starts_with("draft-")
-            || !ids.insert(&d.id)
-            || d.links.len() > 8
-            || d.values.len() > 8
-        {
-            return Err("Invalid or duplicate draft.");
-        }
-        for edge in d.links.values() {
-            *uses.entry(edge.from.clone()).or_default() += 1;
-        }
-    }
-    let mut planner = Planner {
-        source,
-        graph,
-        target,
-        socket,
-        uses,
-        names: source
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .map(String::from)
-            .collect(),
-        statements: BTreeMap::new(),
-        replacements: BTreeMap::new(),
-        cache: BTreeMap::new(),
-        visiting: BTreeSet::new(),
-    };
-    let (ty, mut value) = planner.resolve(chain, &chain.root, 1)?;
-    if ids.iter().any(|id| !planner.cache.contains_key(*id)) {
-        return Err("Unreachable draft in chain.");
-    }
+    let (mut planner, ty, mut value) = plan(source, graph, Some((target, socket)), chain)?;
     if let Some(bridge) = &chain.bridge {
         value = planner.bridge(bridge, ty, value)?;
     } else if ty != socket.ty {

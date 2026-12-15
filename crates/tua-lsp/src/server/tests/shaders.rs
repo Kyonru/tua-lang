@@ -582,9 +582,22 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                 initialize_with_root(1, temp.uri()),
                 did_open(&uri, source),
                 request(2, "tua/shaderGraph", 1, json!({"includeOperations":true})),
+                request(
+                    8,
+                    "tua/shaderGraph",
+                    1,
+                    json!({"previewChain":{
+                        "root":{"from":"draft-1","output":"height"},
+                        "nodes":[{"id":"draft-1","operation":"screenSize"}]
+                    }}),
+                ),
             ],
         )],
         Arc::new(AtomicUsize::new(0)),
+    );
+    assert_eq!(
+        response_with_id(&baseline, 8)["result"],
+        json!({"documentVersion":1, "text":"love_ScreenSize.y"})
     );
     let snapshot = &response_with_id(&baseline, 2)["result"];
     let node = snapshot["nodes"]

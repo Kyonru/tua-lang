@@ -75,6 +75,31 @@ function placementHeight(op, height) {
   return Math.max(height, channelHeight(channels.length));
 }
 
+// Place auto-added cards near the requested point without covering sockets.
+// A deliberate drag still lands at the exact pointer coordinates.
+function freePosition(items, point, w, h) {
+  const blocked = (x, y) => items.some(n => x < n.position.x + n.width + 20 && x + w + 20 > n.position.x
+    && y < n.position.y + n.height + 16 && y + h + 16 > n.position.y);
+  if (!blocked(point.x, point.y)) return point;
+  // In each nearby column, walk out of overlapping vertical intervals.
+  const candidates = [];
+  for (const x of [point.x, point.x - w - 32, point.x + w + 32]) {
+    const spans = items.filter(n => x < n.position.x + n.width + 20 && x + w + 20 > n.position.x)
+      .map(n => [n.position.y - h - 24, n.position.y + n.height + 24]);
+    let top = point.y;
+    let bottom = point.y;
+    for (const [a, b] of spans.sort((a, b) => a[0] - b[0])) {
+      if (a < bottom && bottom < b) bottom = b;
+    }
+    for (const [a, b] of spans.sort((a, b) => b[1] - a[1])) {
+      if (a < top && top < b) top = a;
+    }
+    candidates.push({ x, y: top }, { x, y: bottom });
+  }
+  const distance = p => Math.hypot(p.x - point.x, p.y - point.y);
+  return candidates.sort((a, b) => distance(a) - distance(b))[0];
+}
+
 // Place a new source beside its input, clear of the operand being replaced.
 // Prefer a straight wire. Avoid covering another card or its handles.
 function inputPosition(items, target, input, height, split = false) {
@@ -552,4 +577,4 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   return { nodes: flowNodes, edges };
 }
 
-module.exports = { projectFlow, canLink, width, portY, inputPosition, placementHeight };
+module.exports = { projectFlow, canLink, width, portY, inputPosition, placementHeight, freePosition };

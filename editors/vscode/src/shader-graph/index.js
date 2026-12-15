@@ -402,6 +402,33 @@ class ShaderGraphDocument {
       throw new Error("The shader changed. Select the node again.");
     }
     const node = this.currentNodes.find(node => node.id === message.id);
+    if (message.type === "previewChain") {
+      const client = this.getClient();
+      const { request, epoch } = message;
+      const query = state.codeQuery = { request, epoch, version };
+      const current = () => state.codeQuery === query && version === this.document.version
+        && client === this.getClient() && epoch === this.drafts.epoch && this.panels.has(panel);
+      try {
+        if (!client) throw Error("Tua language server is unavailable.");
+        const previewChain = this.drafts.proposal(message);
+        const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), previewChain });
+        if (!current() || result.documentVersion !== version) return;
+        if (typeof result.text !== "string") throw Error("Update the Tua server to preview connections.");
+        query.text = result.text;
+        this.post(panel, { type: "chainText", request, text: result.text });
+      } catch (error) {
+        if (current()) this.post(panel, { type: "chainText", request, error: error.message });
+      }
+      return;
+    }
+    if (message.type === "copyChain") {
+      const query = state.codeQuery;
+      if (!query?.text || query.version !== version || query.epoch !== this.drafts.epoch
+          || query.request !== message.request) throw Error("Preview the connection again.");
+      await vscode.env.clipboard.writeText(query.text);
+      this.post(panel, { type: "status", text: "Snippet copied" });
+      return;
+    }
     if (message.type === "subgraph") {
       if (message.selection !== state.selection) throw Error("The selection changed. Try again.");
       const client = this.getClient();
@@ -543,15 +570,16 @@ class ShaderGraphDocument {
         // A chain can insert declarations before the destination. The
         // beginning of its patch is not the socket the user dropped on.
         const range = vscodeRange(patch.range);
-        const connectionEnd = chain && this.document.offsetAt(range.end) === node.end
+        const connectionEnd = (chain || message.preview) && this.document.offsetAt(range.end) === node.end
           ? this.document.offsetAt(range.start) + patch.newText.length : undefined;
         await this.apply(panel, patch);
         if (chain) {
           this.drafts.consume(chain);
           this.publishDrafts();
         }
-        if (chain && this.document.version === version + 1) {
-          this.post(panel, { type: "wireApplied", documentVersion: this.document.version, connectionEnd });
+        if ((chain || message.preview) && this.document.version === version + 1) {
+          this.post(panel, { type: "wireApplied", documentVersion: this.document.version, connectionEnd,
+            preview: message.preview });
         } else if ((preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)

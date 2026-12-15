@@ -2,6 +2,7 @@ import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ReactFlow, Background, Handle, Position, MiniMap, applyNodeChanges, useConnection,
+  BaseEdge, getBezierPath, getSmoothStepPath, useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
@@ -147,6 +148,23 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   </div>;
 });
 
+// When a preview sits beyond its consumer, an ordinary backwards curve
+// can disappear behind both cards. Route it above or below their bounds.
+function PreviewWire(props) {
+  const flow = useReactFlow();
+  const a = flow.getNode(props.source);
+  const b = flow.getNode(props.target);
+  if (!a || !b || props.targetX > props.sourceX + 30) {
+    return <BaseEdge id={props.id} path={getBezierPath(props)[0]} />;
+  }
+  const top = Math.min(a.position.y, b.position.y) - 22;
+  const bottom = Math.max(a.position.y + a.height, b.position.y + b.height) + 22;
+  const centerY = props.sourceY + props.targetY < top + bottom ? top : bottom;
+  const [path] = getSmoothStepPath({ ...props, centerY, borderRadius: 10 });
+  return <BaseEdge id={props.id} path={path} />;
+}
+
+const edgeTypes = { preview: PreviewWire };
 const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
 
 export function createCanvas(element, actions) {
@@ -191,7 +209,7 @@ export function createCanvas(element, actions) {
       if (focusNode && active) focus(active, false);
     }, [active, focusNode, model]);
     return <ReactFlow
-      nodes={nodes} edges={model.edges} nodeTypes={nodeTypes}
+      nodes={nodes} edges={model.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       defaultViewport={initialView} minZoom={0.1} maxZoom={2}
       onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
       onMoveEnd={(_, view) => actions.remember(view)}
@@ -235,8 +253,7 @@ export function createCanvas(element, actions) {
   let interactive;
   function render(focusNode) {
     if (!model) return;
-    const code = actions.codeCard();
-    const displayed = code ? { ...model, nodes: [...model.nodes, code] } : model;
+    const displayed = actions.withPreview(model);
     root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);
   }
   return {

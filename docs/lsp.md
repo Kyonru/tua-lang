@@ -982,7 +982,12 @@ in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
 the operation catalog once with `includeOperations`. Its `love` metadata
-describes the GLSL symbol, compatibility alias and type. Snapshot `controls`
+describes the GLSL symbol, compatibility alias and type.
+For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
+with a root output and its upstream draft nodes. It returns the document
+version and GLSL `text` without an edit. Connecting the preview onward
+uses the original source node and output in the regular edit request.
+Snapshot `controls`
 identify literal components and binding uses by node index. For a binding
 preview, `consumers` requests possible native Shader sends in up to 32
 statically resolved loader modules. Dynamic or indirect consumers can be

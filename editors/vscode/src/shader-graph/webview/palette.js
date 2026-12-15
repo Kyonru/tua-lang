@@ -132,7 +132,7 @@ function createPalette(graph, getState, send, report, point, place) {
     if (!position) return;
     if (context) show(false);
     place(key, atCursor ? position : { x: position.x - (key === "preview" ? 168 : 88),
-      y: position.y - (key === "preview" ? 88 : 55) }, version);
+      y: position.y - (key === "preview" ? 102 : 55) }, version, !atCursor);
   }
 
   function use(key, target, version) {

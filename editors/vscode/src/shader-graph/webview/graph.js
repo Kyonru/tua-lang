@@ -4,7 +4,7 @@
 const vscode = acquireVsCodeApi();
 const graph = document.getElementById("graph");
 const { createCanvas } = require("./canvas.jsx");
-const { projectFlow, canLink, inputPosition, placementHeight } = require("./projection");
+const { projectFlow, canLink, inputPosition, placementHeight, freePosition, width: cardWidth } = require("./projection");
 const { operations, draftNode, draftHeight, trackRange, resolvePin } = require("./cards");
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
@@ -18,7 +18,10 @@ function report(text, compact = false) {
 }
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
+const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
 let code;
+let previewSequence = 0;
+let displayedEdges = [];
 let selected;
 let selection = new Set();
 let selectionRevision = 0;
@@ -108,13 +111,22 @@ const palette = require("./palette").createPalette(graph,
   () => ({ ...controls, selected, pending, selection, subgraphs }), send, report,
   (x, y) => canvas.point(x, y), place);
 
-function place(operation, position, version) {
+function place(operation, position, version, centered = false) {
   if (!position || pending || version !== controls.documentVersion) return;
   if (position.boundary) {
     scopeKey = undefined;
     render(position.boundary.start);
     canvas.center(position.boundary.id);
     return;
+  }
+  if (centered) {
+    const items = canvas.items().slice();
+    if (operation === "preview") position = freePosition(items, position, 336, 204);
+    else {
+      if (code) items.push({ position: code.position, width: 336, height: code.collapsed ? 72 : 204 });
+      const op = operations.get(operation);
+      if (op) position = freePosition(items, position, cardWidth, draftHeight(op));
+    }
   }
   if (operation === "preview") return showCode(undefined, position);
   send("place", { operation, ...position });
@@ -124,7 +136,7 @@ function showCode(node, position) {
   if (pending) return;
   const center = canvas.point();
   if (!center) return;
-  code = { pin: node, position: position || canvas.beside(node?.id) || center, collapsed: false };
+  code = { pin: node, position: position || freePosition(canvas.items(), canvas.beside(node?.id) || center, 336, 204), collapsed: false };
   canvas.refreshPreview();
   requestAnimationFrame(() => {
     const rect = graph.querySelector(".code-card")?.getBoundingClientRect();
@@ -135,26 +147,59 @@ function showCode(node, position) {
   });
 }
 
-function codeCard() {
-  if (!code) return;
-  const target = code.pin ? resolvePin(code.pin, controls.nodes) : selected;
+function tapOutput(src) {
+  code.pin = undefined;
+  code.tap = {
+    draft: src.node.op ? src.node.id : undefined,
+    pin: src.node.op ? undefined : src.node,
+    output: src.port.id, type: src.port.type, token: ++previewSequence,
+  };
+  canvas.refreshPreview();
+}
+
+function withPreview(model) {
+  const tap = code?.tap;
+  const { documentVersion, epoch, nodes } = controls;
+  const blocked = pending || controls.incomplete || controls.truncated;
+  const source = !blocked && tapSource(tap, nodes, sockets);
+  previewPorts(sockets, !!code, source);
+  if (!code) return model;
+  if (source && (tap.version !== documentVersion || tap.epoch !== epoch)) {
+    Object.assign(tap, { version: documentVersion, epoch, request: ++previewSequence, text: undefined, error: undefined });
+    send("previewChain", { from: source.node.id, output: source.port.id, epoch, request: tap.request });
+  }
+  const target = tap ? source?.node : code.pin ? resolvePin(code.pin, nodes) : selected;
   const width = 336;
-  const height = code.collapsed ? 42 : 176;
-  const documentVersion = controls.documentVersion;
-  return {
-    id: "code-preview", type: "code", position: code.position, width, height,
+  const height = code.collapsed ? 72 : 204;
+  const card = {
+    id: previewId, type: "code", position: code.position, width, height,
     measured: { width, height }, draggable: true, zIndex: 20,
+    handles: [
+      { id: previewInput, type: "target", position: "left", x: -7, y: 46, width: 14, height: 14 },
+      { id: "out", type: "source", position: "right", x: width - 7, y: 46, width: 14, height: 14 },
+    ],
     data: {
-      category: "Source", target, pinned: !!code.pin, collapsed: code.collapsed, waiting: pending,
-      text: target?.range ? controls.sourceText.slice(target.start, target.end) : "",
+      category: "Source", target, pinned: !!code.pin, collapsed: code.collapsed, documentVersion,
+      connected: !!tap, port: source?.port, blocked, input: previewInput, id: previewId,
+      waiting: pending || (source && !tap.text && !tap.error),
+      error: tap && (!source ? "Output unavailable. Reconnect a value." : tap.error),
+      text: tap ? source && tap.text : target?.range ? controls.sourceText.slice(target.start, target.end) : "",
       actions: {
-        send: (type, node) => send(type, { id: node?.id, documentVersion }),
-        pin() { code.pin = code.pin ? undefined : target; canvas.refreshPreview(); },
+        portMenu, disconnect, valid: validConnection,
+        send: (type, node) => type === "copySnippet" && tap
+          ? send("copyChain", { request: tap.request, documentVersion })
+          : send(type, { id: node?.id, documentVersion }),
+        pin() {
+          if (tap) return disconnect(previewInput);
+          code.pin = code.pin ? undefined : target;
+          canvas.refreshPreview();
+        },
         collapse() { code.collapsed = !code.collapsed; canvas.refreshPreview(); },
-        close() { code = undefined; canvas.refreshPreview(); },
+        close() { code = undefined; menu.close(); canvas.refreshPreview(); },
       },
     },
   };
+  return { ...model, nodes: [...model.nodes, card], edges: previewEdges(model.edges, source, model.nodes) };
 }
 
 function openFunction(index, call) {
@@ -194,6 +239,15 @@ function showApplied() {
     if (change.connectionEnd == null) return;
     const recipient = entries.find(e => !e.node.op && e.ports?.some(p => p.input.end === change.connectionEnd));
     if (recipient) {
+      // A consumed draft now has a real GLSL producer. Follow the exact
+      // receiving operand from the acknowledged edit, never a label match.
+      if (code?.tap && change.preview === code.tap.token) {
+        const input = recipient.ports.find(p => p.input.end === change.connectionEnd);
+        const edge = displayedEdges.find(e => e.target === recipient.node.id && e.targetHandle === input.id);
+        const producer = edge ? sockets.outputs.get(edge.source + ":" + (edge.sourceHandle || "out"))
+          : tapSource({ pin: input.input, output: "out", type: code.tap.type }, controls.nodes, sockets);
+        if (producer && producer.port.type === code.tap.type) tapOutput(producer);
+      }
       select(recipient.node, false);
       canvas.select(recipient.node.id, false);
     }
@@ -315,6 +369,7 @@ function render(reveal, changingScope = false, placed) {
         sourceHandle: source.node.op || source.outputs ? channel || link.output : undefined, className: "expression" });
     }
   }
+  displayedEdges = projection.edges;
   visible = entries.map(item => item.node);
   if (!pending && !controls.incomplete && !controls.truncated) {
     status.dataset.sourceNodes = String(controls.nodes.length);
@@ -386,7 +441,9 @@ function connect(from, id, output, bridge) {
   if (!target || pending) return;
   const src = sockets.outputs.get(from + ":" + (output || "out"));
   if (!src) return;
-  const args = { from: src.node.id, output: output || "out", epoch: controls.epoch };
+  if (target.preview) return tapOutput(src);
+  const args = { from: src.node.id, output: src.port.id, epoch: controls.epoch,
+    preview: src.preview ? code.tap.token : undefined };
   if (target.node.op) {
     send("wireDraft", { ...args, target: target.node.id, input: target.port.id });
     return;
@@ -396,6 +453,12 @@ function connect(from, id, output, bridge) {
 }
 
 function disconnect(id) {
+  if (id === previewInput) {
+    if (code) code.tap = undefined;
+    setSelection([...selection]);
+    canvas.refreshPreview();
+    return;
+  }
   const input = sockets.inputs.get(id);
   if (input?.node.op) {
     if (input.node.links[input.port.id]) changeDraft("unwireDraft", input.node, { input: input.port.id });
@@ -419,7 +482,7 @@ function portMenu(owner, direction, id, title) {
       if (!point) return;
       if (receiver) canvas.showPair(receiver, point, height);
       send("place", { ...point, operation: op.id, epoch: controls.epoch,
-        attach: output ? { from: output.node.id, output: id, input: port.id }
+        attach: output ? { from: output.node.id, output: output.port.id, input: port.id }
           : input.node.op ? { target: input.node.id, input: input.port.id, output: port.id } : undefined });
     },
     helper: name => send("insert", { id, text: "call:" + name }),
@@ -430,7 +493,7 @@ const canvas = createCanvas(graph, {
   select, click, keyboard, labelFor, openFunction, groupMove,
   selected: id => selection.has(id),
   pan: () => modes.pan(),
-  codeCard, preview: showCode, changeDraft,
+  withPreview, preview: showCode, changeDraft,
   toggleLocals(node) {
     const key = node.key || node.id;
     if (!controls.expandedInputs.delete(key)) controls.expandedInputs.add(key);
@@ -599,6 +662,13 @@ window.addEventListener("message", ({ data }) => {
       if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
+    case "chainText":
+      if (!pending && code?.tap?.request === data.request) {
+        code.tap.text = data.text;
+        code.tap.error = data.error;
+        canvas.refreshPreview();
+      }
+      break;
     case "drafts":
       menu.close();
       controls.epoch = data.epoch;
@@ -632,6 +702,7 @@ window.addEventListener("message", ({ data }) => {
       if (clearDialog.open) clearDialog.close("cancel");
       if (code) {
         code.pin = trackRange(code.pin, data.edits);
+        if (code.tap) code.tap.pin = trackRange(code.tap.pin, data.edits);
         canvas.refreshPreview();
       }
       updatePresets();

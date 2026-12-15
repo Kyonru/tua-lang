@@ -142,6 +142,14 @@ impl LspServer {
                     "newText": edit.new_text
                 })
             })
+        } else if let Some(value) = params.get("previewChain") {
+            let Ok(chain) = serde_json::from_value(value.clone()) else {
+                return error_response(id, -32602, "Expected a typed preview chain.".into());
+            };
+            shader_graph(source, project.as_ref()).and_then(|graph| {
+                tua_core::shader_graph::preview_chain(source, &graph, &chain)
+                    .map(|text| json!({"documentVersion":version, "text":text}))
+            })
         } else if let Some(ids) = params.get("fragment") {
             let Ok(ids) = serde_json::from_value::<Vec<String>>(ids.clone()) else {
                 return error_response(id, -32602, "Expected selected shader nodes.".into());

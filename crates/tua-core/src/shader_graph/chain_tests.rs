@@ -379,3 +379,48 @@ fn love_inputs_keep_their_type_and_channel_without_user_uniforms() {
         .socket
         .is_some_and(|s| s.love == Some(("clipFromView", "out")))));
 }
+
+#[test]
+fn preview_stops_at_the_selected_output_and_leaves_drafts_uncommitted() {
+    let src = "vec4 effect(vec4 c, Image t, vec2 coords, vec2 sc) {
+    float x = /*keep*/ coords.x;
+    float y = coords.y;
+    float a = sin(x);
+    return vec4(a, y, 0.0, 1.0);
+}";
+    let graph = shader_graph(src, None).unwrap();
+    let preview = |v| super::preview_chain(src, &graph, &serde_json::from_value(v).unwrap());
+    let id = |expr: &str| {
+        &graph
+            .nodes
+            .iter()
+            .find(|n| &src[n.bytes.clone()] == expr && n.socket.is_some())
+            .unwrap()
+            .id
+    };
+    assert_eq!(
+        preview(json!({"root":{"from":id("sin(x)"),"output":"out"},"nodes":[]})).unwrap(),
+        "float x = /*keep*/ coords.x;\nsin(x)"
+    );
+    assert_eq!(
+        preview(single("screenSize", "height")).unwrap(),
+        "love_ScreenSize.y"
+    );
+    assert_eq!(preview(single("textureCoords", "out")).unwrap(), "coords");
+    assert_eq!(preview(json!({"root":{"from":"draft-op","output":"out"},"nodes":[
+        {"id":"draft-op","operation":"cos","links":{"angle":{"from":id("vec2 coords"),"output":"y"}}}
+    ]})).unwrap(), "cos(coords.y)");
+    assert!(preview(single("screenSize", "z")).is_err());
+    assert!(
+        preview(json!({"root":{"from":"draft-op","output":"out"},"nodes":[
+            {"id":"draft-op","operation":"cos","links":{"angle":{"from":"draft-op","output":"out"}}}
+        ]}))
+        .is_err()
+    );
+    let empty = shader_graph("", None).unwrap();
+    let draft = serde_json::from_value(single("sin", "out")).unwrap();
+    assert_eq!(
+        super::preview_chain("", &empty, &draft).unwrap(),
+        "sin(0.0)"
+    );
+}

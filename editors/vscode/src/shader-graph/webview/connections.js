@@ -40,15 +40,16 @@ function endpoints(entries) {
         inputs.set(id, { id, type: port.type, stage, node, port, name: name + " · " + port.label });
       }
     }
-    for (const { input, label, id, type } of ports) {
+    for (const { input, label, id, type, inline } of ports) {
       if (!input.socket?.input && !(input.wire && input.expressionInput && !input.builtin)) continue;
-      inputs.set(id, { id, type, stage: input.socket?.stage || "any", node: input, name: name + " · " + label });
+      inputs.set(id, { id, type, stage: input.socket?.stage || "any", node: input, inlineOwner: inline ? node.id : undefined, name: name + " · " + label });
     }
   }
   return { inputs, outputs };
 }
 
 function compatible(a, b, bridge = false) {
+  if (b?.preview) return !!a && !a.preview && !bridge;
   if (!a || !b || (a.node.id === b.node.id && !a.node.socket?.love) || (!bridge && a.port.type !== b.type)) return false;
   if (!stageMatches(a.stage, b.stage)) return false;
   if (b.node.op) return !bridge;
@@ -119,7 +120,9 @@ function createMenu() {
       query.setAttribute("aria-label", "Find a connection");
       const list = element("section", "");
       const rows = [];
-      if (input && (!input.node.op || input.node.links[input.port.id])) {
+      if (input?.preview) {
+        if (input.connected) rows.push(button("Disconnect preview", disconnect));
+      } else if (input && (!input.node.op || input.node.links[input.port.id])) {
         if (input.node.op || ["float","vec2","vec3","vec4","mat3","mat4","bool"].includes(input.type)) {
           rows.push(button(input.node.op ? "Disconnect · restore default" : "Disconnect · reset " + input.type, () => disconnect(input)));
         } else rows.push(element("p", "Choose a replacement binding to disconnect."));
@@ -128,7 +131,7 @@ function createMenu() {
       for (const candidate of (input ? index.outputs : index.inputs).values()) {
         const a = output || candidate;
         const b = input || candidate;
-        const use = kind => connect(a.owner, b.id, a.port.id, kind);
+        const use = kind => connect(a.owner, b.id, a.preview ? "out" : a.port.id, kind);
         if (compatible(a, b)) rows.push(button("Connect · " + candidate.name, () => use()));
         if (compatible(a, b, true)) {
           for (const [kind, label] of recipes(a.port.type, b.type, b.stage)) {
@@ -137,12 +140,12 @@ function createMenu() {
         }
       }
       rows.push(...bridges);
-      if (input && input.node.floatOwner != null) {
+      if (input && !input.preview && input.node.floatOwner != null) {
         nodes.forEach((n, i) => {
           if (n.function?.reusable && i < input.node.floatOwner) rows.push(button("Wrap · " + n.function.name, () => helper(n.function.name)));
         });
       }
-      for (const op of operations.values()) {
+      for (const op of input?.preview ? [] : operations.values()) {
         if (!stageMatches(op.stage, (input || output).stage) || !op.outputs.length) continue;
         const ports = input ? op.outputs.filter(p => p.type === input.type)
           : op.constant ? [] : op.inputs.filter(p => p.type === output.port.type).slice(0, 1);
