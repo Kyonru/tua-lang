@@ -656,6 +656,16 @@ the boundary in mode 1. **Random Rotation** returns a unit quaternion.
 **Random Color** produces RGB and HSV from one sample. Hue wraps around
 one, so Min HSV (0.9, 0.5, 0.8) and Max HSV (0.1, 1, 1) span red.
 
+### Eclipse example
+
+Run `tua build` and `love build --eclipse` from `examples/features`. Open
+`src/assets/eclipse.glsl` in Shader Graph. Follow the sun and moon into
+**SDF Boolean**. Its **Diff A-B** output feeds **SDF Sample** to draw
+the crescent. **Union** feeds **SDF Sample Strip** to outline the pair.
+Change the moon's **SDF Circle → Radius** from 0.268 to 0.18, save and
+rebuild. The moon now fits inside the sun, leaving a bright ring. The
+satellite still follows the one-pixel orbit drawn by **Pixel Circle**.
+
 ### Screen-print example
 
 Run `tua build` and `love build --print` from `examples/features`. In

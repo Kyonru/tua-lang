@@ -411,6 +411,10 @@ fn catalog_love_readback() {
             include_str!("../../../../examples/features/src/assets/screen-print.glsl"),
         )
         .replace("-- DISTANCE MASKS", include_str!("sdf.glsl"))
+        .replace(
+            "-- ECLIPSE",
+            include_str!("../../../../examples/features/src/assets/eclipse.glsl"),
+        )
         .replace("-- PIXEL MASKS", include_str!("pixel.glsl"))
         .replace("-- DEPTH", include_str!("depth.glsl"))
         .replace("-- EFFECTS", include_str!("effect.glsl"))

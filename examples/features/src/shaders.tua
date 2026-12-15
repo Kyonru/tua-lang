@@ -49,6 +49,12 @@ local function load_print()
   shaders:load_shader("wave", "assets/screen-print.glsl")
 end
 
+-- The image quad supplies UVs. The shader draws the eclipse and moving satellite.
+local function load_eclipse()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/eclipse.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -79,6 +85,7 @@ return {
   load_billboard = load_billboard,
   load_tiles = load_tiles,
   load_print = load_print,
+  load_eclipse = load_eclipse,
   update = update,
   draw = draw,
 }

@@ -147,9 +147,8 @@ local function checkTiles()
     print("Seeded tile backgrounds and sprite frames passed")
 end
 
-local function checkPrint(sprite)
-    local source = [==[-- PRINT]==]
-    local canvas = love.graphics.newCanvas(192, 192)
+local function animatedFixture(sprite, size)
+    local canvas = love.graphics.newCanvas(size, size)
     local function compile(text)
         for _, mobile in ipairs({false, true}) do
             local valid, message = love.graphics.validateShader(mobile, text)
@@ -161,11 +160,37 @@ local function checkPrint(sprite)
         shader:send("time", time)
         love.graphics.setCanvas(canvas)
         love.graphics.setShader(shader)
-        love.graphics.draw(sprite, 0, 0, 0, 192, 192)
+        love.graphics.draw(sprite, 0, 0, 0, size, size)
         love.graphics.setShader()
         love.graphics.setCanvas()
         return canvas:newImageData()
     end
+    return compile, render
+end
+
+local function checkEclipse(sprite)
+    local source = [==[-- ECLIPSE]==]
+    local compile, render = animatedFixture(sprite, 256)
+    local shader = compile(source)
+    local crescent = render(shader, 0)
+    local edited, count = source:gsub("0%.268", "0.18")
+    assert(count == 1)
+    local ring = render(compile(edited), 0)
+    -- A point inside the sun is exposed when the moon shrinks.
+    assert(crescent:getPixel(184, 161) < 0.5 and ring:getPixel(184, 161) > 0.94)
+    assert(crescent:getPixel(127, 127) < 0.5 and ring:getPixel(127, 127) < 0.5)
+    local quarter = render(shader, math.pi / 2)
+    local function green(frame, x, y)
+        return select(2, frame:getPixel(x, y))
+    end
+    assert(green(crescent, 227, 127) > 0.98 and green(quarter, 227, 127) < 0.8)
+    assert(green(crescent, 127, 227) < 0.8 and green(quarter, 127, 227) > 0.98)
+    print("Eclipse radius edit and satellite motion passed")
+end
+
+local function checkPrint(sprite)
+    local source = [==[-- PRINT]==]
+    local compile, render = animatedFixture(sprite, 192)
     local shader = compile(source)
     local first = render(shader, 0)
     local nextFrame = render(shader, 1)
@@ -315,6 +340,7 @@ local function check()
     checkSpatial()
     checkTiles()
     checkPrint(sprite)
+    checkEclipse(sprite)
     checkPixelMasks(sprite)
     checkDistanceMasks(sprite)
     local failures = 0

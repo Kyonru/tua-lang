@@ -219,6 +219,11 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --eclipse` for a solar eclipse and orbiting
+satellite. Open `src/assets/eclipse.glsl` in Shader Graph. Change the moon's
+**SDF Circle → Radius** from 0.268 to 0.18, save and rebuild to turn the
+crescent into a ring.
+
 Run `tua build` and `love build --print` for a moving screen-print sunset.
 Open `src/assets/screen-print.glsl` in Shader Graph. Try **Halftone Color →
 Scale** at 0.75 and 1.5. Save and rebuild to compare dot spacing. Follow

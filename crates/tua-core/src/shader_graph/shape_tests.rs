@@ -201,3 +201,42 @@ fn boolean_fanout_binds_three_results_once_and_recovers_the_selected_channels() 
         }
     }
 }
+
+#[test]
+fn eclipse_roundtrip_keeps_difference_wired_and_edits_only_the_moon_radius() {
+    let source = include_str!("../../../../examples/features/src/assets/eclipse.glsl");
+    let graph = shader_graph(source, None).unwrap();
+    assert!(!graph.incomplete && !graph.truncated);
+    let call = |id| {
+        graph
+            .nodes
+            .iter()
+            .position(|n| {
+                n.socket.is_some()
+                    && n.callee.is_some_and(|i| {
+                        graph.nodes[i].function.as_ref().unwrap().operation == Some(id)
+                    })
+            })
+            .unwrap_or_else(|| panic!("missing {id}"))
+    };
+    for id in [
+        "sDFCircle",
+        "sDFSample",
+        "sDFSampleStrip",
+        "pixelCircle",
+        "pixelPointGrid",
+    ] {
+        call(id);
+    }
+    let boolean = call("sDFBoolean");
+    assert!(graph
+        .nodes
+        .iter()
+        .any(|n| n.result_source == Some((boolean, 2)) && &source[n.bytes.clone()] == "cut"));
+    let mut req = single("float", "out");
+    req["nodes"][0]["values"] = json!({"value":"0.18"});
+    assert_eq!(
+        apply(source, "0.268", req).unwrap(),
+        source.replace("0.268", "0.18")
+    );
+}
