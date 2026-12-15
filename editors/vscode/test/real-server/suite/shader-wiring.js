@@ -516,6 +516,38 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert.equal(wave.getText(), baseline.replace("cos(y)", "cos(0.25)"));
     await undo(baseline, "cos(y)");
     await click("#fit");
+    for (const [operation, symbol] of [["subtract", "-"], ["divide", "/"]]) {
+      await click(uv + " strong");
+      await run(`document.querySelector('${outputX}').focus()`);
+      await wait(`document.activeElement.matches('${outputX}')`, "focus UV.X for " + operation);
+      await key("Enter", 13);
+      await wait("document.activeElement.matches('#wire-menu[open] input')", "keyboard connection search");
+      const buttons = "#wire-menu section [data-operation=" + operation + "]";
+      assert.equal(await run(`return document.querySelectorAll('${buttons}').length`), 1);
+      await browser.send("Input.insertText", { text: operation });
+      await wait(`document.querySelectorAll('${buttons}').length === 2`, "search reveals both operands");
+      await key("ArrowDown", 40);
+      await key("ArrowDown", 40);
+      assert.equal(await run("return document.activeElement.dataset.input"), "b");
+      await key("Enter", 13);
+      await wait("document.querySelector('.draft .unlink')?.textContent === 'X ×'", "UV.X on B");
+      await run(`
+        const field = document.querySelector(".draft .scalar");
+        field.focus();
+        field.value = "0.75";
+        field.blur();
+      `);
+      await wait("document.querySelector('.draft .scalar')?.value === '0.75'", "set the first operand");
+      await run('document.querySelector(".draft .source").focus()');
+      await key("Enter", 13);
+      await browser.send("Input.insertText", { text: "Connect · Cosine" });
+      await key("Enter", 13);
+      const expression = "cos((0.75 " + symbol + " uv.x))";
+      await waitFor(() => wave.getText() === baseline.replace("cos(y)", expression), "preserve " + operation + " order");
+      await undo(baseline, "cos(y)");
+      await click("#fit");
+    }
+    console.log("SHADER_GRAPH_OPERANDS passed keyboard Subtract.B, Divide.B, exact GLSL and undo");
     console.log("SHADER_GRAPH_WIRE_CREATE passed native drop, compatible inputs, cancel, Enter, exact GLSL and undo");
     const branch = async receiver => {
       const id = await run("return document.querySelector(" + JSON.stringify(receiver + " .target") + ").dataset.handleid");

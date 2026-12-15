@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Search from an output socket to choose any compatible operand by
+  keyboard, including **Subtract → B** and **Divide → B**.
+
 - Copy and Duplicate keep folded UV channels wired to the shared shader
   parameter, including when you select the parameter with its consumers.
 

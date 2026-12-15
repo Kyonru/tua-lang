@@ -66,17 +66,18 @@ function compatible(a, b, bridge = false) {
     && (a.node.end <= b.node.start || b.node.end <= a.node.start));
 }
 
-// A loose wire has no destination yet. Offer each compatible operation
-// input explicitly, including non-primary inputs such as Subtract.B.
-function operationChoices(catalog, input, output, allInputs = false) {
+// Keep one row per receiving operation until the user searches. A loose
+// wire always shows every compatible operand, even before searching.
+function operationChoices(catalog, input, output) {
   const choices = [];
   for (const op of catalog) {
     if (!op.outputs.length || !stageMatches(op.stage, (input || output).stage)) continue;
     if (!input && op.constant) continue;
+    let alternative = false;
     for (const port of input ? op.outputs : op.inputs) {
       if (port.type !== (input ? input.type : output.port.type)) continue;
-      choices.push({ op, port });
-      if (!input && !allInputs) break;
+      choices.push({ op, port, alternative });
+      alternative = !input;
     }
   }
   return choices;
@@ -155,7 +156,7 @@ function createMenu() {
       if (!input && !output) return;
       open(title);
       const query = element("input", "");
-      query.placeholder = anchor ? "Search compatible nodes…" : "Find a port or operation…";
+      query.placeholder = anchor ? "Search compatible nodes…" : output ? "Search to see all compatible inputs…" : "Find a port or operation…";
       query.setAttribute("aria-label", anchor ? "Find a compatible node" : "Find a connection");
       const list = element("section", "");
       const rows = [];
@@ -184,12 +185,14 @@ function createMenu() {
           if (n.function?.reusable && i < input.node.floatOwner) rows.push(button("Wrap · " + n.function.name, () => helper(n.function.name)));
         });
       }
-      const choices = input?.preview ? [] : operationChoices(operations.values(), input, output, !!anchor);
-      for (const { op, port } of choices) {
+      const choices = input?.preview ? [] : operationChoices(operations.values(), input, output);
+      const alternatives = new Set();
+      for (const { op, port, alternative } of choices) {
         const row = button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output));
+        if (alternative && !anchor) alternatives.add(row);
+        row.dataset.operation = op.id;
+        row.dataset.input = port.id;
         if (anchor) {
-          row.dataset.operation = op.id;
-          row.dataset.input = port.id;
           row.setAttribute("aria-label", op.title + " · " + port.label + " input");
           row.replaceChildren(element("strong", op.title), " ", element("span", port.label));
         }
@@ -197,8 +200,9 @@ function createMenu() {
       }
       const refresh = () => {
         const term = query.value.trim().toLowerCase();
-        const found = rows.filter(row => row.textContent.toLowerCase().includes(term)
-          || row.dataset.operation?.toLowerCase().includes(term));
+        const found = rows.filter(row => term
+          ? row.textContent.toLowerCase().includes(term) || row.dataset.operation?.toLowerCase().includes(term)
+          : !alternatives.has(row));
         if (anchor && term) {
           const rank = row => row.firstChild.textContent.toLowerCase().startsWith(term) ? 0 : 1;
           found.sort((a, b) => rank(a) - rank(b));
@@ -213,7 +217,9 @@ function createMenu() {
         if (event.key === "ArrowDown") list.querySelector("button")?.focus();
       };
       list.onkeydown = event => {
-        if (event.key === "ArrowDown") event.target.nextElementSibling?.focus();
+        if (event.isComposing) return;
+        if (event.key === "Enter") event.target.closest("button")?.click();
+        else if (event.key === "ArrowDown") event.target.nextElementSibling?.focus();
         else if (event.key === "ArrowUp") (event.target.previousElementSibling || query).focus();
         else return;
         event.preventDefault();

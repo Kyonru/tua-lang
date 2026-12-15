@@ -342,7 +342,10 @@ GLSL. Connect that output to **Cosine → Angle** to change `cos(y)` to
 `cos(sin(uv.x))`. Undo once to restore the shader.
 
 Click a socket or focus it and press **Enter** for a searchable list of
-connections. Each socket identifies its direction, type and name. The palette
+connections. The initial list shows one compatible input per operation.
+Search for `subtract` or `divide` to reveal **A** and **B**. Use **Down**
+to highlight the operand and **Enter** to attach the wire there.
+Each socket identifies its direction, type and name. The palette
 offers scalar math, vector constructors and arithmetic, channel operations,
 texture sampling and vertex transforms. A boolean cannot feed a float mask.
 **Fragment Output** and **Vertex Output** locate existing stage returns.

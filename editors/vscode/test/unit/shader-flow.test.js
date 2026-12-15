@@ -1341,10 +1341,15 @@ test("loose wires offer only compatible receiving ports, preserving alternative 
     { ...op, id: "split", inputs: [{ type: "vec2", id: "xy" }] },
     { ...op, id: "sample", stage: "pixel", inputs: [{ type: "Image", id: "tex" }, { type: "vec2", id: "uv" }] },
   ];
-  const choices = (type, stage, all = true) => operationChoices(catalog, false, { port: { type }, stage }, all)
+  const choices = (type, stage, all = true) => operationChoices(catalog, false, { port: { type }, stage })
+    .filter(choice => all || !choice.alternative)
     .map(({ op, port }) => op.id + "." + port.id);
   assert.deepEqual(choices("float", "pixel"), ["subtract.a", "subtract.b"]);
-  assert.deepEqual(choices("float", "pixel", false), ["subtract.a"], "click picker keeps its default operand");
+  assert.deepEqual(choices("float", "pixel", false), ["subtract.a"], "unfiltered picker stays compact");
+  const search = operationChoices([op, { ...op, id: "divide" }], false, { port: scalar("x"), stage: "pixel" });
+  assert.deepEqual(search.map(c => [c.op.id, c.port.id, c.alternative]), [
+    ["subtract", "a", false], ["subtract", "b", true], ["divide", "a", false], ["divide", "b", true],
+  ]);
   assert.deepEqual(choices("vec2", "pixel"), ["split.xy", "sample.uv"]);
   assert.deepEqual(choices("vec2", "vertex"), ["split.xy"]);
   assert.deepEqual(choices("Image", "pixel"), ["sample.tex"]);
