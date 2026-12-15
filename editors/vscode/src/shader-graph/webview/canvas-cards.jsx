@@ -1,6 +1,7 @@
 import React from "react";
 import { Handle, Position, useConnection } from "@xyflow/react";
 import { rgb, recolor } from "./values";
+import { cardType } from "./value-types";
 import { floatValue } from "../drafts";
 
 export function socketProps(actions, node, direction, id, label, type, enabled) {
@@ -62,7 +63,7 @@ export function DraftCard({ data, selected, isConnectable }) {
   const channels = data.color && op.inputs.slice(0, 3).map(p => node.values[p.id] ?? p.default);
   const from = useConnection(c => c.fromNode?.id);
   const output = useConnection(c => c.fromHandle?.id);
-  return <div className="node draft" data-node={node.id} data-label={node.label} data-kind="draft"
+  return <div className="node draft" data-glsl={cardType(data)} data-node={node.id} data-label={node.label} data-kind="draft"
     role="group" aria-label={node.label + " draft"} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     onClick={event => actions.click(node, event)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
@@ -83,7 +84,7 @@ export function DraftCard({ data, selected, isConnectable }) {
           data-input={port.id} style={{ top }} isConnectable={isConnectable}
           className={from && actions.valid(from, id, documentVersion, undefined, output) ? "compatible" : ""}
           {...socketProps(actions, node, "input", id, port.label, port.type, isConnectable)} />}
-        <div className="port" data-drop-input={op.constant ? undefined : id} style={{ top }}>
+        <div className="port" data-glsl={port.type} data-drop-input={op.constant ? undefined : id} style={{ top }}>
           <span>{port.label}</span>
           {link ? <button className="unlink nodrag" aria-label={"Disconnect " + port.label}
             title={link.missing ? "Repair " + link.missing + " or restore the default" : "Disconnect " + port.label}
@@ -98,7 +99,7 @@ export function DraftCard({ data, selected, isConnectable }) {
       </React.Fragment>;
     })}
     {op.outputs.map((port, i) => <React.Fragment key={port.id}>
-      <span className="out" style={{ top: 62 + 26 * i }}>{port.label}</span>
+      <span className="out" data-glsl={port.type} title={port.label + " · " + port.type} style={{ top: 62 + 26 * i }}>{port.label}</span>
       <Handle type="source" id={port.id} position={Position.Right} style={{ top: 62 + 26 * i }} isConnectable={isConnectable}
         isConnectableEnd={false} {...socketProps(actions, node, "output", port.id, port.label, port.type, isConnectable)} />
     </React.Fragment>)}
@@ -133,7 +134,7 @@ export function CodeCard({ data, isConnectable }) {
   const output = useConnection(c => c.fromHandle?.id);
   const message = waiting ? "Updating…" : data.error || (target?.kind === "draft" ? "Connect an output to preview its GLSL"
     : pinned ? "Source unavailable" : "Connect an output or select a shader node");
-  return <section className="node code-card" aria-label="Code Preview" tabIndex={0}>
+  return <section className="node code-card" data-glsl={port?.type} aria-label="Code Preview" tabIndex={0}>
     <div className="code-header">
       <strong>Code Preview</strong>
       <span>{hasSource ? "L" + (target.range.start.line + 1) : "GLSL"}</span>

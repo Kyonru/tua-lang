@@ -971,6 +971,8 @@ the Shader Graph editor. The graph and text views share a single VS Code
 document. Edit values on cards or in the **Inspector**, or drag an output to
 a matching input. The Inspector shows the selected source range by line,
 validator messages and typed draft ports.
+Cards, sockets and wires use the [value colors](shaders.md#connect-typed-sockets)
+for the type reported by the graph. A component of a vector uses the scalar color.
 Drag a named **Shader Parameter** or a palette operation onto an input socket
 or its label. Matching outputs connect directly. If several channels match,
 choose one. A drop on a GLSL input uses the same version-checked edit as

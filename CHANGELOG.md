@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Follow values through Shader Graph cards, sockets and wires with distinct
+  colors for scalar numbers, `vec2`, `vec3` and `vec4`. The palette and
+  Inspector use the same colors in dark, light and high-contrast themes.
+
 - Keep Shader Graph externs to the left of their consumers when a later
   expression moves a local initializer into another column.
 

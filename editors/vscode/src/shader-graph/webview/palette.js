@@ -1,6 +1,7 @@
 "use strict";
 
 const { paletteSource, inputChoices } = require("./palette-inputs");
+const { operationType } = require("./value-types");
 const { parameterRows } = require("./shader-parameters");
 const { presets } = require("../presets");
 const { operations } = require("./cards");
@@ -257,6 +258,8 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
         const glyph = document.createElement("span");
         glyph.setAttribute("aria-hidden", "true");
         glyph.className = "palette-glyph";
+        const type = info?.type || info?.wireType || operationType(op);
+        if (type) glyph.dataset.glsl = type;
         if (key === "preview" || key === "extract") glyph.append(artwork(key === "preview" ? "preview" : "branch"));
         else glyph.textContent = operationGlyph(key, icon);
         row.append(glyph, label);

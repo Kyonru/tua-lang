@@ -272,6 +272,13 @@ and update it with `shader:send("time", love.timer.getTime())`.
 
 ### Connect typed sockets
 
+Follow the color of a value from its card to the matching input. Scalar
+numbers are amber, `vec2` is green, `vec3` is blue and `vec4` is purple.
+Each socket and wire uses the type it carries. For example, **UV** has a
+green vector output and amber **X** and **Y** outputs. Hover a socket or
+open **Inspector** to read its exact type. Matching colors alone do not
+guarantee a connection. Tua also checks the stage and scope.
+
 Click a socket or focus it and press **Enter** for a searchable list of
 connections. Each socket identifies its direction, type and name. The palette
 offers scalar math, vector constructors and arithmetic, channel operations,

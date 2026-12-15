@@ -1179,3 +1179,23 @@ test("extern placement follows a local initializer when a later consumer moves i
   assert(graph.edges.some(edge => edge.source === "sin" && edge.target === "vector"));
   assert(x("time") < x("sin") && x("sin") < x("vector"));
 });
+
+test("value accents follow the principal card value and the exact channel on each wire", () => {
+  const { cardType, operationType, wireType } = require("../../src/shader-graph/webview/value-types");
+  const channels = [{ id: "x", type: "float" }, { id: "y", type: "float" }, { id: "out", type: "vec2" }];
+  assert.equal(cardType({ node: { uniform: { type: "number" } } }), "float");
+  assert.equal(cardType({ node: {}, outputSource: { socket: { type: "vec3" } } }), "vec3");
+  assert.equal(cardType({ node: { op: { outputs: channels } } }), "vec2");
+  assert.equal(cardType({ port: channels[0] }), "float");
+  assert.equal(operationType({ inputs: [{ type: "vec4" }], outputs: [] }), "vec4");
+  assert.equal(operationType({ outputs: channels.slice(0, 2) }), "float");
+  assert.equal(operationType({ outputs: [channels[0], { id: "uv", type: "vec2" }] }), undefined);
+  const sockets = {
+    inputs: new Map([["color", { type: "vec4" }]]),
+    outputs: new Map(channels.map(port => ["uv:" + port.id, { port }])),
+  };
+  assert.equal(wireType({ source: "uv", sourceHandle: "x" }, sockets), "float");
+  assert.equal(wireType({ source: "uv" }, sockets), "vec2");
+  assert.equal(wireType({ className: "structure", targetHandle: "color" }, sockets), "vec4");
+  assert.equal(wireType({ className: "structure", source: "uv", targetHandle: "body" }, sockets), undefined);
+});

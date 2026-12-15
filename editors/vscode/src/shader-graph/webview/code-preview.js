@@ -37,19 +37,20 @@ function previewPorts(sockets, open, source) {
 // selection, and undo, and keep sibling channels on their own wires.
 function previewEdges(edges, source, nodes = [], branch) {
   if (!source) return edges;
+  const domAttributes = { "data-glsl": source.port.type };
   if (source.inline) return [...edges, {
-    id: previewId + ":inline", source: previewId, sourceHandle: "out", target: source.inline.inlineOwner,
+    domAttributes, id: previewId + ":inline", source: previewId, sourceHandle: "out", target: source.inline.inlineOwner,
     targetHandle: source.inline.id, type: "preview", className: "expression preview-out",
   }];
   const output = source.port.id;
   const routed = edges.map(edge => edge.source === source.owner && (edge.sourceHandle || "out") === output
     && (branch === undefined ? edge.className !== "structure" : edge.id === branch)
-    ? { ...edge, source: previewId, sourceHandle: "out", type: "preview", className: edge.className + " preview-out" }
+    ? { ...edge, domAttributes, source: previewId, sourceHandle: "out", type: "preview", className: edge.className + " preview-out" }
     : edge);
   const handles = nodes.find(n => n.id === source.owner)?.handles;
   const named = handles?.some(h => h.type === "source" && h.id === output);
   routed.push({
-    id: previewInput, source: source.owner, sourceHandle: named || output !== "out" ? output : undefined,
+    domAttributes, id: previewInput, source: source.owner, sourceHandle: named || output !== "out" ? output : undefined,
     target: previewId, targetHandle: previewInput, type: "preview", className: "expression preview-wire",
   });
   return routed;

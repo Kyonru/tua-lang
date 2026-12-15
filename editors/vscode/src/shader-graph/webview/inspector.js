@@ -1,6 +1,7 @@
 "use strict";
 
 const { floatValue } = require("../drafts");
+const { cardType } = require("./value-types");
 const { selectionGlyph } = require("./palette");
 
 // Keep disclosure preferences local to this editor, including across snapshots.
@@ -62,6 +63,8 @@ function selection(entry, actions, pending) {
       : "Lines " + (start.line + 1) + "–" + (end.line + 1)));
   }
   const mark = make("span", undefined, "palette-glyph");
+  const type = cardType(entry);
+  if (type) mark.dataset.glsl = type;
   mark.setAttribute("aria-hidden", "true");
   mark.append(selectionGlyph(entry) || icon(category === "Subgraph" ? "branch" : "code"));
   group.dataset.category = category;
@@ -169,7 +172,9 @@ function portRow(label, type) {
   const row = make("div", undefined, "inspect-port");
   const socket = make("span", undefined, "inspect-socket");
   socket.dataset.glsl = type;
-  row.append(socket, make("span", label), make("code", type));
+  const value = make("code", type);
+  value.dataset.glsl = type;
+  row.append(socket, make("span", label), value);
   return row;
 }
 
@@ -185,7 +190,11 @@ function connections(entry, actions) {
     const row = portRow(label, input.type);
     row.append(portAction(node, "input", id, label, input.type, actions));
     rows.push(row);
-    if (connection) rows.push(make("div", connection.source + " · " + connection.channel + " → " + label, "inspect-wire"));
+    if (connection) {
+      const wire = make("div", connection.source + " · " + connection.channel + " → " + label, "inspect-wire");
+      wire.dataset.glsl = input.type;
+      rows.push(wire);
+    }
   }
   if (!entry.boundary && (!entry.vertical || entry.parentId)) {
     for (const { id } of outputs || [{ id: "out" }]) {

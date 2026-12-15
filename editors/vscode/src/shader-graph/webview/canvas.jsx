@@ -7,6 +7,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { rgb, recolor, checked } from "./values";
+import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
 import { DraftCard, CodeCard, socketProps } from "./canvas-cards.jsx";
@@ -61,10 +62,11 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const output = Boolean(isConnectable && (node.socket?.input || data.outputSource || data.coordinate
     || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform)
     || ((node.numeric || boolean || data.builtin) && node.wire)));
+  const type = cardType(data);
   const outputLabel = data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
-    style={{ "--accent": palette[category] }} data-node={node.id} data-kind={node.kind}
+    style={{ "--accent": palette[category] }} data-glsl={type} data-node={node.id} data-kind={node.kind}
     data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     aria-label={(data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
@@ -116,7 +118,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
           data-input={input.label} data-glsl={port.type} className={compatible ? "compatible" : ""}
           isConnectable={enabled} isConnectableStart={false}
           {...socketProps(actions, node, "input", id, port.label, port.type, enabled)} />
-        <div className="port" data-drop-input={id} style={{ top: y }}>
+        <div className="port" data-glsl={port.type} data-drop-input={id} style={{ top: y }}>
           <span title={[port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
           {port.inline ? <ValueField key={documentVersion} node={port.scalar || input} owner={node} actions={actions}
             version={documentVersion} label={title + " · " + port.label} /> : linked ? <button className="nodrag nopan unlink" title={"Disconnect " + linked + " and keep its value"}
@@ -137,16 +139,15 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         onChange={e => actions.values(node, [e.currentTarget.checked ? "1.0" : "0.0"], documentVersion)} /> 0 / 1 mask
     </label>}
     {data.outputs ? data.outputs.map((port, i) => <React.Fragment key={port.id}>
-      <span className="out" title={port.label ? port.label + " · " + port.type : port.type} style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
+      <span className="out" data-glsl={port.type} title={port.label ? port.label + " · " + port.type : port.type} style={{ top: portY + 26 * i }}>{port.label || port.type}</span>
       <Handle type="source" id={port.id} position={Position.Right} style={{ top: portY + 26 * i }}
         isConnectable={output} isConnectableEnd={false}
         {...socketProps(actions, node, "output", port.id, port.label || title, port.type, output)} />
     </React.Fragment>) : !data.boundary && (!data.vertical || data.parentId) && <>
-      <span className="out" title={outputLabel}>{outputLabel}</span>
-      <Handle type="source" data-glsl={outputLabel} position={data.vertical ? Position.Bottom : Position.Right}
+      <span className="out" data-glsl={type} title={outputLabel}>{outputLabel}</span>
+      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right}
         style={data.vertical ? { left: width / 2 } : { top: portY }} isConnectable={output}
-        isConnectableEnd={false} {...socketProps(actions, node, "output", "out", outputLabel,
-          data.outputSource?.socket.type || node.socket?.type || (data.uniform?.type === "number" ? "float" : data.uniform?.type) || node.wire?.scalar, output)} />
+        isConnectableEnd={false} {...socketProps(actions, node, "output", "out", outputLabel, type, output)} />
     </>}
   </div>;
 });
@@ -256,16 +257,21 @@ export function createCanvas(element, actions) {
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
       onEdgeClick={(event, edge) => actions.edge(edge.targetHandle, event.currentTarget)}
-      onConnectStart={() => {
+      onConnectStart={event => {
+        const handle = event.target.closest?.(".react-flow__handle");
+        if (handle) element.style.setProperty("--drag-color", getComputedStyle(handle).backgroundColor);
         gestureVersion = model.version;
         gestureRevision = actions.epoch();
       }}
+      onConnectEnd={() => element.style.removeProperty("--drag-color")}
       isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
       onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
     >
       <Background gap={20} size={1} />
       {nodes.length > 8 && nodes.length <= 250 && <MiniMap pannable zoomable position="bottom-left"
-        nodeColor={node => palette[node.data.category]} ariaLabel="Shader overview" />}
+        nodeClassName={node => "value-" + CSS.escape(cardType(node.data) || "unknown")}
+        nodeColor={node => "var(--value-color, " + (palette[node.data.category] || "var(--vscode-descriptionForeground)") + ")"}
+        ariaLabel="Shader overview" />}
     </ReactFlow>;
   }
   let model;

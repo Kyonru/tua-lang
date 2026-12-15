@@ -145,6 +145,9 @@ Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.
 Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
+Cards, sockets and wires use amber for scalar numbers, green for `vec2`,
+blue for `vec3` and purple for `vec4`. Each coordinate component is amber.
+Hover a socket to read its type.
 Choose **Locals** on the card to see unchanged channel assignments, or
 **Syntax** to inspect the full declarations and comments.
 Press **Shift+A** and drag a named input from **Shader Parameters** onto

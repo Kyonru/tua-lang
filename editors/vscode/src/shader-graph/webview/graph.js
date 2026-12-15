@@ -22,6 +22,7 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { wireType } = require("./value-types");
 const { operationDrop } = require("./palette-inputs");
 const { wireDrop } = require("./wire-drop");
 let code;
@@ -489,7 +490,12 @@ function render(reveal, changingScope = false, placed) {
         sourceHandle: source.node.op || source.outputs ? channel || link.output : undefined, className: "expression" });
     }
   }
-  displayedEdges = new Map(projection.edges.map(edge => [edge.id, edge]));
+  displayedEdges = new Map();
+  for (const edge of projection.edges) {
+    const type = wireType(edge, sockets);
+    if (type) edge.domAttributes = { "data-glsl": type };
+    displayedEdges.set(edge.id, edge);
+  }
   visible = entries.map(item => item.node);
   if (!pending && !controls.incomplete && !controls.truncated) {
     status.dataset.sourceNodes = String(controls.nodes.length);

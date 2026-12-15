@@ -19,7 +19,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   --xy-background-color: var(--vscode-editor-background);
   --xy-background-pattern-color: color-mix(in srgb, var(--vscode-editor-foreground) 18%, transparent);
   --xy-edge-stroke: var(--vscode-descriptionForeground);
-  --xy-connectionline-stroke: var(--vscode-textLink-foreground);
+  --xy-connectionline-stroke: var(--drag-color, var(--vscode-textLink-foreground));
   --xy-attribution-background-color: var(--vscode-editor-background);
 }
 #focus-selection {
@@ -43,6 +43,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
 #graph.overview .node strong { font-size: 18px; line-height: 21px; }
 #graph.overview .react-flow__edge-path { vector-effect: non-scaling-stroke; }
 #graph .structure { opacity: .8; }
+#graph .structure[data-glsl] { opacity: 1; --xy-edge-stroke-width: 2; }
 #graph .shared { --xy-edge-stroke: var(--vscode-charts-green, #44c999); --xy-edge-stroke-width: 2.5; }
 #graph .react-flow__minimap {
   width: 124px;
@@ -61,7 +62,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   outline-offset: 3px;
 }
 #graph .react-flow__handle.input-drop-ready,
-#graph .react-flow__handle.compatible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--vscode-charts-green) 35%, transparent); }
+#graph .react-flow__handle.compatible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--value-color, var(--vscode-charts-green)) 40%, transparent); }
 #graph .react-flow__handle.connectable { cursor: crosshair; pointer-events: all; }
 main:has(aside[hidden]) { display: block; }
 main:has(aside[hidden]) #viewport { height: 100%; }
@@ -78,7 +79,7 @@ main:has(aside[hidden]) #viewport { height: 100%; }
   background: var(--vscode-textLink-foreground);
   border: 2px solid var(--vscode-editor-background);
 }
-#graph .react-flow__handle.valid { background: var(--vscode-testing-iconPassed); }
+#graph .react-flow__handle.valid { outline: 2px solid var(--vscode-testing-iconPassed); outline-offset: 2px; }
 #graph .react-flow__attribution a { color: var(--vscode-descriptionForeground); }
 button, textarea, select, input {
   color: var(--vscode-input-foreground);
@@ -99,7 +100,7 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
   height: 100%;
   padding: 8px 12px;
   border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--value-color, var(--accent));
   background: var(--vscode-editorWidget-background);
   color: var(--vscode-editor-foreground);
   border-radius: 5px;
@@ -567,12 +568,6 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .node .port ~ .port { max-width: 145px; }
 .node .port > span { overflow: hidden; text-overflow: ellipsis; }
 .node .port .scalar { flex-shrink: 0; }
-#graph .react-flow__handle[data-glsl=Image], .inspect-socket[data-glsl=Image] { background: #38bdf8; }
-#graph .react-flow__handle[data-glsl=vec2], .inspect-socket[data-glsl=vec2] { background: #4ade80; }
-#graph .react-flow__handle[data-glsl=vec3], .inspect-socket[data-glsl=vec3] { background: #60a5fa; }
-#graph .react-flow__handle[data-glsl=vec4], .inspect-socket[data-glsl=vec4] { background: #c084fc; }
-#graph .react-flow__handle:is([data-glsl=mat3], [data-glsl=mat4]), .inspect-socket:is([data-glsl=mat3], [data-glsl=mat4]) { background: #fb923c; }
-#graph .react-flow__handle[data-glsl=float], .inspect-socket[data-glsl=float] { background: #94a3b8; }
 .placement-ghost {
   position: fixed;
   z-index: 100;
@@ -584,7 +579,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 }
 .starter { position: absolute; top: 12px; right: 12px; border-radius: 4px; }
 .node.draft { --accent: var(--vscode-textLink-foreground); border-style: dashed; }
-.node.draft .caption { color: var(--accent); }
+.node.draft .caption { color: var(--value-color, var(--accent)); }
 .node.draft small { position: absolute; bottom: 10px; font-size: 11px; color: var(--vscode-descriptionForeground); }
 .node.draft .caption button, .preview-code, .code-header button {
   font-size: 12px;
@@ -639,8 +634,6 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 .vscode-light .glsl-number { color: #924a0a; }
 .glsl-comment { color: var(--vscode-descriptionForeground); }
 
-#graph .react-flow__handle[data-glsl=bool], .inspect-socket[data-glsl=bool] { background: #f472b6; }
-#graph .react-flow__handle[data-glsl=int], .inspect-socket[data-glsl=int], #graph .react-flow__handle[data-glsl=uint], .inspect-socket[data-glsl=uint] { background: #fbbf24; }
 #graph .react-flow__handle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
 #wire-menu { width: min(90vw, 410px); padding: 14px; }
 #wire-menu h2 { font-size: 14px; margin: 0 0 12px; }
@@ -727,7 +720,6 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #wire-menu > ul { padding-left: 20px; overflow-wrap: anywhere; max-height: 18vh; overflow: auto; }
 
 #graph .react-flow__edge.channel {
-  --xy-edge-stroke: var(--vscode-charts-green, #44c999);
   --xy-edge-stroke-width: 3;
 }
 #graph .react-flow__edge.channel .react-flow__edge-path {
@@ -735,6 +727,48 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   stroke-width: 2;
 }
 #inspector .inspect-wire, .node .port code[title] {
-  color: var(--vscode-charts-green, #44c999);
+  color: var(--value-color, var(--vscode-charts-green, #44c999));
 }
 #inspector .inspect-wire { font-size: 12px; padding: 3px 0 5px 14px; }
+
+/* Use the same ink for a value along its entire path. Darker variants keep
+   thin strokes and small socket labels legible on light editor surfaces. */
+body {
+  --sg-scalar: #ffca68;
+  --sg-vec2: #54dfa3;
+  --sg-vec3: #75baff;
+  --sg-vec4: #d2a2ff;
+  --sg-image: #ff9481;
+  --sg-matrix: #62dce7;
+  --sg-bool: #ff9ccf;
+}
+body:is(.vscode-light, .vscode-high-contrast-light) {
+  --sg-scalar: #8a5000;
+  --sg-vec2: #006945;
+  --sg-vec3: #1559ad;
+  --sg-vec4: #7531ae;
+  --sg-image: #aa3626;
+  --sg-matrix: #006779;
+  --sg-bool: #a71f64;
+}
+[data-glsl] { --value-color: initial; }
+:is([data-glsl=float], [data-glsl=number], [data-glsl=int], [data-glsl=uint]), .value-float, .value-int, .value-uint, .value-number { --value-color: var(--sg-scalar); }
+[data-glsl=vec2], .value-vec2 { --value-color: var(--sg-vec2); }
+[data-glsl=vec3], .value-vec3 { --value-color: var(--sg-vec3); }
+[data-glsl=vec4], .value-vec4 { --value-color: var(--sg-vec4); }
+[data-glsl=Image], .value-Image { --value-color: var(--sg-image); }
+:is([data-glsl=mat3], [data-glsl=mat4]), .value-mat3, .value-mat4 { --value-color: var(--sg-matrix); }
+[data-glsl=bool], .value-bool { --value-color: var(--sg-bool); }
+
+.node[data-glsl] {
+  background-image: linear-gradient(115deg, color-mix(in srgb, var(--value-color) 10%, transparent), transparent 85%);
+}
+#graph .node :is(.port, .out)[data-glsl], #graph .node .port[data-glsl] code[title],
+#graph .code-card[data-glsl] .code-ports, #graph .code-card[data-glsl] .code-ports span,
+#inspector .inspect-port code[data-glsl] { color: var(--value-color, var(--vscode-descriptionForeground)); }
+#palette-items [data-item] .palette-glyph[data-glsl],
+#inspector .inspect-selection[data-category] .palette-glyph[data-glsl] { color: var(--value-color, var(--vscode-foreground)); }
+#graph .react-flow__handle[data-glsl], .inspect-socket[data-glsl] {
+  background: var(--value-color, var(--vscode-textLink-foreground));
+}
+#graph .react-flow__edge[data-glsl] { --xy-edge-stroke: var(--value-color); }
