@@ -22,7 +22,8 @@ function ValueField({ node, actions, version, owner = node, label }) {
     }
   }
   return <input className="nodrag nopan nowheel scalar" aria-label={label || "Edit value on line " + (node.range.start.line + 1)}
-    title={node.recipe?.step ? "0 to 1, step 0.01 · Default " + node.recipe.reset : "Enter or click away to apply. Escape cancels."}
+    title={node.recipe ? (node.recipe.step ? "0 to 1, step 0.01 · " : "") + "Home resets to " + node.recipe.reset
+      : "Enter or click away to apply. Escape cancels."}
     defaultValue={node.label}
     autoComplete="off" spellCheck={false}
     onFocus={event => { actions.select(owner, "inline"); event.currentTarget.select(); }}
@@ -30,6 +31,15 @@ function ValueField({ node, actions, version, owner = node, label }) {
     onKeyDown={event => {
       event.stopPropagation();
       if (event.nativeEvent.isComposing) return;
+      if (node.recipe && event.key === "Home") {
+        event.preventDefault();
+        event.currentTarget.value = node.recipe.reset;
+      } else if (node.recipe?.step && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        const { min, max, step } = node.recipe;
+        const next = Number(event.currentTarget.value) + (event.key === "ArrowUp" ? step : -step);
+        event.currentTarget.value = String(Number(Math.min(max, Math.max(min, next)).toFixed(8)));
+      }
       if (event.key === "Escape" || event.key === "Enter") {
         event.preventDefault();
         if (event.key === "Escape") event.currentTarget.value = node.label;

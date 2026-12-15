@@ -179,6 +179,19 @@ test("unconnected values have independent revisions, validated fields and bounde
   assert.throws(() => drafts.get({ from, revision: 1 }));
 });
 
+test("draft RGB updates atomically and keeps HDR tokens and alpha", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "vec4Constant", inputs: [..."rgba"].map(id => ({ id, type: "float" })), outputs: [{ id: "out" }] }]);
+  const from = drafts.change({ type: "place", operation: "vec4Constant", x: 0, y: 0 });
+  const edit = { type: "editDraft", from };
+  drafts.change({ ...edit, input: "r", revision: 0, value: "3.5000" });
+  drafts.change({ ...edit, input: "a", revision: 1, value: "0.25" });
+  assert.throws(() => drafts.change({ ...edit, revision: 2, rgb: ["1.0", "bad", null] }));
+  drafts.change({ ...edit, revision: 2, rgb: [null, "0.625", "1"] });
+  assert.deepEqual(drafts.get({ from, revision: 3 }).values, { r: "3.5000", g: "0.625", b: "1.0", a: "0.25" });
+});
+
 test("a pin follows range changes and refuses deleted, ambiguous or substituted calls", () => {
   const { trackRange, resolvePin } = require("../../src/shader-graph/webview/cards");
   const pin = { start: 12, end: 20, kind: "function_call", builtin: { title: "Sine" } };

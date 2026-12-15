@@ -56,6 +56,16 @@ class Drafts {
         card.position = point(message);
         break;
       case "editDraft":
+        if (Array.isArray(message.rgb)) {
+          if (!["vec3Constant", "vec4Constant"].includes(op.id) || message.rgb.length !== 3) {
+            throw Error("Choose a vector constant for RGB.");
+          }
+          // Validate the complete gesture before updating any component.
+          const changes = message.rgb.flatMap((value, i) =>
+            value === null ? [] : [[op.inputs[i].id, floatValue(value)]]);
+          Object.assign(card.values, Object.fromEntries(changes));
+          break;
+        }
         if (input?.type !== "float" || card.links[input.id]) throw Error("Choose an editable scalar.");
         card.values[input.id] = floatValue(message.value);
         break;

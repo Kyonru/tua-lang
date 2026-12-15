@@ -1,5 +1,6 @@
 import React from "react";
 import { Handle, Position, useConnection } from "@xyflow/react";
+import { rgb, recolor } from "./values";
 import { floatValue } from "../drafts";
 
 export function socketProps(actions, node, direction, id, label, type, enabled) {
@@ -58,6 +59,7 @@ function DraftValue({ node, actions, documentVersion, port }) {
 export function DraftCard({ data, selected, isConnectable }) {
   const { node, actions, documentVersion, index } = data;
   const { op } = node;
+  const channels = data.color && op.inputs.slice(0, 3).map(p => node.values[p.id] ?? p.default);
   const from = useConnection(c => c.fromNode?.id);
   const output = useConnection(c => c.fromHandle?.id);
   return <div className="node draft" data-node={node.id} data-label={node.label} data-kind="draft"
@@ -100,6 +102,12 @@ export function DraftCard({ data, selected, isConnectable }) {
       <Handle type="source" id={port.id} position={Position.Right} style={{ top: 62 + 26 * i }} isConnectable={isConnectable}
         isConnectableEnd={false} {...socketProps(actions, node, "output", port.id, port.label, port.type, isConnectable)} />
     </React.Fragment>)}
+    {channels && <label className="color-row nodrag nopan" onClick={event => event.stopPropagation()}>
+      <input type="color" aria-label="Draft RGB" value={rgb(channels)} onChange={event => {
+        const values = recolor(channels, event.currentTarget.value);
+        if (values.some(v => v != null)) actions.changeDraft("editDraft", node, { rgb: values }, documentVersion);
+      }} /> RGB
+    </label>}
     <small>Connect to write GLSL</small>
   </div>;
 }

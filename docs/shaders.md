@@ -86,7 +86,9 @@ Change X in the offset and pick a tint. A picker edits only changed RGB
 channels. Use W for alpha and the numeric fields for HDR. A float mask
 switches between `0.0` and `1.0`. A GLSL `bool` uses true and false.
 Recognized preset calls offer reset values from the recipe and enforce any
-declared range and step. Custom helpers keep their authored arguments.
+declared range and step. In a preset field on a card, use Home to restore
+the default and Enter to apply it. On a Vec3 or Vec4 draft, pick RGB before
+connecting the result. Custom helpers keep their authored arguments.
 
 Choose **Expose as extern** on the shared `gain` value. Name it `amount`
 and review both uses. Apply the patch and send `shader:send("amount", 0.125)`

@@ -6,7 +6,8 @@ const { width, portY } = require("./projection");
 function draftNode(card, index, documentVersion) {
   const op = operations.get(card.operation);
   const node = { ...card, kind: "draft", label: op.title, op };
-  const height = 110 + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+  const color = op.id === "vec3Constant" || op.id === "vec4Constant";
+  const height = (color ? 140 : 110) + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
   const handles = (ports, source) => ports.map((port, i) => ({
     id: source ? port.id : card.id + ":" + port.id, type: source ? "source" : "target",
     position: source ? "right" : "left", x: source ? width - 6 : -6,
@@ -16,7 +17,7 @@ function draftNode(card, index, documentVersion) {
     id: card.id, type: "draft", width, height, measured: { width, height },
     position: card.position, zIndex: 10, draggable: true,
     handles: [...handles(op.outputs, true), ...handles(op.constant ? [] : op.inputs, false)],
-    data: { node, index, category: op.category, documentVersion },
+    data: { node, index, color, category: op.category, documentVersion },
   };
 }
 
