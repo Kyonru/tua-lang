@@ -617,6 +617,20 @@ directions. Zero directions use X, a missing rotation axis uses Z and a
 zero quaternion falls back to identity. **Quaternion Slerp** takes the
 shorter arc and clamps T to 0–1.
 
+### Symmetry and tiling
+
+**Reflection Symmetry** folds UVs along a line through Position. Direction
+runs along the line and Glide shifts the reflected half. **Rotation Symmetry**
+repeats a sector around Position. Angle Rad sets its start and Order sets
+the number of copies. Both nodes default to the center of the sprite.
+
+**Tiling Symmetry** uses mode 0 for square rows, 1 for hexagons, 2 for
+triangles and 3 for herringbone. Cell Size controls spacing. Offset shifts
+each successive square row. Wire **Tile UV** into a texture sample for the
+local coordinate around (0.5, 0.5), **Cell Index** into a seed for a stable
+value per tile, or **Cell Pos** into a calculation that uses the tile center.
+Tile UV retains the scale of the original UVs.
+
 ### Color and Composite nodes
 
 Run `tua build` and `love build --colors` from `examples/features`. Open

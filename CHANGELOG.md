@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add reflection, rotational symmetry and four tile patterns with independent coordinates, cell indices and centers.
+
 - Add eight quaternion nodes with degree conversions, separate angle and axis wires and shortest-path interpolation.
 
 - Add seven complex-number operations with signed vec2 values and guards at zero.

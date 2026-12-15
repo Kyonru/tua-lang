@@ -233,6 +233,9 @@ fn build() -> Vec<Operation> {
     add("quaternionMultiply", "Quaternion Multiply", "Quaternion", "any", "P:vec4=0.0 0.0 0.0 1.0,Q:vec4=0.0 0.0 0.0 1.0", "P x Q:vec4");
     add("quaternionRotateVector", "Quaternion Rotate Vector", "Quaternion", "any", "Vector:vec3=1.0 0.0 0.0,Q:vec4=0.0 0.0 0.0 1.0", "XYZ:vec3");
     add("quaternionSlerp", "Quaternion Slerp", "Quaternion", "any", "P:vec4=0.0 0.0 0.0 1.0,Q:vec4=0.0 0.0 0.0 1.0,T:float=0.5", "Q:vec4");
+    add("reflectionSymmetry", "Reflection Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Position:vec2=0.5,Direction:vec2=0.0 1.0,Glide", "UV:vec2");
+    add("rotationSymmetry", "Rotation Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Position:vec2=0.5,Angle Rad,Order:float=6.0", "UV:vec2");
+    add("tilingSymmetry", "Tiling Symmetry", "Symmetry", "pixel", "UV:vec2=uv,Cell Size:float=0.25,Offset,Mode", "Tile UV:vec2,Cell Index:vec2,Cell Pos:vec2");
     add("fragmentOutput", "Fragment Output", "Stage outputs", "pixel", "Color:vec4", "");
     add("vertexPosition", "Vertex Position", "LÖVE Inputs", "vertex", "", "Pos:vec4");
     add("vertexWave2D", "Vertex Wave 2D", "Vertex", "vertex", "Pos:vec4=position,Time,Amp:float=1.0,Freq:float=1.0", "Pos:vec4");

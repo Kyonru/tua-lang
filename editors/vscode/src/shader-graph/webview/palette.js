@@ -51,6 +51,9 @@ function configure(items) {
 
 // Search by LÖVE terminology even when the GLSL parameter is renamed.
 const stageNames = {
+  reflectionSymmetry: "mirror glide fold",
+  rotationSymmetry: "radial kaleidoscope sectors",
+  tilingSymmetry: "square hexagon triangle herringbone grid cells",
   quaternionFromEuler: "orientation degrees pitch yaw roll",
   quaternionFromAngleAxis: "rotation degrees",
   quaternionFromToRotation: "align directions",

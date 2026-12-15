@@ -31,6 +31,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{ return result; }}
 
 pub(super) fn fixtures(out: &mut String) {
     rotations(out);
+    symmetry(out);
     check(
         out,
         "complexConjugate",
@@ -177,4 +178,60 @@ fn angle_and_axis_reconnect_from_one_quaternion_conversion() {
         (call.results[0].ty.as_str(), call.results[1].ty.as_str()),
         ("float", "vec3")
     );
+}
+
+fn symmetry(out: &mut String) {
+    check(
+        out,
+        "reflectionSymmetry",
+        "
+        vec2 center = vec2(0.5);
+        vec2 line = vec2(0.0,2.0);
+        vec2 left = tuaReflectionSymmetry(vec2(0.25,0.6),center,line,0.1);
+        vec2 seam = tuaReflectionSymmetry(center,center,vec2(0.0),0.1);
+        vec2 right = tuaReflectionSymmetry(vec2(0.75,0.5),center,line,0.1);
+        return distance(left,right) < 0.0001 && seam == center && right.x == 0.75;",
+    );
+    check(
+        out,
+        "rotationSymmetry",
+        "
+        vec2 p = vec2(0.5);
+        vec2 a = tuaRotationSymmetry(vec2(0.75,0.5),p,0.0,4.0);
+        vec2 b = tuaRotationSymmetry(vec2(0.5,0.25),p,0.0,4.0);
+        return distance(a,b) < 0.0001 && tuaRotationSymmetry(p,p,1.0,0.0) == p;",
+    );
+    check(
+        out,
+        "tilingSymmetry",
+        "
+        vec2 indexUV;
+        vec2 pos;
+        vec2 uv = tuaTilingSymmetry(vec2(-0.1251,0.0),0.25,0.0,0.0,indexUV,pos);
+        if (indexUV.x != -1.0 || pos.x != -0.25 || abs(uv.x-0.6249)>0.0001) return false;
+        uv = tuaTilingSymmetry(vec2(-0.125,0.0),0.25,0.0,0.0,indexUV,pos);
+        if (indexUV.x != 0.0 || uv.x != 0.375) return false;
+        uv = tuaTilingSymmetry(vec2(0.1,0.25),0.25,0.1,0.0,indexUV,pos);
+        if (distance(uv,vec2(0.5))>0.0001 || indexUV.y != 1.0) return false;
+        uv = tuaTilingSymmetry(vec2(0.5,0.8660254),1.0,0.0,1.0,indexUV,pos);
+        if (indexUV != vec2(0.0,1.0) || distance(uv,vec2(0.5))>0.0001) return false;
+        uv = tuaTilingSymmetry(vec2(1.0,0.5773503),1.0,0.0,2.0,indexUV,pos);
+        if (indexUV != vec2(1.0,0.0) || distance(uv,vec2(0.5))>0.0001) return false;
+        uv = tuaTilingSymmetry(vec2(0.5,0.5),1.0,0.0,3.0,indexUV,pos);
+        return indexUV == vec2(1.0,0.0) && pos == vec2(0.5) && uv == vec2(0.5);",
+    );
+}
+
+#[test]
+fn tile_coordinates_and_index_are_separate_results() {
+    let chain = json!({"root":{"from":"draft-add","output":"out"},"nodes":[
+        {"id":"draft-add","operation":"addVec2","links":{
+            "a":{"from":"draft-tiles","output":"tileuv"},
+            "b":{"from":"draft-tiles","output":"cellindex"}}},
+        {"id":"draft-tiles","operation":"tilingSymmetry","values":{"mode":"2.0"}}
+    ]});
+    let src = apply(PIXEL, "uv", chain).unwrap();
+    assert_eq!(src.matches("tuaTilingSymmetry(").count(), 2);
+    assert!(src.contains("tuaTilingSymmetry(uv, 0.25, 0.0, 2.0, tuaWire1, tuaWire2)"));
+    assert!(src.contains("(tuaWire3 + tuaWire1)"));
 }
