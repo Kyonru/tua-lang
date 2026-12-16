@@ -1040,6 +1040,13 @@ operation ID in `from` and receiving operand ID in `node`. Core checks
 both sites in the same block and returns one patch. A `chain` with
 `insert: true` uses the receiving operand for the root’s open `wireInput`
 and retains its remaining settings and links.
+On a blank document, `startFragment` proposes a pass-through pixel stage.
+A single-result draft in a `chain` can request a local with `resultName`.
+The planner emits the declaration before the consumer and shares it across
+whole-value and component wires. An initializer socket's `local` is the node
+index of its declared name. Send `renameResult` on the initializer node with
+the new identifier in `text`. Core verifies the declaration and all reads
+before returning one edit. Ambiguous bindings and unsafe names are refused.
 For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
 with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward

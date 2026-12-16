@@ -25,6 +25,7 @@ evidence. The baseline includes the working-tree implementation on top of
 | M5 | 9 | M3 and M4 | Reusable selections and custom functions |
 | M6 | 108 | M2, plus M4 for texture bindings | Five batches of shader operations |
 | M7 | 40 | M1 for fixtures, then each recipe’s dependencies | Four template workflows and 36 verified presets |
+| M7B | — | M7 | Rebuild the astronaut entirely through graph controls and compare rendered pixels |
 | M8 | 3 | Exercise throughout, finish after M1–M7 | Diagnostics, file workflow and release evidence |
 | Later | 8 | Separate scope decision | Seven workflows and the rendered Preview node |
 
@@ -394,6 +395,32 @@ current differences and individual acceptance check.
 **Exit test.** Each preset has a source round trip, a controls check and a
 recorded output comparison. New recipes affect future insertions only. Opening
 an old shader must never migrate its source silently.
+
+## M7B · Author the astronaut from a blank graph
+
+This additional workflow leaves the original inventory counts unchanged.
+
+- [x] Start an empty fragment, add Time through Controls and construct the
+  scene through palette placement, inline values and compatible wires.
+  Share `p` as a vector and as X and Y. Reuse RGB and alpha from both Wave calls.
+- [x] Save, reopen through Luau and rename the subtraction on its card.
+  Verify one undo restores the original shader. Check both the authored
+  shader and the independent `preset-layers.glsl` reference for detached reads.
+- [x] Run `love build --astronaut` from the built features example.
+  Compare RGBA bytes against the reference at 256×256 and 480×320 at
+  times 0, 0.75 and 2 seconds.
+
+To repeat with a local VSIX and VS Code executable, run from the repository root.
+
+```sh
+export TUA_TEST_ASTRONAUT_OUTPUT="$(mktemp)"
+TUA_REAL_SERVER_SUITE=shader-authoring TUA_TEST_VSIX="$vsix" VSCODE_EXECUTABLE_PATH="$code" node editors/vscode/test/real-server/run.js
+node editors/vscode/test/shader-presets-love.js "$tua"
+```
+
+The host suite compares its saved document with `astronaut.glsl` after line
+ending normalization. With no output override the LÖVE test renders the
+checked-in example. See [Build and reuse a named vector](../shaders.md#build-and-reuse-a-named-vector).
 
 ## M8 · Qualify the installed workflow
 

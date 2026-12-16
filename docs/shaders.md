@@ -453,8 +453,8 @@ shader:send("time", love.timer.getTime())
 
 Press **Shift+A** and drag a node such as **Sine**, **Cosine** or **Float Constant** onto
 empty canvas. The **+** beside each item places it at the center. You can also
-right-click empty canvas and search for a node. On an empty shader, choose
-**Start from a preset** to create an entry point.
+right-click empty canvas and search for a node. In an empty shader, choose
+**Start fragment** for a pass-through effect, or start from a preset.
 
 In the wave shader, drop **Sine**, type `0.5` into **Angle** and press Enter.
 Drag the draft’s right port to **B** on the **Multiply** card that uses
@@ -466,6 +466,35 @@ Drafts are shared across graph splits. They stay out of GLSL and layout files
 until you connect them. **Discard draft** removes one. Closing the document
 discards all unconnected drafts. **Clear** asks before removing the shader
 source and can be undone in VS Code.
+
+### Build and reuse a named vector
+
+Try the animated astronaut with `tua build` and `love build --astronaut` from
+`examples/features`. The entire shader in `src/assets/astronaut.glsl`
+was built with palette cards, fields and wires. To recreate its central branch
+in a blank `.glsl` file, choose **Start fragment** and press **Shift+A**.
+
+1. Place **Texture Coords** and **Subtract Vec2**. Connect the full UV vector
+   to **A**. Set **B** to `0.5 0.39`. Enter `p` in **Name result…** and press Enter.
+2. Send the whole result to **Length Vec2** to measure the distance from the sun.
+   Send **X** and **Y** to separate **Abs** operations. Feed those into
+   **Max** for the distance from the center of the square sprite crop.
+   You can use the same output on several wires.
+3. For a quick grayscale check, send **Length Vec2** to all three components of
+   **Combine3**, then use **RGB + Alpha** with alpha `1`. Connect its
+   result to **Fragment Output**. Only drafts that feed the output enter GLSL.
+4. Reopen the graph. The subtraction still owns `p`, `p.x` and `p.y`. Change the
+   result name on that card to rename its resolved reads together. Undo
+   restores the previous name. A name has to be unique and valid in GLSL.
+   When a write or shadow makes a link ambiguous, inspect the source in **Syntax**.
+
+For the complete scene, open `src/assets/astronaut.glsl`. **Controls → + Parameter → Time**
+adds the animated input in a new shader. Two **Wave** calls share a helper
+and have independent strengths. Follow their **RGB** and **A** outputs into
+the sky and reflection blends. **Lerp Vec3** mixes colors and **RGB + Alpha**
+assembles the final color. Single vector outputs offer component sockets.
+Operations with several named outputs keep their own ports. Connect a vector
+to a matching **Split** operation when you need individual components there.
 
 ### Insert a node on a wire
 

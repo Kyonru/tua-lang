@@ -219,6 +219,12 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --astronaut` for the graph-authored version
+of the reflection below. Open `src/assets/astronaut.glsl` in Shader Graph.
+Follow the subtraction named `p` into **Length** and the **X** and **Y**
+wires into the sprite crop. Rename `p` on that card, then undo to restore
+the original declaration and every read.
+
 Run `tua build` and `love build --presets` to see two Wave instances share
 a helper. Open `src/assets/preset-layers.glsl` in Shader Graph. Change the
 second **strength** from 0.006 to 0.018 and rebuild. Only the reflection

@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Try the graph-authored `love build --astronaut` scene. Large graphs with named results arrange shared calculations in columns.
+
 - Start a pass-through fragment from an empty Shader Graph or its Fragment Output palette entry.
 
 - Name a draft result on its card and rename a saved local with its resolved reads in one undo step.
