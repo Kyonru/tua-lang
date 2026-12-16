@@ -49,7 +49,10 @@ module.exports = async function typing(fixtures, { graphViews, openReference, re
       await waitFor(() => view.evaluate("Number(document.querySelector('#status').dataset.sourceNodes) >= 1000"), "large shader");
       await view.evaluate("(" + observe.toString() + ")()");
     }
+    // A split can take focus while the large snapshot is being rendered.
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
     await browser.focusActiveTextEditor();
+    assert.equal(vscode.window.activeTextEditor?.document, file);
     const start = large.indexOf("0.01");
     const samples = splits.map(() => []);
     const values = new Map();

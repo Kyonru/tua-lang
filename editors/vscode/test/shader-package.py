@@ -130,9 +130,15 @@ def verify(directory, source_root):
         with process(root, game_log, [LOVE, "build"], TUA_TEST_LIVE_SCAN="1") as game:
             wait_for(game, game_log, "WAVE_FRAME_1")
             layout.parent.mkdir(parents=True)
-            for x in (20, 80, None):
-                data = {"version": 1, "positions": {"a" * 64: {"x": x, "y": 5}}, "collapsed": []}
-                layout.write_text(json.dumps(data) if x else "{invalid")
+            positions = (
+                json.dumps({"version": 1, "positions": {"a" * 64: {"x": x, "y": 5}}, "collapsed": []})
+                for x in (20, 80)
+            )
+            for contents in (*positions, "{invalid", None):
+                if contents is None:
+                    layout.unlink()
+                else:
+                    layout.write_text(contents)
                 assert archive() == original
                 time.sleep(0.6)
                 assert watcher.poll() is None and "rebuild" not in watch_log.read_text(), watch_log.read_text()
