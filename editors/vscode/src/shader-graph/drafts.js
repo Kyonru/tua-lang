@@ -311,7 +311,9 @@ class Drafts {
       }
     };
     visit(from);
-    return { root: { from, output }, nodes: [...nodes.values()], bridge, ...(move && { insert: true }) };
+    const trackOrigins = [...nodes.keys()].some(id => this.items.get(id).annotation);
+    return { root: { from, output }, nodes: [...nodes.values()], bridge,
+      ...(move && { insert: true }), ...(trackOrigins && { trackOrigins: true }) };
   }
 
   consume(chain) {

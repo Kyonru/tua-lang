@@ -984,7 +984,11 @@ Stepping through them and framing a branch with **F** use the current
 canvas projection. Neither action edits the shared document or its layout.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
-connect the branch to a shader expression.
+connect the branch to a shader expression. For drafts with saved details,
+the planner returns each operation’s ranges in the proposed replacement.
+The extension matches those ranges to the resulting snapshot and keeps the
+label and description in graph layout. The server receives no note text.
+
 Drag a named **Shader Parameter** or a palette operation onto an input socket
 or its label. Matching outputs connect directly. If several channels match,
 choose one. A drop on a GLSL input uses the same version-checked edit as

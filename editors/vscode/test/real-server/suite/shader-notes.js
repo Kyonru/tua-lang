@@ -122,6 +122,91 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await waitFor(() => file.getText() === source, "undo extern rename");
     await undo();
     console.log("SHADER_RENAME passed draft naming and confirmed extern rename with game-side warning");
+
+    // Connect an annotated two-node chain, including a normally inline
+    // literal and a named initializer emitted before its destination.
+    async function annotate(selector, title, note) {
+      await run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+      await edit(".inspect-notes input", title);
+      await edit(".inspect-notes textarea", note);
+      await click(".inspect-notes button");
+      await wait(`document.querySelector('${selector} .node-note')?.title === ${JSON.stringify(note)}`, "draft note " + title);
+    }
+    async function wire(selector, prefix, action = "Connect") {
+      await run(`
+        document.querySelector('${selector} .source').click();
+        const choices = [...document.querySelectorAll("#wire-menu[open] section button")];
+        const match = choices.find(b => b.textContent.startsWith(${JSON.stringify(action + " · " + prefix)}));
+        if (!match) throw Error(choices.slice(0, 8).map(b => b.textContent).join(", "));
+        match.click();
+      `);
+    }
+    const simple = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return vec4(0.25); }";
+    const reset = new vscode.WorkspaceEdit();
+    reset.replace(file.uri, new vscode.Range(file.positionAt(0), file.positionAt(original.length)), simple);
+    await vscode.workspace.applyEdit(reset);
+    await wait("!!document.querySelector('[data-label=\"vec4(0.25)\"]')", "simple destination");
+    const place = async name => {
+      await run(`
+        if (document.querySelector("#palette").hidden) document.querySelector("#show-palette").click();
+        document.querySelector("[aria-label='Add ${name} at center']").click();
+      `);
+      await wait(`!!document.querySelector('.draft[data-label="${name}"]')`, "place " + name);
+    };
+    await place("Float Constant");
+    await annotate(".draft", "Scale factor", "Use the bridge");
+    const preview = async () => {
+      await wire(".draft", "Fragment Output", "Scale");
+      await wait("!!document.querySelector('#wire-menu[open] pre')", "review annotated bridge");
+    };
+    await preview();
+    await click("#wire-menu > button:first-of-type");
+    assert.equal(file.getText(), simple);
+    assert.equal(await run("return document.querySelector('.draft .node-note').title"), "Use the bridge");
+    assert.deepEqual(JSON.parse(await fs.readFile(layout, "utf8")), saved);
+    await preview();
+    await click("#wire-menu > button:last-of-type");
+    await wait("document.querySelector('.node:not(.draft) .node-note')?.title === 'Use the bridge'", "bridge keeps note");
+    assert.equal(file.getText(), simple.replace("vec4(0.25)", "((vec4(0.25)) * 0.0)"));
+    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => file.getText() === simple, "undo annotated bridge");
+    await wait("!document.querySelector('.node-note')", "bridge note disappears on undo");
+    await place("Float Constant");
+    await annotate(".draft", "Angle input", "In radians");
+    await place("Sine");
+    await annotate(".draft[data-label=Sine]", "Wave height", "Ripple strength");
+    await edit(".inspect-rename input", "waveHeight");
+    await click(".inspect-rename button");
+    await wait("document.querySelector('.draft[data-label=Sine] .result-field')?.value === 'waveHeight'", "name draft");
+    await wire(".draft[data-label=\"Float Constant\"]", "Sine · draft-");
+    await wait("!!document.querySelector('.draft .unlink')", "annotated input connected");
+    assert.equal(file.getText(), simple);
+    await wire(".draft[data-label=Sine]", "Vector 4 · L1");
+    const expected = simple.replace("return vec4(0.25)", "float waveHeight = sin(0.0); return vec4(waveHeight)");
+    await waitFor(() => file.getText() === expected, "ordinary GLSL with no annotations");
+    const hasNotes = `["Wave height", "Angle input"].every((title, i) =>
+      [...document.querySelectorAll(".node:not(.draft) strong")].some(el => el.textContent === title
+        && el.querySelector(".node-note")?.title === ["Ripple strength", "In radians"][i]))`;
+    await wait(hasNotes, "both details on authored nodes");
+    if (process.env.TUA_TEST_SHADER_SCREENSHOT) {
+      if (await run("return !document.querySelector('#palette').hidden")) await click("#close-palette");
+      await click("#fit");
+      await frames();
+      await run("document.querySelector('[data-builtin=Sine] .node-note').click()");
+      await frames();
+      await captureEvidence(file);
+    }
+    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => file.getText() === simple, "undo annotated connection in one step");
+    await wait("!document.querySelector('.node-note')", "notes do not leak onto old operands");
+    await vscode.commands.executeCommand("redo");
+    await wait(hasNotes, "redo restores both notes");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => file.getText() === simple, "undo connection before restoring fixture");
+    await undo();
+    console.log("SHADER_DRAFT_NOTES passed nested draft labels, descriptions, exact GLSL, undo and redo");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await openReference(reference, "wave.glsl");
     const current = await vscode.workspace.openTextDocument(fixtures.shaderGraphWave);
@@ -142,11 +227,29 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
       for (const split of splits) {
         await waitFor(() => split.evaluate("!document.querySelector('.node-note')"), "clear in both splits");
       }
-      assert.equal(JSON.parse(await fs.readFile(layout, "utf8")).annotations, undefined);
+      assert.deepEqual(Object.values(JSON.parse(await fs.readFile(layout, "utf8")).annotations)
+        .map(note => note.label).sort(), ["Angle input", "Scale factor", "Wave height"]);
       assert.equal(current.isDirty, false);
       console.log("SHADER_NOTES_SPLITS passed reopen and clearing from a split");
+      const reopen = new vscode.WorkspaceEdit();
+      reopen.replace(current.uri, new vscode.Range(current.positionAt(0), current.positionAt(original.length)), expected);
+      await vscode.workspace.applyEdit(reopen);
+      for (const split of splits) {
+        await waitFor(() => split.evaluate(hasNotes), "both draft notes restored from shared layout");
+      }
+      assert(await current.save());
+      assert.equal(await fs.readFile(fixtures.shaderGraphWave, "utf8"), expected);
     } finally {
       for (const split of splits) split.browser.dispose();
+    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
+    const [reopened] = await graphViews("sin(0.0)");
+    try {
+      await waitFor(() => reopened.evaluate(hasNotes), "both draft notes reopened on saved shader");
+      console.log("SHADER_DRAFT_NOTES passed cancel and confirm bridge, split views, save and reopen");
+    } finally {
+      reopened.browser.dispose();
     }
   } catch (error) {
     console.log("SHADER_NOTES_FAILURE", await run(`

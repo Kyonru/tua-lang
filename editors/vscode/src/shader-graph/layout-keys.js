@@ -44,12 +44,19 @@ function assignKeys(nodes, source, layout, aliases) {
       if (saved.has(key)) oldCounts.set(key, (oldCounts.get(key) || 0) + 1);
     }
   }
+  const occurrences = new Map();
   nodes.forEach((node, i) => {
-    if (counts.get(node.key) !== 1) node.key = undefined;
-    else if (oldCounts.get(legacy[i]) === 1 && !counts.has(legacy[i])) {
+    if (counts.get(node.key) !== 1) {
+      // Identical sibling calculations still have distinct input slots.
+      // Keep their layout automatic but distinguish their notes in source order.
+      const occurrence = occurrences.get(node.key) || 0;
+      occurrences.set(node.key, occurrence + 1);
+      node.detailKey = digest(node.key, "occurrence", String(occurrence));
+      node.key = undefined;
+    } else if (oldCounts.get(legacy[i]) === 1 && !counts.has(legacy[i])) {
       aliases.set(legacy[i], node.key);
     }
-    if (results.get(node.detailKey) !== 1) node.detailKey = node.key;
+    if (node.key && results.get(node.detailKey) !== 1) node.detailKey = node.key;
     if (node.detailKey && layout?.annotations?.[node.detailKey]) {
       node.annotation = layout.annotations[node.detailKey];
     }

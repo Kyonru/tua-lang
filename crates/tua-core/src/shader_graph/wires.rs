@@ -266,7 +266,11 @@ pub(super) fn checked_patch(
     if parse(&check)?.root_node().has_error() {
         return Err("This connection requires a source edit.");
     }
-    Ok(ShaderPatch { bytes, new_text })
+    Ok(ShaderPatch {
+        bytes,
+        new_text,
+        draft_ranges: Vec::new(),
+    })
 }
 
 pub(super) fn unlink(

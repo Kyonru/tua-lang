@@ -685,7 +685,7 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                     "tua/shaderGraphEdit",
                     2,
                     json!({"node":node["id"],"action":"chain",
-                    "chain":{"root":{"from":"draft-1","output":"out"},"nodes":[{"id":"draft-1","operation":"round"}]}}),
+                    "chain":{"trackOrigins":true,"root":{"from":"draft-1","output":"out"},"nodes":[{"id":"draft-1","operation":"round"}]}}),
                 ),
                 request(
                     18,
@@ -752,6 +752,10 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
     assert_eq!(
         response_with_id(&output, 10)["result"]["newText"],
         "floor(0.0 + 0.5)"
+    );
+    assert_eq!(
+        response_with_id(&output, 10)["result"]["draftRanges"],
+        json!([{"index":0, "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":16}}}])
     );
     assert!(response_with_id(&output, 18)["result"]["newText"]
         .as_str()

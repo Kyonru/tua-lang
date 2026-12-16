@@ -8,6 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { LspClient, pathToFileURL } = require("../scripts/lsp-profile-common");
 const { Drafts } = require("../src/shader-graph/drafts");
+const { draftDetails, connectedDetails } = require("../src/shader-graph/draft-details");
+const { assignKeys } = require("../src/shader-graph/layout-keys");
 
 function portList(ports) {
   return ports.map(p => p.label + " · " + (p.type === "Image" ? "image" : p.type)).join(", ") || "—";
@@ -76,7 +78,8 @@ async function reopenOperations(client, root, operations, batch, expected) {
       const graph = await open(source);
       const target = graph.nodes.find(n => n.socket?.input && n.socket.type === output.type);
       assert(target, op.title);
-      const chain = { root: { from: "draft-test", output: output.id }, nodes: [{ id: "draft-test", operation: op.id }] };
+      const chain = { trackOrigins: true, root: { from: "draft-test", output: output.id },
+        nodes: [{ id: "draft-test", operation: op.id }] };
       const patch = await client.request("tua/shaderGraphEdit", { textDocument, documentVersion: version,
         action: "chain", node: target.id, chain });
       close();
@@ -85,6 +88,22 @@ async function reopenOperations(client, root, operations, batch, expected) {
       assert(!incomplete && !truncated, op.title);
       const call = nodes.findIndex(n => nodes[n.callee]?.function?.operation === op.id);
       assert(call >= 0 && nodes[call].socket, op.title);
+      // The note belongs on the call, even when the output is read from
+      // a generated temporary after the helper definition and invocation.
+      const annotation = { label: op.title, description: output.label };
+      const cards = new Map([["draft-test", { annotation }]]);
+      const notes = draftDetails(chain, cards, patch, patch.range.start.character);
+      const lines = [0];
+      for (const match of saved.matchAll(/\n/g)) lines.push(match.index + 1);
+      for (const node of nodes) {
+        const { start, end } = node.range;
+        node.start = lines[start.line] + start.character;
+        node.end = lines[end.line] + end.character;
+      }
+      assignKeys(nodes, saved, {}, new Map());
+      const details = connectedDetails(nodes, notes);
+      assert.equal(details.size, 1, op.title);
+      assert.deepEqual(details.get(nodes[call].detailKey)?.details, annotation, op.title);
       if (op.outputs.length > 1) {
         assert.deepEqual(nodes[call].results.map(p => p.label), op.outputs.map(p => p.label));
         assert(nodes.some(n => n.resultSource?.[0] === call && n.resultSource[1] === index

@@ -146,12 +146,19 @@ impl LspServer {
             };
             shader_graph_edit(source, node, action, project.as_ref()).map(|edit| {
                 let positions = Positions::new(source);
-                json!({
+                let mut result = json!({
                     "documentVersion": version,
                     "range": positions.range(edit.bytes.clone()),
                     "oldText": &source[edit.bytes],
                     "newText": edit.new_text
-                })
+                });
+                if !edit.draft_ranges.is_empty() {
+                    let replacement = Positions::new(&edit.new_text);
+                    result["draftRanges"] = edit.draft_ranges.into_iter().map(|(index, bytes)| {
+                        json!({"index":index, "range":replacement.range(bytes)})
+                    }).collect();
+                }
+                result
             })
         } else if let Some(value) = params.get("previewChain") {
             let Ok(chain) = serde_json::from_value(value.clone()) else {

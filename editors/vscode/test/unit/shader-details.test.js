@@ -100,3 +100,73 @@ test("Inspector offers only supported draft and uniform operations", () => {
   assert.equal(renameTarget({ node: { op: { ...op, love: true } } }, []), undefined);
   assert.equal(renameTarget({ node: { op: { outputs: [{ id: "x", type: "float" }] } } }, []), undefined);
 });
+
+const { draftDetails, connectedDetails } = require("../../src/shader-graph/draft-details");
+
+test("annotated chains request source ranges without sending note text to the planner", () => {
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] }]);
+  const place = () => drafts.change({ type: "place", operation: "sin", x: 10, y: 20 });
+  const from = place();
+  const to = place();
+  const other = place();
+  const link = target => drafts.wire({ from, target, output: "out", input: "angle", epoch: drafts.epoch }, []);
+  link(to);
+  link(other);
+  const plan = () => drafts.proposal({ from: to, output: "out", epoch: drafts.epoch });
+  assert.equal(plan().trackOrigins, undefined);
+  drafts.change({ type: "annotateDraft", from, revision: 0, details });
+  const chain = plan();
+  assert.equal(chain.trackOrigins, true);
+  assert(!JSON.stringify(chain).includes(details.label));
+  assert.throws(() => draftDetails(chain, drafts.items, { newText: "sin(sin(0.0))" }, 0), /Update the Tua server/);
+  drafts.consume(chain);
+  assert.equal(drafts.items.has(to), false);
+  assert.deepEqual(drafts.items.get(from).annotation, details, "shared upstream draft keeps its own note");
+});
+
+test("connected annotations follow exact UTF-16 spans, folded parentheses and identical sibling calls", () => {
+  const prefix = "vec2 tmp;\r\n/* 🐟 */ ";
+  const expression = "(sin(0.0) + sin(0.0))";
+  const offset = 12;
+  const start = offset + prefix.length;
+  const right = { label: "Right", description: "Second sine" };
+  const parent = { label: "Sum", description: "" };
+  const cards = new Map([["a", { annotation: right }], ["b", { annotation: details }], ["c", { annotation: parent }]]);
+  const chain = { trackOrigins: true, nodes: [...cards.keys()].map(id => ({ id })) };
+  const position = column => ({ line: 1, character: "/* 🐟 */ ".length + column });
+  const span = (index, a, b) => ({ index, range: { start: position(a), end: position(b) } });
+  const patch = { newText: prefix + expression, draftRanges: [span(1, 1, 9), span(0, 12, 20), span(2, 0, 21)] };
+  const notes = draftDetails(chain, cards, patch, offset);
+  const nodes = [
+    { kind: "parenthesized_expression", start, end: start + expression.length },
+    { kind: "binary_expression", parent: 0, start: start + 1, end: start + expression.length - 1 },
+    { kind: "function_call", parent: 1, start: start + 1, end: start + 9 },
+    { kind: "function_call", parent: 1, start: start + 12, end: start + 20 },
+  ];
+  const source = " ".repeat(offset) + patch.newText;
+  const reopened = structuredClone(nodes);
+  assignKeys(nodes, source, {}, new Map());
+  const changes = connectedDetails(nodes, notes);
+  assert.equal(changes.size, 3);
+  const layout = {};
+  for (const [id, change] of changes) updateDetails(layout, id, change);
+  assignKeys(reopened, source, layout, new Map());
+  assert.deepEqual(reopened.map(n => n.annotation), [undefined, parent, details, right]);
+  assert.equal(connectedDetails(nodes, draftDetails(chain, cards, patch, offset + 100)).size, 0);
+});
+
+test("a split and its input sharing one expression keep both notes or reject before applying", () => {
+  const cards = new Map([
+    ["uv", { annotation: { label: "Surface", description: "Texture coordinates" } }],
+    ["split", { annotation: { label: "Separate", description: "Take X" } }],
+  ]);
+  const chain = { trackOrigins: true, nodes: [{ id: "uv" }, { id: "split" }] };
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 2 } };
+  const patch = { newText: "uv", draftRanges: [{ index: 0, range }, { index: 1, range }] };
+  const notes = draftDetails(chain, cards, patch, 0);
+  const changes = connectedDetails([{ start: 0, end: 2, detailKey: key }], notes);
+  assert.deepEqual(changes.get(key).details, { label: "Surface · Separate", description: "Texture coordinates\n\nTake X" });
+  cards.get("split").annotation.description = "a".repeat(1500);
+  assert.throws(() => draftDetails(chain, cards, patch, 0), /Shorten/);
+});

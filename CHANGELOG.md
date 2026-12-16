@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep saved Shader Graph labels and descriptions when connecting drafts,
+  including upstream cards, named results and confirmed connection previews.
+
 - Rename local shader results, name numeric drafts and preview supported
   extern renames from the Shader Graph Inspector.
 

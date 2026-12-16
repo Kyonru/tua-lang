@@ -148,8 +148,9 @@ to cycle between the sky and reflection. Click a result to select it,
 choose **Source** to open the call, or press Escape to restore the view.
 In **Inspector → Node details**, save a custom label and description for a
 card. Click its speech bubble to read the note. Find works with both the
-custom label and original operation. Project notes live in the optional
-`.tuashader` layout and leave GLSL unchanged.
+custom label and original operation. Save details on a draft before
+connecting it to carry them onto the resulting card. Project notes live in
+the optional `.tuashader` layout and leave GLSL unchanged.
 
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.

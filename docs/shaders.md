@@ -252,10 +252,16 @@ in the graph. Click the speech bubble on a card to open its description.
 Clear a field and save to remove it. Escape cancels unsaved changes.
 
 Labels and descriptions are plain text shared by graph views. They do not
-edit the shader or add GLSL comments. A draft keeps its details until it is
-connected or discarded. **Session only** indicates an open graph without
-writable project layout. Tua skips details on ambiguous cards, and structural
-changes can leave saved details unmatched.
+edit the shader or add GLSL comments. Save details on a draft before wiring
+it into the shader. Each card in the connected branch keeps its own label and
+description. A labeled constant stays visible even where an unlabeled value
+would normally appear inside another node. When a split and its input become
+one expression, their details share the resulting card.
+
+Canceling a connection preview keeps the draft and its details. Discarding an
+unconnected draft removes its details. **Session only** indicates an open graph
+without writable project layout. Structural edits to GLSL can leave saved
+details unmatched.
 
 Node positions, collapsed groups, labels and descriptions can be shared in
 `shader-graphs/<source-relative-path>.tuashader`. Pan and zoom are stored in your

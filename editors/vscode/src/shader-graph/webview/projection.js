@@ -255,7 +255,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
         entry.category = "Input";
         entry.family = "LÖVE · " + op.love.type;
         // Share a card within a block, retaining every operand's own ID.
-        if (!node.diagnostics && !layout.positions[node.key]) {
+        if (!node.diagnostics && !node.annotation && !layout.positions[node.key]) {
           const key = node.socket.block + ":" + op.id;
           entry.engine = engineInputs.get(key);
           if (entry.engine) entry.reference = true;
@@ -342,7 +342,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       if (slot < 0) continue;
       const [from, channel] = value.node.socket?.flow || [];
       const coordinate = coordinates.get(from);
-      if (coordinate && channel !== "out" && entry.output === "float" && !layout.positions[value.node.key] && !value.collapsed) {
+      if (coordinate && channel !== "out" && entry.output === "float" && !value.node.annotation && !layout.positions[value.node.key] && !value.collapsed) {
         if (!pinned) coordinate.aliases.push({ node: entry.node, value: value.node, channel, name });
         if (!pinned && !coordinate.expanded) {
           owner.children.splice(slot, 1);
@@ -477,7 +477,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       const [from, handleId] = input.socket?.flow || [];
       const direct = coordinates.get(from);
       const localRoute = locals.get(from);
-      const route = syntax || input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
+      const route = syntax || input.diagnostics || input.annotation || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
         ? undefined : direct ? { origin: direct, channel: handleId } : localRoute && { ...localRoute, channel: localRoute.channel || (handleId !== "out" ? handleId : undefined) };
       const origin = child.engine || argument || result || route?.origin || local;
       const engine = child.love || route?.origin.love;
@@ -492,7 +492,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       const uniform = !syntax && !input.diagnostics && byIndex.get(input.uniformSource);
       const binding = byIndex.get(input.wire?.binding);
       const linked = !syntax && binding?.node.wire?.name;
-      const inline = Boolean((entry.builtin || signature) && input.numeric && !input.diagnostics && !input.macroInvocation);
+      const inline = Boolean((entry.builtin || signature) && input.numeric && !input.annotation && !input.diagnostics && !input.macroInvocation);
       if (inline) child.inline = true;
       if (uniform) {
         child.reference = true;

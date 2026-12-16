@@ -372,7 +372,7 @@ function nodeNotes(entry, controls, actions) {
   });
   const group = section("Node details", labelRow, descriptionRow, save);
   group.className = "inspect-notes";
-  group.firstChild.append(make("code", node.op ? "Draft only" : controls.canSaveLayout ? "Layout only" : "Session only"));
+  group.firstChild.append(make("code", node.op ? "Kept on connect" : controls.canSaveLayout ? "Layout only" : "Session only"));
   function reset() {
     label.value = previous?.label || "";
     description.value = previous?.description || "";

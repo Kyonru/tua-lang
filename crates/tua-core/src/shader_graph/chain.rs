@@ -17,6 +17,8 @@ pub struct Chain {
     bridge: Option<String>,
     #[serde(default)]
     insert: bool,
+    #[serde(default, rename = "trackOrigins")]
+    track_origins: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +55,7 @@ struct Planner<'a> {
     cache: BTreeMap<String, String>,
     visiting: BTreeSet<String>,
     uses: BTreeMap<String, usize>,
+    track_origins: bool,
 }
 
 fn literal(value: &str) -> Result<String> {
@@ -118,7 +121,43 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
         })
 }
 
+// Catalog formatting may reorder, duplicate or hoist an argument. Carry
+// nested boundaries through that same formatting, never match text after
+// the fact. NUL is absent from the source and all validated operands.
+// Strip every boundary before parse, size checks or returning the patch.
+type DraftRanges = Vec<(usize, std::ops::Range<usize>)>;
+
+fn unmark(body: &str) -> Result<(String, DraftRanges)> {
+    let mut text = String::with_capacity(body.len());
+    let mut ranges = Vec::new();
+    let mut stack = Vec::new();
+    let mut parts = body.split('\0');
+    const INVALID: &str = "Could not locate the connected shader operations.";
+    while let Some(part) = parts.next() {
+        text.push_str(part);
+        let Some(marker) = parts.next() else { break };
+        if marker == "/" {
+            let (index, start) = stack.pop().ok_or(INVALID)?;
+            ranges.push((index, start..text.len()));
+        } else {
+            stack.push((marker.parse().map_err(|_| INVALID)?, text.len()));
+        }
+    }
+    if !stack.is_empty() {
+        return Err(INVALID);
+    }
+    Ok((text, ranges))
+}
+
 impl Planner<'_> {
+    fn mark(&self, chain: &Chain, draft: &Draft, value: String) -> String {
+        if !self.track_origins {
+            return value;
+        }
+        let index = chain.nodes.iter().position(|d| d.id == draft.id).unwrap();
+        format!("\0{index}\0{value}\0/\0")
+    }
+
     fn local_name(&mut self) -> String {
         (1..)
             .map(|i| format!("tuaWire{i}"))
@@ -430,7 +469,8 @@ impl Planner<'_> {
                 {
                     return Err("LÖVE inputs have no editable defaults.");
                 }
-                let result = self.supplied_value(op, &edge.output)?;
+                let (ty, expr) = self.supplied_value(op, &edge.output)?;
+                let result = (ty, self.mark(chain, draft, expr));
                 self.cache.insert(draft.id.clone(), String::new());
                 self.visiting.remove(&edge.from);
                 return Ok(result);
@@ -439,6 +479,11 @@ impl Planner<'_> {
                 cached.clone()
             } else {
                 let mut expr = self.evaluate(chain, draft, op, depth)?;
+                // Multi-result helpers already marked their invocation before
+                // assigning the primary result and out parameters.
+                if !self.results.contains_key(&draft.id) {
+                    expr = self.mark(chain, draft, expr);
+                }
                 if let Some(name) = &draft.result_name {
                     if !single || !matches!(output.ty, "float" | "vec2" | "vec3" | "vec4") {
                         return Err("Name a single numeric result.");
@@ -644,6 +689,7 @@ impl Planner<'_> {
                 // invocation even when several consumers use different ports.
                 let first = &op.outputs[0];
                 let call = format!("{name}({})", args.join(", "));
+                let call = self.mark(chain, draft, call);
                 let value = self.temporary(self.statement, first.ty, &call)?;
                 results.insert(first.id.clone(), value.clone());
                 self.results.insert(draft.id.clone(), results);
@@ -734,7 +780,13 @@ impl Planner<'_> {
             body = prefix + &self.source[at..start] + &body;
             start = at;
         }
-        wires::checked_patch(self.source, start..end, body)
+        if !self.track_origins {
+            return wires::checked_patch(self.source, start..end, body);
+        }
+        let (text, ranges) = unmark(&body)?;
+        let mut patch = wires::checked_patch(self.source, start..end, text)?;
+        patch.draft_ranges = ranges;
+        Ok(patch)
     }
 }
 
@@ -828,6 +880,7 @@ fn plan<'a>(
         statement: destination.map_or(source.len(), |(_, s)| s.statement),
         excerpts: BTreeMap::new(),
         uses,
+        track_origins: destination.is_some() && chain.track_origins && !source.contains('\0'),
         names: source
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .map(String::from)
@@ -876,6 +929,7 @@ pub(super) fn insert_on_wire(
         nodes: vec![draft],
         bridge: None,
         insert: true,
+        track_origins: false,
     };
     connect(source, graph, target, &chain)
 }
@@ -1018,8 +1072,15 @@ pub(super) fn connect(
     } else if ty != socket.ty {
         return Err("The target requires a matching type.");
     }
-    if value.starts_with('-') && source[..target.bytes.start].ends_with('-') {
-        value = format!("({value})");
+    if source[..target.bytes.start].ends_with('-') {
+        let negative = if planner.track_origins {
+            unmark(&value)?.0.starts_with('-')
+        } else {
+            value.starts_with('-')
+        };
+        if negative {
+            value = format!("({value})");
+        }
     }
     // The patch spans the original text between an inserted temporary
     // and its use. Only generated code can introduce a new name collision.
@@ -1077,6 +1138,7 @@ pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {
     };
     // The complete selection is reparsed once by removal::remove.
     Ok(ShaderPatch {
+        draft_ranges: Vec::new(),
         bytes: target.bytes.clone(),
         new_text: value.to_owned(),
     })

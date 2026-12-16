@@ -1,6 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
+const { draftDetails, connectedDetails } = require("./draft-details");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
@@ -259,6 +260,20 @@ class ShaderGraphDocument {
     });
     assignKeys(nodes, sourceText, this.layout, this.layoutAliases);
     migrateKeys(this.layout, this.layoutAliases);
+    // An immediate undo can beat the next snapshot. Only attach notes to
+    // the exact acknowledged source, including if it returns through redo.
+    if (this.connectedNotes?.expected === sourceText && !snapshot.incomplete && !snapshot.truncated) {
+      const changes = connectedDetails(nodes, this.connectedNotes.notes);
+      this.connectedNotes = undefined;
+      if (changes.size) {
+        void this.updateLayout(layout => {
+          for (const [key, change] of changes) updateDetails(layout, key, change);
+          return true;
+        }).catch(error => {
+          for (const panel of this.panels.keys()) this.post(panel, { type: "status", text: error.message });
+        });
+      }
+    }
     const diagnostics = (snapshot.diagnostics || []).slice(0, 100).map(diagnostic => {
       const range = vscodeRange(diagnostic.range);
       return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end), line: range.start.line, text: diagnostic.message };
@@ -309,17 +324,26 @@ class ShaderGraphDocument {
     });
   }
 
-  async apply(panel, patch) {
+  async apply(panel, patch, chain) {
     const range = vscodeRange(patch.range);
     if (this.applying || this.document.version !== patch.documentVersion
         || this.document.getText(range) !== patch.oldText) {
       throw new Error("The shader changed. Select the node again before editing.");
     }
+    const start = this.document.offsetAt(range.start);
+    const notes = draftDetails(chain, this.drafts.items, patch, start);
+    const before = notes && this.document.getText();
+    const expected = notes && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
     this.applying = true;
     try {
       const workspaceEdit = new vscode.WorkspaceEdit();
       workspaceEdit.replace(this.document.uri, range, patch.newText);
       if (!await vscode.workspace.applyEdit(workspaceEdit)) throw new Error("VS Code rejected the shader edit.");
+      if (notes && this.document.getText() === expected) {
+        this.connectedNotes = { expected, notes };
+        if (this.snapshot?.documentVersion === this.document.version) this.publish();
+        else this.schedule(0);
+      }
       this.post(panel, { type: "status", text: "Shader edited" });
     } finally {
       this.applying = false;
@@ -536,7 +560,7 @@ class ShaderGraphDocument {
       state.bridge = undefined;
       if (!saved || message.token !== saved.token || this.getClient() !== saved.client) throw Error("Preview this connection again.");
       this.drafts.check(saved.epoch);
-      await this.apply(panel, saved.patch);
+      await this.apply(panel, saved.patch, saved.chain);
       this.drafts.consume(saved.chain);
       this.publishDrafts();
       return;
@@ -613,7 +637,7 @@ class ShaderGraphDocument {
         const restore = this.drafts.prepareBypass(move, this.currentNodes, version, start);
         const before = restore && this.document.getText();
         const expected = restore && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
-        await this.apply(panel, patch);
+        await this.apply(panel, patch, chain);
         if (chain && (move || message.operation == null)) {
           if (move) this.drafts.bypass(move);
           if (restore && this.document.version === version + 1 && this.document.getText() === expected) {
@@ -676,6 +700,21 @@ class ShaderGraphDocument {
     }
   }
 
+  // Serialize a whole connection as one layout write. Re-read before
+  // merging so another split's changes to unrelated cards survive.
+  async updateLayout(edit, panel, placed) {
+    await this.layoutReady;
+    this.write = this.write.catch(() => {}).then(async () => {
+      const shared = this.location && vscode.workspace.isTrusted;
+      const layout = shared ? migrateKeys(await readLayout(this.location), this.layoutAliases) : structuredClone(this.layout);
+      if (!edit(layout)) return;
+      if (shared) await writeLayout(this.location, layout);
+      this.layout = layout;
+      this.publish(panel, placed?.documentVersion === this.document.version ? placed.id : undefined);
+    });
+    return this.write;
+  }
+
   async saveLayout(node, message, panel) {
     await this.layoutReady;
     const shared = this.location && vscode.workspace.isTrusted;
@@ -684,10 +723,8 @@ class ShaderGraphDocument {
     if (annotate && !node.detailKey) return;
     if (!annotate && (!node.key || (!shared && !parameter) || (message.placeParameter && !parameter))) return;
     const { x, y, collapsed } = message;
-    this.write = this.write.catch(() => {}).then(async () => {
-      // Loose files keep placements and notes for the open document's lifetime.
-      const layout = shared ? migrateKeys(await readLayout(this.location), this.layoutAliases) : this.layout;
-      if (message.documentVersion !== this.document.version) return;
+    return this.updateLayout(layout => {
+      if (message.documentVersion !== this.document.version) return false;
       if (annotate) {
         updateDetails(layout, node.detailKey, message);
       } else if (typeof collapsed === "boolean") {
@@ -697,13 +734,9 @@ class ShaderGraphDocument {
         layout.collapsed = [...groups];
       } else if ([x, y].every(value => Number.isInteger(value) && Math.abs(value) <= 2000)) {
         layout.positions[node.key] = { x, y };
-      } else return;
-      if (shared) await writeLayout(this.location, layout);
-      this.layout = layout;
-      const focus = message.placeParameter && message.documentVersion === this.document.version;
-      this.publish(panel, focus ? node.id : undefined);
-    });
-    return this.write;
+      } else return false;
+      return true;
+    }, panel, message.placeParameter ? message : undefined);
   }
 }
 

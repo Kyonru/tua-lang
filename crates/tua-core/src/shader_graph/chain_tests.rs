@@ -22,8 +22,13 @@ fn apply(source: &str, operand: &str, request: Value) -> Result<String, &'static
         .iter()
         .find(|n| n.socket.is_some_and(|s| s.input) && &source[n.bytes.clone()] == operand)
         .ok_or("Missing input.")?;
+    let request_origins = request["trackOrigins"] == true;
     let chain: Chain = serde_json::from_value(request).unwrap();
     let patch = shader_graph_edit(source, &target.id, GraphAction::Chain(&chain), None)?;
+    if request_origins {
+        assert!(!patch.draft_ranges.is_empty());
+        assert!(!patch.new_text.contains('\0'));
+    }
     let mut result = source.to_owned();
     result.replace_range(patch.bytes, &patch.new_text);
     Ok(result)
@@ -252,6 +257,9 @@ fn catalog_outputs_reparse_and_reject_wrong_types() {
             let (source, target) = fixture(output.ty, op.stage);
             let text = apply(&source, target, request.clone())
                 .unwrap_or_else(|e| panic!("{}: {e}", op.id));
+            let mut tracked = request.clone();
+            tracked["trackOrigins"] = json!(true);
+            assert_eq!(apply(&source, target, tracked).unwrap(), text, "{}", op.id);
             let graph = shader_graph(&text, None).unwrap();
             assert!(!graph.incomplete, "{text}");
             let (wrong, operand) = fixture(
@@ -1004,4 +1012,33 @@ fn direct_component_fanout_reuses_the_stage_parameter_without_a_copy() {
         apply(PIXEL, "uv", linked).unwrap(),
         PIXEL.replace("keep */ uv", "keep */ vec2(uv.x, uv.y)")
     );
+}
+
+#[test]
+fn draft_ranges_distinguish_identical_inputs_and_follow_hoisted_results() {
+    let source =
+        "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n    return vec4(/* 🐟 */ 0.25);\r\n}";
+    let graph = shader_graph(source, None).unwrap();
+    let target = graph.nodes.iter().find(|n| n.numeric).unwrap();
+    let request = json!({"trackOrigins":true,"root":{"from":"draft-add","output":"out"},"nodes":[
+        {"id":"draft-add","operation":"add","resultName":"sum","links":{
+            "a":{"from":"draft-a","output":"out"},"b":{"from":"draft-b","output":"out"}}},
+        {"id":"draft-b","operation":"sin"},
+        {"id":"draft-a","operation":"sin"}
+    ]});
+    let chain = serde_json::from_value(request).unwrap();
+    let patch = shader_graph_edit(source, &target.id, GraphAction::Chain(&chain), None).unwrap();
+    let mut ranges = patch.draft_ranges;
+    ranges.sort_by_key(|(i, _)| *i);
+    assert_eq!(ranges.len(), 3);
+    assert_eq!(
+        &patch.new_text[ranges[0].1.clone()],
+        "(sin(0.0) + sin(0.0))"
+    );
+    assert_eq!(&patch.new_text[ranges[1].1.clone()], "sin(0.0)");
+    assert_eq!(&patch.new_text[ranges[2].1.clone()], "sin(0.0)");
+    assert!(ranges[2].1.end < ranges[1].1.start);
+    assert!(patch
+        .new_text
+        .ends_with(";\r\n    return vec4(/* 🐟 */ sum"));
 }

@@ -138,6 +138,8 @@ pub enum GraphAction<'a> {
 pub struct ShaderPatch {
     pub bytes: Range<usize>,
     pub new_text: String,
+    /// Chain node index and byte range in the replacement, before projection.
+    pub draft_ranges: Vec<(usize, Range<usize>)>,
 }
 
 fn parse(source: &str) -> Result<Tree, &'static str> {
@@ -398,6 +400,7 @@ pub fn shader_graph_edit(
     };
     Ok(ShaderPatch {
         bytes: node.bytes.clone(),
+        draft_ranges: Vec::new(),
         new_text,
     })
 }

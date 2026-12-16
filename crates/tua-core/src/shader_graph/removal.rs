@@ -70,6 +70,7 @@ fn local(source: &str, graph: &ShaderGraph, n: &GraphNode) -> Result<ShaderPatch
         return Err("This declaration still has references or a conflicting name. Disconnect its uses first.");
     }
     Ok(ShaderPatch {
+        draft_ranges: Vec::new(),
         bytes: decl.bytes.clone(),
         new_text: String::new(),
     })
