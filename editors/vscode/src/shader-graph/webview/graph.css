@@ -44,6 +44,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   opacity: 0;
   pointer-events: none;
 }
+/* A palette drag should expose the same drop targets as hovering the card. */
+#graph.overview .node:not(:hover, :focus-within) .input-drop-ready + .port {
+  opacity: 1;
+  pointer-events: auto;
+}
 #graph.overview .node strong { font-size: 18px; line-height: 21px; }
 #graph.overview .react-flow__edge-path { vector-effect: non-scaling-stroke; }
 #graph .structure { opacity: .8; }

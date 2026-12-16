@@ -131,7 +131,8 @@ async function pointerTools(view) {
     await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
     await frames();
     const [x, y] = await point(from);
-    const [endX, endY] = await point(to, true);
+    // Overview reveals compatible port labels when the drag starts.
+    let [endX, endY] = to.includes(".port") ? [x, y] : await point(to, true);
     let data;
     const receive = event => {
       const message = JSON.parse(String(event.data));
@@ -146,6 +147,7 @@ async function pointerTools(view) {
       await mouse("mouseMoved", x + 12, y, true);
       await mouse("mouseMoved", x + 27, y, true);
       await waitFor(() => data, "start native palette drag " + from);
+      if (to.includes(".port")) [endX, endY] = await point(to, true);
       const fire = (type, x = endX, y = endY) => browser.send("Input.dispatchDragEvent", { type, x, y, data });
       if (via) {
         const pos = await point(via.wire, true);
@@ -1110,6 +1112,11 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
     await paletteDrop("[data-item=sin]", '.node[data-label="vec4(elapsed)"] .target[data-glsl=float]');
     await waitFor(() => wave.getText() === sine && contains(view, "sin(elapsed)"), "preserve operand under Sine");
     await click("#fit");
+    for (let i = 0; i < 8 && !await run("return document.querySelector('#graph').classList.contains('overview')"); i++) {
+      await click("#zoom-out");
+      await frames();
+    }
+    await wait("!!document.querySelector('#graph.overview')", "use a port label at overview zoom");
     await paletteDrop(binding("screen_coords"), '.node[data-label="sin(elapsed)"] .port span');
     await wait("!!document.querySelector('#wire-menu[open] section button')", "choose a coordinate");
     assert.equal(wave.getText(), sine, "no edit before choosing an output");
