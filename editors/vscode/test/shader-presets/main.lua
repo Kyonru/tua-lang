@@ -123,10 +123,10 @@ local function check(id)
                 for x = 0, w - 1 do
                     local u, v = (x + 0.5) / w, (y + 0.5) / h
                     local original = sample(u, v)
-                    local expected, tolerance = reference[id](u, v, time, sample, w, h, noiseAt)
+                    local first, second = {a:getPixel(x, y)}, {b:getPixel(x, y)}
+                    local expected, tolerance = reference[id](u, v, time, sample, w, h, noiseAt, first)
                     if expected then
                         tested = tested + 1
-                        local first, second = {a:getPixel(x, y)}, {b:getPixel(x, y)}
                         for i = 1, 4 do
                             local target = expected[i] * tint[i]
                             local mixed = target * 0.75 + original[i] * tint[i] * 0.25

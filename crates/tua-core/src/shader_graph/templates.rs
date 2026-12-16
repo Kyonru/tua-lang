@@ -419,5 +419,42 @@ float overlap;
 float difference;
 float merged = tuaSDFBoolean(a, b, overlap, difference);
 return tuaOpacity2D(fillColor, tuaSDFSample(difference, 0.0));"#),
+        template("sample:complex-power-warp", "Complex Power Warp", "Complex", "Raise centered UVs to a complex power.",
+            "tex:Image,uv:vec2=uv,exponent:vec2=1.35 0.22,scale:float=0.9",
+            r#"vec2 z = tuaComplexPower(uv - 0.5, exponent);
+return Texel(tex, z * scale + 0.5);"#),
+        template("sample:quaternion-uv-rotate", "Quaternion UV Rotate", "Quaternion", "Rotate texture coordinates about a 3D axis in degrees per second.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,speed:float=45.0,axis:vec3=0.0 0.0 1.0",
+            r#"vec4 q = tuaQuaternionFromAngleAxis(clockTime * speed, axis);
+vec3 rotated = tuaQuaternionRotateVector(vec3(uv - 0.5, 0.0), q);
+return Texel(tex, rotated.xy + 0.5);"#),
+        template("sample:symmetry-kaleidoscope", "Symmetry Kaleidoscope", "Symmetry", "Fold rotating sectors onto a reflection axis.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,pivot:vec2=0.5 0.5,order:float=8.0,direction:vec2=0.0 1.0,glide:float=0.04",
+            r#"vec2 sector = tuaRotationSymmetry(uv, pivot, clockTime, order);
+return Texel(tex, tuaReflectionSymmetry(sector, pivot, direction, glide));"#),
+        template("sample:random-color-tiles", "Random Color Tiles", "Random", "Seed stable HSV colors from cell indices.",
+            "tex:Image,uv:vec2=uv,tileSize:float=0.16,offset:float=0.04,mode:float=1.0,minHSV:vec3=0.52 0.55 0.78,maxHSV:vec3=0.95 1.0 1.0,alpha:float=1.0",
+            r#"vec2 cell;
+vec2 origin;
+vec3 hsv;
+vec2 localUV = tuaTilingSymmetry(uv, tileSize, offset, mode, cell, origin);
+vec3 rgb = tuaRandomColor(cell, minHSV, maxHSV, hsv);
+return vec4(rgb, alpha);"#),
+        template("sample:checker-flash", "Checker Flash", "Pattern", "Tint alternating squares on the original sprite.",
+            "tex:Image,uv:vec2=uv,scale:float=10.0,flashColor:vec4=0.2 0.9 1.0 1.0",
+            r#"return tuaHitFlash(Texel(tex, uv), flashColor, tuaCheckerboard(uv, scale));"#),
+        template("sample:pattern-whirl", "Pattern Whirl", "Pattern", "Overlay curved stripes on a sprite.",
+            "tex:Image,uv:vec2=uv,scale:float=4.0,widths:vec2=24.0 18.0,whirl:float=95.0,patternColor:vec4=1.0 0.25 0.7 1.0",
+            r#"float mask = tuaPatternWhirl((uv - 0.5) * scale, widths, whirl);
+return tuaHitFlash(Texel(tex, uv), patternColor, mask);"#),
+        template("sample:voronoi-energy", "Voronoi Energy", "Noise", "Use the inverse distance to fixed sites to tint the sprite.",
+            "tex:Image,uv:vec2=uv,scale:float=16.0,energyColor:vec4=0.1 0.75 1.0 1.0",
+            r#"return tuaHitFlash(Texel(tex, uv), energyColor, 1.0 - tuaVoronoiCells(uv, scale));"#),
+        template("sample:truchet-tiles", "Truchet Tiles", "Pattern", "Scroll seeded paths over the sprite.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,tileSize:float=0.16,tileMode:float=0.0,seed:float=7.0,lineWidth:float=0.08,scroll:vec2=0.04 0.02,lineColor:vec4=0.15 0.9 1.0 1.0",
+            r#"float tileIndex;
+float mask;
+vec2 tile = tuaTruchetTiles(uv, tileSize, 2.0, seed, tileMode, 1.0, 1.0, lineWidth, clockTime, scroll, tileIndex, mask);
+return tuaHitFlash(Texel(tex, uv), lineColor, mask);"#),
     ]
 }

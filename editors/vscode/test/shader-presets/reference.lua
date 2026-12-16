@@ -233,4 +233,100 @@ ref["sdf-crescent"] = function(u, v, t, sample, w, h)
     return {0.9, 0.8, 0.2, fill(cut, u, v, w, h)}
 end
 
+ref["complex-power-warp"] = function(u, v, t, sample)
+    local x, y = u - 0.5, v - 0.5
+    local a, r = math.atan2(y, x), length(x, y)
+    local radius = 0.9 * r^1.35 * math.exp(-0.22 * a)
+    local angle = 1.35 * a + 0.22 * math.log(r)
+    return sample(0.5 + radius * cos(angle), 0.5 + radius * sin(angle))
+end
+ref["quaternion-uv-rotate"] = function(u, v, t, sample)
+    -- Two seconds at 45 degrees per second gives an exact quarter turn.
+    if t == 0 then return sample(u, v) end
+    assert(t == 2)
+    return sample(1 - v, u)
+end
+ref["symmetry-kaleidoscope"] = function(u, v, t, sample)
+    local x, y = u - 0.5, v - 0.5
+    local angle = (math.atan2(y, x) - t) % (math.pi / 4) + t
+    local r = length(x, y)
+    local a, b = r * cos(angle), r * sin(angle)
+    return sample(0.5 + abs(a), 0.5 + b - (a < 0 and 0.04 or 0))
+end
+
+-- A driver may round the sine hash differently. Independently partition
+-- the image by nearest triangular-lattice center and check the exact zero
+-- seed, the HSV range, distinct cells and repeatability across frames.
+local cells = {["0,0"] = {0.351, 0.72852, 0.78, 1}}
+ref["random-color-tiles"] = function(u, v, t, sample, w, h, noise, actual)
+    local x, y = u / 0.16, v / 0.16
+    local distance, key = math.huge
+    local row = floor(y * 2 / sqrt(3))
+    for j = row, row + 1 do
+        local i = floor(x - j / 2 + 0.5)
+        local d = length(x - i - j / 2, y - j * sqrt(3) / 2)
+        if d < distance then
+            key = i .. "," .. j
+            distance = d
+        end
+    end
+    if not cells[key] then
+        local r, g, b = actual[1]/0.8, actual[2]/0.6, actual[3]/0.4
+        local top, bottom = math.max(r, g, b), math.min(r, g, b)
+        local sat = (top - bottom) / top
+        local hue = (top == b and (4 + (r - g) / (top - bottom)) or (6 + (g - b) / (top - bottom))) / 6
+        assert(top >= 0.77 and sat >= 0.53 and hue >= 0.51 and hue <= 0.96, "HSV outside requested range")
+        for other, color in pairs(cells) do
+            assert(r ~= color[1] or g ~= color[2] or b ~= color[3], "duplicate cells " .. other .. " and " .. key)
+        end
+        cells[key] = {r, g, b, 1}
+    end
+    return cells[key]
+end
+ref["checker-flash"] = function(u, v, t, sample, w, h)
+    -- Integrate the parity over the pixel, including fractional boundaries.
+    local function odd(a, b)
+        local k = floor(a)
+        local split = math.min(k + 1, b)
+        return ((split - a) * (k % 2) + (b - split) * ((k + 1) % 2)) / (b - a)
+    end
+    local x, y = odd(10*u - 5/w, 10*u + 5/w), odd(10*v - 5/h, 10*v + 5/h)
+    return flash(sample(u, v), {0.2, 0.9, 1}, x + y - 2*x*y)
+end
+ref["pattern-whirl"] = function(u, v, t, sample, w, h)
+    local x, y = (u - 0.5) * 4, (v - 0.5) * 4
+    local r, dr = footprint(function(a, b) return 4 * length(a - 0.5, b - 0.5) end, u, v, w, h)
+    local angle = math.deg(math.atan2(y, x)) - 95 * r
+    local span = math.deg((abs(y)*4/w + abs(x)*4/h) / r^2) + 95 * dr
+    local lo, hi = angle - span/2, angle + span/2
+    local coverage = 0
+    for k = floor(lo / 42) - 1, floor(hi / 42) + 1 do
+        coverage = coverage + math.max(0, math.min(hi, 42*k + 12) - math.max(lo, 42*k - 12))
+    end
+    return flash(sample(u, v), {1, 0.25, 0.7}, coverage / span)
+end
+local function hash(x, y)
+    local function permute(n) return ((34*n + 1)*n) % 289 end
+    return permute((permute(floor(4093*x) % 289) + floor(4093*y)) % 289) / 289
+end
+ref["voronoi-energy"] = function(u, v, t, sample)
+    local x, y, best = u * 16, v * 16, 1
+    for i = floor(x) - 1, floor(x) + 1 do
+        for j = floor(y) - 1, floor(y) + 1 do
+            local d = length(x - i - hash(i, j), y - j - hash(i + 5.25, j + 1.25))
+            best = math.min(best, d)
+        end
+    end
+    return flash(sample(u, v), {0.1, 0.75, 1}, 1 - best)
+end
+ref["truchet-tiles"] = function(u, v, t, sample, w, h)
+    local x, y = (u + t*0.04) / 0.16, (v + t*0.02) / 0.16
+    local transform = floor(hash(floor(x) + 7, floor(y) + 7) * 8)
+    x, y = frac(x), frac(y)
+    if (transform >= 4) ~= (transform % 2 == 1) then x = 1 - x end
+    local gap = math.min(abs(length(x, y) - 0.5), abs(length(1-x, 1-y) - 0.5))
+    local mask = smooth(0.5 + (0.08 - gap) * 0.16 * math.min(w, h))
+    return flash(sample(u, v), {0.15, 0.9, 1}, mask)
+end
+
 return ref

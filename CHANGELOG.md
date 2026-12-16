@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Animate Quaternion UV Rotate, Symmetry Kaleidoscope and Truchet Tiles with time. Checker Flash and Voronoi Energy now work without a time binding.
+
 - Build layered color, CIELAB, print, one-pixel circle and signed-distance presets from reusable graph operations.
 
 - Add screen-relative effects, typed UV controls and a Vertex Wave preset with a pass-through pixel stage.
