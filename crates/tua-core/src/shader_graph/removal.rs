@@ -126,7 +126,7 @@ pub(super) fn remove(
     let selected: BTreeSet<_> = ids.iter().collect();
     if graph.incomplete
         || graph.truncated
-        || !wires::simple_directives(source)
+        || !(graph.stage_guards || wires::simple_directives(source))
         || ids.is_empty()
         || ids.len() > 64
         || selected.len() != ids.len()

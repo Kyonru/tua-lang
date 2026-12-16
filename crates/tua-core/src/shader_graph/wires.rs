@@ -70,6 +70,73 @@ pub(super) fn simple_directives(source: &str) -> bool {
         .any(|line| line.contains('#') && !line.trim_start().starts_with("#pragma language "))
 }
 
+// Recognize only top-level, positive stage guards around one matching
+// entry point. Keep every preprocessor node and all original indices.
+// Mask just the verified directives to check for any other configuration.
+pub(super) fn stage_guards(source: &str, graph: &ShaderGraph) -> bool {
+    if graph.incomplete || graph.truncated || !source.contains("#ifdef") {
+        return false;
+    }
+    let mut masked = source.to_owned();
+    let mut found = false;
+    for (i, n) in graph.nodes.iter().enumerate() {
+        if !n.kind.starts_with("preproc_") {
+            continue;
+        }
+        if n.parent.is_some() {
+            return false;
+        }
+        let raw = &source[n.bytes.clone()];
+        if raw.trim() == "#pragma language glsl3" || raw.trim() == "#pragma language glsl1" {
+            continue;
+        }
+        if n.kind != "preproc_ifdef" || !raw.ends_with("#endif") {
+            return false;
+        }
+        let Some(head) = raw.lines().next() else {
+            return false;
+        };
+        let expected = match head.trim_end() {
+            "#ifdef VERTEX" => "position",
+            "#ifdef PIXEL" => "effect",
+            _ => return false,
+        };
+        let mut children = graph.nodes[i + 1..]
+            .iter()
+            .take_while(|c| c.bytes.start < n.bytes.end)
+            .filter(|c| c.parent == Some(i) && c.kind != "comment");
+        let (Some(flag), Some(function), None) =
+            (children.next(), children.next(), children.next())
+        else {
+            return false;
+        };
+        if flag.kind != "identifier"
+            || function.kind != "function_definition"
+            || !graph.nodes[i + 1..]
+                .iter()
+                .take_while(|c| c.bytes.start < function.bytes.end)
+                .any(|c| {
+                    c.kind == "identifier"
+                        && c.parent
+                            .is_some_and(|p| graph.nodes[p].kind == "function_declarator")
+                        && &source[c.bytes.clone()] == expected
+                })
+        {
+            return false;
+        }
+        masked.replace_range(
+            n.bytes.start..n.bytes.start + head.len(),
+            &" ".repeat(head.len()),
+        );
+        masked.replace_range(n.bytes.end - 6..n.bytes.end, "      ");
+        found = true;
+    }
+    if !simple_directives(&masked) || source.contains("\\\n") || source.contains("\\\r") {
+        return false;
+    }
+    found
+}
+
 pub(super) fn annotate(nodes: &mut [GraphNode], children: &[Vec<usize>], source: &str) {
     let mut constants = BTreeMap::new();
     for index in 0..nodes.len() {

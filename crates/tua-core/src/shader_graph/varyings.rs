@@ -41,7 +41,8 @@ pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
             }
             owners[i] = owners[p];
             scopes[i] = scopes[p];
-            conditional[i] = conditional[p] || nodes[p].kind.starts_with("preproc_");
+            conditional[i] =
+                conditional[p] || (!graph.stage_guards && nodes[p].kind.starts_with("preproc_"));
         }
         if n.kind == "function_definition" {
             owners[i] = Some(i);

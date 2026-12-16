@@ -1,8 +1,7 @@
 //! A stage link copies a value at the end of position(). It never moves
 //! an expression, duplicates its evaluation or rewrites other pixel reads.
-use super::super::{controls, shader_graph, sockets, wires, ShaderGraph, ShaderPatch};
+use super::super::{controls, sockets, wires, ShaderGraph, ShaderPatch};
 use serde::Serialize;
-use std::collections::BTreeMap;
 
 const CONFIG: &str = "Use one position and one effect, unguarded or in separate #ifdef VERTEX and #ifdef PIXEL blocks.";
 const WRITE: &str =
@@ -61,80 +60,10 @@ pub fn stage_link(source: &str, graph: &ShaderGraph) -> Option<StageLink> {
     }))
 }
 
-// Only remove whole, positive, stage-specific guards for type analysis.
-// Preserve byte offsets and check which entry each guard actually encloses.
-fn unguard(source: &str, graph: &ShaderGraph) -> Result<Option<ShaderGraph>, &'static str> {
-    if !source.contains('#') {
-        return Ok(None);
-    }
-    let mut masked = source.to_owned();
-    let mut found = false;
-    for (i, n) in graph.nodes.iter().enumerate() {
-        if !n.kind.starts_with("preproc_") {
-            continue;
-        }
-        if n.parent.is_some() {
-            return Err(CONFIG);
-        }
-        let raw = &source[n.bytes.clone()];
-        if raw.trim() == "#pragma language glsl3" || raw.trim() == "#pragma language glsl1" {
-            continue;
-        }
-        if n.kind != "preproc_ifdef" || !raw.ends_with("#endif") {
-            return Err(CONFIG);
-        }
-        let head = raw.lines().next().ok_or(CONFIG)?;
-        let expected = match head.trim_end() {
-            "#ifdef VERTEX" => "position",
-            "#ifdef PIXEL" => "effect",
-            _ => return Err(CONFIG),
-        };
-        let mut children = graph.nodes[i + 1..]
-            .iter()
-            .take_while(|c| c.bytes.start < n.bytes.end)
-            .filter(|c| c.parent == Some(i) && c.kind != "comment");
-        let (Some(flag), Some(function), None) =
-            (children.next(), children.next(), children.next())
-        else {
-            return Err(CONFIG);
-        };
-        if flag.kind != "identifier"
-            || function.kind != "function_definition"
-            || !graph.nodes[i + 1..]
-                .iter()
-                .take_while(|c| c.bytes.start < function.bytes.end)
-                .any(|c| {
-                    c.kind == "identifier"
-                        && c.parent
-                            .is_some_and(|p| graph.nodes[p].kind == "function_declarator")
-                        && &source[c.bytes.clone()] == expected
-                })
-        {
-            return Err(CONFIG);
-        }
-        masked.replace_range(
-            n.bytes.start..n.bytes.start + head.len(),
-            &" ".repeat(head.len()),
-        );
-        masked.replace_range(n.bytes.end - 6..n.bytes.end, "      ");
-        found = true;
-    }
-    if !wires::simple_directives(&masked) || source.contains("\\\n") || source.contains("\\\r") {
+fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str> {
+    if !graph.stage_guards && !wires::simple_directives(source) {
         return Err(CONFIG);
     }
-    if found {
-        shader_graph(&masked, None).map(Some)
-    } else {
-        Ok(None)
-    }
-}
-
-fn analyze(source: &str, original: &ShaderGraph) -> Result<StageLink, &'static str> {
-    if original.incomplete || original.truncated {
-        return Err(CONFIG);
-    }
-    let plain = unguard(source, original)?;
-    let graph = plain.as_ref().unwrap_or(original);
     if graph.incomplete || graph.truncated {
         return Err(CONFIG);
     }
@@ -147,14 +76,14 @@ fn analyze(source: &str, original: &ShaderGraph) -> Result<StageLink, &'static s
                 .map(|f| (i, f))
         });
         let (i, f) = matches.next().ok_or(CONFIG)?;
-        if matches.next().is_some() || sockets::stage(f) != stage || nodes[i].parent.is_some() {
+        if matches.next().is_some() || sockets::stage(f) != stage {
             return Err(CONFIG);
         }
         Ok((i, f))
     };
     let (vertex, position) = entry("position", "vertex")?;
     let (pixel, _) = entry("effect", "pixel")?;
-    let declaration = original
+    let declaration = graph
         .nodes
         .iter()
         .find(|n| n.parent.is_none() && !matches!(n.kind, "comment" | "preproc_call"))
@@ -182,13 +111,7 @@ fn analyze(source: &str, original: &ShaderGraph) -> Result<StageLink, &'static s
     let assignment = last.bytes.start;
     let mut sources = vec![];
     let mut inputs = vec![];
-    let original_indices: BTreeMap<_, _> = original
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| ((n.bytes.start, n.bytes.end, n.kind), i))
-        .collect();
-    for n in nodes {
+    for (node, n) in nodes.iter().enumerate() {
         let Some(socket) = n
             .socket
             .filter(|s| matches!(s.ty, "float" | "vec2") && s.input)
@@ -217,9 +140,6 @@ fn analyze(source: &str, original: &ShaderGraph) -> Result<StageLink, &'static s
             {
                 continue;
             }
-            let node = *original_indices
-                .get(&(n.bytes.start, n.bytes.end, n.kind))
-                .ok_or(CONFIG)?;
             inputs.push(PixelInput {
                 node,
                 ty: socket.ty,
@@ -253,17 +173,8 @@ pub fn pass_varying(
     name: &str,
 ) -> Result<(ShaderPatch, StageChanges), &'static str> {
     let link = analyze(source, graph)?;
-    // A stage guard may hide the entry signature from the original graph's
-    // binding checks. Include the vertex attributes even in that case.
     controls::check_result_name(graph, name)?;
     controls::check_name(source, graph, name)?;
-    if matches!(
-        name,
-        "VertexPosition" | "VaryingTexCoord" | "VaryingColor" | "MainTex"
-    ) || super::super::catalog::supplied(name, "vertex").is_some()
-    {
-        return Err("Choose a name that LÖVE does not supply.");
-    }
     let value = link
         .sources
         .iter()
@@ -311,6 +222,7 @@ pub fn pass_varying(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shader_graph::shader_graph;
     const SAMPLE: &str =
         include_str!("../../../../../examples/features/src/assets/stage-link.glsl");
 
@@ -326,6 +238,62 @@ mod tests {
         let mut out = src.to_owned();
         out.replace_range(patch.bytes, &patch.new_text);
         Ok(out)
+    }
+
+    #[test]
+    fn stage_guards_keep_syntax_indices_and_enable_local_edits() {
+        use crate::shader_graph::{shader_graph_edit, GraphAction};
+        let src = SAMPLE.replace('\n', "\r\n");
+        let graph = shader_graph(&src, None).unwrap();
+        assert!(graph.stage_guards);
+        for (variable, stage) in [("gradient", "vertex"), ("band", "pixel")] {
+            let init = graph
+                .nodes
+                .iter()
+                .find(|n| {
+                    n.socket
+                        .and_then(|s| s.local)
+                        .is_some_and(|i| &src[graph.nodes[i].bytes.clone()] == variable)
+                })
+                .unwrap();
+            let socket = init.socket.unwrap();
+            assert_eq!(socket.stage, stage);
+            let guard = graph.nodes[socket.owner].parent.unwrap();
+            assert_eq!(graph.nodes[guard].kind, "preproc_ifdef");
+            let patch = shader_graph_edit(
+                &src,
+                &init.id,
+                GraphAction::RenameResult("stageValue"),
+                None,
+            )
+            .unwrap();
+            let mut result = src.clone();
+            result.replace_range(patch.bytes, &patch.new_text);
+            let expected = src
+                .replacen(&format!("vec2 {variable}"), "vec2 stageValue", 1)
+                .replace(&format!("{variable}.y"), "stageValue.y")
+                .replace(&format!("vec4({variable},"), "vec4(stageValue,");
+            assert_eq!(result, expected);
+        }
+    }
+
+    #[test]
+    fn unsafe_guards_retain_source_without_structured_sockets() {
+        for src in [
+            SAMPLE.replace("#ifdef PIXEL", "#ifdef VERTEX"),
+            SAMPLE.replace("#ifdef VERTEX", "#ifndef VERTEX"),
+            SAMPLE.replace("#endif", "#else\nfloat other;\n#endif"),
+            SAMPLE.replace("float height", "#ifdef EXTRA\n#endif\nfloat height"),
+            format!("#define EXTRA 1\n{SAMPLE}"),
+        ] {
+            let g = shader_graph(&src, None).unwrap();
+            assert!(!g.stage_guards);
+            assert!(g.nodes.iter().all(|n| n.socket.is_none()));
+            assert!(g
+                .nodes
+                .iter()
+                .any(|n| n.kind == "preproc_ifdef" && n.editable));
+        }
     }
 
     #[test]

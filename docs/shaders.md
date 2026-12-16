@@ -319,6 +319,13 @@ of that output. It also lets you rename the pair or **Show continuous wire**.
 Restoring a wire brings back its bend. Two wires can share a label. Tua
 follows the projected ports, even across functions with identical labels.
 
+### Edit guarded stages
+
+A top-level `#ifdef VERTEX` around `position` or `#ifdef PIXEL` around
+`effect` exposes the same typed calculations as an unguarded entry.
+Open **Syntax** to see the original directives. Nested configurations,
+alternate branches and mismatched guards stay available as source blocks.
+
 ### Inspect varyings
 
 Open **Controls → Varyings** to see which values cross from the vertex

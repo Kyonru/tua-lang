@@ -41,7 +41,9 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
     let mut children = vec![vec![]; nodes.len()];
     let mut reads = vec![vec![]; nodes.len()];
     let mut grouped = vec![false; nodes.len()];
-    let safe = !graph.incomplete && !graph.truncated && wires::simple_directives(source);
+    let safe = !graph.incomplete
+        && !graph.truncated
+        && (graph.stage_guards || wires::simple_directives(source));
     for (i, n) in nodes.iter().enumerate() {
         if let Some(p) = n.parent.filter(|_| n.kind != "comment") {
             children[p].push(i);
@@ -236,7 +238,10 @@ pub(super) fn rename_result(
     node: &super::GraphNode,
     name: &str,
 ) -> Result<ShaderPatch, &'static str> {
-    if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
+    if graph.incomplete
+        || graph.truncated
+        || !(graph.stage_guards || wires::simple_directives(source))
+    {
         return Err(UNSAFE);
     }
     check_result_name(graph, name)?;
@@ -322,7 +327,7 @@ pub(super) fn edit(
             format!("{prefix}extern {ty} {name};{newline}"),
         )
     };
-    if edit.kind != "set" && !wires::simple_directives(source) {
+    if edit.kind != "set" && !(graph.stage_guards || wires::simple_directives(source)) {
         return Err(UNSAFE);
     }
     if edit.kind == "declare" {

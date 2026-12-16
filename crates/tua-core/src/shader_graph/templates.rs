@@ -191,6 +191,7 @@ fn template(
         source: String::new(),
     };
     let graph = ShaderGraph {
+        stage_guards: false,
         nodes: vec![],
         incomplete: false,
         truncated: false,

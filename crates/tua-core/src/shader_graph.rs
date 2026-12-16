@@ -74,6 +74,7 @@ const MAX_NODES: usize = 6000;
 const MAX_DEPTH: usize = 128;
 
 pub struct ShaderGraph {
+    pub(super) stage_guards: bool,
     pub nodes: Vec<GraphNode>,
     pub incomplete: bool,
     pub truncated: bool,
@@ -192,6 +193,7 @@ pub fn shader_graph(
 ) -> Result<ShaderGraph, &'static str> {
     let tree = parse(source)?;
     let mut graph = ShaderGraph {
+        stage_guards: false,
         nodes: Vec::new(),
         incomplete: tree.root_node().has_error(),
         truncated: false,
@@ -212,6 +214,7 @@ pub fn shader_graph(
             0,
         );
     }
+    graph.stage_guards = wires::stage_guards(source, &graph);
     palette::annotate(&mut graph, source);
     Ok(graph)
 }

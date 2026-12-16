@@ -1063,6 +1063,9 @@ operation ID in `from` and receiving operand ID in `node`. Core checks
 both sites in the same block and returns one patch. A `chain` with
 `insert: true` uses the receiving operand for the root’s open `wireInput`
 and retains its remaining settings and links.
+For standard LÖVE stage guards, typed functions and sockets keep their
+original syntax indices, including the enclosing preprocessor nodes.
+
 The snapshot's `varyings` list groups names and candidate types with
 `declarations`, vertex `writes`, pixel `reads` and `unresolved` references.
 Each entry in those arrays indexes `nodes` in this snapshot only. `engine`

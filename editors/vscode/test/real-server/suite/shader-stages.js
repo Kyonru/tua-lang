@@ -90,6 +90,26 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     assertSplits(missing);
     await replace(doc, missing, sample);
     await waitFor(() => has(pass), "pass value action");
+    await waitFor(() => has('[data-boundary="vertex"]'), "guarded vertex output");
+    assert(await has('[data-boundary="pixel"]'));
+    assert(!await has('[data-kind="preproc_ifdef"]'));
+    await click("#syntax");
+    await waitFor(() => has('[data-kind="preproc_ifdef"]'), "original guards in syntax view");
+    await click("#syntax");
+    const field = value => run(`return [...document.querySelectorAll(".node input.scalar")].some(e => e.value === "${value}")`);
+    for (const [oldValue, newValue] of [["0.73", "0.62"], ["0.25", "0.31"]]) {
+      await waitFor(() => field(oldValue), "typed input " + oldValue);
+      await run(`const el = [...document.querySelectorAll(".node input.scalar")].find(e => e.value === "${oldValue}");
+        el.focus();
+        el.value = "${newValue}";
+        el.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));`);
+      await waitFor(async () => doc.getText() === sample.replace(oldValue, newValue) && await field(newValue), "exact guarded change");
+      await require("./shader-history")(doc, "undo", { browser, mouse, frames, run });
+      assertSplits(sample);
+    }
+    console.log("SHADER_STAGE_GUARDS passed both guarded inline edits, syntax and exact undo");
+    if (await has("#controls-body[hidden]")) await click("#controls-tab");
+    await waitFor(() => has(pass), "controls after inline edit");
     await click(pass);
     const setName = name => run('document.querySelector("#parameter-dialog input").value = ' + JSON.stringify(name));
     await setName("gradient");

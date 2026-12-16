@@ -189,10 +189,19 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     if (!children.has(node.parent)) children.set(node.parent, []);
     children.get(node.parent).push(node);
   }
+  // A function inside a guard is typed only when core proved its stage.
+  // Keep the authored wrapper in syntax mode, including its source range.
+  const guards = new Set();
+  if (!syntax) for (const node of nodes) {
+    if (node.function && nodes[node.parent]?.kind === "preproc_ifdef" && !nodes[node.parent].diagnostics) {
+      guards.add(node.parent);
+    }
+  }
   nodes.forEach((node, index) => {
-    if (storage.has(index)) return;
+    if (storage.has(index) || guards.has(index)) return;
+    const stageRoot = guards.has(node.parent) && node.function;
     if (!syntax && scope == null && (node.function?.operation || node.presetDefinition) && !keep.has(index)) return;
-    if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
+    if (scope != null && (node.parent == null || stageRoot) && scope !== index && !imports.has(index)) return;
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
       // Keep ordinary stage reads compact until the user places their
       // declaration. Coordinate cards already share X and Y by default.
@@ -220,7 +229,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     }
     const parent = byIndex.get(node.parent);
     const owner = nodes[node.parent];
-    if (node.parent != null && (!parent || parent.collapsed)) return;
+    if (!stageRoot && node.parent != null && (!parent || parent.collapsed)) return;
     if (!syntax && parent?.node.uniform) return;
     if (!syntax && node.kind === "comment" && hasCode && !node.diagnostics && !layout.positions[node.key]) return;
     if (!syntax && !node.diagnostics && !node.macroInvocation && parent) {

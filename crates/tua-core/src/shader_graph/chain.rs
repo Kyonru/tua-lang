@@ -774,7 +774,11 @@ impl Planner<'_> {
             }
         }
         if !self.definitions.code.is_empty() {
-            let at = self.graph.nodes[self.owner.unwrap()].bytes.start;
+            let owner = &self.graph.nodes[self.owner.unwrap()];
+            // New helpers and uniforms must remain outside the stage guard.
+            let at = owner
+                .parent
+                .map_or(owner.bytes.start, |p| self.graph.nodes[p].bytes.start);
             let mut prefix = self.definitions.code.join("\n\n") + "\n\n";
             if self.source.contains("\r\n") {
                 prefix = prefix.replace('\n', "\r\n");

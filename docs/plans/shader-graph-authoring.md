@@ -664,6 +664,17 @@ References include [Godot's varying management][godot-varyings] and
 [blender-edit]: https://docs.blender.org/manual/en/5.0/interface/controls/nodes/editing.html
 [blender-wrangler]: https://docs.blender.org/manual/en/latest/addons/node_wrangler.html
 
+### M13 · Edit shader stages on the canvas
+
+- [x] **M13A · Structured guards.** Project a single matching entry in
+  `#ifdef VERTEX` or `#ifdef PIXEL` as ordinary typed nodes. Keep source
+  ranges, syntax view and undo intact. Leave ambiguous configurations in
+  source. The `shader-stages` suite edits and undoes both guarded bodies.
+- [ ] **M13B · Stage regions.** Group Vertex and Pixel, label their inputs
+  and outputs, and support independent focus and collapse.
+- [ ] **M13C · Stage wires.** Drag a compatible vertex result to a pixel
+  input, review the varying patch and apply it as one undoable edit.
+
 ## Separate follow-ups
 
 W39–W42 and `Preview` require a separate decision on local rendering, material

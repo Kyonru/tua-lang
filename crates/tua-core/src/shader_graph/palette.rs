@@ -83,7 +83,8 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
             if node.kind != "comment" {
                 children[parent].push(i);
             }
-        } else if node.kind == "function_definition" {
+        }
+        if node.kind == "function_definition" && (node.parent.is_none() || graph.stage_guards) {
             owners[i] = Some(i);
         }
     }
@@ -110,7 +111,9 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
             .and_modify(|v| *v = None)
             .or_insert(Some(i));
     }
-    let safe = !graph.incomplete && !graph.truncated && wires::simple_directives(source);
+    let safe = !graph.incomplete
+        && !graph.truncated
+        && (graph.stage_guards || wires::simple_directives(source));
     super::ports::uniforms(nodes, &owners, source, safe);
     for i in 0..nodes.len() {
         if let Some(def) = &mut nodes[i].function {
@@ -344,7 +347,7 @@ pub(super) fn sample(
 ) -> Result<ShaderPatch, &'static str> {
     if graph.incomplete
         || graph.truncated
-        || !wires::simple_directives(source)
+        || !(graph.stage_guards || wires::simple_directives(source))
         || !node
             .builtin
             .as_ref()
