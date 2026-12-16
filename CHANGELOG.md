@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Find existing Shader Graph cards with Cmd/Ctrl+F. Cycle through matches,
+  open their GLSL ranges, or press Escape to restore the previous view.
+
 - Try the graph-authored `love build --astronaut` scene. Large graphs with named results arrange shared calculations in columns.
 
 - Start a pass-through fragment from an empty Shader Graph or its Fragment Output palette entry.

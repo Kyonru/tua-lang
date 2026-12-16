@@ -142,6 +142,10 @@ suggestions and the local Ollama fallback are separate opt-in features.
 The **Tua** Activity Bar view groups project files, assets, signals, modules, ECS, pools, audio, run sessions, and project checks. Right-click a Tua file or declaration for relevant previews and source actions.
 
 Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
+Click the magnifying glass beside **Fit** or press **Cmd/Ctrl+F** to find
+existing cards. Try `Wave` in `astronaut.glsl` and press Enter or Shift+Enter
+to cycle between the sky and reflection. Click a result to select it,
+choose **Source** to open the call, or press Escape to restore the view.
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.
 Choose **Start fragment** in an empty shader. Wire **Texture Coords** to

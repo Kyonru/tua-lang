@@ -187,6 +187,31 @@ Ctrl/Cmd+X cuts a copyable selection. Canceling the preview leaves the
 clipboard and shader unchanged. Confirming applies one document edit. Undo
 restores GLSL, including the copied chain in the example above.
 
+### Find a node in the graph
+
+With the graph focused, press **Cmd+F** on macOS or **Ctrl+F** on Windows
+and Linux, or click the magnifying glass next to **Fit**. Search the cards
+in the current view by operation, result name, parameter or GLSL expression.
+This includes drafts and offscreen cards. The palette (**Shift+A**) is for
+adding nodes. Switch back to **All GLSL** to leave a focused subgraph.
+
+Try `Wave` in `examples/features/src/assets/astronaut.glsl`. The results list
+shows **Wave · sky** and **Wave · reflection** with their function and line.
+Type `p` to jump straight to the subtraction. Exact names and expressions
+take priority over partial matches. A folded UV local such as `float y = uv.y`
+leads to the UV card and its original declaration.
+
+| Action | Shortcut |
+| --- | --- |
+| Preview the next or previous match | Enter or Shift+Enter, or the down and up arrows |
+| Select the previewed card | Click its row or press Cmd/Ctrl+Enter |
+| Open the exact GLSL range | **Source** or Alt/Option+Enter |
+| Return to the previous view | Escape or the close button |
+
+Matches refresh as you edit the unsaved shader. Drafts have no source range
+until connected. Browsing results leaves the other split, node positions and
+undo history alone.
+
 ### Navigate the graph
 
 The canvas follows your VS Code color theme. Switching themes keeps your

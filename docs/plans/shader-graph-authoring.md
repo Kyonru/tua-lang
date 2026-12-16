@@ -26,6 +26,7 @@ evidence. The baseline includes the working-tree implementation on top of
 | M6 | 108 | M2, plus M4 for texture bindings | Five batches of shader operations |
 | M7 | 40 | M1 for fixtures, then each recipe’s dependencies | Four template workflows and 36 verified presets |
 | M7B | — | M7 | Rebuild the astronaut entirely through graph controls and compare rendered pixels |
+| M7C | — | M7B | Find existing cards and navigate to their GLSL ranges |
 | M8 | 3 | Exercise throughout, finish after M1–M7 | Diagnostics, file workflow and release evidence |
 | Later | 8 | Separate scope decision | Seven workflows and the rendered Preview node |
 
@@ -422,6 +423,22 @@ The host suite compares its saved document with `astronaut.glsl` after line
 ending normalization. With no output override the LÖVE test renders the
 checked-in example. See [Build and reuse a named vector](../shaders.md#build-and-reuse-a-named-vector).
 
+## M7C · Find in Graph
+
+- [x] **G01 · Find in graph.** Search projected cards, results, parameter
+  cards, folded UV locals and drafts. Cycle between matching operations,
+  show the owning function and line, reveal the exact expression and return
+  to the previous camera. Refresh results as the unsaved text changes.
+  This moves G01 forward from M9 without changing the inventory counts.
+
+Run `node --test editors/vscode/test/unit/shader-find.test.js editors/vscode/test/unit/shader-flow.test.js`.
+With the extension built and a Tua server available, run
+`TUA_REAL_SERVER_SUITE=shader-find node editors/vscode/test/real-server/run.js`.
+Set `TUA_TEST_VSIX` to the packaged extension for installed qualification.
+The host test finds both Wave calls, jumps to reflection, renames it in the
+buffer and searches a virtualized graph in two splits. See the
+[Find in Graph walkthrough](../shaders.md#find-a-node-in-the-graph).
+
 ## M8 · Qualify the installed workflow
 
 Run the relevant checks after each batch. Before marking the release ready,
@@ -494,14 +511,8 @@ layout, package and rendering checks for each later milestone it affects.
 
 ### M9 · Find and understand nodes
 
-Start with **Find in graph**. A user looking for the second Cosine in a
-large shader should be able to reach it without creating another one.
+[M7C](#m7c-find-in-graph) covers G01. Continue with branch isolation.
 
-- [ ] **G01 · Find in graph.** Search placed operations, local names,
-  parameters and drafts. Show the owning function and source line or a
-  draft label. Cycle through identical calls with the keyboard, including
-  offscreen matches. Reveal the exact source range and return to the
-  previous view. Edit the text mid-search and verify stale matches disappear.
 - [ ] **G02 · Isolate branch.** Temporarily hide unrelated cards in one
   split. Step to one of three uses of `uv.x`, isolate it and confirm only
   that path remains. Indicate hidden connections and diagnostics. Restore

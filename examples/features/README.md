@@ -221,6 +221,8 @@ the demo runs to watch the texture ripple change. Try changing `0.01` to
 
 Run `tua build` and `love build --astronaut` for the graph-authored version
 of the reflection below. Open `src/assets/astronaut.glsl` in Shader Graph.
+Press **Cmd/Ctrl+F** and search for `Wave`. Step through the two matches
+with Enter, then press Escape to return. Search for `p` and click the result.
 Follow the subtraction named `p` into **Length** and the **X** and **Y**
 wires into the sprite crop. Rename `p` on that card, then undo to restore
 the original declaration and every read.
