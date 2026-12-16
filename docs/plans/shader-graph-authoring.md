@@ -338,6 +338,25 @@ profiles explicitly. A card with a matching title alone cannot pass.
 
 ## M7 · Qualify all 36 presets
 
+**Implemented.** [Preset workflows](../shaders.md#start-from-a-preset-or-apply-one-to-a-sample)
+use the server's typed recipes. The `love build --presets` example
+keeps the original wave fixture independent. The installed-host suite checks
+the picker, dirty replacement, draft connection, stage insertion, texture
+roles, reset and undo. Run `node editors/vscode/test/shader-presets-love.js`
+after `cargo build -p tua-cli` with a graphics session. It consumes actual
+server patches, reopens all 36 sources and layered variants, and verifies
+the nine explicit control specifications.
+
+The CPU fixtures in `test/shader-presets` use top-left pixel centers, nearest
+clamped sampling, straight alpha, a 31 × 19 asymmetric ramp and an independent
+64 × 7 noise image with a 65 × 33 sprite. They compare all RGBA channels
+at 32 × 16 and 64 × 32 at 0 and 2 seconds. Halftone also uses 256 × 128.
+The normal limit is 0.009 per channel. Dissolve allows 0.035 for float hash
+rounding. Mesh comparisons permit one edge tie. Random tiles check a known
+zero seed and the cell partition, HSV range and repeatability for other
+seeds, whose sine rounding varies by GPU. Desktop and GLES validation run
+in LÖVE. Readback uses the host graphics backend.
+
 Start recording expected controls, topology and outputs during M1. Use **Wave**
 as the first end-to-end preset as soon as the necessary operations land.
 Keep the original wave editing fixture independent of the Wave template.
@@ -352,20 +371,20 @@ current differences and individual acceptance check.
 | P4 | 8 | Complex Power Warp, Quaternion UV Rotate, Symmetry Kaleidoscope, Random Color Tiles, Checker Flash, Pattern Whirl, Voronoi Energy, Truchet Tiles |
 | P5 | 3 | Water Shimmer, Masked Water Shimmer, Texture Noise Water |
 
-- [ ] Derive the picker, standalone source and insertable helper from the same
+- [x] Derive the picker, standalone source and insertable helper from the same
   recipe. Keep the picker searchable. Preview replacement and protect dirty
   text. Support independent draft placement, direct sample wrapping and reset
   of a single instance. Reuse existing GLSL inputs when their bindings match.
-- [ ] Check all nine explicit control specifications, including vector and
+- [x] Check all nine explicit control specifications, including vector and
   color defaults. For Wave test strength `0.025`, frequency `28`, speed
   `1.6`, both axes and the frequency factor on time. Test the five animation
   differences. Quaternion UV Rotate, Symmetry Kaleidoscope and Truchet Tiles
   need time. Checker Flash and Voronoi Energy should work without time.
-- [ ] Test 35 pixel recipes both standalone and layered. Exercise Vertex Wave
+- [x] Test 35 pixel recipes both standalone and layered. Exercise Vertex Wave
   separately with pixel pass-through and a subdivided mesh. Preview insertion
   into a document with existing stages and reject duplicate entry points.
   For Texture Noise Water use a second image with a different size.
-- [ ] Compare deterministic fixtures with independently established reference
+- [x] Compare deterministic fixtures with independently established reference
   outputs. Use a color ramp, asymmetric UV grid, alpha edges and a separate
   noise image at two resolutions and multiple times. Fix seeds. Record the
   expected values, coordinate conventions and per-case tolerances before
