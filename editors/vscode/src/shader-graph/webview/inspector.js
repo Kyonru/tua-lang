@@ -272,6 +272,81 @@ function draftSections(node, version, pending, canConnect, actions) {
   return groups;
 }
 
+// A preset instance edits the same tokens as Controls. Bind images by
+// declaration ID so scope and type are checked again in the current snapshot.
+function presetSection(node, graph, actions) {
+  const { recipe, args } = node.preset;
+  const { checked, rgb } = require("./values");
+  const { parameterRows } = require("./shader-parameters");
+  const rows = [];
+  let resettable = false;
+  for (const [index, port] of recipe.op.inputs.entries()) {
+    const arg = args[index];
+    if (!arg || (!recipe.controls.has(port.label) && port.type !== "Image")) continue;
+    const name = port.default === "noiseTexture" ? "Noise texture" : port.type === "Image" ? "Sprite"
+      : port.label[0].toUpperCase() + port.label.slice(1).replace(/([a-z])([A-Z])/g, "$1 $2");
+    const row = make("div", undefined, "preset-field");
+    const label = make("span", name);
+    label.title = name;
+    row.append(label);
+    if (port.type === "Image") {
+      const field = make("select");
+      field.setAttribute("aria-label", name);
+      for (const [id, title, type] of parameterRows(graph.nodes, node.socket?.owner)) {
+        if (type === "Image") field.add(new Option(title, id.slice("parameter:".length)));
+      }
+      const current = [...field.options].find(option => option.text === arg.label);
+      if (!current) field.add(new Option(arg.label, ""));
+      field.value = current?.value || "";
+      field.disabled = field.options.length < 2 || arg.kind !== "identifier";
+      field.onchange = () => actions.send("presetImage", { preset: recipe.op.id, port: port.id, from: field.value });
+      row.append(field);
+      if (port.default === "noiseTexture") {
+        resettable ||= arg.label !== port.default;
+        row.append(make("code", 'shader:send("' + arg.label + '", noiseImage)'));
+      }
+    } else if (arg.control?.parts.length && arg.control.ty === port.type) {
+      const { tokens } = arg.control;
+      const field = make("input");
+      field.setAttribute("aria-label", name);
+      const original = tokens.join(", ");
+      field.value = original;
+      field.title = "Default · " + port.default;
+      resettable ||= tokens.join(" ") !== port.default;
+      field.onkeydown = event => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          field.value = original;
+        }
+        if (event.key === "Escape" || event.key === "Enter") field.blur();
+      };
+      field.onchange = () => {
+        try {
+          const values = port.components ? draftValue(port, field.value).split(" ") : [checked(field.value, arg.recipe)];
+          actions.parameters.edits.set(arg, values);
+        } catch (error) {
+          field.value = original;
+          actions.report(error.message);
+        }
+      };
+      row.append(field);
+      if (port.components === 4 && /color/i.test(port.label)) {
+        const picker = make("input");
+        picker.type = "color";
+        picker.value = rgb(tokens);
+        picker.setAttribute("aria-label", name + " RGB");
+        picker.onchange = () => actions.parameters.edits.setColor(arg, picker.value);
+        row.append(picker);
+      }
+    } else row.append(make("code", arg.label));
+    rows.push(row);
+  }
+  const reset = button("Reset instance", () => actions.send("resetPreset", { preset: recipe.op.id }));
+  reset.disabled = !resettable;
+  reset.title = "Restore literal controls and the noise binding. Keep the sprite, UV and connected expressions.";
+  return section("Preset controls", ...rows, reset);
+}
+
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
   if (!entry) {
@@ -287,6 +362,7 @@ function drawInspector(entry, controls, draft, pending, actions) {
     body.replaceChildren(...items, ...draftSections(node, controls.documentVersion, pending, canConnect, actions));
     return;
   }
+  if (canConnect && node.preset) items.push(presetSection(node, controls, actions));
   const owner = controls.nodes[node.callee ?? entry.helperOwner] || node;
   if (canConnect && owner.function?.helper) {
     const target = node.callee != null ? node : owner;

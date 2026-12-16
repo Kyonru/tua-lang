@@ -120,6 +120,10 @@ impl LspServer {
                 Some("sample") => text("text")
                     .zip(text("arguments"))
                     .map(|(helper, arguments)| GraphAction::Sample { helper, arguments }),
+                Some("presetImage") => text("preset")
+                    .zip(text("port"))
+                    .zip(text("from"))
+                    .map(|((key, port), from)| GraphAction::PresetImage { key, port, from }),
                 Some(mode @ ("wrapPreset" | "insertStage" | "resetPreset" | "replacePreset")) => {
                     text("preset").map(|key| GraphAction::Template { mode, key })
                 }

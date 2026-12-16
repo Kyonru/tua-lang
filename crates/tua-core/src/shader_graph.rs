@@ -104,10 +104,24 @@ pub enum GraphAction<'a> {
     Disconnect,
     Remove(&'a [String]),
     Clear,
-    ConnectDraft { operation: &'a str, value: &'a str },
-    Template { mode: &'a str, key: &'a str },
+    ConnectDraft {
+        operation: &'a str,
+        value: &'a str,
+    },
+    PresetImage {
+        key: &'a str,
+        port: &'a str,
+        from: &'a str,
+    },
+    Template {
+        mode: &'a str,
+        key: &'a str,
+    },
     Preset(&'a str),
-    Sample { helper: &'a str, arguments: &'a str },
+    Sample {
+        helper: &'a str,
+        arguments: &'a str,
+    },
     Replace(&'a str),
     Reconnect(&'a str),
     Link(&'a str),
@@ -308,6 +322,9 @@ pub fn shader_graph_edit(
         .find(|node| node.id == id)
         .ok_or("The selected shader node has changed.")?;
     let new_text = match action {
+        GraphAction::PresetImage { key, port, from } => {
+            return templates::instance(source, &graph, id, key, Some((port, from)))
+        }
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
         GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
         GraphAction::Subgraph(_) | GraphAction::Remove(_) | GraphAction::Parameter(_) => {

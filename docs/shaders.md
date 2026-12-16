@@ -422,6 +422,14 @@ helper names and shadowed bindings are rejected. Preset arguments and helper
 bodies are ordinary GLSL. Opening an existing shader leaves its bytes alone,
 even if its original template has changed.
 
+Select a preset call and open **Inspector → Preset controls** to change
+numbers, vectors and colors for that call. **Sprite** and **Noise texture**
+list compatible image inputs. Choose a different image for one instance
+without changing other calls. **Reset instance** restores literal values and
+the default noise binding in a single undo step. It keeps the sprite, UV,
+time and connected expressions. Use **Open ↗** to edit the shared helper.
+After customizing its body, edit the call arguments directly.
+
 Send elapsed seconds to animated shaders. Quaternion UV Rotate, Symmetry
 Kaleidoscope and Truchet Tiles use `time`. Checker Flash and Voronoi Energy
 are static. Check `shader:hasUniform("time")` when switching presets.

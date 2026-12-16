@@ -233,6 +233,9 @@ pub(super) fn edit(
     if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
         return Err("Choose a complete shader without conditional directives.");
     }
+    if mode == "resetPreset" {
+        return instance(source, &graph, id, key, None);
+    }
     let vertex = item.op.stage == "vertex";
     let mut defs = Definitions::default();
     let mut used = graph
@@ -468,4 +471,117 @@ return tuaHitFlash(Texel(tex, uv), lineColor, mask);"#),
 vec4 noiseColor = Texel(noiseMap, q);
 return Texel(tex, tuaWaterDisplaceV2(uv, noiseColor, strength));"#),
     ]
+}
+
+// Reset only literal components. Preserve argument trivia and all connected
+// expressions. A texture selection names a resolved declaration, never GLSL.
+pub(super) fn instance(
+    source: &str,
+    graph: &ShaderGraph,
+    id: &str,
+    key: &str,
+    image: Option<(&str, &str)>,
+) -> Result<ShaderPatch> {
+    let item = find(key).ok_or("Unknown preset.")?;
+    if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
+        return Err("Use a complete shader to edit a preset.");
+    }
+    let nodes = &graph.nodes;
+    let call = nodes
+        .iter()
+        .position(|n| n.id == id)
+        .ok_or("Select a preset call.")?;
+    let def = nodes[call].callee.ok_or("Choose a resolved preset.")?;
+    if source[nodes[def].bytes.clone()].replace("\r\n", "\n") != item.helper {
+        return Err("This preset was customized. Edit its arguments directly.");
+    }
+    let owner = nodes
+        .iter()
+        .position(|n| n.function.is_some() && n.bytes.contains(&nodes[call].bytes.start))
+        .ok_or("Choose a call inside a function.")?;
+    let list = nodes
+        .iter()
+        .position(|n| n.parent == Some(call) && n.kind == "argument_list")
+        .ok_or("Missing preset arguments.")?;
+    let args = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.parent == Some(list) && n.kind != "comment")
+        .collect::<Vec<_>>();
+    if args.len() != item.op.inputs.len() {
+        return Err("The preset arguments changed.");
+    }
+    let values = super::controls(source, graph);
+    let mut edits = vec![];
+    for (port, (index, n)) in item.op.inputs.iter().zip(args) {
+        if let Some((slot, from)) = image {
+            if port.id != slot || port.ty != "Image" {
+                continue;
+            }
+            let (i, binding) = nodes
+                .iter()
+                .enumerate()
+                .find(|(_, v)| v.id == from)
+                .ok_or("Select an image binding.")?;
+            let name = if let Some(u) = &binding.uniform {
+                if i >= owner
+                    || u.ty != "Image"
+                    || u.shadowed.contains(&owner)
+                    || nodes
+                        .iter()
+                        .filter_map(|v| v.uniform.as_ref())
+                        .filter(|v| v.name == u.name)
+                        .count()
+                        != 1
+                {
+                    return Err("Choose an unshadowed Image above the call.");
+                }
+                &u.name
+            } else {
+                let f = nodes[owner].function.as_ref().unwrap();
+                let param = binding
+                    .parameter_index
+                    .filter(|&j| {
+                        nodes[owner].bytes.contains(&binding.bytes.start)
+                            && f.input_types.get(j).is_some_and(|t| t == "Image")
+                    })
+                    .ok_or("Select an Image parameter in this function.")?;
+                &f.inputs[param]
+            };
+            if n.kind != "identifier" {
+                return Err("Edit this texture expression in source.");
+            }
+            return wires::checked_patch(source, n.bytes.clone(), name.clone());
+        }
+        if port.default == "noiseTexture"
+            && n.kind == "identifier"
+            && &source[n.bytes.clone()] != "noiseTexture"
+        {
+            let mut defs = Definitions::default();
+            let name = bind(source, graph, owner, port, &mut defs)?;
+            if !defs.code.is_empty() {
+                return Err("Restore the noiseTexture Image declaration before resetting.");
+            }
+            edits.push((n.bytes.clone(), name));
+        }
+        if port.default.parse::<f32>().is_err() && port.components.is_none() {
+            continue;
+        }
+        let Some(value) = values.iter().find(|v| v.node == index && v.ty == port.ty) else {
+            continue;
+        };
+        for (&part, default) in value.parts.iter().zip(port.default.split_whitespace()) {
+            let bytes = nodes[part].bytes.clone();
+            if &source[bytes.clone()] != default {
+                edits.push((bytes, default.to_owned()));
+            }
+        }
+    }
+    if image.is_some() {
+        return Err("Choose a texture role.");
+    }
+    if edits.is_empty() {
+        return Err("All editable values already use the preset defaults.");
+    }
+    super::controls::apply(source, edits)
 }

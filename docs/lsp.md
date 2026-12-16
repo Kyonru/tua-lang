@@ -1075,7 +1075,10 @@ whole-shader presets, and wrapping one texture sample. With
 `includeOperations`, the snapshot includes `templates`. Each template supplies
 a typed draft operation, helper, stage and standalone source. Send its operation
 ID as `preset` with `replacePreset`, `wrapPreset` or `insertStage`. The server recomputes
-the patch from that recipe at the requested document version. VS Code applies each
+the patch from that recipe at the requested document version.
+`resetPreset` changes literal tokens and the noise binding on one resolved
+call. `presetImage` takes a texture port and a declaration ID in `from`.
+The server checks the signature, original helper body, type and scope. VS Code applies each
 patch to the open GLSL document. Cut, Delete and authored wire removal preview
 the replacement first. A change to the selection or document invalidates the preview. See [the Shader Graph walkthrough](shaders.md#edit-a-shader-in-shader-graph).
 

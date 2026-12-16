@@ -29,8 +29,10 @@ function derive({ nodes, values, sourceText }) {
     }
     const recipe = templates.get(fn?.function?.name);
     const key = fn?.function?.inputs[index];
-    if (!recipe || !recipe.controls.has(key)
-        || sourceText.slice(fn.start, fn.end).replaceAll("\r\n", "\n") !== recipe.helper) continue;
+    if (!recipe || sourceText.slice(fn.start, fn.end).replaceAll("\r\n", "\n") !== recipe.helper) continue;
+    call.preset ??= { recipe, args: [] };
+    call.preset.args.push(node);
+    if (!recipe.controls.has(key)) continue;
     const bounded = key === "opacity" || key === "strength" && ["Hit Flash", "Lab Complementary"].includes(recipe.name);
     node.recipe = { label: recipe.name + " · " + key, reset: recipe.controls.get(key),
       ...(bounded ? { min: 0, max: 1, step: 0.01 } : {}) };

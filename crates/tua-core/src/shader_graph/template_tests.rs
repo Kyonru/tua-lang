@@ -140,3 +140,93 @@ fn noise_water_requires_an_independent_image_and_preserves_an_existing_binding()
     )
     .is_err());
 }
+
+#[test]
+fn reset_is_local_preserves_comments_and_skips_connected_controls() {
+    let key = "sample:hit-flash";
+    let initial="vec4 effect(vec4 c, Image t, vec2 v, vec2 sc) {return mix(Texel(t,v), Texel(t, v), 0.25);}";
+    let once = wrap(initial, key, "Texel(t,v)").unwrap();
+    let twice = wrap(&once, key, "Texel(t, v)").unwrap();
+    let custom = twice.replace(
+        "1.0, 1.0, 1.0, 1.0), 0.65",
+        "0.2, /* G */ 0.3, 0.4, 0.5), v.x",
+    );
+    let graph = shader_graph(&custom, None).unwrap();
+    let last = graph
+        .nodes
+        .iter()
+        .rfind(|n| n.callee.is_some() && custom[n.bytes.clone()].starts_with("tuaPresetHitFlash("))
+        .unwrap();
+    let reset = |src| {
+        shader_graph_edit(
+            src,
+            &last.id,
+            GraphAction::Template {
+                mode: "resetPreset",
+                key,
+            },
+            None,
+        )
+    };
+    let patch = reset(&custom).unwrap();
+    let mut result = custom.clone();
+    result.replace_range(patch.bytes, &patch.new_text);
+    assert_eq!(
+        result,
+        custom.replace(
+            "t, v, vec4(0.2, /* G */ 0.3, 0.4, 0.5), v.x",
+            "t, v, vec4(1.0, /* G */ 1.0, 1.0, 1.0), v.x"
+        )
+    );
+    assert!(reset(&custom.replace("return tuaHitFlash", "return  tuaHitFlash")).is_err());
+}
+
+#[test]
+fn noise_texture_override_checks_scope_and_type_before_resetting() {
+    let item = templates()
+        .iter()
+        .find(|t| t.op.id == "sample:texture-noise-water")
+        .unwrap();
+    let src = format!("extern Image clouds;\n{}", item.source);
+    let graph = shader_graph(&src, None).unwrap();
+    let call = graph
+        .nodes
+        .iter()
+        .find(|n| n.callee.is_some() && src[n.bytes.clone()].starts_with(&item.symbol))
+        .unwrap();
+    let change = |name| {
+        let from = &graph
+            .nodes
+            .iter()
+            .find(|n| n.uniform.as_ref().is_some_and(|u| u.name == name))
+            .unwrap()
+            .id;
+        shader_graph_edit(
+            &src,
+            &call.id,
+            GraphAction::PresetImage {
+                key: item.op.id,
+                port: "noisemap",
+                from,
+            },
+            None,
+        )
+    };
+    assert!(change("time").is_err());
+    let patch = change("clouds").unwrap();
+    let mut altered = src.clone();
+    altered.replace_range(patch.bytes, &patch.new_text);
+    assert_eq!(altered, src.replace(", noiseTexture,", ", clouds,"));
+    let patch = shader_graph_edit(
+        &altered,
+        &call.id,
+        GraphAction::Template {
+            mode: "resetPreset",
+            key: item.op.id,
+        },
+        None,
+    )
+    .unwrap();
+    altered.replace_range(patch.bytes, &patch.new_text);
+    assert_eq!(altered, src);
+}

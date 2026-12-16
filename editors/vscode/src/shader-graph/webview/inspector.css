@@ -198,3 +198,17 @@
   #inspector-body :is(.inspect-selection, .inspect-diagnostics, .inspect-draft) { grid-column: 1 / -1; }
   #inspector-body .inspect-selection { padding-block: 8px; }
 }
+
+.preset-field {
+  display: grid;
+  grid-template-columns: minmax(60px, 2fr) minmax(72px, 3fr) auto;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+.preset-field > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-field :is(input, select) { box-sizing: border-box; width: 100%; height: 26px; }
+.preset-field input[type=color] { width: 28px; padding: 2px; cursor: pointer; }
+.preset-field select, .preset-field input:only-of-type { grid-column: 2 / -1; }
+.preset-field select + code { grid-column: 1 / -1; overflow-wrap: anywhere; }

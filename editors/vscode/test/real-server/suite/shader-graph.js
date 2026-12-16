@@ -905,7 +905,46 @@ async function exercisePresets(view, wave, original) {
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
   await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo draft insertion");
-  console.log("SHADER_GRAPH_PRESETS passed preview, stale rejection, replace, named controls, drill, Texel insertion, typed palette drop and undo");
+  await open();
+  const noise = await view.evaluate(`(() => {
+    const input = document.getElementById("preset-search");
+    input.value = "noise texture";
+    input.dispatchEvent(new Event("input"));
+    const preview = document.getElementById("preset-source").textContent;
+    document.getElementById("preset-apply").click();
+    return preview;
+  })()`);
+  const noiseSource = noise.replaceAll("\n", "\r\n");
+  assert(noiseSource.includes("extern Image noiseTexture;"));
+  await waitFor(() => wave.getText() === noiseSource, "noise template with an independent texture");
+  const call = "tuaPresetTextureNoiseWater(image, coords, time, 0.05, 0.05, noiseTexture, 64.0, 65.0)";
+  await clickNode(view, call, "function_call");
+  await view.evaluate(`(() => {
+    if (document.getElementById("inspector").hidden) document.getElementById("details").click();
+    document.getElementById("inspect-tab").click();
+  })()`);
+  const roles = await view.evaluate(`(() => {
+    const field = document.querySelector('.preset-field select[aria-label="Noise texture"]');
+    if (!field) return [];
+    const names = [...field.options].map(o => o.text);
+    field.selectedIndex = names.indexOf("image");
+    field.dispatchEvent(new Event("change"));
+    return names;
+  })()`);
+  assert.deepEqual(roles.sort(), ["image", "noiseTexture"]);
+  const overridden = noiseSource.replace(", noiseTexture,", ", image,");
+  await waitFor(() => wave.getText() === overridden, "override only the noise texture");
+  await clickNode(view, call.replace("noiseTexture", "image"), "function_call");
+  await view.evaluate(`[...document.querySelectorAll("#inspector-body button")].find(b => b.textContent === "Reset instance").click()`);
+  await waitFor(() => wave.getText() === noiseSource, "restore the noise binding");
+  await view.evaluate("document.getElementById('details').click()");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  for (const text of [overridden, noiseSource, original.toString()]) {
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => wave.getText() === text, "undo each preset input edit separately");
+  }
+  await waitFor(() => contains(view, "0.01"), "graph restored after resetting a preset instance");
+  console.log("SHADER_GRAPH_PRESETS passed dirty preview, stale rejection, replace, named controls, drill, Texel wrap, palette drop, stage insertion, draft wiring, texture override, reset and undo");
 }
 
 async function exerciseInspector(view, wave, original) {

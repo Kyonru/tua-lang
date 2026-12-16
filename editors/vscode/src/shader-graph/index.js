@@ -549,7 +549,8 @@ class ShaderGraphDocument {
     const sample = message.type === "sample";
     const stage = message.type === "insertStage" || message.type === "previewStage";
     const replacing = message.type === "preset";
-    const preset = sample || replacing || stage ? this.templates?.find(item => item.op.id === message.preset) : undefined;
+    const instance = message.type === "resetPreset" || message.type === "presetImage";
+    const preset = sample || replacing || stage || instance ? this.templates?.find(item => item.op.id === message.preset) : undefined;
     if (sample && preset?.op.stage !== "pixel" || stage && preset?.op.stage !== "vertex") return;
     if (replacing && this.document.isDirty && !message.confirmed) throw Error("Confirm replacement of unsaved text.");
     if (replacing || stage ? !preset : !node && message.type !== "clear") return;
@@ -571,6 +572,7 @@ class ShaderGraphDocument {
         ...this.params(version), node: node?.id,
         action: chain ? "chain" : sample ? "wrapPreset" : stage ? "insertStage" : replacing ? "replacePreset" : message.type,
         preset: preset?.op.id,
+        port: typeof message.port === "string" ? message.port : undefined,
         text: typeof message.text === "string" ? message.text : undefined,
         from: typeof message.from === "string" ? message.from : undefined,
       };
@@ -623,7 +625,7 @@ class ShaderGraphDocument {
         if (wired && this.document.version === version + 1) {
           this.post(panel, { type: "wireApplied", documentVersion: this.document.version, connectionEnd,
             inserting, preview: message.preview });
-        } else if ((preset || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
+        } else if ((preset && !instance || message.type === "insert" || message.type === "extract") && this.document.version === version + 1) {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)
               + (sample ? patch.newText.lastIndexOf(preset.symbol + "(") : 0),
