@@ -599,7 +599,7 @@ References include [Godot's selection arrangement][godot-editor],
   input, then finish the connection without holding the pointer down.
   Support keyboard use. Escape, a scope change or a stale endpoint must
   clear the mark without edits. Keep the existing direct drag available.
-- [ ] **G10 · Replace operation.** Offer compatible replacements with a
+- [x] **G10 · Replace operation.** Offer compatible replacements with a
   port mapping. Change Sine to Cosine on a shared local. Keep the angle,
   consumers, comments and card position. Refuse a replacement that would
   silently drop an input, output or nondefault value.

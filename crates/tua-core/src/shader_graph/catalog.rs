@@ -46,10 +46,17 @@ pub struct Operation {
     pub love: Option<LoveInput>,
     pub constant: bool,
     pub pure: bool,
+    /// Ordered inputs map by index. Every existing output ID remains valid.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replacements: Vec<&'static str>,
 }
 
 pub fn operations() -> &'static [Operation] {
-    static CATALOG: LazyLock<Vec<Operation>> = LazyLock::new(build);
+    static CATALOG: LazyLock<Vec<Operation>> = LazyLock::new(|| {
+        let mut items = build();
+        super::rewire::configure(&mut items);
+        items
+    });
     &CATALOG
 }
 
@@ -126,6 +133,7 @@ pub(super) fn operation(
         love: None,
         wire_input,
         constant,
+        replacements: vec![],
         pure: !matches!(
             id,
             "sampleTexture"

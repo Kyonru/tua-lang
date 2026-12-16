@@ -235,3 +235,9 @@
 }
 #inspector-body .inspect-notes button { width: 100%; margin-top: 7px; }
 #inspector-body .inspect-notes button:disabled { display: none; }
+
+#inspector .inspect-rewire > :is(button, select) { width: 100%; }
+.inspect-rewire .port-mapping {
+  color: var(--vscode-descriptionForeground); font-size: 12px;
+  line-height: 1.6; overflow-wrap: anywhere;
+}

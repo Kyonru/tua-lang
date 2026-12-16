@@ -16,6 +16,11 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     "    return vec4(a, a, c, 1.0);",
     "}",
   ].join("\n");
+  const samples = [];
+  function capture(expression) {
+    const expected = "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) { return " + expression + "; }";
+    samples.push({ actual: doc.getText(), expected });
+  }
   const file = fixtures.shaderGraphWave;
   await fs.writeFile(file, source);
   const doc = await vscode.workspace.openTextDocument(file);
@@ -38,6 +43,12 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     await activate("#wire-menu[open] > button:last-child");
     assert(await has(marked));
   };
+  async function inspect(label) {
+    await activate('.node[data-label="' + label + '"] strong');
+    if (await has("#inspector[hidden]")) await activate("#details");
+    await frames();
+  }
+  const position = label => run(`return document.querySelector('.node[data-label="${label}"]').closest(".react-flow__node").style.transform`);
   async function history(command, expected, label) {
     await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
@@ -61,13 +72,38 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     const connected = source.replace("sin(uv.x)", "sin(uv.y)");
     await waitFor(() => doc.getText() === connected, "finish marked connection");
     assert(!await has(marked));
+    capture("vec4(sin(uv.y), sin(uv.y), sin(uv.y) - cos(uv.y), 1.0)");
     await history("undo", source, "sin(uv.x)");
     await mark();
     await history("redo", connected, "sin(uv.y)");
     assert(!await has(marked));
     await history("undo", source, "sin(uv.x)");
     console.log("SHADER_MARK passed keyboard completion, Escape, stale source, scope, split undo and redo");
+
+    await inspect("sin(uv.x)");
+    const initial = await position("sin(uv.x)");
+    await activate('[aria-label="Move node right"]');
+    await waitFor(async () => await position("sin(uv.x)") !== initial, "move shared operation");
+    await frames();
+    const moved = await position("sin(uv.x)");
+    await run(`const select = document.querySelector(".inspect-rewire select");
+      select.value = "cos";
+      select.dispatchEvent(new Event("change"));`);
+    assert.match(await run('return document.querySelector(".inspect-rewire").innerText'), /Angle → Angle/);
+    await activate(".replace-operation");
+    const replaced = source.replace("sin(uv.x)", "cos(uv.x)");
+    await waitFor(async () => doc.getText() === replaced && await has('.node[data-label="cos(uv.x)"]')
+      && await position("cos(uv.x)") === moved, "replace shared operation in place");
+    await history("undo", source, "sin(uv.x)");
+    assert.equal(await position("sin(uv.x)"), moved);
+    await history("redo", replaced, "cos(uv.x)");
+    assert.equal(await position("cos(uv.x)"), moved);
+    capture("vec4(cos(uv.x), cos(uv.x), cos(uv.x) - cos(uv.y), 1.0)");
+    await history("undo", source, "sin(uv.x)");
+    console.log("SHADER_REPLACE passed port map, retained position, exact undo and redo");
     assert.equal(await fs.readFile(file, "utf8"), source);
+    const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
+    if (love) require("../../shader-rewire-love")(source, samples, love);
   } finally {
     browser.dispose();
     view.browser.dispose();

@@ -269,9 +269,19 @@ class ShaderGraphDocument {
     // the exact acknowledged source, including if it returns through redo.
     if (this.pendingNotes?.expected === sourceText && !snapshot.incomplete && !snapshot.truncated) {
       const changes = connectedDetails(nodes, this.pendingNotes.notes, this.pendingNotes);
+      // Keep the previous keys for Undo. Only copy offsets after an exact
+      // acknowledged edit with server-proven stable syntax slots.
+      const moved = [];
+      for (const [index, old] of this.pendingNotes.positions) {
+        const key = nodes[index]?.key;
+        if (key && key !== old) moved.push([old, key]);
+      }
       this.pendingNotes = undefined;
-      if (changes.size) {
+      if (changes.size || moved.length) {
         void this.updateLayout(layout => {
+          for (const [old, key] of moved) {
+            if (layout.positions[old]) layout.positions[key] = layout.positions[old];
+          }
           for (const [key, change] of changes) updateDetails(layout, key, change);
           return true;
         }).catch(error => {
@@ -341,15 +351,22 @@ class ShaderGraphDocument {
     const start = this.document.offsetAt(range.start);
     const notes = chain ? draftDetails(chain, this.drafts.items, patch, start)
       : mappedDetails(this.currentNodes, patch) ?? extractedDetails(this.currentNodes, patch, start);
-    const before = notes && this.document.getText();
-    const expected = notes && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
+    const positions = new Map();
+    if (patch.preserveSlots) {
+      this.currentNodes.forEach((node, index) => {
+        if (node.key && this.layout.positions[node.key]) positions.set(index, node.key);
+      });
+    }
+    const track = notes || positions.size;
+    const before = track && this.document.getText();
+    const expected = track && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
     this.applying = true;
     try {
       const workspaceEdit = new vscode.WorkspaceEdit();
       workspaceEdit.replace(this.document.uri, range, patch.newText);
       if (!await vscode.workspace.applyEdit(workspaceEdit)) throw new Error("VS Code rejected the shader edit.");
-      if (notes && this.document.getText() === expected) {
-        this.pendingNotes = { expected, notes, exact: !chain };
+      if (track && this.document.getText() === expected) {
+        this.pendingNotes = { expected, notes: notes || new Map(), positions, exact: !chain };
         if (this.snapshot?.documentVersion === this.document.version) this.publish();
         else this.schedule(0);
       }
@@ -526,7 +543,7 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, undefined, [id]);
       return;
     }
-    if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
+    if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft", "replaceDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
       const focus = message.type === "wireDraft"
@@ -623,7 +640,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "replaceOperation", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
@@ -634,6 +651,7 @@ class ShaderGraphDocument {
         ...this.params(version), node: node?.id,
         action: chain ? "chain" : sample ? "wrapPreset" : stage ? "insertStage" : replacing ? "replacePreset" : message.type,
         preset: preset?.op.id,
+        operation: message.type === "replaceOperation" ? message.operation : undefined,
         port: typeof message.port === "string" ? message.port : undefined,
         text: typeof message.text === "string" ? message.text : undefined,
         from: typeof message.from === "string" ? message.from : undefined,

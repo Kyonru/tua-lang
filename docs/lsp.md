@@ -1063,6 +1063,11 @@ operation ID in `from` and receiving operand ID in `node`. Core checks
 both sites in the same block and returns one patch. A `chain` with
 `insert: true` uses the receiving operand for the root’s open `wireInput`
 and retains its remaining settings and links.
+A catalog entry’s `replacements` lists operation IDs with a complete
+positional input mapping and the same output IDs and types. Pass one in
+`operation` with action `replaceOperation` and the original `node`. Core
+rechecks the typed operation in the proposed snapshot before returning
+a single token patch with `preserveSlots`.
 On a blank document, `startFragment` proposes a pass-through pixel stage.
 A single-result draft in a `chain` can request a local with `resultName`.
 The planner emits the declaration before the consumer and shares it across

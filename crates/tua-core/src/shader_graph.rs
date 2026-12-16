@@ -31,6 +31,7 @@ mod recipes;
 mod templates;
 pub use templates::templates;
 mod removal;
+mod rewire;
 mod wires;
 pub use palette::{Function, Operand};
 pub use ports::{Builtin, Uniform};
@@ -130,6 +131,7 @@ pub enum GraphAction<'a> {
     Insert(&'a str),
     InsertWire(&'a str),
     MoveWire(&'a str),
+    ReplaceOperation(&'a str),
     Extract(&'a str),
     Unlink,
     InlineMacro,
@@ -390,6 +392,7 @@ pub fn shader_graph_edit(
         }
         GraphAction::Insert(item) => return palette::insert(source, &graph, node, item),
         GraphAction::InsertWire(item) => return chain::insert_on_wire(source, &graph, node, item),
+        GraphAction::ReplaceOperation(to) => return rewire::replace(source, &graph, node, to),
         GraphAction::MoveWire(from) => return chain::move_on_wire(source, &graph, node, from),
         GraphAction::Extract(name) => return palette::extract(source, &graph, node, name),
         GraphAction::Link(from) => return wires::link(source, &graph, node, from),

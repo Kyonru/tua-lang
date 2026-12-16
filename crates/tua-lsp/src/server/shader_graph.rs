@@ -130,6 +130,7 @@ impl LspServer {
                 }
                 Some("preset") => text("text").map(GraphAction::Preset),
                 Some("insert") => text("text").map(GraphAction::Insert),
+                Some("replaceOperation") => text("operation").map(GraphAction::ReplaceOperation),
                 Some("moveWire") => text("from").map(GraphAction::MoveWire),
                 Some("insertWire") => text("text").map(GraphAction::InsertWire),
                 Some("extract") => text("text").map(GraphAction::Extract),

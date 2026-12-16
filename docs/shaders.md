@@ -319,6 +319,16 @@ of that output. It also lets you rename the pair or **Show continuous wire**.
 Restoring a wire brings back its bend. Two wires can share a label. Tua
 follows the projected ports, even across functions with identical labels.
 
+### Rewire an operation
+
+Select a calculation and open **Inspector → Rewire**. Choose a replacement,
+review how each input and output maps, then click **Replace operation**.
+For example, replace Sine on a shared local with Cosine. Only the function
+name changes. The angle, comments, consumers and saved position stay in
+place. Drafts also keep their wires and values, including defaults hidden
+under a connection. Choices require matching typed ports and preserve
+operator precedence. If Tua cannot prove the edit, use GLSL source.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

@@ -446,6 +446,37 @@ function variableEditor({ kind, name, target }, actions) {
   return group;
 }
 
+function wiring(entry, actions) {
+  const { node } = entry;
+  const op = operations.get(node.op?.id || node.socket?.operation);
+  const items = [];
+  if (op?.replacements?.length) {
+    const choices = make("select");
+    choices.setAttribute("aria-label", "Replacement operation");
+    for (const id of op.replacements) choices.add(new Option(operations.get(id).title, id));
+    const mapping = make("div", undefined, "port-mapping");
+    mapping.setAttribute("aria-live", "polite");
+    choices.onchange = () => {
+      const next = operations.get(choices.value);
+      mapping.replaceChildren(...["inputs", "outputs"].flatMap(direction =>
+        op[direction].map((port, i) => make("div",
+          (direction === "inputs" ? "In · " : "Out · ") + port.label + " → " + next[direction][i].label + " · " + port.type))));
+    };
+    choices.onchange();
+    const apply = button("Replace operation", () => {
+      const data = { operation: choices.value };
+      if (node.op) actions.change("replaceDraft", data);
+      else actions.send("replaceOperation", data);
+    });
+    apply.className = "replace-operation";
+    items.push(choices, mapping, apply);
+  }
+  if (!items.length) return;
+  const group = section("Rewire", ...items);
+  group.className = "inspect-rewire";
+  return group;
+}
+
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
   if (!entry) {
@@ -478,8 +509,15 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (variable) {
     retain(".inspect-rename", [variable.kind, variable.name, variable.target?.id], () => variableEditor(variable, actions));
   }
+  function appendWiring() {
+    if (canConnect) {
+      const tools = wiring(entry, actions);
+      if (tools) retain(".inspect-rewire", [node.op?.id, controls.epoch], () => tools);
+    }
+  }
   if (node.op) {
     items.push(...draftSections(node, controls.documentVersion, pending, canConnect, actions));
+    appendWiring();
     mount();
     return;
   }
@@ -534,6 +572,7 @@ function drawInspector(entry, controls, draft, pending, actions) {
     const ports = connections(entry, actions);
     if (ports) items.push(ports);
   }
+  appendWiring();
   if (!pending && controls.canSaveLayout && node.key) items.push(layoutSection(node, controls, actions.send));
   mount();
 }

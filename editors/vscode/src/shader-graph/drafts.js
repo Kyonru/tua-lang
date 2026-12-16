@@ -63,6 +63,20 @@ function draftMove(cards, card, op, version) {
   return { input, consumers, blocked };
 }
 
+// Remap from the original snapshot. Remember the old default even under
+// a connected wire so disconnecting later restores the same value.
+function remapInputs(card, source, target) {
+  const values = {};
+  const links = {};
+  for (const [index, port] of source.entries()) {
+    const next = target[index];
+    if (card.links[port.id]) links[next.id] = card.links[port.id];
+    const value = card.values[port.id] ?? port.default;
+    if (value !== next.default || Object.hasOwn(card.values, port.id)) values[next.id] = value;
+  }
+  Object.assign(card, { links, values });
+}
+
 class Drafts {
   constructor() {
     this.items = new Map();
@@ -121,6 +135,13 @@ class Drafts {
           throw Error("That draft result name is already in use.");
         }
         card.resultName = name || undefined;
+        break;
+      }
+      case "replaceDraft": {
+        const next = this.catalog.get(message.operation);
+        if (!next || !op.replacements?.includes(next.id)) throw Error("Choose a compatible replacement.");
+        remapInputs(card, op.inputs, next.inputs);
+        card.operation = next.id;
         break;
       }
       case "editDraft":
