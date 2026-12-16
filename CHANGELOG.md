@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep a new Inline Macro Here preview active if an older dialog finishes closing after a shader edit.
+
 - Preview and transfer selected Shader Graph consumers together. An invalid input stops the entire edit.
 
 - Swap two compatible shader inputs in one edit, with guards for expressions that may have side effects.

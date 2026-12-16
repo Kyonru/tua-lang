@@ -1022,7 +1022,12 @@ focusSelection.onclick = () => {
   if (palette.makeRoom()) requestAnimationFrame(() => requestAnimationFrame(canvas.focusSelection));
   else canvas.focusSelection();
 };
-preview.addEventListener("close", () => send(preview.returnValue === "apply" ? "confirmMacro" : "cancelMacro"));
+// A native close event is queued and can arrive after another preview
+// has opened. Resolve only the explicit action on the current dialog.
+preview.addEventListener("submit", event => {
+  send(event.submitter?.value === "apply" ? "confirmMacro" : "cancelMacro", { token: preview.dataset.token });
+});
+preview.addEventListener("cancel", () => send("cancelMacro", { token: preview.dataset.token }));
 
 window.addEventListener("message", ({ data }) => {
   switch (data.type) {
@@ -1141,6 +1146,8 @@ window.addEventListener("message", ({ data }) => {
       }
       break;
     case "macroPreview":
+      if (pending || data.documentVersion !== controls.documentVersion) break;
+      preview.dataset.token = data.token;
       document.getElementById("patch").replaceChildren(
         make("h3", "Invocation"), make("pre", data.oldText), make("h3", "Expansion"), make("pre", data.newText));
       if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }

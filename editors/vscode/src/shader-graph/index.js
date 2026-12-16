@@ -436,8 +436,8 @@ class ShaderGraphDocument {
     }
     if (message.type === "confirmMacro") {
       const preview = state.preview;
+      if (!preview || preview.token !== message.token) return;
       state.preview = undefined;
-      if (!preview) return;
       const { patch, params, client } = preview;
       if (this.document.version !== patch.documentVersion || client !== this.getClient()) {
         throw new Error("The shader changed. Preview the expansion again.");
@@ -451,7 +451,7 @@ class ShaderGraphDocument {
       return;
     }
     if (message.type === "cancelMacro") {
-      state.preview = undefined;
+      if (state.preview?.token === message.token) state.preview = undefined;
       return;
     }
     if (message.type === "cancelRemoval") {
@@ -687,8 +687,10 @@ class ShaderGraphDocument {
         state.bridge = { token, patch, client, chain, epoch: message.epoch };
         this.post(panel, { type: "bridgePreview", token, oldText: patch.oldText, newText: patch.newText, documentVersion: version });
       } else if (message.type === "inlineMacro") {
-        state.preview = { patch, params, client };
-        this.post(panel, { type: "macroPreview", oldText: patch.oldText, newText: patch.newText });
+        const token = randomBytes(12).toString("hex");
+        state.preview = { patch, params, client, token };
+        this.post(panel, { type: "macroPreview", token, documentVersion: version,
+          oldText: patch.oldText, newText: patch.newText });
       } else {
         // A chain can insert declarations before the destination. The
         // beginning of its patch is not the socket the user dropped on.

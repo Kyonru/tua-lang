@@ -1672,6 +1672,8 @@ async function verifyShaderGraph(fixtures) {
     await view.evaluate("Array.from(document.querySelectorAll('#inspector button')).find(button => button.textContent === 'Check Inline Macro').click()");
     await waitFor(() => view.evaluate("document.getElementById('preview').open"), "current macro patch confirmation");
     assert(await view.evaluate("document.getElementById('patch').textContent.includes('0.012')"));
+    // The previous preview's queued close must not cancel this expansion.
+    await view.evaluate("document.getElementById('preview').dispatchEvent(new Event('close'))");
     await view.evaluate("document.querySelector('#preview button[value=apply]').click()");
     await waitFor(() => !macro.getText().includes(selected), "single-invocation macro patch applied");
     assert(macro.getText().startsWith("#define WAVE_GAIN(x) ((x) * 0.012)"));
