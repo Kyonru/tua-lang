@@ -2,6 +2,7 @@
 
 // Fixed port coordinates allow offscreen wires to render before the card mounts.
 const { sourceOutputs, vectorChannels } = require("../drafts");
+const { arrangeCalculations } = require("./calculation-layout");
 const { parameterOutputs } = require("./shader-parameters");
 const { declarationName } = require("./values");
 const { templates } = require("../presets");
@@ -662,6 +663,11 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     entry.origin = target ? inputPosition([...flowNodes, card(operand)], target, input, entry.height, true)
       : { x: -width, y: next };
     flowNodes.push(card(entry));
+  }
+  // Small expressions and focused helpers keep their existing tree layout.
+  if (!syntax && !vertical && flowNodes.some(item => item.data.boundary === "pixel" || item.data.boundary === "vertex")
+      && flowNodes.filter(item => item.data.resultName).length >= 4) {
+    arrangeCalculations(flowNodes, edges);
   }
   flowNodes.forEach((item, index) => { item.data.index = index; });
   return { nodes: flowNodes, edges };

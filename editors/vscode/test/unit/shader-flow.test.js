@@ -1831,3 +1831,28 @@ test("a grouped return keeps the fragment output without a redundant effect card
   assert.equal(compact.nodes[0].data.boundary, "pixel");
   assert.equal(projectFlow({ ...graph, syntax: true }).nodes.length, nodes.length);
 });
+
+test("shared calculations fit in columns, follow port order and keep manual offsets", () => {
+  const { arrangeCalculations } = require("../../src/shader-graph/webview/calculation-layout");
+  const cards = ["uv", "p", "water", "sky", "color"].map(id => ({
+    id, width: 176, height: id === "water" ? 232 : 110,
+    handles: [{ type: "target", id: "top", y: 60 }, { type: "target", id: "bottom", y: 90 }],
+    position: { x: id === "p" ? 24 : 0, y: 4900 }, data: { origin: { x: 0, y: 4900 } },
+  }));
+  const edges = [
+    ["uv", "p"], ["uv", "water"], ["p", "sky"], ["p", "water"],
+    ["water", "color", "bottom"], ["sky", "color", "top"],
+  ].map(([source, target, targetHandle]) => ({ source, target, targetHandle }));
+  arrangeCalculations(cards, edges);
+  const { uv, p, water, sky, color } = Object.fromEntries(cards.map(c => [c.id, c]));
+  assert(uv.position.x < p.position.x && p.position.x < sky.position.x && sky.position.x < color.position.x);
+  assert.equal(p.position.x - p.data.origin.x, 24);
+  assert.equal(sky.position.x, water.position.x);
+  assert(sky.position.y + sky.height < water.position.y);
+  assert(cards.every(card => Math.abs(card.position.y) < 240));
+  const first = structuredClone(cards);
+  arrangeCalculations(cards, edges);
+  assert.deepEqual(cards, first);
+  arrangeCalculations(cards, [...edges, { source: "color", target: "uv" }]);
+  assert.deepEqual(cards, first);
+});

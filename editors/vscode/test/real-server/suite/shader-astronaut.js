@@ -197,7 +197,22 @@ module.exports = async function astronaut(fixtures, { graphViews, openReference,
       if (!document.querySelector("#inspector").hidden) document.querySelector("#details").click();
       if (!document.querySelector("#palette").hidden) document.querySelector("#close-palette").click();
     });
+    // Give the graph a predictable width before fitting in the split.
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
+    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await vscode.commands.executeCommand("vscode.setEditorLayout", {
+      orientation: 0, groups: [{ size: 0.28 }, { size: 0.72 }],
+    });
+    await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
     await click("#fit");
+    await waitFor(() => run(() => {
+      const pane = document.querySelector(".react-flow").getBoundingClientRect();
+      return [...document.querySelectorAll(".node")].every(card => {
+        const box = card.getBoundingClientRect();
+        return box.top >= pane.top && box.left >= pane.left && box.bottom <= pane.bottom && box.right <= pane.right;
+      });
+    }), "every calculation fits in the split");
     if (process.env.TUA_TEST_SHADER_SCREENSHOT) await captureEvidence(doc);
     assert.equal(before.outputs, 1);
     assert.deepEqual(before.orphan, []);
@@ -230,6 +245,22 @@ module.exports = async function astronaut(fixtures, { graphViews, openReference,
     await vscode.commands.executeCommand("undo");
     await waitFor(() => reopened.getText() === shader, "undo one result rename");
     await waitFor(async () => (await inspect()).names.includes("p"), "restored p on the calculation");
+    // An independently written shader has fewer parentheses and a different
+    // declaration order. Its p, reflected, sky and reflection must route too.
+    view.browser.dispose();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const original = path.join(path.dirname(doc.uri.fsPath), "original.glsl");
+    await fs.copyFile(path.join(path.dirname(example), "preset-layers.glsl"), original);
+    const source = await vscode.workspace.openTextDocument(original);
+    await vscode.window.showTextDocument(source);
+    await vscode.commands.executeCommand("tua.openShaderGraph");
+    [view] = await graphViews("vec2(0.5, 0.39)");
+    const referenceGraph = await inspect();
+    assert.deepEqual(referenceGraph.ports, before.ports);
+    assert.deepEqual(referenceGraph.orphan, []);
+    assert.deepEqual(referenceGraph.names, before.names);
+    assert.equal(referenceGraph.outputs, 1);
+    assert.equal(source.isDirty, false);
     if (process.env.TUA_TEST_ASTRONAUT_OUTPUT) await fs.writeFile(process.env.TUA_TEST_ASTRONAUT_OUTPUT, shader);
     console.log("SHADER_ASTRONAUT", steps.length, "palette cards produced", shader.length, "bytes");
   } catch (error) {
