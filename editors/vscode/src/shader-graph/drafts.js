@@ -154,7 +154,7 @@ class Drafts {
     const port = op?.inputs.find(p => p.id === input);
     const source = this.items.get(from);
     const authored = nodes.find(n => n.id === from);
-    const outputs = source ? this.catalog.get(source.operation).outputs : sourceOutputs(authored, this.catalog);
+    const outputs = source ? draftOutputs(this.catalog.get(source.operation)) : sourceOutputs(authored, this.catalog);
     const type = outputs.find(p => p.id === output)?.type;
     if (!port || op.constant || type !== port.type) throw Error("Choose a matching socket.");
     const trace = this.constraints(nodes, documentVersion);
@@ -312,15 +312,28 @@ class Drafts {
 
 function sourceOutputs(node, catalog) {
   if (catalog && node?.socket?.love) return catalog.get(node.socket.love[0])?.outputs || [];
-  if (node?.results?.length) return node.results.map((port, i) => ({
+  if (node?.results?.length > 1 || node?.results?.length && !node.socket) return node.results.map((port, i) => ({
     id: i ? "result" + i : "out", type: port.type, label: port.label,
   }));
   const type = node?.socket?.type || node?.uniform?.type || node?.wire?.scalar;
   if (!type) return [];
-  const ports = [{ id: "out", type: type === "number" ? "float" : type }];
+  const ports = [{ id: "out", type: type === "number" ? "float" : type, ...(node.results?.length ? { label: node.results[0].label } : {}) }];
   const channels = { vec2: ["x", "y", "xy", "yx"], vec3: ["x", "y", "z", "r", "g", "b"], vec4: ["r", "g", "b", "a", "rgb"] };
   for (const id of channels[type] || []) ports.push({ id, label: id.toUpperCase(), type: id.length === 1 ? "float" : "vec" + id.length });
   return ports;
 }
 
-module.exports = { Drafts, draftMove, floatValue, draftValue, displayValue, sourceOutputs };
+// Preserve the primary output and the catalog's explicit multi-result
+// signatures. A single vector can also feed a component directly.
+function draftOutputs(op) {
+  const [port] = op.outputs;
+  if (op.love || op.outputs.length !== 1 || !/^vec[234]$/.test(port.type)) return op.outputs;
+  return [port, ...vectorChannels(port.type)];
+}
+
+function vectorChannels(type) {
+  return sourceOutputs({ socket: { type } }).slice(1)
+    .filter(p => p.type === "float" && (type !== "vec3" || "xyz".includes(p.id)) || p.id === "rgb");
+}
+
+module.exports = { draftOutputs, vectorChannels, Drafts, draftMove, floatValue, draftValue, displayValue, sourceOutputs };

@@ -1781,3 +1781,21 @@ test("a parenthesized vector calculation owns the whole value and both component
   delete nodes[8].socket.flow;
   assert(projectFlow(graph).nodes.some(n => n.id === "x"));
 });
+
+test("draft vector components are typed connections and do not change the operation signature", () => {
+  const { Drafts, draftOutputs } = require("../../src/shader-graph/drafts");
+  const wave = { id: "sample:wave", stage: "pixel", inputs: [], outputs: [{ id: "out", type: "vec4" }] };
+  const rgba = { id: "rgba", stage: "any", inputs: [{ id: "rgb", type: "vec3" }, { id: "alpha", type: "float" }], outputs: wave.outputs };
+  const drafts = new Drafts();
+  drafts.configure([wave, rgba]);
+  const place = operation => drafts.change({ type: "place", operation, x: 0, y: 0 });
+  const from = place(wave.id);
+  const target = place(rgba.id);
+  const link = (output, input) => drafts.wire({ from, output, target, input, epoch: drafts.epoch }, []);
+  assert.deepEqual(draftOutputs(wave).map(p => p.id), ["out", "r", "g", "b", "a", "rgb"]);
+  assert.equal(wave.outputs.length, 1);
+  assert.throws(() => link("rgb", "alpha"));
+  link("rgb", "rgb");
+  link("a", "alpha");
+  assert.deepEqual(drafts.items.get(target).links, { rgb: { from, output: "rgb" }, alpha: { from, output: "a" } });
+});

@@ -216,6 +216,8 @@ fn build() -> Vec<Operation> {
     add("divideVec3", "Divide Vec3", "Vector", "any", "A:vec3,B:vec3=1.0", "XYZ:vec3");
     add("divideVec4", "Divide Vec4", "Vector", "any", "A:vec4,B:vec4=1.0", "RGBA:vec4");
     add("crossVec3", "Cross Vec3", "Vector", "any", "A:vec3,B:vec3", "XYZ:vec3");
+    add("lerpVec3", "Lerp Vec3", "Vector", "any", "A:vec3,B:vec3,T", "XYZ:vec3");
+    add("rgba", "RGB + Alpha", "Vector", "any", "RGB:vec3,Alpha:float=1.0", "RGBA:vec4");
     add("lerpVec4", "Lerp Vec4", "Vector", "any", "A:vec4,B:vec4,T", "RGBA:vec4");
     add("scaleVec2", "Scale Vec2", "Vector", "any", "XY:vec2,Scale:float=1.0", "XY:vec2");
     add("scaleVec3", "Scale Vec3", "Vector", "any", "XYZ:vec3,Scale:float=1.0", "XYZ:vec3");

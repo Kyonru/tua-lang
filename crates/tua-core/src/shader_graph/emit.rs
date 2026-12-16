@@ -22,7 +22,7 @@ impl Operation {
                 a().clone()
             }
             "vec2Constant" | "vec3Constant" | "vec4Constant" | "combine2" | "combine3"
-            | "combine4" | "combineRGB" => format!("{}({})", self.outputs[0].ty, join()),
+            | "combine4" | "combineRGB" | "rgba" => format!("{}({})", self.outputs[0].ty, join()),
             "negate" => format!("(-({}))", a()),
             "oneMinus" => format!("(1.0 - {})", a()),
             "saturate" => format!("clamp({}, 0.0, 1.0)", a()),
@@ -41,7 +41,7 @@ impl Operation {
             "normalize" => format!("vec4(normalize({0}.rgb), {0}.a)", a()),
             "dot" => format!("dot({}.rgb, {}.rgb)", a(), b()),
             "length" => format!("length({}.rgb)", a()),
-            "lerpVec4" => format!("mix({})", join()),
+            "lerpVec3" | "lerpVec4" => format!("mix({})", join()),
             "lengthVec2" | "normalizeVec2" | "distanceVec2" | "dotVec2" | "crossVec3" => {
                 format!("{}({})", self.id.split("Vec").next().unwrap(), join())
             }

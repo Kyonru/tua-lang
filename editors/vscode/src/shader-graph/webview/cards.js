@@ -1,11 +1,12 @@
 "use strict";
 
+const { draftOutputs } = require("../drafts");
 const operations = new Map();
 const { width, portY, freePosition } = require("./projection");
 
 function draftHeight(op) {
   const color = op.id === "vec3Constant" || op.id === "vec4Constant";
-  return (color ? 140 : 110) + (Math.max(1, op.inputs.length, op.outputs.length) - 1) * 26;
+  return (color ? 140 : 110) + (Math.max(1, op.inputs.length, draftOutputs(op).length) - 1) * 26;
 }
 
 function wirePosition(items, drop, op, port, top, bottom) {
@@ -20,7 +21,8 @@ function wirePosition(items, drop, op, port, top, bottom) {
 }
 
 function draftNode(card, index, documentVersion) {
-  const op = operations.get(card.operation);
+  const recipe = operations.get(card.operation);
+  const op = { ...recipe, outputs: draftOutputs(recipe) };
   const node = { ...card, kind: "draft", label: op.title, op };
   const color = op.id === "vec3Constant" || op.id === "vec4Constant";
   const height = draftHeight(op);

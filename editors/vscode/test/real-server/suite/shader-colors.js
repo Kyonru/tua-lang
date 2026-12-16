@@ -92,7 +92,8 @@ async function checkOperations(view, wave, original, browser, frames, batch, nod
         const card = [...document.querySelectorAll(".node:not(.draft)")].find(n => n.querySelector("strong")?.textContent === title);
         return card?.dataset.family === family && card.querySelectorAll(".source.connectable").length === count
           && (!edited || edited.vector || card.querySelector(".scalar")?.value === "0.375");
-      }, title, edited, ports.length, family), title + " reopened typed ports");
+      }, title, edited, ports.length === 1 ? ({ vec2: 3, vec3: 4, vec4: 6 }[type] || 1) : ports.length, family),
+      title + " reopened typed ports");
       const layout = await run(title => {
         const nodes = [...document.querySelectorAll(".node")];
         const card = nodes.find(n => n.querySelector("strong")?.textContent === title);

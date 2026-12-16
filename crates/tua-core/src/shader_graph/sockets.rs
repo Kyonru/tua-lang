@@ -14,6 +14,10 @@ pub struct Socket {
     pub statement: usize,
     pub input: bool,
     pub binding: Option<usize>,
+    /// Name token of a single initialized declaration. Its result may be
+    /// read later even when moving the call itself would be unsafe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<usize>,
     /// Stable producer and channel for compact display. A lexical binding
     /// alone does not prove that the value is still the initializer.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,6 +172,7 @@ pub(super) fn annotate(
                             statement: n.bytes.start,
                             input: false,
                             binding: None,
+                            local: None,
                             flow: None,
                             love: None,
                             boundary: false,
@@ -310,6 +315,21 @@ pub(super) fn annotate(
             statement,
             input,
             binding,
+            local: match children[parent].as_slice() {
+                [decl, name, init]
+                    if parent_kind == "declarator"
+                        && *init == i
+                        && nodes[*name].kind == "identifier"
+                        && self::ty(text(&nodes[*decl])) == Some(ty)
+                        && nodes[i]
+                            .parent
+                            .and_then(|p| nodes[p].parent)
+                            .is_some_and(|list| children[list].len() == 1) =>
+                {
+                    Some(*name)
+                }
+                _ => None,
+            },
             flow: None,
             love,
             boundary,
@@ -481,7 +501,11 @@ fn stable_sources(
             continue;
         };
         // Helper ports have their own per-output, statement-sensitive edges.
-        if !nodes[producer].results.is_empty() {
+        if !nodes[producer].results.is_empty()
+            && (channel == "out"
+                || nodes[producer].results.len() != 1
+                || node.result_source != Some((producer, 0)))
+        {
             continue;
         }
         if let Some(s) = nodes[producer].socket {

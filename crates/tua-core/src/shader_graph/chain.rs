@@ -310,7 +310,7 @@ impl Planner<'_> {
         if let Some(name) = self.cache.get(&n.id) {
             return Ok((from.ty, name.clone()));
         }
-        if !from.input
+        if (!from.input && from.local.is_none())
             || self
                 .replacements
                 .iter()
@@ -363,7 +363,8 @@ impl Planner<'_> {
             .find(|(_, n)| n.id == edge.from && !n.results.is_empty())
         {
             let origin = call.socket.ok_or("Choose a typed helper call.")?;
-            let index = if edge.output == "out" {
+            let lane = call.results.len() == 1 && edge.output != "out";
+            let index = if edge.output == "out" || lane {
                 0
             } else {
                 edge.output
@@ -386,10 +387,17 @@ impl Planner<'_> {
                 return Err("Choose a later consumer of an unchanged helper result.");
             }
             self.visiting.remove(&edge.from);
-            return Ok((
-                sockets::ty(&result.ty).ok_or("Unsupported result type.")?,
-                result.name.clone(),
-            ));
+            return if lane {
+                Ok((
+                    channel(&result.ty, &edge.output)?,
+                    format!("{}.{}", result.name, edge.output),
+                ))
+            } else {
+                Ok((
+                    sockets::ty(&result.ty).ok_or("Unsupported result type.")?,
+                    result.name.clone(),
+                ))
+            };
         }
         let (ty, mut value) = if let Some(draft) = chain.nodes.iter().find(|d| d.id == edge.from) {
             let op = operations()
@@ -397,11 +405,19 @@ impl Planner<'_> {
                 .find(|op| op.id == draft.operation)
                 .or_else(|| templates::operation(&draft.operation))
                 .ok_or("Unknown shader operation.")?;
+            // A channel selects a lane of the single computed value.
+            // Multi-result operations have their own explicit port IDs.
+            let single = op.outputs.len() == 1 && op.love.is_none();
             let output = op
                 .outputs
                 .iter()
-                .find(|o| o.id == edge.output)
+                .find(|o| single || o.id == edge.output)
                 .ok_or("Unknown output socket.")?;
+            let selected = if single {
+                channel(output.ty, &edge.output)?
+            } else {
+                output.ty
+            };
             if op.stage != "any" && op.stage != self.stage {
                 return Err("This operation is unavailable in this shader stage.");
             }
@@ -420,6 +436,7 @@ impl Planner<'_> {
                 let mut expr = self.evaluate(chain, draft, op, depth)?;
                 if !self.results.contains_key(&draft.id)
                     && (op.outputs.len() > 1
+                        || single && edge.output != "out" && !op.inputs.is_empty()
                         || self.uses.get(&draft.id).copied().unwrap_or(0) > 1
                             && output.ty != "Image")
                 {
@@ -437,7 +454,7 @@ impl Planner<'_> {
                 self.visiting.remove(&edge.from);
                 return Ok((output.ty, results[&output.id].clone()));
             }
-            (output.ty, value)
+            (selected, value)
         } else {
             if let Some((id, _)) = self
                 .graph

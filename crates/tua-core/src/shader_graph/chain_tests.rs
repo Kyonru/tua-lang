@@ -904,3 +904,31 @@ fn remap_preserves_the_signed_span_and_guards_only_equal_bounds() {
 
 #[path = "template_tests.rs"]
 mod templates;
+
+#[test]
+fn draft_components_share_the_vector_before_selecting_lanes() {
+    let src = "vec4 effect(vec4 tint, Image image, vec2 uv, vec2 sc) { return vec4(1.0); }";
+    let chain = json!({"root":{"from":"draft-result","output":"out"},"nodes":[
+        {"id":"draft-sample","operation":"sample:wave"},
+        {"id":"draft-result","operation":"rgba","links":{
+            "rgb":{"from":"draft-sample","output":"rgb"},
+            "alpha":{"from":"draft-sample","output":"a"}
+        }}
+    ]});
+    let changed = apply(src, "vec4(1.0)", chain).unwrap();
+    assert!(changed.contains("vec4 tuaWire1 = tuaPresetWave("));
+    assert!(changed.contains("return vec4(tuaWire1.rgb, tuaWire1.a);"));
+    let graph = shader_graph(&changed, None).unwrap();
+    for part in ["rgb", "a"] {
+        let read = graph
+            .nodes
+            .iter()
+            .find(|n| changed[n.bytes.clone()] == format!("tuaWire1.{part}"))
+            .unwrap();
+        let (producer, lane) = read.socket.unwrap().flow.unwrap();
+        assert_eq!(lane, part);
+        assert!(graph.nodes[producer].socket.unwrap().local.is_some());
+    }
+    assert!(apply(src, "1.0", single("subtractVec2", "z")).is_err());
+    assert!(apply(src, "1.0", single("subtractVec2", "x")).is_ok());
+}

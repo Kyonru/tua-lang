@@ -1,7 +1,7 @@
 "use strict";
 
 // Fixed port coordinates allow offscreen wires to render before the card mounts.
-const { sourceOutputs } = require("../drafts");
+const { sourceOutputs, vectorChannels } = require("../drafts");
 const { parameterOutputs } = require("./shader-parameters");
 const { declarationName } = require("./values");
 const { templates } = require("../presets");
@@ -554,13 +554,21 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     }
   }
   for (const entry of visible) {
-    if (!entry.love && !entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
-    entry.outputs = entry.coordinate ? parameterOutputs(entry.node) : entry.love?.outputs || sourceOutputs(entry.outputSource || entry.node);
+    if (entry.omit || entry.reference || entry.inline) continue;
+    const source = entry.outputSource || entry.node;
+    const type = source.socket?.type || source.uniform?.type;
+    const vector = !syntax && !entry.love && !entry.coordinate && !entry.split && !(entry.node.results?.length > 1)
+      && (source.socket?.input || source.socket?.local != null || source.uniform || source.kind === "parameter_declaration")
+      && /^vec[234]$/.test(type);
+    if (vector) {
+      entry.outputs = [{ id: "out", type, label: entry.outputLabel || type }, ...vectorChannels(type)];
+    } else if (!entry.love && !entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
+    entry.outputs ??= entry.coordinate ? parameterOutputs(entry.node) : entry.love?.outputs || sourceOutputs(entry.outputSource || entry.node);
     if (entry.rgb) entry.outputs.push({ id: "rgb", label: "RGB", type: "vec3" });
     if (entry.split || entry.coordinate) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
-    entry.height = Math.max(entry.height, channelHeight(entry.outputs.length));
+    entry.height = Math.max(entry.height, channelHeight(entry.outputs.length) + (entry.hasColor ? 30 : 0));
   }
   // A later consumer can move a call left after its own inputs were
   // visited. Propagate the final column back through its named inputs.
