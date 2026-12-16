@@ -120,6 +120,44 @@ async function reopenOperations(client, root, operations, batch, expected) {
   console.log(batch, "reopened", checked, "saved results with the selected channel and type");
 }
 
+async function checkOverlap(client, textDocument, wave) {
+  const source = require("./shader-stress")(wave);
+  const timings = [];
+  let superseded = 0;
+  let version = 1;
+  for (let run = 0; run < 12; run++) {
+    const requests = [];
+    for (let i = 0; i < 20; i++) {
+      version++;
+      const text = source.replace("0.01", "0." + (700 + i));
+      client.notify("textDocument/didChange", {
+        textDocument: { ...textDocument, version }, contentChanges: [{ text }],
+      });
+      requests.push(client.request("tua/shaderGraph", { textDocument, documentVersion: version }));
+    }
+    const start = performance.now();
+    const responses = await Promise.allSettled(requests);
+    timings.push(performance.now() - start);
+    for (const [i, result] of responses.entries()) {
+      if (result.status === "rejected") {
+        assert([-32800, -32801].includes(result.reason.code) && i !== 19, result.reason.message);
+        superseded++;
+      } else assert.equal(result.value.documentVersion, version - 19 + i);
+    }
+    const latest = responses.at(-1).value;
+    assert(!latest.incomplete && !latest.truncated && latest.nodes.length >= 1000);
+    const amplitude = latest.nodes.find(n => n.numeric && n.range.start.line === 5
+      && n.range.start.character === wave.split("\n")[5].indexOf("0.01"));
+    const edit = documentVersion => client.request("tua/shaderGraphEdit", {
+      textDocument, documentVersion, node: amplitude.id, action: "replace", text: "0.5",
+    });
+    await assert.rejects(edit(version - 1), { code: -32801 });
+    assert.equal((await edit(version)).oldText, "0.719");
+  }
+  timings.sort((a, b) => a - b);
+  console.log("SHADER_OVERLAP", JSON.stringify({ version, superseded, median: (timings[5] + timings[6]) / 2, p95: timings[11] }));
+}
+
 async function run() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-catalog-"));
   const client = new LspClient(path.resolve(process.argv[2] || "target/release/tua"), root);
@@ -158,6 +196,8 @@ async function run() {
       const patch = await chain(vertex ? "matVecMul" : "sampleTexture");
       assert.equal(patch.newText, vertex ? "(transform_projection * vertex_position)" : "Texel(texture, texture_coords)");
     }
+    const wave = fs.readFileSync(path.resolve(__dirname, "../../../examples/features/src/assets/wave.glsl"), "utf8");
+    await checkOverlap(client, textDocument, wave);
     assert.equal(fs.readFileSync(file, "utf8"), source);
     console.log("M2 stage returns accepted their own bindings and refused the opposite stage and wrong type");
   } finally {

@@ -1680,4 +1680,4 @@ async function verifyShaderGraph(fixtures) {
   console.log("SHADER_GRAPH_INSTALLED passed inline values, wire fan-out, disconnect, stale drafts, Luau resolution, wave round trip, two splits, undo/redo, recovery, navigation, diagnostics, layout, and confirmation");
 }
 
-module.exports = { verifyShaderGraph, graphViews, openReference, captureEvidence };
+module.exports = { verifyShaderGraph, graphViews, openReference, captureEvidence, clickNode, replace };
