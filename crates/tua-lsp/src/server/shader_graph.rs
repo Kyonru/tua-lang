@@ -152,6 +152,9 @@ impl LspServer {
                     "oldText": &source[edit.bytes],
                     "newText": edit.new_text
                 });
+                if !edit.detached_nodes.is_empty() {
+                    result["detachedNodes"] = json!(edit.detached_nodes);
+                }
                 if !edit.extracted_ranges.is_empty() {
                     let replacement = Positions::new(&edit.new_text);
                     result["extractedRanges"] = edit

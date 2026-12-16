@@ -299,11 +299,22 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
     const [extracted] = await graphViews("signalA(x)");
+    let independent;
     try {
       await waitFor(() => extracted.evaluate(hasNotes), "reopen saved helper with both notes");
       console.log("SHADER_EXTRACT_NOTES passed palette, preview, multiple results, undo, redo and saved helper");
+      independent = await exerciseDetach(extracted, await vscode.workspace.openTextDocument(fixtures.shaderGraphWave), layout);
     } finally {
       extracted.browser.dispose();
+    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
+    const [detached] = await graphViews("tuaPrivate1(x)");
+    try {
+      await waitFor(() => detached.evaluate(independent), "reopen with independent private notes");
+      console.log("SHADER_DETACH_NOTES passed call, helper tree, independent edits, undo, redo and reopen");
+    } finally {
+      detached.browser.dispose();
     }
   } catch (error) {
     console.log("SHADER_NOTES_FAILURE", await run(`
@@ -318,10 +329,10 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
   }
 };
 
-async function exerciseExtraction(view, shader, layout, hasNotes) {
+function helperTools(view, shader) {
   const run = code => view.evaluate("(() => {" + code + "})()");
   const wait = (condition, title) => waitFor(() => view.evaluate(condition), title).catch(async error => {
-    console.log("SHADER_EXTRACTION_FAILURE", await run(`return [document.querySelector("#status").textContent,
+    console.log("SHADER_HELPER_FAILURE", await run(`return [document.querySelector("#status").textContent,
       document.querySelector("#subgraph-editor").innerText, document.querySelector("#subgraph-path").innerText,
       [...document.querySelectorAll(".node")].map(n => [n.dataset.label, n.querySelector(".node-note")?.title])]`));
     throw error;
@@ -330,15 +341,6 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
     await vscode.window.showTextDocument(shader, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand(command);
   };
-  const original = shader.getText();
-  // The single-input palette command applies to return expressions.
-  const replaceShader = async text => {
-    const edit = new vscode.WorkspaceEdit();
-    edit.replace(shader.uri, new vscode.Range(shader.positionAt(0), shader.positionAt(shader.getText().length)), text);
-    assert(await vscode.workspace.applyEdit(edit));
-  };
-  await replaceShader(original.replace("float waveHeight = sin(0.0); return vec4(waveHeight)", "return vec4(0.02 * 1.0)"));
-  await wait(`!!document.querySelector('[data-label="0.02 * 1.0"]')`, "palette extraction fixture");
   const annotate = async (text, title, description) => {
     await run(`
       document.querySelector('[data-label="${text}"]').click();
@@ -352,6 +354,22 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
     await wait(`document.querySelector('[data-label="${text}"] .node-note')?.title === ${JSON.stringify(description)}`,
       "annotate " + text);
   };
+  const action = name => run(`[...document.querySelectorAll("#subgraph-editor button")]
+    .find(b => b.textContent === ${JSON.stringify(name)}).click()`);
+  return { run, wait, history, annotate, action };
+}
+
+async function exerciseExtraction(view, shader, layout, hasNotes) {
+  const { run, wait, history, annotate, action } = helperTools(view, shader);
+  const original = shader.getText();
+  // The single-input palette command applies to return expressions.
+  const replaceShader = async text => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(shader.uri, new vscode.Range(shader.positionAt(0), shader.positionAt(shader.getText().length)), text);
+    assert(await vscode.workspace.applyEdit(edit));
+  };
+  await replaceShader(original.replace("float waveHeight = sin(0.0); return vec4(waveHeight)", "return vec4(0.02 * 1.0)"));
+  await wait(`!!document.querySelector('[data-label="0.02 * 1.0"]')`, "palette extraction fixture");
   await annotate("0.02", "Angle input", "In radians");
   await annotate("0.02 * 1.0", "Wave height", "Ripple strength");
   await run(`
@@ -383,8 +401,6 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
     document.querySelector('[data-key="extract"]').click();
     document.querySelector('#subgraph-editor [aria-label="Function name"]').value = "waveSignal";
   `);
-  const action = name => run(`[...document.querySelectorAll("#subgraph-editor button")]
-    .find(b => b.textContent === ${JSON.stringify(name)}).click()`);
   await action("Preview");
   await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes("float waveSignal(")`,
     "preview selected initializers");
@@ -412,4 +428,54 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
   await waitFor(() => shader.getText() === after, "redo selection extraction");
   await wait(inside, "redo shows notes in helper only");
   assert(await shader.save());
+}
+
+async function exerciseDetach(view, shader, layout) {
+  const { run, wait, history, annotate, action } = helperTools(view, shader);
+  const first = "waveSignal(x, y, b)";
+  const second = "waveSignal(x, y, tuaOutput1)";
+  const detached = "privateWave(x, y, tuaOutput1)";
+  const inspect = name => run(`[...document.querySelectorAll("#inspector-body button")]
+    .find(b => b.textContent === ${JSON.stringify(name)}).click()`);
+  const preview = async call => {
+    await action("Preview");
+    await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes(${JSON.stringify(call)})`,
+      "preview " + call);
+  };
+  await annotate("sin(v + time)", "Pulse", "Shared timing");
+  await annotate(first, "Backdrop", "Keep linked");
+  await inspect("Add linked instance");
+  await preview(second);
+  await action("Apply to GLSL");
+  await wait(`!!document.querySelector('[data-label="${second}"]')`, "linked instance");
+  await annotate(second, "Reflection", "Only this call");
+  const before = shader.getText();
+  const saved = await fs.readFile(layout, "utf8");
+  await inspect("Detach instance");
+  await run(`document.querySelector('#subgraph-editor [aria-label="Function name"]').value = "privateWave"`);
+  await preview(detached);
+  assert.equal(shader.getText(), before);
+  assert.equal(await fs.readFile(layout, "utf8"), saved);
+  await action("Apply to GLSL");
+  const note = (text, title, description) => `document.querySelector('[data-label="${text}"] strong')?.textContent === "${title}"
+    && document.querySelector('[data-label="${text}"] .node-note')?.title === "${description}"`;
+  const shared = `${note(first, "Backdrop", "Keep linked")} && ${note("signalA(x)", "Wave height", "Ripple strength")}`;
+  const copies = `${shared} && ${note(detached, "Reflection", "Only this call")}
+    && [...document.querySelectorAll('[data-label="sin(v + time)"] .node-note')].filter(n => n.title === "Shared timing").length === 2`;
+  await wait(`${copies} && ${note("tuaPrivate1(x)", "Wave height", "Ripple strength")}`, "copied helper and nested dependency");
+  const after = shader.getText();
+  assert(after.includes(detached) && !after.includes("Reflection"));
+  await annotate("tuaPrivate1(x)", "Private height", "Reflection only");
+  const independent = `${copies} && ${note("tuaPrivate1(x)", "Private height", "Reflection only")}`;
+  await wait(independent, "private edit leaves originals untouched");
+  assert.equal(shader.getText(), after);
+  await history("undo");
+  await waitFor(() => shader.getText() === before, "undo detach in one step");
+  await wait(`${shared} && ${note(second, "Reflection", "Only this call")}
+    && !document.querySelector('[data-label="tuaPrivate1(x)"]')`, "original instances on undo");
+  await history("redo");
+  await waitFor(() => shader.getText() === after, "redo detach in one step");
+  await wait(independent, "private edit survives redo");
+  assert(await shader.save());
+  return independent;
 }

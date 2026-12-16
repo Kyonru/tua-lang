@@ -72,6 +72,7 @@ fn local(source: &str, graph: &ShaderGraph, n: &GraphNode) -> Result<ShaderPatch
     Ok(ShaderPatch {
         draft_ranges: Vec::new(),
         extracted_ranges: Vec::new(),
+        detached_nodes: Vec::new(),
         bytes: decl.bytes.clone(),
         new_text: String::new(),
     })

@@ -1,7 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
-const { draftDetails, extractedDetails, connectedDetails } = require("./draft-details");
+const { draftDetails, extractedDetails, detachedDetails, connectedDetails } = require("./draft-details");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
@@ -332,7 +332,7 @@ class ShaderGraphDocument {
     }
     const start = this.document.offsetAt(range.start);
     const notes = chain ? draftDetails(chain, this.drafts.items, patch, start)
-      : extractedDetails(this.currentNodes, patch, start);
+      : detachedDetails(this.currentNodes, patch) ?? extractedDetails(this.currentNodes, patch, start);
     const before = notes && this.document.getText();
     const expected = notes && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
     this.applying = true;
@@ -341,7 +341,7 @@ class ShaderGraphDocument {
       workspaceEdit.replace(this.document.uri, range, patch.newText);
       if (!await vscode.workspace.applyEdit(workspaceEdit)) throw new Error("VS Code rejected the shader edit.");
       if (notes && this.document.getText() === expected) {
-        this.pendingNotes = { expected, notes, exact: !!patch.extractedRanges };
+        this.pendingNotes = { expected, notes, exact: !chain };
         if (this.snapshot?.documentVersion === this.document.version) this.publish();
         else this.schedule(0);
       }

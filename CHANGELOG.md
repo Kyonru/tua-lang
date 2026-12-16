@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Preserve the selected Shader Graph call’s label and description when
+  detaching it. Private helpers inherit independent copies of node details,
+  including those in nested dependencies.
+
 - Keep saved Shader Graph labels and descriptions on extracted operations,
   nested inputs and multiple results in the new subgraph.
 

@@ -1076,7 +1076,10 @@ proposes extraction, instance creation, interface updates, custom definitions
 and dependency cloning. Both extraction commands return `extractedRanges`,
 mapping original node IDs to syntax kinds and UTF-16 ranges in the replacement.
 VS Code uses these ranges to carry labels and descriptions into the helper
-after the matching document snapshot arrives. The details stay in the layout.
+after the matching document snapshot arrives. For Detach, `detachedNodes`
+pairs node indices in the original and proposed snapshots for each copied
+helper and the caller. Tua checks the syntax tree structure after renaming
+before returning these pairs. Labels and descriptions stay in the layout.
 Interface edits preserve arguments when a port
 becomes a control. The optional `replaceInputs` list identifies zero-based
 input indices whose literal arguments should take the new default.

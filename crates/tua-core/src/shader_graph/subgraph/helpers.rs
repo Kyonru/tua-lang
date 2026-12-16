@@ -335,17 +335,26 @@ impl Context<'_> {
             block.push_str(self.nl);
             block.push_str(self.nl);
         }
-        let start = self
-            .n(self.ancestor(call, "function_definition")?)
-            .bytes
-            .start;
-        self.patch(vec![
+        let caller = self.ancestor(call, "function_definition")?;
+        let start = self.n(caller).bytes.start;
+        let mut patch = self.patch(vec![
             (start..start, block),
             (
                 self.n(self.children[call][0]).bytes.clone(),
                 edit.name.clone(),
             ),
-        ])
+        ])?;
+        // Clones are emitted in definition order immediately before the
+        // caller. Renaming changes lengths but preserves the syntax trees.
+        // Keep the whole caller: even an untouched sibling can acquire a
+        // different layout key when two identical calls become distinct.
+        patch.detached_nodes = names
+            .into_keys()
+            .chain([caller])
+            .flat_map(|root| std::iter::once(root).chain(self.within(root)))
+            .zip(caller..)
+            .collect();
+        Ok(patch)
     }
 
     pub(super) fn interface(&self, index: usize, edit: &SubgraphEdit) -> Result<ShaderPatch> {

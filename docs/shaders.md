@@ -1012,7 +1012,12 @@ a breadcrumb to return to the same instance.
   Tua refuses changes that would discard a connected expression or require
   guessing which overload to update.
 - Choose **Detach instance** to give one call its own definition and
-  private copies of its helper dependencies. Externs stay shared.
+  private copies of its helper dependencies. The selected call keeps its
+  label and description. Open the private definition to see copies of the
+  saved labels and descriptions on its nodes and nested helpers. You can
+  edit these details independently. Other instances still use the original
+  helpers, and externs stay shared. Undo and redo restore the corresponding
+  notes along with the call.
 - Choose **Palette → Custom GLSL function** to insert one named definition.
   Preview checks syntax, typed expressions, dependencies and returns. Fix
   reported problems before applying. Run the shader in LÖVE to check it

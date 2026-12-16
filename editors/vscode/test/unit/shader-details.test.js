@@ -259,3 +259,24 @@ test("extraction maps nested and repeated labeled nodes by ID and helper range o
   assert.deepEqual(layout.annotations[key], details, "original layout remains available to undo");
   assert.equal(connectedDetails(after, extractedDetails(before, patch, 0), { exact: true }).size, 0);
 });
+
+test("detach keeps independent notes for the private tree and both identical caller slots", () => {
+  const { detachedDetails } = require("../../src/shader-graph/draft-details");
+  const left = { label: "Left", description: "Shared" };
+  const right = { label: "Right", description: "Only detach this one" };
+  const original = [details, left, right].map((annotation, i) => ({ annotation, detailKey: String(i).repeat(64) }));
+  const layout = { annotations: Object.fromEntries(original.map(n => [n.detailKey, n.annotation])) };
+  const patch = { detachedNodes: [[0, 1], [1, 2], [2, 3]] };
+  const notes = detachedDetails(original, patch);
+  const after = [original[0], ...["b", "c", "d"].map(letter => ({ detailKey: letter.repeat(64) }))];
+  const changes = connectedDetails(after, notes, { exact: true });
+  assert.equal(changes.size, 3);
+  for (const [id, change] of changes) updateDetails(layout, id, change);
+  assert.deepEqual(after.map(n => layout.annotations[n.detailKey]), [details, details, left, right]);
+  const privateKey = after[1].detailKey;
+  updateDetails(layout, privateKey, { previous: details, details: { label: "Private", description: "" } });
+  assert.deepEqual(original.map(n => layout.annotations[n.detailKey]), [details, left, right]);
+  assert.equal(layout.annotations[privateKey].label, "Private");
+  assert.equal(detachedDetails([{}], patch), undefined);
+  assert.equal(detachedDetails(original, {}), undefined);
+});

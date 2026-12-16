@@ -142,6 +142,8 @@ pub struct ShaderPatch {
     pub draft_ranges: Vec<(usize, Range<usize>)>,
     /// Original node ID, destination syntax kind and byte range in the new helper, relative to new_text.
     pub extracted_ranges: Vec<(String, &'static str, Range<usize>)>,
+    /// Original and proposed snapshot indices for a detached helper tree and caller.
+    pub detached_nodes: Vec<(usize, usize)>,
 }
 
 fn parse(source: &str) -> Result<Tree, &'static str> {
@@ -404,6 +406,7 @@ pub fn shader_graph_edit(
         bytes: node.bytes.clone(),
         draft_ranges: Vec::new(),
         extracted_ranges: Vec::new(),
+        detached_nodes: Vec::new(),
         new_text,
     })
 }

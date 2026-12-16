@@ -385,6 +385,15 @@ pub(super) fn edit(
     let after = shader_graph(&updated, None)?;
     let next = Context::new(&updated, &after)?;
     next.verify_edit(edit)?;
+    // Check the projected shape against the actual reparse before sending
+    // correspondence to the editor. Include same-span wrappers and comments.
+    for &(from, to) in &patch.detached_nodes {
+        let old = ctx.n(from);
+        let new = after.nodes.get(to).ok_or(UNSAFE)?;
+        if old.kind != new.kind || old.parent.map(|p| from - p) != new.parent.map(|p| to - p) {
+            return Err(UNSAFE);
+        }
+    }
     if edit.kind == "instance" {
         next.verify_instance(
             edit,

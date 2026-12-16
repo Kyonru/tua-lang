@@ -282,3 +282,48 @@ fn extraction_tracks_nested_nodes_in_locals_and_identical_expression_slots() {
         assert!(calls[1].end < patch.new_text.find("return ").unwrap());
     }
 }
+
+#[test]
+fn detach_maps_the_selected_call_and_renamed_dependencies_by_tree_position() {
+    let source = concat!(
+        "extern number clockTime;\r\n",
+        "float leaf(float v) { return sin(v + clockTime); }\r\n",
+        "float waves(float x) { /* 🌊 */ return leaf(x) + leaf(x); }\r\n",
+        "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n",
+        "    float x = uv.x; float a = waves(x); float b = waves(x);\r\n",
+        "    return vec4(a, b, 0.0, 1.0);\r\n}",
+    );
+    let graph = shader_graph(source, None).unwrap();
+    let selected = graph
+        .nodes
+        .iter()
+        .rfind(|n| &source[n.bytes.clone()] == "waves(x)")
+        .unwrap();
+    let request = SubgraphEdit {
+        kind: "detach".into(),
+        name: "myLongPrivateWave".into(),
+        ..Default::default()
+    };
+    let patch = edit(source, &graph, &selected.id, &request).unwrap();
+    let mut updated = source.to_owned();
+    updated.replace_range(patch.bytes, &patch.new_text);
+    let next = shader_graph(&updated, None).unwrap();
+    let mapped = |text: &str| {
+        patch
+            .detached_nodes
+            .iter()
+            .filter_map(|&(from, to)| {
+                let old = &graph.nodes[from];
+                let new = &next.nodes[to];
+                assert_eq!(old.kind, new.kind);
+                (&source[old.bytes.clone()] == text).then(|| &updated[new.bytes.clone()])
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(mapped("waves(x)"), ["waves(x)", "myLongPrivateWave(x)"]);
+    assert_eq!(mapped("leaf(x)"), ["tuaPrivate1(x)", "tuaPrivate1(x)"]);
+    assert_eq!(mapped("sin(v + clockTime)"), ["sin(v + clockTime)"]);
+    assert_eq!(mapped("/* 🌊 */"), ["/* 🌊 */"]);
+    assert!(mapped("extern number clockTime;").is_empty());
+    assert_eq!(updated.matches("extern number clockTime;").count(), 1);
+}

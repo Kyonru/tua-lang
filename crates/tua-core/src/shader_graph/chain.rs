@@ -1140,6 +1140,7 @@ pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {
     Ok(ShaderPatch {
         draft_ranges: Vec::new(),
         extracted_ranges: Vec::new(),
+        detached_nodes: Vec::new(),
         bytes: target.bytes.clone(),
         new_text: value.to_owned(),
     })
