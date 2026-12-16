@@ -522,7 +522,7 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9 and M10 are implemented. M11 and M12 are proposed follow-ups. The sources below describe the reference
+M9 through M11 are implemented. M12 is proposed. The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
 beside the ID. Keep the existing wire picker, Controls, tracing, insertion
@@ -606,16 +606,17 @@ References include [Godot's selection arrangement][godot-editor],
 - [x] **G11 · Swap inputs.** Exchange two compatible operands of Subtract
   in one action. Verify `a - b` becomes `b - a` and Undo restores the exact
   bytes. Refuse operands whose evaluation order could affect the result.
-- [ ] **G12 · Transfer consumers.** Preview every destination before moving
+- [x] **G12 · Transfer consumers.** Preview every destination before moving
   a set of outgoing wires to another output. Move two of three uses and
   leave the third intact. If one chosen use is out of scope, stale or would
   form a cycle, refuse the whole change and identify the failing input.
 
-Start with G09 using the existing compatibility checks. For G10–G12,
-prove each edit in `tua-core` before exposing it in the editor. Test drafts
-without source writes and authored changes as one versioned document edit.
-Check undo and redo from opposite splits and compare the resulting pixels
-with a hand-written shader. Keep Alt/Option available for move-only drags.
+Run `TUA_REAL_SERVER_SUITE=shader-rewire node editors/vscode/test/real-server/run.js`
+with `TUA_LOVE_BIN` set to the stock LÖVE executable. The suite opens the
+Luau reference, drives the graph, checks exact document changes and undo
+and redo in the text split, and compares the four unsaved results with
+hand-written shaders. Core tests cover refused edits and graph unit tests
+cover draft-only changes. Alt/Option remains available for move-only drags.
 
 References include [Unreal's connector marking][ue-ui], [Blender's node
 replacement and link transfer][blender-edit] and [Node Wrangler's input

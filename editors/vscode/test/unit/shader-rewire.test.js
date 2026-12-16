@@ -60,3 +60,22 @@ test("swap draft exchanges the wire, fallback value and inline value in one revi
   assert.throws(() => drafts.change({ type: "swapDraft", from: card.id, revision }), /changed/);
   assert.throws(() => change(source, "swapDraft"), /compatible/);
 });
+
+test("draft transfer keeps the third use, refuses stale links and rolls back cycles", () => {
+  const { drafts, place, wire } = setup();
+  const source = place("sin");
+  const other = place("cos");
+  const targets = Array.from({ length: 3 }, () => place("subtract"));
+  for (const target of targets) wire(source, target, "a");
+  const inputs = targets.slice(0, 2).map(t => t.id + ":a");
+  const message = { id: source.id, epoch: drafts.epoch, documentVersion: 4,
+    transfer: { from: targets[1].id, channel: "out", output: "out", inputs } };
+  const before = structuredClone(drafts.items);
+  assert.throws(() => drafts.transfer(message, []), /Input 2.*cycle/);
+  assert.deepEqual(drafts.items, before);
+  message.transfer.from = other.id;
+  drafts.transfer(message, []);
+  assert.deepEqual(targets.map(t => drafts.items.get(t.id).links.a.from), [other.id, other.id, source.id]);
+  assert.throws(() => drafts.transfer(message, []), /changed/);
+  assert.throws(() => drafts.transfer({ ...message, epoch: drafts.epoch }, []), /Input 1/);
+});

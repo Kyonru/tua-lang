@@ -1071,6 +1071,11 @@ a single token patch with `preserveSlots`.
 The `swappable` flag on an operation describes compatible draft inputs.
 For authored expressions use `socket.swappable`, which additionally checks
 the operands for side effects. Send `swapInputs` with the operation’s `node`.
+For `transferConsumers`, `node` is the original producer. Supply a `transfer`
+object with its `output`, the new producer `from`, its `channel` and an
+`inputs` array of 1–64 unique destination node IDs. The server checks
+the existing reads and verifies the new bindings after the combined edit.
+Errors identify the selected input by one-based index.
 On a blank document, `startFragment` proposes a pass-through pixel stage.
 A single-result draft in a `chain` can request a local with `resultName`.
 The planner emits the declaration before the consumer and shares it across

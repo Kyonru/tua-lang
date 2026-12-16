@@ -143,10 +143,25 @@ impl LspServer {
                 Some("inlineMacro") => Some(GraphAction::InlineMacro),
                 _ => None,
             };
-            let Some(action) = action else {
+            let proposal = if text("action") == Some("transferConsumers") {
+                let Ok(request) = serde_json::from_value(params["transfer"].clone()) else {
+                    return error_response(id, -32602, "Expected typed destination IDs.".into());
+                };
+                match tua_core::shader_graph::transfer_consumers(
+                    source,
+                    node,
+                    &request,
+                    project.as_ref(),
+                ) {
+                    Ok(patch) => Ok(patch),
+                    Err(reason) => return error_response(id, -32602, reason),
+                }
+            } else if let Some(action) = action {
+                shader_graph_edit(source, node, action, project.as_ref())
+            } else {
                 return error_response(id, -32602, "Unknown shader graph action.".into());
             };
-            shader_graph_edit(source, node, action, project.as_ref()).map(|edit| {
+            proposal.map(|edit| {
                 let positions = Positions::new(source);
                 let mut result = json!({
                     "documentVersion": version,

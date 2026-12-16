@@ -142,6 +142,9 @@ function createMenu() {
         button("Cancel", () => {}), button("Apply connection", () => confirm(token)));
       dialog.querySelector("button").focus();
     },
+    transfer(batch, apply) {
+      require("./consumer-transfer").transferDialog(batch, { element, button, dialog, open }, apply);
+    },
     outputs(title, ports, choose) {
       open("Connect " + title);
       const list = element("section", "");
@@ -151,7 +154,7 @@ function createMenu() {
       dialog.append(list, button("Cancel", () => {}));
       list.firstChild.focus();
     },
-    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes, anchor, mark }) {
+    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes, anchor, mark, transfers }) {
       const input = direction === "input" && index.inputs.get(id);
       const output = direction === "output" && index.outputs.get(owner + ":" + id);
       if (!input && !output) return;
@@ -245,7 +248,10 @@ function createMenu() {
       };
       refresh();
       dialog.append(query, list, hint, button("Cancel", () => {}));
-      if (output && !anchor && !output.preview) dialog.append(button("Mark output", () => mark(output)));
+      if (output && !anchor && !output.preview) {
+        for (const item of transfers(output)) dialog.append(button(item.title, item.show));
+        dialog.append(button("Mark output", () => mark(output)));
+      }
       if (anchor) {
         dialog.classList.add("wire-create");
         dialog.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - dialog.offsetWidth - 8)) + "px";

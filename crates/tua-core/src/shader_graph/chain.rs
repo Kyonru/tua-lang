@@ -1037,6 +1037,44 @@ pub(super) fn move_on_wire(
     wires::checked_patch(source, range, text)
 }
 
+// A transfer can only reuse an existing binding. Introducing temporaries
+// for one input would invalidate the remaining destinations in the batch.
+pub(super) fn reference(
+    source: &str,
+    graph: &ShaderGraph,
+    target: &GraphNode,
+    from: &str,
+    output: &str,
+) -> Result<String> {
+    let socket = target
+        .socket
+        .filter(|s| s.input)
+        .ok_or("Expected a typed input.")?;
+    if !statement_safe(graph, source, socket.statement)
+        && !super::subgraph::input_statement(source, graph, target)
+    {
+        return Err("The statement may have side effects.");
+    }
+    let chain = Chain {
+        root: Endpoint {
+            from: from.into(),
+            output: output.into(),
+        },
+        nodes: vec![],
+        bridge: None,
+        insert: false,
+        track_origins: false,
+    };
+    let (planner, ty, value) = plan(source, graph, Some((target, socket)), &chain)?;
+    if ty != socket.ty {
+        return Err("The target requires a matching type.");
+    }
+    if !planner.statements.is_empty() || !planner.replacements.is_empty() {
+        return Err("Choose a named output.");
+    }
+    Ok(value)
+}
+
 pub(super) fn connect(
     source: &str,
     graph: &ShaderGraph,

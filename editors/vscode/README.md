@@ -157,6 +157,12 @@ custom label and original operation. Save details on a draft before
 connecting it to carry them onto the resulting card. Project notes live in
 the optional `.tuashader` layout and leave GLSL unchanged.
 
+Click **Mark output** in an output’s connection menu and use Find to reach
+a distant input. Select the input to finish or press Escape to cancel.
+**Inspector → Rewire** lets you review port mappings before replacing
+an operation, swap compatible inputs or transfer selected consumers to
+another output. Source edits share Undo with the GLSL editor.
+
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.
 Choose **Start fragment** in an empty shader. Wire **Texture Coords** to

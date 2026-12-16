@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Preview and transfer selected Shader Graph consumers together. An invalid input stops the entire edit.
+
 - Swap two compatible shader inputs in one edit, with guards for expressions that may have side effects.
 
 - Replace a typed shader calculation in place with a preview of every mapped input and output.

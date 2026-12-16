@@ -28,7 +28,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser } = await pointerTools(view);
+  const { run, frames, browser, screenshot } = await pointerTools(view);
   const activate = async (selector, key) => {
     await run(`const el = document.querySelector(${JSON.stringify(selector)});
       if (!el) throw Error("Missing " + ${JSON.stringify(selector)});
@@ -52,6 +52,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
   async function history(command, expected, label) {
     await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    await waitFor(() => vscode.window.activeTextEditor?.document === doc, "active shader document");
     await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "editor focus");
     await frames();
     await vscode.commands.executeCommand(command);
@@ -70,7 +71,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     await mark();
     await activate('.node[data-label="sin(uv.x)"] .target.connectable', " ");
     const connected = source.replace("sin(uv.x)", "sin(uv.y)");
-    await waitFor(() => doc.getText() === connected, "finish marked connection");
+    await waitFor(async () => doc.getText() === connected && await has('.node[data-label="sin(uv.y)"]'), "finish marked connection");
     assert(!await has(marked));
     capture("vec4(sin(uv.y), sin(uv.y), sin(uv.y) - cos(uv.y), 1.0)");
     await history("undo", source, "sin(uv.x)");
@@ -111,9 +112,78 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     await history("redo", swapped, "b - a");
     await history("undo", source, "a - b");
     console.log("SHADER_SWAP passed exact subtraction, Undo and Redo");
+
+    await inspect("sin(uv.x)");
+    await activate(".transfer-consumers");
+    const boxes = "#wire-menu[open] .transfer-inputs input";
+    assert.equal(await run(`return document.querySelectorAll("${boxes}").length`), 3);
+    async function chooseOutput(label) {
+      await run(`const select = document.querySelector("#wire-menu[open] select");
+        select.selectedIndex = [...select.options].findIndex(option => option.text.startsWith(${JSON.stringify(label + " · ")}));
+        if (select.selectedIndex < 0) throw Error("No matching output " + select.innerText);
+        select.dispatchEvent(new Event("change"));`);
+      await frames();
+    }
+    await chooseOutput("c");
+    assert(await has(".confirm-transfer:disabled"));
+    assert.match(await run('return document.querySelector("#wire-menu [role=status]").textContent'), /Cannot connect/);
+    assert.equal(doc.getText(), source);
+    await chooseOutput("b");
+    await run(`const inputs = [...document.querySelectorAll("${boxes}")];
+      const subtract = inputs.find(input => input.parentElement.textContent.includes("L5"));
+      if (!subtract) throw Error(inputs.map(input => input.parentElement.textContent).join(", "));
+      subtract.click();`);
+    await frames();
+    assert.match(await run('return document.querySelector("#wire-menu [role=status]").textContent'), /2 of 3/);
+    const version = doc.version;
+    await screenshot("transfer");
+    await activate(".confirm-transfer");
+    const transferred = source.replace("vec4(a, a,", "vec4(b, b,");
+    await waitFor(() => doc.getText() === transferred, "move only the two checked uses");
+    assert.equal(doc.version, version + 1);
+    capture("vec4(cos(uv.y), cos(uv.y), sin(uv.x) - cos(uv.y), 1.0)");
+    await history("undo", source, "a - b");
+    await history("redo", transferred, "a - b");
+    await history("undo", source, "a - b");
+    console.log("SHADER_TRANSFER passed destination preview, cycle refusal and two of three consumers");
+
+    const draftVersion = doc.version;
+    async function place(name) {
+      if (await has("#palette[hidden]")) await activate("#show-palette");
+      await activate('[aria-label="Add ' + name + ' at center"]');
+      await waitFor(() => has('.draft[data-label="' + name + '"]'), "place " + name);
+    }
+    await place("Sine");
+    await inspect("Sine");
+    await run('document.querySelector(".inspect-rewire select").value = "cos"');
+    await activate(".replace-operation");
+    await waitFor(() => has('.draft[data-label=Cosine]'), "replace Sine draft");
+    await place("Subtract");
+    await activate('.draft[data-label=Cosine] .source');
+    await activate("#wire-menu[open] > button:last-child");
+    await activate('.draft[data-label=Subtract] .target[data-input=a]');
+    await waitFor(() => has('.draft [aria-label="Disconnect A"]'), "mark to draft input A");
+    await inspect("Subtract");
+    await activate(".swap-inputs");
+    await waitFor(() => has('.draft [aria-label="Disconnect B"]'), "move wire to draft input B");
+    await inspect("Cosine");
+    await activate(".transfer-consumers");
+    await chooseOutput("b");
+    await activate(".confirm-transfer");
+    await waitFor(async () => !await has(".transfer-consumers"), "transfer draft wire");
+    await inspect("cos(uv.y)");
+    assert(await run('return document.querySelector(".transfer-consumers:last-child")?.textContent.includes("draft")'));
+    assert.equal(doc.version, draftVersion);
+    assert.equal(doc.getText(), source);
+    console.log("SHADER_REWIRE_DRAFT passed all four operations without document writes");
     assert.equal(await fs.readFile(file, "utf8"), source);
     const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
     if (love) require("../../shader-rewire-love")(source, samples, love);
+  } catch (error) {
+    console.log("SHADER_REWIRE_STATE", JSON.stringify({ text: doc.getText(), version: doc.version,
+      graph: await run('return [...document.querySelectorAll(".node")].map(n => n.dataset.label)'),
+      status: await run('return document.querySelector("#status").textContent') }));
+    throw error;
   } finally {
     browser.dispose();
     view.browser.dispose();

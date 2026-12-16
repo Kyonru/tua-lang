@@ -724,7 +724,15 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
 }
 #wire-menu { width: min(90vw, 410px); padding: 14px; }
 #wire-menu h2 { font-size: 14px; margin: 0 0 12px; }
-#wire-menu input { width: 100%; }
+#wire-menu :is(input, select) { width: 100%; }
+#wire-menu:has(.transfer-inputs) > button { margin: 4px 4px 0 0; }
+#wire-menu .transfer-inputs label {
+  display: flex; align-items: center; gap: 8px; padding: 6px;
+  overflow-wrap: anywhere; cursor: pointer; border-radius: 4px;
+}
+#wire-menu .transfer-inputs label:hover { background: var(--vscode-list-hoverBackground); }
+#wire-menu .transfer-inputs input { width: auto; flex: none; accent-color: var(--vscode-focusBorder); }
+#wire-menu [role=status] { overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
 #wire-menu section { display: grid; max-height: 50vh; overflow: auto; gap: 2px; margin: 8px 0; }
 #wire-menu section button { background: transparent; text-align: left; overflow-wrap: anywhere; }
 #wire-menu section button:hover, #wire-menu section button:focus { background: var(--vscode-list-hoverBackground); }

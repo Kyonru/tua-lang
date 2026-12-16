@@ -634,7 +634,7 @@ function renderInspector() {
     send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
     preview: () => showCode(entry.node),
     change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
-    parameters, report, labelFor, sockets, portMenu, subgraphs,
+    parameters, report, labelFor, sockets, portMenu, subgraphs, transfers,
   });
 }
 
@@ -693,6 +693,17 @@ function createFromWire(owner, id, anchor, version, epoch) {
   portMenu(owner, "output", id, title, anchor);
 }
 
+function transfers(output) {
+  const { documentVersion, epoch } = controls;
+  return require("./consumer-transfer").batches(output, sockets, controls.nodes).map(batch => ({
+    title: (batch.draft ? "Transfer draft consumers" : "Transfer consumers") + " (" + batch.inputs.length + ")…",
+    show() {
+      clearMark();
+      menu.transfer(batch, (type, data) => send(type, { ...data, documentVersion, epoch }));
+    },
+  }));
+}
+
 function portMenu(owner, direction, id, title, anchor) {
   if (pending || controls.incomplete || controls.truncated) return;
   const { documentVersion, epoch } = controls;
@@ -706,7 +717,7 @@ function portMenu(owner, direction, id, title, anchor) {
   }
   const drop = anchor && canvas.point(anchor.x, anchor.y);
   menu.choose({
-    mark: markOutput,
+    mark: markOutput, transfers,
     owner, direction, id, title, anchor, index: sockets, nodes: controls.nodes, connect,
     disconnect: () => disconnect(id),
     insert(op, port, input, output) {

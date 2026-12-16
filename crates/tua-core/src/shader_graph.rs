@@ -32,6 +32,8 @@ mod templates;
 pub use templates::templates;
 mod removal;
 mod rewire;
+mod transfer;
+pub use transfer::{transfer_consumers, Transfer};
 mod wires;
 pub use palette::{Function, Operand};
 pub use ports::{Builtin, Uniform};

@@ -545,6 +545,11 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, undefined, [id]);
       return;
     }
+    if (message.type === "transferDrafts") {
+      if (this.applying) throw Error("Wait for the shader edit to finish.");
+      this.drafts.transfer(message, this.currentNodes);
+      return this.publishDrafts();
+    }
     if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft", "replaceDraft", "swapDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
@@ -642,7 +647,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "replaceOperation", "swapInputs", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "transferConsumers", "replaceOperation", "swapInputs", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
@@ -653,6 +658,7 @@ class ShaderGraphDocument {
         ...this.params(version), node: node?.id,
         action: chain ? "chain" : sample ? "wrapPreset" : stage ? "insertStage" : replacing ? "replacePreset" : message.type,
         preset: preset?.op.id,
+        transfer: message.type === "transferConsumers" ? message.transfer : undefined,
         operation: message.type === "replaceOperation" ? message.operation : undefined,
         port: typeof message.port === "string" ? message.port : undefined,
         text: typeof message.text === "string" ? message.text : undefined,
@@ -675,7 +681,7 @@ class ShaderGraphDocument {
             || saved.patch.newText !== patch.newText) throw Error("Preview the vertex stage again.");
       }
       const inserting = message.type === "insertWire" || message.type === "moveWire";
-      if (chain || inserting) this.drafts.check(message.epoch);
+      if (chain || inserting || message.type === "transferConsumers") this.drafts.check(message.epoch);
       if (chain?.bridge) {
         const token = randomBytes(12).toString("hex");
         state.bridge = { token, patch, client, chain, epoch: message.epoch };

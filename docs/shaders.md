@@ -334,6 +334,27 @@ one edit. Subtract changes from `a - b` to `b - a`. Draft wires and their
 fallback values move together. Calls with unknown effects, assignments
 and increments stay in source.
 
+To move several wires, click a named output and choose **Transfer
+consumers** or use **Inspector → Rewire**. Choose the new output, review
+the destination names and lines, then uncheck any inputs to leave alone.
+For example, try this inside a pixel function with a `vec2 uv` parameter.
+
+```glsl
+float a = sin(uv.x);
+float b = cos(uv.y);
+float c = a - b;
+return vec4(a, a, c, 1.0);
+```
+
+On Sine, choose Cosine as the new output and leave Subtract unchecked.
+Only the first two arguments to `vec4` become `b`. One Undo restores both.
+Choose `c` with Subtract still checked to see why that would create a cycle.
+Tua checks each selected input before making any change. Transfer works
+on direct, proven reads from locals, shader parameters and externs. In a
+draft chain, **Transfer draft consumers** keeps the whole change in the
+graph. Move draft and source connections separately. Each action accepts
+up to 64 inputs.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

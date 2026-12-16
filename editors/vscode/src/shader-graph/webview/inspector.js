@@ -477,6 +477,15 @@ function wiring(entry, actions) {
     swap.title = op.inputs.map(port => port.label).join(" ↔ ");
     items.push(swap);
   }
+  for (const output of actions.sockets.outputs.values()) {
+    if (output.owner !== node.id || output.preview) continue;
+    for (const transfer of actions.transfers(output)) {
+      const prefix = output.port.id === "out" ? "" : (output.port.label || output.port.id) + " · ";
+      const move = button(prefix + transfer.title, transfer.show);
+      move.className = "transfer-consumers";
+      items.push(move);
+    }
+  }
   if (!items.length) return;
   const group = section("Rewire", ...items);
   group.className = "inspect-rewire";

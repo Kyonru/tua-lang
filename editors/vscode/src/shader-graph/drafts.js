@@ -210,6 +210,32 @@ class Drafts {
     this.epoch++;
   }
 
+  transfer({ epoch, documentVersion, id, transfer }, nodes) {
+    this.check(epoch);
+    const { from, output, channel, inputs } = transfer;
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > 64) throw Error("Choose 1 to 64 inputs.");
+    // Validate the evolving DAG in isolation. Never publish a partially
+    // rewired draft when a later destination is stale or would close a cycle.
+    const copy = new Drafts();
+    copy.catalog = this.catalog;
+    copy.items = structuredClone(this.items);
+    for (const [index, handle] of inputs.entries()) {
+      const [target, input] = handle.split(":");
+      const link = copy.items.get(target)?.links[input];
+      try {
+        if (!link || link.from !== id || link.output !== output ||
+            (link.documentVersion != null && link.documentVersion !== documentVersion)) {
+          throw Error("The original wire changed.");
+        }
+        copy.wire({ from, output: channel, target, input, epoch: copy.epoch, documentVersion }, nodes);
+      } catch (error) {
+        throw Error("Input " + (index + 1) + " (" + handle + ") — " + error.message);
+      }
+    }
+    this.items = copy.items;
+    this.epoch++;
+  }
+
   movement(message) {
     this.check(message.epoch);
     const card = this.get(message);
