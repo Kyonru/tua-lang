@@ -130,7 +130,7 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
     if (love) require("../../shader-stages-love")(changed, doc.getText(), love);
     for (const [command, text] of [["undo", changed], ["redo", expected]]) {
-      await require("./shader-history")(doc, command, { browser, mouse, frames });
+      await require("./shader-history")(doc, command, { browser, mouse, frames, run });
       await waitFor(async () => doc.getText() === text && await has(linked) === (command === "redo"), command + " stage link");
       assertSplits(text);
     }

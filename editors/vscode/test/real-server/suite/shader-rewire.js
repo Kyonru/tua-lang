@@ -50,7 +50,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
   }
   const position = label => run(`return document.querySelector('.node[data-label="${label}"]').closest(".react-flow__node").style.transform`);
   async function history(command, expected, label) {
-    await require("./shader-history")(doc, command, { browser, mouse, frames });
+    await require("./shader-history")(doc, command, { browser, mouse, frames, run });
     await waitFor(async () => doc.getText() === expected && await has('.node[data-label="' + label + '"]'), command + " " + label);
     await frames();
   }
