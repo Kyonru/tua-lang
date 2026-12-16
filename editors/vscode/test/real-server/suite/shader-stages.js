@@ -54,6 +54,9 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
       await vscode.commands.executeCommand("tua.openShaderGraph");
       await waitFor(() => has("[data-varying=waterUV] [data-site=" + key + "][aria-current]"), "reverse navigation from " + key);
     }
+    const graphTabs = vscode.window.tabGroups.all.flatMap(group => group.tabs)
+      .filter(tab => tab.input?.viewType === "tua.shaderGraph" && tab.input.uri.toString() === doc.uri.toString());
+    assert.equal(graphTabs.length, 1, "return to the original graph without opening extra splits");
     await screenshot("varyings");
     const branches = renamed.replace("varying vec2 waterUV;",
       "#ifdef FIRST\r\nvarying vec2 waterUV;\r\n#else\r\nvarying float waterUV;\r\n#endif");
@@ -67,7 +70,6 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     const sample = (await fs.readFile(path.resolve(__dirname,
       "../../../../../examples/features/src/assets/stage-link.glsl"), "utf8")).replace(/\r?\n/g, "\r\n");
     const missing = sample.replace("return transform", "if (pos.x > 0.0) return transform");
-    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
     await replace(doc, branches, missing);
     const reason = "[data-group=varyings] .varying-warning";
     const pass = "[data-pass-value]";
@@ -80,7 +82,9 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     const assertSplits = text => {
       const split = vscode.window.visibleTextEditors.find(editor => editor.document === doc);
       assert(split, "visible GLSL split");
-      assert.equal(split.document.getText(), text);
+      for (const editor of vscode.window.visibleTextEditors) {
+        if (editor.document === doc) assert.equal(editor.document.getText(), text);
+      }
       assert.equal(doc.getText(), text);
     };
     assertSplits(missing);

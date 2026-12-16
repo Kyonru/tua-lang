@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Return to the visible Shader Graph when navigating back from GLSL, including when the text split is on the right.
+
 - Pass a float or vec2 from a vertex shader to a compatible pixel input. Preview the three GLSL changes and undo them together.
 
 - Inspect varying declarations, vertex writes and pixel reads in Shader Graph Controls. Follow references in either direction as you edit GLSL.

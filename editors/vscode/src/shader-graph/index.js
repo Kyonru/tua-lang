@@ -84,7 +84,12 @@ function registerShaderGraph(context, { getClient }) {
           }
           [uri] = targets.values();
         }
-        await vscode.commands.executeCommand("vscode.openWith", uri, VIEW, vscode.ViewColumn.Beside);
+        // Open Source can put the text editor to the right of the graph.
+        // In that case Beside would create another graph on every round trip.
+        const controller = documents.get(uri.toString());
+        const visible = controller && [...controller.panels.keys()].find(panel => panel.visible);
+        if (visible) visible.reveal(visible.viewColumn);
+        else await vscode.commands.executeCommand("vscode.openWith", uri, VIEW, vscode.ViewColumn.Beside);
         if (isShader(document.uri)) {
           documents.get(uri.toString())?.reveal(document.offsetAt(selection.start));
         }
