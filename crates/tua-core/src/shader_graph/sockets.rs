@@ -25,6 +25,8 @@ pub struct Socket {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub love: Option<(&'static str, &'static str)>,
     pub boundary: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<&'static str>,
     /// Operand that stays in place when moving this operation to a wire.
     #[serde(rename = "moveInput", skip_serializing_if = "Option::is_none")]
     pub move_input: Option<usize>,
@@ -176,6 +178,7 @@ pub(super) fn annotate(
                             flow: None,
                             love: None,
                             boundary: false,
+                            operation: None,
                             move_input: None,
                         };
                         nodes[i].parameter_index = Some(j);
@@ -333,6 +336,7 @@ pub(super) fn annotate(
             flow: None,
             love,
             boundary,
+            operation: None,
             move_input: input
                 .then(|| movable_operand(nodes, children, i, source, ty))
                 .flatten(),
@@ -344,6 +348,21 @@ pub(super) fn annotate(
         retain_result_reads(nodes, owners, source);
     }
     stable_sources(nodes, children, owners, source);
+    for i in 0..nodes.len() {
+        let node = &nodes[i];
+        if node.builtin.is_none() && node.kind != "binary_expression" {
+            continue;
+        }
+        if let Ok((op, args)) = super::fragment::catalog_expression(nodes, children, i, source) {
+            if args
+                .iter()
+                .zip(&op.inputs)
+                .all(|(&arg, port)| nodes[arg].socket.is_some_and(|s| s.ty == port.ty))
+            {
+                nodes[i].socket.as_mut().unwrap().operation = Some(op.id);
+            }
+        }
+    }
 }
 
 // A socket inside (v).x may look like an input even when the whole

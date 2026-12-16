@@ -236,6 +236,10 @@ vertex transforms. Click a port or press Enter to find matching connections
 and preview explicit bridges. Connect to the shader to apply the chain in
 one undo step. Edit numeric arguments on built-in ports and drag a float
 extern onto a compatible input. **Syntax** reveals the full declaration tree.
+Use the book beside **Sine** in the palette or **View Sine example** in the
+Inspector to see its typed ports, stages and GLSL in radians. Examples work
+offline and leave drafts and shader text untouched.
+
 Browse 36 **Presets** with a GLSL preview. Select a **Texel** node first to
 apply a pixel preset to one sample, or drag a ◇ preset from the palette
 onto **Texel**. Drop on empty canvas to edit an independent draft. Wire it

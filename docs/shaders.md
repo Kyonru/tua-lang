@@ -966,6 +966,16 @@ Search for `linear interpolation` to find **Lerp** (GLSL `mix`), or try
 keywords and shows only eligible sockets. A highlighted name can match a
 synonym. When a completion appears, **Tab** fills the search box and keeps
 focus there. Press **Enter** separately to use the first result.
+
+Use the book button beside **Sine** in the palette, or select a Sine card
+and choose **View Sine example** in the Inspector. Both show the float
+input and output, the available stages and the same calculation in radians.
+At zero, `sin(0.0)` returns `0.0`. Press **Escape** to return to the graph.
+The examples work offline and leave drafts and GLSL untouched. They use
+sample inputs, so they stay the same as you edit your shader. **Presets**
+also offers examples, including **Vertex Wave**. Multi-output examples
+show the first output and list the types of all the ports.
+
 **Shared constant** turns a scalar literal into a local constant you can wire
 to other inputs. Select **Create subgraph** on the new Multiply card and name
 it `tuaGain`. Tua moves the calculation into a regular GLSL helper and replaces

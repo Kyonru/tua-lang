@@ -1008,7 +1008,11 @@ unchanged local reads and stage inputs. The target remains the original expressi
 in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example
 `["screenSize", "width"]` for `love_ScreenSize.x`. Clients can request
-the operation catalog once with `includeOperations`. A numeric vector port
+the operation catalog once with `includeOperations`. The response includes
+`examples` keyed by operation or preset ID. Each has an `expression`, a
+`units` note and an optional `result` string. Read port types and stage
+from the matching catalog entry. The server can identify a typed built-in
+call or arithmetic expression with `socket.operation`. A numeric vector port
 with `components` accepts that many space-separated float literals in the
 draft's `values`. The server validates the count and each literal before
 emitting a constructor. An exact catalog

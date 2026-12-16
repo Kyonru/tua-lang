@@ -47,6 +47,99 @@ fn stage_input(nodes: &[GraphNode], input: &GraphNode) -> Option<Link> {
     })
 }
 
+// Share the proven expression identity with the Inspector. A palette label
+// or a coincidentally named user function is not a type signature.
+pub(super) fn catalog_expression<'a>(
+    nodes: &[GraphNode],
+    children: &'a [Vec<usize>],
+    i: usize,
+    source: &str,
+) -> Result<(&'static super::catalog::Operation, &'a [usize]), &'static str> {
+    let n = &nodes[i];
+    let socket = n.socket.ok_or(UNSUPPORTED)?;
+    let text = |n: &GraphNode| &source[n.bytes.clone()];
+    let mut args = children[i].as_slice();
+    let key = if n.numeric && socket.ty == "float" {
+        "float".to_owned()
+    } else if n.kind == "binary_expression" {
+        let op = match n.operator.as_deref() {
+            Some("+") => "add",
+            Some("-") => "subtract",
+            Some("*") => "multiply",
+            Some("/") => "divide",
+            _ => return Err(UNSUPPORTED),
+        };
+        if socket.ty == "float" {
+            op.into()
+        } else if let Some(size) = socket.ty.strip_prefix("vec") {
+            let scalar = args
+                .last()
+                .is_some_and(|&a| nodes[a].socket.is_some_and(|s| s.ty == "float"));
+            let op = if scalar && op == "multiply" {
+                "scale"
+            } else {
+                op
+            };
+            format!("{op}Vec{size}")
+        } else {
+            return Err(UNSUPPORTED);
+        }
+    } else if n.builtin.is_some() {
+        let [callee, list] = args else {
+            return Err(UNSUPPORTED);
+        };
+        args = &children[*list];
+        match text(&nodes[*callee]) {
+            "vec2" => "combine2",
+            "vec3" => "combine3",
+            "vec4" => "combine4",
+            "mix" if socket.ty == "vec3" => "lerpVec3",
+            "mix" if socket.ty == "vec4" => "lerpVec4",
+            "atan" if args.len() == 2 => "atan2",
+            "sin" | "cos" | "pow" | "clamp" | "mix" | "step" | "smoothstep" | "tan" | "abs"
+            | "asin" | "acos" | "atan" | "radians" | "degrees" | "fract" | "floor" | "ceil"
+            | "sign" | "min" | "max" | "sqrt" | "exp" => text(&nodes[*callee]),
+            "length" => "lengthVec2",
+            "normalize" => "normalizeVec2",
+            "distance" => "distanceVec2",
+            "dot" => "dotVec2",
+            "cross" => "crossVec3",
+            "Texel" => "sampleTexture",
+            _ => return Err(UNSUPPORTED),
+        }
+        .to_owned()
+    } else if n.kind == "identifier" && socket.binding.is_none() {
+        let f = nodes[socket.owner].function.as_ref().ok_or(UNSUPPORTED)?;
+        let index = f
+            .inputs
+            .iter()
+            .position(|s| s == text(n))
+            .ok_or(UNSUPPORTED)?;
+        match (socket.stage, index) {
+            ("pixel", 0) => "vertexColor",
+            ("pixel", 1) => "sprite",
+            ("pixel", 2) => "textureCoords",
+            ("pixel", 3) => "screenCoords",
+            ("vertex", 0) => "transformMatrix",
+            ("vertex", 1) => "vertexPosition",
+            _ => return Err(UNSUPPORTED),
+        }
+        .to_owned()
+    } else {
+        return Err(UNSUPPORTED);
+    };
+    let op = operations()
+        .iter()
+        .find(|op| {
+            op.id == key
+                && op.outputs.len() == 1
+                && op.outputs[0].ty == socket.ty
+                && (n.numeric || op.inputs.len() == args.len())
+        })
+        .ok_or(UNSUPPORTED)?;
+    Ok((op, args))
+}
+
 pub fn fragment(
     graph: &ShaderGraph,
     source: &str,
@@ -83,84 +176,7 @@ pub fn fragment(
             boundaries += 1;
             continue;
         }
-        let mut args = children[i].as_slice();
-        let key = if n.numeric && socket.ty == "float" {
-            "float".to_owned()
-        } else if n.kind == "binary_expression" {
-            let op = match n.operator.as_deref() {
-                Some("+") => "add",
-                Some("-") => "subtract",
-                Some("*") => "multiply",
-                Some("/") => "divide",
-                _ => return Err(UNSUPPORTED),
-            };
-            if socket.ty == "float" {
-                op.into()
-            } else if let Some(size) = socket.ty.strip_prefix("vec") {
-                let scalar = args
-                    .last()
-                    .is_some_and(|&a| nodes[a].socket.is_some_and(|s| s.ty == "float"));
-                let op = if scalar && op == "multiply" {
-                    "scale"
-                } else {
-                    op
-                };
-                format!("{op}Vec{size}")
-            } else {
-                return Err(UNSUPPORTED);
-            }
-        } else if n.builtin.is_some() {
-            let [callee, list] = args else {
-                return Err(UNSUPPORTED);
-            };
-            args = &children[*list];
-            match text(&nodes[*callee]) {
-                "vec2" => "combine2",
-                "vec3" => "combine3",
-                "vec4" => "combine4",
-                "mix" if socket.ty == "vec4" => "lerpVec4",
-                "atan" if args.len() == 2 => "atan2",
-                "sin" | "cos" | "pow" | "clamp" | "mix" | "step" | "smoothstep" | "tan" | "abs"
-                | "asin" | "acos" | "atan" | "radians" | "degrees" | "fract" | "floor" | "ceil"
-                | "sign" | "min" | "max" | "sqrt" | "exp" => text(&nodes[*callee]),
-                "length" => "lengthVec2",
-                "normalize" => "normalizeVec2",
-                "distance" => "distanceVec2",
-                "dot" => "dotVec2",
-                "cross" => "crossVec3",
-                "Texel" => "sampleTexture",
-                _ => return Err(UNSUPPORTED),
-            }
-            .to_owned()
-        } else if n.kind == "identifier" && socket.binding.is_none() {
-            let f = nodes[socket.owner].function.as_ref().ok_or(UNSUPPORTED)?;
-            let index = f
-                .inputs
-                .iter()
-                .position(|s| s == text(n))
-                .ok_or(UNSUPPORTED)?;
-            match (socket.stage, index) {
-                ("pixel", 0) => "vertexColor",
-                ("pixel", 1) => "sprite",
-                ("pixel", 2) => "textureCoords",
-                ("pixel", 3) => "screenCoords",
-                ("vertex", 0) => "transformMatrix",
-                ("vertex", 1) => "vertexPosition",
-                _ => return Err(UNSUPPORTED),
-            }
-            .to_owned()
-        } else {
-            return Err(UNSUPPORTED);
-        };
-        let op = operations()
-            .iter()
-            .find(|op| {
-                op.id == key
-                    && op.outputs.len() == 1
-                    && op.outputs[0].ty == socket.ty
-                    && (n.numeric || op.inputs.len() == args.len())
-            })
-            .ok_or(UNSUPPORTED)?;
+        let (op, args) = catalog_expression(nodes, &children, i, source)?;
         let mut card = FragmentNode {
             id: n.id.clone(),
             operation: op.id,

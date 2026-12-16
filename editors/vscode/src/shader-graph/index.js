@@ -234,6 +234,9 @@ class ShaderGraphDocument {
       if (this.getClient() !== client || result.documentVersion !== this.document.version) return;
       if (result.operations) {
         this.templates = result.templates || [];
+        for (const op of [...result.operations, ...this.templates.map(t => t.op)]) {
+          op.example = result.examples?.[op.id];
+        }
         this.drafts.configure([...result.operations, ...this.templates.filter(t => t.op.stage === "pixel").map(t => t.op)]);
         this.catalogClient = client;
       }

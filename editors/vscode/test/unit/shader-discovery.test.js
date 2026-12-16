@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { matchOperation, complete, completion } = require("../../src/shader-graph/webview/operation-search");
+const { operationFor } = require("../../src/shader-graph/webview/operation-example");
 const { operationChoices } = require("../../src/shader-graph/webview/connections");
 
 test("search intent is shared without broadening the eligible stage or ports", () => {
@@ -33,4 +34,16 @@ test("Tab accepts one suggestion and then resumes normal focus traversal", () =>
   completion(search, "Lerp");
   assert.equal(complete(tab, search), false);
   assert.deepEqual(events, ["input"]);
+});
+
+test("example identity follows typed operations, not custom titles or shadowed calls", () => {
+  const sine = { id: "sin" };
+  const output = { id: "fragmentOutput" };
+  const catalog = new Map([["sin", sine], ["fragmentOutput", output]]);
+  const node = { label: "Ripple", socket: { operation: "sin" } };
+  assert.equal(operationFor({ node }, catalog), sine);
+  assert.equal(operationFor({ node: { op: sine } }, catalog), sine);
+  assert.equal(operationFor({ node, boundary: "pixel" }, catalog), output);
+  assert.equal(operationFor({ node: {}, callee: { operation: "sin" } }, catalog), sine);
+  assert.equal(operationFor({ node: { label: "Sine" }, callee: { name: "sin" } }, catalog), undefined);
 });

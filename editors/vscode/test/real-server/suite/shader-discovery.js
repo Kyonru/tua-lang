@@ -86,6 +86,46 @@ module.exports = async function discovery(fixtures, { openReference, graphViews 
     await run("document.querySelector('#wire-menu').close()");
     assert.equal(await view.evaluate("document.querySelectorAll('.draft').length"), 0);
     console.log("SHADER_INTENT passed synonym, highlighted results, compatible ports and query-only Tab");
+    await click("#show-palette");
+    await search("#search-nodes", "sine");
+    const exampleText = () => view.evaluate("document.querySelector('#node-example[open]').innerText");
+    await click(".palette-line:has([data-item=sin]) .show-example");
+    const sine = await exampleText();
+    for (const term of ["Sine", "Pixel and vertex", "Angle", "float", "radians", "sin(0.0)", "Result · 0.0"]) {
+      assert(sine.includes(term), sine);
+    }
+    await screenshot("example");
+    await click("#node-example button");
+    await click("#close-palette");
+    await click('.node[data-label="sin(uv.x)"]');
+    if (await view.evaluate("document.querySelector('#inspector').hidden")) await click("#details");
+    await waitFor(() => view.evaluate("!!document.querySelector('#inspector .show-example')"), "Sine example");
+    await click("#inspector .show-example");
+    assert.equal(await exampleText(), sine);
+    await click("#node-example button");
+    assert.equal(await view.evaluate("document.querySelectorAll('.draft').length"), 0);
+    await click("#show-presets");
+    await search("#preset-search", "vertex wave");
+    await click("#presets .show-example");
+    assert.match(await exampleText(), /Vertex only/);
+    await click("#node-example button");
+    await click("#preset-cancel");
+    assert.equal(await view.evaluate("document.querySelectorAll('.draft').length"), 0);
+    await click("#show-palette");
+    await search("#search-nodes", "sine");
+    await click(".palette-line:has([data-item=sin]) .add-center");
+    await waitFor(() => view.evaluate("!!document.querySelector('.draft[data-label=Sine]')"), "Sine draft");
+    const drafts = () => view.evaluate(`[...document.querySelectorAll(".draft")].map(card =>
+      [card.dataset.node, card.dataset.label, ...[...card.querySelectorAll("input")].map(i => i.value)])`);
+    const savedDrafts = await drafts();
+    assert.equal(savedDrafts.length, 1);
+    await click(".draft[data-label=Sine]");
+    if (await view.evaluate("document.querySelector('#inspector').hidden")) await click("#details");
+    await click("#inspector .show-example");
+    assert.equal(await exampleText(), sine);
+    await click("#node-example button");
+    assert.deepEqual(await drafts(), savedDrafts);
+    console.log("SHADER_EXAMPLES passed matching palette, Inspector and draft, vertex preset and no edits");
     assert.equal(doc.version, before);
     assert.equal(doc.isDirty, false);
     assert.equal(await fs.readFile(doc.uri.fsPath, "utf8"), source);

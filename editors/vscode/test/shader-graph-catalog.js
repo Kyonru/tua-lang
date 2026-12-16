@@ -174,6 +174,13 @@ async function run() {
     const params = { textDocument, documentVersion: 1 };
     const graph = await client.request("tua/shaderGraph", { ...params, includeOperations: true });
     checkCatalog(graph.operations);
+    const examples = [...graph.operations, ...graph.templates.map(t => t.op)];
+    for (const op of examples) {
+      const example = graph.examples[op.id];
+      assert(example?.expression && example.units && op.stage, op.id);
+    }
+    assert.equal(Object.keys(graph.examples).length, examples.length);
+    console.log("Offline examples for", examples.length, "operations and presets");
     const catalog = graph.operations;
     await reopenOperations(client, root, catalog.filter(op =>
       ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus"), "M6A", 41);

@@ -1,5 +1,7 @@
 "use strict";
 
+const { exampleButton } = require("./operation-example");
+
 const { paletteSource, inputChoices } = require("./palette-inputs");
 const { operationType } = require("./value-types");
 const { parameterRows } = require("./shader-parameters");
@@ -310,6 +312,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
           center.onclick = () => add(key, documentVersion);
           line.append(center);
         }
+        if (op?.example) line.append(exampleButton(op, true));
         details.append(line);
       }
       fragment.append(details);
@@ -391,7 +394,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     show(true);
   });
   document.addEventListener("pointerdown", event => {
-    if (context && !panel.contains(event.target)) show(false);
+    if (context && !panel.contains(event.target) && !document.querySelector("#node-example[open]")) show(false);
   });
   window.addEventListener("blur", endDrag);
   graph.addEventListener("dragleave", event => {

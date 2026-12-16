@@ -622,6 +622,9 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
     assert!(node["floatOwner"].is_number());
     assert_eq!(node["socket"]["type"], "float");
     let operations = snapshot["operations"].as_array().unwrap();
+    assert_eq!(snapshot["examples"]["sin"]["expression"], "sin(0.0)");
+    assert_eq!(snapshot["examples"]["sin"]["result"], "0.0");
+    assert!(snapshot["examples"]["sample:wave"]["expression"].is_string());
     assert_eq!(operations.len(), tua_core::shader_graph::operations().len());
     assert!(operations
         .iter()

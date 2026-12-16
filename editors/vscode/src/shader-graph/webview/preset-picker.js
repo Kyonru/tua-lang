@@ -1,5 +1,7 @@
 "use strict";
 
+const { exampleButton } = require("./operation-example");
+
 const { templates, matchesPreset } = require("../presets");
 
 function createPresetPicker(send, getState, place) {
@@ -25,6 +27,8 @@ function createPresetPicker(send, getState, place) {
     reviewing = undefined;
     field("title").textContent = choice?.name || "No matching presets";
     field("detail").textContent = choice?.description || "Try another category or search.";
+    dialog.querySelector(".show-example")?.remove();
+    if (choice?.op.example) field("title").append(exampleButton(choice.op));
     source.textContent = choice?.source || "";
     source.scrollTop = 0;
     apply.disabled = !choice;

@@ -522,7 +522,7 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9–M12 are proposed follow-ups. The sources below describe the reference
+M9 is implemented. M10–M12 are proposed follow-ups. The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
 beside the ID. Keep the existing wire picker, Controls, tracing, insertion
@@ -535,7 +535,7 @@ layout, package and rendering checks for each later milestone it affects.
 
 ### M9 · Find and understand nodes
 
-[M7C](#m7c-find-in-graph) covers G01. Continue with branch isolation.
+[M7C](#m7c-find-in-graph) covers G01.
 
 - [x] **G02 · Isolate branch.** Temporarily hide unrelated cards in one
   split. Step to one of three uses of `uv.x`, isolate it and confirm only
@@ -547,11 +547,13 @@ layout, package and rendering checks for each later milestone it affects.
   Search for `linear interpolation` to find Lerp. Keep incompatible ports
   out of the results. Accepting a suggestion only completes the query.
   Verified by `shader-discovery` and `shader-discovery.test.js` (Lerp, Tab and scalar-only ports).
-- [ ] **G04 · Node examples.** Give each supported operation an offline
+- [x] **G04 · Node examples.** Give each supported operation an offline
   example with port types, units, valid stages and a small GLSL expression.
   Open Sine from the palette and Inspector. Check that both explain radians
   and show the same tested result for an input of zero. Browsing leaves the
   document and drafts untouched.
+  Verified by `shader-discovery` (including Vertex Wave) and
+  `shader_graph::chain::examples` (catalog coverage and shadowed built-ins).
 
 References include Unreal's [graph search][ue-find] and [Hide Unrelated
 Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and

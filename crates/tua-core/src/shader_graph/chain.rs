@@ -1,8 +1,10 @@
 //! Resolve a bounded DAG against one snapshot, then return a single text patch.
+mod examples;
 use super::templates;
 use super::{
     catalog::Operation, operations, sockets, wires, GraphNode, ShaderGraph, ShaderPatch, Socket,
 };
+pub use examples::operation_examples;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 

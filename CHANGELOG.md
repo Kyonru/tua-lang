@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Open offline Shader Graph examples from the palette, Inspector or Presets.
+  See typed ports, units, valid stages and a GLSL expression without adding a node.
+
 - Search the Shader Graph palette and compatible connections by intent.
   Type “linear interpolation” and press Tab to complete the query to Lerp.
 

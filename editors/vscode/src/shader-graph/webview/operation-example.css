@@ -1,0 +1,29 @@
+.show-example {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  text-align: left;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+}
+.show-example svg { flex: none; }
+.show-example:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
+#node-example {
+  width: min(360px, 92vw);
+  max-height: 90vh;
+  padding: 16px;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px var(--vscode-widget-shadow);
+  overflow-wrap: anywhere;
+}
+#node-example > div, #node-example li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#node-example h2 { margin: 0; font-size: 1.3em; }
+#node-example h3 { margin: 16px 0 6px; font-size: .85em; text-transform: uppercase; letter-spacing: .06em; }
+#node-example small, #node-example h3 { color: var(--vscode-descriptionForeground); }
+#node-example ul { padding: 0; margin: 0; }
+#node-example li { border-bottom: 1px solid var(--vscode-panel-border); margin: 0; padding: 5px 0; }
+#node-example p, #node-example pre { line-height: 1.5; }
+#node-example pre { background: var(--vscode-editor-background); padding: 10px; border-radius: 4px; margin: 0; }
+#node-example strong, #node-example pre + small { display: block; margin-top: 10px; }
+#node-example code { font-family: var(--vscode-editor-font-family); }

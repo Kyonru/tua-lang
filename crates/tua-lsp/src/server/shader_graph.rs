@@ -240,6 +240,7 @@ impl LspServer {
                 });
                 if params.get("includeOperations") == Some(&Value::Bool(true)) {
                     result["operations"]=json!(operations());
+                    result["examples"]=json!(tua_core::shader_graph::operation_examples());
                     result["templates"]=json!(tua_core::shader_graph::templates());
                 }
                 result

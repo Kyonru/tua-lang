@@ -1,8 +1,11 @@
 "use strict";
 
+const { operationFor, exampleButton } = require("./operation-example");
+
 const { draftValue, displayValue } = require("../drafts");
 const { renameTarget, labelLimit, descriptionLimit } = require("../node-details");
 const { cardType } = require("./value-types");
+const { operations } = require("./cards");
 const { selectionGlyph } = require("./palette");
 
 // Keep disclosure preferences local to this editor, including across snapshots.
@@ -451,6 +454,8 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (body.dataset.node !== node.id) body.scrollTop = 0;
   body.dataset.node = node.id;
   const items = [selection(entry, actions, pending)];
+  const operation = operationFor(entry, operations);
+  if (operation?.example) items.push(exampleButton(operation));
   const canConnect = !pending && !controls.incomplete && !controls.truncated;
   // A selection reply or another split's layout change can arrive while
   // typing. Keep the fields and their caret only for the same revision.

@@ -17,6 +17,7 @@ const paths = {
   collapse: "m7 4 5 5 5-5M7 20l5-5 5 5",
   close: "M5 5l14 14M5 19 19 5",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-2 5 6 6",
+  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
   add: "M12 5v14M5 12h14",
   presets: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   branch: "M4 3h6v6H4z M14 15h6v6h-6z M7 9v6q0 3 3 3h4",
@@ -128,6 +129,7 @@ const palette = `<section id="palette" aria-label="Node palette" hidden>
   </div>
   <div id="palette-items"></div>
   <div id="palette-hint"></div>
+  <template id="palette-example">${icon("book")}</template>
   <template id="palette-add">${icon("add")}</template>
   <template id="palette-chevron">${icon("down")}</template>
   <template id="palette-branch">${icon("branch")}</template>
