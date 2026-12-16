@@ -522,7 +522,8 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9 through M12 are implemented. The sources below describe the reference
+M9 through M12 and M13A–M13C are implemented. M13D–M13F are proposed.
+The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
 beside the ID. Keep the existing wire picker, Controls, tracing, insertion
@@ -678,6 +679,44 @@ References include [Godot's varying management][godot-varyings] and
   input, review the varying patch and apply it as one undoable edit.
   The `shader-stages` host suite covers cancellation, type filtering, unchanged
   stage placement, wire reconstruction on redo and rendered LÖVE output.
+
+#### Remaining M13 work
+
+Use [stage-link.glsl](../../examples/features/src/assets/stage-link.glsl)
+for the first interaction in each milestone. Start with the unmodified file,
+connect `gradient` to `band` and reopen the saved shader without a layout file.
+The named wire should still identify its producer and destination.
+
+- [ ] **M13D · Manage existing stage wires.** Select the wire to inspect
+  its type, vertex write and pixel uses. Follow either endpoint even when
+  its stage is folded. Offer to reuse an equivalent varying for a second
+  consumer. Preview a rename, a change of producer or the replacement of
+  one read. Keep the other reads intact. Before removing a final write and
+  declaration, prove they are unused and ask for confirmation. Preserve
+  hand-written or conditional code whenever ownership is uncertain.
+  Test two consumers, shadowed names, comments, cancellation, stale text
+  and exact undo in both splits.
+- [ ] **M13E · Build both stages from the palette.** Make the destination
+  stage clear when dropping a node, opening the wire picker or navigating
+  by keyboard. Explain unavailable inputs and show where interpolation is
+  needed. Start with a pixel-only shader and preview adding a standard
+  vertex entry before editing it. Recreate the sample through the graph.
+  Extend compatible wires to `vec3` and `vec4` with explicit component
+  choices. Refuse implicit casts, reversed links and paths without a
+  guaranteed write. Compare each new type with hand-written GLSL in LÖVE.
+- [ ] **M13F · Trace and qualify the complete workflow.** Let Code Preview
+  show the vertex expression, shared declaration and receiving pixel read
+  on a selected stage wire. Distinguish interpolation from recomputation.
+  Surface validator diagnostics at the relevant endpoint and offer source
+  navigation. Test multiple simultaneous links, keyboard-only editing,
+  focused and folded stages, narrow splits and high contrast. Verify that
+  a rejected drag leaves positions, selection and GLSL unchanged.
+
+Extend `shader-stages` and its stock LÖVE pixel comparisons for each step.
+Repeat the installed VSIX checks with rapid edits, undo, redo and reopen.
+Compare GLSL and package bytes before and after layout-only changes, then
+verify watch and ShaderScan reload exactly once for a saved source change.
+Record the tested revision, commands and results before checking each box.
 
 ## Separate follow-ups
 
