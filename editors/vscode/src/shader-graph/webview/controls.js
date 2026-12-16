@@ -214,7 +214,7 @@ function createControls(graph, send, report, reveal, sample) {
     if (ty === "float" && [0, 1].includes(Number(tokens[0]))) {
       actions.append(button("Mask " + Number(tokens[0]), () => set([Number(tokens[0]) ? "0.0" : "1.0"])));
     }
-    if (node.recipe) actions.append(button("Reset " + node.recipe.reset, () => set([node.recipe.reset])));
+    if (node.recipe) actions.append(button("Reset " + node.recipe.reset, () => set(node.recipe.reset.split(" "))));
     if (exposable) actions.append(button("Expose as extern", () => edit("expose", node)));
     if (actions.childElementCount) section.append(actions);
   }

@@ -6,7 +6,6 @@ const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
 const { toolbar, palette, inspector, modes } = require("./toolbar");
-const { presets } = require("./presets");
 const { parameterMessage } = require("./parameters");
 const { remove } = require("./removal");
 const { encode, paste } = require("./fragments");
@@ -167,6 +166,8 @@ class ShaderGraphDocument {
       + '<p id="preset-warning"></p>'
       + '<div class="controls"><button id="preset-cancel">Cancel</button>'
       + '<button id="preset-apply">Replace shader</button>'
+      + '<button id="preset-draft">Place draft</button>'
+      + '<button id="preset-stage" class="primary" hidden>Preview vertex insertion</button>'
       + '<button id="preset-sample" class="primary" hidden>Apply to Texel</button></div></dialog>'
       + '<dialog id="preview"><form method="dialog"><h2>Inline Macro Here</h2>'
       + '<p>Replace this invocation with its preprocessed tokens?</p>'
@@ -176,7 +177,7 @@ class ShaderGraphDocument {
     const messages = panel.webview.onDidReceiveMessage(message => {
       void this.receive(panel, message).catch(error => {
         if (message?.type === "moveGroup") this.publish();
-        this.post(panel, { type: "status", text: error.message, request: message?.request, documentVersion: message?.documentVersion });
+        this.post(panel, { type: "status", text: error.message, request: message?.request, presetError: message?.type === "previewStage", documentVersion: message?.documentVersion });
       });
     });
     panel.onDidDispose(() => {
@@ -228,7 +229,8 @@ class ShaderGraphDocument {
       const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), includeOperations: client !== this.catalogClient });
       if (this.getClient() !== client || result.documentVersion !== this.document.version) return;
       if (result.operations) {
-        this.drafts.configure(result.operations);
+        this.templates = result.templates || [];
+        this.drafts.configure([...result.operations, ...this.templates.filter(t => t.op.stage === "pixel").map(t => t.op)]);
         this.catalogClient = client;
       }
       this.snapshot = result;
@@ -268,11 +270,12 @@ class ShaderGraphDocument {
     this.currentNodes = nodes;
     for (const [panel, state] of this.panels) {
       if (state.ready && state.catalog !== this.catalogClient) {
-        this.post(panel, { type: "catalog", operations: [...this.drafts.catalog.values()] });
+        this.post(panel, { type: "catalog", templates: this.templates, operations: [...this.drafts.catalog.values()] });
         state.catalog = this.catalogClient;
       }
       if (state.ready) this.post(panel, {
         type: "snapshot",
+        dirty: this.document.isDirty,
         sourceText,
         drafts: [...this.drafts.items.values()], epoch: this.drafts.epoch,
         documentVersion: snapshot.documentVersion,
@@ -544,9 +547,12 @@ class ShaderGraphDocument {
       return;
     }
     const sample = message.type === "sample";
-    const preset = (sample || message.type === "preset") && presets.find(item => item.id === message.preset);
-    if (sample && preset?.entry !== "effect") return;
-    if (message.type === "preset" ? !preset : !node && message.type !== "clear") return;
+    const stage = message.type === "insertStage" || message.type === "previewStage";
+    const replacing = message.type === "preset";
+    const preset = sample || replacing || stage ? this.templates?.find(item => item.op.id === message.preset) : undefined;
+    if (sample && preset?.op.stage !== "pixel" || stage && preset?.op.stage !== "vertex") return;
+    if (replacing && this.document.isDirty && !message.confirmed) throw Error("Confirm replacement of unsaved text.");
+    if (replacing || stage ? !preset : !node && message.type !== "clear") return;
     if (message.type === "source") {
       await this.showSource(node);
     } else if (message.type === "select") {
@@ -554,7 +560,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (["chain", "clear", "sample", "preset", "replace", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "replace", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
@@ -562,15 +568,27 @@ class ShaderGraphDocument {
       const chain = move || message.type === "chain" ? this.drafts.proposal(message, move) : undefined;
       const params = {
         chain,
-        ...this.params(version), node: node?.id, action: chain ? "chain" : message.type,
-        text: sample ? preset.helper : preset ? preset.source : typeof message.text === "string" ? message.text : undefined,
-        arguments: sample ? preset.arguments : undefined,
+        ...this.params(version), node: node?.id,
+        action: chain ? "chain" : sample ? "wrapPreset" : stage ? "insertStage" : replacing ? "replacePreset" : message.type,
+        preset: preset?.op.id,
+        text: typeof message.text === "string" ? message.text : undefined,
         from: typeof message.from === "string" ? message.from : undefined,
       };
       const patch = await client.sendRequest("tua/shaderGraphEdit", params);
       if (!this.panels.has(panel)) return;
       if (patch.documentVersion !== this.document.version || client !== this.getClient()) {
         throw new Error("The shader changed. Select the node again before editing.");
+      }
+      if (message.type === "previewStage") {
+        state.stage = { patch, client, key: preset.op.id };
+        this.post(panel, { type: "stagePreview", documentVersion: version, text: patch.newText, preset: preset.op.id });
+        return;
+      }
+      if (stage) {
+        const saved = state.stage;
+        state.stage = undefined;
+        if (saved?.client !== client || saved.key !== preset.op.id || saved.patch.documentVersion !== version
+            || saved.patch.newText !== patch.newText) throw Error("Preview the vertex stage again.");
       }
       const inserting = message.type === "insertWire" || message.type === "moveWire";
       if (chain || inserting) this.drafts.check(message.epoch);
@@ -609,7 +627,7 @@ class ShaderGraphDocument {
           this.post(panel, { type: "paletteApplied", documentVersion: this.document.version,
             start: this.document.offsetAt(vscodeRange(patch.range).start)
               + (sample ? patch.newText.lastIndexOf(preset.symbol + "(") : 0),
-            functionName: sample ? undefined : preset ? preset.entry : message.type === "extract" ? params.text : undefined });
+            functionName: sample ? undefined : preset ? (preset.op.stage === "pixel" ? "effect" : "position") : message.type === "extract" ? params.text : undefined });
         }
       }
     }

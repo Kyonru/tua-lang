@@ -399,29 +399,42 @@ or control. Try **Wave**, **Outline**, **Hit Flash**, **Water Shimmer**,
 applying it. Opening the picker and changing the selection leave the file
 untouched. Editing the shader in another view closes the preview.
 
-- To keep the wave example’s existing code, select **Texel**, choose
-  **Presets → Posterize → Apply to Texel**, then change **levels** on
-  the new card. You can also drag **Posterize** from the palette onto
-  **Texel**. This wraps only that sample, including its original
-  arguments. An identical earlier helper can serve several samples.
-  Use a complete shader without conditional directives and a two-input
-  `Texel` inside a function. A conflicting helper or shadowed time input
-  prevents insertion.
-- To start over, choose **Presets → Wave → Replace shader**. This replaces
-  the entire document, including unsaved changes, in one undoable edit.
-  Adjust **strength**, **frequency**, or **speed** on the Wave card.
-  Choose **Open ↗** to edit the sine expression inside the helper.
-  **Vertex Wave** creates a vertex-only shader and needs enough vertices to
-  show the wave. It cannot wrap a pixel sample.
+- **Place draft** puts a pixel preset on the canvas without writing GLSL.
+  Edit its defaults and wire its output to a compatible input, such as
+  **Fragment Output**. This writes the connected draft in one edit. You
+  can also drop a diamond-marked effect from the palette on empty canvas.
+- **Apply to Texel** wraps the selected two-input sample, preserving its
+  image and UV arguments. Try **Posterize** on the wave example. Dropping
+  the effect directly on the Texel card does the same thing. Open the
+  resulting call to see the operations inside. An identical earlier
+  definition can serve several calls with different values.
+- **Replace shader** writes the entire preview in one undoable edit. If
+  the document has unsaved edits, confirm the replacement or cancel it.
+  The Wave template displaces both axes. Try Strength 0.025, Frequency 28
+  and Speed 1.6. Frequency also multiplies elapsed time.
+- **Vertex Wave** needs a subdivided mesh. Choose **Preview vertex insertion**
+  to inspect the code to append to an existing pixel shader, then **Insert
+  vertex stage**. A second position stage is refused. Replacing the whole
+  file instead gives you the vertex wave and a pass-through pixel stage.
 
-The controls are GLSL call arguments. There is no preset file to ship.
-The palette marks pixel presets with ◇. Hover a helper input to see its
-parameter type. Image, vector, matrix, and float ports have distinct colors.
-Animated presets use an `extern number time;` input. Send elapsed seconds
-from the game. When switching between animated and static shaders, check
-`shader:hasUniform("time")` before sending the value. The templates use the
-current sprite image, including for the distortion map in Texture Noise Water.
-They do not require any additional textures.
+Insertion needs a complete shader without conditional directives. Conflicting
+helper names and shadowed bindings are rejected. Preset arguments and helper
+bodies are ordinary GLSL. Opening an existing shader leaves its bytes alone,
+even if its original template has changed.
+
+Send elapsed seconds to animated shaders. Quaternion UV Rotate, Symmetry
+Kaleidoscope and Truchet Tiles use `time`. Checker Flash and Voronoi Energy
+are static. Check `shader:hasUniform("time")` when switching presets.
+
+**Texture Noise Water** requires a separate noise image. Set `noiseWidth`
+and `spriteWidth` on the call to the corresponding image widths in pixels
+(defaults 64 and 65). Bind the image once after loading or reloading the
+shader. Update time before drawing.
+
+```lua
+shader:send("noiseTexture", noiseImage)
+shader:send("time", love.timer.getTime())
+```
 
 ### Place a draft and preview its GLSL
 

@@ -788,8 +788,6 @@ async function exercisePalette(view, wave, original) {
 }
 
 async function exercisePresets(view, wave, original) {
-  const { presets } = require("../../../src/shader-graph/presets");
-  const expected = presets.find(item => item.id === "wave").source.replaceAll("\n", "\r\n");
   const open = () => waitFor(() => view.evaluate(`(() => {
     const button = document.getElementById("show-presets");
     if (button.disabled) return false;
@@ -801,11 +799,18 @@ async function exercisePresets(view, wave, original) {
     return [...document.getElementById("preset-results").options].map(option => option.text);
   })()`), "preset picker on a current document");
   assert.deepEqual(await open(), ["Wave", "Vertex Wave"]);
-  assert.equal(await view.evaluate("document.getElementById('preset-source').textContent"), expected.replaceAll("\r", ""));
+  const expected = (await view.evaluate("document.getElementById('preset-source').textContent")).replaceAll("\n", "\r\n");
+  assert(expected.includes("tuaPresetWave(image, coords, time, 0.025, 28.0, 1.6)"));
+  assert(expected.includes("tuaWaveDistort(uv, clockTime, strength, frequency, speed)"));
   assert.equal(wave.getText(), original.toString());
   await replace(wave, "20.0", "21.0");
   await waitFor(() => view.evaluate("!document.getElementById('presets').open"), "new text invalidates preset preview");
   await waitFor(() => contains(view, "21.0"), "new shader snapshot visible after dismissing the stale preview");
+  await open();
+  await view.evaluate("document.getElementById('preset-apply').click()");
+  assert.equal(await view.evaluate("document.getElementById('preset-apply').textContent"), "Confirm replacement");
+  assert.equal(wave.getText(), original.toString().replace("20.0", "21.0"));
+  await view.evaluate("document.getElementById('preset-cancel').click()");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
   await waitFor(() => contains(view, "20.0"), "shader restored after stale preset");
@@ -827,7 +832,8 @@ async function exercisePresets(view, wave, original) {
   if (process.env.TUA_TEST_PRESET_OUTPUT) await fs.writeFile(process.env.TUA_TEST_PRESET_OUTPUT, changed);
   if (process.env.TUA_TEST_PRESET_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PRESET_SCREENSHOT);
   await view.evaluate("document.querySelector('.node[data-family=UV] .drill').click()");
-  await waitFor(() => view.evaluate("!!document.querySelector('[data-builtin=Sine]')"), "drill into wave implementation");
+  await waitFor(() => view.evaluate(`document.querySelector("#scope").selectedOptions[0].text.startsWith("tuaPresetWave")
+    && !!document.querySelector('.node[data-label^="tuaWaveDistort("]')`), "drill into wave implementation");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const source of [expected, original.toString()]) {
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
@@ -840,9 +846,9 @@ async function exercisePresets(view, wave, original) {
   await open();
   assert(await view.evaluate("!document.getElementById('preset-sample').hidden"));
   await view.evaluate("document.getElementById('preset-sample').click()");
-  const helper = presets.find(item => item.id === "wave").helper.replaceAll("\n", "\r\n");
+  const helper = expected.split("vec4 effect")[0].replace("extern number time;", "").trim();
   const wrapped = original.toString().replace("vec4 effect", helper + "\r\n\r\nvec4 effect")
-    .replace("Texel(texture, uv)", "tuaWave(texture, uv, time, 0.025, 28.0, 2.0)");
+    .replace("Texel(texture, uv)", "tuaPresetWave(texture, uv, time, 0.025, 28.0, 1.6)");
   await waitFor(() => wave.getText() === wrapped, "one sample wrapped in place with existing time uniform");
   await waitFor(() => view.evaluate("!!document.querySelector('.node[data-family=UV] .drill')"), "inserted instance is navigable");
   if (process.env.TUA_TEST_SAMPLE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_SAMPLE_OUTPUT, wave.getText());
@@ -858,13 +864,47 @@ async function exercisePresets(view, wave, original) {
       target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
     }
   })()`);
-  await waitFor(() => wave.getText().includes("tuaPosterize(texture, uv, 5.0)"), "drag preset onto Texel");
-  await waitFor(() => view.evaluate(`Array.from(document.querySelectorAll('.node[data-family=Color] .target'))
+  await waitFor(() => wave.getText().includes("tuaPresetPosterize(texture, uv, 4.0)"), "drag preset onto Texel");
+  await waitFor(() => view.evaluate(`Array.from(document.querySelectorAll('.node[data-kind=function_call][data-label^="tuaPresetPosterize("] .target'))
     .map(port => port.dataset.glsl).join(",") === "Image,vec2,float"`), "typed texture, UV and float ports");
   await view.evaluate("document.getElementById('close-palette').click()");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
   await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo dropped preset");
+  await open();
+  await view.evaluate(`(() => {
+    const rows = document.getElementById("preset-results");
+    rows.selectedIndex = 1;
+    rows.dispatchEvent(new Event("change"));
+    document.getElementById("preset-stage").click();
+  })()`);
+  await waitFor(() => view.evaluate("document.getElementById('preset-stage').textContent === 'Insert vertex stage'"),
+    "the server previews just the appended vertex stage");
+  const extra = await view.evaluate("document.getElementById('preset-source').textContent");
+  assert(extra.includes("vec4 position(") && !extra.includes("vec4 effect(") && !extra.includes("extern number time"));
+  assert.equal(wave.getText(), original.toString());
+  await view.evaluate("document.getElementById('preset-stage').click()");
+  await waitFor(() => wave.getText() === original.toString() + extra, "append exactly the reviewed stage");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo stage insertion");
+  await open();
+  await view.evaluate("document.getElementById('preset-draft').click()");
+  await waitFor(() => view.evaluate("document.querySelector('.draft strong')?.textContent === 'Wave'"), "independent Wave draft");
+  assert.equal(wave.getText(), original.toString());
+  await editValue(view, "0.025", "0.05", "Enter");
+  await waitFor(() => view.evaluate("document.querySelector('.draft .scalar')?.value === '0.05'"), "edit a detached Wave");
+  await view.evaluate(`(() => {
+    const port = document.querySelector(".draft .source");
+    port.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    const row = [...document.querySelectorAll("#wire-menu[open] section button")]
+      .find(b => b.textContent.startsWith("Connect · Fragment Output"));
+    row?.click();
+  })()`);
+  await waitFor(() => wave.getText().includes("tuaPresetWave(texture, texture_coords, time, 0.05, 28.0, 1.6)"), "connect Wave using actual stage inputs");
+  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("undo");
+  await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo draft insertion");
   console.log("SHADER_GRAPH_PRESETS passed preview, stale rejection, replace, named controls, drill, Texel insertion, typed palette drop and undo");
 }
 

@@ -3,16 +3,9 @@
 const { paletteSource, inputChoices } = require("./palette-inputs");
 const { operationType } = require("./value-types");
 const { parameterRows } = require("./shader-parameters");
-const { presets } = require("../presets");
 const { operations } = require("./cards");
 const placeable = new Map([...operations, ["preview", { title: "Code Preview", glyph: "‹/›" }]]);
 const effects = new Map();
-for (const preset of presets) {
-  if (preset.entry !== "effect") continue;
-  if (!effects.has(preset.category)) effects.set(preset.category, []);
-  effects.get(preset.category).push(["sample:" + preset.id, preset.name, "◇"]);
-}
-
 const original = [
   ["Inputs", [["float", "Float Constant", "1.0"], ["constant", "Shared constant", "x"]]],
   ["LÖVE Inputs", []],
@@ -31,10 +24,16 @@ const categories = [...original];
 const targetedKeys = new Set(original.flatMap(([, rows]) => rows.map(([key]) => key)));
 
 function configure(items) {
+  effects.clear();
   const groups = new Map(original.map(([name, rows]) => [name, rows.slice()]));
   for (const op of items) {
     operations.set(op.id, op);
     if (op.outputs.length) placeable.set(op.id, op);
+    if (op.id.startsWith("sample:")) {
+      if (!effects.has(op.category)) effects.set(op.category, []);
+      effects.get(op.category).push([op.id, op.title, "◇"]);
+      continue;
+    }
     if (targetedKeys.has(op.id)) continue;
     if (!groups.has(op.category)) groups.set(op.category, []);
     const output = op.outputs[0];
@@ -152,6 +151,7 @@ function canPlace(key) {
 function matchesItem(query, name, key, title, info) {
   const op = operations.get(key);
   const terms = info?.parameter ? [name, title, info.owner, info.type] : [name, title, key, stageNames[key], op?.love?.symbol, op?.love?.alias];
+  if (key.startsWith("sample:")) terms.push(...op.inputs.map(p => p.label + " " + p.default));
   if (op?.category === "LÖVE Inputs") terms.push("love", op.stage, "automatic");
   const haystack = terms.join(" ").toLowerCase();
   return query.split(/\s+/).every(word => haystack.includes(word));
@@ -173,8 +173,8 @@ function selectionGlyph(entry) {
 }
 
 function accepts(node, key, nodes) {
+  if (key.startsWith("sample:")) return node?.builtin?.title === "Texel" && node.builtin.inputs.length === 2;
   if (!node || (canPlace(key) && !targetedKeys.has(key)) || ["float", "preview"].includes(key)) return false;
-  if (key.startsWith("sample:")) return node.builtin?.title === "Texel" && node.builtin.inputs.length === 2;
   if (key === "constant") return Boolean(node.expressionInput && node.wire && (node.numeric || node.kind === "bool_literal"));
   if (node.floatOwner == null) return false;
   if (!key.startsWith("call:")) return true;
@@ -256,7 +256,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
           : "Select a float input or a supported float expression.");
     }
     if (key.startsWith("sample:")) {
-      send("sample", { id: target.id, documentVersion, preset: key.slice(7) });
+      send("sample", { id: target.id, documentVersion, preset: key });
     } else if (key === "extract") {
       let n = 1;
       while (nodes.some(node => node.function?.name === "tuaGraph" + n)) n++;
@@ -414,7 +414,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     list.replaceChildren(fragment);
     hint.textContent = context ? "Choose a node to place here." : pending ? "Updating shader…"
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
-        ? "Drop an effect on a Texel node."
+        ? "Drop on Texel to wrap it, or on empty canvas to place a draft."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
           : "Drop on a matching input, wire or empty canvas.";
   }

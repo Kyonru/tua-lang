@@ -94,7 +94,7 @@ export function DraftCard({ data, selected, isConnectable }) {
               if (link.missing) actions.portMenu(node.id, "input", id, "Repair " + link.missing);
               else actions.changeDraft("unwireDraft", node, { input: port.id });
             }}>
-            {link.missing ? "Repair " + link.missing : stale ? "Stale" : link.output.toUpperCase()} ×</button> : port.type === "float" || port.components
+            {link.missing ? "Repair " + link.missing : stale ? "Stale" : link.output.toUpperCase()} ×</button> : (port.type === "float" && port.default !== "time") || port.components
             ? <DraftValue key={node.revision} {...data} port={port} /> : <code>{port.default === "0.0" ? port.type : port.default}</code>}
         </div>
       </React.Fragment>;

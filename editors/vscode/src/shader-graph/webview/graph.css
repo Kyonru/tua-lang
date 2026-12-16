@@ -568,7 +568,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
 #presets { width: min(820px, 95vw); max-width: 95vw; padding: 16px; border-radius: 7px; }
 #presets h2, #presets h3 { margin: 0 0 10px; }
 #presets p { line-height: 1.45; }
-#presets .controls { justify-content: flex-end; gap: 8px; }
+#presets .controls { justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .preset-browser { display: grid; grid-template-columns: minmax(158px, 32%) minmax(0, 1fr); gap: 16px; }
 .preset-browser > * { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 #presets section > * { margin: 0; }

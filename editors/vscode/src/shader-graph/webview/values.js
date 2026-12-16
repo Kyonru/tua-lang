@@ -1,9 +1,8 @@
 "use strict";
 
-const { presets } = require("../presets");
+const { templates } = require("../presets");
 const { floatValue } = require("../drafts");
 
-const recipes = new Map(presets.map(preset => [preset.symbol, preset]));
 const families = [
   ["Float", "float", "gain"], ["Vector 2", "vec2", "offset"], ["Vector 3", "vec3", "direction"],
   ["Vector 4", "vec4", "weights"], ["Color", "vec4", "tintColor"], ["Boolean", "bool", "enabled"],
@@ -28,12 +27,13 @@ function derive({ nodes, values, sourceText }) {
       node.recipe = { label: fn.function.name + " · " + port.name, reset: port.default };
       continue;
     }
-    const recipe = recipes.get(fn?.function?.name);
+    const recipe = templates.get(fn?.function?.name);
     const key = fn?.function?.inputs[index];
-    if (!recipe || !Object.hasOwn(recipe.controls, key)
+    if (!recipe || !recipe.controls.has(key)
         || sourceText.slice(fn.start, fn.end).replaceAll("\r\n", "\n") !== recipe.helper) continue;
-    node.recipe = { label: recipe.name + " · " + key, reset: floatValue(String(recipe.controls[key])),
-      ...recipe.bounds?.[key] };
+    const bounded = key === "opacity" || key === "strength" && ["Hit Flash", "Lab Complementary"].includes(recipe.name);
+    node.recipe = { label: recipe.name + " · " + key, reset: recipe.controls.get(key),
+      ...(bounded ? { min: 0, max: 1, step: 0.01 } : {}) };
   }
   for (const value of values) {
     const node = nodes[value.node];

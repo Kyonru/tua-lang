@@ -115,7 +115,9 @@ function focusInstance(call) {
   requestAnimationFrame(() => canvas.center(call.id));
 }
 
-const updatePresets = require("./preset-picker").createPresetPicker(send, () => ({ pending, selected, documentVersion: controls.documentVersion }));
+const updatePresets = require("./preset-picker").createPresetPicker(send,
+  () => ({ pending, selected, dirty: controls.dirty, nodes: controls.nodes, documentVersion: controls.documentVersion }),
+  (key, version) => place(key, canvas.point(), version, true));
 function beginWireMove({ node, title, canPosition }) {
   if (node.op) {
     const move = draftMove(controls.drafts, node, node.op, controls.documentVersion);
@@ -831,7 +833,11 @@ preview.addEventListener("close", () => send(preview.returnValue === "apply" ? "
 window.addEventListener("message", ({ data }) => {
   switch (data.type) {
     case "catalog":
+      require("../presets").configurePresets(data.templates || []);
       require("./palette").configure(data.operations);
+      break;
+    case "stagePreview":
+      updatePresets(data);
       break;
     case "removalPreview":
       if (!pending && controls.documentVersion === data.documentVersion && data.epoch === controls.epoch) {
@@ -941,6 +947,7 @@ window.addEventListener("message", ({ data }) => {
       if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }
       break;
     case "status":
+      if (data.presetError) updatePresets(data);
       subgraphs.receive(data);
       parameters.receive(data);
       report(data.text);

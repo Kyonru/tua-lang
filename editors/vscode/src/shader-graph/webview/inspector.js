@@ -222,7 +222,7 @@ function draftSections(node, version, pending, canConnect, actions) {
         if (link) {
           const stale = link.documentVersion != null && link.documentVersion !== version;
           row.append(make("span", link.missing ? "Repair " + link.missing : stale ? "Stale" : "Connected"));
-        } else if (port.type === "float" || port.components) {
+        } else if ((port.type === "float" && port.default !== "time") || port.components) {
           const field = make("input");
           field.value = value;
           field.disabled = pending;

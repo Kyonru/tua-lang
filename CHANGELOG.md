@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Place pixel presets as drafts, wrap a sample, preview Vertex Wave insertion or confirm before replacing unsaved GLSL.
+
 - Use scrolling noise for water presets, gate masked displacement by alpha and expose a separate noiseTexture image and both widths.
 
 - Animate Quaternion UV Rotate, Symmetry Kaleidoscope and Truchet Tiles with time. Checker Flash and Voronoi Energy now work without a time binding.

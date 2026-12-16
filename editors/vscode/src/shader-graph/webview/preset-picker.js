@@ -1,58 +1,62 @@
 "use strict";
 
-const { presets } = require("../presets");
+const { templates, matchesPreset } = require("../presets");
 
-function createPresetPicker(send, getState) {
+function createPresetPicker(send, getState, place) {
+  const field = name => document.getElementById("preset-" + name);
   const dialog = document.getElementById("presets");
-  const search = document.getElementById("preset-search");
-  const category = document.getElementById("preset-category");
-  const results = document.getElementById("preset-results");
-  const title = document.getElementById("preset-title");
-  const detail = document.getElementById("preset-detail");
-  const source = document.getElementById("preset-source");
-  const apply = document.getElementById("preset-apply");
   const toggle = document.getElementById("show-presets");
-  const sample = document.getElementById("preset-sample");
-  const warning = document.getElementById("preset-warning");
+  const search = field("search");
+  const category = field("category");
+  const results = field("results");
+  const source = field("source");
+  const apply = field("apply");
+  const sample = field("sample");
+  const draft = field("draft");
+  const stage = field("stage");
+  const warning = field("warning");
   let target;
   let version;
   let choice;
-
-  for (const name of [...new Set(presets.map(item => item.category))].sort()) {
-    category.add(new Option(name, name));
-  }
+  let reviewing;
 
   function preview() {
-    choice = presets.find(item => item.id === results.value);
-    title.textContent = choice ? choice.name : "No matching presets";
-    detail.textContent = choice ? choice.description : "Try another category or search.";
-    source.textContent = choice?.source ?? "";
+    choice = templates.get(results.value);
+    reviewing = undefined;
+    field("title").textContent = choice?.name || "No matching presets";
+    field("detail").textContent = choice?.description || "Try another category or search.";
+    source.textContent = choice?.source || "";
     source.scrollTop = 0;
     apply.disabled = !choice;
-    sample.hidden = !target || choice?.entry !== "effect";
-    apply.classList.toggle("primary", sample.hidden);
-    warning.textContent = sample.hidden
-      ? "Replace the entire shader, including unsaved edits. You can undo this in VS Code."
-      : "Apply to Texel keeps your shader and wraps the sample on line " + (target.range.start.line + 1)
-        + ". Replace shader overwrites the entire document, including unsaved edits.";
+    apply.textContent = "Replace shader";
+    stage.hidden = choice?.op.stage !== "vertex";
+    stage.disabled = !stage.hidden && getState().nodes.some(n => n.function?.name === "position");
+    stage.textContent = stage.disabled ? "Vertex stage already present" : "Preview vertex insertion";
+    draft.hidden = choice?.op.stage !== "pixel";
+    sample.hidden = !target || draft.hidden;
+    draft.classList.toggle("primary", sample.hidden);
+    warning.textContent = !choice ? "" : !stage.hidden
+      ? "Insert only the position stage, or replace the entire shader with both stages."
+      : sample.hidden ? "A draft stays on the canvas until you connect it. Replace shader rewrites the entire document."
+        : "Apply to Texel wraps the sample on line " + (target.range.start.line + 1) + ". Replace shader rewrites the entire document.";
   }
 
   function filter() {
-    const query = search.value.toLowerCase().trim();
-    const matches = presets.filter(item => (!category.value || category.value === item.category)
-      && (item.name + " " + item.category + " " + Object.keys(item.controls).join(" ")).toLowerCase().includes(query));
-    results.replaceChildren(...matches.map(item => new Option(item.name, item.id)));
+    const matches = [...templates.values()].filter(item => (!category.value || category.value === item.category)
+      && matchesPreset(item, search.value));
+    results.replaceChildren(...matches.map(item => new Option(item.name, item.symbol)));
     results.selectedIndex = matches.length ? 0 : -1;
     preview();
   }
 
   toggle.onclick = () => {
-    const { pending, documentVersion } = getState();
+    const { pending, documentVersion, selected } = getState();
     if (pending || documentVersion < 0) return;
     version = documentVersion;
-    const { selected } = getState();
     target = selected?.builtin?.title === "Texel" && selected.builtin.inputs.length === 2 ? selected : undefined;
-    search.value = category.value = "";
+    const categories = new Set([...templates.values()].map(item => item.category));
+    category.replaceChildren(new Option("All categories", ""), ...[...categories].sort().map(name => new Option(name, name)));
+    search.value = "";
     filter();
     dialog.showModal();
     search.focus();
@@ -65,18 +69,39 @@ function createPresetPicker(send, getState) {
     }
   };
   results.onchange = preview;
-  document.getElementById("preset-cancel").onclick = () => dialog.close();
+  field("cancel").onclick = () => dialog.close();
   function commit(type) {
-    const { pending, documentVersion } = getState();
+    const { pending, documentVersion, dirty } = getState();
+    if (!choice || version !== documentVersion || pending) return dialog.close();
+    if (type === "preset" && (reviewing === "stage" || (dirty && reviewing !== "replace"))) {
+      preview();
+      reviewing = "replace";
+      warning.textContent = "Replace the entire document, including any unsaved changes? You can undo this in VS Code.";
+      apply.textContent = "Confirm replacement";
+      return;
+    }
+    const message = { id: target?.id, preset: choice.op.id, documentVersion, confirmed: reviewing === "replace" };
+    if (type === "insertStage" && reviewing !== "stage") return send("previewStage", message);
     dialog.close();
-    if (choice && version === documentVersion && !pending) send(type, { id: target?.id, preset: choice.id, documentVersion });
+    if (type === "draft") place(choice.op.id, version);
+    else send(type, message);
   }
   apply.onclick = () => commit("preset");
   sample.onclick = () => commit("sample");
-  return () => {
+  draft.onclick = () => commit("draft");
+  stage.onclick = () => commit("insertStage");
+  return data => {
     const { pending, documentVersion } = getState();
-    toggle.disabled = pending || documentVersion < 0;
+    toggle.disabled = pending || documentVersion < 0 || !templates.size;
     if (dialog.open && (pending || version !== documentVersion)) dialog.close();
+    if (dialog.open && data?.presetError && data.documentVersion === version) warning.textContent = data.text;
+    if (dialog.open && data?.type === "stagePreview" && data.documentVersion === version && choice?.op.id === data.preset) {
+      preview();
+      reviewing = "stage";
+      source.textContent = data.text;
+      warning.textContent = "Append this vertex stage. The existing pixel stage stays unchanged.";
+      stage.textContent = "Insert vertex stage";
+    }
   };
 }
 

@@ -126,18 +126,23 @@ test("compact built-ins keep argument IDs and share one extern across multiple p
   assert(!canLink({ ...nodes[4], start: 30, end: 60, wire: { scalar: "float" } }, nodes[9], 4));
 });
 
-test("preset library supplies unique standalone sources and editable helper instances", () => {
-  const { presets } = require("../../src/shader-graph/presets");
-  assert.equal(presets.length, 36);
-  for (const key of ["id", "name", "source", "symbol"]) {
-    assert.equal(new Set(presets.map(preset => preset[key])).size, presets.length);
-  }
-  for (const preset of presets) {
-    assert(preset.source.includes(preset.helper));
-    assert(preset.source.includes("vec4 " + preset.entry + "("));
-    assert.equal(preset.source.includes("extern number time;"), preset.arguments.startsWith("time"));
-    assert(preset.source.endsWith("\n"));
-  }
+function mockTemplates() {
+  const { configurePresets, templates } = require("../../src/shader-graph/presets");
+  const items = [["Wave", "UV", "strength", "0.025"], ["Posterize", "Color", "levels", "4.0"],
+    ["Opacity Fade", "Composite", "opacity", "0.45"]].map(([title, category, label, value]) => ({
+    symbol: "tua" + title.replaceAll(" ", ""), helper: "vec4 helper() { return vec4(1.0); }",
+    op: { id: "sample:" + title.toLowerCase().replaceAll(" ", "-"), title, category, stage: "pixel",
+      inputs: [{ label, type: "float", default: value }], outputs: [{ id: "out", type: "vec4" }] },
+  }));
+  configurePresets(items);
+  return [...templates.values()];
+}
+
+test("the server catalog supplies searchable controls and typed helper instances", () => {
+  const [wave] = mockTemplates();
+  const { matchesPreset } = require("../../src/shader-graph/presets");
+  assert(matchesPreset(wave, "Strength"));
+  assert(!matchesPreset(wave, "levels"));
   const nodes = [
     { id: "def", kind: "function_definition", function: { name: "tuaWave", inputs: ["tex", "strength"], output: "vec4" } },
     { id: "call", kind: "function_call", callee: 0 },
@@ -320,7 +325,9 @@ test("port menu distinguishes shader stages, bool and numeric masks, and explici
 });
 
 test("palette filters partition the catalog and keep reusable helpers with nodes", () => {
-  const { paletteGroups } = require("../../src/shader-graph/webview/palette");
+  const { paletteGroups, configure, accepts } = require("../../src/shader-graph/webview/palette");
+  configure(mockTemplates().map(p => p.op));
+  assert(accepts({ builtin: { title: "Texel", inputs: ["image", "uv"] } }, "sample:wave", []));
   const helpers = [["call:tuaGain", "tuaGain"]];
   const keys = filter => paletteGroups(helpers, filter).flatMap(([, rows]) => rows.map(([key]) => key));
   const nodes = keys("nodes");
@@ -426,7 +433,7 @@ test("RGB preserves HDR, authored precision and alpha outside changed channels",
 
 test("only an exact preset helper supplies bounds and explicit reset values", () => {
   const { derive, checked } = require("../../src/shader-graph/webview/values");
-  const preset = require("../../src/shader-graph/presets").presets.find(p => p.name === "Opacity Fade");
+  const preset = mockTemplates().find(p => p.name === "Opacity Fade");
   const read = sourceText => {
     const nodes = [
       { function: { name: preset.symbol, inputs: ["tex", "uv", "opacity"] }, start: 0, end: sourceText.length },
@@ -437,7 +444,7 @@ test("only an exact preset helper supplies bounds and explicit reset values", ()
     return nodes[5].recipe;
   };
   const recipe = read(preset.helper);
-  assert.equal(recipe.reset, "0.5");
+  assert.equal(recipe.reset, "0.45");
   assert.equal(checked("0.600", recipe), "0.600");
   assert.throws(() => checked("0.601", recipe));
   assert.throws(() => checked("1.01", recipe));

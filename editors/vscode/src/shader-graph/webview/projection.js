@@ -4,8 +4,7 @@
 const { sourceOutputs } = require("../drafts");
 const { parameterOutputs } = require("./shader-parameters");
 const { declarationName } = require("./values");
-const { presets } = require("../presets");
-const templates = new Map(presets.map(preset => [preset.symbol, preset]));
+const { templates } = require("../presets");
 const width = 176;
 const portY = 62;
 const rowHeight = 26;
