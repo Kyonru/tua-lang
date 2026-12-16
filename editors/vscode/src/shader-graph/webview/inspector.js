@@ -74,14 +74,16 @@ function selection(entry, actions, pending) {
   mark.append(selectionGlyph(entry) || icon(category === "Subgraph" ? "branch" : "code"));
   group.dataset.category = category;
   group.append(mark, heading, meta);
+  const tools = make("div", undefined, "inspect-actions");
+  const operation = operationFor(entry, operations);
+  if (operation?.example) tools.append(exampleButton(operation, true));
   if (!node.op) {
-    const tools = make("div", undefined, "inspect-actions");
     const source = button("Open Source", () => actions.send("source"), "source", true);
     const preview = button("Preview Code", actions.preview, "code", true);
     source.disabled = preview.disabled = pending;
     tools.append(source, preview);
-    group.append(tools);
   }
+  if (tools.childElementCount) group.append(tools);
   return group;
 }
 
@@ -454,8 +456,6 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (body.dataset.node !== node.id) body.scrollTop = 0;
   body.dataset.node = node.id;
   const items = [selection(entry, actions, pending)];
-  const operation = operationFor(entry, operations);
-  if (operation?.example) items.push(exampleButton(operation));
   const canConnect = !pending && !controls.incomplete && !controls.truncated;
   // A selection reply or another split's layout change can arrive while
   // typing. Keep the fields and their caret only for the same revision.

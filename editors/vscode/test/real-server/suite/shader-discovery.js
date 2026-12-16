@@ -100,6 +100,14 @@ module.exports = async function discovery(fixtures, { openReference, graphViews 
     await click('.node[data-label="sin(uv.x)"]');
     if (await view.evaluate("document.querySelector('#inspector').hidden")) await click("#details");
     await waitFor(() => view.evaluate("!!document.querySelector('#inspector .show-example')"), "Sine example");
+    assert(await view.evaluate(`(() => {
+      const button = document.querySelector("#inspector .inspect-actions .show-example");
+      if (!button || button.getAttribute("aria-label") !== "View Sine example") return false;
+      const rect = button.getBoundingClientRect();
+      return rect.height <= 32 && rect.width >= 24 &&
+        button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })()`), "the example stays in the existing Inspector action row and is clickable");
+    await screenshot("example-button");
     await click("#inspector .show-example");
     assert.equal(await exampleText(), sine);
     await click("#node-example button");

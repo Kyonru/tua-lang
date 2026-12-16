@@ -968,7 +968,7 @@ synonym. When a completion appears, **Tab** fills the search box and keeps
 focus there. Press **Enter** separately to use the first result.
 
 Use the book button beside **Sine** in the palette, or select a Sine card
-and choose **View Sine example** in the Inspector. Both show the float
+and click the same book in the Inspector header. Both show the float
 input and output, the available stages and the same calculation in radians.
 At zero, `sin(0.0)` returns `0.0`. Press **Escape** to return to the graph.
 The examples work offline and leave drafts and GLSL untouched. They use
