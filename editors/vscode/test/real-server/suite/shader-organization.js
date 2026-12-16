@@ -12,7 +12,8 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     "float helper(float x) { return x * x; }",
     "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)",
     "{",
-    "    return vec4(sin(uv.x), cos(uv.x), helper(uv.x), uv.y);",
+    "    float shade = helper(uv.x);",
+    "    return vec4(sin(uv.x), cos(uv.x), shade, uv.y);",
     "}",
   ].join("\n");
   const file = fixtures.shaderGraphWave;
@@ -24,7 +25,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot, mouse, point } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, point, paletteDrop } = await pointerTools(view);
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
     await frames();
@@ -93,8 +94,69 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     assert.deepEqual((await read()).positions, moved);
     assert.deepEqual(Object.keys(await geometry()), Object.keys(initial));
     console.log("SHADER_FRAMES passed pointer move once per member, resize and removal");
+    const sine = '.node[data-label="sin(uv.x)"]';
+    const key = async (selector, key) => {
+      await run(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new KeyboardEvent("keydown",
+        { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
+      await frames();
+    };
+    const wire = ".coordinate[data-trace=upstream]";
+    const bent = ".react-flow__edge-routed";
+    await click(sine);
+    await frames();
+    const original = await run(`return document.querySelector('${wire}').dataset.id`);
+    await run(`const edge = document.querySelector('${wire}');
+      const path = edge.querySelector("path");
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      edge.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: p.x, clientY: p.y }));`);
+    const hasBend = () => run('return !!document.querySelector(".wire-bend")');
+    await waitFor(hasBend, "double-click adds a bend");
+    const route = async () => Object.values((await read()).routes || {})[0];
+    const start = await route();
+    await dragBy(".wire-bend", 0, -60);
+    await waitFor(async () => (await route()).bend.y < start.bend.y - 30, "drag bend");
+    await key(".wire-bend", "Delete");
+    await waitFor(async () => !await hasBend(), "remove bend");
+    await click(sine);
+    await click("#trace-next");
+    if (!await run(`return document.querySelector('${wire}')?.dataset.id === ${JSON.stringify(original)}`)) await click("#trace-next");
+    await key("#graph", "b");
+    await waitFor(hasBend, "keyboard bend");
+    assert(await run('return document.activeElement.matches(".wire-bend")'));
+    const pos = await route();
+    await key(".wire-bend", "ArrowUp");
+    await waitFor(async () => (await route()).bend.y === pos.bend.y - 8, "keyboard move");
+    await click(sine);
+    assert.equal(await run(`return document.querySelector('${bent}').dataset.id`), original);
+    assert.equal(await run(`return document.querySelectorAll('${bent}').length`), 1);
+    await dragBy(".wire-bend", 0, -72);
+    await screenshot("bend");
     assert.equal(doc.version, before);
     assert.equal(doc.isDirty, false);
+    await click("#show-palette");
+    await click("#fit");
+    for (const segment of [1, 2]) {
+      await paletteDrop('[data-item="preview"]', bent, true, undefined, undefined, segment);
+      await waitFor(() => run('return document.querySelector(".code-card pre")?.textContent === "uv.x"'), "preview on segment");
+      assert.equal(await run('return document.querySelector(".preview-out").dataset.id'), original);
+      await click(".code-card [aria-label='Remove preview']");
+      await paletteDrop('[data-item="cos"]', bent, true, undefined, undefined, segment);
+      await waitFor(() => doc.getText() !== source, "insert on segment " + segment).catch(async error => {
+        await screenshot("failed-insertion");
+        console.log("SHADER_FAILURE", await run('return document.querySelector("#status").textContent'));
+        throw error;
+      });
+      assert.equal(doc.getText(), source.replace("sin(uv.x)", "sin(cos(uv.x))"));
+      await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+      await waitFor(() => vscode.window.activeTextEditor?.document === doc, "shared text focus");
+      await frames();
+      await vscode.commands.executeCommand("undo");
+      await waitFor(async () => doc.getText() === source && await hasBend(), "undo restores bend");
+    }
+    await run('document.querySelector(".wire-bend").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))');
+    await waitFor(async () => !await hasBend(), "pointer removes bend");
+    console.log("SHADER_BENDS passed pointer and keyboard routing, trace, preview and exact insertion on both segments");
     assert.equal(await fs.readFile(file, "utf8"), source);
   } finally {
     browser.dispose();

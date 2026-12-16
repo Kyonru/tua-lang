@@ -108,6 +108,7 @@ const modes = `<section id="graph-find" role="search" aria-label="Find in Graph"
     <button data-key="extract">Extract selection</button>
     <button data-key="d">Duplicate<kbd>Ctrl/Cmd+D</kbd></button>
     <button data-key="delete">Delete<kbd>Del</kbd></button>
+    <button data-key="bend" hidden>Add bend</button>
     <button data-key="frame">Add labeled frame…</button>
     <div class="arrange-selection" hidden>
       <button data-key="arrange">Arrange selection</button>

@@ -52,7 +52,7 @@ async function pointerTools(view) {
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
     type, x, y, modifiers, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
   });
-  async function point(selector, wire = false) {
+  async function point(selector, wire = false, segment) {
     const origin = await browser.evaluate(`(() => {
       const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
       const rect = frame?.getBoundingClientRect();
@@ -79,7 +79,15 @@ async function pointerTools(view) {
         // A long curve may cross a card or another wire. Only drop on a
         // visible segment. The preview paths are transparent to a moved tap.
         for (const fraction of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
-          const p = path.getPointAtLength(path.getTotalLength() * fraction).matrixTransform(path.getScreenCTM());
+          let length = path.getTotalLength() * fraction;
+          const segment = ${JSON.stringify(segment)};
+          if (segment) {
+            const first = path.cloneNode();
+            first.setAttribute("d", path.getAttribute("d").split(" C").slice(0, 2).join(" C"));
+            const cut = first.getTotalLength();
+            length = segment === 1 ? cut * fraction : cut + (path.getTotalLength() - cut) * fraction;
+          }
+          const p = path.getPointAtLength(length).matrixTransform(path.getScreenCTM());
           const x = Math.round(p.x), y = Math.round(p.y);
           const hit = document.elementsFromPoint(x, y).find(el => !el.closest(".preview-out, .preview-wire"));
           if (element.contains(hit)) return { x, y, ok: true };
@@ -127,12 +135,12 @@ async function pointerTools(view) {
   };
   // Electron hands palette drags to the OS. Intercept the native payload
   // and deliver it to the SVG at real workbench coordinates.
-  async function paletteDrop(from, to, compatible = true, expected, via) {
+  async function paletteDrop(from, to, compatible = true, expected, via, segment) {
     await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
     await frames();
     const [x, y] = await point(from);
     // Overview reveals compatible port labels when the drag starts.
-    let [endX, endY] = to.includes(".port") ? [x, y] : await point(to, true);
+    let [endX, endY] = to.includes(".port") ? [x, y] : await point(to, true, segment);
     let data;
     const receive = event => {
       const message = JSON.parse(String(event.data));

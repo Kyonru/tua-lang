@@ -987,6 +987,8 @@ The extension arranges selected cards using the displayed edges and card sizes.
 It saves offsets in the optional layout without requesting a shader edit.
 Frames store the label, padding and unique member keys in that layout. A
 missing or ambiguous member hides the frame without hiding any cards.
+A bend decorates a projected wire. The source, channel, receiving card and
+input must still match. The server always receives the original operand ID.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
 connect the branch to a shader expression. For drafts with saved details,

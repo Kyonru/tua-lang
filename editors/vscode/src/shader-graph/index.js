@@ -564,6 +564,14 @@ class ShaderGraphDocument {
       }
       return;
     }
+    if (message.type === "route") {
+      return this.updateLayout(layout => {
+        if (version !== this.document.version || this.applying) return false;
+        const keys = new Set(this.currentNodes.map(n => n.key));
+        require("./decorations").changeRoute(layout, message.key, message.previous, message.next, keys);
+        return true;
+      });
+    }
     if (message.type === "frame") {
       return this.updateLayout(layout => {
         if (version !== this.document.version || this.applying) return false;

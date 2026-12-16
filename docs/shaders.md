@@ -305,6 +305,13 @@ around them. Both controls also accept arrow keys. The pencil renames it.
 The × removes just the frame. Membership stays fixed as cards move. Frames
 containing drafts last only in that view while the drafts exist.
 
+Double-click a wire to add a **bend** at that point. Drag the dot, or focus
+it and use the arrow keys (**Shift** for larger steps). Double-click the
+dot or press **Delete** on it to remove just the bend. With a wire selected
+or a single connection traced using **[** or **]**, press **B** to toggle
+a midpoint bend. Both segments accept Code Preview and compatible insertions
+at the original input. A bend needs unique source and input keys.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

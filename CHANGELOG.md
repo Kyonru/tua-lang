@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Bend individual Shader Graph wires with the pointer or keyboard and drop nodes on either segment.
+
 - Group Shader Graph cards in labeled, movable and resizable frames. Removing a frame keeps its cards.
 
 - Arrange, align and evenly space selected Shader Graph cards without moving other cards.

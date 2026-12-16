@@ -52,4 +52,60 @@ function visibleFrames(frames, nodes) {
   });
 }
 
-module.exports = { cleanFrames, changeFrame, visibleFrames };
+
+// A route key is only a lookup into edges the projection already produced.
+// Include the operand as well as the consumer to distinguish parallel uses.
+function routeKeys(cards, edges, nodes) {
+  const owners = new Map(cards.map(card => [card.id, card.data.node.key]));
+  const inputs = new Map(nodes.map(n => [n.id, n.key]));
+  const keys = new Map();
+  const seen = new Map();
+  for (const edge of edges) {
+    const parts = [owners.get(edge.source), owners.get(edge.target), inputs.get(edge.targetHandle)];
+    if (edge.targetHandle !== edge.id || !parts.every(stableKey)) continue;
+    const key = [...parts, edge.sourceHandle || "out"].join(":");
+    if (!validRouteKey(key)) continue;
+    if (seen.has(key)) keys.delete(seen.get(key));
+    else keys.set(edge.id, key);
+    seen.set(key, edge.id);
+  }
+  return keys;
+}
+
+function validRouteKey(key) {
+  return typeof key === "string" && /^(?:[0-9a-f]{64}:){3}[a-zA-Z0-9_]{1,80}$/.test(key);
+}
+
+function cleanRoute(route) {
+  const { x, y } = route?.bend || {};
+  if (![x, y].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) return;
+  return { bend: { x, y } };
+}
+
+function cleanRoutes(data) {
+  const routes = {};
+  for (const [key, value] of Object.entries(data || {})) {
+    const item = cleanRoute(value);
+    if (validRouteKey(key) && item) routes[key] = item;
+  }
+  return Object.keys(routes).length ? { routes } : {};
+}
+
+function changeRoute(layout, key, previous, next, live) {
+  if (!validRouteKey(key) || !key.split(":").slice(0, 3).every(k => live.has(k))) {
+    throw Error("Select a wire with stable endpoints.");
+  }
+  const current = layout.routes?.[key];
+  if (JSON.stringify(current) !== JSON.stringify(previous)) throw Error("The wire changed in another view. Select it again.");
+  if (next) {
+    const item = cleanRoute(next);
+    if (!item) throw Error("Invalid wire decoration.");
+    layout.routes ??= {};
+    layout.routes[key] = item;
+  } else if (current) {
+    delete layout.routes[key];
+    if (!Object.keys(layout.routes).length) delete layout.routes;
+  }
+}
+
+module.exports = { cleanFrames, changeFrame, visibleFrames, routeKeys, cleanRoutes, changeRoute };

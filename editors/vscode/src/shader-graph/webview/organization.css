@@ -46,3 +46,16 @@
   pointer-events: auto;
   height: 24px;
 }
+#graph .wire-bend {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  cursor: move;
+  border: 3px solid var(--vscode-focusBorder);
+  border-radius: 50%;
+  background: var(--vscode-editor-background);
+}
+#graph .wire-bend:hover, #graph .wire-bend:focus-visible { background: var(--vscode-focusBorder); }

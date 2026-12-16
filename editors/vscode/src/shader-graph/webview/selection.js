@@ -88,6 +88,10 @@ function tools(graph, canvas, getIds, choose, move, command) {
       event.stopPropagation();
       return;
     }
+    if (key === "b" && !event.repeat && command("bend")) {
+      event.preventDefault();
+      return;
+    }
     if (key !== "i" && key !== "f") return;
     event.preventDefault();
     if (key === "i") {

@@ -1,3 +1,4 @@
+import { RoutedWire } from "./routed-wire.jsx";
 import { Frames } from "./frames.jsx";
 import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -175,7 +176,7 @@ function PreviewWire(props) {
   return <BaseEdge id={props.id} path={path} />;
 }
 
-const edgeTypes = { preview: PreviewWire };
+const edgeTypes = { preview: PreviewWire, routed: RoutedWire };
 const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
 
 export function createCanvas(element, actions) {
@@ -291,6 +292,7 @@ export function createCanvas(element, actions) {
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
       }}
       onEdgeClick={(event, edge) => actions.edge(edge, event.currentTarget)}
+      onEdgeDoubleClick={(event, edge) => actions.bend(edge, api.screenToFlowPosition({ x: event.clientX, y: event.clientY }))}
       onConnectStart={event => {
         const start = event.touches?.[0] || event;
         wireStart = { x: start.clientX, y: start.clientY };
@@ -460,6 +462,7 @@ export function createCanvas(element, actions) {
       });
     },
     activeWire: () => trace?.active,
+    routeWire: () => trace?.active || (trace?.direct.length === 1 ? trace.direct[0] : undefined),
     stepTrace, frameBranch, restoreView, forgetView,
     refreshPreview: () => render(false, trace?.active),
     preserveOrigin(resize) {

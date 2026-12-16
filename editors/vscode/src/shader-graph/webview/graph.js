@@ -22,6 +22,7 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { routeKeys } = require("../decorations");
 const { askLabel } = require("./decoration-label");
 let draftFrames = [];
 function editFrame(previous, next, version) {
@@ -521,7 +522,23 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
     }
   }
   displayedEdges = new Map();
+  const keys = routeKeys(projection.nodes, projection.edges, controls.nodes);
   for (const edge of projection.edges) {
+    const key = keys.get(edge.id);
+    if (key) {
+      const route = controls.layout.routes?.[key];
+      const version = controls.documentVersion;
+      edge.data = { key, route, version };
+      if (route) {
+        edge.type = "routed";
+        if (focusBend === key) {
+          edge.data.focusBend = true;
+          focusBend = undefined;
+        }
+        edge.data.destination = sockets.inputs.get(edge.targetHandle)?.name || "input";
+        edge.data.edit = next => editRoute(edge, next);
+      }
+    }
     const type = wireType(edge, sockets);
     if (type) edge.domAttributes = { "data-glsl": type };
     displayedEdges.set(edge.id, edge);
@@ -685,7 +702,7 @@ function portMenu(owner, direction, id, title, anchor) {
 const canvas = createCanvas(graph, {
   select, choose, click, keyboard, labelFor, openFunction, groupMove, editFrame,
   selected: id => selection.has(id),
-  selectedWire: () => selectedEdge,
+  selectedWire: () => selectedEdge, bend,
   pan: () => modes.pan(),
   withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft,
   toggleLocals(node) {
@@ -732,7 +749,7 @@ const canvas = createCanvas(graph, {
     selectedEdge = wire;
     send("selectionChanged", { selection: ++selectionRevision });
     element?.classList.add("picked-wire");
-    report("Wire selected · F to frame · Delete to disconnect");
+    report(wire.data?.key ? "Wire selected · B for bend · F to frame · Delete to disconnect" : "Wire selected · F to frame · Delete to disconnect");
   },
   connect(from, id, version, epoch, output) {
     if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
@@ -755,7 +772,36 @@ const canvas = createCanvas(graph, {
   },
 });
 
+let focusBend;
+function editRoute(wire, next) {
+  const data = wire?.data;
+  if (!data?.key || wire.type === "preview" || pending || data.version !== controls.documentVersion ||
+      displayedEdges.get(wire.id)?.data !== data) {
+    report("Select a single wire with stable endpoints.");
+    return;
+  }
+  send("route", { key: data.key, previous: data.route, next });
+}
+
+function bend(wire, point) {
+  if (wire?.data?.route?.bend) return editRoute(wire, null);
+  if (!point && wire) {
+    const path = graph.querySelector('.react-flow__edge[data-id="' + CSS.escape(wire.id) + '"] .react-flow__edge-path');
+    if (path) {
+      const { x, y } = path.getPointAtLength(path.getTotalLength() / 2);
+      point = { x, y };
+    }
+  }
+  if (!point) return report("Select a wire or step to one connection with [ or ].");
+  focusBend = wire?.data?.key;
+  editRoute(wire, { bend: { x: Math.round(point.x), y: Math.round(point.y) } });
+}
+
 function command(key) {
+  if (key === "bend") {
+    bend(selectedEdge || canvas.routeWire());
+    return true;
+  }
   if (key === "frame" && !pending) {
     const members = canvas.items().filter(n => selection.has(n.id))
       .map(n => n.type === "draft" ? n.id : n.data.canPosition && n.data.node.key).sort();
@@ -810,6 +856,10 @@ const finder = require("./find-graph").createFinder(canvas, () => ({
 const modes = tools(graph, canvas, () => selection, choose, groupMove, command);
 const actionsMenu = document.getElementById("selection-actions");
 document.getElementById("edit-selection").onclick = () => {
+  const wire = selectedEdge || canvas.routeWire();
+  const bendAction = actionsMenu.querySelector('[data-key="bend"]');
+  bendAction.hidden = !wire?.data?.key || wire.type === "preview";
+  bendAction.textContent = wire?.data?.route?.bend ? "Remove bend (B)" : "Add bend (B)";
   actionsMenu.querySelector(".arrange-selection").hidden = selection.size < 2;
   actionsMenu.hidden = !actionsMenu.hidden;
   if (!actionsMenu.hidden) actionsMenu.querySelector("button").focus();

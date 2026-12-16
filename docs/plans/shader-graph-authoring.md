@@ -570,10 +570,11 @@ Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and
   selection. Move the frame and remove it. Each member moves once and
   survives removal. No function, declaration or GLSL comment is created.
   Verified by `shader-organization` (pointer drag and resize) and `shader-organization.test.js`.
-- [ ] **G07 · Wire bends.** Add, move and remove a bend on one wire by
+- [x] **G07 · Wire bends.** Add, move and remove a bend on one wire by
   pointer or keyboard. Route one use of UV around another card. Confirm
   that tracing, Code Preview and insertion work on either segment and
   target the same original input. Leave sibling wires alone.
+  Verified by `shader-organization` (Code Preview and Cosine on both segments).
 - [ ] **G08 · Named reroutes.** After G07, let users fold a long wire into
   labeled endpoints. Jump between the producer and individual uses, then
   show the continuous wire again. Repeated labels in different functions

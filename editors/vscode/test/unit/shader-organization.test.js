@@ -61,3 +61,29 @@ test("frames ignore missing or ambiguous members and cannot be replaced by a sta
   changeFrame(layout, frame, null);
   assert.deepEqual(layout, {});
 });
+
+const { routeKeys, cleanRoutes, changeRoute } = require("../../src/shader-graph/decorations");
+
+test("bends match one projected input and ignore stale, orphaned or ambiguous routes", () => {
+  const c = "c".repeat(64);
+  const d = "d".repeat(64);
+  const nodes = [a, b, c, d].map((key, id) => ({ id, key }));
+  const cards = nodes.map(node => ({ id: node.id, data: { node } }));
+  const edges = [2, 3].map(id => ({ id, source: 0, sourceHandle: "x", target: 1, targetHandle: id }));
+  const keys = routeKeys(cards, edges, nodes);
+  const key = keys.get(2);
+  assert(key && keys.get(3) && key !== keys.get(3));
+  const layout = {};
+  const item = { bend: { x: -47, y: 91 } };
+  const live = new Set([a, b, c, d]);
+  changeRoute(layout, key, undefined, item, live);
+  assert.deepEqual(cleanRoutes(layout.routes), layout);
+  assert.equal(layout.routes[keys.get(3)], undefined);
+  assert.throws(() => changeRoute(layout, key, undefined, null, live), /another view/);
+  assert.deepEqual(cleanRoutes({ [key]: { bend: { x: 2e9, y: 0 } }, bad: item }), {});
+  assert.equal(routeKeys(cards, edges, nodes.slice(0, 2)).size, 0);
+  nodes[3].key = c;
+  assert.equal(routeKeys(cards, edges, nodes).size, 0);
+  changeRoute(layout, key, item, null, live);
+  assert.deepEqual(layout, {});
+});
