@@ -249,10 +249,16 @@ async function exerciseTypedWires(view, wave, original, drag) {
       console.log("SHADER_M2_FAILURE", wave.getText(), await run("return document.querySelector('#status').innerText"));
       throw error;
     });
-  await waitFor(() => run("return !!document.querySelector('.node:not(.draft) .source[data-handleid=y]')"), "reopened Y socket");
+  // Several vectors now expose Y. Wait for the saved split, then use
+  // its output specifically. The earlier uv was mutated in this shader.
+  const savedSplit = await waitFor(() => run(`
+    const cards = [...document.querySelectorAll(".node:not(.draft)")];
+    return cards.find(n => n.querySelector("strong")?.textContent === "Split Vec2"
+      && n.querySelector(".source.connectable[data-handleid=y]"))?.dataset.node;
+  `), "reopened Split Vec2 Y socket");
   await click("#fit");
   if (process.env.TUA_TEST_M2_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_M2_SCREENSHOT);
-  await choose(".node:not(.draft) .source[data-handleid=y]", "Connect · Vector 2", " · X");
+  await choose('.node[data-node="' + savedSplit + '"] .source[data-handleid=y]', "Connect · Vector 2", " · X");
   await waitFor(() => wave.getText() === expected.replace("tuaWire1.x", "tuaWire1.y"), "reconnect only X");
   const undo = async text => {
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
