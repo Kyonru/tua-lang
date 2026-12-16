@@ -242,8 +242,11 @@ selected float expression. Choose **Create subgraph** to extract a reusable
 GLSL helper and **Subgraphs** to navigate functions. Shift-click consecutive
 local initializers and choose **… → Extract selection** for typed inputs and
 multiple results. Both extraction commands keep saved labels and descriptions
-on the nodes inside the helper. The Inspector lets you preview an interface change, add a
-linked call or detach one call with its dependencies. Detaching keeps the call’s
+on the nodes inside the helper. Use **Inspector → Edit interface** to preview
+changes to the helper and its calls. Each call, port and operation keeps its
+own label and description. New linked calls start without a note. Graph edits
+to local names, extern names and scalar values keep node details, too.
+Detaching keeps the call’s
 label and description and gives the private helpers independent copies of
 their node details. Follow breadcrumbs back to the exact instance. **Palette → Custom GLSL function** checks a definition
 before inserting it. Use VS Code undo and redo

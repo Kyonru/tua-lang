@@ -809,6 +809,7 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
     assert_eq!(patch["documentVersion"], 2);
     assert_eq!(patch["oldText"], "0.02");
     assert_eq!(patch["newText"], "0.03");
+    assert_eq!(patch["preserveSlots"], true);
     assert_eq!(response_with_id(&output, 5)["result"]["documentVersion"], 2);
     assert_eq!(
         std::fs::read_to_string(temp.path.join("wave.glsl")).unwrap(),

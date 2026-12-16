@@ -271,7 +271,8 @@ pub(super) fn checked_patch(
         new_text,
         draft_ranges: Vec::new(),
         extracted_ranges: Vec::new(),
-        detached_nodes: Vec::new(),
+        mapped_nodes: Vec::new(),
+        preserve_slots: false,
     })
 }
 

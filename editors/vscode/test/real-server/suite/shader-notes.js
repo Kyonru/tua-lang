@@ -120,7 +120,8 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     editShader.replace(file.uri, new vscode.Range(file.positionAt(0), file.positionAt(original.length)), source);
     await vscode.workspace.applyEdit(editShader);
     await wait("!!document.querySelector('[data-uniform=amount]')", "extern card");
-    await run("document.querySelector('[data-uniform=amount]').click()");
+    await annotate('[data-label="c * amount"]', "Shaded color", "Apply lighting");
+    await annotate("[data-uniform=amount]", "Gain", "Light level");
     await wait("!!document.querySelector('.inspect-rename > button')", "rename binding offered");
     await click(".inspect-rename > button");
     await edit("#parameter-dialog input", "power");
@@ -129,9 +130,14 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     assert.equal(file.getText(), source);
     await click("#parameter-dialog .primary");
     await waitFor(() => file.getText() === source.replaceAll("amount", "power"), "confirm uniform rename");
+    const bindingNotes = name => `document.querySelector('[data-uniform="${name}"] .node-note')?.title === "Light level"
+      && document.querySelector('[data-label="c * ${name}"] .node-note')?.title === "Apply lighting"`;
+    await wait(bindingNotes("power"), "rename preserves notes on the extern and its consumer");
     await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("undo");
     await waitFor(() => file.getText() === source, "undo extern rename");
+    await wait(bindingNotes("amount"), "undo restores both extern notes");
+    const afterRename = JSON.parse(await fs.readFile(layout, "utf8"));
     await undo();
     console.log("SHADER_RENAME passed draft naming and confirmed extern rename with game-side warning");
 
@@ -175,7 +181,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await click("#wire-menu > button:first-of-type");
     assert.equal(file.getText(), simple);
     assert.equal(await run("return document.querySelector('.draft .node-note').title"), "Use the bridge");
-    assert.deepEqual(JSON.parse(await fs.readFile(layout, "utf8")), saved);
+    assert.deepEqual(JSON.parse(await fs.readFile(layout, "utf8")), afterRename);
     await preview();
     await click("#wire-menu > button:last-of-type");
     await wait("document.querySelector('.node:not(.draft) .node-note')?.title === 'Use the bridge'", "bridge keeps note");
@@ -271,7 +277,10 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
         await waitFor(() => split.evaluate("!document.querySelector('.node-note')"), "clear in both splits");
       }
       assert.deepEqual(Object.values(JSON.parse(await fs.readFile(layout, "utf8")).annotations)
-        .map(note => note.label).sort(), ["Angle input", "Scale factor", "Wave height"]);
+        .map(note => note.label).sort(), [
+          ...Object.values(afterRename.annotations).filter(note => note.label !== label).map(note => note.label),
+          "Angle input", "Scale factor", "Wave height",
+        ].sort());
       assert.equal(current.isDirty, false);
       console.log("SHADER_NOTES_SPLITS passed reopen and clearing from a split");
       const reopen = new vscode.WorkspaceEdit();
@@ -430,6 +439,56 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
   assert(await shader.save());
 }
 
+async function exerciseInterface(view, shader, layout, first, second) {
+  const { run, wait, history, annotate, action } = helperTools(view, shader);
+  const before = shader.getText();
+  const back = () => run('document.querySelector("#subgraph-path button").click()');
+  await run(`document.querySelector('[data-label="${first}"] .drill').click()`);
+  await wait(`document.querySelector("#subgraph-path strong")?.textContent === "waveSignal"`, "focus linked helper");
+  await annotate("float x", "Phase input", "Drive the first wave");
+  await back();
+  await wait(`!!document.querySelector('[data-label="${second}"]')`, "return to linked calls");
+  const saved = await fs.readFile(layout, "utf8");
+  await run(`
+    document.querySelector('[data-label="${second}"]').click();
+    if (document.querySelector("#inspector").hidden) document.querySelector("#details").click();
+    [...document.querySelectorAll("#inspector-body button")].find(b => b.textContent === "Edit interface").click();
+    const field = name => document.querySelector('#subgraph-editor [aria-label="' + name + '"]');
+    field("Function name").value = "surfaceWave";
+    field("Name of x").value = "phase";
+    field("Role of x").value = "control";
+    field("Role of x").dispatchEvent(new Event("change"));
+    field("Default for x").value = "0.75";
+    field("Name of tuaOut1").value = "reflected";
+  `);
+  await action("Preview");
+  await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes("surfaceWave(")`,
+    "preview interface");
+  assert.equal(shader.getText(), before);
+  assert.equal(await fs.readFile(layout, "utf8"), saved);
+  await action("Apply to GLSL");
+  const note = (text, title, description) => `document.querySelector('[data-label="${text}"] strong')?.textContent === "${title}"
+    && document.querySelector('[data-label="${text}"] .node-note')?.title === "${description}"`;
+  await wait(`document.querySelector("#subgraph-path strong")?.textContent === "surfaceWave"
+    && ${note("signalA(phase)", "Wave height", "Ripple strength")}
+    && document.querySelector('[data-family="Subgraph input"] .node-note')?.title === "Drive the first wave"`,
+    "renamed input and nested expression retain notes");
+  const after = shader.getText();
+  assert(after.includes("float /*tua:control=0.75*/ phase") && after.includes("out float reflected"));
+  assert(!after.includes("Phase input") && !after.includes("Ripple strength"));
+  await back();
+  const callers = name => `${note(first.replace("waveSignal", name), "Backdrop", "Keep linked")}
+    && ${note(second.replace("waveSignal", name), "Reflection", "Only this call")}`;
+  await wait(callers("surfaceWave"), "distinct notes after renaming both linked calls");
+  for (const command of ["undo", "redo", "undo"]) {
+    await history(command);
+    const restored = command === "undo";
+    await waitFor(() => shader.getText() === (restored ? before : after), command + " interface");
+    await wait(callers(restored ? "waveSignal" : "surfaceWave"), command + " both instance notes");
+  }
+  console.log("SHADER_INTERFACE_NOTES passed port, control, helper body, linked calls, preview, undo and redo");
+}
+
 async function exerciseDetach(view, shader, layout) {
   const { run, wait, history, annotate, action } = helperTools(view, shader);
   const first = "waveSignal(x, y, b)";
@@ -448,7 +507,11 @@ async function exerciseDetach(view, shader, layout) {
   await preview(second);
   await action("Apply to GLSL");
   await wait(`!!document.querySelector('[data-label="${second}"]')`, "linked instance");
+  assert.equal(await run(`return document.querySelector('[data-label="${second}"] .node-note')?.title ?? ""`), "");
   await annotate(second, "Reflection", "Only this call");
+  await exerciseInterface(view, shader, layout, first, second);
+  await run(`document.querySelector('[data-label="${second}"]').click();
+    if (document.querySelector("#inspector").hidden) document.querySelector("#details").click();`);
   const before = shader.getText();
   const saved = await fs.readFile(layout, "utf8");
   await inspect("Detach instance");

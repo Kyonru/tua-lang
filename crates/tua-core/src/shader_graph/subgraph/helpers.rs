@@ -348,7 +348,7 @@ impl Context<'_> {
         // caller. Renaming changes lengths but preserves the syntax trees.
         // Keep the whole caller: even an untouched sibling can acquire a
         // different layout key when two identical calls become distinct.
-        patch.detached_nodes = names
+        patch.mapped_nodes = names
             .into_keys()
             .chain([caller])
             .flat_map(|root| std::iter::once(root).chain(self.within(root)))

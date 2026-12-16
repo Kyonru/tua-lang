@@ -1,7 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
-const { draftDetails, extractedDetails, detachedDetails, connectedDetails } = require("./draft-details");
+const { draftDetails, extractedDetails, mappedDetails, connectedDetails } = require("./draft-details");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
@@ -332,7 +332,7 @@ class ShaderGraphDocument {
     }
     const start = this.document.offsetAt(range.start);
     const notes = chain ? draftDetails(chain, this.drafts.items, patch, start)
-      : detachedDetails(this.currentNodes, patch) ?? extractedDetails(this.currentNodes, patch, start);
+      : mappedDetails(this.currentNodes, patch) ?? extractedDetails(this.currentNodes, patch, start);
     const before = notes && this.document.getText();
     const expected = notes && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
     this.applying = true;

@@ -152,8 +152,17 @@ impl LspServer {
                     "oldText": &source[edit.bytes],
                     "newText": edit.new_text
                 });
-                if !edit.detached_nodes.is_empty() {
-                    result["detachedNodes"] = json!(edit.detached_nodes);
+                if edit.preserve_slots {
+                    result["preserveSlots"] = json!(true);
+                }
+                if !edit.mapped_nodes.is_empty() {
+                    // Keep the original Detach field for existing extension versions.
+                    let field = if subgraph.as_ref().is_some_and(|s| s.kind == "detach") {
+                        "detachedNodes"
+                    } else {
+                        "mappedNodes"
+                    };
+                    result[field] = json!(edit.mapped_nodes);
                 }
                 if !edit.extracted_ranges.is_empty() {
                     let replacement = Positions::new(&edit.new_text);

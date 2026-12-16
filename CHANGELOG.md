@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep Shader Graph labels and descriptions on ports, operations and linked
+  calls when editing a subgraph interface or adding an instance. Notes also
+  survive graph edits to local names, extern names and control values.
+
 - Preserve the selected Shader Graph call’s label and description when
   detaching it. Private helpers inherit independent copies of node details,
   including those in nested dependencies.

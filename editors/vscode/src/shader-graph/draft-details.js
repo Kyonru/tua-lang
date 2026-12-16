@@ -25,15 +25,21 @@ function extractedDetails(nodes, patch, start) {
   if (notes.size) return notes;
 }
 
-// A detachment can rename several callees and leave the selected call's
-// arguments outside the text patch. Its indices refer to the two complete
-// snapshots, so no text search or name matching is needed.
-function detachedDetails(nodes, patch) {
-  if (!patch.detachedNodes?.length) return;
+// The server maps complete snapshots, including callers outside a helper.
+// Only verified identifier and literal edits can reuse indices directly.
+function mappedDetails(nodes, patch) {
+  const pairs = patch.mappedNodes ?? patch.detachedNodes;
+  if (!patch.preserveSlots && !pairs?.length) return;
   const notes = new Map();
-  for (const [from, to] of patch.detachedNodes) {
-    const details = nodes[from]?.annotation;
-    if (details) notes.set(to, details);
+  if (patch.preserveSlots) {
+    nodes.forEach((node, index) => {
+      if (node.annotation) notes.set(index, node.annotation);
+    });
+  } else {
+    for (const [from, to] of pairs) {
+      const details = nodes[from]?.annotation;
+      if (details) notes.set(to, details);
+    }
   }
   if (notes.size) return notes;
 }
@@ -69,7 +75,8 @@ function draftDetails(chain, cards, patch, start) {
 function connectedDetails(nodes, notes, { exact = false } = {}) {
   const ranges = new Map();
   const child = new Map();
-  for (const node of nodes) {
+  const indexed = typeof notes.keys().next().value === "number";
+  for (const node of indexed ? [] : nodes) {
     const parent = nodes[node.parent];
     if (parent?.kind === "parenthesized_expression" && node.kind !== "comment") child.set(parent, node);
     const prefix = exact ? node.kind + ":" : "";
@@ -78,7 +85,7 @@ function connectedDetails(nodes, notes, { exact = false } = {}) {
   const changes = new Map();
   for (const [range, details] of notes) {
     let node = typeof range === "number" ? nodes[range] : ranges.get(range);
-    // Extracted and detached nodes map one-to-one, even in Syntax view.
+    // Keep the exact syntax node for one-to-one transfers, even in Syntax view.
     if (!exact) {
       while (child.has(node)) node = child.get(node);
       if (node?.kind === "identifier" && nodes[node.parent]?.kind === "field_expression") node = nodes[node.parent];
@@ -90,4 +97,4 @@ function connectedDetails(nodes, notes, { exact = false } = {}) {
   return changes;
 }
 
-module.exports = { draftDetails, extractedDetails, detachedDetails, connectedDetails };
+module.exports = { draftDetails, extractedDetails, mappedDetails, connectedDetails };

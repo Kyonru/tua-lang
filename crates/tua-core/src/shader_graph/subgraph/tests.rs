@@ -310,7 +310,7 @@ fn detach_maps_the_selected_call_and_renamed_dependencies_by_tree_position() {
     let next = shader_graph(&updated, None).unwrap();
     let mapped = |text: &str| {
         patch
-            .detached_nodes
+            .mapped_nodes
             .iter()
             .filter_map(|&(from, to)| {
                 let old = &graph.nodes[from];
@@ -326,4 +326,84 @@ fn detach_maps_the_selected_call_and_renamed_dependencies_by_tree_position() {
     assert_eq!(mapped("/* 🌊 */"), ["/* 🌊 */"]);
     assert!(mapped("extern number clockTime;").is_empty());
     assert_eq!(updated.matches("extern number clockTime;").count(), 1);
+}
+
+#[test]
+fn interface_maps_ports_body_and_repeated_calls_across_control_markers() {
+    let source = "float gain(in float x, float /*tua:control=0.5*/ y, out float z) { z = cos(y); return sin(x); }\r\n\
+        vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { float a; float b;\r\n\
+        float day = gain(0.5, 0.5, a); float night = gain(0.5, 0.5, b); return vec4(day, night, a, b); }";
+    let graph = shader_graph(source, None).unwrap();
+    let owner = &graph.nodes[0];
+    let request = SubgraphEdit {
+        kind: "interface".into(),
+        name: "adjusted".into(),
+        ports: [
+            "float /*tua:control=0.75*/ amount",
+            "float phase",
+            "out float result",
+        ]
+        .map(|p| Parameter::parse(p).unwrap())
+        .into(),
+        replace_inputs: BTreeSet::from([0]),
+        ..Default::default()
+    };
+    let patch = edit(source, &graph, &owner.id, &request).unwrap();
+    let mut updated = source.to_owned();
+    updated.replace_range(patch.bytes, &patch.new_text);
+    let after = shader_graph(&updated, None).unwrap();
+    let moved = |old: &str| {
+        patch
+            .mapped_nodes
+            .iter()
+            .filter_map(|&(from, to)| {
+                let node = &graph.nodes[from];
+                (&source[node.bytes.clone()] == old)
+                    .then(|| &updated[after.nodes[to].bytes.clone()])
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(moved("in float x"), ["float /*tua:control=0.75*/ amount"]);
+    assert_eq!(moved("float /*tua:control=0.5*/ y"), ["float phase"]);
+    assert!(moved("/*tua:control=0.5*/").is_empty());
+    assert_eq!(moved("out float z"), ["out float result"]);
+    assert_eq!(moved("cos(y)"), ["cos(phase)"]);
+    assert_eq!(moved("sin(x)"), ["sin(amount)"]);
+    assert_eq!(moved("gain(0.5, 0.5, a)"), ["adjusted(0.75, 0.5, a)"]);
+    assert_eq!(moved("gain(0.5, 0.5, b)"), ["adjusted(0.75, 0.5, b)"]);
+    assert_eq!(moved("0.5"), ["0.75", "0.5", "0.75", "0.5"]);
+}
+
+#[test]
+fn adding_an_identical_linked_instance_maps_only_the_previous_call() {
+    let source = "float gain(float x){return x;} float f(){return gain(0.5);}";
+    let graph = shader_graph(source, None).unwrap();
+    let call = graph.nodes.iter().position(|n| n.callee.is_some()).unwrap();
+    let request = SubgraphEdit {
+        kind: "instance".into(),
+        name: "gain".into(),
+        target: graph
+            .nodes
+            .iter()
+            .find(|n| n.function.as_ref().is_some_and(|f| f.name == "f"))
+            .unwrap()
+            .id
+            .clone(),
+        arguments: vec!["0.5".into()],
+        ..Default::default()
+    };
+    let patch = edit(source, &graph, &graph.nodes[call].id, &request).unwrap();
+    let mut updated = source.to_owned();
+    updated.replace_range(patch.bytes, &patch.new_text);
+    let after = shader_graph(&updated, None).unwrap();
+    let calls: Vec<_> = after
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.callee.is_some())
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(calls.len(), 2);
+    assert!(patch.mapped_nodes.contains(&(call, calls[1])));
+    assert!(!patch.mapped_nodes.iter().any(|&(_, to)| to == calls[0]));
 }

@@ -142,8 +142,10 @@ pub struct ShaderPatch {
     pub draft_ranges: Vec<(usize, Range<usize>)>,
     /// Original node ID, destination syntax kind and byte range in the new helper, relative to new_text.
     pub extracted_ranges: Vec<(String, &'static str, Range<usize>)>,
-    /// Original and proposed snapshot indices for a detached helper tree and caller.
-    pub detached_nodes: Vec<(usize, usize)>,
+    /// Corresponding node indices in the original and proposed snapshots.
+    pub mapped_nodes: Vec<(usize, usize)>,
+    /// Identifier and scalar edits keep every projected node in its slot.
+    pub preserve_slots: bool,
 }
 
 fn parse(source: &str) -> Result<Tree, &'static str> {
@@ -326,7 +328,9 @@ pub fn shader_graph_edit(
         return subgraph::edit(source, &graph, id, edit);
     }
     if let GraphAction::Parameter(edit) = action {
-        return controls::edit(source, &graph, id, edit);
+        let mut patch = controls::edit(source, &graph, id, edit)?;
+        patch.preserve_slots = matches!(edit.kind.as_str(), "set" | "rename");
+        return Ok(patch);
     }
     if let GraphAction::Remove(ids) = action {
         return removal::remove(source, &graph, ids, false);
@@ -341,7 +345,9 @@ pub fn shader_graph_edit(
             return templates::instance(source, &graph, id, key, Some((port, from)))
         }
         GraphAction::RenameResult(name) => {
-            return controls::rename_result(source, &graph, node, name)
+            let mut patch = controls::rename_result(source, &graph, node, name)?;
+            patch.preserve_slots = true;
+            return Ok(patch);
         }
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
         GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
@@ -406,7 +412,8 @@ pub fn shader_graph_edit(
         bytes: node.bytes.clone(),
         draft_ranges: Vec::new(),
         extracted_ranges: Vec::new(),
-        detached_nodes: Vec::new(),
+        mapped_nodes: Vec::new(),
+        preserve_slots: node.numeric || node.kind == "bool_literal",
         new_text,
     })
 }
@@ -491,6 +498,39 @@ mod tests {
         let mut result = source.to_owned();
         result.replace_range(patch.bytes, &patch.new_text);
         result
+    }
+
+    #[test]
+    fn scalar_controls_and_local_renames_retain_slots_but_freeform_edits_do_not() {
+        let source = "float f(float x){float gain = x * 0.5; return sin(gain);}";
+        let graph = shader_graph(source).unwrap();
+        let node = |text: &str| {
+            graph
+                .nodes
+                .iter()
+                .find(|n| &source[n.bytes.clone()] == text)
+                .unwrap()
+        };
+        let value = super::ParameterEdit {
+            kind: "set".into(),
+            name: String::new(),
+            ty: "float".into(),
+            values: vec![Some("-0.75".into())],
+        };
+        let edit = |text: &str, action| shader_graph_edit(source, &node(text).id, action).unwrap();
+        for patch in [
+            edit("0.5", GraphAction::Parameter(&value)),
+            edit("x * 0.5", GraphAction::RenameResult("scale")),
+        ] {
+            assert!(patch.preserve_slots);
+            let updated = shader_graph(&apply(source, patch)).unwrap();
+            assert!(graph
+                .nodes
+                .iter()
+                .map(|n| n.parent)
+                .eq(updated.nodes.iter().map(|n| n.parent)));
+        }
+        assert!(!edit("sin(gain)", GraphAction::Replace("gain")).preserve_slots);
     }
 
     #[test]

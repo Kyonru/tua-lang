@@ -360,6 +360,64 @@ impl<'a> Context<'a> {
             ""
         }
     }
+
+    // Interfaces preserve port, body and argument order. Only an explicit
+    // `in` qualifier and control markers can disappear from a parameter.
+    // A linked instance inserts statements that have no previous owner.
+    fn retained_nodes(
+        &self,
+        next: &Context<'_>,
+        inserted: Option<Range<usize>>,
+    ) -> Result<Vec<(usize, usize)>> {
+        let marker = |ctx: &Context<'_>, i: usize| {
+            let n = ctx.n(i);
+            n.kind == "comment"
+                && n.parent
+                    .is_some_and(|p| ctx.n(p).kind == "parameter_declaration")
+                && ctx.text(i).starts_with("/*tua:control=")
+        };
+        let mut targets = (0..next.graph.nodes.len())
+            .filter(|&i| {
+                let span = &next.n(i).bytes;
+                !inserted
+                    .as_ref()
+                    .is_some_and(|r| r.start <= span.start && span.end <= r.end)
+            })
+            .peekable();
+        let mut mapped = vec![None; self.graph.nodes.len()];
+        for (i, old) in self.graph.nodes.iter().enumerate() {
+            let &j = targets.peek().ok_or(UNSAFE)?;
+            if old.kind != next.n(j).kind {
+                if marker(self, i)
+                    || (matches!(old.kind, "type_qualifier" | "storage_qualifier")
+                        && self.text(i) == "in")
+                {
+                    continue;
+                }
+                if marker(next, j) {
+                    targets.next();
+                }
+            }
+            let j = targets.next().ok_or(UNSAFE)?;
+            let new = next.n(j);
+            let scalar = |n: &GraphNode| n.numeric || n.kind == "bool_literal";
+            if old.parent.and_then(|p| mapped[p]) != new.parent
+                || (old.kind != new.kind && !(scalar(old) && scalar(new)))
+            {
+                return Err(UNSAFE);
+            }
+            mapped[i] = Some(j);
+        }
+        if targets.next().is_some() {
+            return Err(UNSAFE);
+        }
+        Ok(mapped
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, j)| j.map(|j| (i, j)))
+            .collect())
+    }
+
     fn patch(&self, edits: Vec<(Range<usize>, String)>) -> Result<ShaderPatch> {
         controls::apply(self.source, edits)
     }
@@ -372,7 +430,7 @@ pub(super) fn edit(
     edit: &SubgraphEdit,
 ) -> Result<ShaderPatch> {
     let ctx = Context::new(source, graph)?;
-    let patch = match edit.kind.as_str() {
+    let mut patch = match edit.kind.as_str() {
         "extract" => ctx.extract(edit)?,
         "custom" => ctx.custom(edit)?,
         "instance" => ctx.instance(ctx.index(id)?, edit)?,
@@ -385,13 +443,20 @@ pub(super) fn edit(
     let after = shader_graph(&updated, None)?;
     let next = Context::new(&updated, &after)?;
     next.verify_edit(edit)?;
+    if matches!(edit.kind.as_str(), "interface" | "instance") {
+        let inserted = (edit.kind == "instance")
+            .then_some(patch.bytes.start..patch.bytes.start + patch.new_text.len());
+        patch.mapped_nodes = ctx.retained_nodes(&next, inserted)?;
+    }
     // Check the projected shape against the actual reparse before sending
     // correspondence to the editor. Include same-span wrappers and comments.
-    for &(from, to) in &patch.detached_nodes {
-        let old = ctx.n(from);
-        let new = after.nodes.get(to).ok_or(UNSAFE)?;
-        if old.kind != new.kind || old.parent.map(|p| from - p) != new.parent.map(|p| to - p) {
-            return Err(UNSAFE);
+    if edit.kind == "detach" {
+        for &(from, to) in &patch.mapped_nodes {
+            let old = ctx.n(from);
+            let new = after.nodes.get(to).ok_or(UNSAFE)?;
+            if old.kind != new.kind || old.parent.map(|p| from - p) != new.parent.map(|p| to - p) {
+                return Err(UNSAFE);
+            }
         }
     }
     if edit.kind == "instance" {

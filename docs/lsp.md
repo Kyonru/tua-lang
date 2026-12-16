@@ -1079,7 +1079,12 @@ VS Code uses these ranges to carry labels and descriptions into the helper
 after the matching document snapshot arrives. For Detach, `detachedNodes`
 pairs node indices in the original and proposed snapshots for each copied
 helper and the caller. Tua checks the syntax tree structure after renaming
-before returning these pairs. Labels and descriptions stay in the layout.
+before returning these pairs. Interface and linked instance edits return
+`mappedNodes` pairs in the same format. They omit added or removed control markers,
+removed input qualifiers and newly inserted statements. For local or extern
+renames and scalar or control value edits, `preserveSlots: true` indicates
+that projected node indices stay the same. VS Code transfers notes only on
+a complete snapshot matching the applied edit. Labels and descriptions stay in the layout.
 Interface edits preserve arguments when a port
 becomes a control. The optional `replaceInputs` list identifies zero-based
 input indices whose literal arguments should take the new default.

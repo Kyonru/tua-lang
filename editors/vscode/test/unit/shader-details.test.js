@@ -102,7 +102,7 @@ test("Inspector offers only supported draft and uniform operations", () => {
   assert.equal(renameTarget({ node: { op: { outputs: [{ id: "x", type: "float" }] } } }, []), undefined);
 });
 
-const { draftDetails, extractedDetails, connectedDetails } = require("../../src/shader-graph/draft-details");
+const { draftDetails, extractedDetails, mappedDetails, connectedDetails } = require("../../src/shader-graph/draft-details");
 
 test("annotated chains request source ranges without sending note text to the planner", () => {
   const drafts = new Drafts();
@@ -261,13 +261,12 @@ test("extraction maps nested and repeated labeled nodes by ID and helper range o
 });
 
 test("detach keeps independent notes for the private tree and both identical caller slots", () => {
-  const { detachedDetails } = require("../../src/shader-graph/draft-details");
   const left = { label: "Left", description: "Shared" };
   const right = { label: "Right", description: "Only detach this one" };
   const original = [details, left, right].map((annotation, i) => ({ annotation, detailKey: String(i).repeat(64) }));
   const layout = { annotations: Object.fromEntries(original.map(n => [n.detailKey, n.annotation])) };
   const patch = { detachedNodes: [[0, 1], [1, 2], [2, 3]] };
-  const notes = detachedDetails(original, patch);
+  const notes = mappedDetails(original, patch);
   const after = [original[0], ...["b", "c", "d"].map(letter => ({ detailKey: letter.repeat(64) }))];
   const changes = connectedDetails(after, notes, { exact: true });
   assert.equal(changes.size, 3);
@@ -277,6 +276,45 @@ test("detach keeps independent notes for the private tree and both identical cal
   updateDetails(layout, privateKey, { previous: details, details: { label: "Private", description: "" } });
   assert.deepEqual(original.map(n => layout.annotations[n.detailKey]), [details, left, right]);
   assert.equal(layout.annotations[privateKey].label, "Private");
-  assert.equal(detachedDetails([{}], patch), undefined);
-  assert.equal(detachedDetails(original, {}), undefined);
+  assert.equal(mappedDetails([{}], patch), undefined);
+  assert.equal(mappedDetails(original, {}), undefined);
+});
+
+test("interface edits keep call and port notes distinct when control comments shift indices", () => {
+  const notes = [details, { label: "Day", description: "First call" }, { label: "Night", description: "Second call" }];
+  const old = notes.map(annotation => ({ annotation }));
+  const patch = { mappedNodes: [[0, 0], [1, 2], [2, 3]] };
+  const next = ["a", "b", "c", "d"].map(letter => ({ detailKey: letter.repeat(64) }));
+  const changes = connectedDetails(next, mappedDetails(old, patch), { exact: true });
+  const layout = {};
+  for (const [id, change] of changes) updateDetails(layout, id, change);
+  assert.deepEqual(next.map(n => layout.annotations[n.detailKey]), [details, undefined, notes[1], notes[2]]);
+  assert.equal(mappedDetails([{}, {}, {}], patch), undefined);
+});
+
+test("verified rename and scalar edits retain dependent notes without guessing on source replacements", () => {
+  const project = (source, layout) => {
+    const nodes = [
+      { kind: "binary_expression", start: 0, end: source.length },
+      { kind: "identifier", parent: 0, start: 0, end: source.indexOf(" ") },
+      { kind: source.includes("-") ? "unary_expression" : "number_literal", parent: 0,
+        start: source.lastIndexOf(" ") + 1, end: source.length },
+    ];
+    assignKeys(nodes, source, layout, new Map());
+    return nodes;
+  };
+  const layout = {};
+  const before = project("amount * 0.5", layout);
+  const value = { label: "Factor", description: "Scale the result" };
+  updateDetails(layout, before[0].detailKey, { details });
+  updateDetails(layout, before[2].detailKey, { details: value });
+  const annotated = project("amount * 0.5", layout);
+  assert.equal(mappedDetails(annotated, {}), undefined);
+  for (const text of ["gain * 0.5", "amount * -0.5"]) {
+    const notes = mappedDetails(annotated, { preserveSlots: true });
+    const changes = connectedDetails(project(text, layout), notes, { exact: true });
+    for (const [id, change] of changes) updateDetails(layout, id, change);
+    assert.deepEqual(project(text, layout).map(n => n.annotation), [details, undefined, value]);
+    assert.equal(connectedDetails(project(text, layout), notes, { exact: true }).size, 0);
+  }
 });

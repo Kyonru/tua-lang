@@ -262,6 +262,10 @@ description. A labeled constant stays visible even where an unlabeled value
 would normally appear inside another node. When a split and its input become
 one expression, their details share the resulting card.
 
+Renaming a local result or extern through the graph preserves notes on the
+binding and on expressions that use it. Editing a scalar or control value
+also keeps the notes, even when the value changes sign.
+
 Canceling a connection preview keeps the draft and its details. Discarding an
 unconnected draft removes its details. **Session only** indicates an open graph
 without writable project layout. Structural edits to GLSL can leave saved
@@ -998,9 +1002,13 @@ a breadcrumb to return to the same instance.
   values in scope before the caller's final return. You can also drag the
   helper from the palette onto the canvas to choose a caller and arguments.
   The new result locals are available to wire after you confirm the preview.
-  All instances follow edits to their shared definition.
-- Use **Edit interface** to rename the helper or a port. A float or bool
-  control stores its reset value in a GLSL comment such as
+  All instances follow edits to their shared definition. Existing calls keep
+  their own labels and descriptions. The added call starts without a note.
+- Use **Edit interface** to rename the helper or a port. Try labeling both
+  calls differently, then rename the helper and change an input to a control.
+  After applying, check each call and open the helper. Labels and descriptions
+  stay with their calls, ports and operations through undo and redo.
+  A float or bool control stores its reset value in a GLSL comment such as
   `float /*tua:control=0.5*/ amount`. Each call still passes an explicit
   value. Converting an input keeps each call’s arguments. Select **Replace
   values** to reset literals in all calls for that input. Later default edits
