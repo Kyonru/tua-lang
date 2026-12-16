@@ -885,9 +885,16 @@ async function exercisePresets(view, wave, original) {
   assert.equal(wave.getText(), original.toString());
   await view.evaluate("document.getElementById('preset-stage').click()");
   await waitFor(() => wave.getText() === original.toString() + extra, "append exactly the reviewed stage");
+  // The pixel literals are identical before and after append. Observe the
+  // actual function list on both sides of undo before placing another draft.
+  await waitFor(() => view.evaluate(`[...document.querySelector("#scope").options]
+    .some(option => option.text.startsWith("position "))`), "vertex stage visible in the graph");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
-  await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo stage insertion");
+  const originalGraph = () => wave.getText() === original.toString()
+    && view.evaluate(`document.querySelector("#scope").options.length === 2
+      && !!document.querySelector('.node[data-builtin=Texel]') && !document.querySelector('.draft')`);
+  await waitFor(originalGraph, "undo stage insertion");
   await open();
   await view.evaluate("document.getElementById('preset-draft').click()");
   await waitFor(() => view.evaluate("document.querySelector('.draft strong')?.textContent === 'Wave'"), "independent Wave draft");
@@ -901,10 +908,12 @@ async function exercisePresets(view, wave, original) {
       .find(b => b.textContent.startsWith("Connect · Fragment Output"));
     row?.click();
   })()`);
-  await waitFor(() => wave.getText().includes("tuaPresetWave(texture, texture_coords, time, 0.05, 28.0, 1.6)"), "connect Wave using actual stage inputs");
+  await waitFor(() => wave.getText().includes("tuaPresetWave(texture, texture_coords, time, 0.05, 28.0, 1.6)")
+    && view.evaluate(`!document.querySelector(".draft") && !!document.querySelector('[aria-label="Wave · strength"]')`),
+    "connect Wave using actual stage inputs");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
-  await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo draft insertion");
+  await waitFor(originalGraph, "undo draft insertion");
   await open();
   const noise = await view.evaluate(`(() => {
     const input = document.getElementById("preset-search");
