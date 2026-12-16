@@ -21,7 +21,9 @@ async function main() {
   );
 
   const vsix = process.env.TUA_TEST_VSIX;
-  if (!vsix) assertRealServer(serverPath);
+  const installedPath = process.env.TUA_TEST_INSTALLED_EXTENSION;
+  if (installedPath && vsix) throw new Error("Choose either TUA_TEST_INSTALLED_EXTENSION or TUA_TEST_VSIX");
+  if (!vsix && !installedPath) assertRealServer(serverPath);
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "tua-vsc-real-"));
   const workspacePath = path.join(tempRoot, "project");
@@ -40,6 +42,10 @@ async function main() {
       const entry = fs.readdirSync(installed).find(name => name.toLowerCase().startsWith("solenodontelabs.tua-"));
       if (!entry) throw new Error("installed Tua extension not found");
       extensionDevelopmentPath = path.join(installed, entry);
+    }
+    // Reuse one installed package across suites, each with a fresh profile and workspace.
+    if (installedPath) extensionDevelopmentPath = path.resolve(installedPath);
+    if (vsix || installedPath) {
       serverPath = path.join(extensionDevelopmentPath, "bin", process.platform === "win32" ? "tua.exe" : "tua");
       assertRealServer(serverPath);
       // Exercise bundled discovery, without a development server override.
@@ -54,7 +60,7 @@ async function main() {
         TUA_REAL_SERVER_PATH: serverPath,
         TUA_REAL_SERVER_CDP_PORT: String(cdpPort),
         TUA_FORMATTING_SCREENSHOT: process.env.TUA_FORMATTING_SCREENSHOT || "",
-        ...(vsix ? {} : { TUA_SERVER_PATH: serverPath }),
+        ...(vsix || installedPath ? {} : { TUA_SERVER_PATH: serverPath }),
       },
       launchArgs: [
         workspacePath,

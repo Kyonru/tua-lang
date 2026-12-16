@@ -473,28 +473,49 @@ working-tree diff, VSIX hash, host versions, commands, results and blockers.
 ### Commands from the repository root
 
 Follow the contributor setup for native Luau and validators. Set
-`TUA_LOVE_BIN` to stock LÖVE and use the VSIX filename emitted by the build
-if the extension version changes.
+`TUA_LOVE_BIN` to stock LÖVE and `VSCODE_EXECUTABLE_PATH` to the VS Code
+executable. Use the VSIX filename emitted by the build. The commands below
+use the macOS and Linux binary name. On Windows, use `tua.exe`.
 
 ```sh
+set -e
 cargo test -p tua-core --lib shader_graph
-cargo test -p tua-lsp --lib shader_graph
-node --test editors/vscode/test/unit/shader-flow.test.js
+cargo test -p tua-core --lib shader_validation
+cargo test -p tua-lsp --lib shader
+node --test editors/vscode/test/unit/shader-*.test.js
 cargo test -p tua-cli --lib shaders:: -- --ignored
 cargo test -p tua-core --lib catalog_love_readback -- --ignored --nocapture
-node editors/vscode/test/shader-presets-love.js
 make extension-package
-node editors/vscode/test/shader-graph-catalog.js target/release/tua
-TUA_TEST_VSIX="$PWD/editors/vscode/tua-1.0.0-alpha.vsix" \
-  TUA_REAL_SERVER_SUITE=shader-graph \
+out="$(mktemp -d)"
+vsix="$PWD/editors/vscode/tua-1.0.0-alpha.vsix"
+code --user-data-dir "$out/profile" --extensions-dir "$out/extensions" \
+  --install-extension "$vsix"
+unset TUA_TEST_VSIX
+export TUA_TEST_INSTALLED_EXTENSION="$out/extensions/solenodontelabs.tua-1.0.0-alpha"
+export TUA_TEST_SHADER_LOVE="$TUA_LOVE_BIN"
+tua_bin="$TUA_TEST_INSTALLED_EXTENSION/bin/tua"
+"$tua_bin" --version --json
+(cd examples/features && "$tua_bin" fmt && "$tua_bin" fmt --check && "$tua_bin" check)
+node editors/vscode/test/shader-graph-catalog.js "$tua_bin"
+for suite in validation find notes typing; do
+  TUA_REAL_SERVER_SUITE="shader-$suite" node editors/vscode/test/real-server/run.js
+done
+TUA_REAL_SERVER_SUITE=shader-graph TUA_TEST_SHADER_OUTPUT="$out/wave.glsl" \
   node editors/vscode/test/real-server/run.js
+export TUA_TEST_ASTRONAUT_OUTPUT="$out/astronaut.glsl"
+TUA_REAL_SERVER_SUITE=shader-authoring node editors/vscode/test/real-server/run.js
+node editors/vscode/test/shader-presets-love.js "$tua_bin"
+python3 -I editors/vscode/test/shader-package.py "$tua_bin" "$out/wave.glsl"
+unset TUA_TEST_INSTALLED_EXTENSION TUA_TEST_SHADER_LOVE TUA_TEST_ASTRONAUT_OUTPUT
 make ci-check
 git diff --check
 ```
 
-These commands cover the existing baseline. Add the new cases to the suites
-as each milestone lands. Record the real-host, runtime and package outcomes
-separately from CI. A blocked check stays open.
+Each suite opens a fresh workspace and user profile. To test installation
+from scratch for each suite, set `TUA_TEST_VSIX` to the absolute package
+path instead of setting `TUA_TEST_INSTALLED_EXTENSION`. For timing comparisons,
+run the catalog and typing suites against both packages on the same machine
+with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
