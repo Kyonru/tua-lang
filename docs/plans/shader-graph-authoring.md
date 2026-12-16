@@ -522,7 +522,7 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9 is implemented. M10–M12 are proposed follow-ups. The sources below describe the reference
+M9 and M10 are implemented. M11 and M12 are proposed follow-ups. The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
 beside the ID. Keep the existing wire picker, Controls, tracing, insertion
@@ -575,10 +575,14 @@ Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and
   that tracing, Code Preview and insertion work on either segment and
   target the same original input. Leave sibling wires alone.
   Verified by `shader-organization` (Code Preview and Cosine on both segments).
-- [ ] **G08 · Named reroutes.** After G07, let users fold a long wire into
+- [x] **G08 · Named reroutes.** After G07, let users fold a long wire into
   labeled endpoints. Jump between the producer and individual uses, then
   show the continuous wire again. Repeated labels in different functions
   must never redirect a connection.
+  Verified by `shader-organization` and `shader-organization.test.js`.
+  Run `TUA_REAL_SERVER_SUITE=shader-organization node editors/vscode/test/real-server/run.js`
+  with the installed extension environment from M8. Run `shader-package.py`
+  for the layout and archive comparison.
 
 Use optional layout metadata for geometry and presentation labels only.
 Derive all connections from the current projection. Ignore orphaned or

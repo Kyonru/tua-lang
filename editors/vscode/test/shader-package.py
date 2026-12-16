@@ -134,7 +134,15 @@ def verify(directory, source_root):
                 json.dumps({"version": 1, "positions": {"a" * 64: {"x": x, "y": 5}}, "collapsed": []})
                 for x in (20, 80)
             )
-            for contents in (*positions, "{invalid", None):
+            a, b = "a" * 64, "b" * 64
+            organized = json.dumps({
+                "version": 1,
+                "positions": {a: {"x": 20, "y": -40}},
+                "collapsed": [],
+                "frames": [{"label": "Waves", "members": [a, b], "extraX": 50, "extraY": 20}],
+                "routes": {f"{a}:{b}:{a}:x": {"bend": {"x": -20, "y": 50}, "label": "Phase"}},
+            })
+            for contents in (*positions, organized, "{invalid", None):
                 if contents is None:
                     layout.unlink()
                 else:

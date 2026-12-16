@@ -312,6 +312,13 @@ or a single connection traced using **[** or **]**, press **B** to toggle
 a midpoint bend. Both segments accept Code Preview and compatible insertions
 at the original input. A bend needs unique source and input keys.
 
+For a long connection, select the wire or step to it and press **R**
+(**… → Fold wire**). Give it a name. Click either endpoint to jump to
+the other card. The endpoint’s **…** lists the producer and each use
+of that output. It also lets you rename the pair or **Show continuous wire**.
+Restoring a wire brings back its bend. Two wires can share a label. Tua
+follows the projected ports, even across functions with identical labels.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

@@ -1,4 +1,5 @@
-import { RoutedWire } from "./routed-wire.jsx";
+import { dockRoutes } from "./reroutes";
+import { FoldedWire, RoutedWire } from "./routed-wire.jsx";
 import { Frames } from "./frames.jsx";
 import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -176,7 +177,7 @@ function PreviewWire(props) {
   return <BaseEdge id={props.id} path={path} />;
 }
 
-const edgeTypes = { preview: PreviewWire, routed: RoutedWire };
+const edgeTypes = { preview: PreviewWire, routed: RoutedWire, folded: FoldedWire };
 const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
 
 export function createCanvas(element, actions) {
@@ -248,7 +249,7 @@ export function createCanvas(element, actions) {
       if (focusNode && active) focus(active, false);
     }, [active, focusNode, model]);
     return <ReactFlow
-      nodes={nodes} edges={model.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      nodes={nodes} edges={dockRoutes(model.edges, nodes)} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       defaultViewport={initialView} minZoom={0.1} maxZoom={2}
       onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
       onMoveEnd={(_, view) => { if (!isolation) actions.remember(view); }}
@@ -462,6 +463,11 @@ export function createCanvas(element, actions) {
       });
     },
     activeWire: () => trace?.active,
+    jumpWire(id, edge) {
+      actions.choose([id], "inline");
+      render(false, edge);
+      focus(id, true, true);
+    },
     routeWire: () => trace?.active || (trace?.direct.length === 1 ? trace.direct[0] : undefined),
     stepTrace, frameBranch, restoreView, forgetView,
     refreshPreview: () => render(false, trace?.active),

@@ -22,6 +22,7 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { usesOf, showUses } = require("./reroutes");
 const { routeKeys } = require("../decorations");
 const { askLabel } = require("./decoration-label");
 let draftFrames = [];
@@ -530,7 +531,12 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
       const version = controls.documentVersion;
       edge.data = { key, route, version };
       if (route) {
-        edge.type = "routed";
+        edge.type = route.label ? "folded" : "routed";
+        if (route.label) {
+          edge.data.producer = sockets.outputs.get(edge.source + ":" + (edge.sourceHandle || "out"))?.name || "output";
+          edge.data.jump = side => jumpWire(edge, side === "producer" ? edge.target : edge.source);
+          edge.data.menu = () => routeMenu(edge);
+        }
         if (focusBend === key) {
           edge.data.focusBend = true;
           focusBend = undefined;
@@ -749,7 +755,7 @@ const canvas = createCanvas(graph, {
     selectedEdge = wire;
     send("selectionChanged", { selection: ++selectionRevision });
     element?.classList.add("picked-wire");
-    report(wire.data?.key ? "Wire selected · B for bend · F to frame · Delete to disconnect" : "Wire selected · F to frame · Delete to disconnect");
+    report(wire.data?.key ? "Wire selected · B bend · R reroute · F frame · Delete disconnect" : "Wire selected · F to frame · Delete to disconnect");
   },
   connect(from, id, version, epoch, output) {
     if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
@@ -776,7 +782,7 @@ let focusBend;
 function editRoute(wire, next) {
   const data = wire?.data;
   if (!data?.key || wire.type === "preview" || pending || data.version !== controls.documentVersion ||
-      displayedEdges.get(wire.id)?.data !== data) {
+      displayedEdges.get(wire.id)?.data?.key !== data.key) {
     report("Select a single wire with stable endpoints.");
     return;
   }
@@ -784,6 +790,7 @@ function editRoute(wire, next) {
 }
 
 function bend(wire, point) {
+  if (wire?.data?.route?.label) return restoreWire(wire);
   if (wire?.data?.route?.bend) return editRoute(wire, null);
   if (!point && wire) {
     const path = graph.querySelector('.react-flow__edge[data-id="' + CSS.escape(wire.id) + '"] .react-flow__edge-path');
@@ -797,7 +804,42 @@ function bend(wire, point) {
   editRoute(wire, { bend: { x: Math.round(point.x), y: Math.round(point.y) } });
 }
 
+function jumpWire(wire, id) {
+  if (pending || displayedEdges.get(wire.id) !== wire) return report("This connection changed. Select it again.");
+  canvas.jumpWire(id, wire);
+}
+
+function restoreWire(wire) {
+  const { bend } = wire.data.route;
+  editRoute(wire, bend ? { bend } : null);
+}
+
+function labelWire(wire) {
+  if (!wire?.data?.key || wire.type === "preview") return report("Select a wire with stable endpoints or step to one with [ or ].");
+  const route = wire.data.route;
+  askLabel(route?.label ? "Rename reroute" : "Reroute label", route?.label || "Signal",
+    label => editRoute(wire, { ...route, label }));
+}
+
+function routeMenu(wire) {
+  const { producer, route } = wire.data;
+  const cards = new Map(canvas.items().map(card => [card.id, card.data]));
+  const uses = usesOf(wire, [...displayedEdges.values()]).map(edge => {
+    const target = cards.get(edge.target);
+    const name = sockets.inputs.get(edge.targetHandle)?.name || target.title || target.node.label;
+    return { name, jump: () => jumpWire(edge, edge.target) };
+  });
+  showUses(route.label, { name: producer, jump: () => jumpWire(wire, wire.source) }, uses,
+    () => restoreWire(wire), () => labelWire(wire));
+}
+
 function command(key) {
+  if (key === "reroute") {
+    const wire = selectedEdge || canvas.routeWire();
+    if (wire?.data?.route?.label) restoreWire(wire);
+    else labelWire(wire);
+    return true;
+  }
   if (key === "bend") {
     bend(selectedEdge || canvas.routeWire());
     return true;
@@ -858,7 +900,10 @@ const actionsMenu = document.getElementById("selection-actions");
 document.getElementById("edit-selection").onclick = () => {
   const wire = selectedEdge || canvas.routeWire();
   const bendAction = actionsMenu.querySelector('[data-key="bend"]');
-  bendAction.hidden = !wire?.data?.key || wire.type === "preview";
+  const foldAction = actionsMenu.querySelector('[data-key="reroute"]');
+  foldAction.hidden = !wire?.data?.key || wire.type === "preview";
+  foldAction.textContent = wire?.data?.route?.label ? "Show continuous wire (R)" : "Fold wire… (R)";
+  bendAction.hidden = foldAction.hidden || !!wire?.data?.route?.label;
   bendAction.textContent = wire?.data?.route?.bend ? "Remove bend (B)" : "Add bend (B)";
   actionsMenu.querySelector(".arrange-selection").hidden = selection.size < 2;
   actionsMenu.hidden = !actionsMenu.hidden;

@@ -87,3 +87,23 @@ test("bends match one projected input and ignore stale, orphaned or ambiguous ro
   changeRoute(layout, key, item, null, live);
   assert.deepEqual(layout, {});
 });
+
+const { usesOf, dockRoutes } = require("../../src/shader-graph/webview/reroutes");
+
+test("identical reroute names never merge outputs, functions or channels", () => {
+  const folded = (source, target, sourceHandle = "x") => ({
+    type: "folded", source, target, sourceHandle, data: { route: { label: "Phase" } },
+  });
+  const edges = [folded(1, 2), folded(3, 4), folded(1, 4, "y"), folded(1, 5)];
+  assert.deepEqual(usesOf(edges[0], edges), [edges[0], edges[3]]);
+  assert.deepEqual(usesOf(edges[1], edges), [edges[1]]);
+  const cards = [1, 2, 3, 4, 5].map(id => card(id, id * 480, 100));
+  const drawn = dockRoutes(edges, cards);
+  assert.notEqual(drawn[0].data.from.y, drawn[3].data.from.y);
+  assert.deepEqual(drawn.map(e => e.target), [2, 4, 4, 5]);
+  assert.deepEqual(cleanRoutes({ bad: { label: "Phase" } }), {});
+  const key = [a, b, b, "out"].join(":");
+  const valid = { label: "Phase", bend: { x: -1, y: 2 } };
+  assert.deepEqual(cleanRoutes({ [key]: { ...valid, target: "redirect" } }), { routes: { [key]: valid } });
+  assert.deepEqual(cleanRoutes({ [key]: { label: " " } }), {});
+});

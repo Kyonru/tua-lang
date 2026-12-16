@@ -989,6 +989,8 @@ Frames store the label, padding and unique member keys in that layout. A
 missing or ambiguous member hides the frame without hiding any cards.
 A bend decorates a projected wire. The source, channel, receiving card and
 input must still match. The server always receives the original operand ID.
+Named reroutes use the same lookup. Navigation follows the current output
+and uses. A label in layout metadata never establishes a connection.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
 connect the branch to a shader expression. For drafts with saved details,

@@ -77,14 +77,21 @@ function validRouteKey(key) {
 }
 
 function cleanRoute(route) {
-  const { x, y } = route?.bend || {};
-  if (![x, y].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) return;
-  return { bend: { x, y } };
+  if (route?.label !== undefined && !labelOK(route.label)) return;
+  const item = {};
+  if (route?.bend !== undefined) {
+    const { x, y } = route.bend || {};
+    if (![x, y].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) return;
+    item.bend = { x, y };
+  }
+  if (route?.label) item.label = route.label;
+  return item.bend || item.label ? item : undefined;
 }
 
 function cleanRoutes(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
   const routes = {};
-  for (const [key, value] of Object.entries(data || {})) {
+  for (const [key, value] of Object.entries(data)) {
     const item = cleanRoute(value);
     if (validRouteKey(key) && item) routes[key] = item;
   }

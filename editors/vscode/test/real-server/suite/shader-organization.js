@@ -21,6 +21,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
   await fs.writeFile(file, source);
   const doc = await vscode.workspace.openTextDocument(file);
   const before = doc.version;
+  let savedFrame, savedRoutes;
   await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
@@ -89,6 +90,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     await dragBy(".frame-resize", 28, 18);
     await waitFor(async () => (await read()).frames?.[0]?.extraX > 0, "frame resize");
     await screenshot("frame");
+    savedFrame = (await read()).frames;
     await click('[aria-label="Remove frame"]');
     await waitFor(async () => !(await read()).frames, "frame removed");
     assert.deepEqual((await read()).positions, moved);
@@ -147,19 +149,98 @@ module.exports = async function organization(fixtures, { openReference, graphVie
         throw error;
       });
       assert.equal(doc.getText(), source.replace("sin(uv.x)", "sin(cos(uv.x))"));
+      await waitFor(() => run('return !!document.querySelector(\'.node[data-label="sin(cos(uv.x))"]\')'), "inserted card");
       await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
       await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
       await waitFor(() => vscode.window.activeTextEditor?.document === doc, "shared text focus");
+      await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "keyboard focus in text");
       await frames();
       await vscode.commands.executeCommand("undo");
-      await waitFor(async () => doc.getText() === source && await hasBend(), "undo restores bend");
+      await waitFor(async () => doc.getText() === source && await hasBend(), "undo restores bend").catch(async error => {
+        console.log("SHADER_UNDO_FAILURE", JSON.stringify({ segment, version: doc.version, text: doc.getText(),
+          state: await run('return [document.querySelector("#status").textContent, ...[...document.querySelectorAll(".node")].map(n => n.dataset.label)]'),
+          route: await route() }));
+        await screenshot("failed-undo");
+        throw error;
+      });
     }
     await run('document.querySelector(".wire-bend").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))');
     await waitFor(async () => !await hasBend(), "pointer removes bend");
     console.log("SHADER_BENDS passed pointer and keyboard routing, trace, preview and exact insertion on both segments");
+    await click("#close-palette");
+    await click("#fit");
+    await click(sine);
+    await click("#trace-next");
+    if (!await run(`return document.querySelector('${wire}')?.dataset.id === ${JSON.stringify(original)}`)) await click("#trace-next");
+    await key("#graph", "r");
+    await submit("Phase X");
+    const folded = () => run('return document.querySelectorAll(".reroute").length');
+    await waitFor(async () => await folded() === 2, "paired named endpoints");
+    savedRoutes = await read();
+    assert.equal((await route()).label, "Phase X");
+    await screenshot("folded");
+    const helper = '.node[data-label="x * x"]';
+    await click(helper);
+    await run(`const id = document.querySelector('.node[data-label="x * x"]').dataset.node;
+      const edge = [...document.querySelectorAll('.react-flow__edge[data-trace="downstream"]')].find(n => n.dataset.id === id);
+      edge.dispatchEvent(new MouseEvent("click", { bubbles: true }));`);
+    await key("#graph", "r");
+    await submit("Phase X");
+    await waitFor(async () => await folded() === 4, "same name in two functions");
+    await run(`const id = document.querySelector('.node[data-label="x * x"]').dataset.node;
+      const item = [...document.querySelectorAll(".reroute.consumer")].find(endpoint => endpoint.dataset.peer === id);
+      item.querySelector(".route-jump").click();`);
+    await frames();
+    assert.equal(await run('return document.querySelector(".node[aria-pressed=true]")?.dataset.label'), "x * x");
+    await key("#graph", "r");
+    await waitFor(async () => await folded() === 2, "unfold only helper wire");
+    const chosen = () => run('return document.querySelector(".node[aria-pressed=true]")?.dataset.label');
+    await click(".producer .route-jump");
+    assert.equal(await chosen(), "sin(uv.x)");
+    await click(".consumer .route-jump");
+    assert.equal(await chosen(), "vec2 uv");
+    await click(".consumer .route-uses");
+    assert.equal(await run('return document.querySelectorAll(".route-use").length'), 3);
+    await run('Array.from(document.querySelectorAll(".route-use")).find(b => b.textContent.includes("Cosine")).click()');
+    await frames();
+    assert.equal(await chosen(), "cos(uv.x)");
+    await click(".producer .route-uses");
+    await click(".rename-route");
+    await submit("Phase");
+    await waitFor(async () => (await route()).label === "Phase", "renamed route");
+    await click(".producer .route-uses");
+    await click(".restore-route");
+    await waitFor(async () => await folded() === 0, "continuous wire");
+    await click(sine);
+    const direct = () => run(`return document.querySelector('${wire}')?.dataset.id`);
+    assert.equal(await direct(), original);
+    console.log("SHADER_REROUTE passed named endpoints, producer, individual uses, rename and restore");
     assert.equal(await fs.readFile(file, "utf8"), source);
   } finally {
     browser.dispose();
     view.browser.dispose();
   }
+  const legacy = { version: 1, positions: {}, collapsed: [] };
+  const organized = JSON.stringify({ ...savedRoutes, frames: savedFrame });
+  for (const data of [organized, JSON.stringify(legacy), "{bad", undefined]) {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    if (data === undefined) await fs.unlink(layout);
+    else await fs.writeFile(layout, data);
+    await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
+    const [again] = await graphViews("sin(uv.x)");
+    try {
+      if (data === organized) {
+        await waitFor(() => again.evaluate('document.querySelectorAll(".reroute").length === 2 && !!document.querySelector(".frame-move")'),
+          "restore named wire and frame");
+      } else {
+        assert(!await again.evaluate('!!document.querySelector(".reroute, .wire-bend, .shader-frame")'));
+        assert(await again.evaluate('document.querySelectorAll(".coordinate .react-flow__edge-path").length >= 3'));
+      }
+      assert.equal(await fs.readFile(layout, "utf8").catch(() => undefined), data);
+      assert.equal(await fs.readFile(file, "utf8"), source);
+    } finally {
+      again.browser.dispose();
+    }
+  }
+  console.log("SHADER_LAYOUT passed reopen with current, legacy, malformed and missing sidecars");
 };

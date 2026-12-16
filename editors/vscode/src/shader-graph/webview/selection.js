@@ -88,7 +88,7 @@ function tools(graph, canvas, getIds, choose, move, command) {
       event.stopPropagation();
       return;
     }
-    if (key === "b" && !event.repeat && command("bend")) {
+    if ((key === "b" || key === "r") && !event.repeat && command(key === "b" ? "bend" : "reroute")) {
       event.preventDefault();
       return;
     }

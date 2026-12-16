@@ -23,7 +23,8 @@ export function RoutedWire({ id, sourceX, sourceY, targetX, targetY, data }) {
       <button autoFocus={data.focusBend} className="wire-bend nodrag nopan" aria-label={"Bend to " + data.destination}
         title="Drag or use arrows · Double-click or Delete to remove bend"
         style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
-        onDoubleClick={() => data.edit(null)}
+        onClick={e => e.stopPropagation()}
+        onDoubleClick={e => { e.stopPropagation(); data.edit(null); }}
         onPointerDown={e => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -47,6 +48,28 @@ export function RoutedWire({ id, sourceX, sourceY, targetX, targetY, data }) {
           e.preventDefault();
           e.stopPropagation();
         }} />
+    </EdgeLabelRenderer>
+  </>;
+}
+
+export function FoldedWire({ id, source, target, sourceX, sourceY, targetX, targetY, data }) {
+  const { from, to, route } = data;
+  const stub = (x, y, point) => `M${x},${y} L${(x + point.tip) / 2},${y} L${point.tip},${point.y}`;
+  function endpoint(point, side, name) {
+    return <span className={"reroute nodrag nopan " + side} data-peer={side === "producer" ? target : source}
+      onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+      style={{ width: point.width, transform: `translate(${point.x}px, ${point.y - 12}px)` }}>
+      <button className="route-jump" title={route.label + " · Go to " + name}
+        aria-label={route.label + " · Go to " + name} onClick={() => data.jump(side)}>{route.label}</button>
+      <button className="route-uses" aria-label={"Show uses of " + route.label}
+        title="Show uses, rename or restore wire" onClick={data.menu}>…</button>
+    </span>;
+  }
+  return <>
+    <BaseEdge id={id} path={stub(sourceX, sourceY, from) + " " + stub(targetX, targetY, to)} />
+    <EdgeLabelRenderer>
+      {endpoint(from, "producer", data.destination)}
+      {endpoint(to, "consumer", data.producer)}
     </EdgeLabelRenderer>
   </>;
 }

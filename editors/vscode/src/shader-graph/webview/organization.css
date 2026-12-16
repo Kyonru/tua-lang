@@ -59,3 +59,36 @@
   background: var(--vscode-editor-background);
 }
 #graph .wire-bend:hover, #graph .wire-bend:focus-visible { background: var(--vscode-focusBorder); }
+.reroute {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  border: 1px solid var(--vscode-focusBorder);
+  background: var(--vscode-editorWidget-background);
+  height: 24px;
+  border-radius: 6px;
+}
+.reroute button, .reroute-menu button {
+  background: transparent;
+  color: var(--vscode-editor-foreground);
+  text-align: left;
+}
+.reroute button:hover, .reroute-menu button:hover { background: var(--vscode-list-hoverBackground); }
+.reroute .route-jump {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reroute .route-uses { padding: 1px 5px 4px; color: var(--vscode-textLink-foreground); }
+.reroute-menu { width: min(320px, 88vw); max-height: 80vh; border-radius: 8px; overflow-wrap: anywhere; }
+.reroute-menu h2 { margin: 0 0 10px; font-size: 15px; }
+.reroute-menu h3 { margin: 10px 6px 3px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.reroute-menu button { display: block; width: 100%; padding: 7px; }
+.reroute-menu .rename-route { margin-top: 10px; border-top: 1px solid var(--vscode-panel-border); }
+.reroute-menu .restore-route { color: var(--vscode-textLink-foreground); }

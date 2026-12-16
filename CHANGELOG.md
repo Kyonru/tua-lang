@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Fold a long shader wire into named endpoints and jump between its producer and individual uses.
+
 - Bend individual Shader Graph wires with the pointer or keyboard and drop nodes on either segment.
 
 - Group Shader Graph cards in labeled, movable and resizable frames. Removing a frame keeps its cards.

@@ -171,6 +171,9 @@ Cards, sockets and wires use amber for scalar numbers, green for `vec2`,
 blue for `vec3` and purple for `vec4`. Each coordinate component is amber.
 Hover a socket to read its type.
 Shift-click cards and open **…** to arrange, align or evenly space your selection.
+Use **Add labeled frame** to move a group together. Double-click a wire to
+bend it, or press **R** on a selected wire to fold it into named endpoints.
+Click either name to jump across the graph.
 Select a card to highlight its inputs (dashed) and outputs (solid).
 Press `[` or `]` to isolate a connection. **Escape** restores all paths.
 Choose **Locals** on the card to see unchanged channel assignments, or
