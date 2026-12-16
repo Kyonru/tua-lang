@@ -59,6 +59,8 @@ const toolbar = `<header aria-label="Shader Graph">
     ${tool("fit", "fit", "Fit graph to view", "Fit")}
   </div>
   <div class="tools views" role="group" aria-label="Shader views">
+    ${tool("find-nodes", "search", "Find in Graph (Ctrl/Cmd+F)", "",
+      'aria-controls="graph-find" aria-expanded="false" aria-keyshortcuts="Control+f Meta+f"')}
     ${tool("syntax", "syntax", "Show all GLSL syntax", "Syntax", 'aria-pressed="false"')}
     ${tool("details", "inspector", "Inspector", "Inspector", 'aria-pressed="false" aria-controls="inspector"')}
     ${tool("open-text", "code", "Open GLSL source", "GLSL")}
@@ -66,7 +68,22 @@ const toolbar = `<header aria-label="Shader Graph">
   ${tool("clear-shader", "clear", "Clear shader", "", 'disabled aria-haspopup="dialog"')}
 </header>`;
 
-const modes = `<div id="graph-tools" role="group" aria-label="Canvas tools">
+const modes = `<section id="graph-find" role="search" aria-label="Find in Graph" hidden>
+  <div class="find-bar">
+    <input id="find-query" type="text" placeholder="Find in graph…" aria-label="Find in Graph"
+      aria-controls="find-results" autocomplete="off" spellcheck="false">
+    <span id="find-count" role="status"></span>
+    ${tool("find-prev", "left", "Previous match (Shift+Enter)")}
+    ${tool("find-next", "right", "Next match (Enter)")}
+    ${tool("find-close", "close", "Close and restore view (Escape)")}
+  </div>
+  <div id="find-results"></div>
+  <div class="find-footer">
+    <span id="find-help"></span>
+    ${tool("find-source", "source", "Open source (Alt+Enter)", "Source")}
+  </div>
+</section>
+<div id="graph-tools" role="group" aria-label="Canvas tools">
   <div id="trace-tools" hidden role="group" aria-label="Trace connections">
     ${tool("trace-prev", "left", "Previous connection ([)", "", 'aria-keyshortcuts="["')}
     <span id="trace-count" title="Dashed wires lead in. Solid wires lead out."></span>

@@ -544,6 +544,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   restoredView = undefined;
+  finder.refresh();
   if (target) {
     select(target, false, true);
     if (placed) {
@@ -741,7 +742,7 @@ const canvas = createCanvas(graph, {
     document.getElementById("zoom-reset").textContent = Math.round(value * 100) + "%";
   },
   remember({ x, y, zoom }) {
-    if (controls.scope != null) return;
+    if (controls.scope != null || finder.active()) return;
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => send("view", { zoom, left: x, top: y }), 150);
   },
@@ -762,6 +763,17 @@ function command(key) {
   send(type, { items, selection: selectionRevision, epoch: controls.epoch, center: canvas.point(), scope: controls.scope });
   return true;
 }
+
+const finder = require("./find-graph").createFinder(canvas, () => ({
+  entries, nodes: controls.nodes, sourceText: controls.sourceText, pending,
+  version: controls.documentVersion, scope: controls.nodes[controls.scope]?.function?.name,
+}), card => {
+  if (pending || !visible.includes(card.node)) return;
+  select(card.node, "inline");
+  canvas.focusSelection();
+}, card => {
+  if (!pending && visible.includes(card.node)) send("source", { id: card.id });
+});
 
 const modes = tools(graph, canvas, () => selection, choose, groupMove, command);
 const actionsMenu = document.getElementById("selection-actions");
@@ -914,6 +926,7 @@ window.addEventListener("message", ({ data }) => {
       setSelection([]);
       menu.close();
       pending = true;
+      finder.refresh();
       clearButton.disabled = true;
       if (clearDialog.open) clearDialog.close("cancel");
       if (code) {

@@ -369,6 +369,7 @@ export function createCanvas(element, actions) {
     const delta = { "[": -1, "]": 1, Escape: 0 }[event.key];
     if (delta != null && stepTrace(delta)) event.preventDefault();
   };
+  let find;
   function render(focusNode, branch) {
     if (!model) return;
     trace = traceConnections(actions.withPreview(model), branch);
@@ -379,10 +380,33 @@ export function createCanvas(element, actions) {
     count.textContent = index + direct.length + (active ? "" : " wires");
     detail.firstElementChild.textContent = active ? label : "";
     detail.title = label || "";
-    root.render(<Flow model={displayed} active={activeId} focusNode={focusNode} interactive={interactive} />);
+    const painted = !find ? displayed : { ...displayed, nodes: displayed.nodes.map(node => ({
+      ...node, domAttributes: { ...node.domAttributes, "data-find": find.get(node.id) || "other" },
+    })) };
+    root.render(<Flow model={painted} active={activeId} focusNode={focusNode} interactive={interactive} />);
   }
   return {
     items: () => model?.nodes || [],
+    viewport: () => api?.getViewport(),
+    returnTo: view => { if (view) api?.setViewport(view); },
+    markMatches(matches, active) {
+      if (!find && !matches.length) return;
+      find = matches.length ? new Map(matches.map(card => [card.id, card === active ? "active" : "match"])) : undefined;
+      render(false, trace?.active);
+    },
+    showMatch(id, top) {
+      const node = model?.nodes.find(item => item.id === id);
+      if (!node || !api) return;
+      const w = element.clientWidth;
+      const h = element.clientHeight;
+      const room = Math.max(1, h - top - 56);
+      const zoom = Math.max(0.1, Math.min(1, (w - 36) / node.width, room / node.height));
+      api.setViewport({
+        x: w / 2 - (node.position.x + node.width / 2) * zoom,
+        y: top + room / 2 - (node.position.y + node.height / 2) * zoom,
+        zoom,
+      });
+    },
     activeWire: () => trace?.active,
     stepTrace, frameBranch, restoreView, forgetView,
     refreshPreview: () => render(false, trace?.active),
