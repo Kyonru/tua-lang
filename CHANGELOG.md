@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Start a pass-through fragment from an empty Shader Graph or its Fragment Output palette entry.
+
 - Name a draft result on its card and rename a saved local with its resolved reads in one undo step.
 
 - Wire vector components directly from drafts and calculations, including RGB and alpha from a sampled sprite. Added Lerp Vec3 and RGB + Alpha.

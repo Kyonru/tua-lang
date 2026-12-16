@@ -214,11 +214,17 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   const saved = () => send("categories", { closed: [...closed] });
   const ghost = document.createElement("div");
   ghost.className = "placement-ghost";
-  const starter = document.createElement("button");
-  starter.className = "starter primary";
-  starter.textContent = "Start from a preset";
+  const starter = document.createElement("div");
+  starter.className = "starter";
   starter.hidden = true;
-  starter.onclick = () => document.getElementById("show-presets").click();
+  const fragment = document.createElement("button");
+  fragment.className = "primary";
+  fragment.textContent = "Start fragment";
+  fragment.onclick = () => send("startFragment");
+  const preset = document.createElement("button");
+  preset.textContent = "Start from a preset";
+  preset.onclick = () => document.getElementById("show-presets").click();
+  starter.append(fragment, preset);
   graph.parentElement.append(starter);
 
   function add(key, version) {
@@ -236,6 +242,10 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     const op = operations.get(key);
     if (op && !op.outputs.length) {
       const output = nodes.find(n => n.socket?.boundary && n.socket.stage === op.stage);
+      if (!output && key === "fragmentOutput" && !getState().sourceText?.trim()) {
+        show(false);
+        return send("startFragment", { documentVersion: version });
+      }
       if (!output) return report("Open a shader with a " + op.stage + " return value first.");
       show(false);
       place(key, { boundary: nodes[output.parent] }, version);
@@ -334,7 +344,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
         const canAdd = canPlace(key);
         const targeted = !context && accepts(selected, key, nodes);
         const op = operations.get(key);
-        const action = op && !op.outputs.length ? "Go to stage output"
+        const action = key === "fragmentOutput" && !sourceText?.trim() ? "Start fragment" : op && !op.outputs.length ? "Go to stage output"
           : canAdd && !targeted ? "Place on canvas" : "Apply to selection or drag onto a node";
         const stage = op && op.stage !== "any" ? " · " + op.stage + " stage" : "";
         const binding = op?.love ? " · " + op.love.symbol : "";

@@ -104,6 +104,7 @@ pub enum GraphAction<'a> {
     Disconnect,
     Remove(&'a [String]),
     Clear,
+    StartFragment,
     ConnectDraft {
         operation: &'a str,
         value: &'a str,
@@ -289,6 +290,13 @@ pub fn shader_graph_edit(
     action: GraphAction<'_>,
     project: Option<&ShaderGraphProject<'_>>,
 ) -> Result<ShaderPatch, &'static str> {
+    if let GraphAction::StartFragment = action {
+        if !source.trim().is_empty() {
+            return Err("Start a fragment only in an empty shader.");
+        }
+        let fragment = "vec4 effect(vec4 tint, Image image, vec2 uv, vec2 screen)\n{\n    return Texel(image, uv) * tint;\n}\n";
+        return shader_graph_edit(source, id, GraphAction::Preset(fragment), project);
+    }
     if let GraphAction::Clear = action {
         return wires::checked_patch(source, 0..source.len(), String::new());
     }
@@ -334,7 +342,10 @@ pub fn shader_graph_edit(
         GraphAction::Subgraph(_) | GraphAction::Remove(_) | GraphAction::Parameter(_) => {
             unreachable!()
         }
-        GraphAction::Template { .. } | GraphAction::Preset(_) | GraphAction::Clear => {
+        GraphAction::Template { .. }
+        | GraphAction::Preset(_)
+        | GraphAction::Clear
+        | GraphAction::StartFragment => {
             unreachable!("handled before node lookup")
         }
         GraphAction::ConnectDraft { operation, value } => {

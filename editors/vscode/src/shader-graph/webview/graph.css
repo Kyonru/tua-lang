@@ -621,7 +621,8 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true] {
   border: 1px dashed var(--vscode-focusBorder);
   border-radius: 5px;
 }
-.starter { position: absolute; top: 12px; right: 12px; border-radius: 4px; }
+.starter:not([hidden]) { position: absolute; top: 12px; right: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; pointer-events: none; }
+.starter button { width: auto; pointer-events: auto; }
 .node.draft { --accent: var(--vscode-textLink-foreground); border-style: dashed; }
 .node.draft .caption { color: var(--value-color, var(--accent)); }
 .node.draft small { position: absolute; bottom: 10px; font-size: 11px; color: var(--vscode-descriptionForeground); }

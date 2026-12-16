@@ -113,6 +113,7 @@ impl LspServer {
                 Some("remove") => selection.as_deref().map(GraphAction::Remove),
                 Some("chain") => chain.as_ref().map(GraphAction::Chain),
                 Some("disconnect") => Some(GraphAction::Disconnect),
+                Some("startFragment") => Some(GraphAction::StartFragment),
                 Some("clear") => Some(GraphAction::Clear),
                 Some("connectDraft") => text("operation")
                     .zip(text("value"))

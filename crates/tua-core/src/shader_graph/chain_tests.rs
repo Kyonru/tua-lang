@@ -974,3 +974,20 @@ fn named_draft_and_scoped_rename_preserve_all_component_reads_and_comments() {
         assert!(rename(&changed, name).is_err(), "{name}");
     }
 }
+
+#[test]
+fn blank_fragment_starter_never_overwrites_a_shader() {
+    let start = |src| shader_graph_edit(src, "", GraphAction::StartFragment, None);
+    let fragment = start("\r\n").unwrap().new_text;
+    assert!(!fragment.replace("\r\n", "").contains('\n'));
+    assert!(fragment.contains("return Texel(image, uv) * tint;"));
+    assert!(start(&fragment).is_err());
+    assert!(start("// keep").is_err());
+    let changed = apply(
+        &fragment,
+        "Texel(image, uv) * tint",
+        single("sample:wave", "out"),
+    )
+    .unwrap();
+    assert!(changed.contains("return tuaPresetWave(image, uv, time,"));
+}
