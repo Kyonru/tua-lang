@@ -67,6 +67,9 @@ impl Context<'_> {
             })
             .collect::<Option<Vec<_>>>();
         let mut extra = vec![];
+        // Record offsets as we emit the body. Equal expressions in different
+        // argument slots or initializers must keep distinct identities.
+        let mut moved = Vec::new();
         let (range, results, inputs, body) = if let Some(locals) = locals {
             let first = locals[0].0;
             let pos = statements.iter().position(|&s| s == first).ok_or(UNSAFE)?;
@@ -113,6 +116,7 @@ impl Context<'_> {
                 return Err("Select a value used outside the selection.");
             }
             let inputs = self.captures(&values, span.clone())?;
+            moved.push((first, span.end, 0));
             let body = self.source[span.clone()].to_string();
             (span, results, inputs, body)
         } else {
@@ -154,7 +158,7 @@ impl Context<'_> {
             let span = first.statement..first.statement;
             let inputs = self.captures(&roots, span.clone())?;
             let mut results = vec![];
-            let mut body = vec![];
+            let mut body = String::new();
             for &i in &roots {
                 let s = self
                     .n(i)
@@ -162,11 +166,17 @@ impl Context<'_> {
                     .filter(|s| s.input && s.statement == first.statement && value_type(s.ty))
                     .ok_or(UNSAFE)?;
                 let local = self.fresh("tuaResult", &mut used);
-                body.push(format!("{} {local} = {};", s.ty, self.text(i)));
+                if !body.is_empty() {
+                    body.push_str(&format!("{nl}    "));
+                }
+                body.push_str(&format!("{} {local} = ", s.ty));
+                moved.push((i, self.n(i).bytes.end, body.len()));
+                body.push_str(self.text(i));
+                body.push(';');
                 extra.push((self.n(i).bytes.clone(), local.clone()));
                 results.push((s.ty.to_owned(), local));
             }
-            (span, results, inputs, body.join(&format!("{nl}    ")))
+            (span, results, inputs, body)
         };
         let mut params = inputs
             .iter()
@@ -183,10 +193,8 @@ impl Context<'_> {
             helper.push_str(&format!("{nl}    {port} = {k};"));
             lines.push(format!("{t} {k};"));
         }
-        helper = format!(
-            "{ty} {name}({}){nl}{{{nl}    {helper}{nl}    return {key};{nl}}}{nl}{nl}",
-            params.join(", ")
-        );
+        let header = format!("{ty} {name}({}){nl}{{{nl}    ", params.join(", "));
+        helper = format!("{header}{helper}{nl}    return {key};{nl}}}{nl}{nl}");
         lines.push(format!("{ty} {key} = {name}({});", args.join(", ")));
         if range.is_empty() {
             lines.push(String::new());
@@ -194,6 +202,19 @@ impl Context<'_> {
         let separator = format!("{nl}{}", self.indent(range.start));
         extra.push((insert..insert, helper));
         extra.push((range, lines.join(&separator)));
-        self.patch(extra)
+        let mut patch = self.patch(extra)?;
+        for (first, end, offset) in moved {
+            let base = self.n(first).bytes.start;
+            for n in self.graph.nodes[first..]
+                .iter()
+                .take_while(|n| n.bytes.start < end)
+            {
+                let start = header.len() + offset + (n.bytes.start - base);
+                patch
+                    .extracted_ranges
+                    .push((n.id.clone(), n.kind, start..start + n.bytes.len()));
+            }
+        }
+        Ok(patch)
     }
 }

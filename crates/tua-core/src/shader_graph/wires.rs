@@ -270,6 +270,7 @@ pub(super) fn checked_patch(
         bytes,
         new_text,
         draft_ranges: Vec::new(),
+        extracted_ranges: Vec::new(),
     })
 }
 

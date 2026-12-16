@@ -1073,7 +1073,11 @@ missing. The `parameter` edit action checks literal types and binding safety
 on the current version before proposing a change. Helper signatures include
 port names, types, roles and explicit control defaults. The `subgraph` action
 proposes extraction, instance creation, interface updates, custom definitions
-and dependency cloning. Interface edits preserve arguments when a port
+and dependency cloning. Both extraction commands return `extractedRanges`,
+mapping original node IDs to syntax kinds and UTF-16 ranges in the replacement.
+VS Code uses these ranges to carry labels and descriptions into the helper
+after the matching document snapshot arrives. The details stay in the layout.
+Interface edits preserve arguments when a port
 becomes a control. The optional `replaceInputs` list identifies zero-based
 input indices whose literal arguments should take the new default.
 The server checks the candidate graph again before returning

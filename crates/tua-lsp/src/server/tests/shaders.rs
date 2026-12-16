@@ -654,6 +654,12 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
                 edit(3, 1),
                 edit(4, 2),
                 request(
+                    22,
+                    "tua/shaderGraphEdit",
+                    2,
+                    json!({"node":node["id"], "action":"extract", "text":"tuaGain"}),
+                ),
+                request(
                     20,
                     "tua/shaderGraphEdit",
                     2,
@@ -789,6 +795,10 @@ fn shader_graph_requests_require_current_overlay_versions_and_return_utf16_range
         .get("operations")
         .is_none());
     assert_eq!(response_with_id(&output, 7)["error"]["code"], -32801);
+    assert_eq!(
+        response_with_id(&output, 22)["result"]["extractedRanges"],
+        json!([{"id":node["id"], "kind":"parameter_declaration", "range":{"start":{"line":0,"character":14},"end":{"line":0,"character":25}}}])
+    );
     assert_eq!(response_with_id(&output, 8)["error"]["code"], -32801);
     assert_eq!(
         response_with_id(&output, 9)["result"]["newText"],

@@ -1139,6 +1139,7 @@ pub(super) fn disconnect(target: &GraphNode) -> Result<ShaderPatch> {
     // The complete selection is reparsed once by removal::remove.
     Ok(ShaderPatch {
         draft_ranges: Vec::new(),
+        extracted_ranges: Vec::new(),
         bytes: target.bytes.clone(),
         new_text: value.to_owned(),
     })

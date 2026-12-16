@@ -102,7 +102,7 @@ test("Inspector offers only supported draft and uniform operations", () => {
   assert.equal(renameTarget({ node: { op: { outputs: [{ id: "x", type: "float" }] } } }, []), undefined);
 });
 
-const { draftDetails, connectedDetails } = require("../../src/shader-graph/draft-details");
+const { draftDetails, extractedDetails, connectedDetails } = require("../../src/shader-graph/draft-details");
 
 test("annotated chains request source ranges without sending note text to the planner", () => {
   const drafts = new Drafts();
@@ -223,4 +223,39 @@ test("clipboard accepts older cards and rejects invalid notes without a partial 
     assert.throws(() => paste(invalid, drafts, [], 1), /Invalid or unsupported/);
     assert.deepEqual([drafts.items, drafts.next, drafts.epoch], before);
   }
+});
+
+test("extraction maps nested and repeated labeled nodes by ID and helper range only", () => {
+  const before = [
+    { id: "a", annotation: details },
+    { id: "b", annotation: { label: "Right", description: "Second call" } },
+    { id: "outside", annotation: { label: "Elsewhere", description: "" } },
+  ];
+  const prefix = "float pair() {\r\n    /* 🐟 */ return ";
+  const source = prefix + "sin(0.5) + sin(0.5);\r\n}\r\n";
+  const position = col => ({ line: 1, character: "    /* 🐟 */ return ".length + col });
+  const moved = (id, col, length, kind = "function_call") => ({ id, kind, range: { start: position(col), end: position(col + length) } });
+  const patch = { newText: source, extractedRanges: [moved("b", 11, 8), moved("a", 4, 3, "number_literal"), moved("other", 0, 8)] };
+  const start = 35 + prefix.length;
+  const nodes = [
+    { kind: "function_call", start, end: start + 8 },
+    { kind: "number_literal", start: start + 4, end: start + 7, parent: 0 },
+    { kind: "function_call", start: start + 11, end: start + 19 },
+    { kind: "argument_list", start: start + 4, end: start + 7, parent: 0 },
+    { kind: "function_call", start: start + 36, end: start + 42 },
+  ];
+  const text = " ".repeat(35) + source + "float f() { return pair(); }";
+  const layout = { annotations: { [key]: details } };
+  const notes = extractedDetails(before, patch, 35);
+  assert.equal(extractedDetails([], patch, 35), undefined);
+  assert.equal(extractedDetails(before, { newText: source }, 35), undefined);
+  const after = structuredClone(nodes);
+  assignKeys(after, text, layout, new Map());
+  const changes = connectedDetails(after, notes, { exact: true });
+  assert.equal(changes.size, 2);
+  for (const [id, change] of changes) updateDetails(layout, id, change);
+  assignKeys(nodes, text, layout, new Map());
+  assert.deepEqual(nodes.map(n => n.annotation), [undefined, details, before[1].annotation, undefined, undefined]);
+  assert.deepEqual(layout.annotations[key], details, "original layout remains available to undo");
+  assert.equal(connectedDetails(after, extractedDetails(before, patch, 0), { exact: true }).size, 0);
 });

@@ -241,7 +241,8 @@ shared helper. Preview **Vertex Wave** before appending a vertex stage.
 selected float expression. Choose **Create subgraph** to extract a reusable
 GLSL helper and **Subgraphs** to navigate functions. Shift-click consecutive
 local initializers and choose **… → Extract selection** for typed inputs and
-multiple results. The Inspector lets you preview an interface change, add a
+multiple results. Both extraction commands keep saved labels and descriptions
+on the nodes inside the helper. The Inspector lets you preview an interface change, add a
 linked call or detach one call with its dependencies. Follow breadcrumbs back
 to the exact instance. **Palette → Custom GLSL function** checks a definition
 before inserting it. Use VS Code undo and redo

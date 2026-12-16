@@ -244,3 +244,41 @@ fn linked_arguments_cannot_smuggle_in_a_sibling_or_mutating_call() {
     assert!(link("side(x)").is_err());
     assert!(link("x) + side(x").is_err());
 }
+
+#[test]
+fn extraction_tracks_nested_nodes_in_locals_and_identical_expression_slots() {
+    let repeated = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return vec4(sin(0.5), sin(0.5), 0.0, 1.0); }";
+    for (source, selected) in [
+        (SHADER, ["signalA(x)", "cos(y)"]),
+        (repeated, ["sin(0.5)", "sin(0.5)"]),
+    ] {
+        let graph = shader_graph(source, None).unwrap();
+        let selection = graph
+            .nodes
+            .iter()
+            .filter(|n| selected.contains(&&source[n.bytes.clone()]))
+            .map(|n| n.id.clone())
+            .rev()
+            .collect();
+        let request = SubgraphEdit {
+            kind: "extract".into(),
+            name: "waves".into(),
+            selection,
+            ..Default::default()
+        };
+        let patch = edit(source, &graph, "", &request).unwrap();
+        let mut calls = vec![];
+        for (id, kind, range) in &patch.extracted_ranges {
+            let node = graph.nodes.iter().find(|n| &n.id == id).unwrap();
+            assert_eq!(node.kind, *kind);
+            assert_eq!(&patch.new_text[range.clone()], &source[node.bytes.clone()]);
+            if node.kind == "function_call" {
+                calls.push(range.clone());
+            }
+        }
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0].end < calls[1].start);
+        assert!(patch.extracted_ranges.len() > 2);
+        assert!(calls[1].end < patch.new_text.find("return ").unwrap());
+    }
+}

@@ -953,6 +953,9 @@ The first float literal supplies the input for a calculation made of literals.
 If the calculation uses one recognized local constant or helper parameter,
 that value supplies the input instead. Selecting a single literal creates a
 pass-through helper that you can extend by applying nodes to `value`.
+Saved labels and descriptions follow their operations into the helper.
+If a labeled literal becomes the input, look for its details on **value**
+inside the helper.
 Use a unique name beginning with `tua`, followed by letters or digits.
 
 Choose **Subgraphs** to focus a function, or **Open ↗** on a call to visit
@@ -962,8 +965,9 @@ body, even after reopening the shader without layout metadata.
 
 ### Extract a helper with multiple results
 
-Open `examples/features/src/assets/subgraphs.glsl` in Shader Graph. Click
-`signalA(x)`, then Shift-click `cos(y)`. Choose **… → Extract selection**,
+Open `examples/features/src/assets/subgraphs.glsl` in Shader Graph. Try giving
+`signalA(x)` and `cos(y)` different labels and descriptions in the Inspector.
+Click the first call, then Shift-click the second. Choose **… → Extract selection**,
 name the helper `waves` and choose **Preview**. Check the new signature
 and both local variables before choosing **Apply to GLSL**.
 
@@ -976,6 +980,10 @@ float waves(float x, float y, out float tuaOut1)
     return a;
 }
 ```
+
+Open `waves` to see the saved labels and descriptions on the original calls.
+Nested operations keep their own details too. The new call has its own label.
+Undo returns the nodes and their details to the caller.
 
 The first result initializes `a` at the call site. The second writes `b`
 through an `out` argument. You can wire either result into a later statement

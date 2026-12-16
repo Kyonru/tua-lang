@@ -1,7 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
-const { draftDetails, connectedDetails } = require("./draft-details");
+const { draftDetails, extractedDetails, connectedDetails } = require("./draft-details");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
@@ -262,9 +262,9 @@ class ShaderGraphDocument {
     migrateKeys(this.layout, this.layoutAliases);
     // An immediate undo can beat the next snapshot. Only attach notes to
     // the exact acknowledged source, including if it returns through redo.
-    if (this.connectedNotes?.expected === sourceText && !snapshot.incomplete && !snapshot.truncated) {
-      const changes = connectedDetails(nodes, this.connectedNotes.notes);
-      this.connectedNotes = undefined;
+    if (this.pendingNotes?.expected === sourceText && !snapshot.incomplete && !snapshot.truncated) {
+      const changes = connectedDetails(nodes, this.pendingNotes.notes, this.pendingNotes);
+      this.pendingNotes = undefined;
       if (changes.size) {
         void this.updateLayout(layout => {
           for (const [key, change] of changes) updateDetails(layout, key, change);
@@ -331,7 +331,8 @@ class ShaderGraphDocument {
       throw new Error("The shader changed. Select the node again before editing.");
     }
     const start = this.document.offsetAt(range.start);
-    const notes = draftDetails(chain, this.drafts.items, patch, start);
+    const notes = chain ? draftDetails(chain, this.drafts.items, patch, start)
+      : extractedDetails(this.currentNodes, patch, start);
     const before = notes && this.document.getText();
     const expected = notes && before.slice(0, start) + patch.newText + before.slice(this.document.offsetAt(range.end));
     this.applying = true;
@@ -340,7 +341,7 @@ class ShaderGraphDocument {
       workspaceEdit.replace(this.document.uri, range, patch.newText);
       if (!await vscode.workspace.applyEdit(workspaceEdit)) throw new Error("VS Code rejected the shader edit.");
       if (notes && this.document.getText() === expected) {
-        this.connectedNotes = { expected, notes };
+        this.pendingNotes = { expected, notes, exact: !!patch.extractedRanges };
         if (this.snapshot?.documentVersion === this.document.version) this.publish();
         else this.schedule(0);
       }
@@ -700,7 +701,7 @@ class ShaderGraphDocument {
     }
   }
 
-  // Serialize a whole connection as one layout write. Re-read before
+  // Serialize a whole graph edit as one layout write. Re-read before
   // merging so another split's changes to unrelated cards survive.
   async updateLayout(edit, panel, placed) {
     await this.layoutReady;

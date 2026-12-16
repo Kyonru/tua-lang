@@ -152,6 +152,14 @@ impl LspServer {
                     "oldText": &source[edit.bytes],
                     "newText": edit.new_text
                 });
+                if !edit.extracted_ranges.is_empty() {
+                    let replacement = Positions::new(&edit.new_text);
+                    result["extractedRanges"] = edit
+                        .extracted_ranges
+                        .into_iter()
+                        .map(|(id, kind, bytes)| json!({"id":id, "kind":kind, "range":replacement.range(bytes)}))
+                        .collect();
+                }
                 if !edit.draft_ranges.is_empty() {
                     let replacement = Positions::new(&edit.new_text);
                     result["draftRanges"] = edit.draft_ranges.into_iter().map(|(index, bytes)| {

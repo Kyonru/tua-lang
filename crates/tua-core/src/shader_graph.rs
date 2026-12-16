@@ -140,6 +140,8 @@ pub struct ShaderPatch {
     pub new_text: String,
     /// Chain node index and byte range in the replacement, before projection.
     pub draft_ranges: Vec<(usize, Range<usize>)>,
+    /// Original node ID, destination syntax kind and byte range in the new helper, relative to new_text.
+    pub extracted_ranges: Vec<(String, &'static str, Range<usize>)>,
 }
 
 fn parse(source: &str) -> Result<Tree, &'static str> {
@@ -401,6 +403,7 @@ pub fn shader_graph_edit(
     Ok(ShaderPatch {
         bytes: node.bytes.clone(),
         draft_ranges: Vec::new(),
+        extracted_ranges: Vec::new(),
         new_text,
     })
 }

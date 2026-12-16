@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep saved Shader Graph labels and descriptions on extracted operations,
+  nested inputs and multiple results in the new subgraph.
+
 - Preserve custom labels and descriptions when duplicating Shader Graph
   nodes or pasting them from the clipboard. Each copy can be edited independently.
 

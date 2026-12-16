@@ -473,15 +473,48 @@ pub(super) fn extract(
     let arg = graph.nodes[operand.input].bytes.clone();
     let before = &source[node.bytes.start..arg.start];
     let after = &source[arg.end..node.bytes.end];
-    let value = &source[arg];
+    let value = &source[arg.clone()];
     let keep = &source[start..node.bytes.start];
     let nl = if source.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
-    let text = format!("float {name}(float value){nl}{{{nl}    return {before}value{after};{nl}}}{nl}{nl}{keep}{name}({value})");
-    wires::checked_patch(source, start..node.bytes.end, text)
+    let signature = format!("float {name}(");
+    let parameter = "float value";
+    let header = format!("{signature}{parameter}){nl}{{{nl}    return ");
+    let text = format!("{header}{before}value{after};{nl}}}{nl}{nl}{keep}{name}({value})");
+    let mut patch = wires::checked_patch(source, start..node.bytes.end, text)?;
+    // The captured leaf becomes the helper input. Surrounding expressions
+    // span the substitution, whose length can differ from the old spelling.
+    let offset = |pos: usize| {
+        let relative = pos - node.bytes.start;
+        header.len()
+            + if pos >= arg.end {
+                relative - arg.len() + "value".len()
+            } else {
+                relative
+            }
+    };
+    // A one-argument list can have the same range as its only child.
+    // Start at the selected node and distinguish the input by identity.
+    for n in graph
+        .nodes
+        .iter()
+        .skip_while(|n| n.id != node.id)
+        .take_while(|n| n.bytes.start < node.bytes.end)
+    {
+        let (kind, range) = if n.id == graph.nodes[operand.input].id {
+            (
+                "parameter_declaration",
+                signature.len()..signature.len() + parameter.len(),
+            )
+        } else {
+            (n.kind, offset(n.bytes.start)..offset(n.bytes.end))
+        };
+        patch.extracted_ranges.push((n.id.clone(), kind, range));
+    }
+    Ok(patch)
 }
 
 #[cfg(test)]
@@ -527,6 +560,35 @@ mod tests {
             action()
         )
         .is_err());
+    }
+
+    #[test]
+    fn extraction_maps_the_input_and_adjusts_enclosing_and_following_nodes() {
+        let source = "float f(float angleLong) { return sin(angleLong) * 0.5; }";
+        let graph = shader_graph(source, None).unwrap();
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.kind == "binary_expression")
+            .unwrap();
+        let patch =
+            shader_graph_edit(source, &node.id, GraphAction::Extract("tuaGain"), None).unwrap();
+        let mapped = |old: &str| {
+            let (_, _, range) = patch
+                .extracted_ranges
+                .iter()
+                .find(|(id, _, _)| {
+                    graph.nodes.iter().any(|n| {
+                        n.id == *id && n.kind != "argument_list" && &source[n.bytes.clone()] == old
+                    })
+                })
+                .unwrap();
+            &patch.new_text[range.clone()]
+        };
+        assert_eq!(mapped("angleLong"), "float value");
+        assert_eq!(mapped("sin(angleLong)"), "sin(value)");
+        assert_eq!(mapped("sin(angleLong) * 0.5"), "sin(value) * 0.5");
+        assert_eq!(mapped("0.5"), "0.5");
     }
 
     #[test]

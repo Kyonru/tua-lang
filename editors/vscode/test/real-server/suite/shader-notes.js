@@ -291,8 +291,19 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     try {
       await waitFor(() => reopened.evaluate(hasNotes), "both draft notes reopened on saved shader");
       console.log("SHADER_DRAFT_NOTES passed cancel and confirm bridge, split views, save and reopen");
+      const shader = await vscode.workspace.openTextDocument(fixtures.shaderGraphWave);
+      await exerciseExtraction(reopened, shader, layout, hasNotes);
     } finally {
       reopened.browser.dispose();
+    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
+    const [extracted] = await graphViews("signalA(x)");
+    try {
+      await waitFor(() => extracted.evaluate(hasNotes), "reopen saved helper with both notes");
+      console.log("SHADER_EXTRACT_NOTES passed palette, preview, multiple results, undo, redo and saved helper");
+    } finally {
+      extracted.browser.dispose();
     }
   } catch (error) {
     console.log("SHADER_NOTES_FAILURE", await run(`
@@ -306,3 +317,99 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     view.browser.dispose();
   }
 };
+
+async function exerciseExtraction(view, shader, layout, hasNotes) {
+  const run = code => view.evaluate("(() => {" + code + "})()");
+  const wait = (condition, title) => waitFor(() => view.evaluate(condition), title).catch(async error => {
+    console.log("SHADER_EXTRACTION_FAILURE", await run(`return [document.querySelector("#status").textContent,
+      document.querySelector("#subgraph-editor").innerText, document.querySelector("#subgraph-path").innerText,
+      [...document.querySelectorAll(".node")].map(n => [n.dataset.label, n.querySelector(".node-note")?.title])]`));
+    throw error;
+  });
+  const history = async command => {
+    await vscode.window.showTextDocument(shader, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand(command);
+  };
+  const original = shader.getText();
+  // The single-input palette command applies to return expressions.
+  const replaceShader = async text => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(shader.uri, new vscode.Range(shader.positionAt(0), shader.positionAt(shader.getText().length)), text);
+    assert(await vscode.workspace.applyEdit(edit));
+  };
+  await replaceShader(original.replace("float waveHeight = sin(0.0); return vec4(waveHeight)", "return vec4(0.02 * 1.0)"));
+  await wait(`!!document.querySelector('[data-label="0.02 * 1.0"]')`, "palette extraction fixture");
+  const annotate = async (text, title, description) => {
+    await run(`
+      document.querySelector('[data-label="${text}"]').click();
+      if (document.querySelector("#inspector").hidden) document.querySelector("#details").click();
+      const group = document.querySelector(".inspect-notes");
+      group.querySelector("input").value = ${JSON.stringify(title)};
+      group.querySelector("textarea").value = ${JSON.stringify(description)};
+      group.querySelector("textarea").dispatchEvent(new Event("input", { bubbles: true }));
+      group.querySelector("button").click();
+    `);
+    await wait(`document.querySelector('[data-label="${text}"] .node-note')?.title === ${JSON.stringify(description)}`,
+      "annotate " + text);
+  };
+  await annotate("0.02", "Angle input", "In radians");
+  await annotate("0.02 * 1.0", "Wave height", "Ripple strength");
+  await run(`
+    if (document.querySelector("#palette").hidden) document.querySelector("#show-palette").click();
+    document.querySelector("[data-item=extract]").click();
+    document.querySelector("#extract input").value = "tuaSignal";
+    document.querySelector("#extract button[value=create]").click();
+  `);
+  await waitFor(() => shader.getText().includes("return value * 1.0;"), "extract scalar operation");
+  await wait(`document.querySelector('[data-family="Subgraph input"] .node-note')?.title === "In radians"
+    && document.querySelector('[data-label="value * 1.0"] .node-note')?.title === "Ripple strength"
+    && ${hasNotes}`, "palette helper input and Multiply retain their own notes");
+  await history("undo");
+  await wait(`!!document.querySelector('[data-label="0.02 * 1.0"]') && ${hasNotes}`, "undo scalar extraction");
+
+  await replaceShader(await fs.readFile(path.resolve(__dirname, "../../../../../examples/features/src/assets/subgraphs.glsl"), "utf8"));
+  await wait(`!!document.querySelector('[data-label="signalA(x)"]')`, "two-result extraction fixture");
+  const before = shader.getText();
+  await annotate("signalA(x)", "Wave height", "Ripple strength");
+  await annotate("cos(y)", "Angle input", "In radians");
+  const saved = await fs.readFile(layout, "utf8");
+  await run(`
+    document.querySelector('[data-label="signalA(x)"]').click();
+    document.querySelector('[data-label="cos(y)"]').dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  `);
+  await wait("document.querySelector('#selection-count').textContent === '2 selected'", "select both labeled calls");
+  await run(`
+    document.querySelector("#edit-selection").click();
+    document.querySelector('[data-key="extract"]').click();
+    document.querySelector('#subgraph-editor [aria-label="Function name"]').value = "waveSignal";
+  `);
+  const action = name => run(`[...document.querySelectorAll("#subgraph-editor button")]
+    .find(b => b.textContent === ${JSON.stringify(name)}).click()`);
+  await action("Preview");
+  await wait(`document.querySelector("#subgraph-editor pre:last-of-type")?.textContent.includes("float waveSignal(")`,
+    "preview selected initializers");
+  assert.equal(shader.getText(), before);
+  assert.equal(await fs.readFile(layout, "utf8"), saved);
+  await action("Apply to GLSL");
+  await waitFor(() => shader.getText().includes("float waveSignal("), "extract selection");
+  const after = shader.getText();
+  const paired = `document.querySelector('[data-label="signalA(x)"] .node-note')?.title === "Ripple strength"
+    && document.querySelector('[data-label="cos(y)"] .node-note')?.title === "In radians" && ${hasNotes}`;
+  const inside = `document.querySelector('[data-label="waveSignal(x, y, b)"]')
+    && !document.querySelector('[data-label="waveSignal(x, y, b)"] .node-note') && ${paired}`;
+  await wait(inside, "notes on moved nodes only");
+  assert(!after.includes("Ripple strength") && !after.includes("Angle input"));
+  await run(`document.querySelector('[data-label="waveSignal(x, y, b)"] .drill').click()`);
+  await wait(`document.querySelector("#subgraph-path strong")?.textContent === "waveSignal" && ${hasNotes}`,
+    "both notes in focused helper");
+  await history("undo");
+  await waitFor(() => shader.getText() === before, "undo selection extraction");
+  // The focused helper already has both labels. Wait for the original
+  // function list as well, so redo cannot race the undo snapshot.
+  await wait(`![...document.querySelectorAll("#scope option")].some(o => o.text.startsWith("waveSignal"))
+    && ${paired}`, "undo shows original notes");
+  await history("redo");
+  await waitFor(() => shader.getText() === after, "redo selection extraction");
+  await wait(inside, "redo shows notes in helper only");
+  assert(await shader.save());
+}
