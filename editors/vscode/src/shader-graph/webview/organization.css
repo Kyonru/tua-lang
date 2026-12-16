@@ -1,0 +1,48 @@
+.decoration-label { width: min(330px, 90vw); padding: 16px; border-radius: 8px; }
+.decoration-label form { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.decoration-label label { width: 100%; font-weight: 600; }
+.decoration-label input { margin: 10px 0; width: 100%; }
+.decoration-label button:first-of-type { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.shader-frame {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--vscode-focusBorder);
+  border-radius: 10px;
+}
+.frame-title {
+  display: flex;
+  align-items: center;
+  margin: 3px;
+  padding: 0 4px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  pointer-events: auto;
+}
+.shader-frame button {
+  background: transparent;
+  color: var(--vscode-editor-foreground);
+  height: 30px;
+  padding: 0 7px;
+  touch-action: none;
+}
+.shader-frame button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.shader-frame .frame-move {
+  flex: 1;
+  cursor: grab;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.shader-frame .frame-resize {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  color: var(--vscode-focusBorder);
+  cursor: nwse-resize;
+  pointer-events: auto;
+  height: 24px;
+}

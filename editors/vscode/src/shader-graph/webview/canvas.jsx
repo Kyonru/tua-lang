@@ -1,3 +1,4 @@
+import { Frames } from "./frames.jsx";
 import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -302,6 +303,7 @@ export function createCanvas(element, actions) {
       isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
       onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
     >
+      {interactive && model.frames?.length > 0 && <Frames {...{ model, nodes, setNodes, actions }} />}
       <Background gap={20} size={1} />
       {nodes.length > 8 && nodes.length <= 250 && <MiniMap pannable zoomable position="bottom-left"
         nodeClassName={node => "value-" + CSS.escape(cardType(node.data) || "unknown")}

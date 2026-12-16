@@ -24,7 +24,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, point } = await pointerTools(view);
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
     await frames();
@@ -56,6 +56,43 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     await frames();
     assert.deepEqual(await geometry(), arranged);
     console.log("SHADER_ARRANGE passed repeated selection layout beside a fixed helper");
+    const submit = async label => {
+      await run(`const input = document.querySelector(".decoration-label input");
+        input.value = ${JSON.stringify(label)};
+        input.form.querySelector("button:last-child").click();`);
+      await frames();
+    };
+    const dragBy = async (selector, dx, dy) => {
+      const [x, y] = await point(selector);
+      await mouse("mouseMoved", x, y, false);
+      await mouse("mousePressed", x, y, true);
+      await mouse("mouseMoved", x + dx / 2, y + dy / 2, true);
+      await frames();
+      await mouse("mouseMoved", x + dx, y + dy, true);
+      await mouse("mouseReleased", x + dx, y + dy, false);
+      await frames();
+    };
+    await action("frame");
+    await submit("Waves");
+    await waitFor(() => run('return document.querySelector(".frame-move")?.textContent === "Waves"'), "labeled frame");
+    await click("#fit");
+    const positions = (await read()).positions;
+    const zoom = await run('return new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")).transform).a');
+    await dragBy(".frame-move", 36, 24);
+    await waitFor(async () => JSON.stringify((await read()).positions) !== JSON.stringify(positions), "frame move");
+    const moved = (await read()).positions;
+    for (const [key, p] of Object.entries(positions)) {
+      assert(Math.abs(moved[key].x - p.x - 36 / zoom) < 2);
+      assert(Math.abs(moved[key].y - p.y - 24 / zoom) < 2);
+    }
+    await dragBy(".frame-resize", 28, 18);
+    await waitFor(async () => (await read()).frames?.[0]?.extraX > 0, "frame resize");
+    await screenshot("frame");
+    await click('[aria-label="Remove frame"]');
+    await waitFor(async () => !(await read()).frames, "frame removed");
+    assert.deepEqual((await read()).positions, moved);
+    assert.deepEqual(Object.keys(await geometry()), Object.keys(initial));
+    console.log("SHADER_FRAMES passed pointer move once per member, resize and removal");
     assert.equal(doc.version, before);
     assert.equal(doc.isDirty, false);
     assert.equal(await fs.readFile(file, "utf8"), source);

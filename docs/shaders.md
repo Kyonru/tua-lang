@@ -299,6 +299,12 @@ or **Space vertically** for equal gaps. The group moves past fixed cards
 when needed. If the layout cannot fit, try a smaller selection. Connected
 cards use project layout and drafts keep their positions for this session.
 
+Choose **… → Add labeled frame** for a selection. Drag the title to move
+the members together and the lower-right grip to grow or shrink the frame
+around them. Both controls also accept arrow keys. The pencil renames it.
+The × removes just the frame. Membership stays fixed as cards move. Frames
+containing drafts last only in that view while the drafts exist.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

@@ -22,6 +22,20 @@ function report(text, compact = false) {
 const preview = document.getElementById("preview");
 const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
+const { askLabel } = require("./decoration-label");
+let draftFrames = [];
+function editFrame(previous, next, version) {
+  if (pending || controls.documentVersion !== version) return;
+  if (!(next || previous).members.some(key => key.startsWith("draft-"))) {
+    send("frame", { previous, next });
+    return;
+  }
+  if (previous && !draftFrames.includes(previous)) return;
+  draftFrames = draftFrames.filter(frame => frame !== previous);
+  if (next) draftFrames.push(next);
+  render();
+}
+
 const { neighbor } = require("./trace");
 const { wireType } = require("./value-types");
 const { operationDrop } = require("./palette-inputs");
@@ -479,6 +493,9 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
     card.data.index = projection.nodes.length;
     projection.nodes.push(card);
   }
+  draftFrames = draftFrames.filter(frame => frame.members.every(key =>
+    !key.startsWith("draft-") || controls.drafts.some(d => d.id === key)));
+  projection.frames = [...(controls.layout.frames || []), ...draftFrames];
   entries = projection.nodes.map(item => item.data);
   sockets = endpoints(entries, controls.nodes, controls.documentVersion);
   const shown = new Set(projection.nodes.map(n => n.id));
@@ -666,7 +683,7 @@ function portMenu(owner, direction, id, title, anchor) {
 }
 
 const canvas = createCanvas(graph, {
-  select, choose, click, keyboard, labelFor, openFunction, groupMove,
+  select, choose, click, keyboard, labelFor, openFunction, groupMove, editFrame,
   selected: id => selection.has(id),
   selectedWire: () => selectedEdge,
   pan: () => modes.pan(),
@@ -739,6 +756,20 @@ const canvas = createCanvas(graph, {
 });
 
 function command(key) {
+  if (key === "frame" && !pending) {
+    const members = canvas.items().filter(n => selection.has(n.id))
+      .map(n => n.type === "draft" ? n.id : n.data.canPosition && n.data.node.key).sort();
+    if (!members.length || !members.every(Boolean) || members.length > 512) {
+      report("Select up to 512 cards with stable positions to frame.");
+      return true;
+    }
+    const existing = [...(controls.layout.frames || []), ...draftFrames].find(f =>
+      f.members.length === members.length && members.every((key, i) => f.members[i] === key));
+    const version = controls.documentVersion;
+    askLabel(existing ? "Rename frame" : "Frame label", existing?.label || "Group", label =>
+      editFrame(existing, { extraX: 0, extraY: 0, ...existing, members, label }, version));
+    return true;
+  }
   if (["arrange", "align-x", "align-y", "space-x", "space-y"].includes(key) && !pending) {
     try {
       const deltas = require("./arrange").arrange(canvas.items(), [...displayedEdges.values()], selection, key);

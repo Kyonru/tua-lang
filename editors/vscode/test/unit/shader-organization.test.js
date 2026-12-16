@@ -39,3 +39,25 @@ test("alignment and equal gaps respect card sizes and reject insufficient room a
   assert.throws(() => run("arrange"), /Not enough room/);
   assert.deepEqual(cards[1].position, { x: 20, y: 100 });
 });
+
+const { cleanFrames, changeFrame, visibleFrames } = require("../../src/shader-graph/decorations");
+const a = "a".repeat(64);
+const b = "b".repeat(64);
+const frame = { label: "Wave", members: [a, b], extraX: 12, extraY: 0 };
+
+test("frames ignore missing or ambiguous members and cannot be replaced by a stale split", () => {
+  const layout = {};
+  changeFrame(layout, null, frame);
+  assert.throws(() => changeFrame(layout, { ...frame, label: "Old" }, null), /another view/);
+  const nodes = [card(1, 0, 0), card(2, 250, 0)];
+  nodes[0].data.node = { key: a };
+  nodes[1].data.node = { key: b };
+  assert.deepEqual(visibleFrames(layout.frames, nodes)[0].ids, [1, 2]);
+  assert.deepEqual(visibleFrames(layout.frames, nodes.slice(1)), []);
+  assert.deepEqual(visibleFrames(layout.frames, [...nodes, nodes[0]]), []);
+  assert.deepEqual(cleanFrames([frame, { ...frame }]), {});
+  assert.deepEqual(cleanFrames([{ ...frame, members: [a, a] }, { ...frame, extraY: -1 }]), {});
+  assert.deepEqual(cleanFrames([{ ...frame, source: "ignored" }]), { frames: [frame] });
+  changeFrame(layout, frame, null);
+  assert.deepEqual(layout, {});
+});

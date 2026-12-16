@@ -2,6 +2,7 @@
 @import "./inspector.css";
 @import "./controls.css";
 @import "./find-graph.css";
+@import "./organization.css";
 @import "./operation-example.css";
 
 :root {

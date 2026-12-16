@@ -566,9 +566,10 @@ Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and
   unselected helper. The second pass should leave positions unchanged,
   with no overlaps or movement of the helper. Report when space is tight.
   Verified by `shader-organization` and `shader-organization.test.js`.
-- [ ] **G06 · Labeled frames.** Put a movable, resizable frame around a
+- [x] **G06 · Labeled frames.** Put a movable, resizable frame around a
   selection. Move the frame and remove it. Each member moves once and
   survives removal. No function, declaration or GLSL comment is created.
+  Verified by `shader-organization` (pointer drag and resize) and `shader-organization.test.js`.
 - [ ] **G07 · Wire bends.** Add, move and remove a bend on one wire by
   pointer or keyboard. Route one use of UV around another card. Confirm
   that tracing, Code Preview and insertion work on either segment and

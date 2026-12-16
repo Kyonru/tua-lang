@@ -564,6 +564,16 @@ class ShaderGraphDocument {
       }
       return;
     }
+    if (message.type === "frame") {
+      return this.updateLayout(layout => {
+        if (version !== this.document.version || this.applying) return false;
+        const keys = new Set(this.currentNodes.map(n => n.key));
+        const { previous, next } = message;
+        require("./decorations").changeFrame(layout, previous, next);
+        if (!(next || previous).members.every(key => keys.has(key))) throw Error("The frame members changed.");
+        return true;
+      });
+    }
     if (message.type === "moveGroup") {
       return this.moveGroup(message);
     }

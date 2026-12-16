@@ -5,6 +5,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { isPathInside, projectLayoutForUri } = require("../editor/project-layout");
 
+const { cleanFrames } = require("./decorations");
 const { cleanAnnotations } = require("./node-details");
 
 const emptyLayout = () => ({ version: 1, positions: {}, collapsed: [] });
@@ -44,7 +45,7 @@ function cleanLayout(data) {
     key.length <= 512 && Number.isInteger(point?.x) && Number.isInteger(point?.y)
     && Math.abs(point.x) <= 2000 && Math.abs(point.y) <= 2000));
   const collapsed = [...new Set(data.collapsed.filter(key => typeof key === "string" && key.length <= 512))];
-  return { version: 1, positions, collapsed, ...cleanAnnotations(data.annotations) };
+  return { version: 1, positions, collapsed, ...cleanAnnotations(data.annotations), ...cleanFrames(data.frames) };
 }
 
 async function readLayout(location) {
