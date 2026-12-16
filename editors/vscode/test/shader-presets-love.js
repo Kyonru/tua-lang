@@ -90,6 +90,10 @@ async function run() {
     assert.equal(reset.newText, "0.025, 28.0, 1.6");
     graph.close();
     fs.writeFileSync(path.join(root, "reflection-edited.glsl"), reflection.replace(", 0.006,", ", 0.018,"));
+    const assets = path.resolve(__dirname, "../../../examples/features/src/assets");
+    const authored = process.env.TUA_TEST_ASTRONAUT_OUTPUT || path.join(assets, "astronaut.glsl");
+    fs.copyFileSync(authored, path.join(root, "authored.glsl"));
+    fs.copyFileSync(path.join(assets, "player.png"), path.join(root, "player.png"));
     fs.writeFileSync(path.join(root, "ids.txt"), ids.join("\n"));
     for (const file of ["main.lua", "reference.lua"]) {
       fs.copyFileSync(path.join(__dirname, "shader-presets", file), path.join(root, file));

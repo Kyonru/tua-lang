@@ -55,6 +55,12 @@ local function load_eclipse()
   shaders:load_shader("wave", "assets/eclipse.glsl")
 end
 
+-- Built entirely in Shader Graph. Follow the Subtract Vec2 result named p.
+local function load_astronaut()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/astronaut.glsl")
+end
+
 -- Two instances share a helper. Edit the reflected wave independently.
 local function load_presets()
   player = image "assets/player.png"
@@ -92,6 +98,7 @@ return {
   load_tiles = load_tiles,
   load_print = load_print,
   load_eclipse = load_eclipse,
+  load_astronaut = load_astronaut,
   load_presets = load_presets,
   update = update,
   draw = draw,

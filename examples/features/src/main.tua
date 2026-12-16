@@ -1,6 +1,13 @@
 -- Run only the animated shader example with love build --wave.
 local waveDemo = false
 for _, option in ipairs(arg or {}) do
+  if option == "--astronaut" then
+    local astronaut = require("shaders")
+    love.load = astronaut.load_astronaut
+    love.update = astronaut.update
+    love.draw = astronaut.draw
+    return { shaders = astronaut }
+  end
   if option == "--presets" then
     local layers = require("shaders")
     love.load = layers.load_presets

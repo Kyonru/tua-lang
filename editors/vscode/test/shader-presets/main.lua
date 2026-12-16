@@ -166,6 +166,20 @@ local function reflection()
         end
     end
     assert(changed > 100, "reflection did not change")
+    local authored = compile("authored")
+    local original = compile("reflection")
+    local astronaut = love.graphics.newImage("player.png")
+    local count = 0
+    for _, dimensions in ipairs({{256, 256}, {480, 320}}) do
+        local target = love.graphics.newCanvas(unpack(dimensions))
+        for _, time in ipairs({0, 0.75, 2}) do
+            local expected = render(original, target, astronaut, nil, time)
+            local actual = render(authored, target, astronaut, nil, time)
+            assert(actual:getString() == expected:getString(), "graph-only astronaut differs at t=" .. time)
+            count = count + 1
+        end
+    end
+    print("Graph-only astronaut matched original RGBA bytes", count)
 end
 
 function love.load()
