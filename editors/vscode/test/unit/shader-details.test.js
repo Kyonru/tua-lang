@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { assignKeys } = require("../../src/shader-graph/layout-keys");
 const { cleanAnnotations, updateDetails } = require("../../src/shader-graph/node-details");
 const { Drafts } = require("../../src/shader-graph/drafts");
+const { encode, paste } = require("../../src/shader-graph/fragments");
 const { indexCards, findCards } = require("../../src/shader-graph/webview/find-index");
 
 const key = "a".repeat(64);
@@ -169,4 +170,57 @@ test("a split and its input sharing one expression keep both notes or reject bef
   assert.deepEqual(changes.get(key).details, { label: "Surface · Separate", description: "Texture coordinates\n\nTake X" });
   cards.get("split").annotation.description = "a".repeat(1500);
   assert.throws(() => draftDetails(chain, cards, patch, 0), /Shorten/);
+});
+
+function fragmentDrafts() {
+  const drafts = new Drafts();
+  drafts.configure([{ id: "sin", title: "Sine", stage: "any",
+    inputs: [{ id: "angle", type: "float" }], outputs: [{ id: "out", type: "float" }] }]);
+  return drafts;
+}
+
+test("duplicate and paste keep independent details on linked source and draft operations", () => {
+  const drafts = fragmentDrafts();
+  const source = { id: "source", operation: "sin", values: {}, links: {} };
+  const nodes = [{ id: source.id, socket: { type: "float", stage: "pixel" }, annotation: details, detailKey: key }];
+  const id = drafts.change({ type: "place", operation: "sin", x: 150, y: 0 });
+  const note = { label: "", description: "Second wave" };
+  drafts.change({ type: "annotateDraft", from: id, revision: 0, details: note });
+  drafts.wire({ from: source.id, output: "out", target: id, input: "angle", documentVersion: 3, epoch: drafts.epoch }, nodes);
+  const items = [{ id, x: 150, y: 0 }, { id: source.id, x: 0, y: 0 }];
+  const text = encode(items, drafts, [source], nodes, 3);
+  assert.equal(text.includes(key), false);
+  const [a, b] = paste(text, drafts, nodes, 3);
+  assert.equal(drafts.items.get(a).links.angle.from, b);
+  assert.deepEqual(drafts.items.get(a).annotation, note);
+  assert.deepEqual(drafts.items.get(b).annotation, details);
+  const label = { label: "Edited copy", description: "" };
+  drafts.change({ type: "annotateDraft", from: b, revision: drafts.items.get(b).revision, details: label });
+  assert.deepEqual(drafts.items.get(b).annotation, label);
+  assert.deepEqual(nodes[0].annotation, details);
+  assert.deepEqual(drafts.items.get(id).annotation, note);
+  const other = fragmentDrafts();
+  const [c, d] = paste(text, other, [], 5, 1, { x: 60, y: 80 });
+  assert.equal(other.items.get(c).links.angle.from, d);
+  assert.deepEqual(other.items.get(c).annotation, note);
+  assert.deepEqual(other.items.get(d).annotation, details);
+  const copy = encode([{ id: b, x: 0, y: 0 }], drafts, [], nodes, 3);
+  const [again] = paste(copy, other, [], 5);
+  assert.deepEqual(other.items.get(again).annotation, label);
+});
+
+test("clipboard accepts older cards and rejects invalid notes without a partial paste", () => {
+  const drafts = fragmentDrafts();
+  const card = { operation: "sin", values: {}, links: {}, x: 1, y: 2 };
+  const clip = cards => JSON.stringify({ format: "tua.shader-graph", version: 1, cards });
+  const [id] = paste(clip([card]), drafts, [], 1);
+  assert.equal(drafts.items.get(id).annotation, undefined);
+  assert.equal(encode([{ id, x: 1, y: 2 }], drafts, [], [], 1), clip([card]));
+  const before = structuredClone([drafts.items, drafts.next, drafts.epoch]);
+  for (const annotation of [null, [], {}, { ...details, label: "bad\nlabel" }, { ...details, description: 5 },
+    { ...details, description: "x".repeat(1501) }, { ...details, detailKey: key }]) {
+    const invalid = clip([{ ...card, annotation: details }, { ...card, annotation }]);
+    assert.throws(() => paste(invalid, drafts, [], 1), /Invalid or unsupported/);
+    assert.deepEqual([drafts.items, drafts.next, drafts.epoch], before);
+  }
 });

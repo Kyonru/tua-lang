@@ -193,7 +193,8 @@ the GLSL and required game binding. **Rename** and **Demote** flag possible
 game-side sends for review. Pick a project image to see its binding snippet.
 Press **V** to box-select or **H** to pan. Use Shift-click to extend a group,
 Alt+Arrow to move it, and the **…** menu to copy, paste or duplicate typed
-operations as drafts. Reconnect any missing inputs before applying the chain.
+operations as drafts. Each copy keeps its own editable label and description.
+Reconnect any missing inputs before applying the chain.
 Delete removes drafts directly. For GLSL, review the proposed fallback before
 deleting, cutting or disconnecting. Undo restores the document edit.
 Drop **Sine**, **Cosine** or another compatible palette operation onto a

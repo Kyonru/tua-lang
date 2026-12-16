@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Preserve custom labels and descriptions when duplicating Shader Graph
+  nodes or pasting them from the clipboard. Each copy can be edited independently.
+
 - Keep saved Shader Graph labels and descriptions when connecting drafts,
   including upstream cards, named results and confirmed connection previews.
 

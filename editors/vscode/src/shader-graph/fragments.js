@@ -1,6 +1,7 @@
 "use strict";
 
 const { Drafts, draftValue, sourceOutputs } = require("./drafts");
+const { cleanDetails } = require("./node-details");
 const format = "tua.shader-graph";
 const limit = 64 * 1024;
 
@@ -11,6 +12,14 @@ function requireValid(ok) {
 function record(value, fields) {
   requireValid(value && typeof value === "object" && !Array.isArray(value)
     && (!fields || Object.keys(value).every(key => fields.includes(key))));
+}
+
+function fragmentAnnotation(value) {
+  if (value === undefined) return;
+  record(value, ["label", "description"]);
+  const details = cleanDetails(value);
+  requireValid(details);
+  if (details.label || details.description) return details;
 }
 
 // GLSL allows a precision suffix on decimal and exponent literals.
@@ -32,7 +41,8 @@ function encode(items, drafts, authored, nodes, version) {
   const indices = new Map(items.map(({ id }, i) => [id, i]));
   requireValid(indices.size === items.length && items.length > 0 && items.length <= 64);
   const cards = items.map(({ id, x, y }) => {
-    const card = drafts.items.get(id) || authored.find(n => n.id === id);
+    const draft = drafts.items.get(id);
+    const card = draft || authored.find(n => n.id === id);
     requireValid(card && Number.isFinite(x) && Number.isFinite(y));
     const links = {};
     for (const [key, link] of Object.entries(card.links)) {
@@ -47,7 +57,9 @@ function encode(items, drafts, authored, nodes, version) {
     const inputs = drafts.catalog.get(card.operation)?.inputs;
     const values = Object.fromEntries(Object.entries(card.values).map(([key, value]) =>
       [key, fragmentValue(inputs?.find(p => p.id === key), value)]));
-    return { operation: card.operation, values, links, x, y };
+    // The server supplies operations. Display details live on the draft or the current layout.
+    const annotation = fragmentAnnotation((draft || sources.get(id))?.annotation);
+    return { operation: card.operation, values, links, x, y, annotation };
   });
   const text = JSON.stringify({ format, version: 1, cards });
   requireValid(text.length <= limit);
@@ -69,7 +81,7 @@ function paste(text, drafts, nodes, version, scope, center) {
   stage.catalog = drafts.catalog;
   stage.next = drafts.next;
   for (const card of cards) {
-    record(card, ["operation", "values", "links", "x", "y"]);
+    record(card, ["operation", "values", "links", "x", "y", "annotation"]);
     record(card.values);
     record(card.links);
     requireValid([card.x, card.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1e7));
@@ -82,8 +94,9 @@ function paste(text, drafts, nodes, version, scope, center) {
   const dx = offset("x");
   const dy = offset("y");
   const ids = cards.map(c => stage.change({ type: "place", operation: c.operation, x: c.x + dx, y: c.y + dy }));
-  cards.forEach(({ operation, values, links }, i) => {
+  cards.forEach(({ operation, values, links, annotation }, i) => {
     const card = stage.items.get(ids[i]);
+    if (annotation !== undefined) card.annotation = fragmentAnnotation(annotation);
     const op = stage.catalog.get(operation);
     const port = key => op.inputs.find(p => p.id === key);
     for (const [input, value] of Object.entries(values)) {

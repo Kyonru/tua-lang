@@ -1080,6 +1080,8 @@ The server checks the candidate graph again before returning
 one versioned patch. Result handles resolve to existing GLSL locals. A versioned
 `tua/shaderGraph` request with `fragment` set to a list of node IDs returns
 portable typed operations, internal links and external inputs for copying.
+VS Code adds saved custom labels and descriptions from the layout or drafts.
+It validates these fields before adding any pasted cards to the graph.
 A stage parameter stays in the shader. Its consumer can reference the
 declaration ID and output channel through a proven local alias. VS Code stores
 the stage and parameter slot in the clipboard and rebinds only a unique match.

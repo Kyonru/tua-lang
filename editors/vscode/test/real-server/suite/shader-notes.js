@@ -16,6 +16,11 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
   await openReference(reference, "wave.glsl");
   const [view] = await graphViews("vec2(0.5, 0.39)");
   const { browser, run, frames, click, wait } = await pointerTools(view);
+  const shortcut = key => run(`
+    const graph = document.getElementById("graph");
+    graph.focus();
+    graph.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, ctrlKey: true, bubbles: true }));
+  `);
   const find = async () => {
     await click("#find-nodes");
     await wait("document.activeElement.id === 'find-query'", "keyboard focus in Find");
@@ -71,6 +76,13 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     assert.equal(await run("return document.querySelector('.inspect-notes input').value"), label);
     if (process.env.TUA_TEST_SHADER_SCREENSHOT) await captureEvidence(file);
     console.log("SHADER_NOTES passed card title, note button, Find, layout persistence and unchanged source");
+    await shortcut("d");
+    await wait("document.querySelector('.draft strong')?.textContent === 'Sprite offset'", "duplicate named subtraction");
+    assert.equal(await run("return document.querySelector('.draft .node-note').title"), description);
+    await shortcut("Delete");
+    await wait("!document.querySelector('.draft')", "discard duplicate");
+    assert.equal(file.getText(), original);
+    await run("document.querySelector('.node-note').click()");
     await wait("document.querySelector('.inspect-rename input')?.value === 'p'", "local GLSL name");
     await edit(".inspect-rename input", "center");
     await click(".inspect-rename button");
@@ -189,6 +201,37 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
       [...document.querySelectorAll(".node:not(.draft) strong")].some(el => el.textContent === title
         && el.querySelector(".node-note")?.title === ["Ripple strength", "In radians"][i]))`;
     await wait(hasNotes, "both details on authored nodes");
+    const clipboard = vscode.env.clipboard;
+    const previous = await clipboard.readText();
+    const selectedDraft = ".draft[aria-pressed=true]";
+    const copiedNote = `document.querySelector('${selectedDraft} strong')?.textContent === "Wave height"
+      && document.querySelector('${selectedDraft} .node-note')?.title === "Ripple strength"`;
+    const beforeCopy = await fs.readFile(layout, "utf8");
+    let fragment;
+    try {
+      await run("document.querySelector('[data-builtin=Sine]').click()");
+      await shortcut("c");
+      await wait("document.querySelector('#status').textContent === 'Graph selection copied'", "copy named Sine");
+      fragment = await clipboard.readText();
+      assert.deepEqual(JSON.parse(fragment).cards[0].annotation, { label: "Wave height", description: "Ripple strength" });
+      await shortcut("v");
+      await wait(copiedNote, "paste authored note onto a draft");
+      await shortcut("d");
+      await wait(`document.querySelectorAll(".draft").length === 2 && ${copiedNote}`, "duplicate pasted note");
+      await annotate(selectedDraft, "Echo", "Only the duplicate");
+      await wait(`document.querySelector('.draft[aria-pressed=false] .node-note')?.title === 'Ripple strength'
+        && document.querySelector('${selectedDraft} strong')?.textContent === 'Echo' && ${hasNotes}`, "independent details");
+      assert.equal(await clipboard.readText(), fragment);
+      assert.equal(file.getText(), expected);
+      assert.equal(await fs.readFile(layout, "utf8"), beforeCopy);
+      for (const remaining of [1, 0]) {
+        await run(`document.querySelector('.draft [aria-label="Discard draft"]').click()`);
+        await wait(`document.querySelectorAll('.draft').length === ${remaining}`, "discard copy");
+      }
+      console.log("SHADER_COPY_NOTES passed source copy, paste, draft duplicate and independent edits");
+    } finally {
+      if (fragment && await clipboard.readText() === fragment) await clipboard.writeText(previous);
+    }
     if (process.env.TUA_TEST_SHADER_SCREENSHOT) {
       if (await run("return !document.querySelector('#palette').hidden")) await click("#close-palette");
       await click("#fit");

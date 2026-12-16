@@ -151,6 +151,10 @@ are generated, uploaded or stored in layout metadata.
 Select typed operations or drafts. Use the **…** menu beside the hand or
 press Ctrl/Cmd+C, then Ctrl/Cmd+V to paste near the center of the canvas.
 Ctrl/Cmd+D duplicates the group with a small offset. Both actions make drafts.
+Each draft keeps its own copy of the saved custom label and description.
+Edit either field in the Inspector without changing the original. Copy and
+Cut include those details as plain text in the clipboard fragment. Duplicate
+leaves the clipboard alone. GLSL result names stay with the original.
 Stage parameters stay shared. For example, duplicate **UV** and **Cosine**
 in `subgraphs.glsl` to create a Cosine draft wired to **UV.Y**. Copying
 Cosine alone keeps that same channel. Paste asks for a replacement if the
