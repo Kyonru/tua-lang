@@ -88,8 +88,18 @@ async function run() {
     const reset = await graph.edit({ action: "resetPreset", node: calls[1].id, preset: wave.op.id });
     assert.equal(reset.oldText, "0.006, 180.0, 0.015");
     assert.equal(reset.newText, "0.025, 28.0, 1.6");
+    // Edit only the second call through the same typed patch as the card.
+    const lines = reflection.split("\n");
+    const offset = ({ line, character }) => lines.slice(0, line).reduce((n, s) => n + s.length + 1, character);
+    const strength = graph.nodes.find(n => n.numeric && n.range.start.line === calls[1].range.start.line
+      && reflection.slice(offset(n.range.start), offset(n.range.end)) === "0.006");
+    const change = await graph.edit({ action: "replace", node: strength.id, text: "0.018" });
     graph.close();
-    fs.writeFileSync(path.join(root, "reflection-edited.glsl"), reflection.replace(", 0.006,", ", 0.018,"));
+    const edited = reflection.slice(0, offset(change.range.start)) + change.newText + reflection.slice(offset(change.range.end));
+    assert.equal(edited, reflection.replace(", 0.006,", ", 0.018,"));
+    const reopened = await open("reflection-edited.glsl", edited);
+    assert.equal(reopened.nodes.filter(n => reopened.nodes[n.callee]?.function?.name === wave.symbol).length, 2);
+    reopened.close();
     const assets = path.resolve(__dirname, "../../../examples/features/src/assets");
     const authored = process.env.TUA_TEST_ASTRONAUT_OUTPUT || path.join(assets, "astronaut.glsl");
     fs.copyFileSync(authored, path.join(root, "authored.glsl"));

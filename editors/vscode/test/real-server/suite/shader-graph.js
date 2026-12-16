@@ -336,6 +336,8 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
     await count(2);
     assert(await run(`return document.querySelector(".draft[data-label=Sine] .unlink").textContent.includes("Repair phase")
       && !!document.querySelector(".draft[data-label=Cosine] .unlink")`));
+    assert(await run(`return !!document.querySelector(".draft.needs-input[data-label=Sine]")
+      && !document.querySelector(".draft.diagnostic, .draft.needs-input[data-label=Cosine]")`));
     await key("d");
     await count(4);
     assert.equal(await run('return document.querySelectorAll(".draft[aria-pressed=true]").length'), 2);
@@ -358,6 +360,7 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
   await waitFor(() => run("return !!document.querySelector('.draft[data-label=Cosine] .unlink')"), "restore draft edge");
   await choose(".draft[data-label=Sine] .target", "Connect · time");
   await waitFor(() => run(`return !document.querySelector(".draft[data-label=Sine] .unlink").textContent.includes("Repair")`), "repair phase");
+  assert(!await run("return !!document.querySelector('.draft.needs-input')"), "repair clears the draft warning");
   if (process.env.TUA_TEST_M3_SCREENSHOT) {
     await click(".draft[data-label=Cosine]");
     await click("#zoom-reset");
