@@ -1071,7 +1071,11 @@ The server proposes
 versioned patches for typed draft chains, named output channels, explicit
 bridges, disconnection, removing a selection, connecting a scalar draft to a float
 literal, clearing the shader, palette insertion, subgraph extraction,
-whole-shader presets, and wrapping one texture sample. VS Code applies each
+whole-shader presets, and wrapping one texture sample. With
+`includeOperations`, the snapshot includes `templates`. Each template supplies
+a typed draft operation, helper, stage and standalone source. Send its operation
+ID as `preset` with `replacePreset` or `wrapPreset`. The server recomputes
+the patch from that recipe at the requested document version. VS Code applies each
 patch to the open GLSL document. Cut, Delete and authored wire removal preview
 the replacement first. A change to the selection or document invalidates the preview. See [the Shader Graph walkthrough](shaders.md#edit-a-shader-in-shader-graph).
 

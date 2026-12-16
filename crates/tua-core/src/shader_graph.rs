@@ -28,6 +28,8 @@ mod macros;
 mod palette;
 mod ports;
 mod recipes;
+mod templates;
+pub use templates::templates;
 mod removal;
 mod wires;
 pub use palette::{Function, Operand};
@@ -103,6 +105,7 @@ pub enum GraphAction<'a> {
     Remove(&'a [String]),
     Clear,
     ConnectDraft { operation: &'a str, value: &'a str },
+    Template { mode: &'a str, key: &'a str },
     Preset(&'a str),
     Sample { helper: &'a str, arguments: &'a str },
     Replace(&'a str),
@@ -286,6 +289,9 @@ pub fn shader_graph_edit(
         };
         return wires::checked_patch(source, 0..source.len(), new_text);
     }
+    if let GraphAction::Template { mode, key } = action {
+        return templates::edit(source, id, mode, key, project);
+    }
     let graph = shader_graph(source, project)?;
     if let GraphAction::Subgraph(edit) = action {
         return subgraph::edit(source, &graph, id, edit);
@@ -307,7 +313,9 @@ pub fn shader_graph_edit(
         GraphAction::Subgraph(_) | GraphAction::Remove(_) | GraphAction::Parameter(_) => {
             unreachable!()
         }
-        GraphAction::Preset(_) | GraphAction::Clear => unreachable!("handled before node lookup"),
+        GraphAction::Template { .. } | GraphAction::Preset(_) | GraphAction::Clear => {
+            unreachable!("handled before node lookup")
+        }
         GraphAction::ConnectDraft { operation, value } => {
             return palette::connect_draft(source, &graph, node, operation, value);
         }

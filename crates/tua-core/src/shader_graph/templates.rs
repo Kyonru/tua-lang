@@ -1,0 +1,334 @@
+//! A preset is a typed call with ordinary, inspectable GLSL definitions.
+//! The picker, sample wrapper and draft planner share the same signatures.
+use super::{
+    catalog::{self, Operation, Port},
+    recipes::Definitions,
+    shader_graph, wires, ShaderGraph, ShaderGraphProject, ShaderPatch,
+};
+use serde::Serialize;
+use std::{collections::BTreeSet, sync::LazyLock};
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Serialize)]
+pub struct Template {
+    pub op: Operation,
+    pub description: &'static str,
+    pub symbol: String,
+    pub helper: String,
+    pub source: String,
+    pub stage: String,
+    #[serde(skip)]
+    dependencies: Vec<&'static str>,
+}
+
+pub fn templates() -> &'static [Template] {
+    static ITEMS: LazyLock<Vec<Template>> = LazyLock::new(build);
+    &ITEMS
+}
+
+pub(super) fn find(id: &str) -> Option<&'static Template> {
+    id.starts_with("sample:")
+        .then(|| templates().iter().find(|t| t.op.id == id))?
+}
+
+pub(super) fn operation(id: &str) -> Option<&'static Operation> {
+    find(id).map(|t| &t.op)
+}
+
+fn default_arg(p: &Port) -> String {
+    match p.default {
+        "sprite" => "image".into(),
+        "uv" => "coords".into(),
+        "position" => "vertex".into(),
+        v if p.components.is_some() => format!("{}({})", p.ty, v.replace(' ', ", ")),
+        v => v.to_owned(),
+    }
+}
+
+pub(super) fn bind(
+    source: &str,
+    graph: &ShaderGraph,
+    owner: usize,
+    p: &Port,
+    defs: &mut Definitions,
+) -> Result<String> {
+    let name = p.default;
+    let declarations = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.uniform.as_ref().is_some_and(|u| u.name == name))
+        .collect::<Vec<_>>();
+    if let [(index, node)] = declarations.as_slice() {
+        let u = node.uniform.as_ref().unwrap();
+        if *index < owner
+            && !u.shadowed.contains(&owner)
+            && (u.ty == p.ty || (u.ty == "number" && p.ty == "float"))
+        {
+            return Ok(name.into());
+        }
+    } else if declarations.is_empty()
+        && !graph
+            .nodes
+            .iter()
+            .any(|n| n.kind == "identifier" && &source[n.bytes.clone()] == name)
+    {
+        let ty = if p.ty == "float" { "number" } else { p.ty };
+        let declaration = format!("extern {ty} {name};");
+        if !defs.code.contains(&declaration) {
+            defs.code.push(declaration);
+        }
+        return Ok(name.into());
+    }
+    Err("The preset needs an unshadowed time (float) or noiseTexture (Image) above this function.")
+}
+
+impl Template {
+    pub(super) fn install(
+        &self,
+        source: &str,
+        graph: &ShaderGraph,
+        before: usize,
+        used: &mut BTreeSet<String>,
+        defs: &mut Definitions,
+    ) -> Result<()> {
+        if defs.contains(&self.symbol) {
+            return Ok(());
+        }
+        let mut helper = self.helper.clone();
+        for &name in &self.dependencies {
+            let id = Definitions::dependency_id(name).expect("known catalog operation");
+            let actual = defs.resolve(id, graph, before, used)?.unwrap();
+            helper = helper.replace(&format!("{name}("), &format!("{actual}("));
+        }
+        if !used.insert(self.symbol.clone()) {
+            let matches = graph
+                .nodes
+                .iter()
+                .filter(|n| {
+                    n.kind == "identifier"
+                        && source[n.bytes.clone()] == self.symbol
+                        && n.parent
+                            .is_some_and(|i| graph.nodes[i].kind != "function_call")
+                })
+                .count();
+            if matches != 1
+                || !graph.nodes.iter().any(|n| {
+                    n.function.is_some()
+                        && n.bytes.end <= before
+                        && source[n.bytes.clone()].replace("\r\n", "\n") == helper
+                })
+            {
+                return Err("A different or later definition uses the preset name.");
+            }
+        } else {
+            defs.code.push(helper);
+        }
+        defs.remember(self.op.id, &self.symbol);
+        Ok(())
+    }
+}
+
+fn template(
+    id: &'static str,
+    title: &'static str,
+    category: &'static str,
+    description: &'static str,
+    inputs: &'static str,
+    body: &'static str,
+) -> Template {
+    let vertex = category == "Vertex";
+    let mut op = catalog::operation(
+        id,
+        title,
+        category,
+        if vertex { "vertex" } else { "pixel" },
+        inputs,
+        "Result:vec4",
+    );
+    op.wire_input = None;
+    op.pure = false;
+    let symbol = format!("tuaPreset{}", title.replace(' ', ""));
+    let params = op
+        .inputs
+        .iter()
+        .map(|p| format!("{} {}", p.ty, p.label))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let helper = format!(
+        "vec4 {symbol}({params})\n{{\n    {}\n}}",
+        body.replace('\n', "\n    ")
+    );
+    let args = op
+        .inputs
+        .iter()
+        .map(default_arg)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let stage = if vertex {
+        format!("vec4 position(mat4 transformProjection, vec4 vertex)\n{{\n    return transformProjection * {symbol}({args});\n}}")
+    } else {
+        format!("vec4 effect(vec4 tint, Image image, vec2 coords, vec2 screenCoords)\n{{\n    return {symbol}({args}) * tint;\n}}")
+    };
+    let mut dependencies = Vec::new();
+    for (i, _) in body.match_indices('(') {
+        let name = body[..i]
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .unwrap();
+        if name.starts_with("tua") && !dependencies.contains(&name) {
+            dependencies.push(name);
+        }
+    }
+    let mut item = Template {
+        op,
+        description,
+        symbol,
+        helper,
+        stage,
+        dependencies,
+        source: String::new(),
+    };
+    let graph = ShaderGraph {
+        nodes: vec![],
+        incomplete: false,
+        truncated: false,
+    };
+    let mut defs = Definitions::default();
+    for p in &item.op.inputs {
+        if matches!(p.default, "time" | "noiseTexture") {
+            bind("", &graph, 0, p, &mut defs).unwrap();
+        }
+    }
+    item.install("", &graph, 0, &mut BTreeSet::new(), &mut defs)
+        .unwrap();
+    defs.code.push(item.stage.clone());
+    if vertex {
+        defs.code.push("vec4 effect(vec4 tint, Image image, vec2 coords, vec2 screenCoords)\n{\n    return Texel(image, coords) * tint;\n}".into());
+    }
+    item.source = defs.code.join("\n\n") + "\n";
+    item
+}
+
+pub(super) fn edit(
+    source: &str,
+    id: &str,
+    mode: &str,
+    key: &str,
+    project: Option<&ShaderGraphProject<'_>>,
+) -> Result<ShaderPatch> {
+    let item = find(key).ok_or("Unknown preset.")?;
+    let eol = |s: &str| {
+        if source.contains("\r\n") {
+            s.replace('\n', "\r\n")
+        } else {
+            s.to_owned()
+        }
+    };
+    if mode == "replacePreset" {
+        return wires::checked_patch(source, 0..source.len(), eol(&item.source));
+    }
+    let graph = shader_graph(source, project)?;
+    if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
+        return Err("Choose a complete shader without conditional directives.");
+    }
+    let vertex = item.op.stage == "vertex";
+    let mut defs = Definitions::default();
+    let mut used = graph
+        .nodes
+        .iter()
+        .filter(|n| n.kind == "identifier")
+        .map(|n| source[n.bytes.clone()].to_owned())
+        .collect();
+    let (owner, span, expression) = match mode {
+        "insertStage" if vertex => {
+            if graph.nodes.iter().any(|n| {
+                n.kind == "identifier"
+                    && &source[n.bytes.clone()] == "position"
+                    && n.parent
+                        .is_some_and(|i| graph.nodes[i].kind == "function_declarator")
+            }) {
+                return Err("This shader already defines a position stage.");
+            }
+            (
+                graph.nodes.len(),
+                source.len()..source.len(),
+                item.stage.clone() + "\n",
+            )
+        }
+        "wrapPreset" if !vertex => {
+            let n = graph
+                .nodes
+                .iter()
+                .find(|n| {
+                    n.id == id
+                        && n.builtin
+                            .as_ref()
+                            .is_some_and(|b| b.title == "Texel" && b.inputs.len() == 2)
+                })
+                .ok_or("Select a two-input Texel.")?;
+            let owner = graph
+                .nodes
+                .iter()
+                .position(|f| f.function.is_some() && f.bytes.contains(&n.bytes.start))
+                .ok_or("Choose a sample inside a function.")?;
+            let sample = source[n.bytes.clone()]
+                .strip_prefix("Texel")
+                .and_then(|s| s.strip_suffix(')'))
+                .ok_or("Expected a complete texture sample.")?;
+            let mut expression = item.symbol.clone() + sample;
+            for p in &item.op.inputs[2..] {
+                expression.push_str(", ");
+                expression.push_str(&default_arg(p));
+            }
+            expression.push(')');
+            (owner, n.bytes.clone(), expression)
+        }
+        _ => return Err("Choose a matching shader stage."),
+    };
+    for p in &item.op.inputs {
+        if matches!(p.default, "time" | "noiseTexture") {
+            bind(source, &graph, owner, p, &mut defs)?;
+        }
+    }
+    let before = graph
+        .nodes
+        .get(owner)
+        .map_or(source.len(), |n| n.bytes.start);
+    item.install(source, &graph, before, &mut used, &mut defs)?;
+    let start = if defs.code.is_empty() {
+        span.start
+    } else {
+        before
+    };
+    let mut text = String::new();
+    if vertex && !source.is_empty() {
+        text.push_str(&eol("\n\n"));
+    }
+    for definition in defs.code {
+        text.push_str(&eol(&definition));
+        text.push_str(&eol("\n\n"));
+    }
+    text.push_str(&source[start..span.start]);
+    text.push_str(&if vertex { eol(&expression) } else { expression });
+    wires::checked_patch(source, start..span.end, text)
+}
+
+#[rustfmt::skip]
+fn build() -> Vec<Template> {
+    vec![
+        template("sample:texture-pass","Texture Pass","Input","Sample the sprite with its drawing tint.",
+            "tex:Image,uv:vec2=uv","return Texel(tex, uv);"),
+        template("sample:wave","Wave","UV","Bend both texture axes. Send time in seconds.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,strength:float=0.025,frequency:float=28.0,speed:float=1.6",
+            "vec2 q = tuaWaveDistort(uv, clockTime, strength, frequency, speed);\nreturn Texel(tex, q);"),
+        template("sample:hit-flash","Hit Flash","Effect","Flash the sprite without changing its alpha.",
+            "tex:Image,uv:vec2=uv,flashColor:vec4=1.0 1.0 1.0 1.0,strength:float=0.65",
+            "return tuaHitFlash(Texel(tex, uv), flashColor, strength);"),
+        template("sample:posterize","Posterize","Color","Floor each color channel to a fixed number of steps.",
+            "tex:Image,uv:vec2=uv,levels:float=4.0","return tuaPosterizeColor(Texel(tex, uv), levels);"),
+        template("sample:opacity-fade","Opacity Fade","Composite","Scale alpha from zero to full opacity.",
+            "tex:Image,uv:vec2=uv,opacity:float=0.45","return tuaOpacity2D(Texel(tex, uv), opacity);"),
+    ]
+}

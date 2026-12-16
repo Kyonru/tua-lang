@@ -1,0 +1,97 @@
+use super::*;
+use crate::shader_graph::templates;
+
+fn wrap(source: &str, key: &str, target: &str) -> Result<String, &'static str> {
+    let graph = shader_graph(source, None)?;
+    let n = graph
+        .nodes
+        .iter()
+        .find(|n| &source[n.bytes.clone()] == target && n.builtin.is_some())
+        .unwrap();
+    let patch = shader_graph_edit(
+        source,
+        &n.id,
+        GraphAction::Template {
+            mode: "wrapPreset",
+            key,
+        },
+        None,
+    )?;
+    let mut result = source.to_owned();
+    result.replace_range(patch.bytes, &patch.new_text);
+    Ok(result)
+}
+
+#[test]
+fn each_template_round_trips_with_typed_controls_and_repeated_samples() {
+    let mut ids = std::collections::BTreeSet::new();
+    for item in templates() {
+        let key = item.op.id;
+        assert!(ids.insert(key));
+        let graph = shader_graph(&item.source, None).unwrap();
+        assert!(!graph.incomplete && !graph.truncated, "{key}");
+        let def = graph
+            .nodes
+            .iter()
+            .position(|n| n.function.as_ref().is_some_and(|f| f.name == item.symbol))
+            .unwrap();
+        let signature = graph.nodes[def].function.as_ref().unwrap();
+        assert_eq!(
+            signature.inputs,
+            item.op.inputs.iter().map(|p| p.label).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            signature.input_types,
+            item.op.inputs.iter().map(|p| p.ty).collect::<Vec<_>>()
+        );
+        assert!(graph.nodes.iter().any(|n| n.callee == Some(def)), "{key}");
+        if item.op.stage == "vertex" {
+            continue;
+        }
+        let initial="vec4 effect(vec4 c, Image t, vec2 v, vec2 sc) {\r\n    return mix(Texel(t, /* first */ v), Texel(t, v), 0.25) * c;\r\n}";
+        let first = wrap(initial, key, "Texel(t, /* first */ v)").unwrap();
+        let twice = wrap(&first, key, "Texel(t, v)").unwrap();
+        assert_eq!(
+            twice.matches(&format!("vec4 {}(", item.symbol)).count(),
+            1,
+            "{key}"
+        );
+        assert_eq!(
+            twice.matches(&format!("{}(t,", item.symbol)).count(),
+            2,
+            "{key}"
+        );
+        assert!(twice.contains("/* first */ v"));
+        assert!(!twice.replace("\r\n", "").contains('\n'));
+        let draft = apply(DRAFT, "vec4(0.25)", single(key, "out")).unwrap();
+        assert!(draft.contains(&format!("{}(t, uv", item.symbol)), "{key}");
+        for text in [&draft, &twice] {
+            let parsed = shader_graph(text, None).unwrap();
+            assert!(!parsed.incomplete && !parsed.truncated, "{key}");
+        }
+    }
+}
+
+#[test]
+fn wave_binds_time_once_and_rejects_shadowed_and_conflicting_names() {
+    let sample = "Texel(t, /* keep */ uv)";
+    let src = format!("extern number time;\r\n{PIXEL}");
+    let wrapped = wrap(&src, "sample:wave", sample).unwrap();
+    assert_eq!(wrapped.matches("extern number time;").count(), 1);
+    assert!(wrapped.contains("tuaPresetWave(t, /* keep */ uv, time, 0.025, 28.0, 1.6)"));
+    assert!(wrapped.contains("(uv + time * speed) * freq"));
+    assert!(wrapped.contains("0.35 * cos(phase.x)"));
+    for invalid in [
+        src.replace("number", "vec2"),
+        src.replace("return", "float time = 1.0; return"),
+        format!("float tuaPresetWave;\n{src}"),
+    ] {
+        assert!(wrap(&invalid, "sample:wave", sample).is_err());
+    }
+    let mut req = single("sample:hit-flash", "out");
+    req["nodes"][0]["values"] = json!({"flashcolor":"0.1 0.2 0.3 0.4","strength":"0.25"});
+    assert!(apply(DRAFT, "vec4(0.25)", req)
+        .unwrap()
+        .contains("vec4(0.1, 0.2, 0.3, 0.4), 0.25)"));
+}
+const DRAFT: &str = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {return vec4(0.25);}";

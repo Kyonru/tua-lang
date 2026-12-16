@@ -120,6 +120,9 @@ impl LspServer {
                 Some("sample") => text("text")
                     .zip(text("arguments"))
                     .map(|(helper, arguments)| GraphAction::Sample { helper, arguments }),
+                Some(mode @ ("wrapPreset" | "insertStage" | "resetPreset" | "replacePreset")) => {
+                    text("preset").map(|key| GraphAction::Template { mode, key })
+                }
                 Some("preset") => text("text").map(GraphAction::Preset),
                 Some("insert") => text("text").map(GraphAction::Insert),
                 Some("moveWire") => text("from").map(GraphAction::MoveWire),
@@ -204,6 +207,7 @@ impl LspServer {
                 });
                 if params.get("includeOperations") == Some(&Value::Bool(true)) {
                     result["operations"]=json!(operations());
+                    result["templates"]=json!(tua_core::shader_graph::templates());
                 }
                 result
             })

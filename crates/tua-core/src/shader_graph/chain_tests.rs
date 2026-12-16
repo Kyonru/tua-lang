@@ -901,3 +901,6 @@ fn remap_preserves_the_signed_span_and_guards_only_equal_bounds() {
         "{reversed}"
     );
 }
+
+#[path = "template_tests.rs"]
+mod templates;

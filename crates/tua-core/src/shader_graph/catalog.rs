@@ -53,45 +53,95 @@ pub fn operations() -> &'static [Operation] {
     &CATALOG
 }
 
+pub(super) fn operation(
+    id: &'static str,
+    title: &'static str,
+    category: &'static str,
+    stage: &'static str,
+    inputs: &'static str,
+    outputs: &'static str,
+) -> Operation {
+    let ports = |spec: &'static str, output: bool| -> Vec<Port> {
+        spec.split(',')
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let (label, ty) = s.split_once(':').unwrap_or((s, "float"));
+                let (ty, default) = ty.split_once('=').unwrap_or((
+                    ty,
+                    match ty {
+                        "Image" => "sprite",
+                        "mat4" => "identity",
+                        _ => "0.0",
+                    },
+                ));
+                Port {
+                    id: if output && !spec.contains(',') {
+                        "out".into()
+                    } else {
+                        match label {
+                            "Diff A-B" => "diff".into(),
+                            "UV - .5" => "centered".into(),
+                            "+Angle" => "plus".into(),
+                            "-Angle" => "minus".into(),
+                            "Opposite +Angle" => "oppositeplus".into(),
+                            _ => label.replace(' ', "").to_ascii_lowercase(),
+                        }
+                    },
+                    label,
+                    ty,
+                    default,
+                    components: if !output
+                        && default.split_whitespace().all(|v| v.parse::<f32>().is_ok())
+                    {
+                        match ty {
+                            "vec2" => Some(2),
+                            "vec3" => Some(3),
+                            "vec4" => Some(4),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    },
+                }
+            })
+            .collect()
+    };
+    let inputs = ports(inputs, false);
+    let outputs = ports(outputs, true);
+    let constant = id == "float" || id.ends_with("Constant");
+    let wire_input = match outputs.as_slice() {
+        [out] if !constant => inputs
+            .iter()
+            .find(|p| p.ty == out.ty && (!matches!(id, "step" | "smoothstep") || p.id == "x"))
+            .map(|p| p.id.clone()),
+        _ => None,
+    };
+    Operation {
+        id,
+        title,
+        category,
+        stage,
+        inputs,
+        outputs,
+        love: None,
+        wire_input,
+        constant,
+        pure: !matches!(
+            id,
+            "sampleTexture"
+                | "textureColor"
+                | "spriteTextureSample"
+                | "stackedSpriteSample"
+                | "fakeDepthShade"
+                | "outline2D"
+                | "maskedWaterDisplace"
+                | "chromaticAberration"
+        ),
+    }
+}
 #[rustfmt::skip]
 fn build() -> Vec<Operation> {
     let mut items = Vec::new();
-    let operation = |id: &'static str, title, category, stage, inputs: &'static str, outputs: &'static str| {
-        let ports = |spec: &'static str, output: bool| -> Vec<Port> {
-            spec.split(',').filter(|s| !s.is_empty()).map(|s| {
-                let (label, ty) = s.split_once(':').unwrap_or((s, "float"));
-                let (ty, default) = ty.split_once('=').unwrap_or((ty, match ty {
-                    "Image" => "sprite",
-                    "mat4" => "identity",
-                    _ => "0.0",
-                }));
-                Port {
-                    id: if output && !spec.contains(',') { "out".into() } else { match label {
-                        "Diff A-B" => "diff".into(),
-                        "UV - .5" => "centered".into(),
-                        "+Angle" => "plus".into(), "-Angle" => "minus".into(), "Opposite +Angle" => "oppositeplus".into(),
-                        _ => label.replace(' ', "").to_ascii_lowercase(),
-                    } },
-                    label, ty, default,
-                    components: if !output && default.split_whitespace().all(|v| v.parse::<f32>().is_ok()) {
-                        match ty { "vec2" => Some(2), "vec3" => Some(3), "vec4" => Some(4), _ => None }
-                    } else { None },
-                }
-            }).collect()
-        };
-        let inputs = ports(inputs, false);
-        let outputs = ports(outputs, true);
-        let constant = id == "float" || id.ends_with("Constant");
-        let wire_input = match outputs.as_slice() {
-            [out] if !constant => inputs.iter().find(|p| p.ty == out.ty
-                && (!matches!(id, "step" | "smoothstep") || p.id == "x")).map(|p| p.id.clone()),
-            _ => None,
-        };
-        Operation {
-            id, title, category, stage, inputs, outputs, love: None, wire_input, constant,
-            pure: !matches!(id, "sampleTexture" | "textureColor" | "spriteTextureSample" | "stackedSpriteSample" | "fakeDepthShade" | "outline2D" | "maskedWaterDisplace" | "chromaticAberration"),
-        }
-    };
     let mut add = |id, title, category, stage, inputs, outputs| items.push(operation(id, title, category, stage, inputs, outputs));
     // Each input has a stable name, an optional type and a scalar default
     // (broadcast or space-separated lanes for vectors). Pixel and vertex inputs bind by signature.

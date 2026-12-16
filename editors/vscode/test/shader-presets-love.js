@@ -1,47 +1,83 @@
 "use strict";
 
-// Run with TUA_LOVE_BIN pointing at stock LÖVE. This requires a graphics host.
+// Generate real editor patches, reopen from disk and compare rendered pixels.
+// Run from the repository root after cargo build -p tua-cli.
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { presets } = require("../src/shader-graph/presets");
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-presets-"));
-try {
-  for (const { id, source } of presets) fs.writeFileSync(path.join(dir, id + ".glsl"), source);
-  fs.writeFileSync(path.join(dir, "main.lua"), `
-function love.load()
-    local failures = 0
-    local count = 0
-    for _, file in ipairs(love.filesystem.getDirectoryItems("")) do
-        if file:match("%.glsl$") then
-            count = count + 1
-            local ok, err = pcall(function()
-                local source = assert(love.filesystem.read(file))
-                for _, mobile in ipairs({false, true}) do
-                    local valid, message = love.graphics.validateShader(mobile, source)
-                    assert(valid, message)
-                end
-                local shader = love.graphics.newShader(source)
-                if shader:hasUniform("time") then shader:send("time", 0.42) end
-                love.graphics.setShader(shader)
-                love.graphics.rectangle("fill", 0, 0, 32, 32)
-                love.graphics.flushBatch()
-                love.graphics.setShader()
-            end)
-            if not ok then
-                failures = failures + 1
-                print(file, err)
-            end
-        end
-    end
-    print("LÖVE presets", count, "failed", failures)
-    love.event.quit(count == ${presets.length} and failures == 0 and 0 or 1)
-end
-`);
-  const run = spawnSync(process.env.TUA_LOVE_BIN || "love", [dir], { stdio: "inherit", timeout: 60000 });
-  if (run.error) throw run.error;
-  process.exitCode = run.status ?? 1;
-} finally {
-  fs.rmSync(dir, { recursive: true, force: true });
+const { LspClient, pathToFileURL } = require("../scripts/lsp-profile-common");
+
+async function run() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-presets-"));
+  const client = new LspClient(path.resolve(process.argv[2] || "target/debug/tua"), root);
+  const fixture = fs.readFileSync(path.join(__dirname, "shader-presets/layer.glsl"), "utf8");
+  let version = 0;
+  async function open(file, text, includeOperations = false) {
+    const name = path.join(root, file);
+    fs.writeFileSync(name, text);
+    const textDocument = { uri: pathToFileURL(name).href };
+    client.notify("textDocument/didOpen", { textDocument: { ...textDocument,
+      version: ++version, languageId: "glsl", text: fs.readFileSync(name, "utf8") } });
+    const params = { textDocument, documentVersion: version };
+    const graph = await client.request("tua/shaderGraph", { ...params, includeOperations });
+    assert(!graph.incomplete && !graph.truncated, file);
+    return { ...graph,
+      edit: change => client.request("tua/shaderGraphEdit", { ...params, ...change }),
+      close: () => client.notify("textDocument/didClose", { textDocument }) };
+  }
+  try {
+    fs.writeFileSync(path.join(root, "tua.toml"), 'source = "."\n');
+    await client.start();
+    await client.request("initialize", { rootUri: pathToFileURL(root).href, capabilities: {} });
+    client.notify("initialized", {});
+    const initial = await open("fixture.glsl", fixture, true);
+    const { templates } = initial;
+    initial.close();
+    const inventory = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
+      .split(/\r?\n/).filter(row => /^P\d+,M7,/.test(row));
+    const ids = [];
+    for (const { op, source, symbol, helper } of templates) {
+      const id = op.id.slice(7);
+      ids.push(id);
+      const row = inventory.find(row => row.split(",")[5] === op.title);
+      assert(row, id);
+      assert.equal(source.includes("extern number time;"), /,Both animated,|,Feather animated only,/.test(row), id);
+      const graph = await open("fixture.glsl", fixture);
+      const full = await graph.edit({ action: "replacePreset", preset: op.id });
+      assert.equal(full.oldText, fixture);
+      assert.equal(full.newText, source);
+      const vertex = op.stage === "vertex";
+      const sample = graph.nodes.find(n => n.builtin?.title === "Texel");
+      const patch = await graph.edit({ action: vertex ? "insertStage" : "wrapPreset", preset: op.id, node: sample.id });
+      graph.close();
+      const layered = vertex ? fixture + patch.newText : fixture.replace(patch.oldText, () => patch.newText);
+      assert(layered.includes("/* retained */"));
+      assert.equal(layered.split(helper).length, 2);
+      for (const [suffix, text] of [["", source], ["-layer", layered]]) {
+        const saved = await open(id + suffix + ".glsl", text);
+        const definition = saved.nodes.findIndex(n => n.function?.name === symbol);
+        assert(definition >= 0 && saved.nodes.some(n => n.callee === definition), id);
+        assert.deepEqual(saved.nodes[definition].function.inputs, op.inputs.map(p => p.label));
+        saved.close();
+      }
+    }
+    assert.equal(new Set(ids).size, 5);
+    fs.writeFileSync(path.join(root, "ids.txt"), ids.join("\n"));
+    for (const file of ["main.lua", "reference.lua"]) {
+      fs.copyFileSync(path.join(__dirname, "shader-presets", file), path.join(root, file));
+    }
+    const result = spawnSync(process.env.TUA_LOVE_BIN || "love", [root], { stdio: "inherit", timeout: 90000 });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, "preset image comparisons");
+  } finally {
+    client.child?.kill();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
+
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

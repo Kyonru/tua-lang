@@ -1,4 +1,5 @@
 //! Resolve a bounded DAG against one snapshot, then return a single text patch.
+use super::templates;
 use super::{
     catalog::Operation, operations, sockets, wires, GraphNode, ShaderGraph, ShaderPatch, Socket,
 };
@@ -393,6 +394,7 @@ impl Planner<'_> {
             let op = operations()
                 .iter()
                 .find(|op| op.id == draft.operation)
+                .or_else(|| templates::operation(&draft.operation))
                 .ok_or("Unknown shader operation.")?;
             let output = op
                 .outputs
@@ -531,6 +533,13 @@ impl Planner<'_> {
                 }
             } else {
                 match input.default {
+                    "time" | "noiseTexture" if op.id.starts_with("sample:") => templates::bind(
+                        self.source,
+                        self.graph,
+                        self.owner.unwrap(),
+                        input,
+                        &mut self.definitions,
+                    )?,
                     "sprite" | "position" => inputs[1].clone(),
                     "matrix" => inputs[0].clone(),
                     "black" => "vec4(0.0, 0.0, 0.0, 1.0)".into(),
@@ -562,6 +571,16 @@ impl Planner<'_> {
             args.push(value);
         }
         let before = owner.map_or(self.source.len(), |n| n.bytes.start);
+        if let Some(template) = templates::find(op.id) {
+            template.install(
+                self.source,
+                self.graph,
+                before,
+                &mut self.names,
+                &mut self.definitions,
+            )?;
+            return Ok(format!("{}({})", template.symbol, args.join(", ")));
+        }
         if let Some(name) = self
             .definitions
             .resolve(op.id, self.graph, before, &mut self.names)?
@@ -748,6 +767,7 @@ fn plan<'a>(
                     operations()
                         .iter()
                         .find(|op| op.id == d.operation && op.stage != "any")
+                        .or_else(|| templates::operation(&d.operation))
                 })
                 .map(|op| op.stage)
                 .next();

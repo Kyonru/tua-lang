@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Share typed shader preset recipes between standalone GLSL and layered calls. Wave now bends both axes, Posterize floors steps, and Hit Flash accepts RGBA.
+
 - Try the animated `love build --eclipse` example and edit the moon radius in Shader Graph.
 
 - Combine signed distances with independent union, intersection and A-minus-B outputs on hard and smooth Boolean nodes.

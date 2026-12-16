@@ -163,6 +163,16 @@ pub(super) struct Definitions {
 }
 
 impl Definitions {
+    pub fn dependency_id(name: &str) -> Option<&'static str> {
+        RECIPES
+            .iter()
+            .find_map(|(id, r)| (r.name == name).then_some(*id))
+    }
+
+    pub fn remember(&mut self, id: &'static str, name: &str) {
+        self.names.insert(id, name.to_owned());
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.names.values().any(|n| n == name)
     }
