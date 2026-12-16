@@ -28,7 +28,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse } = await pointerTools(view);
   const activate = async (selector, key) => {
     await run(`const el = document.querySelector(${JSON.stringify(selector)});
       if (!el) throw Error("Missing " + ${JSON.stringify(selector)});
@@ -53,7 +53,15 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
     await waitFor(() => vscode.window.activeTextEditor?.document === doc, "active shader document");
-    await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "editor focus");
+    // CDP keeps the webview focused even when the active editor changes.
+    // Click the actual shader editor before dispatching the workbench command.
+    const [x, y] = await waitFor(() => browser.evaluate(`(() => {
+      const editor = document.activeElement?.closest(".monaco-editor");
+      const box = editor?.querySelector(".view-lines")?.getBoundingClientRect();
+      return box && [box.left + 10, box.top + 10];
+    })()`), "text editor focus");
+    await mouse("mousePressed", x, y, true);
+    await mouse("mouseReleased", x, y, false);
     await frames();
     await vscode.commands.executeCommand(command);
     await waitFor(async () => doc.getText() === expected && await has('.node[data-label="' + label + '"]'), command + " " + label);
