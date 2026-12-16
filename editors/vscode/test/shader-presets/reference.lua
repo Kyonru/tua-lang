@@ -134,4 +134,103 @@ ref["texture-strength"] = function(u, v, t, sample)
     return {c[1] * 1.45, c[2] * 1.45, c[3] * 1.45, c[4]^2.8}
 end
 
+-- Adjacent fragments in a 2x2 quad share the same finite differences.
+local function footprint(field, u, v, w, h)
+    local dx = (floor(u * w) % 2 == 0 and 1 or -1) / w
+    local dy = (floor(v * h) % 2 == 0 and 1 or -1) / h
+    local d = field(u, v)
+    return d, math.max(1e-7, abs(d - field(u + dx, v)) + abs(d - field(u, v + dy)))
+end
+local function fill(field, u, v, w, h)
+    local d, width = footprint(field, u, v, w, h)
+    return clamp(0.5 - d / width)
+end
+local function box(x, y, halfWidth, halfHeight, corner)
+    local a, b = abs(x) - halfWidth, abs(y) - halfHeight
+    if a < 0 and b < 0 then return math.max(a, b) - corner end
+    return length(math.max(0, a), math.max(0, b)) - corner
+end
+ref["alpha-composite"] = function(u, v, t, sample, w, h)
+    local function disk(x, y) return length(x - 0.43, y - 0.5) - 0.32 end
+    local function rect(x, y) return box(x - 0.58, y - 0.5, 0.26, 0.26, 0.03) end
+    local a = fill(disk, u, v, w, h)
+    local b = fill(rect, u, v, w, h)
+    return over({0.28, 0.6, 0.94, 0.62 * a}, {0.85, 0.12, 0.39, 0.62 * b})
+end
+ref["lab-complementary"] = function(u, v, t, sample)
+    -- Reflect X and Z about Y in D65 Lab's cube-root space.
+    local function curve(x)
+        return x > (6/29)^3 and x^(1/3) or x * (29/6)^2 / 3 + 4/29
+    end
+    local function inverse(x)
+        return x > 6/29 and x^3 or (x - 4/29) * 3 * (6/29)^2
+    end
+    local c = sample(u, v)
+    local r, g, b = unpack(c)
+    local x = (0.4124564*r + 0.3575761*g + 0.1804375*b) / 0.95047
+    local y = 0.2126729*r + 0.7151522*g + 0.072175*b
+    local z = (0.0193339*r + 0.119192*g + 0.9503041*b) / 1.08883
+    x = 0.95047 * inverse(2 * curve(y) - curve(x))
+    z = 1.08883 * inverse(2 * curve(y) - curve(z))
+    return flash(c, {
+        clamp(3.2404542*x - 1.5371385*y - 0.4985314*z),
+        clamp(-0.969266*x + 1.8760108*y + 0.041556*z),
+        clamp(0.0556434*x - 0.2040259*y + 1.0572252*z)
+    }, 0.45)
+end
+ref["pixel-perfect-circle"] = function(u, v, t, sample, w, h)
+    local x, y = u - 0.5, v - 0.5
+    local dx, dy = 0.5 / w, 0.5 / h
+    local vertical = (length(x - dx, y) < 0.34) ~= (length(x + dx, y) < 0.34)
+    local horizontal = (length(x, y - dy) < 0.34) ~= (length(x, y + dy) < 0.34)
+    return flash(sample(u, v), {0.1, 0.95, 1}, (vertical or horizontal) and 1 or 0)
+end
+ref["halftone-dots"] = function(u, v, t, sample, w, h)
+    local c = sample(u, v)
+    local offsets = {{0.012, 0}, {0.0095, 0.0065}, {0.006, 0.0105}}
+    for i = 1, 3 do
+        local level = clamp(floor(4 * ((c[i] - 0.5) * 1.45 + 0.5)) / 4)
+        local a, b = unpack(offsets[i])
+        local period = length(a, b)
+        local x, y = rotate(u, v, -math.atan2(b, a))
+        local r = length(frac((x - 0.5) / period + 0.5) - 0.5, frac((y - 0.5) / period + 0.5) - 0.5)
+        local width = math.max(a/w + b/h, b/w + a/h) / period^2
+        local dot = smooth(0.5 + (r - sqrt((1 - level) / 3.12)) / width)
+        c[i] = (level == 0 or level == 1) and level or mix(dot, level, smooth(2 * width - 1))
+    end
+    flash(c, {1, 0.88, 0.62}, 0.16)
+    local shade = 1 - 0.28 * smooth((length(u - 0.5, v - 0.5) - 0.42) / 0.287)
+    return {c[1] * shade, c[2] * shade, c[3] * shade, c[4]}
+end
+
+local function clipped(field)
+    return function(u, v, t, sample, w, h)
+        local c = sample(u, v)
+        c[4] = c[4] * fill(field, u, v, w, h)
+        return c
+    end
+end
+ref["sdf-circle-mask"] = clipped(function(x, y) return length(x - 0.5, y - 0.5) - 0.42 end)
+ref["sdf-rounded-rectangle"] = clipped(function(x, y) return box(x - 0.5, y - 0.5, 0.29, 0.18, 0.06) end)
+ref["sdf-ring-glow"] = function(u, v, t, sample, w, h)
+    local function circle(x, y) return length(x - 0.5, y - 0.5) end
+    local d, width = footprint(circle, u, v, w, h)
+    local covered = math.max(0, math.min(0.42, d + width/2) - math.max(0.34, d - width/2))
+    return flash(sample(u, v), {0.2, 0.9, 1}, covered / width)
+end
+ref["sdf-hex-badge"] = clipped(function(u, v)
+    -- Fold one quadrant onto the nearest edge segment of a regular hexagon.
+    local x, y = abs(u - 0.5), abs(v - 0.5)
+    local s = sqrt(3)
+    if y > x / s then x, y = x/2 + y*s/2, abs(x*s/2 - y/2) end
+    if y > 0.28 / s then return length(x - 0.28, y - 0.28 / s) end
+    return x - 0.28
+end)
+ref["sdf-crescent"] = function(u, v, t, sample, w, h)
+    local function cut(x, y)
+        return math.max(length(x - 0.45, y - 0.5) - 0.38, 0.3 - length(x - 0.6, y - 0.5))
+    end
+    return {0.9, 0.8, 0.2, fill(cut, u, v, w, h)}
+end
+
 return ref

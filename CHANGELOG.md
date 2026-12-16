@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Build layered color, CIELAB, print, one-pixel circle and signed-distance presets from reusable graph operations.
+
 - Add screen-relative effects, typed UV controls and a Vertex Wave preset with a pass-through pixel stage.
 
 - Share typed shader preset recipes between standalone GLSL and layered calls. Wave now bends both axes, Posterize floors steps, and Hit Flash accepts RGBA.

@@ -111,7 +111,8 @@ local function check(id)
         end
         return
     end
-    for _, w in ipairs({32, 64}) do
+    local widths = id == "halftone-dots" and {32, 64, 256} or {32, 64}
+    for _, w in ipairs(widths) do
         local h = w / 2
         local canvas = love.graphics.newCanvas(w, h)
         for _, time in ipairs({0, 2}) do

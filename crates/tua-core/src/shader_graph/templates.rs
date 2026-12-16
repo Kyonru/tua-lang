@@ -372,5 +372,52 @@ return tuaHitFlash(Texel(tex, uv), glowColor, rim);"#),
             "point:vec4=position,clockTime:float=time,amplitude:float=12.0,frequency:float=0.035",
             r#"vec2 phase = (point.yx + clockTime * 60.0) * frequency;
 return point + vec4(sin(phase.x), cos(phase.y), 0.0, 0.0) * amplitude;"#),
+        template("sample:alpha-composite", "Alpha Composite", "Composite", "Composite a masked circle over a rounded rectangle.",
+            "tex:Image,uv:vec2=uv,colorA:vec4=0.28 0.6 0.94 0.62,colorB:vec4=0.85 0.12 0.39 0.62,mode:float=0.0",
+            r#"float a = tuaSDFCircle(uv, vec2(0.43, 0.5), 0.32);
+float b = tuaSDFRect(uv, vec2(0.58, 0.5), 0.52, 0.52, 0.03);
+vec4 front = tuaOpacity2D(colorA, tuaSDFSample(a, 0.0));
+vec4 back = tuaOpacity2D(colorB, tuaSDFSample(b, 0.0));
+return tuaCompositeAlpha(front, back, mode);"#),
+        template("sample:lab-complementary", "Lab Complementary", "Color", "Mix with the opposite CIELAB color at fixed lightness.",
+            "tex:Image,uv:vec2=uv,strength:float=0.45",
+            r#"vec4 base = Texel(tex, uv);
+return tuaHitFlash(base, tuaLabComplementary(base), strength);"#),
+        template("sample:pixel-perfect-circle", "Pixel Perfect Circle", "Pixel Perfect", "Draw a colored one-pixel outline.",
+            "tex:Image,uv:vec2=uv,center:vec2=0.5 0.5,radius:float=0.34,circleColor:vec4=0.1 0.95 1.0 1.0",
+            r#"float mask = tuaPixelCircle(uv, center, radius);
+return tuaHitFlash(Texel(tex, uv), circleColor, mask);"#),
+        template("sample:halftone-dots", "Halftone Dots", "Halftone", "Layer three angled dot screens with paper and vignette.",
+            "tex:Image,uv:vec2=uv,contrast:float=1.45,levels:float=4.0,scale:float=1.0,mode:float=0.0,paperMix:float=0.16",
+            r#"vec4 base = tuaContrast(Texel(tex, uv), contrast);
+vec4 ink = tuaPosterizeColor(base, levels);
+vec4 dots = tuaHalftoneColor(ink, uv, vec2(0.012, 0.0), vec2(0.0095, 0.0065), vec2(0.006, 0.0105), scale, mode);
+vec4 paper = tuaHitFlash(dots, vec4(1.0, 0.88, 0.62, 1.0), paperMix);
+return tuaVignette(paper, uv, 0.28, 0.42);"#),
+        template("sample:sdf-circle-mask", "SDF Circle Mask", "SDF", "Clip alpha to a movable circle.",
+            "tex:Image,uv:vec2=uv,center:vec2=0.5 0.5,radius:float=0.42",
+            r#"float d = tuaSDFCircle(uv, center, radius);
+return tuaOpacity2D(Texel(tex, uv), tuaSDFSample(d, 0.0));"#),
+        template("sample:sdf-rounded-rectangle", "SDF Rounded Rectangle", "SDF", "Clip alpha to a rounded box.",
+            "tex:Image,uv:vec2=uv,center:vec2=0.5 0.5,width:float=0.58,height:float=0.36,corner:float=0.06",
+            r#"float d = tuaSDFRect(uv, center, width, height, corner);
+return tuaOpacity2D(Texel(tex, uv), tuaSDFSample(d, 0.0));"#),
+        template("sample:sdf-ring-glow", "SDF Ring Glow", "SDF", "Tint the strip between two signed distances.",
+            "tex:Image,uv:vec2=uv,center:vec2=0.5 0.5,radius:float=0.38,low:float=-0.04,high:float=0.04,glowColor:vec4=0.2 0.9 1.0 1.0",
+            r#"float d = tuaSDFCircle(uv, center, radius);
+return tuaHitFlash(Texel(tex, uv), glowColor, tuaSDFSampleStrip(d, low, high));"#),
+        template("sample:sdf-hex-badge", "SDF Hex Badge", "SDF", "Rotate a polygon in degrees and adjust its sides.",
+            "tex:Image,uv:vec2=uv,center:vec2=0.5 0.5,radius:float=0.28,sides:float=6.0,rotation:float=0.0,corner:float=0.0",
+            r#"vec2 p = tuaRotateUV(uv - center + 0.5, -radians(rotation));
+float d = tuaSDFPolygon(p, vec2(0.5), radius, sides, corner);
+return tuaOpacity2D(Texel(tex, uv), tuaSDFSample(d, 0.0));"#),
+        template("sample:sdf-crescent", "SDF Crescent", "SDF", "Cut one movable circle out of another and fill the crescent.",
+            "tex:Image,uv:vec2=uv,centerA:vec2=0.45 0.5,centerB:vec2=0.6 0.5,radiusA:float=0.38,radiusB:float=0.3,fillColor:vec4=0.9 0.8 0.2 1.0",
+            r#"float a = tuaSDFCircle(uv, centerA, radiusA);
+float b = tuaSDFCircle(uv, centerB, radiusB);
+float overlap;
+float difference;
+float merged = tuaSDFBoolean(a, b, overlap, difference);
+return tuaOpacity2D(fillColor, tuaSDFSample(difference, 0.0));"#),
     ]
 }
