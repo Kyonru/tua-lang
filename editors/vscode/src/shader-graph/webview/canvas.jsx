@@ -11,7 +11,7 @@ import { frameIds, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
-import { DraftCard, CodeCard, socketProps, ResultName } from "./canvas-cards.jsx";
+import { CardTitle, DraftCard, CodeCard, socketProps, ResultName } from "./canvas-cards.jsx";
 
 const palette = { Vector: "#60a5fa", Texture: "#38bdf8", Extern: "#24b7bc", Uniform: "#24b7bc", Subgraph: "#14b8a6", Input: "#3b82f6", Math: "#f97316", Function: "#a855f7", Macro: "#eab308", Output: "#ef4444", Source: "#71717a" };
 
@@ -70,7 +70,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     style={{ "--accent": palette[category] }} data-glsl={type} data-node={node.id} data-kind={node.kind}
     data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
-    aria-label={(data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
+    aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
     title={node.label}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
@@ -104,7 +104,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         onClick={event => { event.stopPropagation(); actions.openFunction(node.callee, node); }}>Open ↗</button>
         : <span>L{line}</span>}
     </div>
-    <strong>{title}{collapsed ? " ▸" : ""}</strong>
+    <CardTitle node={node} actions={actions} title={title} collapsed={collapsed} />
     {node.numeric && <ValueField key={documentVersion} node={node} actions={actions} version={documentVersion} />}
     {boolean && <select className="nodrag nopan scalar" aria-label={"Boolean on line " + line}
       value={node.label} onChange={event => actions.replace(node.id, event.currentTarget.value, documentVersion)}

@@ -146,6 +146,11 @@ Click the magnifying glass beside **Fit** or press **Cmd/Ctrl+F** to find
 existing cards. Try `Wave` in `astronaut.glsl` and press Enter or Shift+Enter
 to cycle between the sky and reflection. Click a result to select it,
 choose **Source** to open the call, or press Escape to restore the view.
+In **Inspector → Node details**, save a custom label and description for a
+card. Click its speech bubble to read the note. Find works with both the
+custom label and original operation. Project notes live in the optional
+`.tuashader` layout and leave GLSL unchanged.
+
 The default graph shows local names and types on cards. For example,
 `float b = cos(y);` appears as **Cosine** with **b · float** above it.
 Choose **Start fragment** in an empty shader. Wire **Texture Coords** to

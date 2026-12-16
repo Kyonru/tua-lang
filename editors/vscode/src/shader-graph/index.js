@@ -1,6 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
+const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
@@ -489,7 +490,7 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, undefined, [id]);
       return;
     }
-    if (["place", "moveDraft", "editDraft", "nameDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
+    if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
       const focus = message.type === "wireDraft"
@@ -679,13 +680,17 @@ class ShaderGraphDocument {
     await this.layoutReady;
     const shared = this.location && vscode.workspace.isTrusted;
     const parameter = node.uniform || (node.kind === "parameter_declaration" && node.socket);
-    if (!node.key || (!shared && !parameter) || (message.placeParameter && !parameter)) return;
+    const annotate = message.details !== undefined;
+    if (annotate && !node.detailKey) return;
+    if (!annotate && (!node.key || (!shared && !parameter) || (message.placeParameter && !parameter))) return;
     const { x, y, collapsed } = message;
     this.write = this.write.catch(() => {}).then(async () => {
-      // Loose files can place parameters for the open document's lifetime.
+      // Loose files keep placements and notes for the open document's lifetime.
       const layout = shared ? migrateKeys(await readLayout(this.location), this.layoutAliases) : this.layout;
       if (message.documentVersion !== this.document.version) return;
-      if (typeof collapsed === "boolean") {
+      if (annotate) {
+        updateDetails(layout, node.detailKey, message);
+      } else if (typeof collapsed === "boolean") {
         const groups = new Set(layout.collapsed);
         if (collapsed) groups.add(node.key);
         else groups.delete(node.key);

@@ -975,7 +975,8 @@ Cards, sockets and wires use the [value colors](shaders.md#connect-typed-sockets
 for the type reported by the graph. A component of a vector uses the scalar color.
 [Find in Graph](shaders.md#find-a-node-in-the-graph) uses the current
 projection, draft cards and the snapshot's source ranges. Each split has
-its own search and camera. Pending text edits invalidate the results before
+its own search and camera. Shader Graph reads display labels and descriptions
+from optional layout metadata and includes them in the local search index. Pending text edits invalidate the results before
 a fresh snapshot arrives.
 The editor [traces connections](shaders.md#trace-a-connection) using the wires
 shown in the current view, including drafts and connected Code Previews.

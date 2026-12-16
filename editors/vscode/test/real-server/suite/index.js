@@ -22,6 +22,7 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
+  if (selectedSuite === "shader-notes") return require("./shader-notes")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-find") return require("./shader-find")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-authoring") return require("./shader-astronaut")(fixtures, require("./shader-graph"));
   assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "shader-graph", "intelligence"].includes(selectedSuite), "unsupported real-server suite");

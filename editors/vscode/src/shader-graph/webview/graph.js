@@ -689,10 +689,10 @@ const canvas = createCanvas(graph, {
   },
   report,
   movePreview(position) { if (code) code.position = position; },
-  inspect(node) {
-    select(node);
+  inspect(node, note = false) {
+    select(node, "inline");
     showInspector(true);
-    focusInspector();
+    focusInspector(note);
   },
   values(node, values, version) {
     if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
@@ -799,9 +799,10 @@ actionsMenu.onkeydown = event => {
   }
 };
 
-function focusInspector() {
+function focusInspector(note = false) {
   parameters.show(false);
-  const target = inspector.querySelector("textarea, input") || inspector.querySelector("#inspector-body button");
+  const target = note ? inspector.querySelector(".inspect-notes textarea")
+    : inspector.querySelector("textarea:not(.detail-field), input:not(.detail-field)") || inspector.querySelector("#inspector-body button");
   const group = target?.closest("details");
   if (group) group.open = true;
   target?.focus();
@@ -868,6 +869,7 @@ window.addEventListener("message", ({ data }) => {
       break;
     case "snapshot": {
       const stale = data.documentVersion !== controls.documentVersion && document.activeElement.matches(".scalar");
+      const sameSource = data.documentVersion === controls.documentVersion;
       Object.assign(controls, data);
       require("./values").derive(controls);
       parameters.refresh();
@@ -875,7 +877,7 @@ window.addEventListener("message", ({ data }) => {
       if (code?.pin && !data.incomplete && !resolvePin(code.pin, data.nodes)) code.pin = { lost: true };
       pending = false;
       updatePresets();
-      draft = undefined;
+      if (!sameSource) draft = undefined;
       render(data.reveal, false, data.placedParameter);
       showApplied();
       if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
@@ -945,7 +947,8 @@ window.addEventListener("message", ({ data }) => {
       if (data.id === selected?.id && data.documentVersion === controls.documentVersion && !pending) {
         const active = inspector.contains(document.activeElement);
         if (!active || draft === undefined) {
-          const returnFocus = active && document.activeElement.closest("#inspector-body");
+          const returnFocus = active && document.activeElement.closest("#inspector-body")
+            && !document.activeElement.closest(".inspect-notes");
           draft = { original: data.text, text: data.text };
           renderInspector();
           if (returnFocus) focusInspector();

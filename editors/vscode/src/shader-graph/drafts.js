@@ -1,5 +1,6 @@
 "use strict";
 
+const { cleanDetails } = require("./node-details");
 const { draftConstraints, stageMatches, insertionMatches } = require("./draft-constraints");
 
 // View-only cards live for the shared TextDocument's lifetime. The server
@@ -104,6 +105,12 @@ class Drafts {
       case "moveDraft":
         card.position = point(message);
         break;
+      case "annotateDraft": {
+        const next = cleanDetails(message.details);
+        if (!next) throw Error("Invalid node details.");
+        card.annotation = next.label || next.description ? next : undefined;
+        break;
+      }
       case "nameDraft": {
         const name = message.text;
         if (typeof name !== "string" || name && !/^[A-Za-z_]\w{0,95}$/.test(name)) throw Error("Enter a GLSL result name.");

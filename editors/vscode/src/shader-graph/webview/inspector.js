@@ -1,6 +1,7 @@
 "use strict";
 
 const { draftValue, displayValue } = require("../drafts");
+const { labelLimit, descriptionLimit } = require("../node-details");
 const { cardType } = require("./value-types");
 const { selectionGlyph } = require("./palette");
 
@@ -51,9 +52,10 @@ function selection(entry, actions, pending) {
     const kind = actions.labelFor(node);
     name = kind[0].toUpperCase() + kind.slice(1);
   }
-  const heading = make("h3", name);
+  const heading = make("h3", node.annotation?.label || name);
   heading.title = name;
   const meta = make("div", undefined, "inspect-meta");
+  if (node.annotation?.label) meta.append(make("span", name));
   meta.append(make("span", entry.resultLabel || family || category));
   if (node.op) {
     meta.append(make("span", node.op.stage === "any" ? "Draft" : node.op.stage + " draft"));
@@ -347,6 +349,51 @@ function presetSection(node, graph, actions) {
   return section("Preset controls", ...rows, reset);
 }
 
+function nodeNotes(entry, controls, actions) {
+  const { node } = entry;
+  const previous = node.annotation;
+  const label = make("input", undefined, "detail-field");
+  label.placeholder = entry.title || node.label;
+  label.maxLength = labelLimit;
+  label.value = previous?.label || "";
+  const description = make("textarea", undefined, "detail-field");
+  description.placeholder = "What does this node do?";
+  description.rows = 2;
+  description.maxLength = descriptionLimit;
+  description.value = previous?.description || "";
+  const labelRow = make("label", "Display label");
+  const descriptionRow = make("label", "Description");
+  labelRow.append(label);
+  descriptionRow.append(description);
+  const save = button("Save details", () => {
+    const details = { label: label.value, description: description.value };
+    if (node.op) actions.change("annotateDraft", { details });
+    else actions.send("layout", { previous, details });
+  });
+  const group = section("Node details", labelRow, descriptionRow, save);
+  group.className = "inspect-notes";
+  group.firstChild.append(make("code", node.op ? "Draft only" : controls.canSaveLayout ? "Layout only" : "Session only"));
+  function reset() {
+    label.value = previous?.label || "";
+    description.value = previous?.description || "";
+    update();
+  }
+  function update() {
+    save.disabled = label.value === (previous?.label || "") && description.value === (previous?.description || "");
+  }
+  group.oninput = update;
+  group.onkeydown = event => {
+    if (event.isComposing || !event.target.matches(".detail-field")) return;
+    if (event.key === "Escape") reset();
+    else if (event.key === "Enter" && (event.target === label || event.ctrlKey || event.metaKey)) save.click();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  update();
+  return group;
+}
+
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
   if (!entry) {
@@ -358,8 +405,24 @@ function drawInspector(entry, controls, draft, pending, actions) {
   body.dataset.node = node.id;
   const items = [selection(entry, actions, pending)];
   const canConnect = !pending && !controls.incomplete && !controls.truncated;
+  // A selection reply or another split's layout change can arrive while
+  // typing. Keep the fields and their caret only for the same revision.
+  const active = document.activeElement;
+  function mount() {
+    body.replaceChildren(...items);
+    if (active.isConnected && body.contains(active)) active.focus({ preventScroll: true });
+  }
+  if (!pending && (node.detailKey || node.op)) {
+    const identity = JSON.stringify([controls.documentVersion, node.id, node.detailKey, node.revision,
+      node.annotation, controls.canSaveLayout]);
+    const old = body.querySelector(".inspect-notes");
+    const notes = old?.dataset.identity === identity ? old : nodeNotes(entry, controls, actions);
+    notes.dataset.identity = identity;
+    items.push(notes);
+  }
   if (node.op) {
-    body.replaceChildren(...items, ...draftSections(node, controls.documentVersion, pending, canConnect, actions));
+    items.push(...draftSections(node, controls.documentVersion, pending, canConnect, actions));
+    mount();
     return;
   }
   if (canConnect && node.preset) items.push(presetSection(node, controls, actions));
@@ -406,7 +469,7 @@ function drawInspector(entry, controls, draft, pending, actions) {
     if (ports) items.push(ports);
   }
   if (!pending && controls.canSaveLayout && node.key) items.push(layoutSection(node, controls, actions.send));
-  body.replaceChildren(...items);
+  mount();
 }
 
 module.exports = { drawInspector, make };

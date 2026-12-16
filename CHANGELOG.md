@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Label Shader Graph cards and add searchable descriptions in the Inspector.
+  Click a card’s speech bubble to open its note. Project notes are saved in
+  the optional graph layout and leave shader source unchanged.
+
 - Find existing Shader Graph cards with Cmd/Ctrl+F. Cycle through matches,
   open their GLSL ranges, or press Escape to restore the previous view.
 

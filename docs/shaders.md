@@ -191,7 +191,8 @@ restores GLSL, including the copied chain in the example above.
 
 With the graph focused, press **Cmd+F** on macOS or **Ctrl+F** on Windows
 and Linux, or click the magnifying glass next to **Fit**. Search the cards
-in the current view by operation, result name, parameter or GLSL expression.
+in the current view by operation, result name, parameter, display label,
+description or GLSL expression.
 This includes drafts and offscreen cards. The palette (**Shift+A**) is for
 adding nodes. Switch back to **All GLSL** to leave a focused subgraph.
 
@@ -241,7 +242,22 @@ the original invocation and the replacement, then choose **Inline** to apply
 one undoable edit. Tua requires equivalent preprocessed tokens across LÖVE
 stages and targets. When it cannot establish equivalence, the graph shows why.
 
-Node positions and collapsed groups can be shared in
+### Label and describe a node
+
+Select a card, open **Inspector → Node details**, then enter a **Display
+label** or **Description** and choose **Save details**. Try naming the
+astronaut shader’s subtraction `Sprite offset`. Its result stays `p` in
+GLSL. The original operation remains visible in the Inspector and searchable
+in the graph. Click the speech bubble on a card to open its description.
+Clear a field and save to remove it. Escape cancels unsaved changes.
+
+Labels and descriptions are plain text shared by graph views. They do not
+edit the shader or add GLSL comments. A draft keeps its details until it is
+connected or discarded. **Session only** indicates an open graph without
+writable project layout. Tua skips details on ambiguous cards, and structural
+changes can leave saved details unmatched.
+
+Node positions, collapsed groups, labels and descriptions can be shared in
 `shader-graphs/<source-relative-path>.tuashader`. Pan and zoom are stored in your
 VS Code workspace state. A missing or invalid layout file uses automatic
 placement. Game builds and packages use the saved GLSL and exclude graph

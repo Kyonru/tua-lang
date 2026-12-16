@@ -11,11 +11,12 @@ function indexCards(entries, nodes, sourceText) {
     const { node } = entry;
     const isDraft = node.kind === "draft";
     const name = entry.resultName || node.resultName || node.uniform?.name || node.wire?.name;
-    const title = entry.title || node.label;
+    const operation = entry.title || node.label;
+    const title = node.annotation?.label || operation;
     const owner = owners[entry.sourceIndex] || (isDraft ? "Draft" : "Global");
     const line = node.range?.start.line + 1;
     const label = name && name !== title ? title + " · " + name : title;
-    const names = [name, title].filter(Boolean);
+    const names = [name, title, operation].filter(Boolean);
     const aliases = entry.expanded ? [] : (entry.aliases || []).map(alias => ({
       name: normalize(alias.name), expression: normalize(alias.value.label), source: alias.node,
       label: title + "." + alias.channel.toUpperCase() + " · " + alias.name,
@@ -28,7 +29,7 @@ function indexCards(entries, nodes, sourceText) {
     return {
       id: node.id, node, label, location: isDraft ? "Draft" : owner + " · L" + line,
       aliases, names: names.map(normalize),
-      text: normalize([label, owner, expression, ...aliases.map(a => a.source.label)].join(" ")),
+      text: normalize([label, operation, node.annotation?.description, owner, expression, ...aliases.map(a => a.source.label)].join(" ")),
       expression: normalize(expression),
     };
   });

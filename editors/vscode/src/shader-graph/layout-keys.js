@@ -18,6 +18,7 @@ function syntax(kind, text) {
 function assignKeys(nodes, source, layout, aliases) {
   const counts = new Map();
   const saved = new Set([...Object.keys(layout?.positions || {}), ...(layout?.collapsed || [])]);
+  const results = new Map();
   const legacy = [];
   const oldCounts = new Map();
   for (const node of nodes) {
@@ -25,6 +26,15 @@ function assignKeys(nodes, source, layout, aliases) {
     const scope = nodes[node.parent]?.key || "";
     node.key = digest(scope, node.kind, syntax(node.kind, text));
     counts.set(node.key, (counts.get(node.key) || 0) + 1);
+    // A unique initializer can keep its note through a local rename.
+    // Include nested operations inside the initializer (compact view folds
+    // parentheses). Repeated formulas use the ordinary declaration key.
+    const parent = nodes[node.parent];
+    if (node.socket?.local != null || parent?.detailKey) {
+      const root = parent?.detailKey || nodes[node.socket.owner]?.key;
+      node.detailKey = digest(root, "note:" + node.kind, syntax(node.kind, text));
+      results.set(node.detailKey, (results.get(node.detailKey) || 0) + 1);
+    }
     if (saved.size) {
       const line = text.trimStart().split(/\r?\n/, 1)[0];
       const old = node.kind === "function_definition" ? line.split("{", 1)[0].trimEnd()
@@ -38,6 +48,10 @@ function assignKeys(nodes, source, layout, aliases) {
     if (counts.get(node.key) !== 1) node.key = undefined;
     else if (oldCounts.get(legacy[i]) === 1 && !counts.has(legacy[i])) {
       aliases.set(legacy[i], node.key);
+    }
+    if (results.get(node.detailKey) !== 1) node.detailKey = node.key;
+    if (node.detailKey && layout?.annotations?.[node.detailKey]) {
+      node.annotation = layout.annotations[node.detailKey];
     }
   });
 }

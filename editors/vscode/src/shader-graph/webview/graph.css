@@ -168,6 +168,18 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
   text-overflow: ellipsis;
   overflow: hidden;
 }
+.node strong .node-note {
+  float: right;
+  padding: 1px;
+  margin-left: 3px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+}
+.node-note svg { display: block; width: 100%; }
+.node strong .node-note:hover { background: var(--vscode-toolbar-hoverBackground); }
 .node .port, .node .out {
   position: absolute;
   display: flex;

@@ -223,6 +223,9 @@ Run `tua build` and `love build --astronaut` for the graph-authored version
 of the reflection below. Open `src/assets/astronaut.glsl` in Shader Graph.
 Press **Cmd/Ctrl+F** and search for `Wave`. Step through the two matches
 with Enter, then press Escape to return. Search for `p` and click the result.
+In **Inspector → Node details**, enter `Sprite offset` as the display label
+and `Center the astronaut before cropping` as the description. Save details,
+then click the speech bubble to see the note. The GLSL still uses `p`.
 Follow the subtraction named `p` into **Length** and the **X** and **Y**
 wires into the sprite crop. Rename `p` on that card, then undo to restore
 the original declaration and every read.

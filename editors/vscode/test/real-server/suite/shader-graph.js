@@ -980,7 +980,7 @@ async function exerciseInspector(view, wave, original) {
   assert(await run(`return !!document.querySelector("#wire-menu[open] section button")`));
   await run(`document.querySelector("#wire-menu").close()`);
   const edit = key => run(`
-    const field = document.querySelector("#inspector input");
+    const field = document.querySelector("#inspector .inspect-number input");
     field.focus();
     field.value = "0.025";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -997,14 +997,14 @@ async function exerciseInspector(view, wave, original) {
   await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo inspector edit");
   const expression = "sin(uv.y * 20.0 + time)";
   await clickNode(view, expression, "function_call");
-  await waitFor(() => run(`return document.querySelector("#inspector textarea")?.value === ${JSON.stringify(expression)}`),
+  await waitFor(() => run(`return document.querySelector("#inspector .inspect-source textarea")?.value === ${JSON.stringify(expression)}`),
     "source block follows the selected function");
   assert.equal(await run(`return document.querySelector("#inspector .palette-glyph").textContent`), "sin");
   assert(await run(`return !document.querySelector("#inspector .inspect-layout").open`), "fold state survives selection changes");
   await run(`document.querySelector("#inspector .inspect-layout summary").click()`);
   if (process.env.TUA_TEST_SOURCE_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_SOURCE_SCREENSHOT);
   await run(`
-    const field = document.querySelector("#inspector textarea");
+    const field = document.querySelector("#inspector .inspect-source textarea");
     field.focus();
     field.value = field.value.replace("sin(", "cos(");
     field.dispatchEvent(new Event("input", { bubbles: true }));

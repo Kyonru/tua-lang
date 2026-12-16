@@ -78,6 +78,20 @@ export function ResultName({ value = "", label, save }) {
     }} />;
 }
 
+export function CardTitle({ node, actions, title, collapsed }) {
+  const { label, description } = node.annotation || {};
+  return <strong title={label ? label + " · " + title : undefined}>
+    {description && <button className="nodrag node-note" title={description} aria-label="Open node description"
+      onDoubleClick={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); actions.inspect(node, true); }}>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 2.5h12v9H7L3 14v-2.5H2zM5 5.5h6M5 8.5h4" />
+      </svg>
+    </button>}
+    {label || title}{collapsed ? " ▸" : ""}
+  </strong>;
+}
+
 export function DraftCard({ data, selected, isConnectable }) {
   const { node, actions, documentVersion, index } = data;
   const { op } = node;
@@ -85,7 +99,7 @@ export function DraftCard({ data, selected, isConnectable }) {
   const from = useConnection(c => c.fromNode?.id);
   const output = useConnection(c => c.fromHandle?.id);
   return <div className="node draft" data-glsl={cardType(data)} data-node={node.id} data-label={node.label} data-kind="draft"
-    role="group" aria-label={node.label + " draft"} aria-pressed={selected} tabIndex={selected ? 0 : -1}
+    role="group" aria-label={[node.annotation?.label, node.label, "draft"].filter(Boolean).join(" ")} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     onClick={event => actions.click(node, event)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter") event.currentTarget.querySelector("input, .source")?.focus();
@@ -94,7 +108,7 @@ export function DraftCard({ data, selected, isConnectable }) {
     <div className="caption">Draft{op.stage !== "any" && " · " + op.stage}
       <button className="nodrag" aria-label="Discard draft"
         onClick={event => { event.stopPropagation(); actions.changeDraft("discard", node); }}>×</button></div>
-    <strong>{node.label}</strong>
+    <CardTitle node={node} actions={actions} title={node.label} />
     {op.inputs.map((port, i) => {
       const id = node.id + ":" + port.id;
       const link = node.links[port.id];
