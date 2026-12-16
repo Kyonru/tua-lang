@@ -444,6 +444,12 @@ to follow its result toward the pixel output.
 
 ### Connect typed sockets
 
+For a distant connection, click an output or focus it and press Enter.
+Choose **Mark output**, pan or use **Find in Graph**, then click a compatible
+input or press Space on it. The badge shows the pending connection. Click
+it or press Escape to cancel. Changing function scope, editing the source
+or losing the endpoint cancels the mark too. Direct dragging still works.
+
 Follow the color of a value from its card to the matching input. Scalar
 numbers are amber, `vec2` is green, `vec3` is blue and `vec4` is purple.
 Each socket and wire uses the type it carries. For example, **UV** has a

@@ -12,6 +12,31 @@ const { operations, draftNode, draftHeight, wirePosition, trackRange, resolvePin
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
+let marked;
+const markButton = document.createElement("button");
+markButton.id = "marked-output";
+markButton.hidden = true;
+markButton.onclick = clearMark;
+document.getElementById("viewport").append(markButton);
+
+function clearMark() {
+  marked = undefined;
+  markButton.hidden = true;
+}
+
+function markOutput(output) {
+  if (sockets.outputs.get(output.owner + ":" + output.port.id) !== output || pending) return;
+  marked = { owner: output.owner, port: output.port.id, from: output.node.id,
+    version: controls.documentVersion, epoch: controls.epoch };
+  markButton.textContent = output.name + " → Choose an input · Esc ×";
+  markButton.title = "Cancel connection from " + output.name;
+  markButton.hidden = false;
+  report("Output marked. Choose a matching input or press Escape to cancel.");
+}
+
+window.addEventListener("keydown", event => {
+  if (marked && event.key === "Escape") clearMark();
+}, true);
 const inspector = document.getElementById("inspector");
 const { drawInspector, make } = require("./inspector");
 const status = document.getElementById("status");
@@ -476,6 +501,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   const previousScope = controls.scope;
   updateScope(reveal);
   if (changingScope || previousScope !== controls.scope) {
+    clearMark();
     canvas.endIsolation(false);
     canvas.forgetView();
   }
@@ -500,6 +526,8 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   projection.frames = [...(controls.layout.frames || []), ...draftFrames];
   entries = projection.nodes.map(item => item.data);
   sockets = endpoints(entries, controls.nodes, controls.documentVersion);
+  if (marked && (marked.version !== controls.documentVersion || marked.epoch !== controls.epoch
+      || sockets.outputs.get(marked.owner + ":" + marked.port)?.node.id !== marked.from)) clearMark();
   const shown = new Set(projection.nodes.map(n => n.id));
   // Draft links keep their authored initializer ID even when Locals is folded.
   const sources = new Map();
@@ -628,6 +656,7 @@ function connect(from, id, output, bridge) {
 }
 
 function connectSource(src, target, bridge) {
+  clearMark();
   const id = target.id;
   if (target.preview) return tapOutput(src);
   const args = { from: src.node.id, output: src.port.id, epoch: controls.epoch,
@@ -667,8 +696,17 @@ function createFromWire(owner, id, anchor, version, epoch) {
 function portMenu(owner, direction, id, title, anchor) {
   if (pending || controls.incomplete || controls.truncated) return;
   const { documentVersion, epoch } = controls;
+  if (marked && direction === "input") {
+    const { owner, port, version, epoch } = marked;
+    if (!validConnection(owner, id, version, epoch, port)) {
+      report("That input cannot accept the marked output. Choose another input or press Escape.");
+      return;
+    }
+    return connect(owner, id, port);
+  }
   const drop = anchor && canvas.point(anchor.x, anchor.y);
   menu.choose({
+    mark: markOutput,
     owner, direction, id, title, anchor, index: sockets, nodes: controls.nodes, connect,
     disconnect: () => disconnect(id),
     insert(op, port, input, output) {
@@ -1048,6 +1086,7 @@ window.addEventListener("message", ({ data }) => {
       subgraphs.receive(data);
       break;
     case "pending":
+      clearMark();
       canvas.endIsolation(false);
       subgraphs.cancel();
       path.track(data.edits);

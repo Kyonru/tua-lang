@@ -595,7 +595,7 @@ References include [Godot's selection arrangement][godot-editor],
 
 ### M11 · Change wiring without rebuilding a branch
 
-- [ ] **G09 · Mark a socket.** Mark an output, pan or search to a distant
+- [x] **G09 · Mark a socket.** Mark an output, pan or search to a distant
   input, then finish the connection without holding the pointer down.
   Support keyboard use. Escape, a scope change or a stale endpoint must
   clear the mark without edits. Keep the existing direct drag available.

@@ -65,7 +65,7 @@ async function main() {
       launchArgs: [
         workspacePath,
         "--disable-workspace-trust",
-        ...(["shader-organization", "shader-discovery", "shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing", "shader-validation"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
+        ...(["shader-rewire", "shader-organization", "shader-discovery", "shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing", "shader-validation"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
           "--skip-welcome", "--skip-release-notes",
           "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",
         ] : []),

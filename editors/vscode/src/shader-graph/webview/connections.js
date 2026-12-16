@@ -151,7 +151,7 @@ function createMenu() {
       dialog.append(list, button("Cancel", () => {}));
       list.firstChild.focus();
     },
-    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes, anchor }) {
+    choose({ title, index, direction, owner, id, connect, disconnect, insert, helper, nodes, anchor, mark }) {
       const input = direction === "input" && index.inputs.get(id);
       const output = direction === "output" && index.outputs.get(owner + ":" + id);
       if (!input && !output) return;
@@ -245,6 +245,7 @@ function createMenu() {
       };
       refresh();
       dialog.append(query, list, hint, button("Cancel", () => {}));
+      if (output && !anchor && !output.preview) dialog.append(button("Mark output", () => mark(output)));
       if (anchor) {
         dialog.classList.add("wire-create");
         dialog.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - dialog.offsetWidth - 8)) + "px";

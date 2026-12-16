@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Mark an output in Shader Graph and finish the connection at a distant input by keyboard or pointer.
+
 - Fold a long shader wire into named endpoints and jump between its producer and individual uses.
 
 - Bend individual Shader Graph wires with the pointer or keyboard and drop nodes on either segment.

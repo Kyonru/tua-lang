@@ -714,6 +714,14 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
 .glsl-comment { color: var(--vscode-descriptionForeground); }
 
 #graph .react-flow__handle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
+#marked-output {
+  position: absolute; z-index: 8; bottom: 42px;
+  left: calc(50% + var(--palette-offset, 0px) / 2); transform: translateX(-50%);
+  max-width: calc(100% - var(--palette-offset, 0px) - 16px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--vscode-button-background); color: var(--vscode-button-foreground);
+  padding: 6px 10px; border-radius: 6px;
+}
 #wire-menu { width: min(90vw, 410px); padding: 14px; }
 #wire-menu h2 { font-size: 14px; margin: 0 0 12px; }
 #wire-menu input { width: 100%; }
