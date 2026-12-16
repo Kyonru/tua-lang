@@ -679,29 +679,35 @@ class ShaderGraphDocument {
     }
   }
 
-  async moveGroup({ ids, dx, dy, epoch, documentVersion }) {
+  async moveGroup({ ids, dx, dy, deltas, epoch, documentVersion }) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 4096 || new Set(ids).size !== ids.length
-        || ![dx, dy].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) throw Error("Invalid group move.");
-    const selected = new Set(ids);
-    const keys = this.currentNodes.filter(n => selected.has(n.id)).map(n => n.key);
+        || (deltas && (!Array.isArray(deltas) || deltas.length !== ids.length))) throw Error("Invalid group move.");
+    const shifts = new Map(ids.map((id, index) => {
+      const step = deltas ? deltas[index] : { dx, dy };
+      if (![step?.dx, step?.dy].every(n => Number.isInteger(n) && Math.abs(n) <= 1e7)) throw Error("Invalid group move.");
+      return [id, step];
+    }));
+    const nodes = this.currentNodes.filter(n => shifts.has(n.id));
+    const keys = nodes.map(n => n.key);
     const cards = ids.map(id => this.drafts.items.get(id)).filter(Boolean);
     if (keys.length + cards.length !== ids.length || keys.includes(undefined)) throw Error("Choose nodes with stable positions.");
     const check = () => {
       if (this.applying || documentVersion !== this.document.version) throw Error("The graph changed during the move.");
       if (cards.length) this.drafts.check(epoch);
     };
-    const moved = ({ x, y }, limit) => {
+    const moved = ({ x, y }, limit, id) => {
+      const { dx, dy } = shifts.get(id);
       if (Math.abs(x + dx) > limit || Math.abs(y + dy) > limit) throw Error("Move the group closer to its original position.");
       return { x: x + dx, y: y + dy };
     };
-    const positions = cards.map(card => moved(card.position, 1e7));
+    const positions = cards.map(card => moved(card.position, 1e7, card.id));
     if (keys.length) {
       await this.layoutReady;
       if (!this.location || !vscode.workspace.isTrusted) throw Error("Shared layout is unavailable.");
       this.write = this.write.catch(() => {}).then(async () => {
         const layout = migrateKeys(await readLayout(this.location), this.layoutAliases);
         check();
-        for (const key of keys) layout.positions[key] = moved(layout.positions[key] || { x: 0, y: 0 }, 2000);
+        for (const { key, id } of nodes) layout.positions[key] = moved(layout.positions[key] || { x: 0, y: 0 }, 2000, id);
         await writeLayout(this.location, layout);
         this.layout = layout;
         this.publish();

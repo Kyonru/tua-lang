@@ -290,6 +290,15 @@ the same columns to restore their separate views. A missing or invalid
 layout file uses automatic placement. Game builds and packages use the saved GLSL and exclude graph
 layout files.
 
+### Organize the canvas
+
+Shift-click cards or press **V** and drag a selection box. Open **… →
+Arrange selection** to put producers before consumers. **Align left** and
+**Align top** line up cards. For three or more cards, use **Space horizontally**
+or **Space vertically** for equal gaps. The group moves past fixed cards
+when needed. If the layout cannot fit, try a smaller selection. Connected
+cards use project layout and drafts keep their positions for this session.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

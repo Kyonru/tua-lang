@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Arrange, align and evenly space selected Shader Graph cards without moving other cards.
+
 - Open offline Shader Graph examples from the palette, Inspector or Presets.
   See typed ports, units, valid stages and a GLSL expression without adding a node.
 

@@ -983,6 +983,8 @@ shown in the current view, including drafts and connected Code Previews.
 Stepping through them and framing a branch with **F** use the current
 canvas projection. **I** isolates the traced branch in one split and counts
 hidden connections and diagnostics. These actions leave GLSL and layout unchanged.
+The extension arranges selected cards using the displayed edges and card sizes.
+It saves offsets in the optional layout without requesting a shader edit.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
 connect the branch to a shader expression. For drafts with saved details,

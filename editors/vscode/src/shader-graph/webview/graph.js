@@ -739,6 +739,17 @@ const canvas = createCanvas(graph, {
 });
 
 function command(key) {
+  if (["arrange", "align-x", "align-y", "space-x", "space-y"].includes(key) && !pending) {
+    try {
+      const deltas = require("./arrange").arrange(canvas.items(), [...displayedEdges.values()], selection, key);
+      if (deltas.some(d => d.dx || d.dy)) {
+        send("moveGroup", { ids: deltas.map(d => d.id), deltas, epoch: controls.epoch });
+      } else report("Selection is already arranged.");
+    } catch (error) {
+      report(error.message);
+    }
+    return true;
+  }
   if (key === "extract" && !pending) {
     subgraphs.open("extract", selected);
     return true;
@@ -768,6 +779,7 @@ const finder = require("./find-graph").createFinder(canvas, () => ({
 const modes = tools(graph, canvas, () => selection, choose, groupMove, command);
 const actionsMenu = document.getElementById("selection-actions");
 document.getElementById("edit-selection").onclick = () => {
+  actionsMenu.querySelector(".arrange-selection").hidden = selection.size < 2;
   actionsMenu.hidden = !actionsMenu.hidden;
   if (!actionsMenu.hidden) actionsMenu.querySelector("button").focus();
 };

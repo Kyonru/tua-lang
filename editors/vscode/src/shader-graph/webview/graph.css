@@ -765,7 +765,10 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   opacity: .65;
   z-index: 6;
 }
+.arrange-selection { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--vscode-panel-border); }
 #selection-actions {
+  max-height: min(62vh, 420px);
+  overflow: auto;
   position: absolute;
   bottom: calc(100% + 6px);
   right: 0;

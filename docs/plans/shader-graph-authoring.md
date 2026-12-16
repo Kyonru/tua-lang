@@ -561,10 +561,11 @@ Nodes][ue-ui], plus Unity's [Create Node search][unity-search] and
 
 ### M10 · Organize a dense canvas
 
-- [ ] **G05 · Arrange selection.** Offer automatic arrangement, alignment
+- [x] **G05 · Arrange selection.** Offer automatic arrangement, alignment
   and even spacing for selected cards. Arrange a branch twice beside an
   unselected helper. The second pass should leave positions unchanged,
   with no overlaps or movement of the helper. Report when space is tight.
+  Verified by `shader-organization` and `shader-organization.test.js`.
 - [ ] **G06 · Labeled frames.** Put a movable, resizable frame around a
   selection. Move the frame and remove it. Each member moves once and
   survives removal. No function, declaration or GLSL comment is created.

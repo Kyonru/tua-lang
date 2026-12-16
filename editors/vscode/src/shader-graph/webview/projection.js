@@ -641,6 +641,8 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   // Keep the established automatic slots for read coordinates. Extra
   // palette inputs use the stage as a fixed reference for their offsets,
   // so placing them in a different order cannot reflow earlier drops.
+  // Manual offsets must not recompute a neighbour's automatic origin.
+  const automaticCards = () => flowNodes.map(n => ({ ...n, position: n.data.origin }));
   for (const entry of coordinates.values()) {
     const owner = byIndex.get(entry.node.socket.owner);
     const automatic = entry.node.socket.type === "vec2" && (entry.anchor || entry.aliases.length);
@@ -648,7 +650,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     if (!automatic && !receiver && !layout.positions[entry.node.key]) continue;
     const first = owner.children[0] || owner;
     const target = { position: first.origin, data: first };
-    entry.origin = automatic ? inputPosition(flowNodes, target, undefined, entry.height)
+    entry.origin = automatic ? inputPosition(automaticCards(), target, undefined, entry.height)
       : { x: first.origin.x - width - 60, y: first.origin.y };
     const item = card(entry);
     // Keep the canonical origin for a later manual drag, even while the
@@ -663,7 +665,8 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     const target = flowNodes.find(n => n.data === owner);
     // Keep the replaced operand's slot occupied for placement, just as it
     // was when the Inspector positioned the draft before the drop.
-    entry.origin = target ? inputPosition([...flowNodes, card(operand)], target, input, entry.height, true)
+    entry.origin = target ? inputPosition([...automaticCards(), { ...card(operand), position: operand.origin }],
+      { ...target, position: target.data.origin }, input, entry.height, true)
       : { x: -width, y: next };
     flowNodes.push(card(entry));
   }
