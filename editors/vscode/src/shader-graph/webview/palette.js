@@ -3,6 +3,7 @@
 const { paletteSource, inputChoices } = require("./palette-inputs");
 const { operationType } = require("./value-types");
 const { parameterRows } = require("./shader-parameters");
+const { matchOperation, highlight, completion, complete } = require("./operation-search");
 const { operations } = require("./cards");
 const placeable = new Map([...operations, ["preview", { title: "Code Preview", glyph: "‹/›" }]]);
 const effects = new Map();
@@ -17,7 +18,7 @@ const original = [
     ["clamp", "Clamp"], ["floor", "Floor"], ["ceil", "Ceiling"], ["fract", "Fraction"]]],
   ["Trigonometry", [["sin", "Sine"], ["cos", "Cosine"], ["tan", "Tangent"],
     ["asin", "Arc sine"], ["acos", "Arc cosine"], ["atan", "Arc tangent"], ["radians", "Radians"], ["degrees", "Degrees"]]],
-  ["Interpolation", [["mix", "Mix"], ["step", "Step"], ["smoothstep", "Smoothstep"]]],
+  ["Interpolation", [["mix", "Lerp"], ["step", "Step"], ["smoothstep", "Smoothstep"]]],
 ];
 
 const categories = [...original];
@@ -48,113 +49,8 @@ function configure(items) {
   categories.splice(0, categories.length, ...groups);
 }
 
-// Search by LÖVE terminology even when the GLSL parameter is renamed.
-const stageNames = {
-  sDFBoolean: "signed distance union intersection subtract difference cutout",
-  sDFSoftBoolean: "signed distance smooth union intersection subtract difference blend",
-  sDFLine: "signed distance vertical band",
-  sDFCircle: "signed distance disk",
-  sDFRect: "signed distance box rounded corners",
-  sDFPolygon: "signed distance regular sides",
-  sDFSample: "signed distance coverage fill threshold",
-  sDFSampleStrip: "signed distance stroke outline band",
-  pixelPoint: "single dot",
-  pixelPointGrid: "dotted lattice spacing",
-  pixelRay: "infinite line direction",
-  pixelRays: "parallel stripe spacing",
-  pixelLine: "segment endpoints",
-  pixelLines: "parallel segments",
-  pixelCircle: "ring outline",
-  pixelPolygon: "outline sides rotation",
-  halftoneMono: "print screen dots monochrome circle smooth square",
-  halftoneColor: "print screen RGB dots circle smooth square",
-  patternZigZag: "triangle stripe chevron",
-  patternSineWaves: "sin stripe undulate",
-  patternRoundWaves: "arc stripe scallop",
-  patternDots: "polka stagger grid",
-  patternSpiral: "coil radial bands",
-  patternWhirl: "pinwheel twist radial",
-  simpleNoise: "hash grain",
-  gradientNoise: "smooth value lattice",
-  fBMNoise: "fractal brownian motion octaves",
-  truchetTiles: "square triangle hexagon arc scroll",
-  ripple: "sine distortion",
-  voronoiCells: "cellular distance",
-  checkerboard: "checker grid",
-  randomIntegerRange: "seed discrete min max",
-  randomCircle: "disk perimeter seed",
-  randomSphere: "ball surface seed",
-  randomRotation: "unit quaternion seed",
-  randomColor: "RGB HSV hue saturation value seed",
-  reflectionSymmetry: "mirror glide fold",
-  rotationSymmetry: "radial kaleidoscope sectors",
-  tilingSymmetry: "square hexagon triangle herringbone grid cells",
-  quaternionFromEuler: "orientation degrees pitch yaw roll",
-  quaternionFromAngleAxis: "rotation degrees",
-  quaternionFromToRotation: "align directions",
-  quaternionMultiply: "compose rotations",
-  quaternionSlerp: "spherical interpolation shortest path",
-  complexConjugate: "imaginary negate",
-  complexReciprocal: "inverse",
-  complexExp: "exponential",
-  complexLog: "logarithm phase",
-  complexPower: "exponent polar warp",
-  spriteTextureSample: "clamp alpha image",
-  billboardUV: "tilt perspective pivot mask depth",
-  parallaxUV: "height view offset",
-  fakeDepthShade: "lighting normal derivatives rim",
-  atlasSliceUV: "spritesheet grid frame",
-  stackedSpriteSample: "sprite sheet atlas layers",
-  opacity2D: "fade alpha",
-  fresnel2D: "edge radial mask",
-  outline2D: "border stroke thickness",
-  waterNoiseUV: "texture noise scroll",
-  waterDisplaceV2: "texture noise distortion",
-  waveDistort: "animated ripple",
-  hitFlash: "damage blink",
-  chromaticAberration: "RGB split fringe",
-  tilingOffset: "repeat pan scroll",
-  rotateUV: "rotation radians pivot",
-  twirlUV: "swirl vortex",
-  polarCoordinates: "radius angle",
-  zoomUV: "scale magnify",
-  flipUV: "mirror horizontal vertical",
-  compositeAlpha: "Porter Duff over in out atop xor alpha",
-  effectMix: "opacity mask",
-  alphaMask: "threshold transparency",
-  lumaMask: "luminance brightness",
-  colorKeyMask: "chroma key tolerance",
-  paletteSwap: "replace remap recolor",
-  maskCombine: "multiply add min max subtract",
-  blendModes: "normal multiply screen overlay add difference",
-  colorRamp: "gradient midpoint",
-  labColorConvert: "linear RGB CIELAB LCH perceptual D65",
-  labComplementary: "opposite perceptual",
-  labSplitScheme: "triad degrees harmony LCH",
-  labDualScheme: "tetrad degrees harmony LCH",
-  desaturate: "gray grey grayscale luminance",
-  hueShift: "rotate turns tint",
-  gammaCorrect: "power exponent",
-  sprite: "MainTex texture image",
-  textureCoords: "UV texture_coords VaryingTexCoord",
-  screenCoords: "love_PixelCoord screen_coords pixel coordinates",
-  vertexColor: "VaryingColor tint color",
-  vertexPosition: "VertexPosition",
-  transformMatrix: "transform_projection",
-  screenSize: "resolution width height dimensions viewport",
-};
-
 function canPlace(key) {
   return placeable.has(key) || key.startsWith("parameter:");
-}
-
-function matchesItem(query, name, key, title, info) {
-  const op = operations.get(key);
-  const terms = info?.parameter ? [name, title, info.owner, info.type] : [name, title, key, stageNames[key], op?.love?.symbol, op?.love?.alias];
-  if (key.startsWith("sample:")) terms.push(...op.inputs.map(p => p.label + " " + p.default));
-  if (op?.category === "LÖVE Inputs") terms.push("love", op.stage, "automatic");
-  const haystack = terms.join(" ").toLowerCase();
-  return query.split(/\s+/).every(word => haystack.includes(word));
 }
 
 function operationGlyph(key, glyph) {
@@ -318,10 +214,22 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     search.placeholder = prompt + "…";
     search.setAttribute("aria-label", prompt);
     const fragment = document.createDocumentFragment();
+    const matches = [];
     for (const [name, rows] of groups) {
-      const results = rows.filter(([key, title, , info]) => (!context || canPlace(key))
-        && matchesItem(query, name, key, title, info));
-      if (!results.length) continue;
+      const results = [];
+      for (const row of rows) {
+        const [key, title, , info] = row;
+        if (context && !canPlace(key)) continue;
+        const op = operations.get(key);
+        const extra = [name, info?.owner, info?.type];
+        if (key.startsWith("sample:")) extra.push(...op.inputs.map(p => p.label + " " + p.default));
+        const rank = matchOperation(query, op, title, extra);
+        if (rank !== undefined) results.push({ row, rank });
+      }
+      if (results.length) matches.push({ name, results: results.sort((a, b) => a.rank - b.rank) });
+    }
+    matches.sort((a, b) => a.results[0].rank - b.results[0].rank);
+    for (const { name, results } of matches) {
       const details = document.createElement("details");
       details.open = Boolean(query || context) || !closed.has(name);
       details.addEventListener("toggle", () => {
@@ -336,11 +244,11 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       summary.append(artwork("chevron"), name, count);
       details.dataset.category = name;
       details.append(summary);
-      for (const [key, name, icon, info] of results) {
+      for (const { row: [key, name, icon, info] } of results) {
         const row = document.createElement("button");
         row.dataset.item = key;
         const label = document.createElement("span");
-        label.textContent = name;
+        highlight(label, name, query);
         const canAdd = canPlace(key);
         const targeted = !context && accepts(selected, key, nodes);
         const op = operations.get(key);
@@ -422,11 +330,12 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
-    hint.textContent = context ? "Choose a node to place here." : pending ? "Updating shader…"
+    const suggestion = completion(search, matches[0]?.results[0].row[1]);
+    hint.textContent = suggestion || (context ? "Choose a node to place here." : pending ? "Updating shader…"
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
         ? "Drop on Texel to wrap it, or on empty canvas to place a draft."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
-          : "Drop on a matching input, wire or empty canvas.";
+          : "Drop on a matching input, wire or empty canvas.");
   }
 
   function choices(item, id, state = getState()) {
@@ -584,6 +493,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     list.scrollTop = 0;
   });
   search.addEventListener("keydown", event => {
+    if (event.isComposing || complete(event, search)) return;
     if (event.key === "Enter") list.querySelector("details[open] button")?.click();
     if (event.key === "ArrowDown") list.querySelector("details[open] button")?.focus();
   });

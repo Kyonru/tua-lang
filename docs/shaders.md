@@ -961,6 +961,11 @@ its callers intact. A new node gets a fresh name if necessary. Focus a helper
 or switch to Syntax to inspect its implementation.
 
 The palette groups arithmetic, range, trigonometry, and interpolation nodes.
+Search for `linear interpolation` to find **Lerp** (GLSL `mix`), or try
+`resolution` for **Screen Size**. The connection picker uses the same
+keywords and shows only eligible sockets. A highlighted name can match a
+synonym. When a completion appears, **Tab** fills the search box and keeps
+focus there. Press **Enter** separately to use the first result.
 **Shared constant** turns a scalar literal into a local constant you can wire
 to other inputs. Select **Create subgraph** on the new Multiply card and name
 it `tuaGain`. Tua moves the calculation into a regular GLSL helper and replaces

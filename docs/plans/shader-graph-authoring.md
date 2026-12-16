@@ -542,10 +542,11 @@ layout, package and rendering checks for each later milestone it affects.
   that path remains. Indicate hidden connections and diagnostics. Restore
   the original selection and camera without moving nodes in either split.
   Verified by `shader-discovery` and `shader-flow.test.js` (parallel wires and hidden diagnostics).
-- [ ] **G03 · Search by intent.** Extend the palette and compatible picker
+- [x] **G03 · Search by intent.** Extend the palette and compatible picker
   with shared synonyms, highlighted matches and keyboard completion.
   Search for `linear interpolation` to find Lerp. Keep incompatible ports
   out of the results. Accepting a suggestion only completes the query.
+  Verified by `shader-discovery` and `shader-discovery.test.js` (Lerp, Tab and scalar-only ports).
 - [ ] **G04 · Node examples.** Give each supported operation an offline
   example with port types, units, valid stages and a small GLSL expression.
   Open Sine from the palette and Inspector. Check that both explain radians

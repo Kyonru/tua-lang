@@ -60,6 +60,32 @@ module.exports = async function discovery(fixtures, { openReference, graphViews 
     assert.deepEqual(await geometry(view), saved);
     assert.deepEqual(await geometry(other), untouched);
     console.log("SHADER_ISOLATION passed one of three X uses, hidden wires, exact selection and two cameras");
+    const search = async (selector, term) => {
+      await run(`
+        const input = document.querySelector(${JSON.stringify(selector)});
+        input.focus();
+        input.value = ${JSON.stringify(term)};
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      `);
+      await frames();
+    };
+    await click("#show-palette");
+    await search("#search-nodes", "linear interpolation");
+    assert.equal(await view.evaluate("document.querySelector('#palette-items [data-item] mark').textContent"), "Lerp");
+    await key("#search-nodes", "Tab");
+    assert.equal(await view.evaluate("document.activeElement.value"), "Lerp");
+    await click("#close-palette");
+    await click('.node[data-label="vec2 uv"] .source[data-handleid=x]');
+    await search("#wire-menu input", "linear interpolation");
+    assert.equal(await view.evaluate("document.querySelector('#wire-menu section mark').textContent"), "Lerp");
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('#wire-menu [data-operation=lerpVec3]')]
+      .map(b => b.dataset.input)`), ["t"], "scalar cannot feed either vector operand");
+    await key("#wire-menu input", "Tab");
+    assert.equal(await view.evaluate("document.activeElement.value"), "Lerp");
+    await screenshot("completion");
+    await run("document.querySelector('#wire-menu').close()");
+    assert.equal(await view.evaluate("document.querySelectorAll('.draft').length"), 0);
+    console.log("SHADER_INTENT passed synonym, highlighted results, compatible ports and query-only Tab");
     assert.equal(doc.version, before);
     assert.equal(doc.isDirty, false);
     assert.equal(await fs.readFile(doc.uri.fsPath, "utf8"), source);

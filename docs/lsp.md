@@ -994,7 +994,8 @@ Drag a named **Shader Parameter** or a palette operation onto an input socket
 or its label. Matching outputs connect directly. If several channels match,
 choose one. A drop on a GLSL input uses the same version-checked edit as
 wiring a card. Draft and Code Preview inputs keep the shader unchanged.
-The palette uses the current snapshot's parameter sockets, function ports
+Palette and connection searches share local synonyms. Completing a query
+with **Tab** makes no edit request. The palette uses the current snapshot's parameter sockets, function ports
 and extern or uniform declarations. It follows the focused function and
 refreshes on unsaved changes. [Try a parameter connection](shaders.md#use-the-parameters-declared-in-your-shader).
 The language server analyzes the unsaved buffer, resolves shared scalar

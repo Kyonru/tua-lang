@@ -944,3 +944,17 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
 .wire-feedback strong { font-weight: 600; }
 .wire-feedback span { color: var(--vscode-descriptionForeground); }
 .wire-feedback.move-only { border-style: dashed; }
+
+:is(#palette-items, #wire-menu) mark {
+  background: transparent;
+  color: var(--vscode-list-highlightForeground, var(--vscode-textLink-foreground));
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#wire-menu.wire-create :is(input:focus + section button:first-child, button:focus-visible) mark { color: inherit; }
+#wire-menu .completion-hint:not(:empty) {
+  display: block;
+  margin: 6px 0;
+  color: var(--vscode-descriptionForeground);
+}

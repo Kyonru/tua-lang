@@ -1,5 +1,6 @@
 "use strict";
 
+const { matchOperation, highlight, completion, complete } = require("./operation-search");
 const { canLink } = require("./projection");
 const { operations } = require("./cards");
 const { draftConstraints, stageMatches } = require("../draft-constraints");
@@ -186,33 +187,51 @@ function createMenu() {
         });
       }
       const choices = input?.preview ? [] : operationChoices(operations.values(), input, output);
-      const alternatives = new Set();
+      const options = new Map();
       for (const { op, port, alternative } of choices) {
         const row = button("Add · " + op.title + " · " + port.label, () => insert(op, port, input, output));
-        if (alternative && !anchor) alternatives.add(row);
+        options.set(row, { op, port, alternative });
         row.dataset.operation = op.id;
         row.dataset.input = port.id;
-        if (anchor) {
-          row.setAttribute("aria-label", op.title + " · " + port.label + " input");
-          row.replaceChildren(element("strong", op.title), " ", element("span", port.label));
-        }
+        if (anchor) row.setAttribute("aria-label", op.title + " · " + port.label + " input");
         rows.push(row);
       }
+      const hint = element("small", "");
+      hint.className = "completion-hint";
       const refresh = () => {
         const term = query.value.trim().toLowerCase();
-        const found = rows.filter(row => term
-          ? row.textContent.toLowerCase().includes(term) || row.dataset.operation?.toLowerCase().includes(term)
-          : !alternatives.has(row));
-        if (anchor && term) {
-          const rank = row => row.firstChild.textContent.toLowerCase().startsWith(term) ? 0 : 1;
-          found.sort((a, b) => rank(a) - rank(b));
+        const found = [];
+        for (const row of rows) {
+          const option = options.get(row);
+          if (!option) {
+            const text = row.textContent;
+            if (!term || text.toLowerCase().includes(term)) {
+              highlight(row, text, term);
+              found.push({ row, rank: 0 });
+            }
+            continue;
+          }
+          const { op, port, alternative } = option;
+          if (!term && alternative && !anchor) continue;
+          const rank = matchOperation(term, op, op.title, [port.label]);
+          if (rank === undefined) continue;
+          const title = element(anchor ? "strong" : "span", "");
+          const label = element("span", "");
+          highlight(title, op.title, term, !port.label.toLowerCase().includes(term));
+          highlight(label, port.label, term, false);
+          if (anchor) row.replaceChildren(title, " ", label);
+          else row.replaceChildren("Add · ", title, " · ", label);
+          found.push({ row, rank });
         }
-        list.replaceChildren(...(found.length ? found : [element("p", "No compatible ports in this scope and stage.")]));
+        found.sort((a, b) => a.rank - b.rank);
+        hint.textContent = completion(query, options.get(found[0]?.row)?.op.title);
+        list.replaceChildren(...(found.length ? found.map(item => item.row)
+          : [element("p", "No compatible ports in this scope and stage.")]));
         list.scrollTop = 0;
       };
       query.oninput = refresh;
       query.onkeydown = event => {
-        if (event.isComposing) return;
+        if (event.isComposing || complete(event, query)) return;
         if (event.key === "Enter") list.querySelector("button")?.click();
         if (event.key === "ArrowDown") list.querySelector("button")?.focus();
       };
@@ -225,7 +244,7 @@ function createMenu() {
         event.preventDefault();
       };
       refresh();
-      dialog.append(query, list, button("Cancel", () => {}));
+      dialog.append(query, list, hint, button("Cancel", () => {}));
       if (anchor) {
         dialog.classList.add("wire-create");
         dialog.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - dialog.offsetWidth - 8)) + "px";

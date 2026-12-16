@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Search the Shader Graph palette and compatible connections by intent.
+  Type “linear interpolation” and press Tab to complete the query to Lerp.
+
 - Isolate a traced Shader Graph branch in one split with **I**. Show all
   restores the selection, stepped wire and camera.
 
