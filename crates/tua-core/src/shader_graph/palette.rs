@@ -72,6 +72,7 @@ fn function(signature: &str, name: &str) -> Function {
 }
 
 pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
+    let varying_types = super::varyings::read_types(source, graph);
     let nodes = &mut graph.nodes;
     let mut children = vec![Vec::new(); nodes.len()];
     let mut owners = vec![None; nodes.len()];
@@ -147,7 +148,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
     super::recipes::identify(nodes, source);
     wires::annotate(nodes, &children, source);
     super::subgraph::results(nodes, &children, &owners, source);
-    super::sockets::annotate(nodes, &children, &owners, source);
+    super::sockets::annotate(nodes, &children, &owners, source, &varying_types);
     // Bottom-up, accept only proven scalar subtrees with at most one free
     // input. Moving a subtree must never capture a local or duplicate a call.
     for i in (0..nodes.len()).rev() {

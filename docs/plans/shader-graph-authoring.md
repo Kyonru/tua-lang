@@ -674,8 +674,10 @@ References include [Godot's varying management][godot-varyings] and
   and outputs, and support independent focus and collapse. The
   `shader-stages` host test checks the other stage stays in place.
   `shader-stages.test.js` covers offsets, filtered wires and source reveal.
-- [ ] **M13C · Stage wires.** Drag a compatible vertex result to a pixel
+- [x] **M13C · Stage wires.** Drag a compatible vertex result to a pixel
   input, review the varying patch and apply it as one undoable edit.
+  The `shader-stages` host suite covers cancellation, type filtering, unchanged
+  stage placement, wire reconstruction on redo and rendered LÖVE output.
 
 ## Separate follow-ups
 

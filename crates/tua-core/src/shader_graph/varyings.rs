@@ -16,10 +16,32 @@ pub struct Varying {
     pub unresolved: Vec<usize>,
     pub engine: bool,
     pub conditional: bool,
+    /// A single direct assignment from a proven vertex producer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<(usize, &'static str)>,
 }
 
 const VERTEX: u8 = 1;
 const PIXEL: u8 = 2;
+
+// Supply only the exact lexical reads of a unique, authored varying.
+// Names shadowed in either entry are already excluded by the inspector.
+pub(super) fn read_types(source: &str, graph: &ShaderGraph) -> BTreeMap<usize, &'static str> {
+    let mut types = BTreeMap::new();
+    if source.contains("varying") {
+        for row in varyings(source, graph) {
+            if row.engine || row.conditional || row.declarations.len() != 1 {
+                continue;
+            }
+            if let Some(ty) = row.types.first().and_then(|t| super::sockets::ty(t)) {
+                for read in row.reads {
+                    types.insert(read, ty);
+                }
+            }
+        }
+    }
+    types
+}
 
 pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
     let nodes = &graph.nodes;
@@ -200,6 +222,40 @@ pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
             (VERTEX, true) => row.writes.push(i),
             (PIXEL, false) => row.reads.push(i),
             _ => row.unresolved.push(i),
+        }
+    }
+    for row in rows.values_mut() {
+        if row.engine
+            || row.conditional
+            || row.declarations.len() != 1
+            || !row.unresolved.is_empty()
+        {
+            continue;
+        }
+        let [write] = row.writes.as_slice() else {
+            continue;
+        };
+        let Some(assign) = nodes[*write]
+            .parent
+            .filter(|&p| nodes[p].kind == "assignment_expression")
+        else {
+            continue;
+        };
+        let [_, op, value] = children[assign].as_slice() else {
+            continue;
+        };
+        let Some(s) = nodes[*value].socket else {
+            continue;
+        };
+        if text(*op) == "="
+            && s.stage == "vertex"
+            && row.types.contains(s.ty)
+            && nodes[s.block].parent == Some(s.owner)
+            && nodes[assign]
+                .parent
+                .is_some_and(|p| nodes[p].kind == "expression_statement")
+        {
+            row.route = s.flow;
         }
     }
     rows.into_values()

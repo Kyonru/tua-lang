@@ -205,6 +205,10 @@ diagnostics, `examples/love-minimal` for build/run and hot reload, and
 in `src/assets.tua` with `src/assets/wave.glsl`; the source-mapping and
 navigation samples are in `src/navigation.tua`.
 
+Open `src/assets/stage-link.glsl` in Shader Graph. Drag the green `vec2`
+output of `gradient` in Vertex to the `uv` input of `band` in Pixel. Review
+the varying and both uses. Apply the edit, then undo once to restore the file.
+
 The `assets/wave.glsl` sample is a compilable LÖVE pixel shader. With LÖVE
 installed, `tua check` validates it; see `[shaders]` in the configuration reference
 for desktop/GLES targets and disabling external compilation.

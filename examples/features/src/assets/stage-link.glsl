@@ -1,4 +1,4 @@
-// In Controls, pass gradient to the uv input of band.
+// Drag gradient to the uv input of band, then review and apply the stage wire.
 #ifdef VERTEX
 vec4 position(mat4 transform, vec4 pos)
 {

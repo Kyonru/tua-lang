@@ -127,6 +127,7 @@ pub(super) fn annotate(
     children: &[Vec<usize>],
     owners: &[Option<usize>],
     source: &str,
+    varying_types: &BTreeMap<usize, &'static str>,
 ) {
     let text = |n: &GraphNode| &source[n.bytes.clone()];
     let mut locals = BTreeMap::new();
@@ -212,6 +213,8 @@ pub(super) fn annotate(
                         binding = Some(init);
                         Some(t)
                     })
+                } else if let Some(ty) = varying_types.get(&i) {
+                    Some(*ty)
                 } else if let Some(decl) = n.uniform_source {
                     binding = Some(decl);
                     nodes[decl].uniform.as_ref().and_then(|u| ty(&u.ty))

@@ -21,6 +21,9 @@ pub struct StageLink {
 
 #[derive(Serialize)]
 struct VertexValue {
+    // A connection gesture must originate at this socket in this snapshot.
+    node: Option<usize>,
+    channel: &'static str,
     expression: String,
     ty: &'static str,
 }
@@ -109,6 +112,17 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
         return Err(WRITE);
     }
     let assignment = last.bytes.start;
+    // A drag names the value at its initializer. A later write (including
+    // through an out parameter) would copy a different value at the return.
+    let mut last_write = std::collections::BTreeMap::new();
+    for n in &nodes[body..] {
+        if n.bytes.start >= assignment {
+            break;
+        }
+        if n.kind == "identifier" && !sockets::proven_read(nodes, n) {
+            last_write.insert(&source[n.bytes.clone()], n.bytes.start);
+        }
+    }
     let mut sources = vec![];
     let mut inputs = vec![];
     for (node, n) in nodes.iter().enumerate() {
@@ -123,10 +137,28 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
             .map(|j| source[nodes[j].bytes.clone()].to_owned());
         if socket.owner == vertex && socket.block == body && socket.statement < assignment {
             if let Some(expression) = local {
+                if last_write
+                    .get(expression.as_str())
+                    .is_some_and(|&at| at >= n.bytes.end)
+                {
+                    continue;
+                }
                 sources.push(VertexValue {
-                    expression,
+                    node: Some(node),
+                    channel: "out",
+                    expression: expression.clone(),
                     ty: socket.ty,
                 });
+                if socket.ty == "vec2" {
+                    for channel in ["x", "y"] {
+                        sources.push(VertexValue {
+                            node: Some(node),
+                            channel,
+                            expression: format!("{expression}.{channel}"),
+                            ty: "float",
+                        });
+                    }
+                }
             }
         } else if socket.owner == pixel
             && (n.numeric || matches!(n.kind, "identifier" | "field_expression"))
@@ -147,13 +179,27 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
             });
         }
     }
-    for (field, ty) in [("xy", "vec2"), ("x", "float"), ("y", "float")] {
-        sources.push(VertexValue {
-            expression: format!("{}.{field}", position.inputs[1]),
-            ty,
-        });
+    let parameter = nodes.iter().position(|n| {
+        n.kind == "parameter_declaration"
+            && n.socket
+                .is_some_and(|s| s.owner == vertex && s.ty == "vec4")
+    });
+    if !last_write.contains_key(position.inputs[1].as_str()) {
+        for (field, channel, ty) in [
+            ("xy", "xy", "vec2"),
+            ("x", "r", "float"),
+            ("y", "g", "float"),
+        ] {
+            sources.push(VertexValue {
+                node: parameter,
+                channel,
+                expression: format!("{}.{field}", position.inputs[1]),
+                ty,
+            });
+        }
     }
-    if inputs.is_empty() {
+    let accepted: std::collections::BTreeSet<_> = inputs.iter().map(|i| i.ty).collect();
+    if !sources.iter().any(|s| accepted.contains(s.ty)) {
         return Err(TYPE);
     }
     Ok(StageLink {
@@ -301,6 +347,49 @@ mod tests {
         let src =
             "// position\nvec4 effect(vec4 c, Image im, vec2 uv, vec2 position) { return c; }";
         assert!(stage_link(src, &shader_graph(src, None).unwrap()).is_none());
+    }
+
+    #[test]
+    fn stage_wire_reopens_with_the_exact_producer_channel_and_typed_read() {
+        for (from, local, channel, ty) in [
+            ("gradient", "band", "out", "vec2"),
+            ("gradient.y", "blue", "y", "float"),
+            ("height", "blue", "out", "float"),
+        ] {
+            let src = connect(SAMPLE, from, local, "linkValue").unwrap();
+            let graph = shader_graph(&src, None).unwrap();
+            let rows = super::super::varyings(&src, &graph);
+            let row = &rows[0];
+            let (producer, port) = row.route.unwrap();
+            assert_eq!(port, channel);
+            let info = analyze(&src, &graph).unwrap();
+            assert!(info
+                .sources
+                .iter()
+                .any(|s| s.node == Some(producer) && s.expression == from && s.channel == port));
+            assert_eq!(graph.nodes[row.reads[0]].socket.unwrap().ty, ty);
+            let duplicate = src.replace(
+                "return transform",
+                &format!("linkValue = {from}; return transform"),
+            );
+            let graph = shader_graph(&duplicate, None).unwrap();
+            assert!(super::super::varyings(&duplicate, &graph)[0]
+                .route
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn a_stage_wire_cannot_read_a_reassigned_producer() {
+        for (from, write) in [
+            ("gradient", "gradient.x = 0.0;"),
+            ("gradient", "gradient = vec2(0.2);"),
+            ("pos.xy", "pos.y += 0.2;"),
+        ] {
+            let src = SAMPLE.replace("return transform", &format!("{write} return transform"));
+            assert_eq!(connect(&src, from, "band", "coord"), Err(TYPE));
+            assert!(connect(&src, "height", "blue", "light").is_ok());
+        }
     }
 
     #[test]

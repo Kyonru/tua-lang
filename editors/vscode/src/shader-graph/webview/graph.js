@@ -525,7 +525,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
     !key.startsWith("draft-") || controls.drafts.some(d => d.id === key)));
   projection.frames = [...(controls.layout.frames || []), ...draftFrames];
   entries = projection.nodes.map(item => item.data);
-  sockets = endpoints(entries, controls.nodes, controls.documentVersion);
+  sockets = endpoints(entries, controls.nodes, controls.documentVersion, controls.syntax ? undefined : controls.stageLink);
   if (marked && (marked.version !== controls.documentVersion || marked.epoch !== controls.epoch
       || sockets.outputs.get(marked.owner + ":" + marked.port)?.node.id !== marked.from)) clearMark();
   const shown = new Set(projection.nodes.map(n => n.id));
@@ -553,7 +553,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   displayedEdges = new Map();
   const keys = routeKeys(projection.nodes, projection.edges, controls.nodes);
   for (const edge of projection.edges) {
-    const key = keys.get(edge.id);
+    const key = !edge.interpolated && keys.get(edge.id);
     if (key) {
       const route = controls.layout.routes?.[key];
       const version = controls.documentVersion;
@@ -659,6 +659,9 @@ function connectSource(src, target, bridge) {
   clearMark();
   const id = target.id;
   if (target.preview) return tapOutput(src);
+  if (!bridge && src.vertexValue && target.pixelInput && compatible(src, target)) {
+    return parameters.passValue({ expression: src.vertexValue, id, type: target.type }, true);
+  }
   const args = { from: src.node.id, output: src.port.id, epoch: controls.epoch,
     preview: src.preview ? code.tap.token : undefined };
   if (target.node.op) {
@@ -848,6 +851,7 @@ function editRoute(wire, next) {
 }
 
 function bend(wire, point) {
+  if (wire?.interpolated) return;
   if (wire?.data?.route?.label) return restoreWire(wire);
   if (wire?.data?.route?.bend) return editRoute(wire, null);
   if (!point && wire) {

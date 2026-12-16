@@ -58,6 +58,11 @@ function stageRegions(model, { nodes, scope, syntax, foldedStages = new Set() },
     }
   }
 
+  // Interpolators share one labelled lane per varying between the stages.
+  const lanes = new Map();
+  for (const edge of model.edges) {
+    if (edge.interpolated && !lanes.has(edge.label)) lanes.set(edge.label, lanes.size);
+  }
   const hidden = new Set();
   model.stages = [];
   let next = 0;
@@ -74,8 +79,14 @@ function stageRegions(model, { nodes, scope, syntax, foldedStages = new Set() },
       card.data.origin = { ...card.data.origin, y: card.data.origin.y + dy };
       if (region.folded) hidden.add(card.id);
     }
-    next += box.height + 52;
+    next += box.height + 52 * Math.max(1, lanes.size);
     model.stages.push({ ...region, ...bounds(cards), count: cards.length });
+  }
+  if (model.stages.length === 2 && lanes.size) {
+    const pixel = model.stages[1];
+    for (const edge of model.edges) {
+      if (edge.interpolated) edge.data = { crossing: pixel.y - 26 - lanes.get(edge.label) * 52 };
+    }
   }
   if (hidden.size) {
     model.nodes = model.nodes.filter(n => !hidden.has(n.id));

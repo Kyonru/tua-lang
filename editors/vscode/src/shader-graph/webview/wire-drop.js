@@ -7,7 +7,7 @@ const { previewId } = require("./code-preview");
 // Arrow endpoints use the original snapshot, even when React Flow is
 // temporarily drawing the preview in front of the wire during a drag.
 function wireTarget(edge, sockets, operation) {
-  if (!edge || edge.targetHandle === "body" || edge.source === previewId || edge.target === previewId) return;
+  if (!edge || edge.interpolated || edge.targetHandle === "body" || edge.source === previewId || edge.target === previewId) return;
   const input = sockets.inputs.get(edge.targetHandle);
   const source = sockets.outputs.get(edge.source + ":" + (edge.sourceHandle || "out"));
   if (!source || (!input && edge.className === "structure")) return;

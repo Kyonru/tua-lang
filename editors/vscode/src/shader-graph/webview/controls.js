@@ -111,14 +111,17 @@ function createControls(graph, send, report, reveal, sample) {
     open(title, ...(creating ? [family] : []), demote ? row : name, error, footer(button("Preview", preview, true)));
     if (!demote) name.select();
   }
-  function passValue() {
+  function passValue(wire, direct = false) {
+    // Editing endpoints supersedes any in-flight direct preview.
+    if (wire && !direct) request++;
     const { sources, inputs } = graph.stageLink;
     const from = make("select");
     const to = make("select");
-    const used = new Set(graph.varyings.map(row => row.name));
-    let suggestion = "meshUV";
-    for (let i = 2; used.has(suggestion); i++) suggestion = "meshUV" + i;
-    const name = field("Varying name", suggestion);
+    const used = new Set(graph.nodes.filter(n => n.kind === "identifier").map(n => n.label));
+    const base = wire?.type === "float" ? "meshValue" : "meshUV";
+    let suggestion = base;
+    for (let i = 2; used.has(suggestion); i++) suggestion = base + i;
+    const name = field("Varying name", wire?.name ?? suggestion);
     const error = make("p", "", "parameter-error");
     from.setAttribute("aria-label", "Vertex value");
     to.setAttribute("aria-label", "Pixel input");
@@ -139,16 +142,24 @@ function createControls(graph, send, report, reveal, sample) {
       }
     }
     from.onchange = chooseInput;
+    if (wire) from.value = wire.expression;
     chooseInput();
+    if (wire) to.value = wire.id;
     const preview = () => {
       const parameter = { kind: "passVarying", name: name.value.trim(), from: from.value };
-      current = { parameter, destination: to.selectedOptions[0].text };
+      const selection = wire && { expression: from.value, id: to.value, name: parameter.name };
+      current = { parameter, wire: selection, destination: to.selectedOptions[0].text };
       send("parameter", { id: to.value, parameter, request: ++request });
     };
     open("Pass a value to the pixel shader", make("h3", "Vertex value"), from,
       make("h3", "Varying name"), name, make("h3", "Replace one pixel input"), to,
       error, footer(button("Preview", preview, true)));
-    from.focus();
+    if (direct) {
+      open("Pass a value to the pixel shader", make("p", "Checking stage connection…"), error,
+        footer(button("Edit connection", () => passValue(wire))));
+      preview();
+    } else if (wire) name.select();
+    else from.focus();
   }
   function review(data) {
     const apply = footer(button("Apply to GLSL", () => {
@@ -157,6 +168,8 @@ function createControls(graph, send, report, reveal, sample) {
     }, true));
     if (data.stageChanges) {
       const { declaration, assignment, before, after } = data.stageChanges;
+      const { wire } = current;
+      if (wire) apply.insertBefore(button("Edit connection", () => passValue(wire)), apply.lastChild);
       open("Pass a value to the pixel shader", make("h3", "Shared declaration"), make("pre", declaration),
         make("h3", "Vertex · before return"), make("pre", assignment),
         make("h3", "Pixel · " + current.destination), make("pre", before + " → " + after),
@@ -393,7 +406,7 @@ function createControls(graph, send, report, reveal, sample) {
   tab.onclick = () => show(true);
   inspect.onclick = () => show(false);
   return {
-    show, edit, edits,
+    show, edit, edits, passValue,
     revealVarying(site) {
       query = "";
       folded.delete("varyings");

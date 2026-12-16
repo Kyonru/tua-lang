@@ -144,7 +144,7 @@ function foldableTypes(nodes, layout, collapsed) {
 }
 
 // Keep the original indices for the LSP and the exact destination of each wire.
-function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope, foldedStages, reveal,
+function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, documentVersion, syntax = false, scope, foldedStages, reveal,
   expandedInputs = new Set(), receivers = new Map(), draftNodes = [] }) {
   const collapsed = new Set(layout.collapsed);
   const visible = [];
@@ -428,7 +428,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   }
 
   // Give each operand a distinct socket, even where two arguments share a value.
-  const edges = [];
+  let edges = [];
   const dependencies = [];
   for (const entry of visible) {
     const { node } = entry;
@@ -592,6 +592,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
     entry.height = Math.max(entry.height, channelHeight(entry.outputs.length) + (entry.hasColor ? 30 : 0));
   }
+  if (!syntax && scope == null && varyings.length) {
+    edges = require("./stage-wires").stageWires(visible, edges, nodes, varyings, keep);
+  }
   // A later consumer can move a call left after its own inputs were
   // visited. Propagate the final column back through its named inputs.
   for (const [source, consumer] of dependencies.reverse()) {
@@ -612,7 +615,10 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     for (const child of children) place(child, depth + 1);
     const y = children.length ? (children[0].origin.y + children.at(-1).origin.y) / 2 : next;
     entry.origin = { x: -depth * (width + 60), y: Math.round(Math.max(top, y)) };
-    next = Math.max(next, entry.origin.y + entry.height + 24);
+    // Interpolation replaces a whole assignment. Its hidden tree must
+    // not move the following statements down when the wire is committed.
+    next = entry.omit && entry.node.kind === "assignment_expression" ? top
+      : Math.max(next, entry.origin.y + entry.height + 24);
   }
   function stack(entry) {
     entry.children.forEach(stack);

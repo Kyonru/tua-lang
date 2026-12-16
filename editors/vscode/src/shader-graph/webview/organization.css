@@ -124,3 +124,8 @@
 .stage-heading[data-compact] { padding: 2px 7px; gap: 5px; border-radius: 6px; }
 .stage-heading[data-compact] strong { font-size: 14px; }
 .stage-heading[data-compact] button { font-size: 13px; padding: 2px 5px; min-height: 0; }
+
+#graph .stage-wire .react-flow__edge-path {
+  stroke-dasharray: 7 4;
+  vector-effect: non-scaling-stroke;
+}

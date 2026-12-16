@@ -1,6 +1,6 @@
 import { dockRoutes } from "./reroutes";
 import { FoldedWire, RoutedWire } from "./routed-wire.jsx";
-import { StageRegions } from "./stage-regions.jsx";
+import { StageRegions, StageWire } from "./stage-regions.jsx";
 import { Frames } from "./frames.jsx";
 import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -178,7 +178,7 @@ function PreviewWire(props) {
   return <BaseEdge id={props.id} path={path} />;
 }
 
-const edgeTypes = { preview: PreviewWire, routed: RoutedWire, folded: FoldedWire };
+const edgeTypes = { interpolated: StageWire, preview: PreviewWire, routed: RoutedWire, folded: FoldedWire };
 const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
 
 export function createCanvas(element, actions) {

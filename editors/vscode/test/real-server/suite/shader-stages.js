@@ -29,7 +29,7 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot, mouse } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, drag } = await pointerTools(view);
   const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
@@ -124,6 +124,10 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     assert(!await has(region("vertex")));
     await click('[aria-label="Show both stages"]');
     await waitFor(() => has(region("vertex")), "restore both stages");
+    await click('[aria-label="Focus Vertex"]');
+    await waitFor(async () => !await has(region("pixel")), "focus vertex");
+    await click('[aria-label="Show both stages"]');
+    await waitFor(() => has(region("pixel")), "restore pixel");
     assertSplits(sample);
     await screenshot("stage-regions");
     console.log("SHADER_STAGE_REGIONS passed separate layouts, collapse and focus without edits");
@@ -176,6 +180,68 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     }
     assert.equal(await fs.readFile(file, "utf8"), source);
     console.log("SHADER_STAGE_LINK passed refusal, preview, stale edits, exact dirty source and single undo/redo");
+
+    const history = command => require("./shader-history")(doc, command, { browser, mouse, frames, run });
+    await history("undo");
+    assertSplits(changed);
+    if (!await has("#inspector[hidden]")) await click("#details");
+    if (!await has("#palette[hidden]")) await click("#show-palette");
+    const gradient = '.node[data-kind="binary_expression"][data-label*=" + vec2("] .source[data-handleid="out"]';
+    const band = '.node[data-label="vec2 band = uv;"] .target[data-input="uv"]';
+    const blue = '.target[data-input="0.250"]';
+    const wire = ".react-flow__edge.stage-wire";
+    await waitFor(async () => await has(gradient) && await has(band), "typed vertex and pixel handles");
+    await click("#fit");
+    await frames();
+    const stages = async () => [await frame("vertex"), await frame("pixel")];
+    const placement = await stages();
+    await screenshot("before-drag");
+    await drag(gradient, blue, false, async () => {
+      assert(!await has(blue + ".compatible"));
+      assert(await has(band + ".compatible"));
+    });
+    assert(!await has(modal));
+    assertSplits(changed);
+    const y = gradient.replace('="out"', '="y"');
+    await drag(y, blue);
+    await waitFor(reviewed, "preview a scalar component wire");
+    assert.deepEqual(await run('return [...document.querySelectorAll("#parameter-dialog pre")].map(el => el.textContent)'),
+      ["varying float meshValue;", "meshValue = gradient.y;", "0.250 → meshValue"]);
+    const edit = modal + " .controls button:nth-child(2)";
+    await click(edit);
+    await setName("meshHeight");
+    await click(preview);
+    await waitFor(reviewed, "review edited name");
+    await click(edit);
+    assert.equal(await run('return document.querySelector("#parameter-dialog input").value'), "meshHeight");
+    await click(modal + " .controls button:first-child");
+    assertSplits(changed);
+    await drag(gradient, band);
+    await waitFor(reviewed, "preview a direct stage wire");
+    assert.deepEqual(await run('return [...document.querySelectorAll("#parameter-dialog pre")].map(el => el.textContent)'),
+      ["varying vec2 meshUV;", "meshUV = gradient;", "uv → meshUV"]);
+    assertSplits(changed);
+    await click(modal + " .controls button:first-child");
+    assert(!await has(modal));
+    assertSplits(changed);
+    await drag(gradient, band);
+    await waitFor(reviewed, "preview again after cancel");
+    await click(preview);
+    await waitFor(async () => doc.getText() === expected && await has(wire), "draw the interpolated wire");
+    assertSplits(expected);
+    assert.match(await run('return document.querySelector(".stage-wire").textContent'), /meshUV/);
+    assert.deepEqual(await stages(), placement, "keep both regions in place on drop");
+    await screenshot("stage-wire");
+    if (love) require("../../shader-stages-love")(changed, doc.getText(), love);
+    await history("undo");
+    await waitFor(async () => !await has(wire) && await has(band), "remove stage wire on undo");
+    assertSplits(changed);
+    await history("redo");
+    await waitFor(() => has(wire), "derive stage wire again on redo");
+    assertSplits(expected);
+    assert.equal(await fs.readFile(file, "utf8"), source);
+    console.log("SHADER_STAGE_WIRE passed typed pointer drag, cancel, preview, apply and one undo/redo");
+
   } finally {
     browser.dispose();
     view.browser.dispose();

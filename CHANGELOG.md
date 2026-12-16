@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Drag a vertex result to a matching pixel input. Review the GLSL changes before applying them and follow the named, dashed wire between stages.
+
 - Focus or fold Vertex and Pixel regions independently in a two-stage shader.
 
 - Edit guarded LÖVE vertex and pixel functions as typed Shader Graph nodes. Syntax view retains the original guards.

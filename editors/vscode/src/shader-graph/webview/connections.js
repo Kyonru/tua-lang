@@ -19,7 +19,7 @@ function recipes(a, b, stage) {
 
 // The menu and drag affordances use the same snapshot. Core checks the
 // complete reachable chain before the controller can apply any change.
-function endpoints(entries, nodes, version) {
+function endpoints(entries, nodes, version, stageLink) {
   const drafts = entries.filter(e => e.node.op).map(e => e.node);
   const trace = drafts.length && draftConstraints(drafts, nodes || entries.map(e => e.outputSource || e.node), version);
   const inputs = new Map();
@@ -46,12 +46,30 @@ function endpoints(entries, nodes, version) {
       inputs.set(id, { id, type, stage: input.socket?.stage || "any", node: input, inlineOwner: inline ? node.id : undefined, name: name + " · " + label });
     }
   }
+  if (stageLink && !stageLink.reason) {
+    const values = new Map();
+    for (const { node, channel, expression, ty } of stageLink.sources) {
+      if (nodes[node]) values.set(nodes[node].id + ":" + channel + ":" + ty, expression);
+    }
+    for (const output of outputs.values()) {
+      if (output.stage !== "vertex" || output.node.op) continue;
+      const [index, port] = output.node.socket?.flow || [];
+      const parameter = port === "out" && nodes[index]?.kind === "parameter_declaration";
+      const own = parameter && output.node.socket.local == null ? nodes[index] : output.node;
+      output.vertexValue = values.get(own.id + ":" + output.port.id + ":" + output.port.type);
+    }
+    for (const { node, ty } of stageLink.inputs) {
+      const input = inputs.get(nodes[node]?.id);
+      if (input?.stage === "pixel" && input.type === ty) input.pixelInput = true;
+    }
+  }
   return { inputs, outputs, trace };
 }
 
 function compatible(a, b, bridge = false) {
   if (b?.preview) return !!a && !a.preview && !bridge;
   if (!a || !b || (a.node.id === b.node.id && !a.node.socket?.love) || (!bridge && a.port.type !== b.type)) return false;
+  if (!bridge && a.vertexValue && b.pixelInput) return true;
   if (!stageMatches(a.stage, b.stage)) return false;
   if (b.node.op) return !bridge && !a.upstream?.has(b.node.id);
   if (!bridge && !a.node.op && a.port.id === "out" && canLink(a.node, b.node, a.sourceIndex)) return true;
@@ -176,7 +194,7 @@ function createMenu() {
         const a = output || candidate;
         const b = input || candidate;
         const use = kind => connect(a.owner, b.id, a.preview ? "out" : a.port.id, kind);
-        if (compatible(a, b)) rows.push(button("Connect · " + candidate.name, () => use()));
+        if (compatible(a, b)) rows.push(button((a.vertexValue && b.pixelInput ? "Pass to Pixel · " : "Connect · ") + candidate.name, () => use()));
         if (compatible(a, b, true)) {
           for (const [kind, label] of recipes(a.port.type, b.type, b.stage)) {
             bridges.push(button(label + " · " + candidate.name + "…", () => use(kind)));

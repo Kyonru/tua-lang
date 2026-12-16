@@ -346,7 +346,14 @@ includes uses in helpers whose stage cannot be established unambiguously.
 ### Pass a vertex value to the pixel shader
 
 Open [stage-link.glsl](../examples/features/src/assets/stage-link.glsl).
-In **Controls → Varyings**, choose **Pass value…**. Pick `gradient`, name
+Drag the `vec2` output of `gradient` in Vertex onto the `uv` input of `band`
+in Pixel. Review the proposed `meshUV` connection. **Edit connection** lets
+you change its name or endpoints. Cancel leaves the document untouched.
+A dashed wire shows the interpolated value by name. Tua derives that wire
+from the GLSL when it can trace one direct write to the visible reads.
+Ambiguous assignments and pinned details stay as separate nodes.
+
+You can also choose **Controls → Varyings → Pass value…**. Pick `gradient`, name
 the varying `meshUV` and select `band = uv` as the pixel input. **Preview**
 shows the shared declaration, the assignment before the vertex return
 and the exact pixel read to replace. **Apply to GLSL** makes one unsaved
@@ -355,7 +362,10 @@ an open preview.
 
 LÖVE interpolates the vertex result over each triangle. The calculation
 stays in `position`. The picker offers initialized `float` and `vec2` locals
-and the position parameter's X, Y and XY components. It lists matching
+and the position parameter's X, Y and XY components. You can also drag
+X or Y from a `vec2` local to a scalar input such as `blue`. A later write to
+the local can change its value before the vertex return, so Tua excludes it.
+The picker lists matching
 pixel literals, names and simple swizzles by line and column. The shader
 needs a standard `position` with one straight-line path to a final return
 and a four-argument `effect`. Either entry can be enclosed in its own

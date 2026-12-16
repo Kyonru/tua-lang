@@ -1072,7 +1072,11 @@ Each entry in those arrays indexes `nodes` in this snapshot only. `engine`
 identifies LÖVE values and `conditional` flags preprocessor-dependent sites.
 
 For shaders with both stages, `stageLink` provides vertex `sources` and
-pixel `inputs` (snapshot node indices) or a refusal `reason`. To preview,
+pixel `inputs` (snapshot node indices) or a refusal `reason`. Each source
+includes its `expression`, `ty`, `channel` and optional producer `node` index.
+Match both endpoints in the same snapshot. A varying's optional `route`
+pairs the producer index and channel for a traceable direct write. Keep
+explicit nodes when the route or a visible endpoint is missing. To preview,
 send `tua/shaderGraphEdit` with `action: "passVarying"`, the offered
 expression as `from`, the destination node ID as `node` and a fresh
 varying `name`. The server checks the choices again and returns one patch

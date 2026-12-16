@@ -1,5 +1,5 @@
 import React from "react";
-import { ViewportPortal, useViewport } from "@xyflow/react";
+import { BaseEdge, ViewportPortal, useViewport } from "@xyflow/react";
 import { bounds } from "./stage-layout";
 
 export function StageRegions({ regions, nodes, actions }) {
@@ -23,4 +23,15 @@ export function StageRegions({ regions, nodes, actions }) {
       </div>
     </section>;
   })}</ViewportPortal>;
+}
+
+export function StageWire({ id, label, data, sourceX, sourceY, targetX, targetY }) {
+  const { zoom } = useViewport();
+  const y = data?.crossing ?? (sourceY + targetY) / 2;
+  const left = sourceX + 24;
+  const right = targetX - 24;
+  const path = `M ${sourceX},${sourceY} H ${left} V ${y} H ${right} V ${targetY} H ${targetX}`;
+  return <BaseEdge id={id} path={path} label={label} labelX={(left + right) / 2} labelY={y}
+    labelStyle={{ fill: "var(--vscode-foreground)", fontSize: Math.min(30, Math.max(13, 11 / zoom)) }}
+    labelBgStyle={{ fill: "var(--vscode-editor-background)" }} />;
 }

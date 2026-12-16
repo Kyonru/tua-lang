@@ -42,7 +42,7 @@ function varyingGroup(graph, send, query, folded, passValue) {
     } else {
       const pass = make("button", "Pass value…");
       pass.dataset.passValue = "";
-      pass.onclick = passValue;
+      pass.onclick = () => passValue();
       action.append(pass);
     }
     group.append(action);
