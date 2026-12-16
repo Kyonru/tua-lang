@@ -1,7 +1,7 @@
 "use strict";
 
 const { draftValue, displayValue } = require("../drafts");
-const { labelLimit, descriptionLimit } = require("../node-details");
+const { renameTarget, labelLimit, descriptionLimit } = require("../node-details");
 const { cardType } = require("./value-types");
 const { selectionGlyph } = require("./palette");
 
@@ -394,6 +394,47 @@ function nodeNotes(entry, controls, actions) {
   return group;
 }
 
+function variableEditor({ kind, name, target }, actions) {
+  const group = section(kind === "draft" ? "Draft result" : "GLSL variable");
+  group.className = "inspect-rename";
+  if (kind === "uniform") {
+    group.firstChild.append(make("code", name));
+    group.append(button("Rename binding…", () => actions.parameters.edit("rename", target)));
+    return group;
+  }
+  const row = make("div", undefined, "inspect-edit");
+  const field = make("input", undefined, "detail-field");
+  field.setAttribute("aria-label", kind === "draft" ? "Draft result name" : "GLSL variable name");
+  field.spellcheck = false;
+  field.maxLength = 96;
+  field.placeholder = "Optional result name";
+  field.value = name;
+  const apply = button(kind === "draft" ? "Set name" : "Rename", () => {
+    const text = field.value.trim();
+    if (kind === "draft") actions.change("nameDraft", { text });
+    else actions.send("renameResult", { id: target.id, text });
+  });
+  function update() {
+    const value = field.value.trim();
+    apply.disabled = value === name || (!value && kind !== "draft");
+  }
+  field.oninput = update;
+  field.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      field.value = name;
+      update();
+    } else if (event.key === "Enter") apply.click();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  update();
+  row.append(field, apply);
+  group.append(row);
+  return group;
+}
+
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
   if (!entry) {
@@ -412,13 +453,19 @@ function drawInspector(entry, controls, draft, pending, actions) {
     body.replaceChildren(...items);
     if (active.isConnected && body.contains(active)) active.focus({ preventScroll: true });
   }
+  function retain(selector, revision, create) {
+    const identity = JSON.stringify([controls.documentVersion, node.id, node.detailKey, node.revision, revision]);
+    const old = body.querySelector(selector);
+    const group = old?.dataset.identity === identity ? old : create();
+    group.dataset.identity = identity;
+    items.push(group);
+  }
   if (!pending && (node.detailKey || node.op)) {
-    const identity = JSON.stringify([controls.documentVersion, node.id, node.detailKey, node.revision,
-      node.annotation, controls.canSaveLayout]);
-    const old = body.querySelector(".inspect-notes");
-    const notes = old?.dataset.identity === identity ? old : nodeNotes(entry, controls, actions);
-    notes.dataset.identity = identity;
-    items.push(notes);
+    retain(".inspect-notes", [node.annotation, controls.canSaveLayout], () => nodeNotes(entry, controls, actions));
+  }
+  const variable = canConnect && renameTarget(entry, controls.nodes);
+  if (variable) {
+    retain(".inspect-rename", [variable.kind, variable.name, variable.target?.id], () => variableEditor(variable, actions));
   }
   if (node.op) {
     items.push(...draftSections(node, controls.documentVersion, pending, canConnect, actions));

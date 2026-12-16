@@ -162,6 +162,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .inspect-source textarea { grid-row: span 2; }
+#inspector-body .inspect-rename > button { width: 100%; }
+#inspector-body .inspect-rename summary code { overflow: hidden; text-overflow: ellipsis; }
 #inspector-body .inspect-source > button, #inspector-body .inspect-layout > button { width: 100%; margin-top: 7px; }
 .inspect-port { gap: 7px; min-height: 31px; }
 .inspect-port + .inspect-port, .inspect-axis + .inspect-axis { margin-top: 4px; }

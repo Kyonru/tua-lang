@@ -948,7 +948,7 @@ window.addEventListener("message", ({ data }) => {
         const active = inspector.contains(document.activeElement);
         if (!active || draft === undefined) {
           const returnFocus = active && document.activeElement.closest("#inspector-body")
-            && !document.activeElement.closest(".inspect-notes");
+            && !document.activeElement.closest(".inspect-notes, .inspect-rename");
           draft = { original: data.text, text: data.text };
           renderInspector();
           if (returnFocus) focusInspector();

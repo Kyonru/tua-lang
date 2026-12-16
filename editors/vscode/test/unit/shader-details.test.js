@@ -75,3 +75,28 @@ test("draft descriptions use the shared revision and stay outside the operation 
   assert.deepEqual(drafts.items.get(from).values, {});
   assert.throws(() => drafts.change(message), /draft changed/);
 });
+
+test("Inspector renames the resolved initializer, including folded cards and reads", () => {
+  const { renameTarget } = require("../../src/shader-graph/node-details");
+  const local = { kind: "identifier", label: "p" };
+  const init = { id: "init", socket: { local: 0 } };
+  const nodes = [local, init];
+  const expected = { kind: "local", name: "p", target: init };
+  assert.deepEqual(renameTarget({ node: {}, outputSource: init }, nodes), expected);
+  assert.deepEqual(renameTarget({ node: { socket: { binding: 1 } } }, nodes), expected);
+  assert.equal(renameTarget({ node: local, resultName: "p" }, nodes), undefined);
+  assert.equal(renameTarget({ node: { kind: "parameter_declaration", label: "vec2 p" } }, nodes), undefined);
+});
+
+test("Inspector offers only supported draft and uniform operations", () => {
+  const { renameTarget } = require("../../src/shader-graph/node-details");
+  const target = { uniform: { name: "time" }, control: { ty: "float" } };
+  assert.deepEqual(renameTarget({ node: { uniformSource: 0 } }, [target]), { kind: "uniform", name: "time", target });
+  assert.equal(renameTarget({ node: { uniform: target.uniform } }, []), undefined);
+  target.uniform.shadowed = [1];
+  assert.equal(renameTarget({ node: target }, []), undefined);
+  const op = { outputs: [{ id: "out", type: "vec2" }, { id: "x", type: "float" }] };
+  assert.deepEqual(renameTarget({ node: { op } }, []), { kind: "draft", name: "" });
+  assert.equal(renameTarget({ node: { op: { ...op, love: true } } }, []), undefined);
+  assert.equal(renameTarget({ node: { op: { outputs: [{ id: "x", type: "float" }] } } }, []), undefined);
+});

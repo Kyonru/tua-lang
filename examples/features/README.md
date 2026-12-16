@@ -227,8 +227,9 @@ In **Inspector → Node details**, enter `Sprite offset` as the display label
 and `Center the astronaut before cropping` as the description. Save details,
 then click the speech bubble to see the note. The GLSL still uses `p`.
 Follow the subtraction named `p` into **Length** and the **X** and **Y**
-wires into the sprite crop. Rename `p` on that card, then undo to restore
-the original declaration and every read.
+wires into the sprite crop. In **GLSL variable**, rename `p` to `relativeUV`.
+Check the reads in the open shader, then undo to restore the declaration and
+every read. The **Sprite offset** label stays on the card.
 
 Run `tua build` and `love build --presets` to see two Wave instances share
 a helper. Open `src/assets/preset-layers.glsl` in Shader Graph. Change the

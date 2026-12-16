@@ -71,6 +71,57 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     assert.equal(await run("return document.querySelector('.inspect-notes input').value"), label);
     if (process.env.TUA_TEST_SHADER_SCREENSHOT) await captureEvidence(file);
     console.log("SHADER_NOTES passed card title, note button, Find, layout persistence and unchanged source");
+    await wait("document.querySelector('.inspect-rename input')?.value === 'p'", "local GLSL name");
+    await edit(".inspect-rename input", "center");
+    await click(".inspect-rename button");
+    await wait("document.querySelector('#status').textContent.includes('unused')", "reject existing name");
+    assert.equal(file.getText(), original);
+    await edit(".inspect-rename input", "relativeUV");
+    await click(".inspect-rename button");
+    const renamed = original.replace(/\bp\b/g, "relativeUV");
+    await waitFor(() => file.getText() === renamed, "rename declaration and resolved reads together");
+    await wait("document.querySelector('.node-note')?.closest('.node').querySelector('.result-field')?.value === 'relativeUV'",
+      "note and label stay on the renamed calculation");
+    assert.equal(await fs.readFile(fixtures.shaderGraphWave, "utf8"), original);
+    async function undo() {
+      await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("undo");
+      await waitFor(() => file.getText() === original, "one undo restores exact source");
+    }
+    await undo();
+    await wait("document.querySelector('.node-note')?.closest('.node').querySelector('.result-field')?.value === 'p'",
+      "undo retains details");
+    console.log("SHADER_RENAME passed name collision, local rename, unchanged disk, note retention and undo");
+    await run(`
+      if (document.querySelector("#palette").hidden) document.querySelector("#show-palette").click();
+      document.querySelector("[aria-label='Add Float Constant at center']").click();
+    `);
+    await wait("!!document.querySelector('[aria-label=\"Draft result name\"]')", "draft name in Inspector");
+    await edit(".inspect-rename input", "offsetAmount");
+    await click(".inspect-rename button");
+    await wait("document.querySelector('.draft .result-field')?.value === 'offsetAmount'", "named draft");
+    assert.equal(file.getText(), original);
+    await run('document.querySelector(".draft [aria-label=\'Discard draft\']").click()');
+    await wait("!document.querySelector('.draft')", "draft discarded");
+    const source = "extern number amount;\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 screen) { return c * amount; }";
+    const editShader = new vscode.WorkspaceEdit();
+    editShader.replace(file.uri, new vscode.Range(file.positionAt(0), file.positionAt(original.length)), source);
+    await vscode.workspace.applyEdit(editShader);
+    await wait("!!document.querySelector('[data-uniform=amount]')", "extern card");
+    await run("document.querySelector('[data-uniform=amount]').click()");
+    await wait("!!document.querySelector('.inspect-rename > button')", "rename binding offered");
+    await click(".inspect-rename > button");
+    await edit("#parameter-dialog input", "power");
+    await click("#parameter-dialog .primary");
+    await wait("document.querySelector('#parameter-dialog').innerText.includes('Shader:send')", "game-side warning");
+    assert.equal(file.getText(), source);
+    await click("#parameter-dialog .primary");
+    await waitFor(() => file.getText() === source.replaceAll("amount", "power"), "confirm uniform rename");
+    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => file.getText() === source, "undo extern rename");
+    await undo();
+    console.log("SHADER_RENAME passed draft naming and confirmed extern rename with game-side warning");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await openReference(reference, "wave.glsl");
     const current = await vscode.workspace.openTextDocument(fixtures.shaderGraphWave);

@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Rename local shader results, name numeric drafts and preview supported
+  extern renames from the Shader Graph Inspector.
+
 - Label Shader Graph cards and add searchable descriptions in the Inspector.
   Click a card’s speech bubble to open its note. Project notes are saved in
   the optional graph layout and leave shader source unchanged.

@@ -39,4 +39,29 @@ function updateDetails(layout, key, { previous, details }) {
   }
 }
 
-module.exports = { labelLimit, descriptionLimit, cleanDetails, cleanAnnotations, updateDetails };
+// Use the same server-provided initializer index as the result field
+// on the card. A label or a local-looking snippet is never a binding.
+function renameTarget(entry, nodes) {
+  const { node } = entry;
+  if (node.op) {
+    if (canNameDraft(node.op)) return { kind: "draft", name: node.resultName || "" };
+    return;
+  }
+  const source = entry.outputSource || node;
+  const target = source.socket?.local != null ? source : nodes[source.socket?.binding];
+  const declaration = nodes[target?.socket?.local];
+  if (declaration?.kind === "identifier") {
+    return { kind: "local", name: declaration.label, target };
+  }
+  const uniform = source.uniform ? source : nodes[source.uniformSource];
+  if (uniform?.uniform && uniform.control && !uniform.uniform.shadowed?.length) {
+    return { kind: "uniform", name: uniform.uniform.name, target: uniform };
+  }
+}
+
+function canNameDraft(op) {
+  const primary = op.outputs[0];
+  return !op.love && primary?.id === "out" && /^(float|vec[234])$/.test(primary.type);
+}
+
+module.exports = { renameTarget, canNameDraft, labelLimit, descriptionLimit, cleanDetails, cleanAnnotations, updateDetails };

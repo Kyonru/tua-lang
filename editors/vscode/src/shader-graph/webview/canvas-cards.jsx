@@ -1,6 +1,7 @@
 import React from "react";
 import { Handle, Position, useConnection } from "@xyflow/react";
 import { rgb, recolor } from "./values";
+import { canNameDraft } from "../node-details";
 import { cardType } from "./value-types";
 import { draftValue, displayValue } from "../drafts";
 
@@ -144,7 +145,7 @@ export function DraftCard({ data, selected, isConnectable }) {
         if (values.some(v => v != null)) actions.changeDraft("editDraft", node, { rgb: values }, documentVersion);
       }} /> RGB
     </label>}
-    {!op.love && op.outputs[0]?.id === "out" && /^(float|vec[234])$/.test(op.outputs[0].type)
+    {canNameDraft(op)
       ? <ResultName key={node.revision} label={node.label} value={node.resultName}
         save={text => actions.changeDraft("nameDraft", node, { text }, documentVersion)} />
       : <small>Connect to write GLSL</small>}

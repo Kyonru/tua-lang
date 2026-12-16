@@ -263,6 +263,20 @@ VS Code workspace state. A missing or invalid layout file uses automatic
 placement. Game builds and packages use the saved GLSL and exclude graph
 layout files.
 
+### Rename a GLSL variable
+
+For a named local such as `p`, use **Inspector → GLSL variable**. Enter
+`relativeUV` and click **Rename** or press Enter. Tua updates the declaration
+and its resolved reads together in the open shader. Undo restores them in
+one step. Escape resets an unsubmitted name. On a numeric draft, use
+**Draft result → Set name** to choose the name before connecting it.
+
+On a supported extern, choose **Rename binding…**, enter the new name and
+preview the changes. Review the game-side references before applying. Update
+any `Shader:send` or `sendColor` calls in your game separately. A name can
+be unavailable or rejected when references are shadowed, ambiguous or
+unsupported. You can still use a display label without renaming the variable.
+
 ### Built-in operations and extern inputs
 
 In the compact view, **Sine** and **Cosine** each have an **Angle** input.

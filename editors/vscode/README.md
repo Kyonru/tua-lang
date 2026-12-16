@@ -156,8 +156,10 @@ The default graph shows local names and types on cards. For example,
 Choose **Start fragment** in an empty shader. Wire **Texture Coords** to
 **Subtract Vec2**, set **B** to `0.5 0.39` and name the result `p`. Drag from
 the same card to use the vector, **X** or **Y**. Connecting the branch to
-**Fragment Output** writes its GLSL. Rename a saved result on the card to
-update its reads in one undo step. See `examples/features/src/assets/astronaut.glsl`.
+**Fragment Output** writes its GLSL. Rename a saved result on the card
+or under **Inspector → GLSL variable** to update its reads in one undo step.
+For supported externs, **Rename binding…** previews the source changes and
+flags game-side calls for manual updates. See `examples/features/src/assets/astronaut.glsl`.
 Pixel shader coordinates share a **vec2** card with **X** and **Y** outputs.
 Cards, sockets and wires use amber for scalar numbers, green for `vec2`,
 blue for `vec3` and purple for `vec4`. Each coordinate component is amber.
