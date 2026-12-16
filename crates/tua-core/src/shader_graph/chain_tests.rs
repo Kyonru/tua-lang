@@ -991,3 +991,17 @@ fn blank_fragment_starter_never_overwrites_a_shader() {
     .unwrap();
     assert!(changed.contains("return tuaPresetWave(image, uv, time,"));
 }
+
+#[test]
+fn direct_component_fanout_reuses_the_stage_parameter_without_a_copy() {
+    let linked = json!({"root":{"from":"draft-pos","output":"out"},"nodes":[
+        {"id":"draft-pos","operation":"combine2","links":{
+            "x":{"from":"draft-uv","output":"x"},"y":{"from":"draft-uv","output":"y"}
+        }},
+        {"id":"draft-uv","operation":"textureCoords"}
+    ]});
+    assert_eq!(
+        apply(PIXEL, "uv", linked).unwrap(),
+        PIXEL.replace("keep */ uv", "keep */ vec2(uv.x, uv.y)")
+    );
+}

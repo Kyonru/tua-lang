@@ -452,7 +452,11 @@ impl Planner<'_> {
                     && (op.outputs.len() > 1
                         || single && edge.output != "out" && !op.inputs.is_empty()
                         || self.uses.get(&draft.id).copied().unwrap_or(0) > 1
-                            && output.ty != "Image")
+                            && output.ty != "Image"
+                            && !matches!(
+                                op.id,
+                                "textureCoords" | "screenCoords" | "vertexColor" | "vertexPosition"
+                            ))
                 {
                     let ty = if op.outputs.len() > 1 {
                         op.inputs[0].ty

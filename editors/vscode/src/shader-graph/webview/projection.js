@@ -190,7 +190,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   }
   nodes.forEach((node, index) => {
     if (storage.has(index)) return;
-    if (!syntax && scope == null && node.function?.operation && !keep.has(index)) return;
+    if (!syntax && scope == null && (node.function?.operation || node.presetDefinition) && !keep.has(index)) return;
     if (scope != null && node.parent == null && scope !== index && !imports.has(index)) return;
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {
       // Keep ordinary stage reads compact until the user places their
@@ -232,9 +232,17 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
           || (owner.kind === "function_call" && node === children.get(node.parent).find(child => child.kind !== "comment"))
           || (owner.kind === "declarator" && node.kind === "identifier" && !node.socket?.input)) return;
     }
+    // The return socket belongs to the outer expression, even when
+    // compact mode folds several pairs of parentheses around it.
+    let operand = node;
+    while (!syntax && nodes[operand.parent]?.kind === "parenthesized_expression"
+        && children.get(operand.parent)?.length === 1 && !nodes[operand.parent].diagnostics) {
+      operand = nodes[operand.parent];
+    }
     const [category, title] = describe(node, children.get(index) || [], !syntax);
     const entry = {
       node, category, title, uniform: syntax ? undefined : node.uniform, builtin: syntax ? undefined : node.builtin, children: [], depth: parent ? parent.depth + 1 : 0,
+      stageOutput: operand.socket?.boundary ? operand.socket.stage : undefined,
       parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
       sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
     };
@@ -367,7 +375,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     for (const stage of [...roots]) {
       if (!["effect", "position"].includes(stage.node.function?.name) || stage.node.diagnostics
           || layout.positions[stage.node.key] || !stage.children.some(child =>
-            child.node.kind === "return_statement" && child.children.some(c => c.node.socket?.boundary))) continue;
+            child.node.kind === "return_statement" && child.children.some(c => c.stageOutput))) continue;
       roots.splice(roots.indexOf(stage), 1, ...stage.children);
       for (const child of stage.children) child.parentId = undefined;
       stage.omit = true;
@@ -413,10 +421,10 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     const { node } = entry;
     if (entry.omit) continue;
     entry.ports = [];
-    const boundary = entry.children.find(child => child.node.socket?.boundary);
+    const boundary = entry.children.find(child => child.stageOutput);
     if (boundary && !syntax) {
-      entry.title = boundary.node.socket.stage === "pixel" ? "Fragment Output" : "Vertex Output";
-      entry.boundary = boundary.node.socket.stage;
+      entry.title = boundary.stageOutput === "pixel" ? "Fragment Output" : "Vertex Output";
+      entry.boundary = boundary.stageOutput;
     }
     entry.handles = [handle("source", null, portY)];
     if (entry.split && (!entry.children.length || entry.children.length === 1 && entry.children[0].node.numeric)) {

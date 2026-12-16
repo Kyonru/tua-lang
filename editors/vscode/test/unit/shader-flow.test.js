@@ -1816,3 +1816,18 @@ test("result names survive draft proposals and stale edits cannot rename a newer
   drafts.change({ ...edit, revision: 1, text: "" });
   assert.equal(proposal().nodes[0].resultName, undefined);
 });
+
+test("a grouped return keeps the fragment output without a redundant effect card", () => {
+  const nodes = [
+    { id: "stage", kind: "function_definition", function: { name: "effect" } },
+    { id: "return", kind: "return_statement", parent: 0 },
+    { id: "outer", kind: "parenthesized_expression", parent: 1, socket: { boundary: true, stage: "pixel", type: "vec4" } },
+    { id: "inner", kind: "parenthesized_expression", parent: 2 },
+    { id: "tint", kind: "binary_expression", operator: "*", parent: 3, socket: { type: "vec4", input: true } },
+  ];
+  const graph = { nodes, layout: { positions: {}, collapsed: [] } };
+  const compact = projectFlow(graph);
+  assert.deepEqual(compact.nodes.map(n => n.data.title), ["Fragment Output", "Multiply"]);
+  assert.equal(compact.nodes[0].data.boundary, "pixel");
+  assert.equal(projectFlow({ ...graph, syntax: true }).nodes.length, nodes.length);
+});

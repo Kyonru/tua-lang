@@ -30,6 +30,7 @@ function derive({ nodes, values, sourceText }) {
     const recipe = templates.get(fn?.function?.name);
     const key = fn?.function?.inputs[index];
     if (!recipe || sourceText.slice(fn.start, fn.end).replaceAll("\r\n", "\n") !== recipe.helper) continue;
+    fn.presetDefinition = true;
     call.preset ??= { recipe, args: [] };
     call.preset.args.push(node);
     if (!recipe.controls.has(key)) continue;
