@@ -1774,6 +1774,7 @@ test("a parenthesized vector calculation owns the whole value and both component
   const compact = projectFlow(graph);
   const op = compact.nodes.find(n => n.id === "minus").data;
   assert.equal(op.resultLabel, "p · vec2");
+  assert.equal(op.resultType, "vec2");
   assert.equal(op.outputSource.id, "init");
   assert.deepEqual(compact.edges.filter(e => e.source === "minus" && e.target === "consumer").map(e => e.sourceHandle || "out"), ["x", "y", "out"]);
   assert(!compact.nodes.some(n => ["x", "y", "out", "decl"].includes(n.id)));

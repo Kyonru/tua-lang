@@ -369,7 +369,10 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       value.parentId = owner.node.id;
       value.declaration = entry.node;
       if (initializer.socket?.local != null && !value.love) value.resultName = name;
-      if (!value.love) value.resultLabel = name + " · " + entry.output;
+      if (!value.love) {
+        value.resultType = entry.output;
+        value.resultLabel = name + " · " + entry.output;
+      }
     }
     // A stage with an explicit output already has a destination. Its block
     // is not another operation consuming every statement in the function.

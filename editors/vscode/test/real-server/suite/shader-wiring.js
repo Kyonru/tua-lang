@@ -338,7 +338,8 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert(await run(`
       const cards = document.querySelectorAll('.node');
       return cards.length === ${compact} && !document.querySelector('.node:is([data-kind=type],[data-kind=type_specifier],[data-kind=comment])')
-        && document.querySelector('.node[data-builtin=Cosine] .result-name')?.innerText === 'b · float'
+        && document.querySelector('.node[data-builtin=Cosine] .result-field')?.value === 'b'
+        && document.querySelector('.node[data-builtin=Cosine] .result-type')?.innerText === '· float'
         && !document.querySelector('.node:is([data-label="uv.x"],[data-label="uv.y"],[data-label="x"],[data-label="y"],[data-label="b"],[data-kind=local_declaration])')
         && document.querySelectorAll('.node[data-label="vec2 uv"]').length === 1;
     `), "count compact cards and keep local names on the canvas");

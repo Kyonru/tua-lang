@@ -90,8 +90,11 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
     <div className="caption">
-      {data.resultName ? <ResultName key={documentVersion} value={data.resultName} label={title}
-        save={text => actions.renameResult((data.outputSource || node).id, text, documentVersion)} />
+      {data.resultName ? <span className="result-name editable" title={data.resultLabel}>
+        <ResultName key={documentVersion} value={data.resultName} label={title}
+          save={text => actions.renameResult((data.outputSource || node).id, text, documentVersion)} />
+        <span className="result-type">· {data.resultType}</span>
+      </span>
         : data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
       {data.aliases?.length ? <button className="nodrag aliases" aria-expanded={data.expanded}
         onDoubleClick={event => event.stopPropagation()}
