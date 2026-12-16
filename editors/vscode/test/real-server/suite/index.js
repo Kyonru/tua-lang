@@ -22,6 +22,7 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
+  if (selectedSuite === "shader-discovery") return require("./shader-discovery")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-validation") return require("./shader-validation")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-typing") return require("./shader-typing")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-notes") return require("./shader-notes")(fixtures, require("./shader-graph"));

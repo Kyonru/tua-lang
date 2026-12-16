@@ -1489,6 +1489,24 @@ test("stepping follows exactly one socket through a preview and draft without mu
   assert.equal(nodes[0].domAttributes, undefined);
 });
 
+test("isolating a single UV use excludes parallel wires, siblings and hidden errors without changing the graph", () => {
+  const { isolateBranch } = require("../../src/shader-graph/webview/trace");
+  const nodes = ["uv", "sin", "cos", "abs", "color"].map(id => ({
+    id, position: { x: 20, y: 30 }, data: { node: { diagnostics: id === "cos" ? [{}, {}] : [] } },
+  }));
+  const edges = [["uv", "sin"], ["uv", "cos"], ["uv", "abs"], ["sin", "color"], ["uv", "color"]]
+    .map(([source, target], index) => ({ id: String(index), source, target, sourceHandle: "x" }));
+  const model = { nodes, edges };
+  const original = structuredClone(model);
+  const isolated = isolateBranch(model, { root: "uv", branch: edges[0] });
+  assert.deepEqual(isolated.model.nodes.map(n => n.id), ["uv", "sin", "color"]);
+  assert.deepEqual(isolated.model.edges, [edges[0], edges[3]]);
+  assert.deepEqual(isolated.hidden, { cards: 2, wires: 3, diagnostics: 2 });
+  assert.equal(isolateBranch(model, { root: "uv", branch: { ...edges[0], sourceHandle: "y" } }), undefined);
+  assert.equal(isolateBranch(model, { root: "stale" }), undefined);
+  assert.deepEqual(model, original);
+});
+
 test("trace traversal terminates on cyclic and deep projections", () => {
   const { traceConnections } = require("../../src/shader-graph/webview/trace");
   const nodes = Array.from({ length: 10000 }, (_, i) => ({ id: String(i), selected: i === 0 }));

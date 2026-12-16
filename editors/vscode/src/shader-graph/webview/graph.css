@@ -39,6 +39,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
   color: var(--vscode-button-foreground);
   box-shadow: 0 1px 5px var(--vscode-widget-shadow);
 }
+#exit-isolation span { font-variant-numeric: tabular-nums; }
+#exit-isolation span::before { content: " · "; }
 #view-actions button:hover { background: var(--vscode-button-hoverBackground); }
 /* Keep the port geometry and the keyboard's active field intact in overview. */
 #graph.overview .node:not(:hover, :focus-within) :is(.port, .out, .scalar, .color-row) {

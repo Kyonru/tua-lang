@@ -52,7 +52,7 @@ function tools(graph, canvas, getIds, choose, move, command) {
     }
     function finish(e) {
       cancel();
-      const hits = boxHits(canvas.items(), start, canvas.point(e.clientX, e.clientY));
+      const hits = boxHits(canvas.selectable(), start, canvas.point(e.clientX, e.clientY));
       choose(modified(event) ? [...new Set([...getIds(), ...hits])] : hits);
     }
     cancel = () => {
@@ -80,13 +80,24 @@ function tools(graph, canvas, getIds, choose, move, command) {
   }
   document.getElementById("viewport").addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey
-        || event.key.toLowerCase() !== "f" || !event.target.closest("#graph, #graph-tools, #view-actions")
+        || !event.target.closest("#graph, #graph-tools, #view-actions")
         || event.target.closest("input,select,textarea,[contenteditable]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "escape" && canvas.endIsolation()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (key !== "i" && key !== "f") return;
     event.preventDefault();
+    if (key === "i") {
+      if (!event.repeat) canvas.toggleIsolation();
+      return;
+    }
     if (event.repeat) return;
     if (event.shiftKey) canvas.restoreView();
     else canvas.frameBranch(!!event.target.closest(".code-card"));
-  });
+  }, true);
   graph.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.target.closest("input,select,textarea,button,.react-flow__handle,.code-card,[contenteditable]")) return;
     const key = event.key.toLowerCase();
@@ -97,7 +108,7 @@ function tools(graph, canvas, getIds, choose, move, command) {
       return;
     }
     if (event.altKey && Object.hasOwn(arrows, key)) move([...getIds()], ...arrows[key]);
-    else if (shortcut && key === "a") choose(canvas.items().map(n => n.id));
+    else if (shortcut && key === "a") choose(canvas.selectable().map(n => n.id));
     else if (shortcut || key === "delete" || key === "backspace") {
       if (!command(key)) return;
     } else if (key === "escape") {

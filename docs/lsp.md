@@ -981,7 +981,8 @@ a fresh snapshot arrives.
 The editor [traces connections](shaders.md#trace-a-connection) using the wires
 shown in the current view, including drafts and connected Code Previews.
 Stepping through them and framing a branch with **F** use the current
-canvas projection. Neither action edits the shared document or its layout.
+canvas projection. **I** isolates the traced branch in one split and counts
+hidden connections and diagnostics. These actions leave GLSL and layout unchanged.
 Drag an output to empty canvas to search for a compatible node and connect
 its chosen input. The shared draft leaves the document unchanged until you
 connect the branch to a shader expression. For drafts with saved details,

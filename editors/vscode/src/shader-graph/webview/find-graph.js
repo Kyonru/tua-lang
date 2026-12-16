@@ -77,6 +77,7 @@ function createFinder(canvas, getState, accept, source) {
 
   function open() {
     if (panel.hidden) {
+      canvas.endIsolation();
       saved = canvas.viewport();
       panel.hidden = false;
       toggle.setAttribute("aria-expanded", "true");

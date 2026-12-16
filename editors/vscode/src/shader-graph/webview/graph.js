@@ -421,24 +421,27 @@ function select(node, focus = true, keep = false) {
 }
 
 function keyboard(event, node, index) {
+  const isolated = canvas.isolated();
+  const choices = isolated ? isolated.nodes.map(n => n.data.node).filter(Boolean) : visible;
+  if (isolated) index = choices.indexOf(node);
   let target;
   switch (event.key) {
-    case "ArrowUp": target = visible[index - 1]; break;
-    case "ArrowDown": target = visible[index + 1]; break;
+    case "ArrowUp": target = choices[index - 1]; break;
+    case "ArrowDown": target = choices[index + 1]; break;
     case "ArrowRight":
     case "ArrowLeft": {
       const right = event.key === "ArrowRight";
-      if (controls.syntax) {
+      if (controls.syntax && !isolated) {
         target = right ? visible.find(item => item.id === entries[index].parentId)
           : entries.find(child => child.parentId === node.id)?.node;
       } else {
-        const id = neighbor([...displayedEdges.values()], node.id, right, canvas.activeWire(), previousHop);
+        const id = neighbor(isolated?.edges || [...displayedEdges.values()], node.id, right, canvas.activeWire(), previousHop);
         target = visible.find(item => item.id === id);
       }
       break;
     }
-    case "Home": target = visible[0]; break;
-    case "End": target = visible.at(-1); break;
+    case "Home": target = choices[0]; break;
+    case "End": target = choices.at(-1); break;
     default: return;
   }
   event.preventDefault();
@@ -456,7 +459,10 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   const oldKind = selected?.kind;
   const previousScope = controls.scope;
   updateScope(reveal);
-  if (changingScope || previousScope !== controls.scope) canvas.forgetView();
+  if (changingScope || previousScope !== controls.scope) {
+    canvas.endIsolation(false);
+    canvas.forgetView();
+  }
   // A draft or preview can be the first use of an otherwise hidden parameter.
   // Reveal it only while connected, without creating a layout entry.
   const drafts = controls.drafts.map(card => draftNode(card, 0, controls.documentVersion));
@@ -660,7 +666,7 @@ function portMenu(owner, direction, id, title, anchor) {
 }
 
 const canvas = createCanvas(graph, {
-  select, click, keyboard, labelFor, openFunction, groupMove,
+  select, choose, click, keyboard, labelFor, openFunction, groupMove,
   selected: id => selection.has(id),
   selectedWire: () => selectedEdge,
   pan: () => modes.pan(),
@@ -904,6 +910,7 @@ window.addEventListener("message", ({ data }) => {
       subgraphs.receive(data);
       break;
     case "pending":
+      canvas.endIsolation(false);
       subgraphs.cancel();
       path.track(data.edits);
       parameters.pending();

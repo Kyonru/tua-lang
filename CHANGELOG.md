@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Isolate a traced Shader Graph branch in one split with **I**. Show all
+  restores the selection, stepped wire and camera.
+
 - Restore each Shader Graph split’s pan and zoom when reopening a shader
   in the same workspace and editor columns.
 

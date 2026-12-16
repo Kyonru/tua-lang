@@ -25,6 +25,7 @@ const paths = {
   inspector: "M3 4h18v16H3z M14 4v16",
   code: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
   minus: "M5 12h14",
+  isolate: "M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   frame: "M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M6 7h4v4H6z M14 13h4v4h-4z M8 11v2q0 2 2 2h4",
   fit: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 9h8v6H8z",
   clear: "M3 6h18m-12 0V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
@@ -93,6 +94,7 @@ const modes = `<section id="graph-find" role="search" aria-label="Find in Graph"
       ${tool("trace-reset", "close", "Show all connections (Escape)")}
     </div>
   </div>
+  ${tool("isolate-branch", "isolate", "Isolate branch (I)", "", 'aria-pressed="false" aria-keyshortcuts="I"')}
   ${tool("frame-branch", "frame", "Frame selected branch (F)", "", 'aria-keyshortcuts="F"')}
   ${tool("mode-select", "pointer", "Select (V) · Drag a box around nodes", "", 'aria-pressed="false"')}
   ${tool("mode-pan", "hand", "Pan (H) · Hold Space to pan", "", 'aria-pressed="true"')}

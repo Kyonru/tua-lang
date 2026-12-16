@@ -7,7 +7,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
 import { rgb, checked } from "./values";
-import { frameIds, traceConnections } from "./trace";
+import { frameIds, isolateBranch, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
@@ -249,7 +249,7 @@ export function createCanvas(element, actions) {
       nodes={nodes} edges={model.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       defaultViewport={initialView} minZoom={0.1} maxZoom={2}
       onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
-      onMoveEnd={(_, view) => actions.remember(view)}
+      onMoveEnd={(_, view) => { if (!isolation) actions.remember(view); }}
       panOnDrag={actions.pan() ? true : [1, 2]} panActivationKeyCode={null}
       deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
       nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} autoPanOnNodeFocus={false}
@@ -313,6 +313,34 @@ export function createCanvas(element, actions) {
   let interactive;
   let trace;
   let previousView;
+  let isolation;
+  let isolated;
+  const isolate = document.getElementById("isolate-branch");
+  const exit = document.getElementById("exit-isolation");
+
+  function endIsolation(restoreSelection = true) {
+    if (!isolation) return false;
+    const { view, root, branch, framed } = isolation;
+    isolation = isolated = undefined;
+    previousView = framed;
+    restore.hidden = !framed;
+    if (restoreSelection) actions.choose([root], "inline");
+    render(false, restoreSelection ? branch : undefined);
+    api.setViewport(view);
+    if (restoreSelection) element.focus({ preventScroll: true });
+    return true;
+  }
+
+  function toggleIsolation() {
+    if (endIsolation()) return;
+    if (!api || !trace?.direct.length) return actions.report("Select a connected card to isolate its branch");
+    isolation = { root: activeId, branch: trace.active, view: api.getViewport(), framed: previousView };
+    forgetView();
+    render(false);
+    element.focus({ preventScroll: true });
+  }
+  isolate.onclick = exit.onclick = toggleIsolation;
+
   const restore = document.getElementById("restore-view");
   function forgetView() {
     previousView = undefined;
@@ -364,7 +392,7 @@ export function createCanvas(element, actions) {
   document.getElementById("trace-reset").onclick = () => stepTrace(0);
   // A pointer click leaves focus on Frame, a sibling of the trace tools.
   // Keep the focus ring there and handle exactly the same trace shortcuts.
-  frame.onkeydown = tools.onkeydown = event => {
+  isolate.onkeydown = frame.onkeydown = tools.onkeydown = event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     const delta = { "[": -1, "]": 1, Escape: 0 }[event.key];
     if (delta != null && stepTrace(delta)) event.preventDefault();
@@ -372,7 +400,26 @@ export function createCanvas(element, actions) {
   let find;
   function render(focusNode, branch) {
     if (!model) return;
-    trace = traceConnections(actions.withPreview(model), branch);
+    const full = actions.withPreview(model);
+    if (isolation) {
+      const result = isolateBranch(full, isolation);
+      if (!result || full.nodes.some(n => n.selected && !result.model.nodes.includes(n))) {
+        endIsolation(false);
+        return;
+      }
+      isolated = result.model;
+      const { cards, wires, diagnostics } = result.hidden;
+      const amount = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
+      const hidden = [amount(cards, "card"), amount(wires, "wire")];
+      if (diagnostics) hidden.push(amount(diagnostics, "diagnostic"));
+      exit.lastElementChild.textContent = hidden.join(" · ") + " hidden";
+    }
+    exit.hidden = !isolation;
+    isolate.setAttribute("aria-pressed", String(!!isolation));
+    isolate.title = isolation ? "Show all and restore view (I)" : "Isolate branch (I)";
+    trace = traceConnections(isolated || full, branch);
+    isolate.setAttribute("aria-label", isolate.title);
+    isolate.disabled = !isolation && !trace.direct.length;
     const { model: displayed, direct, active, label } = trace;
     tools.hidden = direct.length < 2;
     detail.hidden = !active;
@@ -387,6 +434,9 @@ export function createCanvas(element, actions) {
   }
   return {
     items: () => model?.nodes || [],
+    selectable: () => (isolated || model)?.nodes || [],
+    isolated: () => isolated,
+    toggleIsolation, endIsolation,
     viewport: () => api?.getViewport(),
     returnTo: view => { if (view) api?.setViewport(view); },
     markMatches(matches, active) {
@@ -446,6 +496,7 @@ export function createCanvas(element, actions) {
       return { x: x + node.width + 30, y: y + node.height / 2 + 12 };
     },
     update(projection, version, enabled, view, target, focusNode) {
+      if (version !== model?.version) endIsolation(false);
       // Validation can publish the same buffer again during a trace.
       const branch = version === model?.version && activeId === target?.id ? trace?.active : undefined;
       interactive = enabled;

@@ -82,6 +82,21 @@ function frameIds({ model, active }, { preview, selectedWire } = {}) {
   return model.nodes.filter(node => node.selected || node.domAttributes?.["data-trace"]).map(node => node.id);
 }
 
+// Filter edges as well as endpoints. Two visible cards can share several
+// wires, only one of which belongs to the stepped branch.
+function isolateBranch(model, { root, branch }) {
+  const { nodes, cards, wires, active } = paths(model, { root, branch });
+  if (!nodes.has(root) || (branch && !active)) return;
+  const visible = model.nodes.filter(node => node.id === root || cards.has(node.id));
+  const edges = model.edges.filter(edge => wires.has(edge.id));
+  const diagnostics = model.nodes.reduce((count, { id, data }) =>
+    id === root || cards.has(id) ? count : count + (data.node?.diagnostics?.length || 0), 0);
+  return {
+    model: { ...model, nodes: visible, edges },
+    hidden: { cards: model.nodes.length - visible.length, wires: model.edges.length - edges.length, diagnostics },
+  };
+}
+
 function cardName(data) {
   return data.title || data.node?.label || "Code Preview";
 }
@@ -109,4 +124,4 @@ function neighbor(edges, id, downstream, active, previous) {
     || choices.find(edge => edge[end] === previous) || choices[0])?.[end];
 }
 
-module.exports = { neighbor, traceConnections, frameIds, destination, sameWire };
+module.exports = { isolateBranch, neighbor, traceConnections, frameIds, destination, sameWire };

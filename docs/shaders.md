@@ -390,6 +390,13 @@ or press `[` and `]` on the canvas to follow one at a time. The label names
 both ends of the wire. Press **Escape** or close the label to see all the
 paths again. Stepping keeps the selection, zoom and node positions in place.
 
+Press **I** or click **Isolate branch** (the eye) to hide unrelated cards
+and wires in this split. For example, select UV and step to one use of X
+before isolating. **Show all** counts hidden cards, wires and any hidden
+diagnostics. Explore the path or zoom in, then choose **Show all**, **I**
+or **Escape** to restore the original selection, stepped wire and camera.
+Changing the shader, switching scope or opening Find exits isolation.
+
 Press **F** or click **Frame selected branch** beside the pan and select
 tools to fit the highlighted cards in the canvas. Step to one wire first
 to frame only that path. After clicking **Frame**, use `[` and `]` to keep

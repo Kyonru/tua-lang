@@ -537,10 +537,11 @@ layout, package and rendering checks for each later milestone it affects.
 
 [M7C](#m7c-find-in-graph) covers G01. Continue with branch isolation.
 
-- [ ] **G02 · Isolate branch.** Temporarily hide unrelated cards in one
+- [x] **G02 · Isolate branch.** Temporarily hide unrelated cards in one
   split. Step to one of three uses of `uv.x`, isolate it and confirm only
   that path remains. Indicate hidden connections and diagnostics. Restore
   the original selection and camera without moving nodes in either split.
+  Verified by `shader-discovery` and `shader-flow.test.js` (parallel wires and hidden diagnostics).
 - [ ] **G03 · Search by intent.** Extend the palette and compatible picker
   with shared synonyms, highlighted matches and keyboard completion.
   Search for `linear interpolation` to find Lerp. Keep incompatible ports
