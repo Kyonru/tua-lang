@@ -45,7 +45,7 @@ function report(text, compact = false) {
   status.textContent = text;
 }
 const preview = document.getElementById("preview");
-const controls = { operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
+const controls = { foldedStages: new Set(), operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
 const { previewId, previewInput, tapSource, previewPorts, previewEdges } = require("./code-preview");
 const { usesOf, showUses } = require("./reroutes");
 const { routeKeys } = require("../decorations");
@@ -516,7 +516,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   }
   const pin = code?.tap?.pin && resolvePin(code.tap.pin, controls.nodes);
   if (pin) receivers.set(pin.id, { position: code.position, data: {} });
-  const projection = projectFlow({ ...controls, receivers, draftNodes: drafts });
+  const projection = projectFlow({ ...controls, receivers, draftNodes: drafts, reveal });
   for (const card of drafts) {
     card.data.index = projection.nodes.length;
     projection.nodes.push(card);
@@ -616,7 +616,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
     }
     if (changingScope) requestAnimationFrame(() => requestAnimationFrame(() => {
       if (selected !== target) return;
-      if (controls.scope != null) canvas.fit();
+      if (controls.scope != null || projection.stages?.length) canvas.fit();
       else canvas.center(target.id, false);
     }));
   }
@@ -756,6 +756,15 @@ function portMenu(owner, direction, id, title, anchor) {
 
 const canvas = createCanvas(graph, {
   select, choose, click, keyboard, labelFor, openFunction, groupMove, editFrame,
+  foldStage(stage) {
+    if (pending) return;
+    const folded = controls.foldedStages;
+    if (folded.has(stage)) folded.delete(stage);
+    else folded.add(stage);
+    clearMark();
+    canvas.endIsolation(false);
+    render();
+  },
   selected: id => selection.has(id),
   selectedWire: () => selectedEdge, bend,
   pan: () => modes.pan(),

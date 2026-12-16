@@ -1,5 +1,6 @@
 import { dockRoutes } from "./reroutes";
 import { FoldedWire, RoutedWire } from "./routed-wire.jsx";
+import { StageRegions } from "./stage-regions.jsx";
 import { Frames } from "./frames.jsx";
 import React, { memo, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -71,7 +72,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const line = node.range.start.line + 1;
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
     style={{ "--accent": palette[category] }} data-glsl={type} data-node={node.id} data-kind={node.kind}
-    data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
+    data-stage={data.stage} data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
     title={node.diagnostics?.map(d => [d.label, d.text].filter(Boolean).join("\n")).join("\n") || node.label}
@@ -306,6 +307,8 @@ export function createCanvas(element, actions) {
       isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
       onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
     >
+      {!isolation && model.stages?.length > 0 &&
+        <StageRegions regions={model.stages} nodes={nodes} actions={actions} />}
       {interactive && model.frames?.length > 0 && <Frames {...{ model, nodes, setNodes, actions }} />}
       <Background gap={20} size={1} />
       {nodes.length > 8 && nodes.length <= 250 && <MiniMap pannable zoomable position="bottom-left"
@@ -522,6 +525,15 @@ export function createCanvas(element, actions) {
           x: element.clientWidth / 2 - (position.x + width / 2) * zoom,
           y: element.clientHeight / 2 - (position.y + portY) * zoom, zoom,
         };
+        if (!view && model.stages?.length && element.clientWidth && element.clientHeight) {
+          const boxes = [...model.stages, ...model.nodes.map(n => ({ ...n.position, width: n.width, height: n.height }))];
+          const x = Math.min(...boxes.map(b => b.x));
+          const y = Math.min(...boxes.map(b => b.y));
+          initialView = getViewportForBounds({ x, y,
+            width: Math.max(...boxes.map(b => b.x + b.width)) - x,
+            height: Math.max(...boxes.map(b => b.y + b.height)) - y,
+          }, element.clientWidth, element.clientHeight, 0.1, 1, 0.1);
+        }
         actions.zoom(initialView.zoom);
         mounted = true;
       }

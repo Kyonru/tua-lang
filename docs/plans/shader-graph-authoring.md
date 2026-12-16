@@ -670,8 +670,10 @@ References include [Godot's varying management][godot-varyings] and
   `#ifdef VERTEX` or `#ifdef PIXEL` as ordinary typed nodes. Keep source
   ranges, syntax view and undo intact. Leave ambiguous configurations in
   source. The `shader-stages` suite edits and undoes both guarded bodies.
-- [ ] **M13B · Stage regions.** Group Vertex and Pixel, label their inputs
-  and outputs, and support independent focus and collapse.
+- [x] **M13B · Stage regions.** Group Vertex and Pixel, label their inputs
+  and outputs, and support independent focus and collapse. The
+  `shader-stages` host test checks the other stage stays in place.
+  `shader-stages.test.js` covers offsets, filtered wires and source reveal.
 - [ ] **M13C · Stage wires.** Drag a compatible vertex result to a pixel
   input, review the varying patch and apply it as one undoable edit.
 

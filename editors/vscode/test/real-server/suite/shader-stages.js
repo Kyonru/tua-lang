@@ -107,6 +107,26 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
       await require("./shader-history")(doc, "undo", { browser, mouse, frames, run });
       assertSplits(sample);
     }
+    const region = stage => '.stage-region[data-stage="' + stage + '"]';
+    await waitFor(() => has(region("pixel")), "pixel stage region");
+    assert(await has(region("vertex")));
+    const frame = stage => run(`const r = document.querySelector('${region(stage)}').getBoundingClientRect();
+      return [r.top, r.bottom]`);
+    const pixel = await frame("pixel");
+    assert((await frame("vertex"))[1] < pixel[0]);
+    await click('[aria-label="Collapse Vertex"]');
+    await waitFor(async () => !await has('.node[data-stage="vertex"]'), "hide vertex cards");
+    assert(await has('.node[data-stage="pixel"]'));
+    assert.deepEqual(await frame("pixel"), pixel);
+    await click('[aria-label="Expand Vertex"]');
+    await click('[aria-label="Focus Pixel"]');
+    await waitFor(() => has('[aria-label="Show both stages"]'), "focus pixel");
+    assert(!await has(region("vertex")));
+    await click('[aria-label="Show both stages"]');
+    await waitFor(() => has(region("vertex")), "restore both stages");
+    assertSplits(sample);
+    await screenshot("stage-regions");
+    console.log("SHADER_STAGE_REGIONS passed separate layouts, collapse and focus without edits");
     console.log("SHADER_STAGE_GUARDS passed both guarded inline edits, syntax and exact undo");
     if (await has("#controls-body[hidden]")) await click("#controls-tab");
     await waitFor(() => has(pass), "controls after inline edit");

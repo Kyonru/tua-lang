@@ -157,6 +157,8 @@ custom label and original operation. Save details on a draft before
 connecting it to carry them onto the resulting card. Project notes live in
 the optional `.tuashader` layout and leave GLSL unchanged.
 
+On a two-stage shader, use **Focus** or the fold arrow on a Vertex or Pixel
+heading. Use **Both stages** to return to the complete canvas.
 In **Controls → Varyings**, follow a declaration, vertex write or pixel read
 to its exact GLSL range. Run **Tua: Open Shader Graph** on the name to return
 to that reference, even after an unsaved rename. Choose **Pass value…** to

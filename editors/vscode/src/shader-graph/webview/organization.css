@@ -92,3 +92,35 @@
 .reroute-menu button { display: block; width: 100%; padding: 7px; }
 .reroute-menu .rename-route { margin-top: 10px; border-top: 1px solid var(--vscode-panel-border); }
 .reroute-menu .restore-route { color: var(--vscode-textLink-foreground); }
+
+.stage-region {
+  --stage: var(--vscode-charts-blue, #549fe4);
+  position: absolute;
+  pointer-events: none;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--stage) 48%, transparent);
+  background: color-mix(in srgb, var(--stage) 4%, transparent);
+}
+.stage-region[data-stage="pixel"] { --stage: var(--vscode-charts-purple, #ab80e6); }
+.stage-heading {
+  transform-origin: top left;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 16px;
+  border-radius: 15px 0 12px 0;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--stage) 13%, var(--vscode-editor-background));
+  box-shadow: inset 4px 0 var(--stage);
+}
+.stage-heading strong { font-size: 18px; }
+.stage-heading code, .stage-heading span { color: var(--vscode-descriptionForeground); font-size: 13px; }
+.stage-heading button { color: inherit; background: transparent; border-color: transparent; font-size: 14px; }
+.stage-heading button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.stage-heading button:focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+.stage-heading[data-compact] { padding: 2px 7px; gap: 5px; border-radius: 6px; }
+.stage-heading[data-compact] strong { font-size: 14px; }
+.stage-heading[data-compact] button { font-size: 13px; padding: 2px 5px; min-height: 0; }

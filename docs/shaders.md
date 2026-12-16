@@ -326,6 +326,12 @@ A top-level `#ifdef VERTEX` around `position` or `#ifdef PIXEL` around
 Open **Syntax** to see the original directives. Nested configurations,
 alternate branches and mismatched guards stay available as source blocks.
 
+When both stages have typed sockets, the canvas groups them into **Vertex**
+and **Pixel** regions. Follow **Vertex Position** and **Pixel Color** to
+the outputs. Choose **Focus** on a region to work inside one function, then
+**Both stages** to return. The arrow on a heading folds that stage in this
+view. These actions leave the document and saved layout alone.
+
 ### Inspect varyings
 
 Open **Controls → Varyings** to see which values cross from the vertex

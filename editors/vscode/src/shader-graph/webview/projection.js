@@ -144,7 +144,7 @@ function foldableTypes(nodes, layout, collapsed) {
 }
 
 // Keep the original indices for the LSP and the exact destination of each wire.
-function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope,
+function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion, syntax = false, scope, foldedStages, reveal,
   expandedInputs = new Set(), receivers = new Map(), draftNodes = [] }) {
   const collapsed = new Set(layout.collapsed);
   const visible = [];
@@ -685,7 +685,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
     arrangeCalculations(flowNodes, edges);
   }
   flowNodes.forEach((item, index) => { item.data.index = index; });
-  return { nodes: flowNodes, edges };
+  const model = { nodes: flowNodes, edges };
+  require("./stage-layout").stageRegions(model, { nodes, scope, syntax, foldedStages }, reveal);
+  return model;
 }
 
 module.exports = { projectFlow, canLink, width, portY, inputPosition, placementHeight, freePosition };
