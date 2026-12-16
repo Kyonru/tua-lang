@@ -422,6 +422,11 @@ helper names and shadowed bindings are rejected. Preset arguments and helper
 bodies are ordinary GLSL. Opening an existing shader leaves its bytes alone,
 even if its original template has changed.
 
+Try `tua build` and `love build --presets` from `examples/features`.
+Open `src/assets/preset-layers.glsl` and change the Wave strength on
+the reflection from 0.006 to 0.018. Rebuild to compare the waves above
+and below the waterline.
+
 Select a preset call and open **Inspector → Preset controls** to change
 numbers, vectors and colors for that call. **Sprite** and **Noise texture**
 list compatible image inputs. Choose a different image for one instance

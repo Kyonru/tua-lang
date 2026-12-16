@@ -1,6 +1,13 @@
 -- Run only the animated shader example with love build --wave.
 local waveDemo = false
 for _, option in ipairs(arg or {}) do
+  if option == "--presets" then
+    local layers = require("shaders")
+    love.load = layers.load_presets
+    love.update = layers.update
+    love.draw = layers.draw
+    return { shaders = layers }
+  end
   if option == "--eclipse" then
     local eclipse = require("shaders")
     love.load = eclipse.load_eclipse

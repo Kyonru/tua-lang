@@ -55,6 +55,12 @@ local function load_eclipse()
   shaders:load_shader("wave", "assets/eclipse.glsl")
 end
 
+-- Two instances share a helper. Edit the reflected wave independently.
+local function load_presets()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/preset-layers.glsl")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -86,6 +92,7 @@ return {
   load_tiles = load_tiles,
   load_print = load_print,
   load_eclipse = load_eclipse,
+  load_presets = load_presets,
   update = update,
   draw = draw,
 }

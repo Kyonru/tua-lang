@@ -219,6 +219,12 @@ example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
 the demo runs to watch the texture ripple change. Try changing `0.01` to
 `0.04` for a stronger wave.
 
+Run `tua build` and `love build --presets` to see two Wave instances share
+a helper. Open `src/assets/preset-layers.glsl` in Shader Graph. Change the
+second **strength** from 0.006 to 0.018 and rebuild. Only the reflection
+changes. **Reset instance** restores the selected call's recipe defaults.
+Use Undo to recover the example's custom settings.
+
 Run `tua build` and `love build --eclipse` for a solar eclipse and orbiting
 satellite. Open `src/assets/eclipse.glsl` in Shader Graph. Change the moon's
 **SDF Circle → Radius** from 0.268 to 0.18, save and rebuild to turn the

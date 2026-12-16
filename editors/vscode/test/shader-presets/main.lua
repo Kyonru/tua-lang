@@ -149,10 +149,31 @@ local function check(id)
     end
 end
 
+local function reflection()
+    local sprite = texture(65, 33)
+    local canvas = love.graphics.newCanvas(96, 96)
+    local before = render(compile("reflection"), canvas, sprite, nil, 0)
+    local after = render(compile("reflection-edited"), canvas, sprite, nil, 0)
+    local changed = 0
+    for y = 0, 95 do
+        for x = 0, 95 do
+            local _, _, b = before:getPixel(x, y)
+            local _, _, edited = after:getPixel(x, y)
+            if b ~= edited then
+                assert(y >= 61, "editing the reflection changed the sky")
+                changed = changed + 1
+            end
+        end
+    end
+    assert(changed > 100, "reflection did not change")
+end
+
 function love.load()
     love.graphics.setBlendMode("replace", "premultiplied")
     love.graphics.setColor(unpack(tint))
-    local failures, count = 0, 0
+    local ok, err = pcall(reflection)
+    if not ok then print(err) end
+    local failures, count = ok and 0 or 1, 0
     for id in love.filesystem.lines("ids.txt") do
         local ok, err = pcall(check, id)
         if not ok then

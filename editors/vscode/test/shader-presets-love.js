@@ -79,6 +79,17 @@ async function run() {
     assert.equal(publicSpecs, 9);
     assert.equal(new Set(ids).size, 36);
     assert.equal(inventory.length, ids.length);
+    const reflection = fs.readFileSync(path.resolve(__dirname, "../../../examples/features/src/assets/preset-layers.glsl"), "utf8");
+    const graph = await open("reflection.glsl", reflection);
+    const wave = templates.find(t => t.op.id === "sample:wave");
+    assert(reflection.includes(wave.helper));
+    const calls = graph.nodes.filter(n => graph.nodes[n.callee]?.function?.name === wave.symbol);
+    assert.equal(calls.length, 2);
+    const reset = await graph.edit({ action: "resetPreset", node: calls[1].id, preset: wave.op.id });
+    assert.equal(reset.oldText, "0.006, 180.0, 0.015");
+    assert.equal(reset.newText, "0.025, 28.0, 1.6");
+    graph.close();
+    fs.writeFileSync(path.join(root, "reflection-edited.glsl"), reflection.replace(", 0.006,", ", 0.018,"));
     fs.writeFileSync(path.join(root, "ids.txt"), ids.join("\n"));
     for (const file of ["main.lua", "reference.lua"]) {
       fs.copyFileSync(path.join(__dirname, "shader-presets", file), path.join(root, file));

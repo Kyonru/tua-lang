@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Try independent Wave instances in `love build --presets`.
+
 - Edit and reset a single preset instance in the Inspector, including vector, RGBA and texture inputs.
 
 - Place pixel presets as drafts, wrap a sample, preview Vertex Wave insertion or confirm before replacing unsaved GLSL.
