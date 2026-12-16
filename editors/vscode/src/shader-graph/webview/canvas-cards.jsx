@@ -58,6 +58,26 @@ function DraftValue({ node, actions, documentVersion, port }) {
     }} onBlur={event => save(event.currentTarget)} />;
 }
 
+export function ResultName({ value = "", label, save }) {
+  function commit(field) {
+    const next = field.value.trim();
+    field.value = value;
+    if (next !== value) save(next);
+  }
+  return <input className="nodrag nopan nowheel result-field" aria-label={label + " · Result name"}
+    spellCheck={false} maxLength={96} placeholder="Name result…" defaultValue={value}
+    title={value ? "Rename " + value + " · Enter to apply" : "Optional local GLSL name · Enter to apply"}
+    onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} onFocus={e => e.target.select()}
+    onBlur={e => commit(e.currentTarget)} onKeyDown={e => {
+      e.stopPropagation();
+      if (e.nativeEvent.isComposing || !["Escape", "Enter"].includes(e.key)) return;
+      e.preventDefault();
+      if (e.key === "Escape") e.currentTarget.value = value;
+      else commit(e.currentTarget);
+      e.currentTarget.blur();
+    }} />;
+}
+
 export function DraftCard({ data, selected, isConnectable }) {
   const { node, actions, documentVersion, index } = data;
   const { op } = node;
@@ -110,7 +130,10 @@ export function DraftCard({ data, selected, isConnectable }) {
         if (values.some(v => v != null)) actions.changeDraft("editDraft", node, { rgb: values }, documentVersion);
       }} /> RGB
     </label>}
-    <small>Connect to write GLSL</small>
+    {!op.love && op.outputs[0]?.id === "out" && /^(float|vec[234])$/.test(op.outputs[0].type)
+      ? <ResultName key={node.revision} label={node.label} value={node.resultName}
+        save={text => actions.changeDraft("nameDraft", node, { text }, documentVersion)} />
+      : <small>Connect to write GLSL</small>}
   </div>;
 }
 

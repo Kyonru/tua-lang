@@ -932,3 +932,45 @@ fn draft_components_share_the_vector_before_selecting_lanes() {
     assert!(apply(src, "1.0", single("subtractVec2", "z")).is_err());
     assert!(apply(src, "1.0", single("subtractVec2", "x")).is_ok());
 }
+
+#[test]
+fn named_draft_and_scoped_rename_preserve_all_component_reads_and_comments() {
+    let src = "vec4 effect(vec4 tint, Image image, vec2 uv, vec2 sc) { return Texel(image, uv); }";
+    let mut req = json!({"root":{"from":"draft-combine","output":"out"},"nodes":[
+        {"id":"draft-pos","operation":"subtractVec2","resultName":"p","values":{"b":"0.5 0.39"},
+            "links":{"a":{"from":"draft-uv","output":"out"}}},
+        {"id":"draft-uv","operation":"textureCoords"},
+        {"id":"draft-combine","operation":"combine2","links":{
+            "x":{"from":"draft-pos","output":"x"},"y":{"from":"draft-pos","output":"y"}
+        }}
+    ]});
+    let changed = apply(src, "uv", req.clone()).unwrap();
+    assert!(changed.contains("vec2 p = (uv - vec2(0.5, 0.39));"));
+    assert!(changed.contains("Texel(image, vec2(p.x, p.y))"));
+    let rename = |src: &str, name: &str| {
+        let graph = shader_graph(src, None)?;
+        let init = graph
+            .nodes
+            .iter()
+            .find(|n| n.socket.is_some_and(|s| s.local.is_some()))
+            .unwrap();
+        let patch = shader_graph_edit(src, &init.id, GraphAction::RenameResult(name), None)?;
+        let mut result = src.to_owned();
+        result.replace_range(patch.bytes, &patch.new_text);
+        Ok::<_, &'static str>(result)
+    };
+    let annotated = changed.replace("return", "/* p.y */ return");
+    assert_eq!(
+        rename(&annotated, "shifted").unwrap(),
+        annotated
+            .replace(" p =", " shifted =")
+            .replace("(p.x", "(shifted.x")
+            .replace(", p.y", ", shifted.y")
+    );
+    assert!(rename(&changed.replace("return", "p.x = 0.0; return"), "shifted").is_err());
+    for name in ["uv", "gl_Color", "vec2", "sin", "time", "p.x", "a;discard"] {
+        req["nodes"][0]["resultName"] = json!(name);
+        assert!(apply(src, "uv", req.clone()).is_err(), "{name}");
+        assert!(rename(&changed, name).is_err(), "{name}");
+    }
+}

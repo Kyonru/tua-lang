@@ -703,6 +703,10 @@ const canvas = createCanvas(graph, {
       parameters.edits.setColor(node, color);
     }
   },
+  renameResult(id, text, version) {
+    if (!pending && version === controls.documentVersion) send("renameResult", { id, text });
+    else report("The shader changed. Rename the current result.");
+  },
   replace(id, text, version) {
     if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
       parameters.edits.replace(id, text);

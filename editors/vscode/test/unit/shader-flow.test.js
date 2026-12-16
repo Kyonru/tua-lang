@@ -1799,3 +1799,20 @@ test("draft vector components are typed connections and do not change the operat
   link("a", "alpha");
   assert.deepEqual(drafts.items.get(target).links, { rgb: { from, output: "rgb" }, alpha: { from, output: "a" } });
 });
+
+test("result names survive draft proposals and stale edits cannot rename a newer result", () => {
+  const { Drafts } = require("../../src/shader-graph/drafts");
+  const drafts = new Drafts();
+  drafts.configure([{ id: "subtractVec2", inputs: [], outputs: [{ id: "out", type: "vec2" }] }]);
+  const place = () => drafts.change({ type: "place", operation: "subtractVec2", x: 0, y: 0 });
+  const from = place();
+  const edit = { type: "nameDraft", from, text: "p", revision: 0 };
+  drafts.change(edit);
+  assert.throws(() => drafts.change(edit), /changed/);
+  assert.throws(() => drafts.change({ ...edit, from: place() }), /already/);
+  assert.throws(() => drafts.change({ ...edit, revision: 1, text: "p.x" }), /GLSL/);
+  const proposal = () => drafts.proposal({ from, output: "x", epoch: drafts.epoch });
+  assert.equal(proposal().nodes[0].resultName, "p");
+  drafts.change({ ...edit, revision: 1, text: "" });
+  assert.equal(proposal().nodes[0].resultName, undefined);
+});

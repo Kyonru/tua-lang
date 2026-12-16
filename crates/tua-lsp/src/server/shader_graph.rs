@@ -132,6 +132,7 @@ impl LspServer {
                 Some("moveWire") => text("from").map(GraphAction::MoveWire),
                 Some("insertWire") => text("text").map(GraphAction::InsertWire),
                 Some("extract") => text("text").map(GraphAction::Extract),
+                Some("renameResult") => text("text").map(GraphAction::RenameResult),
                 Some("replace") => text("text").map(GraphAction::Replace),
                 Some("reconnect") => text("from").map(GraphAction::Reconnect),
                 Some("link") => text("from").map(GraphAction::Link),

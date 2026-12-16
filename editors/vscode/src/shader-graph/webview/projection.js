@@ -359,6 +359,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       entry.omit = true;
       value.parentId = owner.node.id;
       value.declaration = entry.node;
+      if (initializer.socket?.local != null && !value.love) value.resultName = name;
       if (!value.love) value.resultLabel = name + " · " + entry.output;
     }
     // A stage with an explicit output already has a destination. Its block

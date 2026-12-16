@@ -122,6 +122,7 @@ pub enum GraphAction<'a> {
         helper: &'a str,
         arguments: &'a str,
     },
+    RenameResult(&'a str),
     Replace(&'a str),
     Reconnect(&'a str),
     Link(&'a str),
@@ -324,6 +325,9 @@ pub fn shader_graph_edit(
     let new_text = match action {
         GraphAction::PresetImage { key, port, from } => {
             return templates::instance(source, &graph, id, key, Some((port, from)))
+        }
+        GraphAction::RenameResult(name) => {
+            return controls::rename_result(source, &graph, node, name)
         }
         GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
         GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),

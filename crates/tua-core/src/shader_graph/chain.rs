@@ -29,6 +29,8 @@ struct Endpoint {
 struct Draft {
     id: String,
     operation: String,
+    #[serde(default, rename = "resultName")]
+    result_name: Option<String>,
     #[serde(default)]
     values: BTreeMap<String, String>,
     #[serde(default)]
@@ -422,7 +424,10 @@ impl Planner<'_> {
                 return Err("This operation is unavailable in this shader stage.");
             }
             if op.love.is_some() {
-                if !draft.values.is_empty() || !draft.links.is_empty() {
+                if !draft.values.is_empty()
+                    || !draft.links.is_empty()
+                    || draft.result_name.is_some()
+                {
                     return Err("LÖVE inputs have no editable defaults.");
                 }
                 let result = self.supplied_value(op, &edge.output)?;
@@ -434,7 +439,16 @@ impl Planner<'_> {
                 cached.clone()
             } else {
                 let mut expr = self.evaluate(chain, draft, op, depth)?;
-                if !self.results.contains_key(&draft.id)
+                if let Some(name) = &draft.result_name {
+                    if !single || !matches!(output.ty, "float" | "vec2" | "vec3" | "vec4") {
+                        return Err("Name a single numeric result.");
+                    }
+                    self.statements
+                        .entry(self.statement)
+                        .or_default()
+                        .push(format!("{} {name} = {expr};", output.ty));
+                    expr = name.clone();
+                } else if !self.results.contains_key(&draft.id)
                     && (op.outputs.len() > 1
                         || single && edge.output != "out" && !op.inputs.is_empty()
                         || self.uses.get(&draft.id).copied().unwrap_or(0) > 1
@@ -821,6 +835,12 @@ fn plan<'a>(
         cache: BTreeMap::new(),
         visiting: BTreeSet::new(),
     };
+    for name in chain.nodes.iter().filter_map(|d| d.result_name.as_ref()) {
+        super::controls::check_result_name(graph, name)?;
+        if !planner.names.insert(name.clone()) {
+            return Err("Choose a different result name for each calculation.");
+        }
+    }
     let (ty, value) = planner.resolve(chain, &chain.root, 1)?;
     if ids.iter().any(|id| !planner.cache.contains_key(*id)) {
         return Err("Unreachable draft in chain.");
@@ -840,6 +860,7 @@ pub(super) fn insert_on_wire(
     let draft = Draft {
         id: "draft-wire".into(),
         operation: operation.into(),
+        result_name: None,
         links: BTreeMap::new(),
         values: BTreeMap::new(),
     };

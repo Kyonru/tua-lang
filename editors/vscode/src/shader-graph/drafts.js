@@ -104,6 +104,18 @@ class Drafts {
       case "moveDraft":
         card.position = point(message);
         break;
+      case "nameDraft": {
+        const name = message.text;
+        if (typeof name !== "string" || name && !/^[A-Za-z_]\w{0,95}$/.test(name)) throw Error("Enter a GLSL result name.");
+        if (op.love || op.outputs.length !== 1 || !/^(float|vec[234])$/.test(op.outputs[0].type)) {
+          throw Error("Name a single numeric result.");
+        }
+        if (name && [...this.items.values()].some(other => other !== card && other.resultName === name)) {
+          throw Error("That draft result name is already in use.");
+        }
+        card.resultName = name || undefined;
+        break;
+      }
       case "editDraft":
         if (Array.isArray(message.rgb)) {
           if (!["vec3Constant", "vec4Constant"].includes(op.id) || message.rgb.length !== 3) {
@@ -280,7 +292,7 @@ class Drafts {
       if (!card || nodes.has(id)) return;
       const { operation, values } = card;
       const links = {};
-      nodes.set(id, { id, operation, values, links });
+      nodes.set(id, { id, operation, values, links, ...(card.resultName ? { resultName: card.resultName } : {}) });
       for (const [input, edge] of Object.entries(card.links)) {
         if (move && card === move.card && input === move.op.wireInput) continue;
         if (edge.missing) throw Error("Reconnect " + edge.missing + " on " + this.catalog.get(operation).title + " or disconnect it to use the default.");

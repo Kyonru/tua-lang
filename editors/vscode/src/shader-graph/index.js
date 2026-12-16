@@ -489,7 +489,7 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, undefined, [id]);
       return;
     }
-    if (["place", "moveDraft", "editDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
+    if (["place", "moveDraft", "editDraft", "nameDraft", "discard", "wireDraft", "unwireDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
       const focus = message.type === "wireDraft"
@@ -561,7 +561,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "replace", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;

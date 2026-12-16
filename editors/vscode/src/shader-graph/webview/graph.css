@@ -133,6 +133,20 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.node .result-field {
+  min-width: 0;
+  width: 92px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 3px;
+  font: 11px/14px var(--vscode-editor-font-family);
+  color: var(--vscode-foreground);
+  background: transparent;
+  text-overflow: ellipsis;
+}
+.node .result-field:is(:hover, :focus) { background: var(--vscode-input-background); }
+.node .result-field:focus { outline: 1px solid var(--vscode-focusBorder); }
+.node.draft .result-field { position: absolute; bottom: 6px; left: 10px; width: calc(100% - 20px); }
 .node .caption .drill { flex-shrink: 0; }
 .node strong {
   display: block;

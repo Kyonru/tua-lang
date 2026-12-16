@@ -11,7 +11,7 @@ import { frameIds, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
 import { width, portY } from "./projection";
-import { DraftCard, CodeCard, socketProps } from "./canvas-cards.jsx";
+import { DraftCard, CodeCard, socketProps, ResultName } from "./canvas-cards.jsx";
 
 const palette = { Vector: "#60a5fa", Texture: "#38bdf8", Extern: "#24b7bc", Uniform: "#24b7bc", Subgraph: "#14b8a6", Input: "#3b82f6", Math: "#f97316", Function: "#a855f7", Macro: "#eab308", Output: "#ef4444", Source: "#71717a" };
 
@@ -90,7 +90,9 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
     <div className="caption">
-      {data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
+      {data.resultName ? <ResultName key={documentVersion} value={data.resultName} label={title}
+        save={text => actions.renameResult((data.outputSource || node).id, text, documentVersion)} />
+        : data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
       {data.aliases?.length ? <button className="nodrag aliases" aria-expanded={data.expanded}
         onDoubleClick={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); actions.toggleLocals(node); }}>

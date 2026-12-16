@@ -217,6 +217,58 @@ pub(super) fn check_identifier(graph: &ShaderGraph, name: &str) -> Result<(), &'
     Ok(())
 }
 
+pub(super) fn check_result_name(graph: &ShaderGraph, name: &str) -> Result<(), &'static str> {
+    check_identifier(graph, name)?;
+    if name.starts_with("tua")
+        || matches!(name, "time" | "noiseTexture")
+        || (1..=4).any(|arity| super::ports::signature(name, arity).is_some())
+    {
+        return Err("Choose a result name distinct from shader inputs and functions.");
+    }
+    Ok(())
+}
+
+// Rename only tokens resolved to this exact declaration. Refuse a partial
+// rename when a shadow, macro, write or unsupported scope obscures a use.
+pub(super) fn rename_result(
+    source: &str,
+    graph: &ShaderGraph,
+    node: &super::GraphNode,
+    name: &str,
+) -> Result<ShaderPatch, &'static str> {
+    if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
+        return Err(UNSAFE);
+    }
+    check_result_name(graph, name)?;
+    check_name(source, graph, name)?;
+    let nodes = &graph.nodes;
+    let socket = node.socket.ok_or(UNSAFE)?;
+    let decl = socket.local.ok_or(UNSAFE)?;
+    let old = &source[nodes[decl].bytes.clone()];
+    let owner = &nodes[socket.owner];
+    let mut edits = vec![(nodes[decl].bytes.clone(), name.to_owned())];
+    for (i, read) in nodes.iter().enumerate() {
+        if read.kind != "identifier" || i == decl {
+            continue;
+        }
+        let word = &source[read.bytes.clone()];
+        let inside = owner.bytes.contains(&read.bytes.start);
+        if !inside || word != old {
+            continue;
+        }
+        if read
+            .socket
+            .and_then(|s| s.binding)
+            .is_none_or(|b| nodes[b].id != node.id)
+            || !sockets::proven_read(nodes, read)
+        {
+            return Err(UNSAFE);
+        }
+        edits.push((read.bytes.clone(), name.to_owned()));
+    }
+    apply(source, edits)
+}
+
 pub(super) fn apply(
     source: &str,
     mut edits: Vec<(Range<usize>, String)>,
