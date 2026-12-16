@@ -24,6 +24,7 @@ function draftNode(card, index, documentVersion) {
   const recipe = operations.get(card.operation);
   const op = { ...recipe, outputs: draftOutputs(recipe) };
   const node = { ...card, kind: "draft", label: op.title, op };
+  node.issues = require("../diagnostics").draftIssues(node, documentVersion);
   const color = op.id === "vec3Constant" || op.id === "vec4Constant";
   const height = draftHeight(op);
   const handles = (ports, source) => ports.map((port, i) => ({

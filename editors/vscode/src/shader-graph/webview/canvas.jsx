@@ -71,7 +71,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
-    title={node.label}
+    title={node.diagnostics?.map(d => [d.label, d.text].filter(Boolean).join("\n")).join("\n") || node.label}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key.toLowerCase() === "p" && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -90,12 +90,12 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
     <div className="caption">
-      {data.resultName ? <span className="result-name editable" title={data.resultLabel}>
+      {node.diagnostics?.[0]?.label || (data.resultName ? <span className="result-name editable" title={data.resultLabel}>
         <ResultName key={documentVersion} value={data.resultName} label={title}
           save={text => actions.renameResult((data.outputSource || node).id, text, documentVersion)} />
         <span className="result-type">· {data.resultType}</span>
       </span>
-        : data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category}
+        : data.resultLabel ? <span className="result-name" title={data.resultLabel}>{data.resultLabel}</span> : data.family || category)}
       {data.aliases?.length ? <button className="nodrag aliases" aria-expanded={data.expanded}
         onDoubleClick={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); actions.toggleLocals(node); }}>

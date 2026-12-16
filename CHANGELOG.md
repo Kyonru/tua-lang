@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Show the validator, stage and affected targets on Shader Graph errors.
+  Copy raw compiler lines from the Inspector. Drafts with missing or stale
+  inputs show separate repair hints.
+
 - Keep Shader Graph labels and descriptions on ports, operations and linked
   calls when editing a subgraph interface or adding an instance. Notes also
   survive graph edits to local names, extern names and control values.

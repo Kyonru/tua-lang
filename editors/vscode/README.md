@@ -142,6 +142,9 @@ suggestions and the local Ollama fallback are separate opt-in features.
 The **Tua** Activity Bar view groups project files, assets, signals, modules, ECS, pools, audio, run sessions, and project checks. Right-click a Tua file or declaration for relevant previews and source actions.
 
 Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
+Select a marked card to see stage and validator details. **Copy raw errors**
+copies compiler lines separately from **Copy GLSL** in Code Preview. A draft
+marked **Repair input** needs a connection or a reset to its default.
 Click the magnifying glass beside **Fit** or press **Cmd/Ctrl+F** to find
 existing cards. Try `Wave` in `astronaut.glsl` and press Enter or Shift+Enter
 to cycle between the sky and reflection. Click a result to select it,

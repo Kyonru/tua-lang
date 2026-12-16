@@ -213,6 +213,12 @@ function connections(entry, actions) {
 
 function draftSections(node, version, pending, canConnect, actions) {
   const groups = [];
+  if (node.issues.length && !pending) {
+    const hint = section("Draft needs input", ...node.issues.map(text => make("p", text)),
+      make("p", "Reconnect the input or disconnect it to restore the default. This draft is outside GLSL."));
+    hint.classList.add("draft-issues");
+    groups.push(hint);
+  }
   for (const [name, ports] of [["Inputs", node.op.inputs], ["Outputs", node.op.outputs]]) {
     if (!ports.length) continue;
     const group = section(name);
@@ -483,14 +489,22 @@ function drawInspector(entry, controls, draft, pending, actions) {
     if (node.callee != null) tools.push(button("Detach instance", () => actions.subgraphs.open("detach", node)));
     items.push(section("Subgraph", ...tools));
   }
-  if (node.diagnostics?.length) {
+  if (!pending && node.diagnostics?.length) {
     const list = make("ul");
     list.setAttribute("aria-label", "Validator diagnostics");
-    for (const message of node.diagnostics) list.append(make("li", message));
+    for (const diagnostic of require("../diagnostics").diagnosticRows(node.diagnostics)) {
+      const item = make("li");
+      if (diagnostic.label) item.append(make("strong", [diagnostic.label, [...diagnostic.targets].join(", ")].filter(Boolean).join(" · ")));
+      item.append(make("p", diagnostic.text));
+      list.append(item);
+    }
     const problems = make("section");
     problems.append(make("h3", "Diagnostics"), list);
     problems.className = "inspect-diagnostics";
     problems.firstChild.prepend(icon("warning"));
+    if (node.diagnostics.some(d => d.raw)) {
+      problems.append(button("Copy raw errors", () => actions.send("copyErrors")));
+    }
     items.push(problems);
   }
   const source = sourceEditor(node, draft, pending, actions.send);

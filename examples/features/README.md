@@ -267,6 +267,9 @@ To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
 [shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
 number card. Drag the `20.0` output to the multiplier's **B** input to see how
 a shared constant appears in GLSL. Undo to restore independent values.
+With shader validation enabled, change `Texel` to `invalidPixel` in the text
+editor. Select the marked call to inspect the stage, use **Copy raw errors**,
+then undo. The marker clears without saving.
 Press **Shift+A** and drag `screen_coords` from **Shader Parameters**
 onto **Texel → UV** to replace just the `uv` argument. Undo once. Drop
 `screen_coords` on empty canvas to reveal **X**, **Y** and **vec2**.

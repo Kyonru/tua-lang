@@ -59,7 +59,7 @@ async function main() {
       launchArgs: [
         workspacePath,
         "--disable-workspace-trust",
-        ...(["shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
+        ...(["shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing", "shader-validation"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
           "--skip-welcome", "--skip-release-notes",
           "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",
         ] : []),
@@ -369,6 +369,12 @@ end
   }
   fs.writeFileSync(shaderGraphReference,
     'local wave = love.graphics.newShader("wave.glsl")\nwave:send("time", 0)\nlocal macro = love.graphics.newShader("macro.glsl")\nreturn { wave, macro }\n');
+  if (process.env.TUA_REAL_SERVER_SUITE === "shader-validation") {
+    fs.appendFileSync(configPath, '\n[shaders]\nvalidate = "love"\ntargets = ["desktop", "gles"]\n');
+    fs.copyFileSync(shaderGraphReference, path.join(sourcePath, "second-reference.tua"));
+    fs.writeFileSync(shaderGraphMacro, "#ifdef GL_ES\n#define WAVE_GAIN(x) 0.02\n#else\n#define WAVE_GAIN(x) 0.01\n#endif\n" +
+      wave.replace("sin(uv.y * 20.0 + time) * 0.01", "WAVE_GAIN(sin(uv.y * 20.0 + time))"));
+  }
   if (process.env.TUA_TEST_SHADER_LOVE) {
     fs.mkdirSync(path.join(workspacePath, ".vscode"), { recursive: true });
     fs.writeFileSync(path.join(workspacePath, ".vscode", "settings.json"),

@@ -23,7 +23,9 @@ impl ShaderValidator for FakeValidator {
             .map(|request| {
                 if request.source.contains("broken") {
                     ShaderValidationOutcome::Invalid(vec![ShaderError {
-                        stage: None,
+                        validator: "glslang",
+                        raw: "ERROR: 1:2: invalid shader".into(),
+                        stage: Some(tua_core::shader_validation::ShaderStage::Pixel),
                         line: Some(2),
                         message: "invalid shader".into(),
                     }])
@@ -107,6 +109,17 @@ fn shader_worker_uses_overlays_clears_errors_and_reuses_unchanged_results() {
                 .any(|diagnostic| diagnostic["code"] == "TL2016")),
         "{output:?}"
     );
+    let compiler = publications
+        .iter()
+        .flat_map(|m| m["params"]["diagnostics"].as_array().unwrap())
+        .find(|d| d["code"] == "TL2016")
+        .unwrap();
+    assert_eq!(
+        compiler["data"]["shader"]["raw"],
+        "ERROR: 1:2: invalid shader"
+    );
+    assert_eq!(compiler["data"]["shader"]["validator"], "glslang");
+    assert_eq!(compiler["data"]["shader"]["stage"], "pixel");
     assert!(publications.last().unwrap()["params"]["diagnostics"]
         .as_array()
         .unwrap()

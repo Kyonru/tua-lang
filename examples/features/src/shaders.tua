@@ -22,6 +22,7 @@ local function load()
   -- The wave offsets texture coordinates, so use an image with visible detail.
   player = image "assets/player.png"
   -- Run Open Shader Graph on this path to edit the saved shader alongside its source.
+  -- In the graph, try changing Texel to invalidPixel in GLSL. Inspect the error, then undo.
   shaders:load_shader("wave", "assets/wave.glsl")
 end
 

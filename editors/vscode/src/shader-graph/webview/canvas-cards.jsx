@@ -99,14 +99,14 @@ export function DraftCard({ data, selected, isConnectable }) {
   const channels = data.color && op.inputs.slice(0, 3).map(p => node.values[p.id] ?? p.default);
   const from = useConnection(c => c.fromNode?.id);
   const output = useConnection(c => c.fromHandle?.id);
-  return <div className="node draft" data-glsl={cardType(data)} data-node={node.id} data-label={node.label} data-kind="draft"
+  return <div className={"node draft" + (node.issues.length ? " needs-input" : "")} data-glsl={cardType(data)} data-node={node.id} data-label={node.label} data-kind="draft"
     role="group" aria-label={[node.annotation?.label, node.label, "draft"].filter(Boolean).join(" ")} aria-pressed={selected} tabIndex={selected ? 0 : -1}
     onClick={event => actions.click(node, event)} onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter") event.currentTarget.querySelector("input, .source")?.focus();
       else actions.keyboard(event, node, index);
     }}>
-    <div className="caption">Draft{op.stage !== "any" && " · " + op.stage}
+    <div className="caption">{node.issues.length ? "Draft · Repair input" : "Draft" + (op.stage !== "any" ? " · " + op.stage : "")}
       <button className="nodrag" aria-label="Discard draft"
         onClick={event => { event.stopPropagation(); actions.changeDraft("discard", node); }}>×</button></div>
     <CardTitle node={node} actions={actions} title={node.label} />

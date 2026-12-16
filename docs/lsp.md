@@ -1143,7 +1143,12 @@ Validation starts after 500 ms of idle time and does not block completion or
 hover. Unchanged inputs and validator identities are cached; replacing a
 validator invalidates its results on the next run. Stale results are discarded.
 
-`TL2016` appears on shader lines and loader calls. Open shader buffers are
+`TL2016` appears on shader lines and loader calls. For compiler errors on
+shader code, `data.shader` carries the producing validator, stage (when
+known), target, normalized message and original compiler line in `raw`.
+Open documents include `documentVersion`. This lets Shader Graph distinguish
+a repeated error on a newer overlay from an expired result. Loader summaries
+do not duplicate compiler lines. Open shader buffers are
 validated before saving; saving, closing, changing references, or changing
 `[shaders]` configuration refreshes the results. Missing LÖVE or validator
 failures are reported in the language-server log. See [CLI shader checks](cli.md#shader-compilation-checks)

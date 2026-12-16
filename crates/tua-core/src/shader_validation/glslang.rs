@@ -82,8 +82,8 @@ pub fn parse_glslang_output(
         return Ok(ShaderValidationOutcome::Valid);
     }
     let mut errors = Vec::new();
-    for line in output.lines() {
-        let Some(rest) = line.strip_prefix("ERROR: ") else {
+    for raw in output.lines() {
+        let Some(rest) = raw.strip_prefix("ERROR: ") else {
             continue;
         };
         let mut parts = rest.splitn(3, ':');
@@ -104,6 +104,8 @@ pub fn parse_glslang_output(
             continue;
         };
         errors.push(ShaderError {
+            validator: "glslang",
+            raw: raw.into(),
             stage: Some(stage),
             line: Some(line.max(1)),
             message,
@@ -160,6 +162,8 @@ mod tests {
             result,
             ShaderValidationOutcome::Invalid(vec![ShaderError {
                 stage: Some(ShaderStage::Pixel),
+                validator: "glslang",
+                raw: "ERROR: 1:3: '=' :  cannot convert from ' const int' to ' temp float'".into(),
                 line: Some(3),
                 message: "cannot convert from 'const int' to 'temp float'".into(),
             }])

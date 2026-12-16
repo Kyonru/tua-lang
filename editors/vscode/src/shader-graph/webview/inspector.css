@@ -191,6 +191,11 @@
 .inspect-diagnostics, .inspect-draft { padding: 12px; }
 .inspect-diagnostics h3 { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--vscode-errorForeground); }
 #inspector-body .inspect-diagnostics ul { padding-left: 16px; margin-top: 8px; }
+.inspect-diagnostics li { overflow-wrap: anywhere; }
+.inspect-diagnostics strong { display: block; margin-bottom: 3px; }
+.inspect-diagnostics button { margin-top: 8px; }
+.node.draft.needs-input { border-color: var(--vscode-editorWarning-foreground); }
+.node.draft.needs-input .caption, .draft-issues summary { color: var(--vscode-editorWarning-foreground); }
 .inspect-diagnostics li:last-child { margin: 0; }
 .inspect-draft p { color: var(--vscode-descriptionForeground); }
 #inspector-body .inspect-draft button { width: 100%; margin-top: 10px; color: var(--vscode-errorForeground); }

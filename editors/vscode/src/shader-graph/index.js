@@ -2,6 +2,7 @@
 
 const vscode = require("vscode");
 const { draftDetails, extractedDetails, mappedDetails, connectedDetails } = require("./draft-details");
+const { attachDiagnostics, rawErrors } = require("./diagnostics");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
@@ -276,8 +277,12 @@ class ShaderGraphDocument {
     }
     const diagnostics = (snapshot.diagnostics || []).slice(0, 100).map(diagnostic => {
       const range = vscodeRange(diagnostic.range);
-      return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end), line: range.start.line, text: diagnostic.message };
+      const { validator, target, stage, raw, message } = diagnostic.data?.shader || {};
+      const label = [validator, stage].filter(Boolean).join(" · ");
+      return { start: this.document.offsetAt(range.start), end: this.document.offsetAt(range.end),
+        line: range.start.line, text: message || diagnostic.message, label, target, raw };
     });
+    attachDiagnostics(nodes, diagnostics);
     if (this.restoreDraftInputs) {
       const restore = this.restoreDraftInputs;
       this.restoreDraftInputs = undefined;
@@ -299,7 +304,6 @@ class ShaderGraphDocument {
         values: snapshot.controls || [],
         incomplete: snapshot.incomplete,
         truncated: snapshot.truncated,
-        diagnostics,
         layout: this.layout,
         canSaveLayout: !!this.location && vscode.workspace.isTrusted,
         reveal: this.pendingReveal,
@@ -564,6 +568,13 @@ class ShaderGraphDocument {
       await this.apply(panel, saved.patch, saved.chain);
       this.drafts.consume(saved.chain);
       this.publishDrafts();
+      return;
+    }
+    if (message.type === "copyErrors") {
+      const text = rawErrors(node);
+      if (!text) throw Error("The selected node has no current compiler errors.");
+      await vscode.env.clipboard.writeText(text);
+      this.post(panel, { type: "status", text: "Raw errors copied" });
       return;
     }
     if (message.type === "copyGLSL" || (node && message.type === "copySnippet")) {

@@ -413,7 +413,7 @@ function select(node, focus = true, keep = false) {
     draft = undefined;
     previousHop = undefined;
   }
-  if (focus === true && (node.diagnostics || node.macroInvocation)) showInspector(true);
+  if (focus === true && (node.diagnostics || node.issues?.length || node.macroInvocation)) showInspector(true);
   selected = node;
   palette.update();
   if (focus) canvas.select(node.id, focus !== "inline");
@@ -450,26 +450,11 @@ function keyboard(event, node, index) {
   }
 }
 
-function attachDiagnostics() {
-  for (const node of controls.nodes) delete node.diagnostics;
-  for (const diagnostic of controls.diagnostics) {
-    const lineNodes = controls.nodes.filter(node => node.range.start.line === diagnostic.line);
-    const named = lineNodes.filter(node => node.kind === "identifier" &&
-      diagnostic.text.match(/[a-z_][a-z_0-9]*/gi)?.includes(node.label));
-    const statements = lineNodes.filter(node => node.kind.endsWith("_statement") || node.kind === "declaration");
-    const matching = controls.nodes.filter(node => node.start <= diagnostic.start && node.end >= diagnostic.end);
-    const uniform = !controls.syntax && matching.find(item => item.uniform);
-    const node = uniform || named[0] || statements[0] || matching.at(-1) || lineNodes[0];
-    if (node) (node.diagnostics ||= []).push(diagnostic.text);
-  }
-}
-
 function render(reveal, changingScope = false, placed, keepPanels = false) {
   const oldFocus = document.hasFocus() && document.activeElement.matches(".node");
   const oldKey = selected?.key;
   const oldId = selected?.id;
   const oldKind = selected?.kind;
-  attachDiagnostics();
   const previousScope = controls.scope;
   updateScope(reveal);
   if (changingScope || previousScope !== controls.scope) canvas.forgetView();

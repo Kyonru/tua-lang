@@ -241,6 +241,18 @@ or source that cannot be safely reconnected. Missing syntax can leave part of
 the graph visible while you repair the shader. Compiler diagnostics are shown
 on the affected node when a shader validator is configured.
 
+Try changing `Texel` to `invalidPixel` in the wave example. Select the marked
+call to see which validator, shader stage and targets reported the error.
+**Inspector → Diagnostics → Copy raw errors** copies the original compiler
+lines for that card. **Code Preview → Copy GLSL** still copies the complete
+document. Restore `Texel` to clear the error. Validation runs after an idle
+pause in a trusted workspace.
+
+**Draft · Repair input** means a pasted input is missing or its source
+changed. Open the draft in the Inspector to identify the input, then reconnect
+it or disconnect it to restore its default. Draft warnings stay out of
+the shader and the Problems panel.
+
 Select an eligible macro invocation and choose **Check Inline Macro**. Inspect
 the original invocation and the replacement, then choose **Inline** to apply
 one undoable edit. Tua requires equivalent preprocessed tokens across LÖVE

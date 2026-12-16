@@ -94,7 +94,7 @@ pub enum ShaderStage {
 }
 
 impl ShaderStage {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Vertex => "vertex",
             Self::Pixel => "pixel",
@@ -104,6 +104,10 @@ impl ShaderStage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShaderError {
+    /// The producing parser knows which backend ran, including Auto fallback.
+    pub validator: &'static str,
+    /// Original compiler line before normalization or source mapping.
+    pub raw: String,
     pub stage: Option<ShaderStage>,
     /// The line in the shader file, as LÖVE numbers user code from 1.
     pub line: Option<usize>,
@@ -184,7 +188,8 @@ fn shader_errors(message: &str) -> Vec<ShaderError> {
     let mut stage = None;
     let mut errors = Vec::new();
 
-    for line in message.lines().map(str::trim) {
+    for raw in message.lines() {
+        let line = raw.trim();
         if line.starts_with("Error validating vertex shader") {
             stage = Some(ShaderStage::Vertex);
             continue;
@@ -212,6 +217,8 @@ fn shader_errors(message: &str) -> Vec<ShaderError> {
         };
         errors.push(ShaderError {
             stage,
+            validator: "LÖVE",
+            raw: raw.into(),
             line: Some(line_number.max(1)),
             message: text,
         });
@@ -221,6 +228,8 @@ fn shader_errors(message: &str) -> Vec<ShaderError> {
         errors.push(ShaderError {
             stage,
             line: None,
+            validator: "LÖVE",
+            raw: message.into(),
             message: message.split_whitespace().collect::<Vec<_>>().join(" "),
         });
     }
@@ -304,6 +313,8 @@ pub fn shader_validation_diagnostics(
         ShaderValidationOutcome::Rejected(reason) => vec![ShaderError {
             stage: None,
             line: None,
+            validator: "LÖVE",
+            raw: reason.clone(),
             message: format!("LÖVE rejects this shader: {reason}"),
         }],
     };
@@ -498,10 +509,25 @@ pub fn validation_diagnostics(
     requests: &[ShaderValidationRequest],
     outcomes: &[ShaderValidationOutcome],
 ) -> Vec<Diagnostic> {
+    validation_reports(requests, outcomes)
+        .map(|(diagnostic, _, _)| diagnostic)
+        .collect()
+}
+
+/// Preserve provenance across include remapping. Only diagnostics on shader
+/// code have a corresponding compiler line. Loader summaries come last.
+pub fn validation_reports<'a>(
+    requests: &'a [ShaderValidationRequest],
+    outcomes: &'a [ShaderValidationOutcome],
+) -> impl Iterator<Item = (Diagnostic, ShaderTarget, Option<&'a ShaderError>)> + 'a {
     requests
         .iter()
         .zip(outcomes)
         .flat_map(|(request, outcome)| {
+            let errors: &[ShaderError] = match outcome {
+                ShaderValidationOutcome::Invalid(errors) => errors,
+                _ => &[],
+            };
             shader_validation_diagnostics(
                 &request.asset.path,
                 &request.asset.relative_path,
@@ -510,7 +536,8 @@ pub fn validation_diagnostics(
                 outcome,
             )
             .into_iter()
-            .map(|mut diagnostic| {
+            .enumerate()
+            .map(move |(index, mut diagnostic)| {
                 if let Some(origin) = request.source_origin {
                     let start = crate::asset::map_position(
                         origin,
@@ -542,10 +569,9 @@ pub fn validation_diagnostics(
                         }
                     }
                 }
-                diagnostic
+                (diagnostic, request.target, errors.get(index))
             })
         })
-        .collect()
 }
 
 /// Bound combined asset and inline batches before starting external tools.
