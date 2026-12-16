@@ -1061,6 +1061,11 @@ window.addEventListener("message", ({ data }) => {
       updatePresets();
       if (!sameSource) draft = undefined;
       render(data.reveal, false, data.placedParameter);
+      const site = require("./varyings").varyingAt(controls, data.reveal);
+      if (site) {
+        showInspector(true);
+        parameters.revealVarying(site);
+      }
       showApplied();
       if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
       else if (data.truncated) report("Showing part of this large shader.");

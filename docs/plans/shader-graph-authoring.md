@@ -624,7 +624,7 @@ swap][blender-wrangler].
 
 ### M12 · Work across vertex and pixel stages
 
-- [ ] **G13 · Inspect varyings.** List each user-defined varying with its
+- [x] **G13 · Inspect varyings.** List each user-defined varying with its
   type, vertex writes and pixel reads. Navigate both ways in unsaved GLSL.
   Distinguish engine-provided values and show ambiguities across conditional
   branches. Check selection against the source after a rename.

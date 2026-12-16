@@ -319,6 +319,17 @@ of that output. It also lets you rename the pair or **Show continuous wire**.
 Restoring a wire brings back its bend. Two wires can share a label. Tua
 follows the projected ports, even across functions with identical labels.
 
+### Inspect varyings
+
+Open **Controls → Varyings** to see which values cross from the vertex
+shader to the pixel shader. Click a line number to select the declaration,
+write or read in GLSL. To go back, put the caret on that name and run
+**Tua: Open Shader Graph**. Both directions follow unsaved changes.
+
+The list includes referenced LÖVE values such as `VaryingColor`. Check
+conditional declarations against the active branch. **Other references**
+includes uses in helpers whose stage cannot be established unambiguously.
+
 ### Rewire an operation
 
 Select a calculation and open **Inspector → Rewire**. Choose a replacement,

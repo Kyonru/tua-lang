@@ -157,6 +157,10 @@ custom label and original operation. Save details on a draft before
 connecting it to carry them onto the resulting card. Project notes live in
 the optional `.tuashader` layout and leave GLSL unchanged.
 
+In **Controls → Varyings**, follow a declaration, vertex write or pixel read
+to its exact GLSL range. Run **Tua: Open Shader Graph** on the name to return
+to that reference, even after an unsaved rename.
+
 Click **Mark output** in an output’s connection menu and use Find to reach
 a distant input. Select the input to finish or press Escape to cancel.
 **Inspector → Rewire** lets you review port mappings before replacing

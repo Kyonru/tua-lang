@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Inspect varying declarations, vertex writes and pixel reads in Shader Graph Controls. Follow references in either direction as you edit GLSL.
+
 - Keep a new Inline Macro Here preview active if an older dialog finishes closing after a shader edit.
 
 - Preview and transfer selected Shader Graph consumers together. An invalid input stops the entire edit.

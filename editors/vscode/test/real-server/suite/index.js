@@ -22,6 +22,7 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
+  if (selectedSuite === "shader-stages") return require("./shader-stages")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-rewire") return require("./shader-rewire")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-organization") return require("./shader-organization")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-discovery") return require("./shader-discovery")(fixtures, require("./shader-graph"));

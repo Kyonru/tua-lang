@@ -109,3 +109,12 @@
   #controls-body .control-tools input { padding-inline: 5px; }
   #controls-body .value-fields:has(label:nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.varying-sites { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.varying-sites span { margin-right: auto; color: var(--vscode-descriptionForeground); }
+#controls-body .varying-sites button { padding: 2px 6px; font-variant-numeric: tabular-nums; }
+#controls-body .varying-sites button[aria-current] {
+  color: var(--vscode-button-foreground); background: var(--vscode-button-background);
+}
+.varying-warning { color: var(--vscode-editorWarning-foreground); }
+[data-varying] code { overflow-wrap: anywhere; }

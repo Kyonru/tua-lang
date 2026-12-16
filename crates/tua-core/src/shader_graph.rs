@@ -20,6 +20,8 @@ mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
 mod sockets;
+mod varyings;
+pub use varyings::varyings;
 mod subgraph;
 pub use catalog::operations;
 pub use sockets::Socket;

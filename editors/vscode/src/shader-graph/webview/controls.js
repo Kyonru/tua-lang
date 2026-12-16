@@ -289,6 +289,8 @@ function createControls(graph, send, report, reveal, sample) {
     function render() {
       const matches = filterGroups(groups, query);
       list.replaceChildren();
+      const varyings = require("./varyings").varyingGroup(graph, send, query, folded);
+      if (varyings) list.append(varyings);
       for (const { id, title, rows } of matches) {
         const group = make("details");
         group.dataset.group = id;
@@ -315,7 +317,7 @@ function createControls(graph, send, report, reveal, sample) {
         }
         list.append(group);
       }
-      if (!matches.length) list.append(make("p", groups.some(group => group.rows.length)
+      if (!matches.length && !varyings) list.append(make("p", groups.some(group => group.rows.length)
         ? "No matching controls." : "No editable controls in this shader."));
     }
     search.oninput = () => {
@@ -344,6 +346,17 @@ function createControls(graph, send, report, reveal, sample) {
   inspect.onclick = () => show(false);
   return {
     show, edit, edits,
+    revealVarying(site) {
+      query = "";
+      folded.delete("varyings");
+      if (body.hidden) show(true);
+      else draw();
+      const link = [...body.querySelectorAll("[data-reference]")].find(b => b.dataset.reference === site.id);
+      if (!link) return;
+      link.setAttribute("aria-current", "location");
+      link.scrollIntoView({ block: "center" });
+      link.focus({ preventScroll: true });
+    },
     pending() {
       if (dialog.open) close();
       body.inert = !edits.pending;

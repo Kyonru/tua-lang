@@ -217,6 +217,7 @@ impl LspServer {
             shader_graph(source, project.as_ref()).map(|graph| {
                 let positions = Positions::new(source);
                 let controls = tua_core::shader_graph::controls(source,&graph);
+                let varyings = tua_core::shader_graph::varyings(source,&graph);
                 let nodes: Vec<_> = graph
                     .nodes
                     .into_iter()
@@ -251,6 +252,7 @@ impl LspServer {
                     "documentVersion": version,
                     "nodes": nodes,
                     "controls": controls,
+                    "varyings": varyings,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
                     "truncated": graph.truncated

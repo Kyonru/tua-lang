@@ -1063,6 +1063,11 @@ operation ID in `from` and receiving operand ID in `node`. Core checks
 both sites in the same block and returns one patch. A `chain` with
 `insert: true` uses the receiving operand for the root’s open `wireInput`
 and retains its remaining settings and links.
+The snapshot's `varyings` list groups names and candidate types with
+`declarations`, vertex `writes`, pixel `reads` and `unresolved` references.
+Each entry in those arrays indexes `nodes` in this snapshot only. `engine`
+identifies LÖVE values and `conditional` flags preprocessor-dependent sites.
+
 A catalog entry’s `replacements` lists operation IDs with a complete
 positional input mapping and the same output IDs and types. Pass one in
 `operation` with action `replaceOperation` and the original `node`. Core
