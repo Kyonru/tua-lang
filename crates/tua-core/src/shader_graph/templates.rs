@@ -456,5 +456,16 @@ return tuaHitFlash(Texel(tex, uv), patternColor, mask);"#),
 float mask;
 vec2 tile = tuaTruchetTiles(uv, tileSize, 2.0, seed, tileMode, 1.0, 1.0, lineWidth, clockTime, scroll, tileIndex, mask);
 return tuaHitFlash(Texel(tex, uv), lineColor, mask);"#),
+        template("sample:water-shimmer", "Water Shimmer", "Effect", "Scroll smooth two-axis noise over the sprite.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,speed:float=0.18,strength:float=0.025,scale:float=10.0",
+            r#"return Texel(tex, tuaWaterDisplace(uv, clockTime, speed, strength, scale));"#),
+        template("sample:masked-water-shimmer", "Masked Water Shimmer", "Effect", "Keep transparent edges still by checking both source and displaced alpha.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,speed:float=0.18,strength:float=0.02,scale:float=12.0,maskThreshold:float=0.5",
+            r#"return tuaMaskedWaterDisplace(Texel(tex, uv), uv, clockTime, speed, strength, scale, maskThreshold, tex);"#),
+        template("sample:texture-noise-water", "Texture Noise Water", "Noise", "Requires a second image. Send noiseTexture from LÖVE and set noiseWidth and spriteWidth to the image widths in pixels.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,speed:float=0.05,strength:float=0.05,noiseMap:Image=noiseTexture,noiseWidth:float=64.0,spriteWidth:float=65.0",
+            r#"vec2 q = tuaWaterNoiseUV(uv, clockTime, noiseWidth, spriteWidth, speed);
+vec4 noiseColor = Texel(noiseMap, q);
+return Texel(tex, tuaWaterDisplaceV2(uv, noiseColor, strength));"#),
     ]
 }

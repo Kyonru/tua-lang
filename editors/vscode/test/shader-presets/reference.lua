@@ -329,4 +329,32 @@ ref["truchet-tiles"] = function(u, v, t, sample, w, h)
     return flash(sample(u, v), {0.15, 0.9, 1}, mask)
 end
 
+local function water(masked)
+    return function(u, v, t, sample)
+        local scale, amount = masked and 12 or 10, masked and 0.02 or 0.025
+        local x, y = scale * u + 0.18 * t, scale * v + 0.1314 * t
+        local function lattice(i, j, channel)
+            local seed = (i * 37 + j * 71) % 251
+            if channel == 1 then return (seed * (seed + 13) % 251) / 251 end
+            return ((seed * (3 * seed + 23) + 81) % 251) / 251
+        end
+        local function noise(channel)
+            local function row(j)
+                return mix(lattice(floor(x), j, channel), lattice(floor(x)+1, j, channel), smooth(frac(x)))
+            end
+            return (2 * mix(row(floor(y)), row(floor(y)+1), smooth(frac(y))) - 1) * amount
+        end
+        local base, moved = sample(u, v), sample(u + noise(1), v + noise(2))
+        if masked and (base[4] < 0.5 or moved[4] < 0.5) then return base end
+        return moved
+    end
+end
+ref["water-shimmer"] = water(false)
+ref["masked-water-shimmer"] = water(true)
+ref["texture-noise-water"] = function(u, v, time, sample, w, h, noiseAt)
+    local function repeatUV(coord) return frac((coord + time / 20) * 65 / 64) end
+    local n = noiseAt(repeatUV(u), repeatUV(v))
+    return sample(u + 0.1 * (n[1] - 0.7071*n[3] - 0.5), v + 0.1 * (n[2] - 0.7071*n[3] - 0.5))
+end
+
 return ref

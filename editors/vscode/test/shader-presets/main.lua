@@ -102,7 +102,11 @@ end
 local function check(id)
     local standalone, layer = compile(id), compile(id .. "-layer")
     local sprite, sample = texture(31, 19)
-    local noise, noiseAt = texture(11, 7, true)
+    local noise, noiseAt = texture(64, 7, true)
+    if id == "texture-noise-water" then
+        sprite, sample = texture(65, 33)
+        assert(standalone:hasUniform("noiseTexture") and layer:hasUniform("noiseTexture"))
+    end
     if id == "vertex-wave" then
         for _, w in ipairs({32, 64}) do
             for _, t in ipairs({0, 2}) do

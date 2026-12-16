@@ -38,11 +38,24 @@ async function run() {
     const inventory = fs.readFileSync(path.join(__dirname, "shader-graph-inventory.csv"), "utf8")
       .split(/\r?\n/).filter(row => /^P\d+,M7,/.test(row));
     const ids = [];
+    let publicSpecs = 0;
     for (const { op, source, symbol, helper } of templates) {
       const id = op.id.slice(7);
       ids.push(id);
       const row = inventory.find(row => row.split(",")[5] === op.title);
       assert(row, id);
+      const spec = row.match(/Public controls (.*?) \| Graph/);
+      if (spec) {
+        publicSpecs++;
+        for (const field of spec[1].split(/, (?=[A-Z])/)) {
+          const [label, type, ...values] = field.replace(" · ", ":").replace(/[[\],]/g, "").split(/:| (?=[\d-])/);
+          const port = op.inputs.find(p => p.label.toLowerCase() === label.replaceAll(" ", "").toLowerCase()
+            || (type === "image" && p.default === "noiseTexture"));
+          assert(port, op.title + " " + field);
+          assert.equal(port.type.toLowerCase(), type);
+          if (type !== "image") assert.deepEqual(port.default.split(" ").map(Number), values.map(Number), field);
+        }
+      }
       assert.equal(source.includes("extern number time;"), /,Both animated,|,Feather animated only,/.test(row), id);
       const graph = await open("fixture.glsl", fixture);
       const full = await graph.edit({ action: "replacePreset", preset: op.id });
@@ -63,7 +76,9 @@ async function run() {
         saved.close();
       }
     }
-    assert.equal(new Set(ids).size, 33);
+    assert.equal(publicSpecs, 9);
+    assert.equal(new Set(ids).size, 36);
+    assert.equal(inventory.length, ids.length);
     fs.writeFileSync(path.join(root, "ids.txt"), ids.join("\n"));
     for (const file of ["main.lua", "reference.lua"]) {
       fs.copyFileSync(path.join(__dirname, "shader-presets", file), path.join(root, file));

@@ -118,3 +118,25 @@ fn vertex_wave_insertion_keeps_the_pixel_stage_and_refuses_a_second_position() {
     assert!(insert(&format!("{PIXEL}{}", patch.new_text)).is_err());
     assert!(insert(VERTEX).is_err());
 }
+
+#[test]
+fn noise_water_requires_an_independent_image_and_preserves_an_existing_binding() {
+    let sample = "Texel(t, /* keep */ uv)";
+    let key = "sample:texture-noise-water";
+    let source = format!("extern Image noiseTexture;\r\n{PIXEL}");
+    let changed = wrap(&source, key, sample).unwrap();
+    assert_eq!(changed.matches("extern Image noiseTexture;").count(), 1);
+    assert!(changed.contains("time, 0.05, 0.05, noiseTexture, 64.0, 65.0)"));
+    assert!(wrap(
+        &source.replace("Image noiseTexture", "number noiseTexture"),
+        key,
+        sample
+    )
+    .is_err());
+    assert!(wrap(
+        &source.replace("return", "float noiseTexture = 0.0; return"),
+        key,
+        sample
+    )
+    .is_err());
+}
