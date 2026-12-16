@@ -15,22 +15,27 @@ function indexCards(entries, nodes, sourceText) {
     const owner = owners[entry.sourceIndex] || (isDraft ? "Draft" : "Global");
     const line = node.range?.start.line + 1;
     const label = name && name !== title ? title + " · " + name : title;
-    const names = [name, title, ...(entry.aliases || []).map(a => a.node.wire?.name)].filter(Boolean);
+    const names = [name, title].filter(Boolean);
+    const aliases = entry.expanded ? [] : (entry.aliases || []).map(alias => ({
+      name: normalize(alias.name), expression: normalize(alias.value.label), source: alias.node,
+      label: title + "." + alias.channel.toUpperCase() + " · " + alias.name,
+      location: owner + " · L" + (alias.node.range.start.line + 1),
+    }));
     // A function or statement can span the entire graph. Its body would
     // duplicate every match and make indexing nested expressions quadratic.
     const expression = !isDraft && !node.function && node.end - node.start <= 2048
       ? sourceText.slice(node.start, node.end) : node.label;
     return {
       id: node.id, node, label, location: isDraft ? "Draft" : owner + " · L" + line,
-      names: names.map(normalize),
-      text: normalize([label, owner, expression, ...names, ...(entry.aliases || []).map(a => a.node.label)].join(" ")),
+      aliases, names: names.map(normalize),
+      text: normalize([label, owner, expression, ...aliases.map(a => a.source.label)].join(" ")),
       expression: normalize(expression),
     };
   });
 }
 
 function normalize(value) {
-  return value.trim().toLowerCase().replace(/\s+/g, " ");
+  return (value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 function findCards(index, input) {
@@ -39,13 +44,15 @@ function findCards(index, input) {
   const words = query.split(" ");
   const exact = [], starts = [], contains = [];
   for (const card of index) {
+    const alias = card.aliases.find(a => a.name === query || a.expression === query);
     if (card.names.includes(query) || card.expression === query) exact.push(card);
+    else if (alias) exact.push({ ...card, ...alias });
     else if (card.names.some(name => name.startsWith(query))) starts.push(card);
     else if (words.every(word => card.text.includes(word))) contains.push(card);
   }
   // An exact node name wins over incidental mentions in consumers.
   // For example "Wave" finds the calls and "p" finds the subtraction.
-  const order = (a, b) => (a.node.start ?? Infinity) - (b.node.start ?? Infinity);
+  const order = (a, b) => ((a.source || a.node).start ?? Infinity) - ((b.source || b.node).start ?? Infinity);
   return exact.length ? exact.sort(order) : starts.sort(order).concat(contains.sort(order));
 }
 

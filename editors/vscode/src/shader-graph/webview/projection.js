@@ -343,7 +343,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       const [from, channel] = value.node.socket?.flow || [];
       const coordinate = coordinates.get(from);
       if (coordinate && channel !== "out" && entry.output === "float" && !layout.positions[value.node.key] && !value.collapsed) {
-        if (!pinned) coordinate.aliases.push({ node: entry.node, value: value.node, channel });
+        if (!pinned) coordinate.aliases.push({ node: entry.node, value: value.node, channel, name });
         if (!pinned && !coordinate.expanded) {
           owner.children.splice(slot, 1);
           entry.omit = value.omit = true;

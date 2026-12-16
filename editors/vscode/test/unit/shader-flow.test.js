@@ -585,6 +585,14 @@ test("coordinate channels bypass only proven aliases and keep the consumer's exa
   const project = options => projectFlow({ nodes, layout: { collapsed: [], positions: {} }, ...options });
   const compact = project();
   const uv = compact.nodes.find(n => n.id === "uv");
+  const { indexCards, findCards } = require("../../src/shader-graph/webview/find-index");
+  const indexed = indexCards([uv.data], nodes, "");
+  for (const query of ["v", "uv.y"]) {
+    const [hit] = findCards(indexed, query);
+    assert.equal(hit.id, "uv");
+    assert.equal(hit.source.id, "local");
+    assert.equal(hit.label, "uv.Y · v");
+  }
   assert.deepEqual(uv.data.outputs.map(o => [o.id, o.type]), [["x", "float"], ["y", "float"], ["out", "vec2"]]);
   assert.deepEqual(compact.edges.filter(e => e.target === "cos").map(e => [e.source, e.sourceHandle, e.targetHandle]),
     [["uv", "y", "read"]]);

@@ -772,7 +772,7 @@ const finder = require("./find-graph").createFinder(canvas, () => ({
   select(card.node, "inline");
   canvas.focusSelection();
 }, card => {
-  if (!pending && visible.includes(card.node)) send("source", { id: card.id });
+  if (!pending && visible.includes(card.node)) send("source", { id: card.source?.id || card.id });
 });
 
 const modes = tools(graph, canvas, () => selection, choose, groupMove, command);
