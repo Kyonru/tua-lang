@@ -60,17 +60,20 @@ async function parameterMessage(controller, panel, state, node, message) {
     return;
   }
   const params = controller.params(documentVersion);
-  const patch = await client.sendRequest("tua/shaderGraphEdit", { ...params, node: node?.id,
-    action: "parameter", parameter });
+  const passing = parameter.kind === "passVarying";
+  const action = passing ? { action: "passVarying", from: parameter.from, name: parameter.name }
+    : { action: "parameter", parameter };
+  const patch = await client.sendRequest("tua/shaderGraphEdit", { ...params, node: node?.id, ...action });
   if (!current() || patch.documentVersion !== documentVersion) return;
-  const consumers = node?.uniform?.name;
+  const consumers = !passing && node?.uniform?.name;
   const sites = consumers && ["rename", "demote"].includes(parameter.kind)
     ? (await client.sendRequest("tua/shaderGraph", { ...params, consumers })).sites : [];
   if (!current()) return;
   Object.assign(request, { token: randomBytes(12).toString("hex"), patch, client,
-    binding: parameter.kind === "demote" ? undefined : parameter.name });
+    binding: passing || parameter.kind === "demote" ? undefined : parameter.name });
   controller.post(panel, { type: "parameterPreview", documentVersion, token: request.token,
-    oldText: patch.oldText, newText: patch.newText, sites, request: message.request });
+    ...(passing ? { stageChanges: patch.stageChanges } : { oldText: patch.oldText, newText: patch.newText, sites }),
+    request: message.request });
 }
 
 module.exports = { parameterMessage };

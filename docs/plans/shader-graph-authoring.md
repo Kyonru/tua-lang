@@ -522,7 +522,7 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9 through M11 are implemented. M12 is proposed. The sources below describe the reference
+M9 through M12 are implemented. The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
 beside the ID. Keep the existing wire picker, Controls, tracing, insertion
@@ -628,7 +628,7 @@ swap][blender-wrangler].
   type, vertex writes and pixel reads. Navigate both ways in unsaved GLSL.
   Distinguish engine-provided values and show ambiguities across conditional
   branches. Check selection against the source after a rename.
-- [ ] **G14 · Pass a value between stages.** Start with a float or `vec2`
+- [x] **G14 · Pass a value between stages.** Start with a float or `vec2`
   and existing vertex and pixel entry points. Preview the declaration,
   vertex assignment and pixel use together. Require a valid write on every
   reachable path and reject name collisions, unsupported types and unsafe
@@ -639,6 +639,16 @@ Test G14 with an asymmetric UV gradient on a subdivided mesh. Compare
 interpolated values at interior pixels with an independent LÖVE fixture,
 validate desktop and GLES, then undo the entire change once. Include a
 missing-write case and verify both splits remain byte-identical on refusal.
+
+Verify G13 and G14 with
+`TUA_REAL_SERVER_SUITE=shader-stages node editors/vscode/test/real-server/run.js`
+and `TUA_LOVE_BIN` set to the stock LÖVE executable. The suite follows a
+Luau reference and unsaved rename, rejects a missing write and a collision,
+invalidates a stale preview, and checks a single undo and redo. It compares
+64 interior samples on a 32-triangle mesh with an independent pair of
+scalar varyings and validates desktop and GLES. Run
+`cargo test -p tua-core --lib shader_graph::varyings` for scope, type,
+conditional and exact source regressions.
 
 References include [Godot's varying management][godot-varyings] and
 [Unity's custom interpolators][unity-stages].

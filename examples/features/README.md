@@ -308,6 +308,11 @@ output of **Screen Size** to Divide. Load the file with
 with that shader. The gradient follows the current render target's size.
 LÖVE supplies the dimensions automatically.
 
+Open [stage-link.glsl](src/assets/stage-link.glsl) for a two-stage gradient.
+Choose **Controls → Varyings → Pass value…** and pass `gradient` to
+`band = uv`. Preview and apply, then draw a mesh with this shader to see
+the red and green channels change at different rates. It needs no uniforms.
+
 Open [typed-wires.glsl](src/assets/typed-wires.glsl) to try independent X and Y
 outputs. Click **Y**, choose **Connect · Vector 2** with the **X** input and
 undo. Choose **position** under **Subgraphs** to see the matrix and position

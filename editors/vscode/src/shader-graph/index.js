@@ -317,6 +317,7 @@ class ShaderGraphDocument {
         nodes,
         values: snapshot.controls || [],
         varyings: snapshot.varyings || [],
+        stageLink: snapshot.stageLink,
         incomplete: snapshot.incomplete,
         truncated: snapshot.truncated,
         layout: this.layout,

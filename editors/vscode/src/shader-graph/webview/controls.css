@@ -38,6 +38,8 @@
 #parameter-dialog :is(h2,h3) { font-weight: 600; margin: 0; font-size: 15px; }
 #parameter-dialog h3 { color: var(--vscode-descriptionForeground); font-size: 12px; }
 #parameter-dialog > * + * { margin-top: 12px; }
+#parameter-dialog > h3 + :is(pre,select,input) { margin-top: 5px; }
+#parameter-dialog > :is(h2,pre,select,input) + h3 { margin-top: 14px; overflow-wrap: anywhere; }
 #parameter-dialog > :is(select,input) { width: 100%; }
 #parameter-dialog .controls { justify-content: end; }
 .parameter-error { color: var(--vscode-errorForeground); }

@@ -18,11 +18,12 @@ function varyingAt(graph, offset) {
   }
 }
 
-function varyingGroup(graph, send, query, folded) {
+function varyingGroup(graph, send, query, folded, passValue) {
   const version = graph.documentVersion;
   const rows = (graph.varyings || []).filter(row => [row.name, ...row.types, "varying",
     row.engine ? "LÖVE" : "vertex pixel"].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
-  if (!rows.length) return;
+  const offer = graph.stageLink && "pass value varying vertex pixel".includes(query.trim().toLowerCase());
+  if (!rows.length && !offer) return;
   const group = make("details");
   group.dataset.group = "varyings";
   const summary = make("summary");
@@ -34,6 +35,18 @@ function varyingGroup(graph, send, query, folded) {
     if (group.open) folded.delete("varyings");
     else folded.add("varyings");
   };
+  if (offer) {
+    const action = make("section");
+    if (graph.stageLink.reason) {
+      action.append(make("small", graph.stageLink.reason, "varying-warning"));
+    } else {
+      const pass = make("button", "Pass value…");
+      pass.dataset.passValue = "";
+      pass.onclick = passValue;
+      action.append(pass);
+    }
+    group.append(action);
+  }
   for (const row of rows) {
     const section = make("section");
     section.dataset.varying = row.name;

@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Pass a float or vec2 from a vertex shader to a compatible pixel input. Preview the three GLSL changes and undo them together.
+
 - Inspect varying declarations, vertex writes and pixel reads in Shader Graph Controls. Follow references in either direction as you edit GLSL.
 
 - Keep a new Inline Macro Here preview active if an older dialog finishes closing after a shader edit.

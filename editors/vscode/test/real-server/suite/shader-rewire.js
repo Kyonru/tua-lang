@@ -50,20 +50,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
   }
   const position = label => run(`return document.querySelector('.node[data-label="${label}"]').closest(".react-flow__node").style.transform`);
   async function history(command, expected, label) {
-    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    await waitFor(() => vscode.window.activeTextEditor?.document === doc, "active shader document");
-    // CDP keeps the webview focused even when the active editor changes.
-    // Click the actual shader editor before dispatching the workbench command.
-    const [x, y] = await waitFor(() => browser.evaluate(`(() => {
-      const editor = document.activeElement?.closest(".monaco-editor");
-      const box = editor?.querySelector(".view-lines")?.getBoundingClientRect();
-      return box && [box.left + 10, box.top + 10];
-    })()`), "text editor focus");
-    await mouse("mousePressed", x, y, true);
-    await mouse("mouseReleased", x, y, false);
-    await frames();
-    await vscode.commands.executeCommand(command);
+    await require("./shader-history")(doc, command, { browser, mouse, frames });
     await waitFor(async () => doc.getText() === expected && await has('.node[data-label="' + label + '"]'), command + " " + label);
     await frames();
   }

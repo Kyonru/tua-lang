@@ -111,7 +111,58 @@ function createControls(graph, send, report, reveal, sample) {
     open(title, ...(creating ? [family] : []), demote ? row : name, error, footer(button("Preview", preview, true)));
     if (!demote) name.select();
   }
+  function passValue() {
+    const { sources, inputs } = graph.stageLink;
+    const from = make("select");
+    const to = make("select");
+    const used = new Set(graph.varyings.map(row => row.name));
+    let suggestion = "meshUV";
+    for (let i = 2; used.has(suggestion); i++) suggestion = "meshUV" + i;
+    const name = field("Varying name", suggestion);
+    const error = make("p", "", "parameter-error");
+    from.setAttribute("aria-label", "Vertex value");
+    to.setAttribute("aria-label", "Pixel input");
+    const accepted = new Set(inputs.map(input => input.ty));
+    for (const { expression, ty } of sources) {
+      if (accepted.has(ty)) from.add(new Option(expression + " · " + ty, expression));
+    }
+    function chooseInput() {
+      const source = sources.find(s => s.expression === from.value);
+      to.replaceChildren();
+      for (const { node, ty, local } of inputs) {
+        if (ty !== source.ty) continue;
+        const target = graph.nodes[node];
+        const at = target.range.start;
+        const value = graph.sourceText.slice(target.start, target.end);
+        const location = "L" + (at.line + 1) + ":" + (at.character + 1);
+        to.add(new Option(location + " · " + (local ? local + " = " : "") + value, target.id));
+      }
+    }
+    from.onchange = chooseInput;
+    chooseInput();
+    const preview = () => {
+      const parameter = { kind: "passVarying", name: name.value.trim(), from: from.value };
+      current = { parameter, destination: to.selectedOptions[0].text };
+      send("parameter", { id: to.value, parameter, request: ++request });
+    };
+    open("Pass a value to the pixel shader", make("h3", "Vertex value"), from,
+      make("h3", "Varying name"), name, make("h3", "Replace one pixel input"), to,
+      error, footer(button("Preview", preview, true)));
+    from.focus();
+  }
   function review(data) {
+    const apply = footer(button("Apply to GLSL", () => {
+      close();
+      send("confirmParameter", { token: data.token, documentVersion: data.documentVersion });
+    }, true));
+    if (data.stageChanges) {
+      const { declaration, assignment, before, after } = data.stageChanges;
+      open("Pass a value to the pixel shader", make("h3", "Shared declaration"), make("pre", declaration),
+        make("h3", "Vertex · before return"), make("pre", assignment),
+        make("h3", "Pixel · " + current.destination), make("pre", before + " → " + after),
+        apply);
+      return;
+    }
     const { title, node, parameter: { kind, name, ty }, label } = current;
     const warning = node?.uniform
       ? "Update game-side Shader:send and sendColor calls for “" + node.uniform.name + "”. Dynamic and indirect uses may be missing."
@@ -121,10 +172,7 @@ function createControls(graph, send, report, reveal, sample) {
     if (kind !== "demote") details.push(make("pre", binding(name, ty, node?.control.tokens, label)));
     open(title, ...details, make("h3", "Before"), make("pre", data.oldText || "∅"),
       make("h3", "After"), make("pre", data.newText || "∅"),
-      footer(button("Apply to GLSL", () => {
-        close();
-        send("confirmParameter", { token: data.token, documentVersion: data.documentVersion });
-      }, true)));
+      apply);
   }
   function textures(name) {
     current = { name };
@@ -289,7 +337,7 @@ function createControls(graph, send, report, reveal, sample) {
     function render() {
       const matches = filterGroups(groups, query);
       list.replaceChildren();
-      const varyings = require("./varyings").varyingGroup(graph, send, query, folded);
+      const varyings = require("./varyings").varyingGroup(graph, send, query, folded, passValue);
       if (varyings) list.append(varyings);
       for (const { id, title, rows } of matches) {
         const group = make("details");

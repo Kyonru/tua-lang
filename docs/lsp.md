@@ -1068,6 +1068,14 @@ The snapshot's `varyings` list groups names and candidate types with
 Each entry in those arrays indexes `nodes` in this snapshot only. `engine`
 identifies LÖVE values and `conditional` flags preprocessor-dependent sites.
 
+For shaders with both stages, `stageLink` provides vertex `sources` and
+pixel `inputs` (snapshot node indices) or a refusal `reason`. To preview,
+send `tua/shaderGraphEdit` with `action: "passVarying"`, the offered
+expression as `from`, the destination node ID as `node` and a fresh
+varying `name`. The server checks the choices again and returns one patch
+with `stageChanges` containing `declaration`, `assignment`, `before` and
+`after`. Apply only after confirmation on the same document version.
+
 A catalog entry’s `replacements` lists operation IDs with a complete
 positional input mapping and the same output IDs and types. Pass one in
 `operation` with action `replaceOperation` and the original `node`. Core

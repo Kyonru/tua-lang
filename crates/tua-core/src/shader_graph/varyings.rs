@@ -1,6 +1,8 @@
 //! Cross-stage references use projection indices. Their ranges and the
 //! document version travel with the same snapshot as the rest of the graph.
+mod link;
 use super::ShaderGraph;
+pub use link::{pass_varying, stage_link, StageChanges, StageLink};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

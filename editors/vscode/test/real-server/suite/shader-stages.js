@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const fs = require("node:fs/promises");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
@@ -28,7 +29,7 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse } = await pointerTools(view);
   const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
@@ -62,6 +63,75 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     assert.equal(doc.getText(), branches);
     assert.equal(await fs.readFile(file, "utf8"), source);
     console.log("SHADER_VARYINGS passed exact unsaved navigation, renamed sites, engine inputs and conditional declarations");
+
+    const sample = (await fs.readFile(path.resolve(__dirname,
+      "../../../../../examples/features/src/assets/stage-link.glsl"), "utf8")).replace(/\r?\n/g, "\r\n");
+    const missing = sample.replace("return transform", "if (pos.x > 0.0) return transform");
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await replace(doc, branches, missing);
+    const reason = "[data-group=varyings] .varying-warning";
+    const pass = "[data-pass-value]";
+    const modal = "#parameter-dialog[open]";
+    const preview = modal + " button.primary";
+    await waitFor(async () => await has(reason)
+      && (await run('return document.querySelector("[data-group=varyings] .varying-warning").textContent')).includes("every vertex path"),
+    "explain a missing vertex write");
+    assert(!await has(pass));
+    const assertSplits = text => {
+      const split = vscode.window.visibleTextEditors.find(editor => editor.document === doc);
+      assert(split, "visible GLSL split");
+      assert.equal(split.document.getText(), text);
+      assert.equal(doc.getText(), text);
+    };
+    assertSplits(missing);
+    await replace(doc, missing, sample);
+    await waitFor(() => has(pass), "pass value action");
+    await click(pass);
+    const setName = name => run('document.querySelector("#parameter-dialog input").value = ' + JSON.stringify(name));
+    await setName("gradient");
+    const before = doc.version;
+    await click(preview);
+    await waitFor(() => run('return !!document.querySelector(".parameter-error")?.textContent'), "reject a name collision");
+    assert.equal(doc.version, before);
+    assertSplits(sample);
+    await setName("meshUV");
+    await click(preview);
+    const reviewed = () => has(modal + " pre");
+    await waitFor(reviewed, "preview all stage edits");
+    assert.deepEqual(await run('return [...document.querySelectorAll("#parameter-dialog pre")].map(el => el.textContent)'),
+      ["varying vec2 meshUV;", "meshUV = gradient;", "uv → meshUV"]);
+    assertSplits(sample);
+    await screenshot("pass-value");
+    const changed = sample.replace("0.25", "0.250");
+    await replace(doc, sample, changed);
+    await waitFor(async () => !await has(modal) && await has(pass) && !await has("#controls-body[inert]"), "invalidate stale preview");
+    assertSplits(changed);
+    await click(pass);
+    await run(`const select = document.querySelector('[aria-label="Vertex value"]');
+      select.value = "height";
+      select.dispatchEvent(new Event("change"));`);
+    assert.match(await run(`return document.querySelector('[aria-label="Pixel input"]').value &&
+      document.querySelector('[aria-label="Pixel input"]').selectedOptions[0].text`), /blue = 0.250/);
+    await run(`const select = document.querySelector('[aria-label="Vertex value"]');
+      select.value = "gradient";
+      select.dispatchEvent(new Event("change"));`);
+    await click(preview);
+    await waitFor(reviewed, "fresh patch");
+    await click(preview);
+    const expected = changed.replace("#ifdef VERTEX", "varying vec2 meshUV;\r\n#ifdef VERTEX")
+      .replace("return transform", "meshUV = gradient;\r\n    return transform").replace("band = uv", "band = meshUV");
+    const linked = "[data-varying=meshUV] [data-site=reads]";
+    await waitFor(() => has(linked), "show the new pixel read");
+    assertSplits(expected);
+    const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
+    if (love) require("../../shader-stages-love")(changed, doc.getText(), love);
+    for (const [command, text] of [["undo", changed], ["redo", expected]]) {
+      await require("./shader-history")(doc, command, { browser, mouse, frames });
+      await waitFor(async () => doc.getText() === text && await has(linked) === (command === "redo"), command + " stage link");
+      assertSplits(text);
+    }
+    assert.equal(await fs.readFile(file, "utf8"), source);
+    console.log("SHADER_STAGE_LINK passed refusal, preview, stale edits, exact dirty source and single undo/redo");
   } finally {
     browser.dispose();
     view.browser.dispose();

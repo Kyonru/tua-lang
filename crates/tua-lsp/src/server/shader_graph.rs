@@ -143,7 +143,20 @@ impl LspServer {
                 Some("inlineMacro") => Some(GraphAction::InlineMacro),
                 _ => None,
             };
-            let proposal = if text("action") == Some("transferConsumers") {
+            let mut changes = None;
+            let proposal = if text("action") == Some("passVarying") {
+                shader_graph(source, project.as_ref()).and_then(|graph| {
+                    let (patch, preview) = tua_core::shader_graph::pass_varying(
+                        source,
+                        &graph,
+                        text("from").unwrap_or_default(),
+                        node,
+                        text("name").unwrap_or_default(),
+                    )?;
+                    changes = Some(preview);
+                    Ok(patch)
+                })
+            } else if text("action") == Some("transferConsumers") {
                 let Ok(request) = serde_json::from_value(params["transfer"].clone()) else {
                     return error_response(id, -32602, "Expected typed destination IDs.".into());
                 };
@@ -169,6 +182,9 @@ impl LspServer {
                     "oldText": &source[edit.bytes],
                     "newText": edit.new_text
                 });
+                if let Some(preview) = changes {
+                    result["stageChanges"] = json!(preview);
+                }
                 if edit.preserve_slots {
                     result["preserveSlots"] = json!(true);
                 }
@@ -217,6 +233,7 @@ impl LspServer {
             shader_graph(source, project.as_ref()).map(|graph| {
                 let positions = Positions::new(source);
                 let controls = tua_core::shader_graph::controls(source,&graph);
+                let stage_link = tua_core::shader_graph::stage_link(source, &graph);
                 let varyings = tua_core::shader_graph::varyings(source,&graph);
                 let nodes: Vec<_> = graph
                     .nodes
@@ -253,6 +270,7 @@ impl LspServer {
                     "nodes": nodes,
                     "controls": controls,
                     "varyings": varyings,
+                    "stageLink": stage_link,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
                     "truncated": graph.truncated

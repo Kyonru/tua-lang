@@ -330,6 +330,25 @@ The list includes referenced LÖVE values such as `VaryingColor`. Check
 conditional declarations against the active branch. **Other references**
 includes uses in helpers whose stage cannot be established unambiguously.
 
+### Pass a vertex value to the pixel shader
+
+Open [stage-link.glsl](../examples/features/src/assets/stage-link.glsl).
+In **Controls → Varyings**, choose **Pass value…**. Pick `gradient`, name
+the varying `meshUV` and select `band = uv` as the pixel input. **Preview**
+shows the shared declaration, the assignment before the vertex return
+and the exact pixel read to replace. **Apply to GLSL** makes one unsaved
+edit. Undo once to remove all three changes. Editing the text invalidates
+an open preview.
+
+LÖVE interpolates the vertex result over each triangle. The calculation
+stays in `position`. The picker offers initialized `float` and `vec2` locals
+and the position parameter's X, Y and XY components. It lists matching
+pixel literals, names and simple swizzles by line and column. The shader
+needs a standard `position` with one straight-line path to a final return
+and a four-argument `effect`. Either entry can be enclosed in its own
+`#ifdef VERTEX` or `#ifdef PIXEL` guard. Use GLSL for other control flow,
+preprocessor configurations and types.
+
 ### Rewire an operation
 
 Select a calculation and open **Inspector → Rewire**. Choose a replacement,
