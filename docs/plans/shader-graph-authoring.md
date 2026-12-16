@@ -441,31 +441,34 @@ buffer and searches a virtualized graph in two splits. See the
 
 ## M8 · Qualify the installed workflow
 
-Run the relevant checks after each batch. Before marking the release ready,
-rerun them together against one packaged build and record the commit or
-working-tree diff, VSIX hash, host versions, commands, results and blockers.
+**Verified on macOS arm64 with the VSIX from `5a87806e`.** The
+[M8 qualification record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/shader-graph/m8.md)
+includes the hashes, host versions, split-view measurements, startup
+limitation and rendered results. All 275 in-scope inventory rows have
+evidence. The eight Later rows remain deferred. Repeat the installed checks
+together against one package when qualifying a new build.
 
-- [ ] In real VS Code, open the same shader via static `.luau` and `.tua`
+- [x] In real VS Code, open the same shader via static `.luau` and `.tua`
   references. Exercise M1–M7, keyboard-only placement and wiring, navigation
   between nodes and ranges, stage-specific errors on the affected nodes,
   copying raw validator errors separately from GLSL, and recovery from
   malformed text. Separate incomplete drafts from shader errors.
   Confirm a safe macro expansion and refuse a configuration-dependent one.
-- [ ] Repeat rapid typing and 20 overlapping requests on a shader of about
+- [x] Repeat rapid typing and 20 overlapping requests on a shader of about
   1,000 nodes. Capture document versions, superseded responses, last keystroke
   to visible update in **both** splits, and stale edit rejection. Compare
   median and p95 over repeated runs with the pre-change build on the same
   host. Investigate any repeatable slowdown. Fail on any stale frame replacing
   a newer result, lost edit or wrong final version.
-- [ ] Save the graph-edited shader and draw it in stock LÖVE. Run build,
+- [x] Save the graph-edited shader and draw it in stock LÖVE. Run build,
   watch, package and ShaderScan with absent, changed and invalid layout,
   including a project with `source = "."`. Compare GLSL bytes and whole
   package hashes across layout-only changes. Verify no layout file ships,
   no layout edit triggers shader reload and an actual GLSL edit does.
-- [ ] Put reusable overlap, layered preset and package comparisons in the
+- [x] Put reusable overlap, layered preset and package comparisons in the
   repository test suites so a clean checkout can reproduce them. Keep local
   screenshots and machine-specific logs in `internal/`.
-- [ ] As functionality lands, update [Shaders](../shaders.md),
+- [x] As functionality lands, update [Shaders](../shaders.md),
   [LSP](../lsp.md), the extension README, runnable examples and Unreleased.
   Run `tua fmt`, `tua fmt --check` and `tua check` in affected Tua projects.
   Finish with the full local gate and the separate installed-host checks.
