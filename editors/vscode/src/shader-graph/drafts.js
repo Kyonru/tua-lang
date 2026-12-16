@@ -318,8 +318,8 @@ function sourceOutputs(node, catalog) {
   const type = node?.socket?.type || node?.uniform?.type || node?.wire?.scalar;
   if (!type) return [];
   const ports = [{ id: "out", type: type === "number" ? "float" : type }];
-  const channels = { vec2: ["x", "y", "xy", "yx"], vec3: ["x", "y", "z", "r", "g", "b"], vec4: ["r", "g", "b", "a"] };
-  for (const id of channels[type] || []) ports.push({ id, label: id.toUpperCase(), type: id.length === 2 ? "vec2" : "float" });
+  const channels = { vec2: ["x", "y", "xy", "yx"], vec3: ["x", "y", "z", "r", "g", "b"], vec4: ["r", "g", "b", "a", "rgb"] };
+  for (const id of channels[type] || []) ports.push({ id, label: id.toUpperCase(), type: id.length === 1 ? "float" : "vec" + id.length });
   return ports;
 }
 

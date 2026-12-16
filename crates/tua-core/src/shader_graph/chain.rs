@@ -72,6 +72,7 @@ fn channel(ty: &str, output: &str) -> Result<&'static str> {
         return sockets::ty(ty).ok_or("Unknown output type.");
     }
     match (ty, output) {
+        ("vec4", "rgb") => Ok("vec3"),
         ("vec2", "xy" | "yx") => Ok("vec2"),
         ("vec2" | "vec3" | "vec4", "x" | "y")
         | ("vec3" | "vec4", "z" | "r" | "g" | "b")

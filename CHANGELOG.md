@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Shader Graph follows unchanged local vectors through parentheses and connects component reads to the calculation that produced them.
+
 - Try independent Wave instances in `love build --presets`.
 
 - Edit and reset a single preset instance in the Inspector, including vector, RGBA and texture inputs.

@@ -494,7 +494,7 @@ test("connected split preserves the receiving row, typed XY input and editable b
       { id: "default", kind: "number_literal", label: "0.0", numeric: true, parent: 3 },
       { id: "cos", kind: "function_call", builtin: { title: "Cosine", inputs: ["Angle"] }, parent: 0 },
       { id: "inputs", kind: "argument_list", parent: 5 },
-      { id: "read", kind: "field_expression", parent: 6, socket: { type: "float", input: true } },
+      { id: "read", kind: "field_expression", parent: 6, socket: { type: "float", input: true, flow: [2, "x"] } },
       { id: "base", kind: "identifier", label: "tuaWire1", socket: { binding: 2 }, parent: 7 },
       { id: "channel", kind: "field_identifier", label: "x", parent: 7 },
     ],
@@ -1754,4 +1754,30 @@ test("numeric vector drafts validate the whole tuple and round-trip copy without
   assert.equal(drafts.items.size, 2);
   card.links.axis = { from: "vector", output: "out" };
   assert.throws(() => drafts.change({ type: "editDraft", from: copy, revision: card.revision, input: "axis", value: "1 0 0" }));
+});
+
+test("a parenthesized vector calculation owns the whole value and both component wires", () => {
+  const nodes = [
+    { id: "stage", kind: "function_definition", function: { name: "effect" } },
+    { id: "decl", kind: "local_declaration", parent: 0 },
+    { id: "list", kind: "declarator", parent: 1 },
+    { id: "type", kind: "type", label: "vec2", parent: 2 },
+    { id: "name", kind: "identifier", label: "p", parent: 2 },
+    { id: "init", kind: "parenthesized_expression", parent: 2, socket: { type: "vec2", input: true } },
+    { id: "minus", kind: "binary_expression", parent: 5, operator: "-", socket: { type: "vec2", input: true } },
+    { id: "consumer", kind: "return_statement", parent: 0 },
+    ...["x", "y", "out"].map(channel => ({ id: channel, parent: 7,
+      kind: channel === "out" ? "identifier" : "field_expression",
+      socket: { type: channel === "out" ? "vec2" : "float", flow: [5, channel] } })),
+  ];
+  const graph = { nodes, layout: { positions: {}, collapsed: [] } };
+  const compact = projectFlow(graph);
+  const op = compact.nodes.find(n => n.id === "minus").data;
+  assert.equal(op.resultLabel, "p · vec2");
+  assert.equal(op.outputSource.id, "init");
+  assert.deepEqual(compact.edges.filter(e => e.source === "minus" && e.target === "consumer").map(e => e.sourceHandle || "out"), ["x", "y", "out"]);
+  assert(!compact.nodes.some(n => ["x", "y", "out", "decl"].includes(n.id)));
+  assert(projectFlow({ ...graph, syntax: true }).nodes.some(n => n.id === "decl"));
+  delete nodes[8].socket.flow;
+  assert(projectFlow(graph).nodes.some(n => n.id === "x"));
 });

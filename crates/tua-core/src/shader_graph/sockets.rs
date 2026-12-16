@@ -443,7 +443,7 @@ fn stable_sources(
         let parameter = parameters.get(&key).copied();
         let mut value = i;
         let mut channel = "out";
-        if parameter.is_some() && nodes[parent].kind == "field_expression" {
+        if nodes[parent].kind == "field_expression" {
             value = parent;
             channel = match children[parent].as_slice() {
                 [base, field] if *base == i && node.socket.is_some_and(|s| s.ty == "vec4") => {
@@ -452,12 +452,14 @@ fn stable_sources(
                         "y" | "g" | "t" => "g",
                         "z" | "b" | "p" => "b",
                         "w" | "a" | "q" => "a",
+                        "rgb" | "xyz" | "stp" => "rgb",
                         _ => "",
                     }
                 }
                 [base, field] if *base == i => match &source[nodes[*field].bytes.clone()] {
                     "x" | "r" | "s" => "x",
                     "y" | "g" | "t" => "y",
+                    "z" | "b" | "p" => "z",
                     _ => "",
                 },
                 _ => "",
@@ -483,7 +485,10 @@ fn stable_sources(
             continue;
         }
         if let Some(s) = nodes[producer].socket {
-            if s.block == input.block && s.statement < input.statement {
+            if s.block == input.block
+                && s.statement < input.statement
+                && node.socket.is_some_and(|read| read.ty == s.ty)
+            {
                 links.push((key, value, producer, channel));
             } else {
                 blocked.insert(key);
@@ -518,6 +523,38 @@ fn stable_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vector_reads_follow_the_initializer_only_while_unchanged() {
+        for gap in [
+            "",
+            "p.x = 1.0;",
+            "p += uv;",
+            "{ vec2 p = uv; }",
+            "unknown(p);",
+        ] {
+            let src = format!("vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {{ vec2 p = (uv - vec2(0.5, 0.39)); {gap} return vec4(p.x, p.y, length(p), 1.0); }}");
+            let graph = super::super::shader_graph(&src, None).unwrap();
+            for (read, channel) in [("p.x", "x"), ("p.y", "y"), ("p", "out")] {
+                let n = graph
+                    .nodes
+                    .iter()
+                    .rfind(|n| &src[n.bytes.clone()] == read)
+                    .unwrap();
+                let flow = n.socket.and_then(|s| s.flow);
+                if gap.is_empty() {
+                    let (index, port) = flow.unwrap();
+                    assert_eq!(
+                        &src[graph.nodes[index].bytes.clone()],
+                        "(uv - vec2(0.5, 0.39))"
+                    );
+                    assert_eq!(port, channel);
+                } else {
+                    assert_eq!(flow, None, "{gap}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn stage_and_overload_types_are_source_derived() {
         let source="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){vec2 q = uv; return Texel(t,q) * c;} vec4 position(mat4 m,vec4 p){return m * p;}";

@@ -992,7 +992,7 @@ constants, matches built-in calls to named ports, and connects uniform reads
 to unshadowed declarations. It supplies parameter labels for simple functions
 and reports typed sockets for unambiguous GLSL expressions. A socket can
 include `flow`, a pair containing the producer node index and output channel
-(`out`, `x`, `y`, `r`, `g`, `b` or `a`). These links let the editor follow
+(`out`, `x`, `y`, `z`, `r`, `g`, `b`, `a` or `rgb`). These links let the editor follow
 unchanged local reads and stage inputs. The target remains the original expression
 in the current snapshot. A recognized LÖVE global can carry a socket
 `love` pair with its operation and output IDs, for example

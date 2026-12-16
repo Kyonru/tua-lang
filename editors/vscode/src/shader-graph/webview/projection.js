@@ -279,7 +279,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       if (read.node.kind !== "field_expression" || read.node.diagnostics) continue;
       const [base, field] = children.get(read.sourceIndex) || [];
       const producer = byIndex.get(base?.socket?.binding);
-      if (!producer || producer.split || !/^tuaWire[0-9]+$/.test(base.label)
+      if (!producer || read.node.socket?.flow?.[0] !== base?.socket?.binding || producer.split || !/^tuaWire[0-9]+$/.test(base.label)
           || !sourceOutputs(producer.node).some(p => p.id === field?.label)) continue;
       const declaration = byIndex.get(producer.node.parent);
       if (declaration?.node.kind !== "local_declaration" || declaration.node.diagnostics
@@ -310,9 +310,17 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       if (entry.node.kind !== "local_declaration" || entry.omit || entry.collapsed
           || entry.node.diagnostics || entry.children.length !== 1) continue;
       const value = entry.children[0];
-      const parts = children.get(value.node.parent);
-      if (nodes[value.node.parent]?.kind !== "declarator") continue;
-      const name = declarationName(parts, value.node);
+      // Parentheses keep their source range and binding even when their
+      // card is folded into the operation inside them.
+      let init = value.sourceIndex;
+      while (nodes[nodes[init].parent]?.kind === "parenthesized_expression"
+          && children.get(nodes[init].parent)?.length === 1 && !keep.has(nodes[init].parent)) {
+        init = nodes[init].parent;
+      }
+      const initializer = nodes[init];
+      const parts = children.get(initializer.parent);
+      if (nodes[initializer.parent]?.kind !== "declarator") continue;
+      const name = declarationName(parts, initializer);
       if (!name) continue;
       entry.title = name;
       entry.category = "Input";
@@ -337,11 +345,14 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
         // checked source that lets the planner reuse its local name.
         entry.outputSource = value.node;
       }
-      if (pinned || !(value.love || value.builtin || value.callee || value.node.wire?.name)) {
-        locals.set(value.sourceIndex, { origin: entry });
+      const calculation = value.node.kind === "binary_expression" && initializer.socket?.input;
+      if (pinned || !(calculation || value.love || value.builtin || value.callee || value.node.wire?.name)) {
+        if (initializer.socket?.input) entry.outputSource = initializer;
+        locals.set(init, { origin: entry });
         continue;
       }
-      locals.set(value.sourceIndex, value.love
+      if (init !== value.sourceIndex) value.outputSource = initializer;
+      locals.set(init, value.love
         ? { origin: value.engine || value, channel: value.node.socket.love[1] }
         : { origin: value });
       owner.children[slot] = value;
@@ -452,8 +463,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
         && byIndex.get(input.socket?.binding);
       const [from, handleId] = input.socket?.flow || [];
       const direct = coordinates.get(from);
-      const route = input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
-        ? undefined : direct ? { origin: direct, channel: handleId } : locals.get(from);
+      const localRoute = locals.get(from);
+      const route = syntax || input.diagnostics || layout.positions[input.key] || input.wire?.binding != null || input.resultSource
+        ? undefined : direct ? { origin: direct, channel: handleId } : localRoute && { ...localRoute, channel: localRoute.channel || (handleId !== "out" ? handleId : undefined) };
       const origin = child.engine || argument || result || route?.origin || local;
       const engine = child.love || route?.origin.love;
       const sourceHandle = child.love ? input.socket.love[1] : route?.channel;
@@ -491,7 +503,9 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
         const channel = engine.outputs.find(p => p.id === sourceHandle);
         if (port && channel) port.connection = { source: engine.title, channel: channel.label };
       }
-      if (route?.origin.coordinate) {
+      if (route?.channel && !engine) {
+        if (!origin.coordinate) origin.channels = true;
+        else if (route.channel === "rgb") origin.rgb = true;
         const port = entry.ports.find(p => p.id === socket);
         if (port) port.connection = { source: origin.title, channel: route.channel.toUpperCase() };
       }
@@ -500,7 +514,7 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
       const base = field ? field[0] : input;
       const producer = !syntax && !input.diagnostics && byIndex.get(base?.socket?.binding);
       const channel = field ? field.at(-1).label : "out";
-      const shared = producer && !linked && /^tuaWire[0-9]+$/.test(base.label)
+      const shared = producer?.split && !origin && !linked && from === base?.socket?.binding
         && sourceOutputs(producer.node).some(port => port.id === channel);
       if (shared) {
         producer.channels = true;
@@ -541,7 +555,8 @@ function projectFlow({ nodes, layout, operations, canSaveLayout, documentVersion
   }
   for (const entry of visible) {
     if (!entry.love && !entry.coordinate && !entry.channels && (syntax || !entry.node.results?.length)) continue;
-    entry.outputs = entry.coordinate ? parameterOutputs(entry.node) : entry.love?.outputs || sourceOutputs(entry.node);
+    entry.outputs = entry.coordinate ? parameterOutputs(entry.node) : entry.love?.outputs || sourceOutputs(entry.outputSource || entry.node);
+    if (entry.rgb) entry.outputs.push({ id: "rgb", label: "RGB", type: "vec3" });
     if (entry.split || entry.coordinate) entry.outputs.push(entry.outputs.shift());
     entry.handles.shift();
     entry.outputs.forEach((port, i) => entry.handles.push(handle("source", port.id, portY + rowHeight * i)));
