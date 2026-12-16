@@ -1068,6 +1068,9 @@ positional input mapping and the same output IDs and types. Pass one in
 `operation` with action `replaceOperation` and the original `node`. Core
 rechecks the typed operation in the proposed snapshot before returning
 a single token patch with `preserveSlots`.
+The `swappable` flag on an operation describes compatible draft inputs.
+For authored expressions use `socket.swappable`, which additionally checks
+the operands for side effects. Send `swapInputs` with the operation’s `node`.
 On a blank document, `startFragment` proposes a pass-through pixel stage.
 A single-result draft in a `chain` can request a local with `resultName`.
 The planner emits the declaration before the consumer and shares it across

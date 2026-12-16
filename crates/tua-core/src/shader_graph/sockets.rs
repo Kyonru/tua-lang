@@ -30,6 +30,7 @@ pub struct Socket {
     /// Operand that stays in place when moving this operation to a wire.
     #[serde(rename = "moveInput", skip_serializing_if = "Option::is_none")]
     pub move_input: Option<usize>,
+    pub swappable: bool,
 }
 
 pub(super) fn ty(s: &str) -> Option<&'static str> {
@@ -179,6 +180,7 @@ pub(super) fn annotate(
                             love: None,
                             boundary: false,
                             operation: None,
+                            swappable: false,
                             move_input: None,
                         };
                         nodes[i].parameter_index = Some(j);
@@ -337,6 +339,7 @@ pub(super) fn annotate(
             love,
             boundary,
             operation: None,
+            swappable: false,
             move_input: input
                 .then(|| movable_operand(nodes, children, i, source, ty))
                 .flatten(),
@@ -359,7 +362,13 @@ pub(super) fn annotate(
                 .zip(&op.inputs)
                 .all(|(&arg, port)| nodes[arg].socket.is_some_and(|s| s.ty == port.ty))
             {
-                nodes[i].socket.as_mut().unwrap().operation = Some(op.id);
+                let swappable = op.swappable
+                    && args
+                        .iter()
+                        .all(|&arg| super::rewire::pure_operand(nodes, children, arg));
+                let socket = nodes[i].socket.as_mut().unwrap();
+                socket.operation = Some(op.id);
+                socket.swappable = swappable;
             }
         }
     }

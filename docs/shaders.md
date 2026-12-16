@@ -329,6 +329,11 @@ place. Drafts also keep their wires and values, including defaults hidden
 under a connection. Choices require matching typed ports and preserve
 operator precedence. If Tua cannot prove the edit, use GLSL source.
 
+Use **Swap inputs** in the same section to exchange both operands in
+one edit. Subtract changes from `a - b` to `b - a`. Draft wires and their
+fallback values move together. Calls with unknown effects, assignments
+and increments stay in source.
+
 ### Rename a GLSL variable
 
 For a named local such as `p`, use **Inspector → GLSL variable**. Enter

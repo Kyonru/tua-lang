@@ -603,7 +603,7 @@ References include [Godot's selection arrangement][godot-editor],
   port mapping. Change Sine to Cosine on a shared local. Keep the angle,
   consumers, comments and card position. Refuse a replacement that would
   silently drop an input, output or nondefault value.
-- [ ] **G11 · Swap inputs.** Exchange two compatible operands of Subtract
+- [x] **G11 · Swap inputs.** Exchange two compatible operands of Subtract
   in one action. Verify `a - b` becomes `b - a` and Undo restores the exact
   bytes. Refuse operands whose evaluation order could affect the result.
 - [ ] **G12 · Transfer consumers.** Preview every destination before moving

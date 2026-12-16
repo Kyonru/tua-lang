@@ -49,6 +49,7 @@ pub struct Operation {
     /// Ordered inputs map by index. Every existing output ID remains valid.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub replacements: Vec<&'static str>,
+    pub swappable: bool,
 }
 
 pub fn operations() -> &'static [Operation] {
@@ -134,6 +135,7 @@ pub(super) fn operation(
         wire_input,
         constant,
         replacements: vec![],
+        swappable: false,
         pure: !matches!(
             id,
             "sampleTexture"

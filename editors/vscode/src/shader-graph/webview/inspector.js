@@ -471,6 +471,12 @@ function wiring(entry, actions) {
     apply.className = "replace-operation";
     items.push(choices, mapping, apply);
   }
+  if (node.op ? op?.swappable : node.socket?.swappable) {
+    const swap = button("Swap inputs", () => node.op ? actions.change("swapDraft") : actions.send("swapInputs"));
+    swap.className = "swap-inputs";
+    swap.title = op.inputs.map(port => port.label).join(" ↔ ");
+    items.push(swap);
+  }
   if (!items.length) return;
   const group = section("Rewire", ...items);
   group.className = "inspect-rewire";

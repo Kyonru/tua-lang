@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Swap two compatible shader inputs in one edit, with guards for expressions that may have side effects.
+
 - Replace a typed shader calculation in place with a preview of every mapped input and output.
 
 - Mark an output in Shader Graph and finish the connection at a distant input by keyboard or pointer.

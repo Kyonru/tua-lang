@@ -352,9 +352,11 @@ class ShaderGraphDocument {
     const notes = chain ? draftDetails(chain, this.drafts.items, patch, start)
       : mappedDetails(this.currentNodes, patch) ?? extractedDetails(this.currentNodes, patch, start);
     const positions = new Map();
-    if (patch.preserveSlots) {
+    if (patch.preserveSlots || patch.mappedNodes) {
+      const destinations = new Map(patch.mappedNodes);
       this.currentNodes.forEach((node, index) => {
-        if (node.key && this.layout.positions[node.key]) positions.set(index, node.key);
+        const to = patch.preserveSlots ? index : destinations.get(index);
+        if (to != null && node.key && this.layout.positions[node.key]) positions.set(to, node.key);
       });
     }
     const track = notes || positions.size;
@@ -543,7 +545,7 @@ class ShaderGraphDocument {
       this.publishDrafts(panel, undefined, [id]);
       return;
     }
-    if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft", "replaceDraft"].includes(message.type)) {
+    if (["place", "moveDraft", "editDraft", "nameDraft", "annotateDraft", "discard", "wireDraft", "unwireDraft", "replaceDraft", "swapDraft"].includes(message.type)) {
       if (this.applying) throw Error("Wait for the shader edit to finish.");
       if (message.attach || message.previewOutput) this.drafts.check(message.epoch);
       const focus = message.type === "wireDraft"
@@ -640,7 +642,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "replaceOperation", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "replaceOperation", "swapInputs", "extract", "inlineMacro"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;

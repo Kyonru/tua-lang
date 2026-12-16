@@ -137,6 +137,10 @@ class Drafts {
         card.resultName = name || undefined;
         break;
       }
+      case "swapDraft":
+        if (!op.swappable) throw Error("Choose two compatible inputs.");
+        remapInputs(card, op.inputs, [...op.inputs].reverse());
+        break;
       case "replaceDraft": {
         const next = this.catalog.get(message.operation);
         if (!next || !op.replacements?.includes(next.id)) throw Error("Choose a compatible replacement.");

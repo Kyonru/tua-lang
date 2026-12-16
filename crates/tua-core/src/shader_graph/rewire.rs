@@ -18,6 +18,11 @@ fn family(id: &str) -> Option<&'static str> {
 
 pub(super) fn configure(items: &mut [Operation]) {
     for i in 0..items.len() {
+        let op = &mut items[i];
+        op.swappable = op.pure
+            && matches!(op.inputs.as_slice(), [a,b] if a.ty == b.ty)
+            && !op.constant
+            && op.outputs.len() == 1;
         let op = &items[i];
         let Some(group) = family(op.id) else { continue };
         items[i].replacements = items
@@ -103,6 +108,89 @@ pub(super) fn replace(
     })
 }
 
+// Reject every unrecognised evaluation, including user functions with
+// out/inout parameters, assignments, increments and macro calls.
+pub(super) fn pure_operand(nodes: &[GraphNode], children: &[Vec<usize>], i: usize) -> bool {
+    let node = &nodes[i];
+    if node.macro_invocation {
+        return false;
+    }
+    match node.kind {
+        "identifier" | "number_literal" => true,
+        "field_expression" => children[i]
+            .first()
+            .is_some_and(|&base| nodes[base].kind == "identifier"),
+        "parenthesized_expression" | "argument_list" | "binary_expression" | "function_call" => {
+            if node.kind == "function_call" && node.builtin.is_none() {
+                return false;
+            }
+            children[i]
+                .iter()
+                .all(|&j| pure_operand(nodes, children, j))
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn swap(
+    source: &str,
+    graph: &ShaderGraph,
+    node: &GraphNode,
+) -> Result<ShaderPatch, &'static str> {
+    if !node.socket.is_some_and(|s| s.swappable) {
+        return Err("Choose two compatible operands without side effects.");
+    }
+    let index = graph.nodes.iter().position(|n| n.id == node.id).unwrap();
+    let parent = graph
+        .nodes
+        .iter()
+        .position(|n| n.parent == Some(index) && n.kind == "argument_list")
+        .unwrap_or(index);
+    let mut args = graph
+        .nodes
+        .iter()
+        .filter(|n| n.parent == Some(parent) && n.kind != "comment");
+    let (Some(a), Some(b), None) = (args.next(), args.next(), args.next()) else {
+        return Err("Select a two-input operation.");
+    };
+    let operand = |arg: &GraphNode| {
+        let text = &source[arg.bytes.clone()];
+        if node.kind == "binary_expression" && arg.kind == "binary_expression" {
+            format!("({text})")
+        } else {
+            text.to_owned()
+        }
+    };
+    let bytes = a.bytes.start..b.bytes.end;
+    let new_text = format!(
+        "{}{}{}",
+        operand(b),
+        &source[a.bytes.end..b.bytes.start],
+        operand(a)
+    );
+    let mut proposed = source.to_owned();
+    proposed.replace_range(bytes.clone(), &new_text);
+    let next = shader_graph(&proposed, None)?;
+    if next.incomplete
+        || next.truncated
+        || !next.nodes.get(index).is_some_and(|n| {
+            n.id == node.id
+                && n.socket
+                    .is_some_and(|s| s.swappable && s.operation == node.socket.unwrap().operation)
+        })
+    {
+        return Err("Swapping would change surrounding syntax.");
+    }
+    Ok(ShaderPatch {
+        bytes,
+        new_text,
+        preserve_slots: false,
+        draft_ranges: vec![],
+        extracted_ranges: vec![],
+        mapped_nodes: vec![(index, index)],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +207,27 @@ mod tests {
         let mut result = source.to_owned();
         result.replace_range(patch.bytes, &patch.new_text);
         Ok(result)
+    }
+
+    #[test]
+    fn swap_respects_order_grouping_comments_and_side_effects() {
+        for (before, after) in [
+            ("a - b", "b - a"),
+            ("a /* Keep */ - b", "b /* Keep */ - a"),
+            ("a + b - a", "a - (a + b)"),
+            ("pow(a, b)", "pow(b, a)"),
+        ] {
+            let src = format!("float f(float a, float b) {{ return {before}; }}");
+            assert_eq!(
+                edit(&src, before, GraphAction::SwapInputs).unwrap(),
+                src.replace(before, after)
+            );
+        }
+        for operand in ["a++", "(a = b)", "change(a)", "(a++)"] {
+            let expr = format!("{operand} - b");
+            let src = format!("float change(inout float a) {{return ++a;}} float f(float a, float b) {{return {expr};}}");
+            assert!(edit(&src, &expr, GraphAction::SwapInputs).is_err());
+        }
     }
 
     #[test]

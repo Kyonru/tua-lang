@@ -8,7 +8,7 @@ function setup() {
   const drafts = new Drafts();
   const port = (id, value = "0.0") => ({ id, type: "float", default: value });
   const op = (id, inputs, replacements) => ({
-    id, inputs, outputs: [port("out")], stage: "any", replacements,
+    id, inputs, outputs: [port("out")], stage: "any", replacements, swappable: id === "subtract",
   });
   drafts.configure([
     op("sin", [port("angle")], ["cos", "acos"]),
@@ -42,4 +42,21 @@ test("replace draft maps all values, links and consumers while retaining identit
   assert.deepEqual(card, before);
   change(angle, "replaceDraft", { operation: "acos" });
   assert.equal(angle.values.value, "0.0");
+});
+
+test("swap draft exchanges the wire, fallback value and inline value in one revision", () => {
+  const { drafts, place, wire, change } = setup();
+  const source = place("sin");
+  const card = place("subtract");
+  change(card, "editDraft", { input: "a", value: "0.125" });
+  change(card, "editDraft", { input: "b", value: "0.75" });
+  wire(source, card, "a");
+  const revision = card.revision;
+  change(card, "swapDraft");
+  assert.equal(card.revision, revision + 1);
+  assert.equal(card.links.b.from, source.id);
+  assert(!card.links.a);
+  assert.deepEqual(card.values, { a: "0.75", b: "0.125" });
+  assert.throws(() => drafts.change({ type: "swapDraft", from: card.id, revision }), /changed/);
+  assert.throws(() => change(source, "swapDraft"), /compatible/);
 });

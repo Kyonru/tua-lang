@@ -101,6 +101,16 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     capture("vec4(cos(uv.x), cos(uv.x), cos(uv.x) - cos(uv.y), 1.0)");
     await history("undo", source, "sin(uv.x)");
     console.log("SHADER_REPLACE passed port map, retained position, exact undo and redo");
+
+    await inspect("a - b");
+    await activate(".swap-inputs");
+    const swapped = source.replace("a - b", "b - a");
+    await waitFor(async () => doc.getText() === swapped && await has('.node[data-label="b - a"]'), "swap subtraction");
+    capture("vec4(sin(uv.x), sin(uv.x), cos(uv.y) - sin(uv.x), 1.0)");
+    await history("undo", source, "a - b");
+    await history("redo", swapped, "b - a");
+    await history("undo", source, "a - b");
+    console.log("SHADER_SWAP passed exact subtraction, Undo and Redo");
     assert.equal(await fs.readFile(file, "utf8"), source);
     const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
     if (love) require("../../shader-rewire-love")(source, samples, love);
