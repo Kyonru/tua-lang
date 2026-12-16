@@ -330,5 +330,47 @@ fn build() -> Vec<Template> {
             "tex:Image,uv:vec2=uv,levels:float=4.0","return tuaPosterizeColor(Texel(tex, uv), levels);"),
         template("sample:opacity-fade","Opacity Fade","Composite","Scale alpha from zero to full opacity.",
             "tex:Image,uv:vec2=uv,opacity:float=0.45","return tuaOpacity2D(Texel(tex, uv), opacity);"),
+        template("sample:fake-3d-billboard", "Fake 3D Billboard", "Fake 3D", "Tilt and shade a sprite over a soft shadow.",
+            "tex:Image,uv:vec2=uv,tilt:vec2=0.28 -0.18,perspective:float=0.45,scale:vec2=0.92 0.92,shadowSoftness:float=0.16",
+            r#"float mask;
+float depth;
+float coverage;
+vec2 q = tuaBillboardUV(uv, tilt, perspective, scale, vec2(0.5), mask, depth);
+vec4 sprite = tuaSpriteTextureSample(q, mask, tex);
+vec4 front = tuaFakeDepthShade(sprite, depth, mask, vec2(-0.45, -0.7), 0.82, 0.35, 0.2);
+vec4 shadow = tuaBillboardShadow(uv, mask, depth, vec2(0.06, 0.08), shadowSoftness, 0.36, vec4(0.0, 0.0, 0.0, 1.0), coverage);
+return tuaCompositeAlpha(front, shadow, 0.0);"#),
+        template("sample:outline", "Outline", "Effect", "Draw a border in screen pixels inside transparent padding.",
+            "tex:Image,uv:vec2=uv,thickness:float=3.0,outlineColor:vec4=1.0 1.0 1.0 1.0",
+            r#"return tuaOutline2D(Texel(tex, uv), uv, thickness, outlineColor, tex);"#),
+        template("sample:dissolve", "Dissolve", "Noise", "Cut through the silhouette with a colored edge.",
+            "tex:Image,uv:vec2=uv,threshold:float=0.42,softness:float=0.08,edgeColor:vec4=1.0 0.45 0.05 1.0",
+            r#"return tuaDissolve2D(Texel(tex, uv), uv, threshold, softness, edgeColor);"#),
+        template("sample:rim-glow", "Rim Glow", "Effect", "Tint the edges with radial falloff.",
+            "tex:Image,uv:vec2=uv,intensity:float=1.2,edgePower:float=2.8,glowColor:vec4=0.25 0.8 1.0 1.0",
+            r#"float rim = tuaFresnel2D(uv, edgePower, intensity);
+return tuaHitFlash(Texel(tex, uv), glowColor, rim);"#),
+        template("sample:pixelate", "Pixelate", "Pixel Perfect", "Snap UVs in screen pixels.",
+            "tex:Image,uv:vec2=uv,amount:float=10.0",
+            r#"return Texel(tex, tuaPixelate(uv, amount));"#),
+        template("sample:chromatic-aberration", "Chromatic Aberration", "Effect", "Separate red and blue around a movable center.",
+            "tex:Image,uv:vec2=uv,amount:float=0.006,centerOffset:vec2=0.0 0.0",
+            r#"return tuaChromaticAberration(uv, amount, centerOffset, tex);"#),
+        template("sample:twirl-portal", "Twirl Portal", "UV", "Twist the center by a strength in radians.",
+            "tex:Image,uv:vec2=uv,strength:float=3.5",
+            r#"return Texel(tex, tuaTwirlUV(uv, strength));"#),
+        template("sample:rotating-texture", "Rotating Texture", "UV", "Rotate around the center in radians per second.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,speed:float=1.0",
+            r#"return Texel(tex, tuaRotateUV(uv, clockTime * speed));"#),
+        template("sample:tiled-offset", "Tiled Offset", "UV", "Scale and offset each axis. The image wrap mode controls repetition.",
+            "tex:Image,uv:vec2=uv,tiling:vec2=2.0 2.0,offset:vec2=0.1 0.0",
+            r#"return Texel(tex, tuaTilingOffset(uv, tiling, offset));"#),
+        template("sample:texture-strength", "Texture Strength", "Color", "Scale RGB and sharpen the translucent edge.",
+            "tex:Image,uv:vec2=uv,power:float=1.8,strength:float=1.45",
+            r#"return tuaTextureStrength(Texel(tex, uv), power, strength);"#),
+        template("sample:vertex-wave", "Vertex Wave", "Vertex", "Displace both axes of a subdivided mesh. Send time in seconds.",
+            "point:vec4=position,clockTime:float=time,amplitude:float=12.0,frequency:float=0.035",
+            r#"vec2 phase = (point.yx + clockTime * 60.0) * frequency;
+return point + vec4(sin(phase.x), cos(phase.y), 0.0, 0.0) * amplitude;"#),
     ]
 }

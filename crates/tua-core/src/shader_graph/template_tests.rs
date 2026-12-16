@@ -95,3 +95,26 @@ fn wave_binds_time_once_and_rejects_shadowed_and_conflicting_names() {
         .contains("vec4(0.1, 0.2, 0.3, 0.4), 0.25)"));
 }
 const DRAFT: &str = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {return vec4(0.25);}";
+
+#[test]
+fn vertex_wave_insertion_keeps_the_pixel_stage_and_refuses_a_second_position() {
+    let insert = |src: &str| {
+        shader_graph_edit(
+            src,
+            "",
+            GraphAction::Template {
+                mode: "insertStage",
+                key: "sample:vertex-wave",
+            },
+            None,
+        )
+    };
+    let patch = insert(PIXEL).unwrap();
+    assert_eq!(patch.bytes, PIXEL.len()..PIXEL.len());
+    assert!(!patch.new_text.contains("vec4 effect("));
+    assert!(patch
+        .new_text
+        .contains("transformProjection * tuaPresetVertexWave(vertex, time, 12.0, 0.035)"));
+    assert!(insert(&format!("{PIXEL}{}", patch.new_text)).is_err());
+    assert!(insert(VERTEX).is_err());
+}

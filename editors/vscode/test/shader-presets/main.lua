@@ -45,12 +45,74 @@ local function render(shader, canvas, sprite, noise, time)
     return canvas:newImageData()
 end
 
+-- Rasterize an independently displaced mesh with the stock pass-through
+-- shader. Compare all channels, including the silhouette after translation.
+local function checkMesh(standalone, layer, sprite, w, h, time)
+    local function draw(shader)
+        local vertices = {}
+        for j = 0, 12 do
+            for i = 0, 16 do
+                local u, v = i / 16, j / 12
+                local x, y = u * w, v * h
+                if not shader then
+                    x, y = x + 12 * math.sin(0.035 * y + 2.1 * time), y + 12 * math.cos(0.035 * x + 2.1 * time)
+                end
+                vertices[#vertices + 1] = {x, y, u, v}
+            end
+        end
+        local mesh = love.graphics.newMesh(vertices, "triangles", "static")
+        local map = {}
+        for j = 0, 11 do
+            for i = 1, 16 do
+                local k = i + j * 17
+                for _, index in ipairs({k, k + 1, k + 17, k + 1, k + 18, k + 17}) do
+                    map[#map + 1] = index
+                end
+            end
+        end
+        mesh:setVertexMap(map)
+        mesh:setTexture(sprite)
+        local canvas = love.graphics.newCanvas(w + 32, h + 32)
+        love.graphics.setCanvas(canvas)
+        love.graphics.clear()
+        if shader then shader:send("time", time) end
+        love.graphics.setShader(shader)
+        love.graphics.draw(mesh, 16, 16)
+        love.graphics.setShader()
+        love.graphics.setCanvas()
+        return canvas:newImageData()
+    end
+    local expected = draw()
+    for _, shader in ipairs({standalone, layer}) do
+        local actual = draw(shader)
+        local errors = 0
+        for y = 0, h + 31 do
+            for x = 0, w + 31 do
+                local a, b = {actual:getPixel(x, y)}, {expected:getPixel(x, y)}
+                for i = 1, 4 do
+                    if math.abs(a[i] - b[i]) > 0.009 then errors = errors + 1 end
+                end
+            end
+        end
+        -- One rasterization tie at a triangle edge is allowed.
+        assert(errors <= 4, "vertex wave mismatched channels " .. errors)
+    end
+end
+
 local function check(id)
     local standalone, layer = compile(id), compile(id .. "-layer")
     local sprite, sample = texture(31, 19)
     local noise, noiseAt = texture(11, 7, true)
+    if id == "vertex-wave" then
+        for _, w in ipairs({32, 64}) do
+            for _, t in ipairs({0, 2}) do
+                checkMesh(standalone, layer, sprite, w, w / 2, t)
+            end
+        end
+        return
+    end
     for _, w in ipairs({32, 64}) do
-        local h = w * 3 / 4
+        local h = w / 2
         local canvas = love.graphics.newCanvas(w, h)
         for _, time in ipairs({0, 2}) do
             local a = render(standalone, canvas, sprite, noise, time)

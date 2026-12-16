@@ -63,7 +63,7 @@ async function run() {
         saved.close();
       }
     }
-    assert.equal(new Set(ids).size, 5);
+    assert.equal(new Set(ids).size, 16);
     fs.writeFileSync(path.join(root, "ids.txt"), ids.join("\n"));
     for (const file of ["main.lua", "reference.lua"]) {
       fs.copyFileSync(path.join(__dirname, "shader-presets", file), path.join(root, file));
