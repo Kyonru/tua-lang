@@ -76,7 +76,6 @@ function groupMove(ids, dx, dy, version = controls.documentVersion, epoch = cont
 let draft;
 let visible = [];
 let entries = [];
-let viewTimer;
 let restoredView;
 let pending = false;
 let scopeKey;
@@ -728,8 +727,8 @@ const canvas = createCanvas(graph, {
   },
   remember({ x, y, zoom }) {
     if (controls.scope != null || finder.active()) return;
-    clearTimeout(viewTimer);
-    viewTimer = setTimeout(() => send("view", { zoom, left: x, top: y }), 150);
+    // React Flow calls this on move end. Persist before the tab can close.
+    send("view", { zoom, left: x, top: y });
   },
 });
 

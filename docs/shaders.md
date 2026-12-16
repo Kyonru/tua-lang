@@ -284,9 +284,10 @@ without writable project layout. Structural edits to GLSL can leave saved
 details unmatched.
 
 Node positions, collapsed groups, labels and descriptions can be shared in
-`shader-graphs/<source-relative-path>.tuashader`. Pan and zoom are stored in your
-VS Code workspace state. A missing or invalid layout file uses automatic
-placement. Game builds and packages use the saved GLSL and exclude graph
+`shader-graphs/<source-relative-path>.tuashader`. VS Code remembers pan and zoom
+for each shader and editor column in the workspace. Reopen two splits in
+the same columns to restore their separate views. A missing or invalid
+layout file uses automatic placement. Game builds and packages use the saved GLSL and exclude graph
 layout files.
 
 ### Rename a GLSL variable

@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Restore each Shader Graph split’s pan and zoom when reopening a shader
+  in the same workspace and editor columns.
+
 - Show the validator, stage and affected targets on Shader Graph errors.
   Copy raw compiler lines from the Inspector. Drafts with missing or stale
   inputs show separate repair hints.

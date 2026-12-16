@@ -63,6 +63,7 @@ module.exports = async function validation(fixtures, { graphViews, openReference
     await vscode.env.clipboard.writeText(previous);
   }
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await checkViews(fixtures, ref, original, graphViews, openReference);
   await openReference(ref, "macro.glsl");
   const macro = await vscode.workspace.openTextDocument(fixtures.shaderGraphMacro);
   const source = macro.getText();
@@ -80,3 +81,52 @@ module.exports = async function validation(fixtures, { graphViews, openReference
     view.browser.dispose();
   }
 };
+
+async function checkViews(fixtures, ref, original, graphViews, openReference) {
+  const tua = await vscode.workspace.openTextDocument(path.join(path.dirname(ref.uri.fsPath), "second-reference.tua"));
+  const layout = path.join(path.dirname(fixtures.configPath), "shader-graphs", "wave.glsl.tuashader");
+  const camera = "document.querySelector('.react-flow__viewport').style.transform";
+  const views = async reference => {
+    await openReference(reference, "wave.glsl");
+    await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(fixtures.shaderGraphWave),
+      "tua.shaderGraph", vscode.ViewColumn.Three);
+    return graphViews("0.01", 2);
+  };
+  const close = async splits => {
+    for (const view of splits) view.browser.dispose();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  };
+  const state = async splits => (await Promise.all(splits.map(view => view.evaluate(camera)))).sort();
+  const splits = await views(tua);
+  let saved;
+  try {
+    const [left, right] = splits;
+    const other = await right.evaluate(camera);
+    await left.evaluate('document.querySelector("#zoom-reset").click()');
+    await waitFor(() => left.evaluate('document.querySelector("#zoom-reset").textContent === "100%"'), "first split zoom");
+    assert.equal(await right.evaluate(camera), other);
+    await right.evaluate('document.querySelector("#zoom-out").click()');
+    await waitFor(async () => await right.evaluate(camera) !== other, "second split zoom");
+    saved = await state(splits);
+    assert.notEqual(saved[0], saved[1]);
+    assert.equal(await fs.readFile(fixtures.shaderGraphWave, "utf8"), original);
+    await assert.rejects(fs.access(layout), { code: "ENOENT" });
+  } finally {
+    await close(splits);
+  }
+  await fs.mkdir(path.dirname(layout), { recursive: true });
+  await fs.writeFile(layout, "{incomplete");
+  const restored = await views(ref);
+  try {
+    await waitFor(async () => JSON.stringify(await state(restored)) === JSON.stringify(saved), "both saved cameras");
+    assert.equal(await fs.readFile(layout, "utf8"), "{incomplete");
+    await fs.unlink(layout);
+    for (const split of restored) {
+      await waitFor(() => split.evaluate('!!document.querySelector(\'[data-label="Texel(texture, uv)"]\')'), "automatic layout");
+    }
+    assert.equal(await fs.readFile(fixtures.shaderGraphWave, "utf8"), original);
+    console.log("SHADER_VIEWS .tua and .luau, missing and malformed layout, independent restored cameras", saved);
+  } finally {
+    await close(restored);
+  }
+}

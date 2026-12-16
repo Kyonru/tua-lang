@@ -381,10 +381,13 @@ class ShaderGraphDocument {
   async receive(panel, message) {
     const state = this.panels.get(panel);
     if (!state || !message || typeof message.type !== "string") return;
+    // A reopened split belongs to its editor column. Keep the original
+    // per-file key as a read-only fallback for existing workspaces.
+    const cameraKey = this.viewKey + "#column=" + (panel.viewColumn ?? 1);
     if (message.type === "ready") {
       state.ready = true;
       state.catalog = undefined;
-      this.post(panel, { type: "view", view: this.workspaceState.get(this.viewKey),
+      this.post(panel, { type: "view", view: this.workspaceState.get(cameraKey) ?? this.workspaceState.get(this.viewKey),
         closed: this.workspaceState.get("shaderGraph.closedCategories", []) });
       this.publish();
       this.schedule(0);
@@ -400,7 +403,7 @@ class ShaderGraphDocument {
     if (message.type === "view") {
       const { zoom, left, top } = message;
       if ([zoom, left, top].every(Number.isFinite) && zoom >= 0.1 && zoom <= 2) {
-        await this.workspaceState.update(this.viewKey, { zoom, left, top });
+        await this.workspaceState.update(cameraKey, { zoom, left, top });
       }
       return;
     }

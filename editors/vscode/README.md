@@ -145,6 +145,8 @@ Use **Tua: Open Shader Graph** on a resolved GLSL path in a Tua or Luau file.
 Select a marked card to see stage and validator details. **Copy raw errors**
 copies compiler lines separately from **Copy GLSL** in Code Preview. A draft
 marked **Repair input** needs a connection or a reset to its default.
+Each shader remembers separate pan and zoom settings for each editor
+column in the workspace, even without a layout file.
 Click the magnifying glass beside **Fit** or press **Cmd/Ctrl+F** to find
 existing cards. Try `Wave` in `astronaut.glsl` and press Enter or Shift+Enter
 to cycle between the sky and reflection. Click a result to select it,
