@@ -83,16 +83,21 @@ async function buildCard([key, operation, inputs = {}, named], ids) {
   row.closest("details").open = true;
   const seen = new Set(Object.values(ids));
   if (key === "uv") {
-    const pane = query(".react-flow__pane");
-    const bounds = pane.getBoundingClientRect();
-    const args = {
-      dataTransfer: new DataTransfer(), bubbles: true, cancelable: true,
-      clientX: bounds.x + bounds.width * 0.2, clientY: bounds.y + bounds.height * 0.35,
-    };
-    row.dispatchEvent(new DragEvent("dragstart", args));
-    pane.dispatchEvent(new DragEvent("dragover", args));
-    pane.dispatchEvent(new DragEvent("drop", args));
-    row.dispatchEvent(new DragEvent("dragend", args));
+    // Drag the first card to exposed blank canvas with pointer events. This
+    // function runs in the webview, so it cannot share the suite helpers.
+    const bounds = query(".react-flow__pane").getBoundingClientRect();
+    const spot = [[0.2, 0.35], [0.5, 0.5], [0.7, 0.35], [0.6, 0.7]]
+      .map(([fx, fy]) => [Math.round(bounds.x + bounds.width * fx), Math.round(bounds.y + bounds.height * fy)])
+      .find(([x, y]) => document.elementFromPoint(x, y)?.matches(".react-flow__pane"));
+    if (!spot) throw Error("No blank canvas for " + operation);
+    const start = row.getBoundingClientRect();
+    const fire = (type, [x, y]) => row.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 1, pointerType: "mouse", button: 0,
+      buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y,
+    }));
+    fire("pointerdown", [start.left + 6, start.top + 6]);
+    fire("pointermove", spot);
+    fire("pointerup", spot);
   } else {
     row.closest(".palette-line").querySelector(".add-center").click();
   }

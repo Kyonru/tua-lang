@@ -62,7 +62,8 @@ Writes, shadowed names and unresolved uses can keep the original cards visible.
 Choose **Syntax** to inspect the complete source tree, including comments,
 types and enclosing declarations. Switching views leaves GLSL unchanged.
 
-The toolbar groups **Palette**, **Presets** and **Subgraphs** on the left.
+The toolbar groups the node palette button (three nodes and a plus),
+**Presets** and **Subgraphs** on the left.
 Zoom and view controls sit on the right. In narrow splits, hover over an
 icon for its action. The trash icon opens the **Clear shader** confirmation.
 
@@ -827,11 +828,14 @@ document, and **Open Source** jumps to an authored value.
 
 ### Add nodes and reuse a subgraph
 
-Select the wave shader’s `0.01` card and choose **＋ Palette** or press
-**Shift+A**. Search for **Multiply** and press Enter. The selected input becomes
-`(0.01 * 1.0)`. Edit the new factor on its number card. You can also drag a
-palette item onto a highlighted card. The drop target determines where the
-new expression belongs in GLSL. Dropping on empty space leaves the shader alone.
+Select the wave shader’s `0.01` card and choose the node palette button or
+press **Shift+A**. Search for **Multiply** and press Enter. The selected input
+becomes `(0.01 * 1.0)`. Edit the new factor on its number card. You can also
+drag a palette item onto a highlighted card, a matching input, a wire or empty
+canvas. The pointer shows whether the spot accepts the node, and a drop that
+cannot land says why. The drop target determines where the new expression
+belongs in GLSL. Dropping on empty space places a draft and leaves the shader
+alone. Press Escape or release over the palette to cancel.
 
 Use **Nodes** to browse operations and subgraphs or **Effects** to find
 pixel presets you can drop on **Texel**. **All** searches both lists.

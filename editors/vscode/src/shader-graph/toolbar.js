@@ -7,6 +7,7 @@ const paths = {
   more: "M4 12h2m5 0h2m5 0h2",
   pointer: "M5 3l15 10-7 1-3 7z",
   hand: "M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6a1.6 1.6 0 0 1 2-2l2 2z",
+  palette: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6",
   check: "m4 12 5 5L20 6",
   info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v5m0-8v.1",
   success: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm-4 9 3 3 5-6",
@@ -47,7 +48,7 @@ function tool(id, glyph, title, label = "", attrs = "") {
 
 const toolbar = `<header aria-label="Shader Graph">
   <div class="tools authoring" role="group" aria-label="Add to shader">
-    ${tool("show-palette", "add", "Node palette (Shift+A)", "Palette",
+    ${tool("show-palette", "palette", "Node palette (Shift+A)", "",
       'aria-expanded="false" aria-controls="palette" aria-keyshortcuts="Shift+A"')}
     ${tool("show-presets", "presets", "Browse presets", "Presets", 'disabled aria-haspopup="dialog"')}
   </div>

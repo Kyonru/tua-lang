@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("../../webview/cdp");
+const palettePointer = require("./palette-pointer");
 
 // Use the workbench's real hit testing and a multi-frame pointer drag. Synthetic
 // clicks on the webview DOM miss covered handles and offscreen placements.
@@ -133,46 +134,35 @@ async function pointerTools(view) {
     await mouse("mouseReleased", endX, endY, false);
     await frames();
   };
-  // Electron hands palette drags to the OS. Intercept the native payload
-  // and deliver it to the SVG at real workbench coordinates.
+  // Palette items drag with pointer events, so drive them with real mouse
+  // input at workbench coordinates. Releasing the button is the drop.
   async function paletteDrop(from, to, compatible = true, expected, via, segment) {
     await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
     await frames();
     const [x, y] = await point(from);
     // Overview reveals compatible port labels when the drag starts.
     let [endX, endY] = to.includes(".port") ? [x, y] : await point(to, true, segment);
-    let data;
-    const receive = event => {
-      const message = JSON.parse(String(event.data));
-      if (message.method === "Input.dragIntercepted") data = message.params.data;
+    const move = async (px, py) => {
+      await mouse("mouseMoved", px, py, true);
+      await frames();
     };
-    browser.socket.addEventListener("message", receive);
-    await browser.send("Input.setInterceptDrags", { enabled: true });
     try {
       await mouse("mouseMoved", x, y, false);
       await mouse("mousePressed", x, y, true);
       await frames();
-      await mouse("mouseMoved", x + 12, y, true);
-      await mouse("mouseMoved", x + 27, y, true);
-      await waitFor(() => data, "start native palette drag " + from);
+      await move(x + 12, y);
+      await move(x + 27, y);
+      await wait("document.body.classList.contains('palette-dragging')", "start palette drag " + from);
       if (to.includes(".port")) [endX, endY] = await point(to, true);
-      const fire = (type, x = endX, y = endY) => browser.send("Input.dispatchDragEvent", { type, x, y, data });
       if (via) {
-        const pos = await point(via.wire, true);
-        await fire("dragEnter", ...pos);
-        await fire("dragOver", ...pos);
-        await frames();
+        await move(...await point(via.wire, true));
         await feedback(via.label, "GLSL");
         await wait("document.querySelector(" + JSON.stringify(via.wire) + ")?.classList.contains('wire-drop-target')", "first wire");
-      } else await fire("dragEnter");
-      await fire("dragOver");
-      await frames();
+      }
+      await move(endX, endY);
       if (to === ".react-flow__pane") {
-        // Cross the pane in several frames, as a native drag would.
-        for (const dx of [-4, -2, 0]) {
-          await browser.send("Input.dispatchDragEvent", { type: "dragOver", x: endX + dx, y: endY, data });
-          await frames();
-        }
+        // Cross the pane in several frames, as a hand would.
+        for (const dx of [-4, -2, 0]) await move(endX + dx, endY);
         await wait("!!document.querySelector('.placement-ghost')", "show the input placement for " + from);
       } else if (to.includes(".target") || to.includes(".port")) {
         const highlighted = "!!document.querySelector('.target.input-drop-ready.input-drop-target')";
@@ -189,14 +179,11 @@ async function pointerTools(view) {
         if (via) await screenshot("insert-feedback");
       }
       if (!compatible) assert(!await run("return !!document.querySelector('.wire-feedback')"));
-      await fire("drop");
-      await frames();
     } finally {
       await mouse("mouseReleased", endX, endY, false);
-      await browser.send("Input.setInterceptDrags", { enabled: false });
-      browser.socket.removeEventListener("message", receive);
     }
     await frames();
+    assert(!await run("return document.body.classList.contains('palette-dragging')"), "the drop ends the drag");
     assert(!await run("return !!document.querySelector('.wire-feedback')"));
   }
   return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop, alt, feedback };
@@ -775,6 +762,42 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await undo(fanout, "cos(uv.x)");
     console.log("SHADER_GRAPH_FEEDBACK passed destination, preview, draft, Alt toggle, move-only release and cleanup");
     console.log("SHADER_GRAPH_DRAFT_INSERT passed inserting on a draft wire and committing in one edit");
+    // Escape and releasing over the palette both cancel a drag without an
+    // edit, a new card, a stray ghost or the click that would add the node.
+    const cards = () => run("return document.querySelectorAll('.react-flow__node').length");
+    const unchanged = [wave.version, await cards()];
+    const startDrag = async () => {
+      const [x, y] = await point('[data-item="sin"]');
+      await mouse("mouseMoved", x, y, false);
+      await mouse("mousePressed", x, y, true);
+      await mouse("mouseMoved", x + 30, y, true);
+      await frames();
+      await wait("document.body.classList.contains('palette-dragging')", "start a palette drag to cancel");
+    };
+    const dragging = "document.body.classList.contains('palette-dragging') || !!document.querySelector('.placement-ghost')";
+    await startDrag();
+    const [paneX, paneY] = await point(".react-flow__pane", true);
+    await mouse("mouseMoved", paneX, paneY, true);
+    await frames();
+    await wait("document.body.dataset.dropEffect === 'copy' && !!document.querySelector('.placement-ghost')", "copy cursor over the canvas");
+    for (const type of ["keyDown", "keyUp"]) {
+      await browser.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    }
+    await wait("!(" + dragging + ")", "Escape cancels the palette drag");
+    assert.match(await run("return document.querySelector('#toast-text').textContent"), /Placement canceled/);
+    await mouse("mouseReleased", paneX, paneY, false);
+    await frames();
+    assert.deepEqual([wave.version, await cards()], unchanged, "Escape leaves the shader and canvas unchanged");
+    await startDrag();
+    const [listX, listY] = await point("#palette-items");
+    await mouse("mouseMoved", listX, listY, true);
+    await frames();
+    assert.equal(await run("return document.body.dataset.dropEffect"), "none", "no-drop cursor over the palette");
+    await mouse("mouseReleased", listX, listY, false);
+    await frames();
+    assert(!await run("return " + dragging), "releasing over the palette ends the drag");
+    assert.deepEqual([wave.version, await cards()], unchanged, "releasing over the palette changes nothing");
+    console.log("SHADER_GRAPH_PALETTE_CANCEL passed Escape and palette release without edits, cards or clicks");
     await click("#close-palette");
     await click("#fit");
     console.log("SHADER_GRAPH_WIRE_DROP passed palette and canvas drops, branch isolation, stable viewport and no source edits");
@@ -1093,19 +1116,22 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
         a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
     `), "parameter drops leave each socket accessible");
     await screenshot("parameters");
-    await run(`
+    // Start a parameter drag, rename the parameter in GLSL, then release.
+    await run(`${palettePointer}
       const row = document.querySelector('[data-item][data-binding=time]');
       window.staleParameter = row;
-      row.dispatchEvent(new DragEvent("dragstart", { dataTransfer: new DataTransfer(), bubbles: true }));
+      window.staleDrop = blankCanvas(0.6, 0.5);
+      const start = row.getBoundingClientRect();
+      palettePointer(row, "pointerdown", [start.left + 6, start.top + 6]);
+      palettePointer(row, "pointermove", window.staleDrop);
     `);
     await replace(wave, "number time", "number elapsed");
     await wait("!!document.querySelector('[data-item][data-binding=elapsed]')", "unsaved extern rename");
     assert(!(await rows()).some(([name]) => name === "time"));
-    await run(`
-      const dataTransfer = new DataTransfer();
-      dataTransfer.setData("text/x-tua-shader-node", window.staleParameter.dataset.item);
-      document.querySelector(".react-flow__pane").dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+    await run(`${palettePointer}
+      palettePointer(window.staleParameter, "pointerup", window.staleDrop);
       delete window.staleParameter;
+      delete window.staleDrop;
     `);
     await replace(wave, "return color;", "return vec4(0.5);");
     await waitFor(() => contains(view, "vec4(0.5)"), "editable scalar after rename");

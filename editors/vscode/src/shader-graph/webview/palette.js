@@ -106,7 +106,12 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   const filters = panel.querySelectorAll("[data-filter]");
   const artwork = id => document.getElementById("palette-" + id).content.cloneNode(true);
   let filter = "all";
+  // Palette items drag with pointer events instead of native drag and drop,
+  // which Electron hands to the operating system. `pressed` is a possible
+  // drag; `drag` is an active one; `dragged` swallows the click that ends it.
   let drag;
+  let pressed;
+  let dragged;
   let request;
   let context;
   const saved = () => send("categories", { closed: [...closed] });
@@ -281,28 +286,62 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
           row.dataset.stage = op.stage;
           row.setAttribute("aria-label", name + stage);
         }
-        row.draggable = !pending;
         row.disabled = pending;
-        row.addEventListener("click", () => canAdd && !targeted
-          ? add(key, documentVersion) : use(key, selected, documentVersion));
-        row.addEventListener("dragstart", event => {
-          const state = getState();
-          const source = paletteSource(key, info, op, nodes);
-          drag = { key, version: documentVersion, epoch: state.epoch, scope, name, source, wire: key === "preview" || !!wireType };
-          if (source && state.sockets) {
-            for (const el of graph.querySelectorAll(".target.connectable")) {
-              if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
-            }
+        row.addEventListener("click", () => {
+          // The click that ends a drag must not also add the node.
+          if (dragged === row) {
+            dragged = undefined;
+            return;
           }
-          if (drag.wire) wireDrops.begin(info || op, name);
-          event.dataTransfer.effectAllowed = "copy";
-          event.dataTransfer.setData("text/x-tua-shader-node", key);
-          const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
-          for (const card of graph.querySelectorAll(".node")) {
-            if (eligible.has(card.dataset.node)) card.classList.add("drop-ready");
-          }
+          if (canAdd && !targeted) add(key, documentVersion);
+          else use(key, selected, documentVersion);
         });
-        row.addEventListener("dragend", endDrag);
+        row.addEventListener("pointerdown", event => {
+          // A stale flag from a drag without a final click must not eat this one.
+          dragged = undefined;
+          if (event.button !== 0 || event.pointerType === "touch" || row.disabled) return;
+          pressed = { row, x: event.clientX, y: event.clientY, begin: () => {
+            const state = getState();
+            const source = paletteSource(key, info, op, nodes);
+            drag = { key, version: documentVersion, epoch: state.epoch, scope, name, source, wire: key === "preview" || !!wireType };
+            if (source && state.sockets) {
+              for (const el of graph.querySelectorAll(".target.connectable")) {
+                if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
+              }
+            }
+            if (drag.wire) wireDrops.begin(info || op, name);
+            const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
+            for (const card of graph.querySelectorAll(".node")) {
+              if (eligible.has(card.dataset.node)) card.classList.add("drop-ready");
+            }
+          } };
+          // Capture keeps the moves and the release on this row; synthetic or
+          // already-released pointers cannot be captured and still work.
+          try {
+            row.setPointerCapture(event.pointerId);
+          } catch {}
+        });
+        row.addEventListener("pointermove", event => {
+          if (pressed?.row !== row) return;
+          if (!drag) {
+            // A short movement is still a click.
+            if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) return;
+            pressed.begin();
+            document.body.classList.add("palette-dragging");
+          }
+          hover(at(event));
+        });
+        row.addEventListener("pointerup", event => {
+          if (pressed?.row !== row) return;
+          pressed = undefined;
+          if (!drag) return;
+          dragged = row;
+          drop(at(event));
+        });
+        row.addEventListener("pointercancel", cancelDrag);
+        row.addEventListener("lostpointercapture", () => {
+          if (pressed?.row === row) pressed = undefined;
+        });
         const line = document.createElement("div");
         line.className = "palette-line";
         line.append(row);
@@ -340,9 +379,9 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     const suggestion = completion(search, matches[0]?.results[0].row[1]);
     hint.textContent = suggestion || (context ? "Choose a node to place here." : pending ? "Updating shader…"
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
-        ? "Drop on Texel to wrap it, or on empty canvas to place a draft."
+        ? "Drag onto Texel to wrap it, or onto empty canvas to place a draft."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
-          : "Drop on a matching input, wire or empty canvas.");
+          : "Drag onto a matching input, wire or empty canvas, or click to add.");
   }
 
   function choices(item, id, state = getState()) {
@@ -380,6 +419,8 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   }
 
   function endDrag() {
+    document.body.classList.remove("palette-dragging");
+    delete document.body.dataset.dropEffect;
     clearInput();
     for (const el of graph.querySelectorAll(".input-drop-ready")) el.classList.remove("input-drop-ready");
     if (drag?.wire) wireDrops.end();
@@ -413,22 +454,47 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   document.addEventListener("pointerdown", event => {
     if (context && !panel.contains(event.target) && !document.querySelector("#node-example[open]")) show(false);
   });
-  window.addEventListener("blur", endDrag);
-  graph.addEventListener("dragleave", event => {
-    if (!graph.contains(event.relatedTarget)) {
-      ghost.remove();
-      clearInput();
-      if (drag?.wire) wireDrops.clear();
-    }
-  });
+  // Canceling keeps swallowing the click that the eventual release produces.
+  function cancelDrag() {
+    if (drag) dragged = pressed?.row;
+    pressed = undefined;
+    endDrag();
+  }
+  window.addEventListener("blur", cancelDrag);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !drag) return;
+    event.stopPropagation();
+    cancelDrag();
+    report("Placement canceled.", { kind: "info" });
+  }, true);
 
-  // Chromium can deliver only dragenter on the first frame over a
-  // different SVG stroke. Retarget the hint and the drop together.
-  graph.addEventListener("dragenter", hover);
-  graph.addEventListener("dragover", hover);
+  // A pointer-captured move reports the palette row as its target. Describe
+  // what is under the pointer instead, in the shape the drop logic expects.
+  function at(event) {
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    return {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      altKey: event.altKey,
+      target: target && graph.contains(target) ? target : undefined,
+      dataTransfer: { dropEffect: "none" },
+    };
+  }
+
   function hover(event) {
     if (!drag) return;
-    event.preventDefault();
+    if (!event.target) {
+      // Back over the palette or outside the canvas: nothing to drop on.
+      ghost.remove();
+      clearInput();
+      if (drag.wire) wireDrops.clear();
+      document.body.dataset.dropEffect = "none";
+      return;
+    }
+    hoverGraph(event);
+    document.body.dataset.dropEffect = event.dataTransfer.dropEffect;
+  }
+  function hoverGraph(event) {
     const input = inputAt(event);
     if (drag.highlight !== input?.handle || !input?.ports.length) clearInput();
     if (input) {
@@ -467,21 +533,22 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       showGhost(event, "+ " + drag.name + (label ? " · " + label : ""));
     } else ghost.remove();
   }
-  graph.addEventListener("drop", event => {
+  function drop(event) {
     if (!drag) return;
-    event.preventDefault();
-    const { key, version } = drag;
-    const valid = event.dataTransfer.getData("text/x-tua-shader-node") === key;
+    const { key, version, name } = drag;
+    if (!event.target) {
+      endDrag();
+      return;
+    }
     const input = inputAt(event);
     if (input) {
       const item = drag;
       endDrag();
-      if (valid && input.ports.length) {
-        connectInput(item, input.id, input.ports, port => choices(item, input.id).some(p => p.id === port.id));
-      }
+      if (!input.ports.length) return report("That input does not accept " + name + ".", { kind: "warning" });
+      connectInput(item, input.id, input.ports, port => choices(item, input.id).some(p => p.id === port.id));
       return;
     }
-    const placeNormally = valid && (!drag.wire || wireDrops.finish(event) === "move");
+    const placeNormally = !drag.wire || wireDrops.finish(event) === "move";
     const targetStage = stageAt(event);
     const op = operations.get(key);
     endDrag();
@@ -494,10 +561,10 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       place(key, point(event.clientX, event.clientY), version);
       return;
     }
-    if (key.startsWith("parameter:")) return;
-    const id = event.target.closest(".node")?.dataset.node;
-    if (id) use(key, getState().nodes.find(node => node.id === id), version);
-  });
+    const id = !key.startsWith("parameter:") && event.target.closest(".node")?.dataset.node;
+    if (id) return use(key, getState().nodes.find(node => node.id === id), version);
+    report("Drop " + name + " on empty canvas, a matching input or a wire.", { kind: "warning" });
+  }
 
   function show(open) {
     panel.hidden = !open;

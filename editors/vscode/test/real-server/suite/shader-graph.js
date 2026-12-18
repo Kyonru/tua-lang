@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("../../webview/cdp");
+const palettePointer = require("./palette-pointer");
 
 async function graphViews(expected, count = 1) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
@@ -476,22 +477,8 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   await click(".code-card [aria-label='Remove preview']");
   await waitFor(() => view.evaluate("!document.querySelector('.code-card')"), "remove preview before fitting");
   await click("#fit");
-  const drop = canceled => run(`
-    const row = document.querySelector('[data-item=sin]');
-    const pane = document.querySelector('.react-flow__pane');
-    const bounds = pane.getBoundingClientRect();
-    const dataTransfer = new DataTransfer();
-    const clientX = Math.round(bounds.x + bounds.width * 0.18);
-    const clientY = Math.round(bounds.y + bounds.height * 0.35);
-    function fire(target, type) {
-      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true, clientX, clientY }));
-    }
-    fire(row, "dragstart");
-    fire(pane, "dragover");
-    if (${canceled}) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    fire(pane, "drop");
-    fire(row, "dragend");
-    return [clientX, clientY];
+  const drop = canceled => run(`${palettePointer}
+    return paletteDrag(document.querySelector('[data-item=sin]'), blankCanvas(0.6, 0.35), { cancel: ${canceled} });
   `);
   await drop(true);
   assert.equal(await contains(view, "Sine"), false);
@@ -761,13 +748,11 @@ async function exercisePalette(view, wave, original) {
   if (process.env.TUA_TEST_PALETTE_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PALETTE_SCREENSHOT);
   await all();
   await waitFor(() => contains(view, "20.0"), "return to main graph");
-  await run(`
-    const row = document.querySelector('[data-item="call:tuaGain"]');
-    const card = document.querySelector('.node[data-label="20.0"]');
-    const dataTransfer = new DataTransfer();
-    for (const [target, type] of [[row, "dragstart"], [card, "dragover"], [card, "drop"], [row, "dragend"]]) {
-      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
-    }
+  // A pointer can only drop on a card that is on screen.
+  await run('document.getElementById("fit").click()');
+  await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  await run(`${palettePointer}
+    paletteDrag(document.querySelector('[data-item="call:tuaGain"]'), document.querySelector('.node[data-label="20.0"]'));
   `);
   await waitFor(() => wave.getText().includes("tuaGain(20.0)"), "drag helper onto a second input");
   await waitFor(() => view.evaluate("document.querySelectorAll('.node .drill').length === 2"), "both instances link to the definition");
@@ -864,14 +849,11 @@ async function exercisePresets(view, wave, original) {
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("undo");
   await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo sample wrapper");
+  await view.evaluate(`document.getElementById("show-palette").click(); document.getElementById("fit").click()`);
+  await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
   await view.evaluate(`(() => {
-    document.getElementById("show-palette").click();
-    const row = document.querySelector('[data-item="sample:posterize"]');
-    const card = document.querySelector('.node[data-builtin=Texel]');
-    const dataTransfer = new DataTransfer();
-    for (const [target, type] of [[row, "dragstart"], [card, "dragover"], [card, "drop"], [row, "dragend"]]) {
-      target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
-    }
+    ${palettePointer}
+    paletteDrag(document.querySelector('[data-item="sample:posterize"]'), document.querySelector('.node[data-builtin=Texel]'));
   })()`);
   await waitFor(() => wave.getText().includes("tuaPresetPosterize(texture, uv, 4.0)"), "drag preset onto Texel");
   await waitFor(() => view.evaluate(`Array.from(document.querySelectorAll('.node[data-kind=function_call][data-label^="tuaPresetPosterize("] .target'))
@@ -1133,13 +1115,27 @@ async function exerciseSubgraphs(view, wave, original) {
   await confirm("float tuaCurve1(float x)");
   await wait("document.querySelector('#subgraph-path strong')?.textContent === 'tuaCurve1'", "custom helper");
   await click("#subgraph-path button");
+  // Drag the helper call from the palette to blank canvas with pointer events.
   await run(`
     const row = document.querySelector('[data-item="call:tuaCurve1"]');
-    const pane = document.querySelector(".react-flow__pane");
-    const dataTransfer = new DataTransfer();
-    for (const [target, type] of [[row, "dragstart"], [pane, "dragover"], [pane, "drop"], [row, "dragend"]]) {
-      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    const pane = document.querySelector(".react-flow__pane").getBoundingClientRect();
+    let spot;
+    for (const fx of [0.5, 0.7, 0.3, 0.85]) {
+      for (const fy of [0.5, 0.3, 0.7]) {
+        const x = pane.left + pane.width * fx;
+        const y = pane.top + pane.height * fy;
+        if (!spot && document.elementFromPoint(x, y)?.matches(".react-flow__pane")) spot = [x, y];
+      }
     }
+    if (!spot) throw Error("No blank canvas for the helper call");
+    const start = row.getBoundingClientRect();
+    const fire = (type, x, y) => row.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 1, pointerType: "mouse", button: 0,
+      buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y,
+    }));
+    fire("pointerdown", start.x + 6, start.y + 6);
+    fire("pointermove", ...spot);
+    fire("pointerup", ...spot);
   `);
   await confirm("float tuaResult2 = tuaCurve1(0.0);");
   await clickNode(view, "tuaCurve1(0.0)", "function_call");

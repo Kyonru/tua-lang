@@ -263,12 +263,14 @@ header button, .palette-top button {
 header button:hover:not(:disabled), .palette-top button:hover:not(:disabled) {
   background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
 }
+/* The palette opens from one accent icon button, square like the zoom tools. */
 #show-palette {
-  padding-inline: 9px;
-  font-weight: 600;
+  width: 28px;
+  padding: 0;
   color: var(--vscode-button-foreground);
   background: var(--vscode-button-background);
 }
+#show-palette .tool-icon { width: 17px; height: 17px; }
 #show-palette:hover { background: var(--vscode-button-hoverBackground); }
 header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes[aria-expanded=true] {
   color: var(--vscode-textLink-foreground);
@@ -395,15 +397,14 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   #show-presets span { display: none; }
 }
 @media (max-width: 600px) {
-  #show-palette span, .scope-picker svg:first-child { display: none; }
-  #show-palette { padding-inline: 5px; }
+  .scope-picker svg:first-child { display: none; }
   .scope-picker { max-width: 102px; }
   #scope { padding-left: 7px; }
 }
 @media (max-width: 510px) {
   header { display: grid; grid-template-columns: auto 1fr auto auto; }
   .authoring { grid-column: 1; }
-  #show-palette span, #show-presets span { display: inline; }
+  #show-presets span { display: inline; }
   .scope-picker { grid-column: 2 / -1; justify-self: end; max-width: 100%; }
   #status { grid-column: 2; grid-row: 2; }
   .zoom { grid-column: 1; grid-row: 2; margin: 0; justify-self: start; }
@@ -685,6 +686,11 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   user-select: text;
 }
 .node .port .vector-field:focus { text-overflow: clip; }
+/* Palette drag: the pointer shows whether the current spot accepts the node. */
+body.palette-dragging, body.palette-dragging * { cursor: grabbing !important; user-select: none; }
+body.palette-dragging[data-drop-effect="copy"], body.palette-dragging[data-drop-effect="copy"] * { cursor: copy !important; }
+body.palette-dragging[data-drop-effect="none"], body.palette-dragging[data-drop-effect="none"] * { cursor: no-drop !important; }
+#palette-items [data-item] { cursor: grab; }
 .placement-ghost {
   position: fixed;
   z-index: 100;
