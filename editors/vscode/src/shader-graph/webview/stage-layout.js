@@ -74,18 +74,20 @@ function stageRegions(model, { nodes, scope, syntax, foldedStages = new Set() },
     if (!cards.length) continue;
     const box = bounds(cards, true);
     const dy = next - box.y;
+    let diagnosticCount = 0;
     for (const card of cards) {
       card.position = { ...card.position, y: card.position.y + dy };
       card.data.origin = { ...card.data.origin, y: card.data.origin.y + dy };
+      diagnosticCount += card.data.node?.diagnostics?.length || 0;
       if (region.folded) hidden.add(card.id);
     }
     next += box.height + 52 * Math.max(1, lanes.size);
-    model.stages.push({ ...region, ...bounds(cards), count: cards.length });
+    model.stages.push({ ...region, ...bounds(cards), count: cards.length, diagnosticCount });
   }
   if (model.stages.length === 2 && lanes.size) {
     const pixel = model.stages[1];
     for (const edge of model.edges) {
-      if (edge.interpolated) edge.data = { crossing: pixel.y - 26 - lanes.get(edge.label) * 52 };
+      if (edge.interpolated) edge.data = { ...edge.data, crossing: pixel.y - 26 - lanes.get(edge.label) * 52 };
     }
   }
   if (hidden.size) {

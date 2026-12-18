@@ -20,7 +20,9 @@ local compiled = 0
 
 scanner.on_compiled = function(name: string, path: string, shader: Shader, previous: Shader | nil)
   compiled += 1
-  shader:send("time", 1.0)
+  if shader:hasUniform("time") then
+    shader:send("time", 1.0)
+  end
 end
 
 function love.load()
@@ -40,6 +42,8 @@ end
 PROBE = """io.stdout:setvbuf("no")
 local live = os.getenv("TUA_TEST_LIVE_SCAN") == "1"
 local last = 0
+local first = {0, 0, 0, 0}
+-- The saved source edit scales red by 0.25 and keeps the other channels.
 return function(shader, count)
   if count == last then return end
   assert(count == last + 1)
@@ -50,9 +54,16 @@ return function(shader, count)
   g.rectangle("fill", 0, 0, 8, 8)
   g.setShader()
   g.setCanvas()
-  local r, green, b, a = target:newImageData():getPixel(4, 4)
-  local expected = count == 1 and 1 or 0.25
-  assert(math.abs(r - expected) < 0.01 and math.min(green, b, a) > 0.99)
+  local pixel = {target:newImageData():getPixel(4, 4)}
+  if count == 1 then
+    first = pixel
+    assert(pixel[1] > 0.05, "expected a visible red channel")
+  else
+    assert(math.abs(pixel[1] - first[1] * 0.25) < 0.01, "expected red scaled by 0.25")
+    for c = 2, 4 do
+      assert(math.abs(pixel[c] - first[c]) < 0.01, "expected unchanged channel " .. c)
+    end
+  end
   print("WAVE_FRAME_" .. tostring(count))
   last = last + 1
   if not live or count == 2 then love.event.quit(0) end
@@ -152,14 +163,14 @@ def verify(directory, source_root):
                 assert watcher.poll() is None and "rebuild" not in watch_log.read_text(), watch_log.read_text()
                 assert game.poll() is None and "WAVE_FRAME_2" not in game_log.read_text(), game_log.read_text()
             changed = WAVE.replace(b"* color;", b"* color * vec4(0.25, 1.0, 1.0, 1.0);")
-            assert changed != WAVE, "expected the wave shader's final color multiplication"
+            assert changed != WAVE, "expected the shader's final color multiplication"
             source.write_bytes(changed)
             assert watcher.wait(timeout=30) == 0, watch_log.read_text()
             assert built.read_bytes() == changed
             wait_for(game, game_log, "WAVE_FRAME_2")
             assert game.wait(timeout=10) == 0, game_log.read_text()
     print("SHADER_PACKAGE", source_root, "GLSL", hashlib.sha256(WAVE).hexdigest(),
-          "package", hashlib.sha256(original).hexdigest(), "one reload, red 1.0 -> 0.25")
+          "package", hashlib.sha256(original).hexdigest(), "one reload, red scaled by 0.25")
 
 
 for folder in ("src", "."):

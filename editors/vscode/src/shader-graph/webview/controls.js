@@ -50,7 +50,7 @@ function resize() {
   };
 }
 
-function createControls(graph, send, report, reveal, sample) {
+function createControls(graph, send, report, reveal, sample, followStage, selectWire) {
   resize();
   const body = document.getElementById("controls-body");
   const inspector = document.getElementById("inspector-body");
@@ -69,6 +69,19 @@ function createControls(graph, send, report, reveal, sample) {
   const close = () => { request++; dialog.close(); };
   function open(title, ...children) {
     dialog.replaceChildren(make("h2", title), ...children);
+    // The dialog lives in the side panel. A canvas gesture or keyboard mark can
+    // open it while that panel is closed, where a modal would block the canvas
+    // without being visible or focusable.
+    // Show it for the dialog and close it again afterwards.
+    const panel = dialog.parentElement;
+    if (panel?.hidden && !dialog.open) {
+      panel.hidden = false;
+      document.getElementById("details")?.setAttribute("aria-pressed", "true");
+      dialog.addEventListener("close", () => {
+        panel.hidden = true;
+        document.getElementById("details")?.setAttribute("aria-pressed", "false");
+      }, { once: true });
+    }
     if (!dialog.open) dialog.showModal();
   }
   const footer = (...buttons) => {
@@ -115,19 +128,34 @@ function createControls(graph, send, report, reveal, sample) {
     // Editing endpoints supersedes any in-flight direct preview.
     if (wire && !direct) request++;
     const { sources, inputs } = graph.stageLink;
+    const { reusableVaryings } = require("./varyings");
     const from = make("select");
     const to = make("select");
+    const mode = make("select");
+    const modeLabel = make("h3", "Varying");
+    mode.setAttribute("aria-label", "Varying mode");
     const used = new Set(graph.nodes.filter(n => n.kind === "identifier").map(n => n.label));
-    const base = wire?.type === "float" ? "meshValue" : "meshUV";
+    const baseByType = { float: "meshValue", vec2: "meshUV", vec3: "meshVec3", vec4: "meshVec4" };
+    const base = baseByType[wire?.type] || "meshUV";
     let suggestion = base;
     for (let i = 2; used.has(suggestion); i++) suggestion = base + i;
     const name = field("Varying name", wire?.name ?? suggestion);
+    const nameLabel = make("h3", "Varying name");
     const error = make("p", "", "parameter-error");
     from.setAttribute("aria-label", "Vertex value");
     to.setAttribute("aria-label", "Pixel input");
     const accepted = new Set(inputs.map(input => input.ty));
     for (const { expression, ty } of sources) {
       if (accepted.has(ty)) from.add(new Option(expression + " · " + ty, expression));
+    }
+    function refreshReuse() {
+      const source = sources.find(s => s.expression === from.value);
+      const matches = source ? reusableVaryings(graph, source.expression, source.ty) : [];
+      mode.replaceChildren(new Option("Create new varying", ""));
+      for (const row of matches) mode.add(new Option("Reuse existing · " + row.name + " (" + row.reads.length + " read" + (row.reads.length === 1 ? "" : "s") + ")", row.name));
+      mode.hidden = modeLabel.hidden = matches.length === 0;
+      const reusing = matches.length > 0 && mode.value !== "";
+      name.hidden = nameLabel.hidden = reusing;
     }
     function chooseInput() {
       const source = sources.find(s => s.expression === from.value);
@@ -140,29 +168,114 @@ function createControls(graph, send, report, reveal, sample) {
         const location = "L" + (at.line + 1) + ":" + (at.character + 1);
         to.add(new Option(location + " · " + (local ? local + " = " : "") + value, target.id));
       }
+      refreshReuse();
     }
+    mode.onchange = () => {
+      name.hidden = nameLabel.hidden = mode.value !== "";
+    };
     from.onchange = chooseInput;
     if (wire) from.value = wire.expression;
     chooseInput();
     if (wire) to.value = wire.id;
     const preview = () => {
+      if (mode.value) {
+        const parameter = { kind: "manageVarying", varying: { kind: "reuse", varying: mode.value, input: to.value } };
+        const selection = wire && { expression: from.value, id: to.value, name: mode.value };
+        current = { title: "Reuse varying " + mode.value, parameter, wire: selection, destination: to.selectedOptions[0].text };
+        send("parameter", { id: to.value, parameter, request: ++request });
+        return;
+      }
       const parameter = { kind: "passVarying", name: name.value.trim(), from: from.value };
       const selection = wire && { expression: from.value, id: to.value, name: parameter.name };
-      current = { parameter, wire: selection, destination: to.selectedOptions[0].text };
+      current = { title: "Pass a value to the pixel shader", parameter, wire: selection, destination: to.selectedOptions[0].text };
       send("parameter", { id: to.value, parameter, request: ++request });
     };
     open("Pass a value to the pixel shader", make("h3", "Vertex value"), from,
-      make("h3", "Varying name"), name, make("h3", "Replace one pixel input"), to,
+      modeLabel, mode, nameLabel, name, make("h3", "Replace one pixel input"), to,
       error, footer(button("Preview", preview, true)));
     if (direct) {
       open("Pass a value to the pixel shader", make("p", "Checking stage connection…"), error,
         footer(button("Edit connection", () => passValue(wire))));
       preview();
-    } else if (wire) name.select();
+    } else if (wire && !name.hidden) name.select();
     else from.focus();
   }
+  function manageVarying(kind, row, extra = {}) {
+    if (!row) return;
+    const ty = row.types[0];
+    const error = make("p", "", "parameter-error");
+    if (kind === "rename") {
+      const name = field("Varying name", row.name);
+      const preview = () => {
+        const parameter = { kind: "manageVarying", varying: { kind: "rename", varying: row.name, name: name.value.trim() } };
+        current = { title: "Rename varying " + row.name, parameter, destination: "All " + row.reads.length + " read(s)" };
+        send("parameter", { parameter, request: ++request });
+      };
+      open("Rename varying " + row.name, name,
+        make("p", "Updates the declaration, vertex write(s) and " + row.reads.length + " pixel read(s). Shadowed locals and comments are preserved."),
+        error, footer(button("Preview", preview, true)));
+      name.select();
+      return;
+    }
+    if (kind === "changeProducer") {
+      const select = make("select");
+      select.setAttribute("aria-label", "Vertex producer");
+      for (const s of graph.stageLink?.sources || []) {
+        if (s.ty === ty && s.expression !== row.expression) select.add(new Option(s.expression + " · " + s.ty, s.expression));
+      }
+      if (!select.length) {
+        open("Change producer for " + row.name, make("p", "No other " + ty + " vertex values are available before this write."), footer());
+        return;
+      }
+      const preview = () => {
+        const parameter = { kind: "manageVarying", varying: { kind: "changeProducer", varying: row.name, from: select.value } };
+        current = { title: "Change producer for " + row.name, parameter, destination: "All " + row.reads.length + " read(s) stay connected" };
+        send("parameter", { parameter, request: ++request });
+      };
+      open("Change producer for " + row.name, make("h3", "New vertex value (" + ty + ")"), select,
+        make("p", "Existing pixel reads stay connected to " + row.name + "."),
+        error, footer(button("Preview", preview, true)));
+      select.focus();
+      return;
+    }
+    if (kind === "replaceRead") {
+      const fallback = { float: "0.0", vec2: "vec2(0.0)", vec3: "vec3(0.0)", vec4: "vec4(0.0)" }[ty] || "0.0";
+      const input = field("Replacement expression", fallback);
+      const hints = make("div", undefined, "controls");
+      const options = [fallback];
+      if (ty === "vec2") options.push("uv");
+      if (ty === "vec4") options.push("color");
+      for (const expr of options) {
+        if (expr !== fallback || options.length > 1) hints.append(button(expr, () => { input.value = expr; input.focus(); }));
+      }
+      const preview = () => {
+        const parameter = { kind: "manageVarying", varying: { kind: "replaceRead", varying: row.name, read: extra.read, text: input.value.trim() } };
+        current = { title: "Replace one pixel read", parameter, destination: "One read of " + row.name };
+        send("parameter", { parameter, request: ++request });
+      };
+      open("Replace one pixel read of " + row.name, make("h3", "Replacement (" + ty + ")"), input, hints,
+        make("p", row.reads.length > 1
+          ? "Only this read changes. The other " + (row.reads.length - 1) + " read(s) keep using " + row.name + "."
+          : "This is the last pixel read. You can remove the unused write and declaration afterward."),
+        error, footer(button("Preview", preview, true)));
+      input.select();
+      return;
+    }
+    if (kind === "remove") {
+      const parameter = { kind: "manageVarying", varying: { kind: "remove", varying: row.name } };
+      current = { title: "Remove unused varying " + row.name, parameter, destination: "Unused declaration and write", confirmLabel: "Remove varying" };
+      open("Remove unused varying " + row.name + "?", make("p", "Checking that no pixel reads remain…"), error, footer());
+      send("parameter", { parameter, request: ++request });
+    }
+  }
+  function addVertexStage() {
+    const parameter = { kind: "addVertexStage" };
+    current = { title: "Add vertex stage", parameter, destination: "Existing pixel stage unchanged", confirmLabel: "Add vertex stage" };
+    open("Add vertex stage", make("p", "Checking shader configuration…"), make("p", "", "parameter-error"), footer());
+    send("parameter", { parameter, request: ++request });
+  }
   function review(data) {
-    const apply = footer(button("Apply to GLSL", () => {
+    const apply = footer(button(current.confirmLabel || "Apply to GLSL", () => {
       close();
       send("confirmParameter", { token: data.token, documentVersion: data.documentVersion });
     }, true));
@@ -170,10 +283,13 @@ function createControls(graph, send, report, reveal, sample) {
       const { declaration, assignment, before, after } = data.stageChanges;
       const { wire } = current;
       if (wire) apply.insertBefore(button("Edit connection", () => passValue(wire)), apply.lastChild);
-      open("Pass a value to the pixel shader", make("h3", "Shared declaration"), make("pre", declaration),
+      open(current.title || "Pass a value to the pixel shader",
+        make("h3", "Shared declaration"), make("pre", declaration),
         make("h3", "Vertex · before return"), make("pre", assignment),
-        make("h3", "Pixel · " + current.destination), make("pre", before + " → " + after),
+        make("h3", "Pixel · " + (current.destination || "")), make("pre", before + " → " + after),
         apply);
+      // Replacing the dialog content drops focus. Keep keyboard review on the action.
+      apply.lastChild.focus();
       return;
     }
     const { title, node, parameter: { kind, name, ty }, label } = current;
@@ -350,7 +466,7 @@ function createControls(graph, send, report, reveal, sample) {
     function render() {
       const matches = filterGroups(groups, query);
       list.replaceChildren();
-      const varyings = require("./varyings").varyingGroup(graph, send, query, folded, passValue);
+      const varyings = require("./varyings").varyingGroup(graph, send, query, folded, passValue, manageVarying, addVertexStage, followStage, selectWire);
       if (varyings) list.append(varyings);
       for (const { id, title, rows } of matches) {
         const group = make("details");
@@ -406,7 +522,7 @@ function createControls(graph, send, report, reveal, sample) {
   tab.onclick = () => show(true);
   inspect.onclick = () => show(false);
   return {
-    show, edit, edits, passValue,
+    show, edit, edits, passValue, manageVarying, addVertexStage,
     revealVarying(site) {
       query = "";
       folded.delete("varyings");
@@ -427,7 +543,12 @@ function createControls(graph, send, report, reveal, sample) {
       const acknowledged = edits.refresh();
       const active = document.activeElement;
       const focused = body.contains(active);
-      if (!body.inert && focused && (!waiting || (!acknowledged && edits.pending))) return;
+      const typingField = focused && active.matches("input, textarea, select");
+      // Keep a field being typed into. A focused button must not keep stale
+      // actions after an outside edit, so redraw and restore its focus.
+      if (!body.inert && focused && ((typingField && !waiting) || (!acknowledged && edits.pending))) return;
+      const button = focused && !typingField && [...active.attributes]
+        .filter(a => a.name.startsWith("data-")).map(a => "[" + a.name + '="' + CSS.escape(a.value) + '"]').join("");
       const scroll = body.scrollTop;
       const searching = focused && active.type === "search";
       const component = acknowledged && focused && active.dataset.component;
@@ -436,6 +557,7 @@ function createControls(graph, send, report, reveal, sample) {
       body.inert = false;
       draw();
       body.scrollTop = scroll;
+      if (button) body.querySelector(button)?.focus({ preventScroll: true });
       if (!component && !searching) return;
       const field = body.querySelector(searching ? 'input[type="search"]' : '[data-component="' + component + '"]');
       if (!field) return;

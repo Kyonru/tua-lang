@@ -36,11 +36,27 @@ function stageWires(entries, edges, nodes, varyings, keep) {
     const uses = row.reads.map(i => byHandle.get(nodes[i].id));
     if (uses.some((edge, i) => !edge || edge.source !== nodes[row.reads[i]].id ||
       !byId.has(edge.target) || keep.has(row.reads[i]) || nodes[row.reads[i]].annotation)) continue;
-    for (const edge of uses) {
+    for (let i = 0; i < uses.length; i++) {
+      const edge = uses[i];
       remove.add(edge.source);
-      Object.assign(edge, { source: parameter?.id || rhs.source, sourceHandle: parameter ? channel : rhs.sourceHandle,
+      Object.assign(edge, {
+        source: parameter?.id || rhs.source,
+        sourceHandle: parameter ? channel : rhs.sourceHandle,
         type: "interpolated",
-        className: "stage-wire", label: row.name, interpolated: true });
+        className: "stage-wire",
+        label: row.name,
+        interpolated: true,
+        data: {
+          ...edge.data,
+          varying: row.name,
+          type: row.types?.[0],
+          write: row.writes[0],
+          read: row.reads[i],
+          declaration: row.declarations[0],
+          expression: row.expression,
+          readCount: row.reads.length,
+        },
+      });
       const port = byId.get(edge.target).ports.find(p => p.id === edge.targetHandle);
       if (port) port.connection = { source: "Interpolated · " + row.name, channel: row.name };
     }

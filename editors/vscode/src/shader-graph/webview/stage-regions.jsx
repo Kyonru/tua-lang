@@ -18,6 +18,8 @@ export function StageRegions({ regions, nodes, actions }) {
           aria-expanded={!folded} onClick={() => actions.foldStage(stage)}>{folded ? "▸" : "▾"}</button>}
         <strong>{title}</strong>
         {!compact && <><code>{name}()</code><span>{count} nodes</span></>}
+        {region.diagnosticCount > 0 && <span className="stage-diagnostics"
+          title={region.diagnosticCount + " validator diagnostic(s) in " + title}>! {region.diagnosticCount}</span>}
         <button aria-label={focused ? "Show both stages" : "Focus " + title}
           onClick={() => actions.openFunction(focused ? undefined : index)}>{focused ? "Both stages" : "Focus"}</button>
       </div>
@@ -32,6 +34,7 @@ export function StageWire({ id, label, data, sourceX, sourceY, targetX, targetY 
   const right = targetX - 24;
   const path = `M ${sourceX},${sourceY} H ${left} V ${y} H ${right} V ${targetY} H ${targetX}`;
   return <BaseEdge id={id} path={path} label={label} labelX={(left + right) / 2} labelY={y}
+    aria-label={"Interpolated varying " + label}
     labelStyle={{ fill: "var(--vscode-foreground)", fontSize: Math.min(30, Math.max(13, 11 / zoom)) }}
     labelBgStyle={{ fill: "var(--vscode-editor-background)" }} />;
 }

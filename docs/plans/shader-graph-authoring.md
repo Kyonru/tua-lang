@@ -509,6 +509,9 @@ export TUA_TEST_ASTRONAUT_OUTPUT="$out/astronaut.glsl"
 TUA_REAL_SERVER_SUITE=shader-authoring node editors/vscode/test/real-server/run.js
 node editors/vscode/test/shader-presets-love.js "$tua_bin"
 python3 -I editors/vscode/test/shader-package.py "$tua_bin" "$out/wave.glsl"
+TUA_REAL_SERVER_SUITE=shader-stages TUA_TEST_STAGE_OUTPUT="$out/stage-link.glsl" \
+  node editors/vscode/test/real-server/run.js
+python3 -I editors/vscode/test/shader-package.py "$tua_bin" "$out/stage-link.glsl"
 unset TUA_TEST_INSTALLED_EXTENSION TUA_TEST_SHADER_LOVE TUA_TEST_ASTRONAUT_OUTPUT
 make ci-check
 git diff --check
@@ -522,7 +525,7 @@ with the same test scripts. Keep VS Code in the foreground during typing.
 
 ## Future editor milestones
 
-M9 through M12 and M13A–M13C are implemented. M13D–M13F are proposed.
+M9 through M13 are implemented.
 The sources below describe the reference
 editors. Each checkbox describes a Tua adaptation and a test to run before
 marking it complete. Record the test name or installed build and evidence
@@ -687,7 +690,7 @@ for the first interaction in each milestone. Start with the unmodified file,
 connect `gradient` to `band` and reopen the saved shader without a layout file.
 The named wire should still identify its producer and destination.
 
-- [ ] **M13D · Manage existing stage wires.** Select the wire to inspect
+- [x] **M13D · Manage existing stage wires.** Select the wire to inspect
   its type, vertex write and pixel uses. Follow either endpoint even when
   its stage is folded. Offer to reuse an equivalent varying for a second
   consumer. Preview a rename, a change of producer or the replacement of
@@ -696,7 +699,10 @@ The named wire should still identify its producer and destination.
   hand-written or conditional code whenever ownership is uncertain.
   Test two consumers, shadowed names, comments, cancellation, stale text
   and exact undo in both splits.
-- [ ] **M13E · Build both stages from the palette.** Make the destination
+  Verified by `SHADER_STAGE_FOLDED`, `SHADER_STAGE_MANAGE_GUARDS` and
+  `SHADER_STAGE_MANAGE` in `shader-stages`, and `shader_graph::varyings::manage`
+  (shadowed reuse and rename, comments, exact replacement types, position routes).
+- [x] **M13E · Build both stages from the palette.** Make the destination
   stage clear when dropping a node, opening the wire picker or navigating
   by keyboard. Explain unavailable inputs and show where interpolation is
   needed. Start with a pixel-only shader and preview adding a standard
@@ -704,13 +710,42 @@ The named wire should still identify its producer and destination.
   Extend compatible wires to `vec3` and `vec4` with explicit component
   choices. Refuse implicit casts, reversed links and paths without a
   guaranteed write. Compare each new type with hand-written GLSL in LÖVE.
-- [ ] **M13F · Trace and qualify the complete workflow.** Let Code Preview
+  Verified by `SHADER_STAGE_BUILD`, `SHADER_STAGE_TYPES` and
+  `SHADER_STAGE_REJECT`, and `shader_graph::varyings::link`. The rebuilt sample
+  adds the vertex entry from the palette and passes `pos.xy` to `band`. The
+  sample's `gradient` local is still typed in GLSL because the graph cannot
+  yet declare a new vertex local from a draft.
+- [x] **M13F · Trace and qualify the complete workflow.** Let Code Preview
   show the vertex expression, shared declaration and receiving pixel read
   on a selected stage wire. Distinguish interpolation from recomputation.
   Surface validator diagnostics at the relevant endpoint and offer source
   navigation. Test multiple simultaneous links, keyboard-only editing,
   focused and folded stages, narrow splits and high contrast. Verify that
   a rejected drag leaves positions, selection and GLSL unchanged.
+  Verified by `SHADER_STAGE_KEYBOARD`, `SHADER_STAGE_TRACE`,
+  `SHADER_STAGE_DIAGNOSTICS`, `SHADER_STAGE_FOLDED`, `SHADER_STAGE_NARROW`,
+  `SHADER_STAGE_CONTRAST` and `SHADER_STAGE_REJECT`.
+
+M13 was qualified on macOS arm64 against the working tree on `0d67b9cb`
+(uncommitted), stock LÖVE and VS Code with the installed VSIX
+(`6eb03a78…5148f2`; server executable `2a075e34…bd9eb7f`). `shader-stages`
+passed in both development and installed modes. `shader-package.py` passed
+for `wave.glsl` and for the graph-saved stage link written through
+`TUA_TEST_STAGE_OUTPUT`, with and without `source = "."`: identical GLSL and
+package hashes across layout-only changes, no reload for a layout edit and
+exactly one reload for a saved GLSL edit.
+
+To recheck or try M13 from the repository root:
+
+```sh
+make shader-stages-test        # core edits, LSP contract, webview usability, playground
+make shader-stages-host-test LOVE=/path/to/love   # real VS Code walkthrough
+make shader-stages-playground  # open internal/shader-stages-playground for hand testing
+```
+
+The playground README lists each interaction to try. Run `tua watch` and
+`love build` in the playground to see saved graph edits reload. Rerun the
+script with `--reset` to restore its shaders.
 
 Extend `shader-stages` and its stock LÖVE pixel comparisons for each step.
 Repeat the installed VSIX checks with rapid edits, undo, redo and reopen.

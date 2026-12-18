@@ -165,18 +165,18 @@ function snippet(text) {
 }
 
 export function CodeCard({ data, isConnectable }) {
-  const { target, text, pinned, collapsed, actions, waiting, port, connected, blocked } = data;
-  const hasSource = !!target?.range && !waiting;
-  const canCopy = !!text && !waiting && !data.error;
+  const { target, text, pinned, collapsed, actions, waiting, port, connected, blocked, stagePreview } = data;
+  const hasSource = !!(stagePreview?.declaration || target?.range) && !waiting;
+  const canCopy = !!(stagePreview || text) && !waiting && !data.error;
   const enabled = isConnectable && !blocked;
   const from = useConnection(c => c.fromNode?.id);
   const output = useConnection(c => c.fromHandle?.id);
   const message = waiting ? "Updating…" : data.error || (target?.kind === "draft" ? "Connect an output to preview its GLSL"
     : pinned ? "Source unavailable" : "Connect an output or select a shader node");
-  return <section className="node code-card" data-glsl={port?.type} aria-label="Code Preview" tabIndex={0}>
+  return <section className="node code-card" data-glsl={stagePreview?.type || port?.type} aria-label="Code Preview" tabIndex={0}>
     <div className="code-header">
-      <strong>Code Preview</strong>
-      <span>{hasSource ? "L" + (target.range.start.line + 1) : "GLSL"}</span>
+      <strong>{stagePreview ? "Stage wire · " + stagePreview.name : "Code Preview"}</strong>
+      <span>{stagePreview ? stagePreview.type : hasSource ? "L" + (target.range.start.line + 1) : "GLSL"}</span>
       <button className="nodrag" disabled={!connected && !pinned && !hasSource}
         aria-pressed={pinned || connected} onClick={actions.pin}>{connected ? "Disconnect" : pinned ? "Unpin" : "Pin"}</button>
       <button className="nodrag" aria-label={collapsed ? "Expand preview" : "Collapse preview"}
@@ -188,7 +188,8 @@ export function CodeCard({ data, isConnectable }) {
       className={from && actions.valid(from, data.input, data.documentVersion, undefined, output) ? "compatible" : ""}
       {...socketProps(actions, data, "input", data.input, "Preview", port?.type || "any", enabled)} />
     <div className="code-ports">
-      <span>In</span><span>{port ? [port.label, port.type].filter(Boolean).join(" · ") : "Connect a value"}</span>
+      <span>In</span><span>{stagePreview ? "Interpolated · not recomputed per pixel"
+        : port ? [port.label, port.type].filter(Boolean).join(" · ") : "Connect a value"}</span>
       <button className="nodrag" title="Frame preview branch (F)" aria-keyshortcuts="F"
         disabled={!data.canFrame} onClick={actions.frame}>Frame branch</button>
       <span>Out</span>
@@ -196,7 +197,28 @@ export function CodeCard({ data, isConnectable }) {
     <Handle type="source" id="out" position={Position.Right} style={{ top: 53 }}
       isConnectable={enabled && !!port} isConnectableEnd={false}
       {...socketProps(actions, data, "output", "out", "Pass through", port?.type || "any", enabled && !!port)} />
-    {!collapsed && <>
+    {!collapsed && stagePreview && <div className="stage-preview nodrag nopan nowheel" tabIndex={0}>
+      {[["Vertex expression", stagePreview.write], ["Shared declaration", stagePreview.declaration], ["Pixel read" + (stagePreview.readCount > 1 ? " (1 of " + stagePreview.readCount + ")" : ""), stagePreview.read]].map(([label, part]) =>
+        part && <div key={label} className="stage-preview-part">
+          <div className="stage-preview-head">
+            <span>{label}</span>
+            <button onClick={() => actions.send("source", { id: part.id })}>L{part.line + 1}</button>
+          </div>
+          <pre>{snippet(part.text)}</pre>
+        </div>)}
+      {stagePreview.diagnostics?.length > 0 && <ul className="varying-diagnostics">
+        {stagePreview.diagnostics.map((d, i) => <li key={i}>
+          <strong>{d.label || "Validator"}</strong> {d.text}{" "}
+          <button onClick={() => actions.send("source", { id: d.node.id })}>L{d.line + 1}</button>
+        </li>)}
+      </ul>}
+      <div className="controls nodrag">
+        <button onClick={() => actions.send("copySnippet", { stageIds: [stagePreview.write?.id, stagePreview.declaration?.id, stagePreview.read?.id].filter(Boolean) })}>Copy Snippet</button>
+        <button disabled={!stagePreview.read} onClick={() => actions.send("source", { id: stagePreview.read.id })}>Open Source</button>
+        <button disabled={waiting} onClick={() => actions.send("copyGLSL")}>Copy GLSL</button>
+      </div>
+    </div>}
+    {!collapsed && !stagePreview && <>
       <pre className="nodrag nopan nowheel" tabIndex={0}>{canCopy ? snippet(text) : message}
         {canCopy && text.length > 8192 && "… (excerpt)"}</pre>
       <div className="controls nodrag">

@@ -159,15 +159,25 @@ the optional `.tuashader` layout and leave GLSL unchanged.
 
 On a two-stage shader, use **Focus** or the fold arrow on a Vertex or Pixel
 heading. Use **Both stages** to return to the complete canvas.
-Drag a compatible `float` or `vec2` output from Vertex to a Pixel input.
+Drag a compatible `float`, `vec2`, `vec3` or `vec4` output from Vertex to a Pixel input.
 Review the varying, assignment and replacement before applying them.
-The dashed wire shows the varying name. Use **Edit connection** to rename
+The dashed wire shows the varying name. Select it, or choose **Select wire**
+in **Controls → Varyings**, to inspect its type, vertex write and pixel uses,
+follow either endpoint even when its stage is folded, rename it, change its
+producer, replace a single read with a value of exactly the same type, or
+confirm removing an unused declaration and write. Equivalent varyings can be reused
+for additional pixel consumers. Use **Edit connection** to rename
 it before applying, or cancel to keep the original GLSL.
 In **Controls → Varyings**, follow a declaration, vertex write or pixel read
 to its exact GLSL range. Run **Tua: Open Shader Graph** on the name to return
 to that reference, even after an unsaved rename. Choose **Pass value…** to
-preview a `float` or `vec2` varying from a straight-line `position` to one
-matching input in `effect`. Apply or undo all three edits together.
+preview a `float`, `vec2`, `vec3` or `vec4` varying from a straight-line
+`position` to one matching input in `effect`. On a pixel-only shader, choose
+**Add vertex stage…** (or `vertexOutput` in the palette) to preview adding a
+standard `position()` entry before editing it. With a stage wire selected,
+**Code Preview** displays the vertex expression, shared declaration and pixel
+read labeled as interpolated rather than recomputed per pixel. Apply or undo
+all edits together.
 
 Click **Mark output** in an output’s connection menu and use Find to reach
 a distant input. Select the input to finish or press Escape to cancel.

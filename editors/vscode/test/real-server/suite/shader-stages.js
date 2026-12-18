@@ -242,6 +242,9 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     assert.equal(await fs.readFile(file, "utf8"), source);
     console.log("SHADER_STAGE_WIRE passed typed pointer drag, cancel, preview, apply and one undo/redo");
 
+    await require("./shader-stage-authoring")({ doc, run, has, click, frames, browser, drag, history, replace,
+      assertSplits, screenshot, setName, expected, love });
+
   } finally {
     browser.dispose();
     view.browser.dispose();

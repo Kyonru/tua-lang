@@ -1251,7 +1251,9 @@ async function exerciseControls(view, wave, original) {
     return [...document.querySelectorAll("#controls-body [data-group]")].map(g =>
       [g.dataset.group, g.open, [...g.querySelectorAll("section")].map(row => row.dataset.parameter)]);
   `);
+  // A pixel-only shader offers "Add vertex stage…" (a section without a parameter).
   assert.deepEqual(await groupState(), [
+    ["varyings", true, [null]],
     ["runtime", true, ["time"]],
     ["defaults", true, ["gain", "offset", "tint", "enabled"]],
     ["textures", true, ["noiseMap", "sprite"]],
@@ -1268,7 +1270,8 @@ async function exerciseControls(view, wave, original) {
   await filter("not-a-binding");
   assert.equal(await run("return document.querySelector('#controls-body p').textContent"), "No matching controls.");
   await filter("");
-  assert.equal((await groupState())[1][1], false, "clearing a search restores the collapsed group");
+  assert.equal((await groupState()).find(([group]) => group === "defaults")[1], false,
+    "clearing a search restores the collapsed group");
   await click("[data-group=defaults] summary");
   await filter("gain");
   await action(row("gain"), "Show 2 uses");

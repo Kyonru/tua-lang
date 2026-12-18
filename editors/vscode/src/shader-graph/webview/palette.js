@@ -94,7 +94,7 @@ function paletteGroups(helpers, filter, parameters = []) {
   return groups;
 }
 
-function createPalette(graph, getState, send, report, point, place, wireDrops, connectInput) {
+function createPalette(graph, getState, send, report, point, place, wireDrops, connectInput, addVertexStage) {
   const panel = document.getElementById("palette");
   const toggle = document.getElementById("show-palette");
   const search = document.getElementById("search-nodes");
@@ -143,6 +143,10 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       if (!output && key === "fragmentOutput" && !getState().sourceText?.trim()) {
         show(false);
         return send("startFragment", { documentVersion: version });
+      }
+      if (!output && key === "vertexOutput" && getState().canAddVertex && addVertexStage) {
+        show(false);
+        return addVertexStage();
       }
       if (!output) return report("Open a shader with a " + op.stage + " return value first.");
       show(false);
@@ -359,7 +363,20 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
 
   function clearInput() {
     drag?.highlight?.classList.remove("input-drop-target");
-    if (drag) drag.highlight = undefined;
+    drag?.stageHighlight?.classList.remove("stage-drop-target");
+    if (drag) drag.highlight = drag.stageHighlight = undefined;
+  }
+
+  function stageAt(event) {
+    const el = document.elementsFromPoint(event.clientX, event.clientY)
+      .find(item => item.matches?.(".stage-region[data-stage]"));
+    if (el) return { element: el, stage: el.dataset.stage };
+    const card = event.target.closest?.(".node[data-stage]");
+    if (card) return { element: undefined, stage: card.dataset.stage };
+  }
+
+  function stageLabel(stage) {
+    return stage === "vertex" ? "Vertex" : stage === "pixel" ? "Pixel" : undefined;
   }
 
   function endDrag() {
@@ -417,17 +434,38 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     if (input) {
       if (drag.wire) wireDrops.clear();
       event.dataTransfer.dropEffect = input.ports.length ? "copy" : "none";
-      if (!input.ports.length) return ghost.remove();
+      if (!input.ports.length) {
+        const dstStage = input.handle?.closest?.(".node")?.dataset.stage;
+        const srcStage = drag.source?.stage;
+        if (srcStage === "pixel" && dstStage === "vertex") {
+          return showGhost(event, "Reversed link · Pixel cannot feed Vertex");
+        }
+        return ghost.remove();
+      }
       drag.highlight = input.handle;
       input.handle.classList.add("input-drop-target");
+      const dstStage = stageLabel(input.handle.closest?.(".node")?.dataset.stage);
       const action = input.ports.length > 1 ? "Choose output · " : "Connect ";
-      return showGhost(event, action + drag.name + " → " + input.handle.getAttribute("aria-label").split(" · ")[0]);
+      return showGhost(event, action + drag.name + " → " + input.handle.getAttribute("aria-label").split(" · ")[0]
+        + (dstStage ? " · " + dstStage : ""));
     }
+    const targetStage = stageAt(event);
+    const op = operations.get(drag.key);
+    const wrongStage = targetStage && op?.stage && op.stage !== "any" && op.stage !== targetStage.stage;
     const wire = drag.wire && wireDrops.move(event);
-    const free = wire || onPane(event) && (canPlace(drag.key) || drag.key.startsWith("call:"));
-    event.dataTransfer.dropEffect = event.target.closest(".drop-ready") || free ? "copy" : "none";
-    if (free && !wire) showGhost(event, "+ " + drag.name);
-    else ghost.remove();
+    const free = !wrongStage && (wire || onPane(event) && (canPlace(drag.key) || drag.key.startsWith("call:")));
+    event.dataTransfer.dropEffect = !wrongStage && (event.target.closest(".drop-ready") || free) ? "copy" : "none";
+    if (wrongStage) {
+      return showGhost(event, drag.name + " requires the " + stageLabel(op.stage) + " stage");
+    }
+    if (free && !wire) {
+      if (targetStage?.element) {
+        drag.stageHighlight = targetStage.element;
+        targetStage.element.classList.add("stage-drop-target");
+      }
+      const label = stageLabel(targetStage?.stage);
+      showGhost(event, "+ " + drag.name + (label ? " · " + label : ""));
+    } else ghost.remove();
   }
   graph.addEventListener("drop", event => {
     if (!drag) return;
@@ -444,8 +482,13 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       return;
     }
     const placeNormally = valid && (!drag.wire || wireDrops.finish(event) === "move");
+    const targetStage = stageAt(event);
+    const op = operations.get(key);
     endDrag();
     if (!placeNormally) return;
+    if (targetStage && op?.stage && op.stage !== "any" && op.stage !== targetStage.stage) {
+      return report(op.title + " requires the " + stageLabel(op.stage) + " stage.");
+    }
     if (onPane(event) && key.startsWith("call:")) return use(key, undefined, version);
     if (onPane(event) && canPlace(key)) {
       place(key, point(event.clientX, event.clientY), version);

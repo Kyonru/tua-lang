@@ -1070,18 +1070,32 @@ The snapshot's `varyings` list groups names and candidate types with
 `declarations`, vertex `writes`, pixel `reads` and `unresolved` references.
 Each entry in those arrays indexes `nodes` in this snapshot only. `engine`
 identifies LÖVE values and `conditional` flags preprocessor-dependent sites.
+When `route` is present, `expression` carries the exact RHS text of the
+single direct vertex assignment. A direct write of an offered position
+component, such as `pos.xy`, routes to the position parameter and that
+component's `channel`.
 
 For shaders with both stages, `stageLink` provides vertex `sources` and
-pixel `inputs` (snapshot node indices) or a refusal `reason`. Each source
-includes its `expression`, `ty`, `channel` and optional producer `node` index.
-Match both endpoints in the same snapshot. A varying's optional `route`
-pairs the producer index and channel for a traceable direct write. Keep
-explicit nodes when the route or a visible endpoint is missing. To preview,
-send `tua/shaderGraphEdit` with `action: "passVarying"`, the offered
-expression as `from`, the destination node ID as `node` and a fresh
-varying `name`. The server checks the choices again and returns one patch
-with `stageChanges` containing `declaration`, `assignment`, `before` and
-`after`. Apply only after confirmation on the same document version.
+pixel `inputs` (snapshot node indices) or a refusal `reason`. Supported types
+are `float`, `vec2`, `vec3` and `vec4` with explicit channels (`x`, `y`, `z`,
+`r`, `g`, `b`, `a`, `xy`, `rgb`). Each source includes its `expression`,
+`ty`, `channel` and optional producer `node` index. Match both endpoints in
+the same snapshot. A varying's optional `route` pairs the producer index and
+channel for a traceable direct write. Keep explicit nodes when the route or a
+visible endpoint is missing. To preview, send `tua/shaderGraphEdit` with
+`action: "passVarying"`, the offered expression as `from`, the destination
+node ID as `node` and a fresh varying `name`. To rename, change producer,
+replace one read, reuse an equivalent varying or remove an unused varying,
+send `action: "manageVarying"` with a typed `varying` payload (`rename`,
+`changeProducer`, `replaceRead`, `reuse`, or `remove`). `replaceRead` accepts
+only a float literal, a vector constructor, or a visible name with an optional
+swizzle whose type equals the varying's type. For pixel-only
+shaders (unguarded or single `#ifdef PIXEL`), the snapshot sets
+`canAddVertex: true` and `action: "addVertexStage"` previews inserting a
+standard `position()` entry. The server checks every choice again and returns
+one patch with `stageChanges` containing `declaration`, `assignment`,
+`before` and `after`. Apply only after confirmation on the same document
+version.
 
 A catalog entry’s `replacements` lists operation IDs with a complete
 positional input mapping and the same output IDs and types. Pass one in

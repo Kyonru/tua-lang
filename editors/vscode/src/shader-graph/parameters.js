@@ -61,18 +61,24 @@ async function parameterMessage(controller, panel, state, node, message) {
   }
   const params = controller.params(documentVersion);
   const passing = parameter.kind === "passVarying";
+  const managing = parameter.kind === "manageVarying";
+  const addingVertex = parameter.kind === "addVertexStage";
+  const stageOp = passing || managing || addingVertex;
   const action = passing ? { action: "passVarying", from: parameter.from, name: parameter.name }
-    : { action: "parameter", parameter };
+    : managing ? { action: "manageVarying", varying: parameter.varying }
+      : addingVertex ? { action: "addVertexStage" }
+        : { action: "parameter", parameter };
   const patch = await client.sendRequest("tua/shaderGraphEdit", { ...params, node: node?.id, ...action });
   if (!current() || patch.documentVersion !== documentVersion) return;
-  const consumers = !passing && node?.uniform?.name;
+  const consumers = !stageOp && node?.uniform?.name;
   const sites = consumers && ["rename", "demote"].includes(parameter.kind)
     ? (await client.sendRequest("tua/shaderGraph", { ...params, consumers })).sites : [];
   if (!current()) return;
   Object.assign(request, { token: randomBytes(12).toString("hex"), patch, client,
-    binding: passing || parameter.kind === "demote" ? undefined : parameter.name });
+    binding: stageOp || parameter.kind === "demote" ? undefined : parameter.name });
   controller.post(panel, { type: "parameterPreview", documentVersion, token: request.token,
-    ...(passing ? { stageChanges: patch.stageChanges } : { oldText: patch.oldText, newText: patch.newText, sites }),
+    ...(stageOp ? { stageChanges: patch.stageChanges, oldText: patch.oldText, newText: patch.newText }
+      : { oldText: patch.oldText, newText: patch.newText, sites }),
     request: message.request });
 }
 

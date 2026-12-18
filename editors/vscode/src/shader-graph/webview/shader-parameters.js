@@ -13,7 +13,8 @@ function uniformOutput(uniform) {
 function parameterOutputs(node) {
   const ports = sourceOutputs(node);
   if (node.kind === "parameter_declaration" && node.socket?.stage !== "helper") {
-    return ports.filter(port => port.id === "out" || port.type === "float");
+    return ports.filter(port => port.id === "out" || port.type === "float"
+      || (node.socket?.stage === "vertex" && port.id === "rgb"));
   }
   return ports.slice(0, 1);
 }

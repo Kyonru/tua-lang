@@ -323,6 +323,7 @@ class ShaderGraphDocument {
         values: snapshot.controls || [],
         varyings: snapshot.varyings || [],
         stageLink: snapshot.stageLink,
+        canAddVertex: !!snapshot.canAddVertex,
         incomplete: snapshot.incomplete,
         truncated: snapshot.truncated,
         layout: this.layout,
@@ -633,8 +634,12 @@ class ShaderGraphDocument {
       this.post(panel, { type: "status", text: "Raw errors copied" });
       return;
     }
-    if (message.type === "copyGLSL" || (node && message.type === "copySnippet")) {
-      const text = message.type === "copyGLSL" ? this.document.getText() : this.document.getText(vscodeRange(node.range));
+    if (message.type === "copyGLSL" || (node && message.type === "copySnippet") || (Array.isArray(message.stageIds) && message.type === "copySnippet")) {
+      const text = message.type === "copyGLSL" ? this.document.getText()
+        : Array.isArray(message.stageIds)
+          ? message.stageIds.slice(0, 3).map(id => this.currentNodes.find(n => n.id === id))
+            .filter(Boolean).map(n => this.document.getText(vscodeRange(n.range))).join("\n")
+          : this.document.getText(vscodeRange(node.range));
       await vscode.env.clipboard.writeText(text);
       this.post(panel, { type: "status", text: message.type === "copyGLSL" ? "GLSL copied" : "Snippet copied" });
       return;

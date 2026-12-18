@@ -587,6 +587,25 @@ extension-smoke: extension-install extension-open-example ## Install the extensi
 .PHONY: extension-smoke-features
 extension-smoke-features: extension-install extension-open-features ## Install the extension and open examples/features.
 
+.PHONY: shader-stages-test shader-stages-host-test shader-stages-playground
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
+shader-stages-test: luau-native
+shader-stages-test: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
+endif
+shader-stages-test: ## Run the fast Shader Graph stage wire checks: core edits, LSP contract and webview usability.
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-core --lib shader_graph::varyings
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-lsp --lib shader_graph_stage_wire
+	node --test $(VSCODE_DIR)/test/unit/shader-stages.test.js $(VSCODE_DIR)/test/unit/shader-stage-usability.test.js \
+		$(VSCODE_DIR)/test/unit/shader-stages-playground.test.js
+
+shader-stages-host-test: extension-deps extension-server ## Walk through stage wires in real VS Code; LÖVE comparisons run when LOVE is installed.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	TUA_LOVE_BIN="$$(command -v $(LOVE) || true)" TUA_REAL_SERVER_SUITE=shader-stages node $(VSCODE_DIR)/test/real-server/run.js
+
+shader-stages-playground: extension-deps extension-server ## Open a stage wire playground (internal/) in a VS Code development window.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	CODE="$(CODE)" node $(VSCODE_DIR)/scripts/shader-stages-playground.js --open
+
 .PHONY: native-replay-tool-test
 native-replay-tool-test: ## Check the opt-in native replay tool without a graphics host.
 	PYTHONPATH=scripts python3 -m unittest scripts/love_replay_test.py

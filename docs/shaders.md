@@ -361,12 +361,45 @@ edit. Undo once to remove all three changes. Editing the text invalidates
 an open preview.
 
 LÖVE interpolates the vertex result over each triangle. The calculation
-stays in `position`. The picker offers initialized `float` and `vec2` locals
-and the position parameter's X, Y and XY components. You can also drag
-X or Y from a `vec2` local to a scalar input such as `blue`. A later write to
-the local can change its value before the vertex return, so Tua excludes it.
-The picker lists matching
-pixel literals, names and simple swizzles by line and column. The shader
+stays in `position`. The picker offers initialized `float`, `vec2`, `vec3`
+and `vec4` locals, explicit vector channels (`x`, `y`, `z`, `r`, `g`, `b`,
+`a`, `rgb`), and the position parameter's whole value and components. You can
+also drag a component such as X or Y from a `vec2` local to a scalar input
+such as `blue`. A later write to the local can change its value before the
+vertex return, so Tua excludes it. Pixel inputs include matching literals,
+names, simple swizzles, and numeric vector constructors (`vec2`, `vec3`,
+`vec4`). Implicit casts and reversed Pixel → Vertex links are refused.
+
+Select a dashed stage wire, or choose **Select wire** on its varying in
+**Controls → Varyings**, to inspect its type, vertex write, and pixel uses
+in the Inspector. Folding a stage keeps the wire in the Inspector. **Follow**
+jumps to the producer or consumer even when its stage is folded (unfolding
+that stage automatically). From the Inspector or **Controls → Varyings**,
+preview a **Rename**, a **Change producer**, or **Replace…** on a single
+pixel read while keeping other reads intact. A replacement must be a float
+literal, a `vec2`/`vec3`/`vec4` constructor, or a name visible at that read,
+optionally swizzled, with exactly the varying's type.
+When passing a vertex value that already has an equivalent varying, **Pass
+value…** offers to **Reuse existing** for the second consumer (refusing
+shadowed destinations). **Remove…** stays disabled until zero pixel reads
+remain, then asks for confirmation before deleting the unused write and
+declaration. Hand-written or conditional varyings remain read-only for GLSL
+editing. A direct write of the position parameter or one of its offered
+components, such as `meshUV = pos.xy;`, is a traceable producer as well.
+
+Every stage edit can be made from the keyboard. Press Enter on a vertex
+output handle and choose **Mark output**, then press Space on a pixel input.
+The review opens the side panel when it is closed and keeps focus on its
+**Apply** button.
+
+On a pixel-only shader (unguarded or inside `#ifdef PIXEL`), choose
+**Controls → Varyings → Add vertex stage…** (or click `vertexOutput` in the
+palette) to preview inserting a standard `position()` entry before editing
+it. With a stage wire selected, **Code Preview** shows the vertex expression,
+shared declaration, and receiving pixel read labeled as interpolated (not
+recomputed per pixel), along with any validator diagnostics and line links.
+
+The shader
 needs a standard `position` with one straight-line path to a final return
 and a four-argument `effect`. Either entry can be enclosed in its own
 `#ifdef VERTEX` or `#ifdef PIXEL` guard. Use GLSL for other control flow,

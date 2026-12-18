@@ -129,3 +129,70 @@
   stroke-dasharray: 7 4;
   vector-effect: non-scaling-stroke;
 }
+.stage-region.stage-drop-target {
+  border-color: var(--vscode-focusBorder);
+  border-width: 2px;
+  background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
+}
+.stage-diagnostics {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vscode-inputValidation-errorBackground, var(--vscode-errorForeground));
+  color: var(--vscode-errorForeground);
+  border: 1px solid var(--vscode-errorForeground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.stage-picker-hint {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+.stage-wire-badge {
+  color: var(--vscode-textLink-foreground);
+  font-weight: 500;
+}
+.inspect-stage-wire > h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.varying-actions { margin-top: 4px; }
+.varying-diagnostics {
+  margin: 4px 0;
+  padding-left: 16px;
+  color: var(--vscode-errorForeground);
+  font-size: 11px;
+}
+.varying-diagnostics button { padding: 1px 5px; font-size: 11px; }
+.stage-preview {
+  display: grid;
+  gap: 6px;
+  max-height: 150px;
+  overflow: auto;
+  font-size: 11px;
+}
+.stage-preview-part {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: var(--vscode-textCodeBlock-background);
+}
+.stage-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.stage-preview-head button { padding: 1px 4px; font-size: 10px; }
+.stage-preview pre { margin: 2px 0 0; font-size: 11px; white-space: pre-wrap; }
+@media (forced-colors: active) {
+  .stage-region { border: 2px solid CanvasText; }
+  .stage-region.stage-drop-target { border-color: Highlight; }
+  #graph .stage-wire .react-flow__edge-path { stroke: CanvasText; stroke-width: 2.5; }
+  #graph .stage-wire.picked-wire .react-flow__edge-path { stroke: Highlight; stroke-width: 4; }
+  .stage-diagnostics { border: 1px solid Highlight; color: CanvasText; background: Canvas; }
+}

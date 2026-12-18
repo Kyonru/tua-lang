@@ -176,7 +176,19 @@ function createMenu() {
       const input = direction === "input" && index.inputs.get(id);
       const output = direction === "output" && index.outputs.get(owner + ":" + id);
       if (!input && !output) return;
-      open(title);
+      const activeStage = (input || output).stage;
+      const stageName = activeStage === "vertex" ? "Vertex stage" : activeStage === "pixel" ? "Pixel stage" : undefined;
+      open(stageName ? title + " · " + stageName : title);
+      const note = stageName === "Vertex stage" && output
+        ? "Vertex values must be interpolated through a varying to reach Pixel. Choose Pass to Pixel below."
+        : stageName === "Pixel stage" && input
+          ? "Vertex values require interpolation (Pass to Pixel). Pixel outputs cannot feed Vertex."
+          : undefined;
+      if (note) {
+        const hintEl = element("small", note);
+        hintEl.className = "stage-picker-hint";
+        dialog.append(hintEl);
+      }
       const query = element("input", "");
       query.placeholder = anchor ? "Search compatible nodes…" : output ? "Search to see all compatible inputs…" : "Find a port or operation…";
       query.setAttribute("aria-label", anchor ? "Find a compatible node" : "Find a connection");
@@ -190,16 +202,23 @@ function createMenu() {
         } else rows.push(element("p", "Choose a replacement binding to disconnect."));
       }
       const bridges = [];
+      let blockedCrossStage = 0;
       for (const candidate of anchor ? [] : (input ? index.outputs : index.inputs).values()) {
         const a = output || candidate;
         const b = input || candidate;
         const use = kind => connect(a.owner, b.id, a.preview ? "out" : a.port.id, kind);
         if (compatible(a, b)) rows.push(button((a.vertexValue && b.pixelInput ? "Pass to Pixel · " : "Connect · ") + candidate.name, () => use()));
+        else if (a.stage === "vertex" && b.stage === "pixel" && a.port.type === b.type && !a.vertexValue) blockedCrossStage++;
         if (compatible(a, b, true)) {
           for (const [kind, label] of recipes(a.port.type, b.type, b.stage)) {
             bridges.push(button(label + " · " + candidate.name + "…", () => use(kind)));
           }
         }
+      }
+      if (blockedCrossStage > 0) {
+        const info = element("small", blockedCrossStage + " cross-stage port(s) unavailable · interpolation needs a straight-line position() write and matching type.");
+        info.className = "stage-picker-hint";
+        dialog.append(info);
       }
       rows.push(...bridges);
       if (input && !input.preview && input.node.floatOwner != null) {

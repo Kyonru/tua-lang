@@ -134,11 +134,78 @@ function revealBinding(node) {
   requestAnimationFrame(() => canvas.center(node.id));
 }
 
+function followStageNode(index) {
+  const site = controls.nodes[index];
+  if (!site) return;
+  const owner = site.socket?.owner ?? controls.nodes.findIndex(n => n.function && site.start >= n.start && site.start < n.end);
+  const fn = controls.nodes[owner]?.function;
+  const stage = fn?.name === "position" ? "vertex" : fn?.name === "effect" ? "pixel" : undefined;
+  if (stage) controls.foldedStages.delete(stage);
+  if (controls.scope != null && controls.scope !== owner) scopeKey = undefined;
+  controls.syntax = false;
+  document.getElementById("syntax").setAttribute("aria-pressed", "false");
+  render(site.start);
+  const target = entries.find(e => e.node.start <= site.start && site.start < e.node.end)?.node || site;
+  if (visible.includes(target)) {
+    select(target, false);
+    canvas.select(target.id, false);
+    requestAnimationFrame(() => canvas.center(target.id));
+  }
+}
+
+function pickEdge(wire, element) {
+  choose([]);
+  selectedEdge = wire;
+  send("selectionChanged", { selection: ++selectionRevision });
+  element?.classList.add("picked-wire");
+  if (wire.interpolated) {
+    showInspector(true);
+    parameters.show(false);
+    renderInspector();
+    canvas.refreshPreview();
+    report("Stage wire selected · " + (wire.data?.varying || wire.label) + " · Inspect varying, follow endpoints or open Code Preview");
+  } else {
+    report(wire.data?.key ? "Wire selected · B bend · R reroute · F frame · Delete disconnect" : "Wire selected · F to frame · Delete to disconnect");
+  }
+}
+
+// A folded stage hides the wire but not the varying. Keep inspecting it so
+// either endpoint can still be followed.
+function keepStageWire(wire) {
+  const same = [...displayedEdges.values()].find(edge => edge.interpolated
+    && edge.data?.varying === wire.data?.varying && edge.data?.read === wire.data?.read);
+  if (same) return pickEdge(same, graph.querySelector('.react-flow__edge[data-id="' + CSS.escape(same.id) + '"]'));
+  choose([]);
+  selectedEdge = wire;
+  showInspector(true);
+  parameters.show(false);
+  renderInspector();
+  report("Stage wire " + (wire.data?.varying || wire.label) + " · stage folded · Follow reveals either endpoint");
+}
+
+// Keyboard and Controls path to a stage wire. Both stages must be visible to
+// draw it, so unfold them first without changing any card position.
+function selectStageWire(name, read) {
+  if (pending) return;
+  const find = () => [...displayedEdges.values()].find(edge => edge.interpolated && edge.data?.varying === name
+    && (read == null || edge.data.read === read));
+  if (!find() && (controls.foldedStages.size || controls.scope != null)) {
+    controls.foldedStages.clear();
+    if (controls.scope != null) openFunction(undefined);
+    else render(undefined, false, undefined, true);
+  }
+  const wire = find();
+  if (!wire) return report("Stage wire " + name + " is not drawn. Use its Controls actions instead.");
+  graph.querySelector(".picked-wire")?.classList.remove("picked-wire");
+  pickEdge(wire, graph.querySelector('.react-flow__edge[data-id="' + CSS.escape(wire.id) + '"]'));
+  requestAnimationFrame(() => canvas.center(wire.target));
+}
+
 const parameters = require("./controls").createControls(controls, send, report, revealBinding, node => {
   const point = canvas.beside(node.id) || canvas.point();
   if (point && !pending) send("place", { ...point, operation: "sampleTexture", epoch: controls.epoch,
     attach: { from: node.id, output: "out", input: "texture" } });
-});
+}, followStageNode, selectStageWire);
 const { createSubgraphs, breadcrumbs } = require("./subgraphs");
 const subgraphs = createSubgraphs(() => ({ ...controls, selection, selectionRevision, pending }), send, report);
 const path = breadcrumbs(controls, (parent, call) => {
@@ -204,7 +271,7 @@ const wireDrops = wireDrop(graph, () => {
 
 const palette = require("./palette").createPalette(graph,
   () => ({ ...controls, selected, pending, selection, subgraphs, sockets }), send, report,
-  (x, y) => canvas.point(x, y), place, wireDrops, connectInput);
+  (x, y) => canvas.point(x, y), place, wireDrops, connectInput, () => parameters.addVertexStage());
 
 function connectInput(item, id, ports, current) {
   function apply(port) {
@@ -318,8 +385,13 @@ function withPreview(model) {
     send("previewChain", { from: source.node.id, output: source.port.id, epoch, request: tap.request });
   }
   const target = tap ? source?.node : code.pin ? resolvePin(code.pin, nodes) : selected;
+  const stageWire = !tap && !code.pin && selectedEdge?.interpolated ? selectedEdge : undefined;
+  let stagePreview;
+  if (stageWire && !blocked) {
+    stagePreview = require("./varyings").stagePreview(controls, stageWire);
+  }
   const width = 336;
-  const height = code.collapsed ? 72 : 204;
+  const height = code.collapsed ? 72 : stagePreview ? 286 : 204;
   const card = {
     id: previewId, type: "code", position: code.position, width, height,
     measured: { width, height }, draggable: true, zIndex: 20,
@@ -328,7 +400,7 @@ function withPreview(model) {
       { id: "out", type: "source", position: "right", x: width - 7, y: 46, width: 14, height: 14 },
     ],
     data: {
-      category: "Source", target, pinned: !!code.pin, collapsed: code.collapsed, documentVersion,
+      category: "Source", target, pinned: !!code.pin, collapsed: code.collapsed, documentVersion, stagePreview,
       canFrame: !blocked && !!target && (tap ? !tap.error : model.nodes.some(node => node.id === target.id)),
       connected: !!tap, port: source?.port, blocked, input: previewInput, id: previewId,
       waiting: pending || (source && !tap.text && !tap.error),
@@ -337,9 +409,10 @@ function withPreview(model) {
       actions: {
         frame: () => canvas.frameBranch(true),
         portMenu, disconnect, valid: validConnection,
+        // A stage wire preview copies its three source statements together.
         send: (type, node) => type === "copySnippet" && tap
           ? send("copyChain", { request: tap.request, documentVersion })
-          : send(type, { id: node?.id, documentVersion }),
+          : send(type, { id: node?.id, stageIds: node?.stageIds, documentVersion }),
         pin() {
           if (tap) return disconnect(previewInput);
           code.pin = code.pin ? undefined : target;
@@ -490,6 +563,10 @@ function keyboard(event, node, index) {
     if (event.shiftKey) choose([...selection].filter(id => id !== target.id).concat(target.id));
     else select(target);
     previousHop = node.id;
+    // Name the destination stage whenever keyboard navigation crosses it.
+    const stageOf = item => entries.find(entry => entry.node === item)?.stage;
+    const to = stageOf(target);
+    if (to && to !== stageOf(node)) report((to === "vertex" ? "Vertex" : "Pixel") + " stage · " + target.label);
   }
 }
 
@@ -628,6 +705,20 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
 }
 
 function renderInspector() {
+  if (selectedEdge?.interpolated) {
+    const body = document.getElementById("inspector-body");
+    const section = require("./varyings").stageWireSection(selectedEdge, controls, {
+      send: (type, extra) => send(type, { documentVersion: controls.documentVersion, ...extra }),
+      manage: (kind, row, extra) => parameters.manageVarying(kind, row, extra),
+      follow: followStageNode,
+      previewWire: () => showCode(undefined),
+    });
+    if (section) {
+      body.dataset.node = "stage-wire:" + (selectedEdge.data?.varying || selectedEdge.label);
+      body.replaceChildren(section);
+      return;
+    }
+  }
   const entry = entries.find(item => item.node === selected);
   const documentVersion = controls.documentVersion;
   drawInspector(entry, controls, draft, pending, {
@@ -713,7 +804,11 @@ function portMenu(owner, direction, id, title, anchor) {
   if (marked && direction === "input") {
     const { owner, port, version, epoch } = marked;
     if (!validConnection(owner, id, version, epoch, port)) {
-      report("That input cannot accept the marked output. Choose another input or press Escape.");
+      const src = sockets.outputs.get(owner + ":" + (port || "out"));
+      const dst = sockets.inputs.get(id);
+      report(src?.stage === "pixel" && dst?.stage === "vertex"
+        ? "Reversed link · Pixel outputs cannot feed the Vertex stage."
+        : "That input cannot accept the marked output. Choose another input or press Escape.");
       return;
     }
     return connect(owner, id, port);
@@ -761,12 +856,14 @@ const canvas = createCanvas(graph, {
   select, choose, click, keyboard, labelFor, openFunction, groupMove, editFrame,
   foldStage(stage) {
     if (pending) return;
+    const wire = selectedEdge?.interpolated ? selectedEdge : undefined;
     const folded = controls.foldedStages;
     if (folded.has(stage)) folded.delete(stage);
     else folded.add(stage);
     clearMark();
     canvas.endIsolation(false);
     render();
+    if (wire) keepStageWire(wire);
   },
   selected: id => selection.has(id),
   selectedWire: () => selectedEdge, bend,
@@ -811,13 +908,7 @@ const canvas = createCanvas(graph, {
   valid: validConnection,
   epoch: () => controls.epoch,
   portMenu, disconnect, createFromWire,
-  edge(wire, element) {
-    choose([]);
-    selectedEdge = wire;
-    send("selectionChanged", { selection: ++selectionRevision });
-    element?.classList.add("picked-wire");
-    report(wire.data?.key ? "Wire selected · B bend · R reroute · F frame · Delete disconnect" : "Wire selected · F to frame · Delete to disconnect");
-  },
+  edge: pickEdge,
   connect(from, id, version, epoch, output) {
     if (validConnection(from, id, version, epoch, output)) connect(from, id, output);
   },
@@ -938,6 +1029,13 @@ function command(key) {
   const type = { c: "copy", v: "paste", d: "duplicate", x: "cut", delete: "remove", backspace: "remove" }[key];
   if (!type || pending) return false;
   if (selectedEdge && type === "remove") {
+    if (selectedEdge.interpolated) {
+      const row = (controls.varyings || []).find(v => v.name === (selectedEdge.data?.varying || selectedEdge.label));
+      const readNode = selectedEdge.data?.read != null && controls.nodes[selectedEdge.data.read];
+      if (row && readNode) parameters.manageVarying("replaceRead", row, { read: readNode.id });
+      else if (row && !row.reads.length) parameters.manageVarying("remove", row);
+      return true;
+    }
     disconnect(selectedEdge.targetHandle);
     return true;
   }

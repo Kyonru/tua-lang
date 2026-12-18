@@ -74,7 +74,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     style={{ "--accent": palette[category] }} data-glsl={type} data-node={node.id} data-kind={node.kind}
     data-stage={data.stage} data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
     data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
-    aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
+    aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (data.stage ? ", " + data.stage + " stage" : "") + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
     title={node.diagnostics?.map(d => [d.label, d.text].filter(Boolean).join("\n")).join("\n") || node.label}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
