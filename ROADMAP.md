@@ -170,6 +170,9 @@ results.
   subgraphs and verify the behavior of each preset against Feather Studio.
   Track Feather workflows, nodes and presets in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
+- Follow the [Shader Graph preview plan](docs/plans/shader-graph-preview.md)
+  to add opt-in node previews, a Preview tab, sprite scenes and manual test sets
+  rendered locally with WebGL. This is planned work, not released support.
 
 ### Connect Terminal Agents To Live Editor Debugging
 

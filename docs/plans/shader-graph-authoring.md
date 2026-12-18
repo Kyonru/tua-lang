@@ -755,8 +755,9 @@ Record the tested revision, commands and results before checking each box.
 
 ## Separate follow-ups
 
-W39–W42 and `Preview` require a separate decision on local rendering, material
-settings, pairing and live game controls. W44 covers Feather interchange.
+The [Shader Graph preview plan](shader-graph-preview.md) proposes W39, W40
+and `Preview` as M14. W41 and W42 still require a separate decision on pairing
+and live game controls. W44 covers Feather interchange.
 W45 concerns a standalone shader bundle, distinct from existing game packaging.
 W46 covers automation. Preserve Tua’s read-only API and MCP boundaries.
 Texture generation and uploads from W27 also remain outside the authoring
