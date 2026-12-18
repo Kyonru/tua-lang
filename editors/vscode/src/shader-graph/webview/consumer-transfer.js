@@ -60,7 +60,7 @@ function transferDialog({ draft, inputs, choices, name, output }, { element, but
         inputs: inputs.filter((_, i) => boxes[i].checked).map(input => input.id) },
     });
   });
-  confirm.className = "confirm-transfer";
+  confirm.className = "confirm-transfer primary";
   function refresh() {
     const choice = choices[select.selectedIndex];
     const count = boxes.filter(box => box.checked).length;

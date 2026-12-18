@@ -159,7 +159,7 @@ class ShaderGraphDocument {
       + modes + palette + toast + '</div>'
       + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
       + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'
-      + '<button value="cancel" autofocus>Cancel</button> <button value="clear">Clear shader</button></form></dialog>'
+      + '<div class="controls"><button value="cancel" autofocus>Cancel</button><button value="clear">Clear shader</button></div></form></dialog>'
       + '<dialog id="extract"><form method="dialog"><h2>Create subgraph</h2>'
       + '<label>Function name<input name="symbol" required pattern="tua[A-Za-z0-9]+" maxlength="64"></label>'
       + '<p>Use a unique name starting with tua. The selected expression becomes a float function with one input and one output.</p>'

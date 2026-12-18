@@ -2,11 +2,8 @@
   width: min(92vw, 620px);
   max-width: 92vw;
   max-height: 88vh;
-  padding: 18px;
-  border-radius: 8px;
-  box-shadow: 0 8px 36px var(--vscode-widget-shadow);
 }
-#subgraph-editor h2 { margin: 0; font-size: 16px; }
+#subgraph-editor h2 { margin: 0; }
 #subgraph-editor h3, .subgraph-form label { color: var(--vscode-descriptionForeground); font-size: 12px; }
 #subgraph-editor pre, .subgraph-form textarea {
   font: 12px/1.5 var(--vscode-editor-font-family);

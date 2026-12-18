@@ -18,6 +18,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Extend cross-stage Shader Graph wires to `vec3` and `vec4` with explicit channels, make palette destination stages explicit, preview adding a standard `position()` entry on pixel-only shaders, and show vertex expression, declaration, pixel read, and diagnostics in **Code Preview** on a selected stage wire.
 
+- Restyle Shader Graph dialogs to match the node cards: rounded, solid surfaces over a dimmed canvas, rounded controls, a secondary Cancel and one primary action per dialog.
+
 - Show Shader Graph messages as a dismissible toast at the bottom of the canvas instead of a toolbar row that pushed the graph down. Hover or focus keeps a message open; Escape or × dismisses it. Incomplete or partial graphs keep a short label in the toolbar and a toast that stays until the shader recovers. Each toast is marked as info, success, warning or error with its own icon and color, and errors are announced immediately.
 
 - Make Shader Graph stage edits keyboard-complete: **Select wire** in Controls, announce the stage when arrow keys cross it, open the side panel for a review started while it is closed, and keep focus on **Apply**. Replacing one varying read now requires a value of exactly the varying's type, and a write such as `meshUV = pos.xy;` reopens as a traceable producer.

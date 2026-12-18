@@ -149,6 +149,7 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     assert.deepEqual(await run('return [...document.querySelectorAll("#parameter-dialog pre")].map(el => el.textContent)'),
       ["varying vec2 meshUV;", "meshUV = gradient;", "uv → meshUV"]);
     assertSplits(sample);
+    await run('document.getAnimations().forEach(animation => animation.finish())');
     await screenshot("pass-value");
     const changed = sample.replace("0.25", "0.250");
     await replace(doc, sample, changed);

@@ -34,8 +34,8 @@
 .value-fields label { min-width: 0; flex: 1; }
 .value-fields input { display: block; width: 100%; margin-top: 3px; font-family: var(--vscode-editor-font-family); padding: 5px; }
 #controls-body pre, #parameter-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: var(--vscode-textCodeBlock-background); border-radius: 4px; margin: 0; }
-#parameter-dialog { width: min(490px, 92vw); overflow: auto; max-height: 85vh; border-radius: 8px; padding: 18px; }
-#parameter-dialog :is(h2,h3) { font-weight: 600; margin: 0; font-size: 15px; }
+#parameter-dialog { width: min(490px, 92vw); overflow: auto; max-height: 85vh; }
+#parameter-dialog :is(h2,h3) { margin: 0; }
 #parameter-dialog h3 { color: var(--vscode-descriptionForeground); font-size: 12px; }
 #parameter-dialog > * + * { margin-top: 12px; }
 #parameter-dialog > h3 + :is(pre,select,input) { margin-top: 5px; }

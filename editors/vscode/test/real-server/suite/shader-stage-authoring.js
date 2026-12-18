@@ -267,6 +267,9 @@ module.exports = async function stageAuthoring(ctx) {
   await setName("sharedUV");
   await click(preview);
   await waitFor(reviewed, "preview rename");
+  // Background webviews render few frames, so finish the fade before capturing.
+  await run('document.getAnimations().forEach(animation => animation.finish())');
+  await screenshot("dialog");
   await click(cancel);
   assert(!await has(modal));
   assertSplits(expected);

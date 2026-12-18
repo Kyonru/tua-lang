@@ -131,6 +131,7 @@ module.exports = async function rewire(fixtures, { openReference, graphViews }) 
     await frames();
     assert.match(await run('return document.querySelector("#wire-menu [role=status]").textContent'), /2 of 3/);
     const version = doc.version;
+    await run('document.getAnimations().forEach(animation => animation.finish())');
     await screenshot("transfer");
     await activate(".confirm-transfer");
     const transferred = source.replace("vec4(a, a,", "vec4(b, b,");
