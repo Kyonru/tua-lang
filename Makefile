@@ -606,6 +606,15 @@ shader-stages-playground: extension-deps extension-server ## Open a stage wire p
 	$(NPM) --prefix $(VSCODE_DIR) run build:dev
 	CODE="$(CODE)" node $(VSCODE_DIR)/scripts/shader-stages-playground.js --open
 
+.PHONY: shader-preview-host-test shader-preview-playground
+shader-preview-host-test: extension-deps extension-server ## Check Shader Graph previews in real VS Code; the LÖVE comparison runs when LOVE is installed.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	TUA_LOVE_BIN="$$(command -v $(LOVE) || true)" TUA_REAL_SERVER_SUITE=shader-preview node $(VSCODE_DIR)/test/real-server/run.js
+
+shader-preview-playground: extension-deps extension-server ## Open a Shader Graph preview playground (internal/) in a VS Code development window.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	CODE="$(CODE)" node $(VSCODE_DIR)/scripts/shader-preview-playground.js --open
+
 .PHONY: native-replay-tool-test
 native-replay-tool-test: ## Check the opt-in native replay tool without a graphics host.
 	PYTHONPATH=scripts python3 -m unittest scripts/love_replay_test.py
