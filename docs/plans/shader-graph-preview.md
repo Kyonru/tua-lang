@@ -150,6 +150,7 @@ and no second definition of `Texel`, `extern`, `number`, `MainTex`,
 | `Image:setWrap` | Texture wrapping | **Wrap**: clamp, repeat, mirrored repeat |
 
 The values are confirmed in LÖVE 11.5:
+
 - `Graphics::setColor` clamps the color and passes it to `setConstantColor`.
 - The vertex stage computes `VaryingColor = gammaCorrectColor(VertexColor) * ConstantColor`.
 - `Shader::updateScreenParams` sets the `love_ScreenSize.zw` flip for screen and Canvas targets.
