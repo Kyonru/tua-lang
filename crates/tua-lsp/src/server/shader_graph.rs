@@ -156,6 +156,23 @@ impl LspServer {
                     changes = Some(preview);
                     Ok(patch)
                 })
+            } else if text("action") == Some("manageVarying") {
+                let Ok(request) = serde_json::from_value(params["varying"].clone()) else {
+                    return error_response(id, -32602, "Expected a typed varying edit.".into());
+                };
+                shader_graph(source, project.as_ref()).and_then(|graph| {
+                    let (patch, preview) =
+                        tua_core::shader_graph::manage_varying(source, &graph, &request)?;
+                    changes = Some(preview);
+                    Ok(patch)
+                })
+            } else if text("action") == Some("addVertexStage") {
+                shader_graph(source, project.as_ref()).and_then(|graph| {
+                    let (patch, preview) =
+                        tua_core::shader_graph::add_vertex_stage(source, &graph)?;
+                    changes = Some(preview);
+                    Ok(patch)
+                })
             } else if text("action") == Some("transferConsumers") {
                 let Ok(request) = serde_json::from_value(params["transfer"].clone()) else {
                     return error_response(id, -32602, "Expected typed destination IDs.".into());
@@ -234,6 +251,7 @@ impl LspServer {
                 let positions = Positions::new(source);
                 let controls = tua_core::shader_graph::controls(source,&graph);
                 let stage_link = tua_core::shader_graph::stage_link(source, &graph);
+                let can_add_vertex = tua_core::shader_graph::can_add_vertex_stage(source, &graph);
                 let varyings = tua_core::shader_graph::varyings(source,&graph);
                 let nodes: Vec<_> = graph
                     .nodes
@@ -271,6 +289,7 @@ impl LspServer {
                     "controls": controls,
                     "varyings": varyings,
                     "stageLink": stage_link,
+                    "canAddVertex": can_add_vertex,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
                     "truncated": graph.truncated

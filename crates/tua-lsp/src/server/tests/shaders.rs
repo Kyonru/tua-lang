@@ -859,3 +859,178 @@ fn shader_graph_reference_navigation_resolves_checked_tua_and_luau_literals() {
         );
     }
 }
+
+// M13 contract: the snapshot describes stage wires, and every stage edit is a
+// previewed patch against the current version with readable refusals.
+#[test]
+fn shader_graph_stage_wire_actions_return_previews_and_readable_refusals() {
+    let temp = TempProject::new("shader-graph-stage-wires");
+    temp.write("tua.toml", shader_project_config());
+    let linked = include_str!("../../../../../examples/features/src/assets/stage-link.glsl")
+        .replace("#ifdef VERTEX", "varying vec2 meshUV;\n#ifdef VERTEX")
+        .replace(
+            "    return transform * pos;",
+            "    meshUV = gradient;\n    return transform * pos;",
+        )
+        .replace("vec2 band = uv;", "vec2 band = meshUV;");
+    let pixel_only =
+        "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\n{\n    return color;\n}\n";
+    let uri = temp.uri_for("stage.glsl");
+    let pixel_uri = temp.uri_for("pixel.glsl");
+    temp.write("stage.glsl", &linked);
+    temp.write("pixel.glsl", pixel_only);
+    let request = |id, uri: &str, method, version, additional: Value| {
+        let mut params = json!({ "textDocument": { "uri": uri }, "documentVersion": version });
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(additional.as_object().unwrap().clone());
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    };
+    let manage = |id, version, varying: Value| {
+        request(
+            id,
+            &uri,
+            "tua/shaderGraphEdit",
+            version,
+            json!({"action": "manageVarying", "varying": varying}),
+        )
+    };
+    let snapshot = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, &linked),
+                did_open(&pixel_uri, pixel_only),
+                request(2, &uri, "tua/shaderGraph", 1, json!({})),
+                request(3, &pixel_uri, "tua/shaderGraph", 1, json!({})),
+                request(
+                    4,
+                    &pixel_uri,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"action": "addVertexStage"}),
+                ),
+                request(
+                    5,
+                    &uri,
+                    "tua/shaderGraphEdit",
+                    1,
+                    json!({"action": "addVertexStage"}),
+                ),
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let graph = &response_with_id(&snapshot, 2)["result"];
+    assert_eq!(graph["canAddVertex"], false);
+    let row = graph["varyings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "meshUV")
+        .expect("meshUV varying");
+    assert_eq!(row["types"], json!(["vec2"]));
+    assert_eq!(row["expression"], "gradient");
+    assert!(row["route"].is_array(), "{row}");
+    let read = &graph["nodes"][row["reads"][0].as_u64().unwrap() as usize];
+    let sources = graph["stageLink"]["sources"].as_array().unwrap();
+    for ty in ["float", "vec2", "vec3", "vec4"] {
+        assert!(sources.iter().any(|s| s["ty"] == ty), "offer a {ty} source");
+    }
+    assert_eq!(
+        response_with_id(&snapshot, 3)["result"]["canAddVertex"],
+        true
+    );
+    let added = &response_with_id(&snapshot, 4)["result"];
+    assert!(added["newText"]
+        .as_str()
+        .unwrap()
+        .contains("vec4 position(mat4 transform, vec4 pos)"));
+    assert_eq!(
+        added["stageChanges"]["after"],
+        "Existing effect() unchanged"
+    );
+    assert_eq!(
+        response_with_id(&snapshot, 5)["error"]["message"],
+        "This shader already defines a position stage."
+    );
+
+    let output = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, &linked),
+                manage(
+                    10,
+                    1,
+                    json!({"kind": "rename", "varying": "meshUV", "name": "sharedUV"}),
+                ),
+                manage(
+                    11,
+                    1,
+                    json!({"kind": "rename", "varying": "meshUV", "name": "band"}),
+                ),
+                manage(
+                    12,
+                    1,
+                    json!({"kind": "replaceRead", "varying": "meshUV", "read": read["id"], "text": "uv"}),
+                ),
+                manage(
+                    13,
+                    1,
+                    json!({"kind": "replaceRead", "varying": "meshUV", "read": read["id"], "text": "0.5"}),
+                ),
+                manage(14, 1, json!({"kind": "remove", "varying": "meshUV"})),
+                manage(
+                    15,
+                    1,
+                    json!({"kind": "changeProducer", "varying": "meshUV", "from": "pos.xy"}),
+                ),
+                manage(16, 1, json!({"kind": "rename", "varying": "meshUV"})),
+                manage(17, 1, json!({"kind": "explode", "varying": "meshUV"})),
+                manage(
+                    18,
+                    0,
+                    json!({"kind": "rename", "varying": "meshUV", "name": "late"}),
+                ),
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let renamed = &response_with_id(&output, 10)["result"];
+    assert_eq!(renamed["documentVersion"], 1);
+    assert_eq!(
+        renamed["stageChanges"]["declaration"],
+        "varying vec2 meshUV; → varying vec2 sharedUV;"
+    );
+    assert!(!renamed["newText"].as_str().unwrap().contains("meshUV"));
+    assert_eq!(
+        response_with_id(&output, 11)["error"]["message"],
+        "Choose an unused, non-reserved GLSL identifier without shadowing."
+    );
+    assert_eq!(response_with_id(&output, 12)["result"]["newText"], "uv");
+    assert_eq!(
+        response_with_id(&output, 13)["error"]["message"],
+        "Enter a float literal, a constructor or a visible name of exactly the varying type."
+    );
+    assert_eq!(
+        response_with_id(&output, 14)["error"]["message"],
+        "Pixel reads still use this varying. Replace or remove each read before removing it."
+    );
+    assert_eq!(response_with_id(&output, 15)["result"]["newText"], "pos.xy");
+    for id in [16, 17] {
+        assert_eq!(
+            response_with_id(&output, id)["error"],
+            json!({"code": -32602, "message": "Expected a typed varying edit."})
+        );
+    }
+    assert_eq!(response_with_id(&output, 18)["error"]["code"], -32801);
+    assert_eq!(
+        std::fs::read_to_string(temp.path.join("stage.glsl")).unwrap(),
+        linked,
+        "previews never write the file"
+    );
+}

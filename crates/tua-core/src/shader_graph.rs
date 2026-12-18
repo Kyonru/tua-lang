@@ -21,7 +21,10 @@ pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
 mod sockets;
 mod varyings;
-pub use varyings::{pass_varying, stage_link, varyings, StageChanges, StageLink};
+pub use varyings::{
+    add_vertex_stage, can_add_vertex_stage, manage_varying, pass_varying, stage_link, varyings,
+    StageChanges, StageLink, VaryingEdit,
+};
 mod subgraph;
 pub use catalog::operations;
 pub use sockets::Socket;

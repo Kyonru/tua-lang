@@ -1,8 +1,12 @@
 //! Cross-stage references use projection indices. Their ranges and the
 //! document version travel with the same snapshot as the rest of the graph.
 mod link;
+mod manage;
 use super::ShaderGraph;
-pub use link::{pass_varying, stage_link, StageChanges, StageLink};
+pub use link::{
+    add_vertex_stage, can_add_vertex_stage, pass_varying, stage_link, StageChanges, StageLink,
+};
+pub use manage::{manage_varying, VaryingEdit};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -19,6 +23,9 @@ pub struct Varying {
     /// A single direct assignment from a proven vertex producer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<(usize, &'static str)>,
+    /// Exact RHS expression text when `route` is present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
 }
 
 const VERTEX: u8 = 1;
@@ -224,6 +231,9 @@ pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
             _ => row.unresolved.push(i),
         }
     }
+    // Position components are proven stage-link sources, but a multi-component
+    // read such as `pos.xy` has no canvas flow. Match the offered expression.
+    let mut offered = None;
     for row in rows.values_mut() {
         if row.engine
             || row.conditional
@@ -255,7 +265,19 @@ pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
                 .parent
                 .is_some_and(|p| nodes[p].kind == "expression_statement")
         {
-            row.route = s.flow;
+            row.route = s.flow.or_else(|| {
+                let offered = offered.get_or_insert_with(|| link::analyze(source, graph).ok());
+                let value = text(*value);
+                offered
+                    .as_ref()?
+                    .sources
+                    .iter()
+                    .find(|v| v.expression == value && row.types.contains(v.ty))
+                    .and_then(|v| Some((v.node?, v.channel)))
+            });
+            if row.route.is_some() {
+                row.expression = Some(text(*value).to_owned());
+            }
         }
     }
     rows.into_values()

@@ -6,12 +6,14 @@ use serde::Serialize;
 const CONFIG: &str = "Use one position and one effect, unguarded or in separate #ifdef VERTEX and #ifdef PIXEL blocks.";
 const WRITE: &str =
     "A write must reach every vertex path. Use a straight-line position with one final return.";
-const TYPE: &str = "Choose a float or vec2 vertex value and a matching pixel input.";
+const TYPE: &str = "Choose a float, vec2, vec3 or vec4 vertex value and a matching pixel input.";
+const HAS_VERTEX: &str = "This shader already defines a position stage.";
+const NO_PIXEL: &str = "Add a pixel effect() function before inserting a vertex stage.";
 
 #[derive(Serialize)]
 pub struct StageLink {
-    sources: Vec<VertexValue>,
-    inputs: Vec<PixelInput>,
+    pub(super) sources: Vec<VertexValue>,
+    pub(super) inputs: Vec<PixelInput>,
     reason: Option<&'static str>,
     #[serde(skip)]
     declaration: usize,
@@ -20,27 +22,27 @@ pub struct StageLink {
 }
 
 #[derive(Serialize)]
-struct VertexValue {
+pub(super) struct VertexValue {
     // A connection gesture must originate at this socket in this snapshot.
-    node: Option<usize>,
-    channel: &'static str,
-    expression: String,
-    ty: &'static str,
+    pub(super) node: Option<usize>,
+    pub(super) channel: &'static str,
+    pub(super) expression: String,
+    pub(super) ty: &'static str,
 }
 
 #[derive(Serialize)]
-struct PixelInput {
-    node: usize,
-    ty: &'static str,
-    local: Option<String>,
+pub(super) struct PixelInput {
+    pub(super) node: usize,
+    pub(super) ty: &'static str,
+    pub(super) local: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct StageChanges {
-    declaration: String,
-    assignment: String,
-    before: String,
-    after: String,
+    pub(super) declaration: String,
+    pub(super) assignment: String,
+    pub(super) before: String,
+    pub(super) after: String,
 }
 
 pub fn stage_link(source: &str, graph: &ShaderGraph) -> Option<StageLink> {
@@ -63,7 +65,7 @@ pub fn stage_link(source: &str, graph: &ShaderGraph) -> Option<StageLink> {
     }))
 }
 
-fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str> {
+pub(super) fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str> {
     if !graph.stage_guards && !wires::simple_directives(source) {
         return Err(CONFIG);
     }
@@ -128,7 +130,7 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
     for (node, n) in nodes.iter().enumerate() {
         let Some(socket) = n
             .socket
-            .filter(|s| matches!(s.ty, "float" | "vec2") && s.input)
+            .filter(|s| matches!(s.ty, "float" | "vec2" | "vec3" | "vec4") && s.input)
         else {
             continue;
         };
@@ -149,19 +151,42 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
                     expression: expression.clone(),
                     ty: socket.ty,
                 });
-                if socket.ty == "vec2" {
-                    for channel in ["x", "y"] {
-                        sources.push(VertexValue {
-                            node: Some(node),
-                            channel,
-                            expression: format!("{expression}.{channel}"),
-                            ty: "float",
-                        });
-                    }
+                let channels: &[(&str, &str, &str)] = match socket.ty {
+                    "vec2" => &[("x", "x", "float"), ("y", "y", "float")],
+                    "vec3" => &[
+                        ("x", "x", "float"),
+                        ("y", "y", "float"),
+                        ("z", "z", "float"),
+                    ],
+                    "vec4" => &[
+                        ("r", "r", "float"),
+                        ("g", "g", "float"),
+                        ("b", "b", "float"),
+                        ("a", "a", "float"),
+                        ("rgb", "rgb", "vec3"),
+                    ],
+                    _ => &[],
+                };
+                for &(field, channel, ty) in channels {
+                    sources.push(VertexValue {
+                        node: Some(node),
+                        channel,
+                        expression: format!("{expression}.{field}"),
+                        ty,
+                    });
                 }
             }
         } else if socket.owner == pixel
-            && (n.numeric || matches!(n.kind, "identifier" | "field_expression"))
+            && (n.numeric
+                || matches!(n.kind, "identifier" | "field_expression")
+                || (n.kind == "function_call"
+                    && matches!(socket.ty, "vec2" | "vec3" | "vec4")
+                    && n.builtin.is_some()
+                    && source[n.bytes.clone()].starts_with(socket.ty)
+                    && source[n.bytes.clone()].bytes().all(|c| {
+                        c.is_ascii_alphanumeric()
+                            || matches!(c, b'_' | b'(' | b')' | b',' | b'.' | b' ' | b'-' | b'+')
+                    })))
             && sockets::proven_read(nodes, n)
         {
             // A swizzle of a call or increment is not a simple read.
@@ -185,10 +210,19 @@ fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str>
                 .is_some_and(|s| s.owner == vertex && s.ty == "vec4")
     });
     if !last_write.contains_key(position.inputs[1].as_str()) {
+        sources.push(VertexValue {
+            node: parameter,
+            channel: "out",
+            expression: position.inputs[1].clone(),
+            ty: "vec4",
+        });
         for (field, channel, ty) in [
+            ("xyz", "rgb", "vec3"),
             ("xy", "xy", "vec2"),
             ("x", "r", "float"),
             ("y", "g", "float"),
+            ("z", "b", "float"),
+            ("w", "a", "float"),
         ] {
             sources.push(VertexValue {
                 node: parameter,
@@ -263,6 +297,110 @@ pub fn pass_varying(
         );
     }
     Ok((wires::checked_patch(source, bytes, text)?, changes))
+}
+
+fn guarded_pixel_only(source: &str, graph: &ShaderGraph) -> Option<usize> {
+    if graph.incomplete || graph.truncated {
+        return None;
+    }
+    let has_position = graph.nodes.iter().any(|n| {
+        n.kind == "identifier"
+            && n.parent
+                .is_some_and(|p| graph.nodes[p].kind == "function_declarator")
+            && &source[n.bytes.clone()] == "position"
+    });
+    if has_position {
+        return None;
+    }
+    let pixel = graph.nodes.iter().enumerate().find(|(_, n)| {
+        n.function
+            .as_ref()
+            .is_some_and(|f| f.name == "effect" && sockets::stage(f) == "pixel")
+    })?;
+    if wires::simple_directives(source) {
+        return Some(pixel.1.bytes.start);
+    }
+    // Also support a single top-level `#ifdef PIXEL ... #endif` guard.
+    let guard = pixel
+        .1
+        .parent
+        .filter(|&p| graph.nodes[p].parent.is_none() && graph.nodes[p].kind == "preproc_ifdef")?;
+    let guard_text = &source[graph.nodes[guard].bytes.clone()];
+    let first_line = guard_text.lines().next().unwrap_or_default().trim();
+    if first_line != "#ifdef PIXEL" {
+        return None;
+    }
+    if graph.nodes.iter().any(|n| {
+        matches!(
+            n.kind,
+            "preproc_else" | "preproc_elif" | "preproc_if" | "preproc_def"
+        )
+    }) {
+        return None;
+    }
+    let guards = graph
+        .nodes
+        .iter()
+        .filter(|n| n.kind == "preproc_ifdef")
+        .count();
+    (guards == 1).then_some(graph.nodes[guard].bytes.start)
+}
+
+pub fn can_add_vertex_stage(source: &str, graph: &ShaderGraph) -> bool {
+    guarded_pixel_only(source, graph).is_some()
+}
+
+pub fn add_vertex_stage(
+    source: &str,
+    graph: &ShaderGraph,
+) -> Result<(ShaderPatch, StageChanges), &'static str> {
+    if graph.nodes.iter().any(|n| {
+        n.kind == "identifier"
+            && n.parent
+                .is_some_and(|p| graph.nodes[p].kind == "function_declarator")
+            && &source[n.bytes.clone()] == "position"
+    }) {
+        return Err(HAS_VERTEX);
+    }
+    let Some(insert_at) = guarded_pixel_only(source, graph) else {
+        return Err(
+            if graph
+                .nodes
+                .iter()
+                .any(|n| n.function.as_ref().is_some_and(|f| f.name == "effect"))
+            {
+                CONFIG
+            } else {
+                NO_PIXEL
+            },
+        );
+    };
+    let newline = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let guarded = graph
+        .nodes
+        .iter()
+        .any(|n| n.parent.is_none() && n.kind == "preproc_ifdef");
+    let body = if guarded {
+        format!(
+            "#ifdef VERTEX{newline}vec4 position(mat4 transform, vec4 pos){newline}{{{newline}    return transform * pos;{newline}}}{newline}#endif{newline}{newline}"
+        )
+    } else {
+        format!(
+            "vec4 position(mat4 transform, vec4 pos){newline}{{{newline}    return transform * pos;{newline}}}{newline}{newline}"
+        )
+    };
+    let patch = wires::checked_patch(source, insert_at..insert_at, body.clone())?;
+    let changes = StageChanges {
+        declaration: "Add standard LÖVE vertex entry".into(),
+        assignment: body.trim_end().to_owned(),
+        before: "Pixel-only shader".into(),
+        after: "Existing effect() unchanged".into(),
+    };
+    Ok((patch, changes))
 }
 
 #[cfg(test)]
@@ -472,5 +610,54 @@ mod tests {
         for from in ["pos", "pos.xyz", "gradient.x + 1.0", "height", "unknown"] {
             assert_eq!(connect(SAMPLE, from, "band", "flow"), Err(TYPE));
         }
+    }
+
+    #[test]
+    fn vec3_and_vec4_stage_links_require_exact_types() {
+        let src = "vec4 position(mat4 m, vec4 pos) { vec3 t3 = vec3(0.2, 0.4, 0.6); vec4 t4 = vec4(t3, 0.9); return m * pos; } vec4 effect(vec4 c, Image i, vec2 uv, vec2 s) { vec3 col = vec3(0.0); vec4 rgba = vec4(0.0); float a = 1.0; return vec4(col, a) + rgba; }";
+        let out3 = connect(src, "t3", "col", "meshVec3").unwrap();
+        assert!(out3.contains("varying vec3 meshVec3;"));
+        assert!(out3.contains("meshVec3 = t3;"));
+        assert!(out3.contains("vec3 col = meshVec3;"));
+        let out_rgb = connect(src, "t4.rgb", "col", "meshRGB").unwrap();
+        assert!(out_rgb.contains("varying vec3 meshRGB;"));
+        assert!(out_rgb.contains("meshRGB = t4.rgb;"));
+        let out4 = connect(src, "t4", "rgba", "meshVec4").unwrap();
+        assert!(out4.contains("varying vec4 meshVec4;"));
+        assert!(out4.contains("meshVec4 = t4;"));
+        assert!(out4.contains("vec4 rgba = meshVec4;"));
+        let out_a = connect(src, "t4.a", "a", "meshAlpha").unwrap();
+        assert!(out_a.contains("varying float meshAlpha;"));
+        // Implicit casts must be rejected.
+        assert_eq!(connect(src, "t4", "col", "bad1"), Err(TYPE));
+        assert_eq!(connect(src, "t3", "rgba", "bad2"), Err(TYPE));
+        assert_eq!(connect(src, "t4.rgb", "rgba", "bad3"), Err(TYPE));
+        assert_eq!(connect(src, "t3.x", "col", "bad4"), Err(TYPE));
+    }
+
+    #[test]
+    fn add_vertex_stage_supports_unguarded_and_guarded_pixel_shaders() {
+        let plain =
+            "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\n{\n    return color;\n}\n";
+        let g = shader_graph(plain, None).unwrap();
+        assert!(can_add_vertex_stage(plain, &g));
+        let (patch, _) = add_vertex_stage(plain, &g).unwrap();
+        let mut out = plain.to_owned();
+        out.replace_range(patch.bytes, &patch.new_text);
+        assert!(out.starts_with("vec4 position(mat4 transform, vec4 pos)"));
+        assert!(out.contains("vec4 effect("));
+        let g2 = shader_graph(&out, None).unwrap();
+        assert!(!can_add_vertex_stage(&out, &g2));
+        assert_eq!(add_vertex_stage(&out, &g2).err(), Some(HAS_VERTEX));
+
+        let guarded = "#ifdef PIXEL\r\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\r\n{\r\n    return color;\r\n}\r\n#endif\r\n";
+        let gg = shader_graph(guarded, None).unwrap();
+        assert!(can_add_vertex_stage(guarded, &gg));
+        let (gp, _) = add_vertex_stage(guarded, &gg).unwrap();
+        let mut gout = guarded.to_owned();
+        gout.replace_range(gp.bytes, &gp.new_text);
+        assert!(gout.starts_with("#ifdef VERTEX\r\nvec4 position(mat4 transform, vec4 pos)\r\n"));
+        assert!(gout.contains("#endif\r\n\r\n#ifdef PIXEL\r\n"));
+        assert!(shader_graph(&gout, None).unwrap().stage_guards);
     }
 }
