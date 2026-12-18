@@ -1331,8 +1331,11 @@ async function exerciseControls(view, wave, original) {
       await keyboard.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
     await waitFor(() => contains(view, "vec2(0.08, 0.0200)"), "preserve Y token");
-    assert.equal(await run("return document.activeElement.getAttribute('aria-label')"), "Y",
-      await run("return document.activeElement.outerHTML.slice(0, 180)"));
+    // Controls redraws after the edit and then restores focus to Y.
+    await waitFor(() => run("return document.activeElement.getAttribute('aria-label') === 'Y'"), "keep keyboard focus on Y")
+      .catch(async error => {
+        throw new Error(error.message + " · " + await run("return document.activeElement.outerHTML.slice(0, 180)"));
+      });
     await run("document.activeElement.blur()");
   } finally {
     keyboard.dispose();
