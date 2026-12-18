@@ -1034,3 +1034,83 @@ fn shader_graph_stage_wire_actions_return_previews_and_readable_refusals() {
         "previews never write the file"
     );
 }
+
+// M14A contract: a probe is a read-only view of the current version that
+// paints any previewable value through one LÖVE-wrapped GLES program.
+#[test]
+fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
+    let temp = TempProject::new("shader-graph-probe");
+    temp.write("tua.toml", shader_project_config());
+    let source = include_str!("../../../../../examples/features/src/assets/wave.glsl");
+    let uri = temp.uri_for("wave.glsl");
+    temp.write("wave.glsl", source);
+    let request = |id, version, additional: Value| {
+        let mut params = json!({ "textDocument": { "uri": uri }, "documentVersion": version });
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(additional.as_object().unwrap().clone());
+        json!({"jsonrpc": "2.0", "id": id, "method": "tua/shaderGraph", "params": params})
+    };
+    let output = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, source),
+                request(2, 1, json!({})),
+                request(3, 1, json!({"probe": {}})),
+                request(4, 1, json!({"probe": {"nodes": 7}})),
+                request(5, 0, json!({"probe": {}})),
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let graph = &response_with_id(&output, 2)["result"];
+    let sine = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        // `uv.x += sin(uv.y * 20.0 + time) * 0.01;` on line 6.
+        .find(|n| {
+            n["kind"] == "function_call"
+                && n["range"]["start"] == json!({"line": 5, "character": 12})
+        })
+        .expect("sine card");
+    let probe = &response_with_id(&output, 3)["result"];
+    assert_eq!(probe["documentVersion"], 1);
+    assert_eq!(probe["language"], "glsl1");
+    assert!(probe["pixel"]
+        .as_str()
+        .unwrap()
+        .starts_with("#version 100\n#define PIXEL PIXEL"));
+    assert!(probe["vertex"]
+        .as_str()
+        .unwrap()
+        .contains("return clipSpaceFromLocal * localPosition;"));
+    let selector = probe["selectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["node"] == sine["id"])
+        .expect("selector keyed by the card's node id");
+    assert_eq!(selector["type"], "float");
+    assert_eq!(selector["branch"], false);
+    assert!(probe["pixel"].as_str().unwrap().contains(&format!(
+        "if (tuaProbe == {}) return tuaProbe_show(sin(uv.y * 20.0 + time));",
+        selector["index"]
+    )));
+    assert_eq!(
+        probe["inputs"],
+        json!([{"node": probe["inputs"][0]["node"], "name": "time", "type": "float", "external": true}])
+    );
+    assert_eq!(
+        response_with_id(&output, 4)["error"],
+        json!({"code": -32602, "message": "Expected typed preview probe options."})
+    );
+    assert_eq!(response_with_id(&output, 5)["error"]["code"], -32801);
+    assert_eq!(
+        std::fs::read_to_string(temp.path.join("wave.glsl")).unwrap(),
+        source
+    );
+}

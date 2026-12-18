@@ -1121,6 +1121,18 @@ For a connected Code Preview, `tua/shaderGraph` accepts a `previewChain`
 with a root output and its upstream draft nodes. It returns the document
 version and GLSL `text` without an edit. Connecting the preview onward
 uses the original source node and output in the regular edit request.
+For rendered previews, `tua/shaderGraph` accepts `probe`, optionally with
+`nodes` (node IDs to instrument; all previewable pixel values otherwise).
+It returns the document version, `language` (`glsl1` or `glsl3`), and
+LÖVE 11.5 GLES `pixel` and `vertex` units ready for WebGL. A pixel-only
+shader gets LÖVE's default vertex stage. Each entry in `selectors` names a
+node ID, the `index` to send as the `tuaProbe` uniform, its `type`, and
+whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
+1–4 for one component) and `tuaProbeSigned` change the painting without
+recompiling, and `tuaProbe = -1` draws the unmodified shader. `inputs`
+lists the externs and uniforms a game sends, and `refusals` explains
+requested values that cannot be previewed. The probe never edits the
+document and keeps the source's line numbers.
 Snapshot `controls` identify literal components and binding uses by node
 index. The [Controls panel](shaders.md#edit-values-and-expose-parameters)
 groups runtime inputs, local defaults and textures. **Show uses** follows

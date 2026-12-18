@@ -238,6 +238,34 @@ impl LspServer {
                 tua_core::shader_graph::preview_chain(source, &graph, &chain)
                     .map(|text| json!({"documentVersion":version, "text":text}))
             })
+        } else if let Some(value) = params.get("probe") {
+            let Ok(options) =
+                serde_json::from_value::<tua_core::shader_graph::ProbeOptions>(value.clone())
+            else {
+                return error_response(id, -32602, "Expected typed preview probe options.".into());
+            };
+            shader_graph(source, project.as_ref()).and_then(|graph| {
+                let probe = tua_core::shader_graph::probe(source, &graph, &options)?;
+                // Probe results index this version's nodes. Send stable ids.
+                let node = |i: usize| graph.nodes[i].id.clone();
+                Ok(json!({
+                    "documentVersion": version,
+                    "language": probe.language,
+                    "pixel": probe.pixel,
+                    "vertex": probe.vertex,
+                    "selectors": probe.selectors.iter().map(|s| json!({
+                        "node": node(s.node), "index": s.index, "type": s.ty,
+                        "branch": s.branch, "loop": s.in_loop,
+                    })).collect::<Vec<_>>(),
+                    "refusals": probe.refusals.iter().map(|r| json!({
+                        "node": node(r.node), "reason": r.reason,
+                    })).collect::<Vec<_>>(),
+                    "inputs": probe.inputs.iter().map(|input| json!({
+                        "node": node(input.node), "name": input.name, "type": input.ty,
+                        "external": input.external,
+                    })).collect::<Vec<_>>(),
+                }))
+            })
         } else if let Some(ids) = params.get("fragment") {
             let Ok(ids) = serde_json::from_value::<Vec<String>>(ids.clone()) else {
                 return error_response(id, -32602, "Expected selected shader nodes.".into());

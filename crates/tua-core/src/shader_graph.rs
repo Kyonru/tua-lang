@@ -19,6 +19,8 @@ mod emit;
 mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
+mod probe;
+pub use probe::{probe, Probe, ProbeOptions};
 mod sockets;
 mod varyings;
 pub use varyings::{

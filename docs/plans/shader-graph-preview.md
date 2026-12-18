@@ -301,16 +301,23 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14A · Probe contract
 
-- [ ] Instrument pixel `effect` functions with selector returns, branch
-  fall-through, loop first-iteration and refusals. Return runtime inputs
-  seeded from annotations, initializers and literal `shader:send` sites.
-- [ ] Validate probes for the 36 presets, catalog examples and fixtures
-  against LÖVE desktop and GLES in `cargo test -p tua-core --lib
-  shader_graph::probe`. Add an LSP contract test for the request, refusals
-  and stale versions.
-- [ ] Render selected probe indices in stock LÖVE with the
-  `catalog_love_readback` harness, and compare with the values computed
-  directly at sample pixels.
+- [x] Instrument pixel `effect` functions with selector returns, branch
+  fall-through, loop first-iteration and refusals, and list externs and
+  uniforms as runtime inputs. Verified by `cargo test -p tua-core --lib
+  shader_graph::probe`: wave, branch and loop, refusal, requested-node,
+  GLSL 3, include and all 16 example shaders.
+- [x] Compile every example probe as LÖVE GLES pixel and vertex units with
+  glslang (`example_probes_compile_as_gles_units`, run with `--ignored`).
+- [x] Add an LSP contract test for the request, selectors by node ID,
+  malformed options and stale versions
+  (`shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id`).
+- [x] Render probes in stock LÖVE and compare the painted float, signed,
+  vec2 and single-channel values with values computed directly at the
+  center pixel (`probes_paint_the_values_love_computes`, `--ignored` with
+  `TUA_LOVE_BIN`).
+- [ ] Seed runtime inputs from annotations and literal `shader:send` sites
+  (with M14F), preview unconnected drafts through the chain planner, and
+  compile probes of the 36 presets and catalog examples.
 
 ### M14B · LÖVE-equivalent renderer
 

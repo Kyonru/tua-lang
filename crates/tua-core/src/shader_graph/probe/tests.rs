@@ -1,0 +1,399 @@
+use super::*;
+use crate::shader_graph::shader_graph;
+
+const WAVE: &str = include_str!("../../../../../examples/features/src/assets/wave.glsl");
+const STAGE_LINK: &str =
+    include_str!("../../../../../examples/features/src/assets/stage-link.glsl");
+
+fn all(source: &str) -> (ShaderGraph, Probe) {
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &ProbeOptions::default()).unwrap();
+    (graph, probe)
+}
+
+fn selector<'a>(
+    graph: &ShaderGraph,
+    probe: &'a Probe,
+    source: &str,
+    label: &str,
+) -> Option<&'a Selector> {
+    probe
+        .selectors
+        .iter()
+        .find(|s| &source[graph.nodes[s.node].bytes.clone()] == label)
+}
+
+#[test]
+fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
+    let (graph, probe) = all(WAVE);
+    assert_eq!(probe.language, "glsl1");
+    assert_eq!(
+        probe.source.lines().count(),
+        WAVE.lines().count(),
+        "instrumentation adds no lines"
+    );
+    for (a, b) in probe.source.lines().zip(WAVE.lines()) {
+        if !b.contains("effect(")
+            && !b.contains("return")
+            && !b.contains("uv.x +=")
+            && !b.contains("vec2 uv")
+            && !b.trim().starts_with('{')
+        {
+            assert_eq!(a, b, "unrelated lines are untouched");
+        }
+    }
+    let sine = selector(&graph, &probe, WAVE, "sin(uv.y * 20.0 + time)").unwrap();
+    assert_eq!(sine.ty, "float");
+    assert!(!sine.branch && !sine.in_loop);
+    // The value is evaluated on the line of its statement, before it runs.
+    let line = probe
+        .source
+        .lines()
+        .find(|l| l.contains("uv.x +="))
+        .unwrap();
+    let probe_at = line
+        .find(&format!(
+            "if (tuaProbe == {}) return tuaProbe_show(sin(uv.y * 20.0 + time));",
+            sine.index
+        ))
+        .unwrap();
+    assert!(probe_at < line.find("uv.x +=").unwrap(), "{line}");
+    let local = selector(&graph, &probe, WAVE, "vec2 uv = texture_coords;").unwrap();
+    assert!(probe.source.contains(&format!(
+        "vec2 uv = texture_coords;if (tuaProbe == {}) return tuaProbe_show(uv);",
+        local.index
+    )));
+    let texture = selector(&graph, &probe, WAVE, "Image texture").unwrap();
+    assert!(probe
+        .source
+        .contains("return tuaProbe_show(Texel(texture, VaryingTexCoord.st));"));
+    assert_eq!(texture.ty, "Image");
+    // The write target of `uv.x +=` is not a value to preview.
+    assert!(selector(&graph, &probe, WAVE, "uv.x").is_none());
+    // The uniform is a runtime input and previewable on entry.
+    assert_eq!(probe.inputs.len(), 1);
+    assert_eq!(
+        (
+            probe.inputs[0].name.as_str(),
+            probe.inputs[0].ty,
+            probe.inputs[0].external
+        ),
+        ("time", "float", true)
+    );
+    assert!(probe.source.contains("return tuaProbe_show(time);"));
+    // Every return falls back to the no-value pattern while a probe is selected.
+    assert!(probe.source.contains(
+        "if (tuaProbe >= 0) return tuaProbe_none(); return Texel(texture, uv) * color; }"
+    ));
+    assert!(probe.pixel.starts_with("#version 100\n#define PIXEL PIXEL"));
+    assert!(probe.pixel.ends_with(&probe.source));
+    assert!(probe
+        .vertex
+        .starts_with("#version 100\n#define VERTEX VERTEX"));
+    assert!(probe
+        .vertex
+        .contains("return clipSpaceFromLocal * localPosition;"));
+}
+
+#[test]
+fn identical_values_in_one_statement_share_a_selector() {
+    let source =
+        "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { float a = uv.x + uv.x; return vec4(a); }";
+    let (graph, probe) = all(source);
+    let reads: Vec<_> = probe
+        .selectors
+        .iter()
+        .filter(|s| &source[graph.nodes[s.node].bytes.clone()] == "uv.x")
+        .collect();
+    assert_eq!(reads.len(), 2);
+    assert_eq!(reads[0].index, reads[1].index);
+    assert_eq!(probe.source.matches("tuaProbe_show(uv.x)").count(), 1);
+}
+
+#[test]
+fn branches_and_loops_are_labeled_and_fall_through() {
+    let source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s)\n{\n    float a = 0.0;\n    if (uv.x > 0.5) {\n        a = sin(uv.y);\n    }\n    for (int i = 0; i < 3; i++) {\n        a += cos(uv.x);\n    }\n    if (a > 1.0) return vec4(1.0);\n    return vec4(a);\n}\n";
+    let (graph, probe) = all(source);
+    let sine = selector(&graph, &probe, source, "sin(uv.y)").unwrap();
+    assert!(sine.branch && !sine.in_loop);
+    let cosine = selector(&graph, &probe, source, "cos(uv.x)").unwrap();
+    assert!(cosine.branch && cosine.in_loop);
+    let first = selector(&graph, &probe, source, "float a = 0.0;").unwrap();
+    assert!(!first.branch && !first.in_loop);
+    // The unbraced return becomes a block, so the fallback cannot escape the if.
+    assert!(probe
+        .source
+        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_none(); return vec4(1.0); }"));
+    assert_eq!(probe.source.lines().count(), source.lines().count());
+}
+
+#[test]
+fn side_effects_shared_declarations_and_comments_are_refused() {
+    let source = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s)\n{\n    float a = 0.0, b = uv.x * 2.0;\n    float d = (a = 2.0) + 1.0;\n    float e = uv.y // trailing\n        * 3.0;\n    return vec4(a + b + d + e);\n}\n";
+    let (graph, probe) = all(source);
+    let reason = |label: &str| {
+        probe
+            .refusals
+            .iter()
+            .find(|r| &source[graph.nodes[r.node].bytes.clone()] == label)
+            .map(|r| r.reason)
+    };
+    assert_eq!(
+        reason("float a = 0.0, b = uv.x * 2.0;"),
+        Some(SHARED_DECLARATION)
+    );
+    assert_eq!(reason("uv.x * 2.0"), Some(SHARED_DECLARATION));
+    // Values containing assignments are never copied into a probe.
+    assert!(!probe.source.contains("tuaProbe_show((a = 2.0)"));
+    assert!(probe.refusals.iter().any(|r| r.reason == COMMENT));
+    assert!(selector(&graph, &probe, source, "uv.x * 2.0").is_none());
+}
+
+#[test]
+fn requested_nodes_limit_instrumentation_and_explain_other_stages() {
+    let graph = shader_graph(STAGE_LINK, None).unwrap();
+    let id = |label: &str| {
+        graph
+            .nodes
+            .iter()
+            .find(|n| &STAGE_LINK[n.bytes.clone()] == label)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let options = ProbeOptions {
+        nodes: Some(vec![id("vec2 band = uv;"), id("gradient.y")]),
+    };
+    let probe = probe(STAGE_LINK, &graph, &options).unwrap();
+    assert_eq!(probe.selectors.len(), 1, "only the requested pixel value");
+    assert_eq!(probe.refusals.len(), 1);
+    assert_eq!(probe.refusals[0].reason, OUTSIDE);
+    assert_eq!(probe.source.matches("if (tuaProbe == ").count(), 1);
+    // A two-stage shader keeps its authored vertex stage.
+    assert!(probe.vertex.contains("vec2 gradient = VertexTexCoord.xy"));
+}
+
+#[test]
+fn shaders_without_a_previewable_effect_explain_why() {
+    let reserved = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { float tuaProbeX = 1.0; return vec4(tuaProbeX); }";
+    let custom = "void effect() { love_Canvases[0] = vec4(1.0); }";
+    let vertex_only = "vec4 position(mat4 m, vec4 p) { return m * p; }";
+    for (source, reason) in [
+        (reserved, RESERVED),
+        (custom, CUSTOM_EFFECT),
+        (vertex_only, NO_PIXEL),
+    ] {
+        let graph = shader_graph(source, None).unwrap();
+        assert_eq!(
+            probe(source, &graph, &ProbeOptions::default()).err(),
+            Some(reason),
+            "{source}"
+        );
+    }
+    let included =
+        "#include \"common.glsl\"\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { return c; }\n";
+    let graph = shader_graph(included, None).unwrap();
+    assert_eq!(
+        probe(included, &graph, &ProbeOptions::default()).err(),
+        Some(INCLUDES)
+    );
+    let broken = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { return vec4(";
+    let graph = shader_graph(broken, None).unwrap();
+    assert_eq!(
+        probe(broken, &graph, &ProbeOptions::default()).err(),
+        Some(INCOMPLETE)
+    );
+}
+
+#[test]
+fn glsl3_shaders_use_the_es3_preamble() {
+    let source = "#pragma language glsl3\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { return vec4(uv, 0.0, 1.0); }\n";
+    let (_, probe) = all(source);
+    assert_eq!(probe.language, "glsl3");
+    assert!(probe.pixel.starts_with("#version 300 es"));
+    assert!(probe.vertex.starts_with("#version 300 es"));
+}
+
+fn fixtures() -> Vec<(&'static str, &'static str)> {
+    macro_rules! asset {
+        ($name:literal) => {
+            (
+                $name,
+                include_str!(concat!(
+                    "../../../../../examples/features/src/assets/",
+                    $name
+                )),
+            )
+        };
+    }
+    vec![
+        asset!("astronaut.glsl"),
+        asset!("color-layers.glsl"),
+        asset!("color-tiles.glsl"),
+        asset!("controls.glsl"),
+        asset!("eclipse.glsl"),
+        asset!("love-inputs.glsl"),
+        asset!("preset-layers.glsl"),
+        asset!("screen-print.glsl"),
+        asset!("selection.glsl"),
+        asset!("solid.glsl"),
+        asset!("stage-link.glsl"),
+        asset!("subgraphs.glsl"),
+        asset!("typed-wires.glsl"),
+        asset!("wave-preset.glsl"),
+        asset!("wave-subgraph.glsl"),
+        asset!("wave.glsl"),
+    ]
+}
+
+#[test]
+fn every_example_shader_produces_a_probe_or_a_reason() {
+    for (name, source) in fixtures() {
+        let graph = shader_graph(source, None).unwrap();
+        match probe(source, &graph, &ProbeOptions::default()) {
+            Ok(probe) => {
+                assert!(!probe.selectors.is_empty(), "{name} has previewable values");
+                assert_eq!(
+                    probe.source.lines().count(),
+                    source.lines().count(),
+                    "{name} keeps lines"
+                );
+            }
+            Err(reason) => panic!("{name}: {reason}"),
+        }
+    }
+}
+
+/// Compile every probe unit exactly as WebGL would see it. Opt-in because it
+/// needs `glslangValidator` (or `TUA_GLSLANG`).
+#[test]
+#[ignore = "requires glslangValidator"]
+fn example_probes_compile_as_gles_units() {
+    use std::{env, fs, process::Command};
+    let glslang = env::var_os("TUA_GLSLANG").unwrap_or_else(|| "glslangValidator".into());
+    let dir = env::temp_dir().join(format!("tua-probe-glslang-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut failures = Vec::new();
+    for (name, source) in fixtures() {
+        let graph = shader_graph(source, None).unwrap();
+        let probe = probe(source, &graph, &ProbeOptions::default()).unwrap();
+        for (stage, unit) in [("frag", &probe.pixel), ("vert", &probe.vertex)] {
+            let path = dir.join(format!("{name}.{stage}"));
+            fs::write(&path, unit).unwrap();
+            let output = Command::new(&glslang).arg(&path).output().unwrap();
+            if !output.status.success() {
+                failures.push(format!(
+                    "{name} {stage}: {}",
+                    String::from_utf8_lossy(&output.stdout)
+                ));
+            }
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Render probes in stock LÖVE and compare painted values with the values
+/// computed directly. Opt-in because it starts a graphics session.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn probes_paint_the_values_love_computes() {
+    use std::{env, fs, process::Command};
+    let source = "extern number time;\nvec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen)\n{\n    float wave = sin(uv.y * 20.0 + time);\n    vec2 shifted = uv + vec2(0.25, -0.125);\n    vec3 tint = vec3(uv.x, 0.5, 1.0 - uv.y);\n    if (uv.x > 0.5) {\n        tint = vec3(1.0, 0.0, 0.0);\n    }\n    return vec4(tint * (0.5 + 0.5 * wave), 1.0) * color;\n}\n";
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &ProbeOptions::default()).unwrap();
+    let index = |label: &str| {
+        probe
+            .selectors
+            .iter()
+            .find(|s| &source[graph.nodes[s.node].bytes.clone()] == label)
+            .unwrap()
+            .index
+    };
+    // A 16x16 white sprite: the center pixel samples uv = (0.53125, 0.53125).
+    let uv = 8.5_f64 / 16.0;
+    let time = 0.3_f64;
+    let wave = (uv * 20.0 + time).sin();
+    let wave_index = index("float wave = sin(uv.y * 20.0 + time);");
+    // (selector, channel, signed, expected RGB at the center pixel)
+    let cases = [
+        (wave_index, 0, 0.0, [wave.clamp(0.0, 1.0); 3]),
+        (wave_index, 0, 1.0, [wave * 0.5 + 0.5; 3]),
+        (
+            index("vec2 shifted = uv + vec2(0.25, -0.125);"),
+            0,
+            0.0,
+            [uv + 0.25, uv - 0.125, 0.0],
+        ),
+        // Channel 2 paints green as gray. The branch below the declaration
+        // has not run yet, so the declared tint is still visible.
+        (
+            index("vec3 tint = vec3(uv.x, 0.5, 1.0 - uv.y);"),
+            2,
+            0.0,
+            [0.5; 3],
+        ),
+    ];
+    let mut checks = String::new();
+    for (k, channel, signed, rgb) in cases {
+        checks.push_str(&format!(
+            "  {{{k}, {channel}, {signed:.1}, {{{}, {}, {}}}}},\n",
+            rgb[0], rgb[1], rgb[2]
+        ));
+    }
+    let program = format!(
+        r#"local source = [==[{}]==]
+local cases = {{
+{checks}}}
+function love.load()
+    local g = love.graphics
+    local shader = g.newShader(source)
+    local white = love.image.newImageData(16, 16)
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    local sprite = g.newImage(white)
+    local canvas = g.newCanvas(16, 16)
+    shader:send("time", {time})
+    local failed = 0
+    for _, case in ipairs(cases) do
+        shader:send("tuaProbe", case[1])
+        shader:send("tuaProbeChannel", case[2])
+        shader:send("tuaProbeSigned", case[3])
+        g.setCanvas(canvas)
+        g.clear(0, 0, 0, 0)
+        g.setShader(shader)
+        g.draw(sprite)
+        g.setShader()
+        g.setCanvas()
+        local r, gr, b = canvas:newImageData():getPixel(8, 8)
+        local want = case[4]
+        for c, got in ipairs({{r, gr, b}}) do
+            if math.abs(got - want[c]) > 2 / 255 then
+                failed = failed + 1
+                print(("probe %d channel %d: got %f want %f"):format(case[1], c, got, want[c]))
+            end
+        end
+    end
+    print(failed == 0 and "PROBE readback passed" or "PROBE readback failed")
+    love.event.quit(failed == 0 and 0 or 1)
+end
+"#,
+        probe.source
+    );
+    let dir = env::temp_dir().join(format!("tua-probe-love-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.lua"), program).unwrap();
+    let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
+    love.arg(&dir);
+    if cfg!(target_os = "macos") {
+        love.args(["-ApplePersistenceIgnoreState", "YES"]);
+    }
+    let output = love.output().unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let report = String::from_utf8_lossy(&output.stdout);
+    println!("{report}");
+    assert!(
+        report.contains("PROBE readback passed"),
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
