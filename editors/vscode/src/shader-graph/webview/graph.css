@@ -336,7 +336,10 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   font-size: 12px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  /* Messages never block the canvas or its controls; only × takes clicks. */
+  pointer-events: none;
 }
+#toast-close { pointer-events: auto; }
 #toast[data-kind="success"] { --toast-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #73c991)); }
 #toast[data-kind="warning"] { --toast-color: var(--vscode-notificationsWarningIcon-foreground, var(--vscode-editorWarning-foreground, #cca700)); }
 #toast[data-kind="error"] { --toast-color: var(--vscode-notificationsErrorIcon-foreground, var(--vscode-errorForeground, #f14c4c)); }

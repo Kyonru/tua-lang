@@ -142,6 +142,12 @@ module.exports = async function stageAuthoring(ctx) {
     return document.querySelector("#toast").dataset.open === "true" && toast.bottom <= canvas.bottom
       && toast.top > canvas.top + canvas.height / 2;`), "the toast sits at the bottom of the canvas");
   assert.deepEqual(await toastKind(), ["info", "info"], "navigation is an info toast with its icon");
+  assert(await run(`const box = document.querySelector("#toast-text").getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const close = document.querySelector("#toast-close").getBoundingClientRect();
+    return !document.querySelector("#toast").contains(hit)
+      && document.querySelector("#toast-close").contains(document.elementFromPoint(close.left + close.width / 2, close.top + close.height / 2));`),
+  "the toast lets clicks reach the canvas; only × is clickable");
   await screenshot("toast");
   await click("#toast-close");
   assert.equal(await run('return document.querySelector("#toast").dataset.open'), "false");
