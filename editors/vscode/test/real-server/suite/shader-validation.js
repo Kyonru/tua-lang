@@ -72,7 +72,7 @@ module.exports = async function validation(fixtures, { graphViews, openReference
   try {
     await clickNode(view, invocation, "function_call");
     await view.evaluate('[...document.querySelectorAll("#inspector button")].find(b => b.textContent === "Check Inline Macro").click()');
-    await waitFor(() => view.evaluate('document.querySelector("#status").textContent.includes("Equivalent preprocessed tokens")'), "refuse varying macro");
+    await waitFor(() => view.evaluate('document.querySelector("#toast-text").textContent.includes("Equivalent preprocessed tokens")'), "refuse varying macro");
     assert(!await view.evaluate('document.querySelector("#preview").open'));
     assert.equal(macro.getText(), source);
     assert(!macro.isDirty);

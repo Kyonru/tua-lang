@@ -39,10 +39,22 @@ window.addEventListener("keydown", event => {
 }, true);
 const inspector = document.getElementById("inspector");
 const { drawInspector, make } = require("./inspector");
+// The toolbar keeps the compact node count and progress. Every other message
+// is a toast at the bottom of the canvas, so reporting never moves the layout.
 const status = document.getElementById("status");
-function report(text, compact = false) {
-  status.classList.toggle("message", !compact);
-  status.textContent = text;
+const toast = require("./toast").createToast({
+  toast: document.getElementById("toast"),
+  text: document.getElementById("toast-text"),
+  close: document.getElementById("toast-close"),
+});
+// report(text) shows a toast; report(text, true) updates the toolbar count.
+// Pass { kind, sticky } to name the message kind or keep an ongoing state open.
+function report(text, options = false) {
+  if (options === true) {
+    status.textContent = text;
+    return;
+  }
+  toast.show(text, options || {});
 }
 const preview = document.getElementById("preview");
 const controls = { foldedStages: new Set(), operations, expandedInputs: new Set(), documentVersion: -1, nodes: [], drafts: [], layout: { collapsed: [], positions: {} } };
@@ -1178,9 +1190,14 @@ window.addEventListener("message", ({ data }) => {
         parameters.revealVarying(site);
       }
       showApplied();
-      if (data.incomplete) report("Incomplete GLSL. Edit a source block to recover.");
-      else if (data.truncated) report("Showing part of this large shader.");
-      else if (parameters.edits.conflict) report(parameters.edits.conflict);
+      if (!data.incomplete && !data.truncated && toast.sticky()) toast.hide();
+      if (data.incomplete) {
+        report("Incomplete GLSL", true);
+        report("Incomplete GLSL. Edit a source block to recover.", { kind: "warning", sticky: true });
+      } else if (data.truncated) {
+        report("Partial graph", true);
+        report("Showing part of this large shader.", { kind: "warning", sticky: true });
+      } else if (parameters.edits.conflict) report(parameters.edits.conflict);
       else if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
@@ -1272,7 +1289,7 @@ window.addEventListener("message", ({ data }) => {
       if (data.presetError) updatePresets(data);
       subgraphs.receive(data);
       parameters.receive(data);
-      report(data.text);
+      report(data.text, { kind: data.kind });
       break;
   }
 });

@@ -60,6 +60,10 @@ module.exports = async function stageAuthoring(ctx) {
     return run('return [...document.querySelectorAll(".stage-preview-part pre")].map(el => el.textContent)');
   };
   const closePreview = () => click('.code-card [aria-label="Remove preview"]');
+  // The toast's kind and the one icon CSS shows for it.
+  const toastKind = () => run(`const toast = document.querySelector("#toast");
+    const icon = [...toast.querySelectorAll("svg[data-icon]")].find(svg => getComputedStyle(svg).display !== "none");
+    return [toast.dataset.kind, icon?.dataset.icon];`);
   // Layout and theme changes can pause the webview's animation frames briefly.
   const settle = async label => {
     for (let attempt = 0; ; attempt++) {
@@ -124,9 +128,23 @@ module.exports = async function stageAuthoring(ctx) {
   // Arrow keys follow the stage wire upstream and name the destination stage.
   await click('.node[data-label="vec2 band = meshUV;"] strong');
   await focus('.node[data-label="vec2 band = meshUV;"]');
+  await click("#toast-close");
+  const header = () => run('return document.querySelector("header").getBoundingClientRect().height');
+  const toolbarHeight = await header();
+  await focus('.node[data-label="vec2 band = meshUV;"]');
   await press("ArrowLeft");
-  await waitFor(async () => /^Vertex stage · /.test(await text("#status")), "announce the vertex stage");
+  await waitFor(async () => /^Vertex stage · /.test(await text("#toast-text")), "announce the vertex stage");
   assert(await has('.node[data-stage="vertex"][aria-pressed="true"]'));
+  // Messages are a toast over the bottom of the canvas. They never move the toolbar.
+  assert.equal(await header(), toolbarHeight, "a message keeps the toolbar height");
+  assert(await run(`const toast = document.querySelector("#toast").getBoundingClientRect();
+    const canvas = document.querySelector("#viewport").getBoundingClientRect();
+    return document.querySelector("#toast").dataset.open === "true" && toast.bottom <= canvas.bottom
+      && toast.top > canvas.top + canvas.height / 2;`), "the toast sits at the bottom of the canvas");
+  assert.deepEqual(await toastKind(), ["info", "info"], "navigation is an info toast with its icon");
+  await screenshot("toast");
+  await click("#toast-close");
+  assert.equal(await run('return document.querySelector("#toast").dataset.open'), "false");
   console.log("SHADER_STAGE_KEYBOARD passed mark, finish, review, apply and stage navigation without the pointer");
 
   // M13F · Code Preview traces each of the simultaneous links.
@@ -141,9 +159,14 @@ module.exports = async function stageAuthoring(ctx) {
   await pickWire("meshUV");
   parts = await codePreview("meshUV");
   assert.deepEqual(parts, ["meshUV = gradient;", "varying vec2 meshUV;", "vec2 band = meshUV;"]);
-  // Copy Snippet copies the vertex write, declaration and pixel read together.
+  // A completed action is a success toast with its own icon and color.
   await run('[...document.querySelectorAll(".stage-preview button")].find(b => b.textContent === "Copy Snippet").click()');
-  await waitFor(async () => (await text("#status")) === "Snippet copied", "copy the stage snippet");
+  await waitFor(async () => (await text("#toast-text")) === "Snippet copied", "copy the stage snippet");
+  assert.deepEqual(await toastKind(), ["success", "success"]);
+  assert(await run(`const toast = getComputedStyle(document.querySelector("#toast"));
+    return toast.borderLeftColor !== getComputedStyle(document.querySelector("#toast-close")).color;`),
+  "the success accent is colored");
+  await screenshot("toast-success");
   await click('.stage-preview-part:first-child .stage-preview-head button');
   await waitFor(() => {
     const editor = vscode.window.visibleTextEditors.find(e => e.document === doc);

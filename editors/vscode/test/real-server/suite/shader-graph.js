@@ -1586,10 +1586,14 @@ async function verifyShaderGraph(fixtures) {
       await waitFor(() => first.evaluate("document.querySelector('.node[aria-pressed=true]')?.dataset.label === '0.03'"), "shader cursor reveals graph node");
 
       await replace(wave, "uv.x +=", "uv.x += (");
-      await waitFor(() => first.evaluate("document.getElementById('status').textContent.includes('Incomplete GLSL')"), "malformed shader graph recovers structure");
+      // The header names the state; a sticky toast explains how to recover.
+      await waitFor(() => first.evaluate("document.getElementById('status').textContent === 'Incomplete GLSL'"
+        + " && document.getElementById('toast').dataset.sticky === 'true'"
+        + " && document.getElementById('toast-text').textContent.includes('Edit a source block')"), "malformed shader graph recovers structure");
       await replace(wave, "uv.x += (", "uv.x +=");
       await waitFor(() => first.evaluate(
         "/^[0-9]+ nodes$/.test(document.getElementById('status').textContent)"
+        + " && document.getElementById('toast').dataset.open === 'false'"
         + " && Array.from(document.querySelectorAll('.node')).some(n => n.dataset.label === '0.03')"),
       "repaired syntax refreshes the graph");
 

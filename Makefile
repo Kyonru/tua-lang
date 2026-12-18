@@ -596,7 +596,7 @@ shader-stages-test: ## Run the fast Shader Graph stage wire checks: core edits, 
 	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-core --lib shader_graph::varyings
 	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-lsp --lib shader_graph_stage_wire
 	node --test $(VSCODE_DIR)/test/unit/shader-stages.test.js $(VSCODE_DIR)/test/unit/shader-stage-usability.test.js \
-		$(VSCODE_DIR)/test/unit/shader-stages-playground.test.js
+		$(VSCODE_DIR)/test/unit/shader-stages-playground.test.js $(VSCODE_DIR)/test/unit/shader-toast.test.js
 
 shader-stages-host-test: extension-deps extension-server ## Walk through stage wires in real VS Code; LÖVE comparisons run when LOVE is installed.
 	$(NPM) --prefix $(VSCODE_DIR) run build:dev

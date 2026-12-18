@@ -86,7 +86,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await wait("document.querySelector('.inspect-rename input')?.value === 'p'", "local GLSL name");
     await edit(".inspect-rename input", "center");
     await click(".inspect-rename button");
-    await wait("document.querySelector('#status').textContent.includes('unused')", "reject existing name");
+    await wait("document.querySelector('#toast-text').textContent.includes('unused')", "reject existing name");
     assert.equal(file.getText(), original);
     await edit(".inspect-rename input", "relativeUV");
     await click(".inspect-rename button");
@@ -217,7 +217,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     try {
       await run("document.querySelector('[data-builtin=Sine]').click()");
       await shortcut("c");
-      await wait("document.querySelector('#status').textContent === 'Graph selection copied'", "copy named Sine");
+      await wait("document.querySelector('#toast-text').textContent === 'Graph selection copied'", "copy named Sine");
       fragment = await clipboard.readText();
       assert.deepEqual(JSON.parse(fragment).cards[0].annotation, { label: "Wave height", description: "Ripple strength" });
       await shortcut("v");

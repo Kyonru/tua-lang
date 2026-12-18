@@ -8,7 +8,7 @@ const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 
-const { toolbar, palette, inspector, modes } = require("./toolbar");
+const { toolbar, palette, inspector, modes, toast } = require("./toolbar");
 const { parameterMessage } = require("./parameters");
 const { remove } = require("./removal");
 const { encode, paste } = require("./fragments");
@@ -156,7 +156,7 @@ class ShaderGraphDocument {
       + '<div id="view-actions"><button hidden id="exit-isolation" title="Restore selection and camera (Escape)"><strong>Show all</strong> <span role="status"></span></button>'
       + '<button hidden id="restore-view" title="Restore view (Shift+F)" aria-keyshortcuts="Shift+F">Restore view</button>'
       + '<button hidden id="focus-selection" title="Center the selected node at 100% zoom">Focus selection</button></div>'
-      + modes + palette + '</div>'
+      + modes + palette + toast + '</div>'
       + '<dialog id="clear-confirm"><form method="dialog"><h2>Clear the shader?</h2>'
       + '<p>Remove all GLSL, including unsaved edits. Use Undo to restore it.</p>'
       + '<button value="cancel" autofocus>Cancel</button> <button value="clear">Clear shader</button></form></dialog>'
@@ -186,7 +186,7 @@ class ShaderGraphDocument {
     const messages = panel.webview.onDidReceiveMessage(message => {
       void this.receive(panel, message).catch(error => {
         if (message?.type === "moveGroup") this.publish();
-        this.post(panel, { type: "status", text: error.message, request: message?.request, presetError: message?.type === "previewStage", documentVersion: message?.documentVersion });
+        this.post(panel, { type: "status", kind: "error", text: error.message, request: message?.request, presetError: message?.type === "previewStage", documentVersion: message?.documentVersion });
       });
     });
     panel.onDidDispose(() => {
@@ -249,7 +249,7 @@ class ShaderGraphDocument {
       this.publish();
     } catch (error) {
       if (version === this.document.version) {
-        for (const panel of this.panels.keys()) this.post(panel, { type: "status", text: error.message });
+        for (const panel of this.panels.keys()) this.post(panel, { type: "status", kind: "error", text: error.message });
       }
     } finally {
       this.busy = false;
@@ -290,7 +290,7 @@ class ShaderGraphDocument {
           for (const [key, change] of changes) updateDetails(layout, key, change);
           return true;
         }).catch(error => {
-          for (const panel of this.panels.keys()) this.post(panel, { type: "status", text: error.message });
+          for (const panel of this.panels.keys()) this.post(panel, { type: "status", kind: "error", text: error.message });
         });
       }
     }
@@ -380,7 +380,7 @@ class ShaderGraphDocument {
         if (this.snapshot?.documentVersion === this.document.version) this.publish();
         else this.schedule(0);
       }
-      this.post(panel, { type: "status", text: "Shader edited" });
+      this.post(panel, { type: "status", kind: "success", text: "Shader edited" });
     } finally {
       this.applying = false;
     }
@@ -500,7 +500,7 @@ class ShaderGraphDocument {
       if (!query?.text || query.version !== version || query.epoch !== this.drafts.epoch
           || query.request !== message.request) throw Error("Preview the connection again.");
       await vscode.env.clipboard.writeText(query.text);
-      this.post(panel, { type: "status", text: "Snippet copied" });
+      this.post(panel, { type: "status", kind: "success", text: "Snippet copied" });
       return;
     }
     if (message.type === "subgraph") {
@@ -588,7 +588,7 @@ class ShaderGraphDocument {
           || message.selection !== state.selection) throw Error("The selection changed. Try again.");
       if (message.type === "copy") {
         await vscode.env.clipboard.writeText(text);
-        this.post(panel, { type: "status", text: "Graph selection copied" });
+        this.post(panel, { type: "status", kind: "success", text: "Graph selection copied" });
       } else {
         const ids = paste(text, this.drafts, this.currentNodes, version, message.scope,
           message.type === "paste" ? message.center : undefined);
@@ -631,7 +631,7 @@ class ShaderGraphDocument {
       const text = rawErrors(node);
       if (!text) throw Error("The selected node has no current compiler errors.");
       await vscode.env.clipboard.writeText(text);
-      this.post(panel, { type: "status", text: "Raw errors copied" });
+      this.post(panel, { type: "status", kind: "success", text: "Raw errors copied" });
       return;
     }
     if (message.type === "copyGLSL" || (node && message.type === "copySnippet") || (Array.isArray(message.stageIds) && message.type === "copySnippet")) {
@@ -641,7 +641,7 @@ class ShaderGraphDocument {
             .filter(Boolean).map(n => this.document.getText(vscodeRange(n.range))).join("\n")
           : this.document.getText(vscodeRange(node.range));
       await vscode.env.clipboard.writeText(text);
-      this.post(panel, { type: "status", text: message.type === "copyGLSL" ? "GLSL copied" : "Snippet copied" });
+      this.post(panel, { type: "status", kind: "success", text: message.type === "copyGLSL" ? "GLSL copied" : "Snippet copied" });
       return;
     }
     const sample = message.type === "sample";

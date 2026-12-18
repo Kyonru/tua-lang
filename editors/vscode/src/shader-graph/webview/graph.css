@@ -252,7 +252,6 @@ header {
   color: var(--vscode-foreground);
   font-size: 12px;
 }
-header:has(.message) { flex-wrap: wrap; }
 .tools { display: flex; align-items: center; gap: 2px; }
 header button, .palette-top button {
   display: inline-flex;
@@ -315,13 +314,67 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#status.message {
-  order: 1;
-  flex: 0 0 100%;
-  white-space: normal;
+#toast {
+  --toast-color: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-editorInfo-foreground, #3794ff));
+  position: absolute;
+  z-index: 9;
+  bottom: 68px;
+  left: calc(50% + var(--palette-offset, 0px) / 2);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(520px, calc(100% - var(--palette-offset, 0px) - 32px));
+  padding: 8px 6px 8px 12px;
+  /* The accent bar follows the node cards' left edge. */
+  border: 1px solid var(--vscode-notifications-border, var(--vscode-widget-border, var(--vscode-panel-border)));
+  border-left: 3px solid var(--toast-color);
+  border-radius: 8px;
+  /* A faint kind tint over an opaque surface, even with translucent themes. */
+  background:
+    linear-gradient(color-mix(in srgb, var(--toast-color) 8%, transparent), color-mix(in srgb, var(--toast-color) 8%, transparent)),
+    linear-gradient(var(--vscode-notifications-background, var(--vscode-editorWidget-background)), var(--vscode-notifications-background, var(--vscode-editorWidget-background))),
+    var(--vscode-editor-background);
+  color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  box-shadow: 0 6px 20px var(--vscode-widget-shadow, rgb(0 0 0 / 30%));
+  font-size: 12px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
-  color: var(--vscode-foreground);
 }
+#toast[data-kind="success"] { --toast-color: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #73c991)); }
+#toast[data-kind="warning"] { --toast-color: var(--vscode-notificationsWarningIcon-foreground, var(--vscode-editorWarning-foreground, #cca700)); }
+#toast[data-kind="error"] { --toast-color: var(--vscode-notificationsErrorIcon-foreground, var(--vscode-errorForeground, #f14c4c)); }
+#toast > svg { flex: none; width: 16px; height: 16px; color: var(--toast-color); display: none; }
+#toast[data-kind="info"] > [data-icon="info"],
+#toast[data-kind="success"] > [data-icon="success"],
+#toast[data-kind="warning"] > [data-icon="warning"],
+#toast[data-kind="error"] > [data-icon="error"] { display: block; }
+#toast[data-open="false"] { opacity: 0; transform: translate(-50%, 8px); pointer-events: none; }
+#toast:has(#toast-text:empty) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #toast { transition: opacity 140ms ease, transform 140ms ease; }
+}
+#toast-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  border-color: transparent;
+}
+#toast-close:hover { background: var(--vscode-toolbar-hoverBackground); color: inherit; }
+#toast-close .tool-icon { width: 14px; height: 14px; }
+@media (forced-colors: active) {
+  #toast { border: 1px solid CanvasText; border-left-width: 3px; }
+  #toast > svg { color: CanvasText; }
+}
+/* Sit above the graph tools row and the marked-output banner. */
+#viewport:has(#marked-output:not([hidden])) #toast { bottom: 112px; }
 .zoom {
   margin-left: auto;
   gap: 0;
@@ -342,7 +395,7 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
 @media (max-width: 740px) {
   header { gap: 4px 6px; padding: 6px; }
   .views { padding-left: 6px; }
-  #status:not(.message) { max-width: 62px; }
+  #status { max-width: 62px; }
 }
 @media (max-width: 655px) {
   #show-presets span { display: none; }
@@ -358,15 +411,14 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
   .authoring { grid-column: 1; }
   #show-palette span, #show-presets span { display: inline; }
   .scope-picker { grid-column: 2 / -1; justify-self: end; max-width: 100%; }
-  #status:not(.message) { grid-column: 2; grid-row: 2; }
-  #status.message { grid-column: 1 / -1; }
+  #status { grid-column: 2; grid-row: 2; }
   .zoom { grid-column: 1; grid-row: 2; margin: 0; justify-self: start; }
   .views { grid-column: 3; grid-row: 2; }
   #clear-shader { grid-column: 4; grid-row: 2; }
 }
 @media (max-width: 365px) {
   #show-presets span { display: none; }
-  #status:not(.message) { position: absolute; clip-path: inset(50%); }
+  #status { position: absolute; clip-path: inset(50%); }
   .zoom { grid-column: 1 / 3; }
   header button { min-width: 24px; padding-inline: 3px; }
 }

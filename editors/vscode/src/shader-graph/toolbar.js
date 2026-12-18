@@ -8,6 +8,9 @@ const paths = {
   pointer: "M5 3l15 10-7 1-3 7z",
   hand: "M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6a1.6 1.6 0 0 1 2-2l2 2z",
   check: "m4 12 5 5L20 6",
+  info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v5m0-8v.1",
+  success: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm-4 9 3 3 5-6",
+  error: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l6 6m0-6-6 6",
   link: "m9 15 6-6m-5-2 2-2a5 5 0 0 1 7 7l-2 2m-3 3-2 2a5 5 0 0 1-7-7l2-2",
   arrow: "M4 12h16m-7-7 7 7-7 7",
   reset: "M3 4v6h6M3 10a9 9 0 1 1 1 7",
@@ -160,4 +163,12 @@ const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title
     `<template id="inspect-${key}">${icon(key)}</template>`).join("")}
 </aside>`;
 
-module.exports = { toolbar, palette, inspector, modes };
+// Messages float over the bottom of the canvas instead of resizing the toolbar.
+// CSS shows the icon that matches the toast's data-kind.
+const toast = `<div id="toast" data-open="false" data-kind="info">
+  ${["info", "success", "warning", "error"].map(kind => icon(kind).replace("<svg ", `<svg data-icon="${kind}" `)).join("")}
+  <span id="toast-text" role="status" aria-live="polite"></span>
+  <button id="toast-close" hidden aria-label="Dismiss message" title="Dismiss (Escape)">${icon("close")}</button>
+</div>`;
+
+module.exports = { toolbar, palette, inspector, modes, toast };
