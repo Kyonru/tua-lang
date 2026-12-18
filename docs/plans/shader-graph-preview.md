@@ -11,217 +11,458 @@ the preview of the **Sine** card. Its thumbnail shows the grayscale wave that
 the **Preview** tab in the side panel and choose the **Star** sprite. The star
 shows the finished wave distortion. Press play beside `time`: both previews
 animate, while the GLSL, the undo history and the saved file stay unchanged.
+Drag the `0.01` amplitude field and watch the distortion change before you
+release it. Releasing writes the value to GLSL exactly as today.
 
-## What other editors do
+## How other editors build previews
 
-| Editor | Per-node preview | Main preview | Runtime inputs |
-| --- | --- | --- | --- |
-| Unity Shader Graph | A collapsible preview on most nodes. [Preview Mode Control](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Preview-Mode-Control) chooses 2D, 3D or Inherit. Collapse and expand all previews from the context menu. A [Preview node](https://docs.unity.cn/Packages/com.unity.shadergraph@7.4/manual/Preview-Node.html) shows a large preview at one point when node previews are collapsed. | [Main Preview](https://docs.unity3d.com/Packages/com.unity.shadergraph@16.0/manual/Main-Preview) renders the whole shader on a primitive or custom mesh and updates as the graph changes. | Property defaults drive previews. Time animates. |
-| Unreal Material Editor | Per-node thumbnails, plus [Start Previewing Node](https://dev.epicgames.com/documentation/en-us/unreal-engine/previewing-and-applying-your-materials-in-unreal-engine), which shows one node's output in the viewport. Only one node at a time. | A viewport with built-in and custom meshes. | Parameter defaults. Realtime preview is a toggle. |
-| Blender | [Node Wrangler](https://docs.blender.org/manual/en/4.4/addons/node/node_wrangler.html) connects a node to the output to preview it. Blender 4.0 moved compositor previews to an [overlay above each node](https://wiki.blender.org/release_notes/4.0/vfx/). Shader-editor thumbnails were [proposed](https://projects.blender.org/blender/blender/pulls/110065) and exist as add-ons such as [Node Peek](https://extensions.blender.org/add-ons/node-peek/). | The 3D viewport. | Values come from the scene. |
-| Godot VisualShader | [`output_port_for_preview`](https://docs.godotengine.org/en/stable/classes/class_visualshadernode.html) opens one output port's preview on a node. | A [material preview](https://docs.godotengine.org/en/stable/tutorials/shaders/visual_shaders.html) pane toggled from the toolbar. | Uniform defaults. |
+The four editors share one idea: compile a variant of the shader that stops at
+the previewed value and paints it, using stand-in values for anything the
+engine normally supplies. They differ in where the preview lives, how much
+they batch, and how they treat runtime inputs.
 
-Tua adopts the shared pattern: an opt-in thumbnail on any card with a
-previewable output, one larger preview that follows the selection or a pinned
-card, simple preview shapes, and default values for anything the game would
-normally supply. As in Godot, a card previews one chosen output port. As in
-Unity, the large preview can show any card, not only the final output. Tua does
-not add 3D meshes, lighting, or a mandatory Preview node.
+### Godot VisualShader
+
+- **Probe generation.** `ShaderGraph::generate_preview_shader` in
+  [`modules/visual_shader/shader_graph.cpp`](https://github.com/godotengine/godot/blob/master/modules/visual_shader/shader_graph.cpp)
+  always emits a 2D `shader_type canvas_item` shader, whatever the real shader
+  mode is. It writes only the upstream nodes of the previewed node, then
+  paints one output port. Scalars become gray, integers and booleans are
+  converted to float, `vec2` fills red and green, `vec3` fills RGB and `vec4`
+  writes the whole color. Transform ports are refused.
+- **Stand-in inputs.** In preview mode, input nodes use a fixed table
+  (`VisualShaderNodeInput::preview_ports` in
+  [`visual_shader.cpp`](https://github.com/godotengine/godot/blob/master/modules/visual_shader/visual_shader.cpp)):
+  `NORMAL` becomes `vec3(0, 0, 1)`, `COLOR` becomes `vec4(1.0)`,
+  `viewport_size` becomes `vec2(1.0)`, and `TIME` and `UV` stay live. Unlisted
+  inputs and every varying read become zero.
+- **Per-port toggle.** Each node stores
+  [`output_port_for_preview`](https://docs.godotengine.org/en/stable/classes/class_visualshadernode.html)
+  (−1 for none). The editor's port preview widget recompiles on a deferred
+  "graph changed" signal. It draws a checkerboard only for `vec4` ports, where
+  alpha matters. Its size is an editor setting (`port_preview_size`).
+- **Preview parameters.** Uniform values used by previews are stored on the
+  shader as preview-only parameters, separate from defaults, and changes are
+  undoable. The **Copy/Paste Parameters** commands exchange them with a real
+  material in the scene. Previews are disabled for nodes that depend on
+  per-instance parameters.
+- **Main preview.** A
+  [material preview pane](https://docs.godotengine.org/en/stable/tutorials/shaders/visual_shaders.html)
+  is toggled from the toolbar, next to a button that shows the generated code.
+
+### Blender
+
+- **Batched renders.** Shader node previews
+  ([`node_shader_preview.cc`](https://github.com/blender/blender/blob/main/source/blender/editors/space_node/node_shader_preview.cc))
+  render one preview scene per node tree. All value-type node previews are
+  rendered together in a single pass, each written to its own Arbitrary
+  Output Variable (AOV). Only nodes that output a full shader get their own
+  render, with the node routed to the material output.
+- **Invalidation.** A refresh counter on the node tree invalidates previews.
+  A background job restarts when the tree changes during a render.
+  Resolution is a user preference, and the preview world is a flat dark gray.
+- **Socket choice.** A node previews its main output socket. Output nodes
+  preview their main input, and an unlinked input is previewed only when it
+  holds a plain value.
+- **Placement.** Blender 4.0 moved compositor node previews into an
+  [overlay drawn above each node](https://wiki.blender.org/release_notes/4.0/vfx/)
+  with one toggle for all previews, so previews never change node layout.
+  Shader-editor thumbnails are also offered by add-ons such as
+  [Node Peek](https://extensions.blender.org/add-ons/node-peek/).
+- **Viewer gesture.** [Node Wrangler](https://docs.blender.org/manual/en/4.4/addons/node/node_wrangler.html)
+  connects the clicked node's output to the final output with
+  Shift-Ctrl-click, so any node can be inspected in the main viewport.
+
+### Unity Shader Graph
+
+- **Node previews.** Most nodes show "the main output value at that stage in
+  the graph" ([Node](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Node.html)).
+  Previews collapse per node or all at once from the context menu.
+- **Preview mode.** [Preview Mode Control](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Preview-Mode-Control.html)
+  picks 2D or 3D. **Inherit** decides from the node type, the Sub Graph
+  setting and upstream nodes. Sub Graphs carry their own mode.
+- **Main Preview.** The [Main Preview](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Main-Preview.html)
+  renders the whole shader on a primitive or custom mesh, updates in real
+  time, and can be dragged to any corner. A separate
+  [Preview node](https://docs.unity.cn/Packages/com.unity.shadergraph@7.4/manual/Preview-Node.html)
+  gives a large preview at one point when node previews are collapsed.
+- **Preview-safe code.** Previews cannot reach the render pipeline libraries,
+  so custom code must branch on
+  [`SHADERGRAPH_PREVIEW`](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Custom-Function-Node.html)
+  and supply default values for the preview.
+
+### Unreal Material Editor
+
+- **Viewport and node preview.** The
+  [viewport](https://dev.epicgames.com/documentation/en-us/unreal-engine/previewing-and-applying-your-materials-in-unreal-engine)
+  shows the material on built-in or custom meshes under adjustable preview
+  scene lighting. **Start Previewing Node** routes one node to the viewport
+  and colors it blue. Only one node is previewed at a time.
+- **Update controls.** The
+  [toolbar](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-material-editor-ui)
+  has a **Live Update** menu that controls which previews update in real time,
+  and Spacebar forces node previews to refresh. **Preview State** previews
+  the graph for a chosen feature level, quality or static switch value.
+  **Hide unrelated nodes** isolates the selected branch.
+- **Cost.** The **Stats** panel reports instruction counts and compiler
+  errors. Platform stats compile for several targets.
+- **Tuning without recompiling.** Material Instances change scalar and vector
+  parameters without recompiling. Constants do not, so the docs recommend
+  exposing tunable values as parameters.
+
+## What this means for LÖVE
+
+LÖVE is unusually well suited to an editor preview. Its shaders are short
+GLSL bodies that LÖVE wraps with a fixed preamble before compiling.
+
+### Use LÖVE's own preamble
+
+LÖVE 11.5's
+[`wrap_GraphicsShader.lua`](https://github.com/love2d/love/blob/11.5/src/modules/graphics/wrap_GraphicsShader.lua)
+compiles a `glsl1` shader as `#version 100` on GLES, which is exactly the
+dialect WebGL 1 accepts. It compiles a `#pragma language glsl3` shader as
+`#version 300 es`, which WebGL 2 accepts. Tua already ships these preambles,
+adapted only in their line markers, in
+`crates/tua-core/src/shader_validation/generated/love-11.5.json`.
+`shader_compile_units(source, Gles)` already produces the exact pixel and
+vertex units LÖVE compiles on mobile, with the zlib notice preserved.
+
+The preview therefore compiles the same text LÖVE would. It adds no Tua header
+and no second definition of `Texel`, `extern`, `number`, `MainTex`,
+`VaryingTexCoord`, `love_PixelCoord` or the gamma helpers.
+
+### Map each runtime value to a preview control
+
+| In a LÖVE game | Shader input | Preview stand-in |
+| --- | --- | --- |
+| `love.graphics.draw(image)` | `MainTex`, `VaryingTexCoord` 0–1 | The preview sprite |
+| `love.graphics.draw(image, quad)` | `VaryingTexCoord` covers the quad | Optional **Quad region** for sprite sheets |
+| `love.graphics.setColor` | `ConstantColor`, clamped to 0–1 | **Tint** |
+| Mesh vertex colors | `VertexColor` | White for sprites |
+| Window or Canvas size | `love_ScreenSize.xy` | Preview size in pixels |
+| Drawing to the screen or a Canvas | `love_ScreenSize.zw`: (−1, height) on screen, (1, 0) on a Canvas | **Target: Screen / Canvas**. Only `love_PixelCoord` changes. |
+| `translate`, `scale`, `rotate` | `TransformMatrix` | Identity, then fit to the preview |
+| Orthographic projection | `ProjectionMatrix` | Orthographic for the preview size |
+| `shader:send(name, value)` | `extern` and `uniform` values | Manual test sets |
+| `t.gammacorrect` in `conf.lua` | `LOVE_GAMMA_CORRECT` | **Gamma correct** toggle, read from `conf.lua` when it is a literal |
+| `love.graphics.setBlendMode` | Fixed-function blending | **Blend**: alpha, add, subtract, multiply, lighten, darken, screen, replace |
+| `setDefaultFilter`, `Image:setFilter` | Texture sampling | **Filter**: linear or nearest, for pixel art |
+| `Image:setWrap` | Texture wrapping | **Wrap**: clamp, repeat, mirrored repeat |
+
+The values are confirmed in LÖVE 11.5:
+- `Graphics::setColor` clamps the color and passes it to `setConstantColor`.
+- The vertex stage computes `VaryingColor = gammaCorrectColor(VertexColor) * ConstantColor`.
+- `Shader::updateScreenParams` sets the `love_ScreenSize.zw` flip for screen and Canvas targets.
+
+### Dialect and precision
+
+- **Language.** `glsl1` shaders use WebGL 1 or WebGL 2. `glsl3` shaders need
+  WebGL 2 and show "Needs WebGL 2" otherwise.
+- **Extensions.** Request `OES_standard_derivatives` before compiling,
+  because LÖVE's preamble enables it when present. `ArrayImage`,
+  `VolumeImage` and the multi-canvas `love_Canvases` form are refused until
+  the fidelity gate covers them.
+- **Precision.** LÖVE's GLES preamble declares `mediump` floats, and desktop
+  WebGL usually computes them as `highp`. Desktop LÖVE is therefore the
+  reference. An optional **Mobile precision** mode forces
+  `precision mediump` through `GL_FRAGMENT_PRECISION_HIGH` handling and
+  labels itself as an approximation.
+- **Default vertex stage.** A pixel-only shader is paired with LÖVE's default
+  `position()`, which returns `clipSpaceFromLocal * localPosition`, wrapped
+  in the GLES vertex preamble.
 
 ## Decisions
 
-1. **Render in the webview with WebGL, not love.js.** LÖVE's GLSL is a thin
-   dialect over GLSL ES. Tua already validates every shader against the `gles`
-   target. A small, Tua-owned LÖVE compatibility header defines `Image`,
-   `number`, `extern`, `Texel`, `love_ScreenSize`, `VaryingTexCoord`,
-   `VaryingColor`, `MainTex` and the matrices the catalog supplies. It then
-   calls `effect` from `main`. Use a WebGL 1 compatible subset so the preview
-   matches the GLES path, and use a WebGL 2 context when available. Stock LÖVE
-   remains the reference: the preview is a design aid that a fidelity gate
-   keeps honest, not a second validator.
-2. **The core writes probe shaders.** `tua-core` already owns projection,
-   chains and emitted GLSL, so it generates the probe for a card output. The
-   webview never assembles GLSL from labels. This keeps one semantic resolver
-   ([architecture](../architecture.md)) and reuses the exact byte ranges, the
-   chain planner and the catalog.
-3. **Previews are embedded and opt-in.** Any card whose output has a
-   previewable type gets an eye toggle and a thumbnail under its ports. A
-   **Preview** tab joins **Inspector** and **Controls** in the side panel. The
-   tab follows the selection or a pinned card. The **Code Preview** card keeps
-   showing text and gains no rendering. No new canvas node is required. The
-   palette's deferred `Preview` entry becomes "pin this card in the Preview
-   tab", which covers the reference pass-through node without adding GLSL.
-4. **Runtime values come from manual test sets.** The preview never connects
-   to a running game. Anything the game sends, such as `time`, externs and
-   uniform textures, is listed in the Preview tab with editable values.
-   Named sets (for example "Night" and "Hit flash") are saved in the optional
-   `.tuashader` layout file, never in GLSL or packages.
-5. **Sprites are the preview scene.** Choose **Square**, **Circle**, **Star**,
-   **Rounded square** or **Custom asset**. The sprite is drawn as the texture of
-   the `effect` image (`MainTex`), with tint as vertex color, over a
-   checkerboard, dark or light background. A custom asset is a workspace image
-   picked through the existing project-texture picker. The preview sprite is
-   distinct from uniform textures, which have their own inputs (W40).
-6. **Budgets come first.** All thumbnails share one WebGL context. They render
-   only when visible, on change, and animate only while they depend on `time`,
-   the panel is visible and reduced motion is off. Context loss, a compile
-   failure or a missing GPU shows a message and never blocks editing.
+1. **Render with WebGL in the webview, not love.js.** Compile LÖVE's own GLES
+   units. Stock desktop LÖVE remains the reference, and a fidelity gate keeps
+   the preview honest. The preview is a design aid, not a validator.
+2. **The core writes the preview programs.** `tua-core` owns projection,
+   chains, byte ranges and emitted GLSL, so it writes the instrumented source
+   ([architecture](../architecture.md)). The webview never assembles GLSL from
+   card labels.
+3. **One program serves every preview of a function.** As in Blender, which
+   renders all value previews in one pass, the core emits a single
+   instrumented `effect` for each document version. A `tua_probe` uniform
+   selects which value to paint. Thumbnails differ only in a uniform, so a
+   document compiles one or two programs instead of one per card.
+4. **Previews float above cards.** As in Blender's overlay, thumbnails are
+   drawn above a card and do not change its size, wires or arrangement (G05).
+   Previews are opt-in per card (Godot, Unity), with **Show all** and
+   **Hide all**. **Pixel Color** is on by default.
+5. **One main preview, inside the side panel.** A **Preview** tab joins
+   **Inspector** and **Controls**. It follows the selection or a pinned card,
+   like Unity's Main Preview and Unreal's **Start Previewing Node**.
+   Ctrl/Cmd-click on a card pins it (Node Wrangler), and repeating the
+   gesture cycles through its outputs. The palette's deferred `Preview` entry
+   pins the chosen card, which covers the reference pass-through node without
+   adding GLSL.
+6. **The preview scene is a sprite.** Choose **Square**, **Circle**, **Star**,
+   **Rounded square** or **Custom asset**, plus the LÖVE draw state from the
+   table above. As in Unity's Inherit mode, each card picks a scene
+   automatically: a sprite for color values, the drawn texture for `Image`
+   values, and a grid mesh for `position()` values. Any card can override it.
+7. **Runtime values come from manual test sets.** The preview never connects
+   to a game. Inputs that the game sends are listed with editable values.
+   Named sets are saved in the optional `.tuashader` layout file. As in
+   Godot, test-set values are separate from shader defaults. Copy a set as
+   Lua `shader:send` calls, or seed one read-only from literal `shader:send`
+   calls that Tua already finds in project code.
+8. **Tune without recompiling.** As with Unreal's Material Instances, the
+   core turns editable literals into preview uniforms (`tua_k12`). Dragging
+   a number field updates every preview at once, and the GLSL edit happens
+   only on commit, as today.
+9. **Preview-safe code.** As with Unity's `SHADERGRAPH_PREVIEW`, preview
+   units define `TUA_PREVIEW`. Authors can stub game-only code behind
+   `#ifdef TUA_PREVIEW`, and the LÖVE validator still checks the real path.
+10. **Budgets come first.** One WebGL context, an atlas, visible-only
+    rendering, change-driven updates, and animation only while a preview
+    depends on `time` and reduced motion is off. Context loss, compile
+    failures and a missing GPU show a message and never block editing.
 
-## Architecture
+## Probe contract
+
+`shader_graph::probe(source, graph, options) -> Probe` builds the
+instrumented source. `options` names the function (effect, position or a
+helper call site), the preview-uniform literals and the define set.
+
+- **Instrumentation.** For every previewable value in the function, insert
+  `if (tua_probe == k) return tuaShow(<value>);` immediately before the
+  statement that uses it. Use the local itself after a declaration. Values
+  are pure expressions copied from exact byte ranges, so evaluating them
+  early gives the value the statement sees. Refuse values containing
+  assignments, increments or calls with `out` parameters.
+- **Branches and loops.** A value inside an `if` is shown only where that
+  branch runs. Other pixels fall through to a final
+  `return tuaNoValue(uv);`, a hatched pattern. Inside a loop, the preview
+  shows the first iteration and the card says so. Unity and Godot have no
+  equivalent, because their graphs have no control flow.
+- **Helpers and subgraphs.** Inside a helper body, write to a global
+  `tua_probeValue` and set `tua_probeHit` instead of returning. The probe
+  is armed only at the call site chosen in the breadcrumb, using a flag set
+  around that statement. `effect` returns the captured value. Recursion and
+  helpers called from several places without a chosen instance are refused.
+- **Painting values** (`tuaShow`). Follow Godot: `float` shows gray, `vec2`
+  shows RG, `vec3` shows RGB and `vec4` shows RGBA over a checkerboard.
+  `int` and `bool` become float, `Image` is sampled at `uv`, and matrices are
+  refused.
+  - **Signed** maps −1…1 to 0…1.
+  - **Range check** stripes values below 0 or above 1.
+  - NaN and Inf always paint magenta.
+- **Vertex stage.** `position()` values render on a subdivided grid with
+  LÖVE's default pixel stage. A probe of a varying shows the interpolated
+  pixel read next to the vertex value.
+- **Drafts.** Unconnected drafts preview through the chain planner with
+  their current values. They show "Connect to preview in context" when an
+  input is missing.
+- **Defines.** As with Unreal's **Preview State**, the probe takes a define
+  set for user `#ifdef` blocks, alongside `TUA_PREVIEW` and
+  `LOVE_GAMMA_CORRECT`. The default comes from the authored source.
+- **Result.** The probe returns the instrumented source, the selector index
+  of each card and port, the runtime inputs (name, type, default, origin and
+  game-side send sites), the preview literals, and the stage units from
+  `shader_compile_units`. It also returns refusals with readable reasons.
+- **Validation.** Every probe must also pass the existing LÖVE validator on
+  `desktop` and `gles`. A probe that LÖVE rejects is a core bug.
+
+## Rendering pipeline
 
 | Owner | Responsibility |
 | --- | --- |
-| `tua-core` `shader_graph::probe` | Build a probe for `(node, output)`: the full source with `effect` replaced by a function that runs the statements up to the node and returns a visualization of its value. Report the stage, type, visualization mode, runtime inputs (name, type, default, origin) and refusals. Reuse `preview_chain` for draft chains. |
-| `tua-lsp` | Add `probe: { node, output, signed }` to `tua/shaderGraph`, read-only and versioned like `previewChain`. Stale or refused requests return the existing error codes with a readable message. |
-| Extension host (`index.js`) | Forward probe requests. Resolve a custom asset to a webview URI inside the workspace only. Persist preview settings and test sets in the layout file. Add `img-src ${cspSource} blob:` to the content security policy and nothing else. |
-| Webview `preview/renderer.js` | One WebGL context, the LÖVE header, a program cache keyed by probe hash (LRU, 32 programs), sprite textures, framebuffer rendering and copying into thumbnail canvases, context-loss recovery. |
-| Webview `preview/sprites.js` | Built-in sprites drawn on a 2D canvas at the device pixel ratio: square, circle, five-point star, rounded square. |
-| Webview `preview/panel.js` | The Preview tab: large render, pin, sprite and background pickers, runtime inputs, test sets, play/pause, speed and copy image. |
-| Canvas cards | The eye toggle, thumbnail, port chooser for multi-output cards, and Updating, Paused and Unavailable states. |
+| `tua-core` `shader_graph::probe` | Instrumented source, selector map, runtime inputs, preview literals, refusals. |
+| `tua-lsp` | `probe` option on `tua/shaderGraph`, read-only and versioned like `previewChain`. |
+| Extension host | Forward requests. Resolve custom assets to workspace-only webview URIs. Persist preview settings and test sets in the layout file. Add `img-src ${cspSource} blob:` to the content security policy. Read `t.gammacorrect` from `conf.lua` when it is a literal. |
+| `preview/renderer.js` | One WebGL context, the program cache, sprite textures, LÖVE blend, filter and wrap state, atlas rendering, context-loss recovery. |
+| `preview/sprites.js` | Square, circle, five-point star and rounded square on a 2D canvas at the device pixel ratio, plus checkerboards. |
+| `preview/scheduler.js` | Visible-only work, frame budgets, invalidation and the animation clock. |
+| `preview/panel.js` | The Preview tab, scene settings, runtime inputs, test sets and copy image. |
+| Canvas cards | Overlay thumbnail, eye toggle, port chooser, and Updating, Paused, Unavailable and First iteration states. |
 
-### Probe contract
-
-- **Pixel stage first.** For a node inside `effect`, emit the globals
-  (uniforms, externs, varyings, helpers) unchanged. Replace `effect` with a
-  function that keeps its parameters and runs its top-level statements up to
-  and including the node's statement. It then returns the visualized value.
-  Refuse nodes inside branches, loops or macros with "Preview inside a branch
-  is not supported yet" rather than guessing control flow.
-- **Visualization.** `float` shows gray, `vec2` shows RG, `vec3` shows RGB and
-  `vec4` shows RGBA. `bool` and `int` are converted to float. `Image` is
-  sampled at `uv`. Matrices are refused. A **Signed** toggle maps −1…1 to
-  0…1, which is useful for `sin`.
-- **Vertex stage later.** `position()` cards render a subdivided grid with the
-  original pixel stage. This depends on M14E.
-- **Drafts.** An unconnected draft previews through the chain planner with its
-  current values. It shows "Connect to preview in context" when a value is
-  missing.
-- The probe source must pass the existing LÖVE validator for `desktop` and
-  `gles`. A probe that LÖVE rejects is a core bug, not a preview limitation.
+- **Atlas.** Each frame, draw all visible thumbnails of a function into one
+  atlas framebuffer, one quad per card with its own `tua_probe` value. Copy
+  the regions into the card overlays with `drawImage` from the WebGL canvas,
+  with no `readPixels`.
+- **Invalidation.** Keep two counters, as Blender does. A probe counter
+  changes on text and graph edits and triggers a recompile. A scene counter
+  changes on sprite, input and literal-drag changes and only redraws. When
+  an edit arrives mid-frame, drop the stale frame instead of showing it.
+- **Scheduling.** Render on change, at most once per animation frame, within
+  a 4 ms budget per frame. Animate only previews whose probe reads `time`.
+  Pause while the webview is hidden or the window loses focus. Use
+  `KHR_parallel_shader_compile` when available so compilation never blocks
+  typing.
+- **Cache.** Keep up to 16 programs, keyed by a hash of the probe source and
+  the define set, and evict the least recently used.
 
 ## Milestones
 
-Use the `stage-link`, `wave` and astronaut fixtures. Each milestone names the
-test to run before its box is checked, following the authoring plan's
-evidence convention.
+Use the `wave`, `stage-link` and astronaut fixtures. Record the test name and
+result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14A · Probe contract
 
-- [ ] Generate probes for `float`, `vec2`, `vec3`, `vec4` and `Image` outputs
-  of pixel cards, operations and drafts. Return runtime inputs with defaults
-  from annotations, such as `/*tua:control=0.625*/`, and declared initializers.
-  Refuse branch, loop, macro, matrix and vertex cards with readable reasons.
-- [ ] Validate every probe from the 36 presets and the catalog examples
+- [ ] Instrument pixel `effect` functions with selector returns, branch
+  fall-through, loop first-iteration and refusals. Return runtime inputs
+  seeded from annotations, initializers and literal `shader:send` sites.
+- [ ] Validate probes for the 36 presets, catalog examples and fixtures
   against LÖVE desktop and GLES in `cargo test -p tua-core --lib
-  shader_graph::probe`. Add an LSP contract test for the request, the refusals
+  shader_graph::probe`. Add an LSP contract test for the request, refusals
   and stale versions.
-- [ ] Render a probe in stock LÖVE and compare it with the expected value at
-  sample pixels. Reuse the `catalog_love_readback` harness.
+- [ ] Render selected probe indices in stock LÖVE with the
+  `catalog_love_readback` harness, and compare with the values computed
+  directly at sample pixels.
 
-### M14B · LÖVE-compatible WebGL renderer
+### M14B · LÖVE-equivalent renderer
 
-- [ ] Implement the renderer and header. Cover `Texel`, `Image`, `extern`,
-  `number`, `love_ScreenSize`, `love_PixelCoord`, `VaryingTexCoord`,
-  `VaryingColor`, `MainTex`, `TransformMatrix`, `ProjectionMatrix`,
-  `TransformProjectionMatrix`, `NormalMatrix` and `ConstantColor`. Refuse
-  names outside the catalog's supplied list.
-- [ ] Match LÖVE defaults: top-left origin for `screen`, linear filtering,
-  clamp-to-edge wrapping, premultiplied alpha blending over the background,
-  and LÖVE's gamma behavior with gamma correction off.
-- [ ] **Fidelity gate.** In the real VS Code host, render the 36 presets, the
-  catalog examples and `wave.glsl` with WebGL. Render them in stock LÖVE too.
-  Compare 64 interior samples per image within 2/255. Record any operation
-  that cannot match and keep it refused until it does.
-- [ ] Handle context loss, compile errors and a missing WebGL context with a
-  visible, copyable message. Never throw into the graph's render loop.
+- [ ] Compile `shader_compile_units(…, Gles)` output with WebGL 1 or 2, using
+  LÖVE's default vertex stage for pixel-only shaders. Set the built-in
+  uniforms and the `ConstantColor` attribute from the scene.
+- [ ] Match LÖVE's draw state: alpha blending (`alphamultiply`), the
+  `love_ScreenSize` orientation for screen and Canvas, linear or nearest
+  filtering, wrap modes, and unpacking images without premultiplication or
+  color-space conversion.
+- [ ] **Fidelity gate.** In the real VS Code host, render the 36 presets,
+  the catalog examples and the fixtures with WebGL. Render them in stock
+  LÖVE too. Compare 64 interior samples within 2/255 for each scene setting
+  that changes output (blend, filter, target, gamma correct). Keep failing
+  operations refused and list them.
+- [ ] Recover from context loss and show compile errors with a copyable
+  message mapped to user lines by the preamble's `#line` marker.
 
 ### M14C · Embedded node previews
 
-- [ ] Add an eye toggle to every previewable card and **Show all previews** /
-  **Hide all previews** commands. Store visibility per card in the layout file
-  (layout-only, no GLSL). Default to off, except for **Pixel Color**.
-- [ ] Choose the previewed output port on multi-output cards, like Godot's
-  `output_port_for_preview`.
+- [ ] Draw overlay thumbnails above cards from one atlas. Add an eye toggle,
+  **Show all previews** and **Hide all previews**, and a port chooser for
+  multi-output cards. Store visibility in the layout file only.
 - [ ] Refresh after text and graph edits, undo and redo with the same
-  versioning as Code Preview. Show **Updating** while a probe is stale and
-  never display a result from an older version.
-- [ ] Describe the thumbnail for screen readers, for example "Preview of
-  Sine, float, grayscale". Keep the toggle keyboard reachable and leave the
-  existing **P** shortcut for Code Preview.
+  versioning as Code Preview. Show **Updating** instead of a stale result.
+- [ ] Give each thumbnail a screen-reader name, for example "Preview of
+  Sine, float, grayscale". Keep the toggle keyboard-reachable and leave
+  **P** for Code Preview.
 
 ### M14D · Preview tab
 
 - [ ] Add **Preview** beside **Inspector** and **Controls**. Follow the
-  selection, or pin a card, as in Unity's Main Preview and Unreal's Start
-  Previewing Node. Show which card and port are previewed and jump to it.
-- [ ] Add zoom (fit, 1×, 2×), a background choice (checkerboard, dark, light),
-  play/pause and speed for `time`, and **Copy image**. Keep the tab usable in
-  narrow splits and high contrast.
-- [ ] Map the palette's `Preview` entry to "pin in the Preview tab".
+  selection, pin with Ctrl/Cmd-click or **Preview**, and cycle outputs by
+  repeating the gesture. Show and jump to the previewed card and port.
+- [ ] Add zoom (fit, 1×, 2×), a background (checkerboard, dark or light),
+  play/pause and speed for `time`, Signed and Range check, and **Copy
+  image**. Support narrow splits and high contrast.
+- [ ] Add **Live update** options, as in Unreal: update while typing,
+  animate, and refresh now.
 
-### M14E · Preview scene and sprites
+### M14E · Scene and sprites
 
-- [ ] Offer **Square**, **Circle**, **Star**, **Rounded square** and **Custom
-  asset**. Pick custom assets with the existing project-texture picker,
-  limited to the workspace, and show a missing-asset state.
-- [ ] Add a tint (vertex color) and the sprite size in pixels, which drives
-  `love_ScreenSize` and `screen`.
-- [ ] Keep the preview sprite separate from uniform textures. A uniform
-  `Image` gets its own input in M14F.
-- [ ] Add a subdivided grid scene for `position()` previews with the original
-  pixel stage.
+- [ ] Offer the built-in sprites and **Custom asset** from the project
+  texture picker, limited to the workspace, with a missing-asset state.
+- [ ] Add size, Quad region, Tint, Target, Blend, Filter, Wrap and Gamma
+  correct settings, using LÖVE's names.
+- [ ] Choose each card's scene automatically (sprite, texture or grid) and
+  allow per-card overrides.
+- [ ] Keep the preview sprite distinct from uniform `Image` inputs.
 
-### M14F · Manual test sets
+### M14F · Manual test sets and live literals
 
-- [ ] List every runtime input: externs and uniforms, LÖVE-provided values
-  and uniform textures. Use typed editors: number, vector, color, bool and
-  image (sprite or workspace image). Seed values from annotations and
-  initializers and mark them **Default**.
-- [ ] Save named test sets in the layout file. Add, rename, duplicate,
-  delete and switch sets. Switching updates every preview immediately.
-- [ ] Never write GLSL, never send values to a game and never package the
-  layout. Compare GLSL bytes and package hashes before and after editing sets
-  with `shader-package.py`.
+- [ ] List runtime inputs with typed editors: number, vector, color, bool
+  and image. Seed values from defaults and literal `shader:send` sites, and
+  mark their origin.
+- [ ] Add, rename, duplicate, delete and switch named sets. Add **Copy as
+  Lua** (`shader:send` calls).
+- [ ] Turn editable literals into preview uniforms, so dragging a value
+  updates every preview without recompiling. Commit on release through the
+  existing edit path.
+- [ ] Never write GLSL from the preview, never send values to a game, and
+  never package the layout. Compare GLSL bytes and package hashes with
+  `shader-package.py` after editing sets.
 
-### M14G · Qualify
+### M14G · Helpers, stages and defines
 
-- [ ] **Performance.** Rapid typing on the ~1,000-node fixture must stay
-  within the current p95 of the `shader-typing` suite with 40 previews
-  visible. Each animated frame must stay under 8 ms on the reference machine.
-  Previews must pause while the webview is hidden.
-- [ ] **Robustness.** Test context loss, a shader that hangs the GPU watchdog,
-  rapid undo and redo, reopening, and multiple splits of the same document.
-- [ ] **Accessibility.** Test reduced motion (no autoplay), high contrast,
-  keyboard-only use, narrow splits and screen reader names.
-- [ ] Run the installed VSIX checks from M8, and add the preview
-  interactions to the stage-wire playground README.
+- [ ] Preview inside helpers and subgraphs at the call site chosen in the
+  breadcrumb.
+- [ ] Preview `position()` values on a grid mesh. Show a stage wire's
+  vertex value and interpolated read side by side.
+- [ ] Add a define-set picker for user `#ifdef` blocks, and add `TUA_PREVIEW`.
+
+### M14H · Qualify
+
+- [ ] **Performance.** With 40 previews visible, rapid typing on the
+  1,000-node fixture must stay within the current p95 of the `shader-typing`
+  suite. An animated frame must stay under the 4 ms budget on the
+  reference machine.
+- [ ] **Robustness.** Test context loss, a GPU-watchdog hang, rapid undo and
+  redo, reopening and multiple splits.
+- [ ] **Accessibility.** Test reduced motion, high contrast, keyboard-only use,
+  narrow splits and screen-reader names.
+- [ ] Repeat the installed VSIX checks from M8, and extend the stage-wire
+  playground with preview steps.
 - [ ] Update [Shaders](../shaders.md), [LSP](../lsp.md), the extension README
-  and the changelog. Move W39, W40 and `Preview` to Verified in the inventory.
+  and the changelog, then move W39, W40 and `Preview` to Verified.
+
+## Improvements elsewhere in the Shader Graph
+
+The probe and renderer are useful beyond thumbnails. Each item below is
+independent and can follow M14C.
+
+- **Preset and palette thumbnails.** Render the 36 presets on the chosen
+  sprite in the preset picker. Render the G04 operation examples in the
+  palette and Inspector, so **Noise** shows noise rather than text.
+- **Wire and Find previews.** Hovering a wire shows a small preview of the
+  producer's value. Find results (G01) show a thumbnail for each match.
+- **Value debugging.** NaN, Inf and out-of-range highlighting is available on
+  every preview. These are common shader bugs that neither the validator nor
+  Code Preview can show.
+- **Stage wires (M13).** Previewing a varying shows "interpolated, not
+  recomputed per pixel" side by side with the vertex value.
+- **Faster tuning.** Live literals (M14F) also apply to Controls fields and
+  inline card fields, so every numeric edit has immediate visual feedback.
+- **Game hand-off.** **Copy as Lua** test sets and seeding sets from
+  `shader:send` sites connect the graph to game code without a live session.
+  Godot's **Copy/Paste Parameters** is the model.
+- **Cost hints.** Unreal's **Stats** is the model. Report static counts per
+  stage from the projection: texture samples, transcendental operations,
+  loops and helper calls. They are labeled as estimates, not GPU timings.
+- **Rendering coverage.** The fidelity gate renders the GLES units LÖVE
+  would use on mobile, adding a render-level check to the existing
+  compile-only `gles` validation, for presets and catalog examples.
+- **Documentation.** The same renderer produces deterministic images for
+  the docs and README screenshots.
 
 ## Testing and developer experience
 
-- Add a `make shader-preview-test` target for the core, LSP and webview unit
-  tests, and a `shader-preview` real-server suite for the host walkthrough
-  and the fidelity gate.
-- Unit-test the header, visualization mapping, sprite drawing, program
-  cache eviction and test-set persistence without a GPU.
-- Run the fidelity gate with stock LÖVE (`TUA_LOVE_BIN`) and the VS Code
-  host. Report it separately when either is unavailable, as the authoring
-  plan does for other host checks.
+- Add `make shader-preview-test` for core, LSP and webview unit tests, and a
+  `shader-preview` real-server suite for the walkthrough and fidelity gate.
+- Unit-test without a GPU:
+  - instrumentation, selector maps and refusals;
+  - `tuaShow` mappings;
+  - sprite drawing;
+  - scheduler invalidation;
+  - program cache eviction;
+  - test-set persistence and **Copy as Lua** output.
+- Run the fidelity gate with stock LÖVE (`TUA_LOVE_BIN`) and the VS Code host.
+  Report it separately when either is unavailable.
+- Add preview steps to the `internal/shader-stages-playground` README so the
+  feature can be tried by hand.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| Dialect gaps between LÖVE GLSL and WebGL, such as non-constant loops, derivatives and texture LOD | Refuse until the fidelity gate passes. Request `OES_standard_derivatives` when a shader uses derivatives. |
-| Color mismatches from gamma, premultiplied alpha or Y orientation | Pin the LÖVE defaults in M14B and test them in the fidelity gate. |
-| Cost of many thumbnails | Use one context, visibility culling, an LRU program cache and change-driven rendering. |
-| A GPU hang from user code | Rely on the browser watchdog, recover from context loss and disable the offending probe until it is edited. |
-| Users mistaking the preview for the game | Label it "Preview · not the running game". Point to stock LÖVE for verification. |
+| Desktop WebGL computes `mediump` as `highp`, unlike mobile LÖVE | Compare with desktop LÖVE. Offer a labeled Mobile precision approximation. |
+| Early evaluation differs from evaluation in place | Copy only pure expressions, refuse side effects, and label branch and loop previews. |
+| Gamma, premultiplication or orientation mismatches | Pin LÖVE's state in M14B and cover it in the fidelity gate. |
+| Many thumbnails cost too much | One program per function, an atlas, visible-only rendering and a frame budget. |
+| User code hangs the GPU | Rely on the browser watchdog, recover from context loss and disable the probe until it is edited. |
+| Users mistake the preview for the game | Label it "Preview · not the running game" and point to stock LÖVE. |
 
 ## Out of scope
 
 love.js or any LÖVE runtime in the editor; paired game previews and runtime
-mutation (W41, W42); 3D meshes and lighting; multi-pass or canvas chains;
-texture generation or uploads (W27). The read-only API and MCP boundaries are
-unchanged: previews never run project Lua and never apply edits.
+mutation (W41, W42); 3D meshes and lighting; multi-pass or Canvas chains;
+texture generation and uploads (W27). The read-only API and MCP boundaries
+are unchanged: previews never run project Lua and never apply edits.
+
+## Open questions
+
+- Should card previews default to on for small graphs, as in Unity? This plan
+  turns on only **Pixel Color**.
+- Should the define-set picker also drive validation diagnostics, or stay a
+  preview-only setting?
