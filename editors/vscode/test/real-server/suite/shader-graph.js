@@ -262,7 +262,10 @@ async function exerciseTypedWires(view, wave, original, drag) {
   await choose('.node[data-node="' + savedSplit + '"] .source[data-handleid=y]', "Connect · Vector 2", " · X");
   await waitFor(() => wave.getText() === expected.replace("tuaWire1.x", "tuaWire1.y"), "reconnect only X");
   const undo = async text => {
+    // The undo command acts on the focused editor, not the graph webview.
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shader editor before undo");
+    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
     await vscode.commands.executeCommand("undo");
     await waitFor(() => wave.getText() === text, "one undo per typed edit");
   };
@@ -440,7 +443,10 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   const run = script => view.evaluate("(() => {" + script + "})()");
   const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
   const undo = async text => {
+    // The undo command acts on the focused editor, not the graph webview.
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shader editor before undo");
+    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
     await vscode.commands.executeCommand("undo");
     await waitFor(() => wave.getText() === text, "undo canvas operation");
   };

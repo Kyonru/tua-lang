@@ -28,7 +28,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, var(--p
 }
 #view-actions {
   position: absolute;
-  z-index: 5;
+  /* Above the toast, so a message never covers Restore view or Show all. */
+  z-index: 10;
   top: 10px;
   right: 10px;
   display: flex;

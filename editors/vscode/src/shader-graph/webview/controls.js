@@ -51,8 +51,15 @@ function resize() {
 }
 
 function createControls(graph, send, report, reveal, sample, followStage, selectWire) {
+  // The focused field when the panel became inert during an edit.
+  let held;
   resize();
   const body = document.getElementById("controls-body");
+  // An inert panel loses focus at the browser's next rendering update, after
+  // Tab may already have moved it. Remember that field for the refresh.
+  body.addEventListener("focusout", event => {
+    if (body.inert && !event.relatedTarget) held = event.target;
+  });
   const inspector = document.getElementById("inspector-body");
   const tab = document.getElementById("controls-tab");
   const inspect = document.getElementById("inspect-tab");
@@ -541,7 +548,10 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     refresh() {
       const waiting = edits.pending;
       const acknowledged = edits.refresh();
-      const active = document.activeElement;
+      const lost = held?.isConnected && !body.contains(document.activeElement)
+        && (document.activeElement === document.body || !document.activeElement);
+      const active = lost ? held : document.activeElement;
+      held = undefined;
       const focused = body.contains(active);
       const typingField = focused && active.matches("input, textarea, select");
       // Keep a field being typed into. A focused button must not keep stale
