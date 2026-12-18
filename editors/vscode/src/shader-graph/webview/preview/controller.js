@@ -1,0 +1,225 @@
+"use strict";
+
+// Keeps one probe per document version and draws every visible preview from
+// it: card thumbnails and the Preview tab. Cards only render a placeholder;
+// this module fills it, so a probe arriving never re-renders the graph.
+
+const { PreviewRenderer } = require("./renderer");
+const { builtinSprite, paintBackground } = require("./sprites");
+const { CHANNELS } = require("./love-state");
+
+const THUMBNAIL = 96;
+const PREVIEWABLE = new Set(["float", "vec2", "vec3", "vec4", "bool", "int", "Image"]);
+
+// Cards whose value a probe can show. The probe makes the final decision and
+// explains refusals; this only decides where the eye toggle appears.
+function previewable(node, data) {
+  if (data.boundary) return data.boundary === "pixel";
+  if (data.stage === "vertex" || node.socket?.stage === "vertex" || node.socket?.stage === "helper") return false;
+  if (data.uniform) return PREVIEWABLE.has(data.uniform.type === "number" ? "float" : data.uniform.type);
+  if (node.kind === "local_declaration") return true;
+  return PREVIEWABLE.has(node.socket?.type);
+}
+
+function defaultScene() {
+  return {
+    sprite: "square", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
+    tint: [1, 1, 1, 1], inputs: {}, signed: false, channel: "all", playing: false, speed: 1, time: 0,
+  };
+}
+
+function createPreviews({ document, graph, send }) {
+  let renderer;
+  let probe;
+  let counter = 0;
+  // The request in flight and what it was for. Only one at a time.
+  let sent;
+  let wanted = "";
+  let version = -1;
+  let frame;
+  let clock;
+  const scene = defaultScene();
+  // The Preview tab: its canvas, status line and target, when visible.
+  let panel;
+
+  function ensureRenderer() {
+    if (!renderer) {
+      renderer = new PreviewRenderer(document);
+      renderer.onChange(() => schedule());
+    }
+    return renderer;
+  }
+
+  function request() {
+    sent = { request: ++counter, version, key: wanted };
+    send("probe", { documentVersion: version, nodes: wanted ? wanted.split("\n") : [], request: sent.request });
+  }
+
+  // Ask for a probe whenever the document version or the shown values change.
+  let cards = new Set();
+  function sync(documentVersion, ids) {
+    cards = new Set(ids);
+    const all = new Set(ids);
+    if (panel?.visible && panel.target?.id && !panel.target.final) all.add(panel.target.id);
+    const key = [...all].sort().join("\n");
+    if (documentVersion !== version || key !== wanted) {
+      version = documentVersion;
+      wanted = key;
+      if (!sent) request();
+    }
+    schedule();
+  }
+
+  function receive(data) {
+    if (!sent || data.request !== sent.request) return;
+    const done = sent;
+    sent = undefined;
+    // The document or the shown cards changed while this probe was in flight.
+    if (done.version !== version || done.key !== wanted) {
+      request();
+      return schedule();
+    }
+    if (data.stale || data.documentVersion !== version) return schedule();
+    probe = { ...data, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
+      refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
+    if (!data.error) {
+      try {
+        probe.entry = ensureRenderer().program(data);
+      } catch (error) {
+        probe.error = error.message;
+      }
+    }
+    panel?.onProbe?.(probe.inputs);
+    animate();
+    schedule();
+  }
+
+  function schedule() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      draw();
+    });
+  }
+
+  // Advance `time` only while playing, visible, and used by the program.
+  function animate() {
+    const needed = scene.playing && probe?.entry?.time && document.visibilityState === "visible"
+      && (panel?.visible || graph.querySelector("[data-preview-node]"));
+    if (!needed) {
+      if (clock) cancelAnimationFrame(clock.frame);
+      clock = undefined;
+      return;
+    }
+    if (clock) return;
+    clock = { last: performance.now() };
+    const tick = now => {
+      if (!clock) return;
+      scene.time += (now - clock.last) / 1000 * scene.speed;
+      clock.last = now;
+      panel?.onTime?.(scene.time);
+      draw();
+      clock.frame = requestAnimationFrame(tick);
+    };
+    clock.frame = requestAnimationFrame(tick);
+  }
+  document.addEventListener("visibilitychange", animate);
+
+  // What a target shows: a selector, or a reason it cannot be shown yet.
+  function resolve(target) {
+    if (!probe || probe.documentVersion !== version) return { waiting: "Updating…" };
+    if (target.final) return { selector: { index: -1 } };
+    const selector = probe.selectors.get(target.id);
+    if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
+    const reason = probe.error || renderer?.unavailable
+      || (!selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet."));
+    return reason ? { reason } : { selector };
+  }
+
+  // Paint one target into a 2D canvas of `css` pixels. Returns a status.
+  function paint(canvas, target, css) {
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const size = Math.round(css * ratio);
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    const { waiting, reason, selector } = resolve(target);
+    if (waiting) return { state: "updating", text: waiting };
+    if (reason) {
+      context.clearRect(0, 0, size, size);
+      return { state: "unavailable", text: reason };
+    }
+    try {
+      paintBackground(context, size, size, scene.background, ratio);
+      const drawn = renderer.draw(probe.entry, {
+        width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+        signed: scene.signed, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
+        blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
+        time: scene.playing ? scene.time : undefined,
+        inputs: (probe.inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
+      });
+      renderer.copy(context, drawn);
+      return {
+        state: "ready",
+        text: selector.loop ? "First iteration" : "",
+        title: selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "",
+        branch: selector.branch,
+      };
+    } catch (error) {
+      context.clearRect(0, 0, size, size);
+      return { state: "unavailable", text: error.message };
+    }
+  }
+
+  function label(holder, status) {
+    holder.dataset.state = status.state;
+    holder.title = status.title || (status.state === "unavailable" ? status.text : "");
+    let text = holder.querySelector(".node-preview-status");
+    if (!status.text) {
+      text?.remove();
+      return;
+    }
+    if (!text) {
+      text = document.createElement("span");
+      text.className = "node-preview-status";
+      holder.append(text);
+    }
+    text.textContent = status.text;
+  }
+
+  function draw() {
+    for (const holder of graph.querySelectorAll("[data-preview-node]")) {
+      let canvas = holder.querySelector("canvas");
+      if (!canvas) {
+        canvas = document.createElement("canvas");
+        holder.prepend(canvas);
+      }
+      const target = { id: holder.dataset.previewNode, final: holder.dataset.previewFinal === "true" };
+      label(holder, paint(canvas, target, THUMBNAIL));
+    }
+    if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256));
+  }
+
+  // Scene changes redraw without a new probe; only `time` needs a clock.
+  function setScene(changes) {
+    Object.assign(scene, changes);
+    animate();
+    schedule();
+  }
+
+  function setPanel(next) {
+    panel = next && { ...panel, ...next };
+    // A new target may need a value the current probe does not include.
+    if (version >= 0) sync(version, cards);
+    animate();
+  }
+
+  return {
+    sync, receive, schedule, setScene, setPanel, scene, previewable,
+    get probe() { return probe; },
+    pixels() {
+      return panel?.canvas && probe?.entry ? panel.canvas.toDataURL("image/png") : undefined;
+    },
+  };
+}
+
+module.exports = { createPreviews, previewable, defaultScene, THUMBNAIL };

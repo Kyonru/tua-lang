@@ -30,6 +30,7 @@ async function run() {
   if (selectedSuite === "shader-typing") return require("./shader-typing")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-notes") return require("./shader-notes")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-find") return require("./shader-find")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-preview") return require("./shader-preview")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-authoring") return require("./shader-astronaut")(fixtures, require("./shader-graph"));
   assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "shader-graph", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
   if (selectedSuite === "all" || selectedSuite === "shader-graph") await verifyShaderGraph(fixtures);

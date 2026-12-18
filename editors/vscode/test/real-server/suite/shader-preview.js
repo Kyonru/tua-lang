@@ -1,0 +1,231 @@
+"use strict";
+
+// M14B–M14C: rendered previews draw LÖVE's own GLES program with WebGL.
+// Compare thumbnails with values computed directly and with stock LÖVE.
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const vscode = require("vscode");
+const { waitFor } = require("../../webview/cdp");
+const { pointerTools } = require("./shader-wiring");
+
+const SOURCE = [
+  "extern number time;",
+  "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)",
+  "{",
+  "    float wave = sin(uv.x * 6.0 + time);",
+  "    vec3 tint = vec3(uv.x, 0.5 + 0.5 * wave, 1.0 - uv.y);",
+  "    return vec4(tint, 1.0) * color;",
+  "}",
+  "",
+].join("\n");
+
+// The shader's color at a pixel center of a size x size sprite, as 0–255.
+function expected(x, y, size, frequency = 6) {
+  const u = (x + 0.5) / size;
+  const v = (y + 0.5) / size;
+  const wave = Math.sin(u * frequency);
+  return [u, 0.5 + 0.5 * wave, 1 - v].map(c => Math.round(Math.min(1, Math.max(0, c)) * 255));
+}
+
+// Draw the same shader with stock LÖVE and return the requested pixels.
+function lovePixels(love, source, size, points) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
+  try {
+    fs.writeFileSync(path.join(dir, "main.lua"), `
+local source = [==[${source}]==]
+local points = { ${points.map(([x, y]) => `{${x}, ${y}}`).join(", ")} }
+function love.load()
+    local g = love.graphics
+    local white = love.image.newImageData(${size}, ${size})
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    local canvas = g.newCanvas(${size}, ${size})
+    g.setCanvas(canvas)
+    g.clear(0, 0, 0, 0)
+    g.setShader(g.newShader(source))
+    g.draw(g.newImage(white))
+    g.setShader()
+    g.setCanvas()
+    local data = canvas:newImageData()
+    local out = {}
+    for _, p in ipairs(points) do
+        local r, gr, b = data:getPixel(p[1], p[2])
+        out[#out + 1] = string.format("%d,%d,%d", math.floor(r * 255 + 0.5), math.floor(gr * 255 + 0.5), math.floor(b * 255 + 0.5))
+    end
+    print("PIXELS " .. table.concat(out, ";"))
+    love.event.quit(0)
+end
+`);
+    const args = process.platform === "darwin" ? [dir, "-ApplePersistenceIgnoreState", "YES"] : [dir];
+    const result = spawnSync(love, args, { encoding: "utf8", timeout: 30000 });
+    if (result.error) throw result.error;
+    const line = result.stdout.split("\n").find(l => l.startsWith("PIXELS "));
+    assert(line, result.stdout + result.stderr);
+    return line.slice(7).split(";").map(item => item.split(",").map(Number));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+module.exports = async function preview(fixtures, { openReference, graphViews, replace }) {
+  const file = fixtures.shaderGraphWave;
+  const original = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, SOURCE);
+  const doc = await vscode.workspace.openTextDocument(file);
+  await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
+  await vscode.commands.executeCommand("workbench.action.closeSidebar");
+  const [view] = await graphViews("sin(uv.x * 6.0 + time)");
+  const { run, frames, browser, screenshot } = await pointerTools(view);
+  const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
+  const click = async selector => {
+    await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+    await frames();
+  };
+  const final = '[data-preview-final="true"]';
+  const sine = '.node[data-label="sin(uv.x * 6.0 + time)"]';
+  const ready = holder => run(`return document.querySelector(${JSON.stringify(holder)})?.dataset.state === "ready"`);
+  // Thumbnail pixels at canvas coordinates, top row first.
+  const pixels = (holder, points) => run(`
+    const canvas = document.querySelector(${JSON.stringify(holder + " canvas")});
+    const context = canvas.getContext("2d");
+    return { size: canvas.width, values: ${JSON.stringify(points)}.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3)) };`);
+  const grid = size => {
+    const points = [];
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 8; j++) points.push([Math.floor((i + 0.5) * size / 8), Math.floor((j + 0.5) * size / 8)]);
+    }
+    return points;
+  };
+  const close = (actual, want, label) => {
+    for (let c = 0; c < 3; c++) {
+      assert(Math.abs(actual[c] - want[c]) <= 2, label + " channel " + c + ": " + actual + " vs " + want);
+    }
+  };
+  try {
+    // M14C · Pixel Color previews by default and draws the finished shader.
+    await waitFor(() => ready(final), "final output preview", 20000);
+    const size = await run(`return document.querySelector(${JSON.stringify(final + " canvas")}).width`);
+    const points = grid(size);
+    const shown = await pixels(final, points);
+    points.forEach(([x, y], i) => close(shown.values[i], expected(x, y, size), "final " + x + "," + y));
+    assert.equal(doc.getText(), SOURCE, "previews never edit GLSL");
+    console.log("SHADER_PREVIEW_FINAL passed Pixel Color thumbnail against the shader's values at 64 pixels");
+
+    // M14B · Fidelity: the thumbnail matches stock LÖVE drawing the same shader.
+    const love = process.env.TUA_LOVE_BIN || process.env.TUA_TEST_SHADER_LOVE;
+    if (love) {
+      const reference = lovePixels(love, SOURCE, size, points);
+      points.forEach((point, i) => close(shown.values[i], reference[i], "LÖVE " + point));
+      console.log("SHADER_PREVIEW_FIDELITY passed 64 samples against stock LÖVE within 2/255");
+    }
+
+    // M14C · Opt in on a card: the thumbnail shows that value where it runs.
+    await waitFor(() => has(sine + " .preview-toggle"), "eye toggle on the Sine card");
+    assert(!await has(sine + " [data-preview-node]"));
+    await click(sine + " .preview-toggle");
+    const sineHolder = sine + " [data-preview-node]";
+    await waitFor(() => ready(sineHolder), "Sine preview", 20000);
+    const center = Math.floor(size / 2);
+    const gray = u => Math.round(Math.min(1, Math.max(0, Math.sin(u * 6))) * 255);
+    const probeValues = await pixels(sineHolder, [[center, center], [Math.floor(size / 8), center]]);
+    close(probeValues.values[0], Array(3).fill(gray((center + 0.5) / size)), "Sine center");
+    close(probeValues.values[1], Array(3).fill(gray((Math.floor(size / 8) + 0.5) / size)), "Sine left");
+    assert.equal(await run(`return document.querySelector(${JSON.stringify(sine + " .preview-toggle")}).getAttribute("aria-pressed")`), "true");
+    await screenshot("preview-thumbnails");
+    console.log("SHADER_PREVIEW_CARD passed opt-in Sine thumbnail painting its value as gray");
+
+    // An unsaved edit refreshes thumbnails, and undo restores them exactly.
+    const edited = SOURCE.replace("uv.x * 6.0", "uv.x * 3.0");
+    await replace(doc, SOURCE, edited);
+    await waitFor(async () => {
+      if (!await ready(final)) return false;
+      const now = await pixels(final, [points[9]]);
+      const want = expected(...points[9], size, 3);
+      return now.values[0].every((c, i) => Math.abs(c - want[i]) <= 2);
+    }, "preview follows the unsaved edit", 20000);
+    await vscode.commands.executeCommand("undo");
+    await waitFor(async () => doc.getText() === SOURCE && await ready(final)
+      && (await pixels(final, [points[9]])).values[0].every((c, i) => Math.abs(c - expected(...points[9], size)[i]) <= 2),
+    "undo restores the preview", 20000);
+    console.log("SHADER_PREVIEW_EDITS passed unsaved edit and undo refresh");
+
+    // M14D · The Preview tab follows the selection, pins, and changes how the
+    // value is shown without recompiling or editing GLSL.
+    const panel = ".preview-canvas";
+    const panelReady = () => run(`return document.querySelector(".preview-status")?.dataset.state === "ready"`);
+    const panelPixels = points => run(`
+      const canvas = document.querySelector(${JSON.stringify(panel)});
+      const context = canvas.getContext("2d");
+      return { size: canvas.width, values: ${JSON.stringify(points)}.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]) };`);
+    await click("#preview-tab");
+    await waitFor(() => run('return !document.querySelector("#preview-body").hidden && document.querySelector("#inspector-body").hidden'), "open the Preview tab");
+    await click(sine + " strong");
+    await waitFor(async () => await panelReady() && /Sine/.test(await run('return document.querySelector(".preview-header strong").textContent')),
+      "the panel follows the selected Sine card", 20000);
+    const big = await run(`return document.querySelector(${JSON.stringify(panel)}).width`);
+    const mid = Math.floor(big / 2);
+    let shownPanel = await panelPixels([[mid, mid]]);
+    close(shownPanel.values[0], Array(3).fill(gray((mid + 0.5) / big)), "panel Sine center");
+    await click(".preview-header button");
+    assert.equal(await run('return document.querySelector(".preview-header small").textContent'), "Pinned");
+    await click('.node[data-boundary="pixel"] strong');
+    await frames();
+    assert.match(await run('return document.querySelector(".preview-header strong").textContent'), /Sine/, "a pinned card stays");
+    await click(".preview-header button");
+    await waitFor(() => run('return document.querySelector(".preview-header strong").textContent === "Pixel Color"'), "unpinned panel follows Pixel Color");
+    await waitFor(panelReady, "final output in the panel", 20000);
+    // Channel G paints the green component as gray.
+    await run(`const channel = document.querySelector('[aria-label="Channel"]'); channel.value = "g"; channel.dispatchEvent(new Event("change"));`);
+    await waitFor(async () => {
+      const value = (await panelPixels([[mid, mid]])).values[0];
+      const want = expected(mid, mid, big)[1];
+      return value.slice(0, 3).every(c => Math.abs(c - want) <= 2);
+    }, "single-channel display");
+    await run(`const channel = document.querySelector('[aria-label="Channel"]'); channel.value = "all"; channel.dispatchEvent(new Event("change"));`);
+    // A runtime input changes the preview immediately and never edits GLSL.
+    await run(`const field = document.querySelector('[data-input="time"] input'); field.value = "1"; field.dispatchEvent(new Event("input"));`);
+    await waitFor(async () => {
+      const value = (await panelPixels([[mid, mid]])).values[0];
+      const u = (mid + 0.5) / big;
+      const want = Math.round((0.5 + 0.5 * Math.sin(u * 6 + 1)) * 255);
+      return Math.abs(value[1] - want) <= 2;
+    }, "time = 1 from the runtime input");
+    assert.equal(doc.getText(), SOURCE, "runtime inputs never edit GLSL");
+    // Play advances the clock; pause stops it.
+    await click('button[aria-pressed][aria-pressed="false"]:is(.preview-section button)');
+    await waitFor(() => run('return Number(document.querySelector(\'[aria-label="Time in seconds"]\').value) > 0.1'), "the clock advances while playing");
+    await click('.preview-section button[aria-pressed="true"]');
+    // Tint is love.graphics.setColor: this shader multiplies by color, so red
+    // keeps R and clears G and B. The sprite only matters when it is sampled.
+    await run(`const tint = document.querySelector('[aria-label="Tint (love.graphics.setColor)"]'); tint.value = "#ff0000"; tint.dispatchEvent(new Event("input"));`);
+    await waitFor(async () => {
+      const value = (await panelPixels([[mid, mid]])).values[0];
+      return Math.abs(value[0] - expected(mid, mid, big)[0]) <= 2 && value[1] <= 2 && value[2] <= 2;
+    }, "a red tint multiplies the color like setColor");
+    await run(`const sprite = document.querySelector('[aria-label="Sprite"]'); sprite.value = "circle"; sprite.dispatchEvent(new Event("change"));`);
+    await frames();
+    await waitFor(panelReady, "the circle sprite renders");
+    await screenshot("preview-panel");
+    // Inspector and Controls replace the Preview tab.
+    await click("#inspect-tab");
+    assert(await run('return document.querySelector("#preview-body").hidden && !document.querySelector("#inspector-body").hidden'));
+    await click("#preview-tab");
+    await click("#controls-tab");
+    assert(await run('return document.querySelector("#preview-body").hidden && !document.querySelector("#controls-body").hidden'));
+    console.log("SHADER_PREVIEW_PANEL passed follow, pin, channel, runtime input, play, tint, sprite and tab switching");
+
+    // Turning the preview off removes the thumbnail and leaves GLSL alone.
+    await click(sine + " .preview-toggle");
+    await waitFor(async () => !await has(sineHolder), "hide the Sine preview");
+    assert.equal(doc.getText(), SOURCE);
+    console.log("SHADER_PREVIEW_TOGGLE passed layout-only hide without GLSL changes");
+  } finally {
+    browser.dispose();
+    view.browser.dispose();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.writeFileSync(file, original);
+  }
+};

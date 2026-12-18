@@ -27,6 +27,7 @@ vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(vec4(v, 1.0)); } \
 vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(v); } \
 vec4 tuaProbe_show(bool v) { return tuaProbe_show(v ? 1.0 : 0.0); } \
 vec4 tuaProbe_show(int v) { return tuaProbe_show(float(v)); } \
+vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5) ? tuaProbe_paint(c) : c; } \
 vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } ";
 
 pub const NO_PIXEL: &str = "Add a vec4 effect() function to preview this shader.";
@@ -438,12 +439,20 @@ pub fn probe(
             continue;
         }
         let probes = inserts.remove(&n.bytes.start).unwrap_or_default().concat();
+        // The finished color passes through unchanged unless the preview
+        // shows one channel or a signed range. Wrapping in place keeps lines.
+        let statement = text(i);
+        let shown = statement
+            .strip_prefix("return")
+            .and_then(|rest| rest.strip_suffix(';'))
+            .filter(|value| !value.trim().is_empty())
+            .map_or_else(
+                || statement.to_string(),
+                |value| format!("return tuaProbe_final({value});"),
+            );
         edits.push((
             n.bytes.clone(),
-            format!(
-                "{{ {probes}if (tuaProbe >= 0) return tuaProbe_none(); {} }}",
-                text(i)
-            ),
+            format!("{{ {probes}if (tuaProbe >= 0) return tuaProbe_none(); {shown} }}"),
         ));
     }
     for (at, probes) in inserts {

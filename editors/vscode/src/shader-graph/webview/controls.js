@@ -514,7 +514,9 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     body.replaceChildren(header, list);
   }
   function show(active) {
-    if (active === !body.hidden) return;
+    // Inspector and Controls replace the Preview tab.
+    document.dispatchEvent(new CustomEvent("tua-side-panel", { detail: active ? "controls" : "inspector" }));
+    if (active === !body.hidden && inspector.hidden === active) return;
     if (!body.hidden) savedScroll = body.scrollTop;
     body.hidden = !active;
     inspector.hidden = active;

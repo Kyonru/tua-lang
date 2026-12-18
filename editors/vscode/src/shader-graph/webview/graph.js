@@ -116,6 +116,16 @@ function choose(ids, focus = true) {
 }
 
 function click(node, event) {
+  // Ctrl/Cmd+Shift-click pins a card in the Preview tab, like Node Wrangler.
+  if (event.shiftKey && (event.ctrlKey || event.metaKey)) {
+    const target = previewTarget(node);
+    if (target) {
+      select(node);
+      previewPanel.pin(target);
+      openPreviewTab();
+      return report("Pinned " + target.label + " in Preview");
+    }
+  }
   if (!modified(event)) return select(node);
   const ids = new Set(selection);
   if (!ids.delete(node.id)) ids.add(node.id);
@@ -540,6 +550,7 @@ function select(node, focus = true, keep = false) {
   }
   if (focus === true && (node.diagnostics || node.issues?.length || node.macroInvocation)) showInspector(true);
   selected = node;
+  previewPanel.follow(previewTarget(node));
   palette.update();
   if (focus) canvas.select(node.id, focus !== "inline");
   renderInspector();
@@ -580,6 +591,57 @@ function keyboard(event, node, index) {
     const to = stageOf(target);
     if (to && to !== stageOf(node)) report((to === "vertex" ? "Vertex" : "Pixel") + " stage · " + target.label);
   }
+}
+
+// Rendered previews. Cards get a placeholder; the controller draws into it.
+const previews = require("./preview/controller").createPreviews({ document, graph, send });
+
+// The Preview tab follows the selection or a pinned card.
+const previewPanel = require("./preview/panel").createPreviewPanel({
+  document, previews,
+  body: document.getElementById("preview-body"),
+  tab: document.getElementById("preview-tab"),
+  jump(target) {
+    const node = target.id ? visible.find(item => item.id === target.id) : visible.find(item => entries.find(e => e.node === item)?.boundary === "pixel");
+    if (!node) return report("That card is not visible in this view.");
+    select(node);
+    requestAnimationFrame(() => canvas.center(node.id));
+  },
+});
+function previewTarget(node) {
+  const entry = node && entries.find(item => item.node === node);
+  if (!entry || !previews.previewable(node, entry)) return undefined;
+  const label = entry.title || entry.resultLabel || node.label;
+  return entry.boundary === "pixel" ? { final: true, id: node.id, label: "Pixel Color" } : { id: node.id, label };
+}
+function openPreviewTab() {
+  showInspector(true);
+  parameters.show(false);
+  document.getElementById("inspector-body").hidden = true;
+  document.getElementById("inspect-tab").setAttribute("aria-pressed", "false");
+  previewPanel.show(true);
+}
+document.getElementById("preview-tab").onclick = openPreviewTab;
+document.addEventListener("tua-side-panel", () => {
+  if (previewPanel.visible) previewPanel.show(false);
+});
+
+// Pixel Color previews by default; other cards opt in. Layout-only state.
+function markPreviews(items) {
+  const chosen = controls.layout.previews || {};
+  const ids = new Set();
+  for (const entry of items) {
+    const node = entry.node;
+    if (!node || entry.node.op || !previews.previewable(node, entry)) {
+      entry.preview = undefined;
+      continue;
+    }
+    const final = entry.boundary === "pixel";
+    const on = chosen[node.key] ?? final;
+    entry.preview = { on, final };
+    if (on && !final) ids.add(node.id);
+  }
+  return ids;
 }
 
 function render(reveal, changingScope = false, placed, keepPanels = false) {
@@ -688,8 +750,10 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   if (!keep) setSelection(target ? [target.id] : []);
   selected = target;
   focusSelection.hidden = !target || canvasZoom >= 0.7;
+  const previewIds = markPreviews(entries);
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
+  if (!controls.incomplete && !controls.truncated) previews.sync(controls.documentVersion, previewIds);
   restoredView = undefined;
   finder.refresh();
   if (target) {
@@ -881,6 +945,10 @@ const canvas = createCanvas(graph, {
   selectedWire: () => selectedEdge, bend,
   pan: () => modes.pan(),
   withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft,
+  togglePreview(node, on) {
+    if (!pending) send("layout", { id: node.id, documentVersion: controls.documentVersion, preview: on });
+  },
+  previewMounted: () => previews.schedule(),
   toggleLocals(node) {
     const key = node.key || node.id;
     if (!controls.expandedInputs.delete(key)) controls.expandedInputs.add(key);
@@ -1201,6 +1269,9 @@ window.addEventListener("message", ({ data }) => {
       else if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
+    case "probe":
+      previews.receive(data);
+      break;
     case "chainText":
       if (!pending && code?.tap?.request === data.request) {
         code.tap.text = data.text;

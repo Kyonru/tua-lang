@@ -154,10 +154,12 @@ const inspector = `<aside hidden id="inspector" aria-labelledby="inspector-title
   <div id="panel-grip" role="separator" aria-label="Resize side panel" tabindex="0"></div>
   <div class="inspector-top">
     <h2 id="inspector-title"><button id="inspect-tab" aria-pressed="true">Inspector</button>
-      <button id="controls-tab" aria-pressed="false">Controls</button></h2>
+      <button id="controls-tab" aria-pressed="false">Controls</button>
+      <button id="preview-tab" aria-pressed="false">Preview</button></h2>
     ${tool("close-inspector", "close", "Close inspector")}
   </div>
   <div id="controls-body" hidden></div>
+  <div id="preview-body" hidden></div>
   <dialog id="parameter-dialog"></dialog>
   <div id="inspector-body"><p>Loading selection…</p></div>
   ${["source", "code", "reset", "arrow", "warning", "clear", "down", "check", "link", "branch"].map(key =>

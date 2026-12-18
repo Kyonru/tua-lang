@@ -466,6 +466,23 @@ class ShaderGraphDocument {
       if (state.removal?.request === message.token) state.removal = undefined;
       return;
     }
+    if (message.type === "probe") {
+      // Previews re-request after every edit. Answer stale requests quietly
+      // instead of raising "the shader changed".
+      const version = message.documentVersion;
+      const reply = result => this.panels.has(panel) && this.post(panel, { type: "probe", request: message.request, ...result });
+      const client = this.getClient();
+      if (!client || version !== this.document.version) return reply({ documentVersion: version, stale: true });
+      const nodes = Array.isArray(message.nodes) ? message.nodes.filter(id => typeof id === "string").slice(0, 256) : undefined;
+      try {
+        const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), probe: nodes ? { nodes } : {} });
+        if (result.documentVersion !== this.document.version) return reply({ documentVersion: version, stale: true });
+        reply(result);
+      } catch (error) {
+        reply({ documentVersion: version, error: error.message });
+      }
+      return;
+    }
     if (message.type === "selectionChanged") {
       state.selection = message.selection;
       state.parameter = state.removal = state.subgraph = undefined;
@@ -802,6 +819,15 @@ class ShaderGraphDocument {
     await this.layoutReady;
     const shared = this.location && vscode.workspace.isTrusted;
     const parameter = node.uniform || (node.kind === "parameter_declaration" && node.socket);
+    // Preview visibility is layout-only and also works without a layout file.
+    if (typeof message.preview === "boolean") {
+      if (!node.key) return;
+      return this.updateLayout(layout => {
+        if (message.documentVersion !== this.document.version) return false;
+        layout.previews = { ...layout.previews, [node.key]: message.preview };
+        return true;
+      }, panel);
+    }
     const annotate = message.details !== undefined;
     if (annotate && !node.detailKey) return;
     if (!annotate && (!node.key || (!shared && !parameter) || (message.placeParameter && !parameter))) return;

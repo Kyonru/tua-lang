@@ -18,6 +18,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Extend cross-stage Shader Graph wires to `vec3` and `vec4` with explicit channels, make palette destination stages explicit, preview adding a standard `position()` entry on pixel-only shaders, and show vertex expression, declaration, pixel read, and diagnostics in **Code Preview** on a selected stage wire.
 
+- Preview rendered shader values in Shader Graph. **Pixel Color** shows the finished shader, and the eye button on any pixel-stage card previews its value, drawn with WebGL from the same GLES program LÖVE 11.5 compiles. Branch and loop values are labeled, and NaN or infinite values paint magenta. A **Preview** tab follows the selection or a pinned card and sets the sprite, tint, blend mode, filter, target, channel, `time` and runtime inputs without editing GLSL.
+
 - Drag Shader Graph palette items onto the canvas with the pointer instead of the operating system's drag session, so drops work reliably in every editor host. The cursor shows whether a spot accepts the node, Escape cancels, and a drop that cannot land explains why. The palette now opens from an icon-only button.
 
 - Restyle Shader Graph dialogs to match the node cards: rounded, solid surfaces over a dimmed canvas, rounded controls, a secondary Cancel and one primary action per dialog.

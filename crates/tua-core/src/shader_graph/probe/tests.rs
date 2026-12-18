@@ -81,9 +81,10 @@ fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
         ("time", "float", true)
     );
     assert!(probe.source.contains("return tuaProbe_show(time);"));
-    // Every return falls back to the no-value pattern while a probe is selected.
+    // Every return falls back to the no-value pattern while a probe is
+    // selected, and passes the finished color through for display modes.
     assert!(probe.source.contains(
-        "if (tuaProbe >= 0) return tuaProbe_none(); return Texel(texture, uv) * color; }"
+        "if (tuaProbe >= 0) return tuaProbe_none(); return tuaProbe_final( Texel(texture, uv) * color); }"
     ));
     assert!(probe.pixel.starts_with("#version 100\n#define PIXEL PIXEL"));
     assert!(probe.pixel.ends_with(&probe.source));
@@ -123,7 +124,7 @@ fn branches_and_loops_are_labeled_and_fall_through() {
     // The unbraced return becomes a block, so the fallback cannot escape the if.
     assert!(probe
         .source
-        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_none(); return vec4(1.0); }"));
+        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_none(); return tuaProbe_final( vec4(1.0)); }"));
     assert_eq!(probe.source.lines().count(), source.lines().count());
 }
 

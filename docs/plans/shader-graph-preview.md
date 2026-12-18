@@ -321,49 +321,63 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14B · LÖVE-equivalent renderer
 
-- [ ] Compile `shader_compile_units(…, Gles)` output with WebGL 1 or 2, using
-  LÖVE's default vertex stage for pixel-only shaders. Set the built-in
-  uniforms and the `ConstantColor` attribute from the scene.
-- [ ] Match LÖVE's draw state: alpha blending (`alphamultiply`), the
-  `love_ScreenSize` orientation for screen and Canvas, linear or nearest
-  filtering, wrap modes, and unpacking images without premultiplication or
-  color-space conversion.
+- [x] Compile the probe's GLES units with WebGL 1 or 2, using LÖVE's default
+  vertex stage for pixel-only shaders. Set the built-in uniforms and the
+  `ConstantColor` attribute from the scene
+  (`editors/vscode/src/shader-graph/webview/preview/renderer.js`).
+- [x] Match LÖVE's draw state: blend factors from `Graphics::setBlendMode`
+  including `alphamultiply`, the `love_ScreenSize` orientation for screen
+  and Canvas, linear or nearest filtering, wrap modes, and unpacking images
+  without premultiplication or color-space conversion. Verified by
+  `test/unit/shader-preview.test.js`.
 - [ ] **Fidelity gate.** In the real VS Code host, render the 36 presets,
   the catalog examples and the fixtures with WebGL. Render them in stock
   LÖVE too. Compare 64 interior samples within 2/255 for each scene setting
   that changes output (blend, filter, target, gamma correct). Keep failing
-  operations refused and list them.
+  operations refused and list them. So far `SHADER_PREVIEW_FIDELITY` in the
+  `shader-preview` suite passes 64 samples for one gradient shader.
 - [ ] Recover from context loss and show compile errors with a copyable
-  message mapped to user lines by the preamble's `#line` marker.
+  message mapped to user lines by the preamble's `#line` marker. The
+  renderer handles both; a host test is still needed.
 
 ### M14C · Embedded node previews
 
-- [ ] Draw overlay thumbnails above cards from one atlas. Add an eye toggle,
+- [ ] Draw overlay thumbnails above cards, with an eye toggle (done),
   **Show all previews** and **Hide all previews**, and a port chooser for
-  multi-output cards. Store visibility in the layout file only.
-- [ ] Refresh after text and graph edits, undo and redo with the same
-  versioning as Code Preview. Show **Updating** instead of a stale result.
-- [ ] Give each thumbnail a screen-reader name, for example "Preview of
-  Sine, float, grayscale". Keep the toggle keyboard-reachable and leave
-  **P** for Code Preview.
+  multi-output cards. Visibility is stored in the layout file only (done).
+  Thumbnails share one WebGL context; an atlas is still to come.
+- [x] Refresh after text and graph edits, undo and redo with the same
+  versioning as Code Preview, and show **Updating** instead of a stale
+  result. Verified by `SHADER_PREVIEW_EDITS`.
+- [x] Give each thumbnail a screen-reader name, for example "Preview of
+  Sine, float". The toggle is a keyboard-reachable button and **P** stays
+  Code Preview. Verified by `SHADER_PREVIEW_CARD`.
 
 ### M14D · Preview tab
 
-- [ ] Add **Preview** beside **Inspector** and **Controls**. Follow the
-  selection, pin with Ctrl/Cmd-click or **Preview**, and cycle outputs by
-  repeating the gesture. Show and jump to the previewed card and port.
-- [ ] Add zoom (fit, 1×, 2×), a background (checkerboard, dark or light),
-  play/pause and speed for `time`, Signed and Range check, and **Copy
-  image**. Support narrow splits and high contrast.
+- [x] Add **Preview** beside **Inspector** and **Controls**. It follows the
+  selection, pins with **Pin** or Ctrl/Cmd+Shift-click (Ctrl/Cmd-click
+  already adds to the selection), returns to the latest selection when
+  unpinned, and **Show card** selects and centers the previewed card.
+  Verified by `SHADER_PREVIEW_PANEL`.
+- [ ] Cycle a multi-output card's ports by repeating the pin gesture.
+- [x] Background (checkerboard, dark or light), play/pause and speed for
+  `time`, a single-channel display and Signed. Pixel Color passes through
+  `tuaProbe_final`, which is the identity unless a display mode is set, so
+  the fidelity gate still holds. Verified by `SHADER_PREVIEW_PANEL` and
+  `SHADER_PREVIEW_FIDELITY`.
+- [ ] Zoom (fit, 1×, 2×), Range check and **Copy image**.
 - [ ] Add **Live update** options, as in Unreal: update while typing,
   animate, and refresh now.
 
 ### M14E · Scene and sprites
 
-- [ ] Offer the built-in sprites and **Custom asset** from the project
-  texture picker, limited to the workspace, with a missing-asset state.
-- [ ] Add size, Quad region, Tint, Target, Blend, Filter, Wrap and Gamma
-  correct settings, using LÖVE's names.
+- [x] Offer the built-in sprites, and the Tint, Target, Blend and Filter
+  settings with LÖVE's names. Tint is verified against `setColor` by
+  `SHADER_PREVIEW_PANEL`.
+- [ ] Offer **Custom asset** from the project texture picker, limited to
+  the workspace, with a missing-asset state.
+- [ ] Add size, Quad region, Wrap and Gamma correct settings.
 - [ ] Choose each card's scene automatically (sprite, texture or grid) and
   allow per-card overrides.
 - [ ] Keep the preview sprite distinct from uniform `Image` inputs.

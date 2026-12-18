@@ -192,6 +192,37 @@ Ctrl/Cmd+X cuts a copyable selection. Canceling the preview leaves the
 clipboard and shader unchanged. Confirming applies one document edit. Undo
 restores GLSL, including the copied chain in the example above.
 
+### Preview rendered values
+
+The **Pixel Color** card shows a small rendered preview of the finished
+shader above it. Hover any pixel-stage card and choose the eye button to
+preview that card's value the same way: floats are gray, `vec2` values fill
+red and green, `vec3` values fill RGB, and `vec4` values draw over a
+checkerboard so alpha is visible. NaN and infinite values paint magenta.
+A value inside an `if` block appears only where that branch runs, and a
+value inside a loop shows its first iteration.
+
+Previews compile the same GLES program LÖVE 11.5 builds on mobile and the
+web, draw it with WebGL on a white square sprite, and leave GLSL, undo and
+the saved file unchanged. Which cards show a preview is stored in the
+optional `.tuashader` layout file. Values that the game sends, such as
+`time`, start at zero. A preview is a design aid rather than the running
+game: check the result in stock LÖVE before you ship it.
+
+The **Preview** tab beside **Inspector** and **Controls** shows a larger
+preview of the selected card, or of **Pixel Color** when nothing
+previewable is selected. Choose **Pin**, or Ctrl/Cmd+Shift-click a card,
+to keep one value in view while you select others. **Show card** selects
+and centers the previewed card. The tab also changes how the preview is
+drawn, without editing GLSL:
+
+- **Scene**: the sprite, background, tint (`love.graphics.setColor`), blend
+  mode, filter and whether the target is the screen or a Canvas.
+- **Display**: one channel as gray, or **Signed** to map −1…1 to 0…1.
+- **Time**: play, pause and speed for a `time` value.
+- **Runtime inputs**: values for each `extern` or `uniform`, as a game would
+  send them with `shader:send`.
+
 ### Find a node in the graph
 
 With the graph focused, press **Cmd+F** on macOS or **Ctrl+F** on Windows

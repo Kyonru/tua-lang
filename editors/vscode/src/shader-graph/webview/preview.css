@@ -1,0 +1,36 @@
+/* The Preview tab: one larger preview with LÖVE scene settings. */
+#preview-body {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#preview-body[hidden] { display: none; }
+.preview-header { display: flex; align-items: center; gap: 6px; }
+.preview-header > div { display: grid; flex: 1; min-width: 0; }
+.preview-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.preview-header small, .preview-hint, .preview-disclaimer { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.preview-canvas {
+  justify-self: center;
+  width: min(100%, 256px);
+  aspect-ratio: 1;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 8px;
+}
+.preview-status { margin: 0; min-height: 1.4em; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.preview-status[data-state="unavailable"] { color: var(--vscode-errorForeground); }
+.preview-disclaimer { justify-self: center; }
+.preview-section { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--vscode-panel-border); }
+.preview-section h3 { margin: 0; font-size: 12px; font-weight: 600; }
+.preview-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; }
+.preview-row > span { color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-row > :not(span) { min-width: 0; }
+.preview-row:has(> button) { grid-template-columns: 96px auto minmax(0, 1fr); }
+.preview-fields { display: flex; gap: 4px; }
+.preview-fields input[type="number"] { flex: 1; width: 0; min-width: 0; }
+@media (forced-colors: active) {
+  .preview-canvas { border-color: CanvasText; }
+}

@@ -1,0 +1,255 @@
+"use strict";
+
+// Draws preview probes with WebGL. The probe units are LÖVE 11.5's own GLES
+// wrapping of the shader, so this file only supplies what LÖVE's renderer
+// would: built-in uniforms, vertex attributes, textures and blend state.
+
+const { blendState, screenSize, orthographic, multiply, IDENTITY, sprite, constantColor, uniformValue } = require("./love-state");
+
+const MAX_PROGRAMS = 16;
+const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "ConstantColor"];
+
+class PreviewError extends Error {}
+
+class PreviewRenderer {
+  constructor(document) {
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = this.canvas.height = 256;
+    this.programs = new Map();
+    this.textures = new WeakMap();
+    this.listeners = new Set();
+    this.canvas.addEventListener("webglcontextlost", event => {
+      event.preventDefault();
+      this.lost = true;
+      this.programs.clear();
+      this.textures = new WeakMap();
+      this.notify();
+    });
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      this.lost = false;
+      this.setup();
+      this.notify();
+    });
+    this.setup();
+  }
+
+  setup() {
+    const options = { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: false };
+    this.gl = this.canvas.getContext("webgl2", options) || this.canvas.getContext("webgl", options);
+    this.webgl2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
+    if (!this.gl) return;
+    const gl = this.gl;
+    if (!this.webgl2) {
+      // LÖVE's preamble enables derivatives when the extension exists.
+      gl.getExtension("OES_standard_derivatives");
+      this.minmax = gl.getExtension("EXT_blend_minmax");
+    }
+    // Upload image bytes as LÖVE does: straight alpha, no color conversion.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    this.buffer = gl.createBuffer();
+    this.white = this.texture({ width: 1, height: 1, white: true }, "linear", "clamp");
+  }
+
+  onChange(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  notify() {
+    for (const listener of this.listeners) listener();
+  }
+
+  get unavailable() {
+    if (!this.gl) return "WebGL is unavailable in this editor.";
+    if (this.lost) return "Preview paused: the GPU context was reset.";
+    return undefined;
+  }
+
+  // Compile once per probe. Errors keep LÖVE's line numbers for user code.
+  program(probe) {
+    const reason = this.unavailable;
+    if (reason) throw new PreviewError(reason);
+    if (probe.language === "glsl3" && !this.webgl2) throw new PreviewError("This shader needs WebGL 2 to preview.");
+    const key = probe.vertex + "\u0000" + probe.pixel;
+    const cached = this.programs.get(key);
+    if (cached) {
+      this.programs.delete(key);
+      this.programs.set(key, cached);
+      if (cached.error) throw new PreviewError(cached.error);
+      return cached;
+    }
+    const gl = this.gl;
+    const compile = (type, source) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader) || "Unknown compile error";
+        gl.deleteShader(shader);
+        throw new PreviewError((type === gl.VERTEX_SHADER ? "Vertex" : "Pixel") + " preview: " + log.trim());
+      }
+      return shader;
+    };
+    let entry;
+    try {
+      const vertex = compile(gl.VERTEX_SHADER, probe.vertex);
+      const pixel = compile(gl.FRAGMENT_SHADER, probe.pixel);
+      const program = gl.createProgram();
+      gl.attachShader(program, vertex);
+      gl.attachShader(program, pixel);
+      ATTRIBUTES.forEach((name, i) => gl.bindAttribLocation(program, i, name));
+      gl.linkProgram(program);
+      gl.deleteShader(vertex);
+      gl.deleteShader(pixel);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(program) || "Unknown link error";
+        gl.deleteProgram(program);
+        throw new PreviewError("Preview link: " + log.trim());
+      }
+      const uniforms = new Map();
+      const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < count; i++) {
+        const info = gl.getActiveUniform(program, i);
+        uniforms.set(info.name.replace(/\[0\]$/, ""), { location: gl.getUniformLocation(program, info.name), type: info.type });
+      }
+      entry = { program, uniforms, time: uniforms.has("time") };
+    } catch (error) {
+      entry = { error: error.message };
+    }
+    this.programs.set(key, entry);
+    while (this.programs.size > MAX_PROGRAMS) {
+      const [oldest, value] = this.programs.entries().next().value;
+      if (value.program) gl.deleteProgram(value.program);
+      this.programs.delete(oldest);
+    }
+    if (entry.error) throw new PreviewError(entry.error);
+    return entry;
+  }
+
+  texture(source, filter = "linear", wrap = "clamp") {
+    const gl = this.gl;
+    const holder = source.white ? this : source;
+    const key = filter + ":" + wrap;
+    let byKey = this.textures.get(holder);
+    if (!byKey) this.textures.set(holder, byKey = new Map());
+    let texture = byKey.get(key);
+    if (texture && !source.dirty) return texture;
+    texture ||= gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (source.white) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
+    const mode = filter === "nearest" ? gl.NEAREST : gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mode);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mode);
+    // WebGL 1 only repeats power-of-two images, as LÖVE on GLES 2 does.
+    const wrapMode = { repeat: gl.REPEAT, mirroredrepeat: gl.MIRRORED_REPEAT }[wrap] || gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapMode);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapMode);
+    byKey.set(key, texture);
+    if (source.dirty) source.dirty = false;
+    return texture;
+  }
+
+  // Draw one probe value the way love.graphics.draw(sprite) would, into the
+  // bottom-left corner of the offscreen canvas. Returns the drawn size.
+  draw(entry, scene) {
+    const gl = this.gl;
+    const width = Math.max(1, Math.round(scene.width));
+    const height = Math.max(1, Math.round(scene.height));
+    if (this.canvas.width < width || this.canvas.height < height) {
+      this.canvas.width = Math.max(this.canvas.width, width);
+      this.canvas.height = Math.max(this.canvas.height, height);
+    }
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(entry.program);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, sprite(width, height, scene.region), gl.STREAM_DRAW);
+    for (let i = 0; i < 3; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, i * 16);
+    }
+    gl.disableVertexAttribArray(3);
+    gl.vertexAttrib4fv(3, constantColor(scene.tint));
+
+    const projection = orthographic(width, height);
+    const set = (name, apply) => {
+      const uniform = entry.uniforms.get(name);
+      if (uniform) apply(uniform.location);
+    };
+    set("ViewSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, IDENTITY));
+    set("ClipSpaceFromView", l => gl.uniformMatrix4fv(l, false, projection));
+    set("ClipSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, multiply(projection, IDENTITY)));
+    set("ViewNormalFromLocal", l => gl.uniformMatrix3fv(l, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]));
+    set("love_ScreenSize", l => gl.uniform4fv(l, screenSize(width, height, scene.target)));
+    set("love_PointSize", l => gl.uniform1f(l, 1));
+    set("tuaProbe", l => gl.uniform1i(l, scene.selector ?? -1));
+    set("tuaProbeChannel", l => gl.uniform1i(l, scene.channel || 0));
+    set("tuaProbeSigned", l => gl.uniform1f(l, scene.signed ? 1 : 0));
+
+    let unit = 0;
+    const bind = (name, source) => {
+      const uniform = entry.uniforms.get(name);
+      if (!uniform) return;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, source ? this.texture(source, scene.filter, scene.wrap) : this.white);
+      gl.uniform1i(uniform.location, unit++);
+    };
+    bind("MainTex", scene.sprite);
+    for (const input of scene.inputs || []) {
+      if (input.type === "Image") {
+        bind(input.name, input.image);
+        continue;
+      }
+      const values = uniformValue(input.type, input.value);
+      const uniform = entry.uniforms.get(input.name);
+      if (!uniform || !values) continue;
+      if (input.type === "int" || input.type === "bool") gl.uniform1i(uniform.location, values[0]);
+      else gl[["uniform1fv", "uniform2fv", "uniform3fv", "uniform4fv"][values.length - 1]](uniform.location, values);
+    }
+    // While animating, the preview clock drives `time` over any test-set value.
+    if (scene.time != null) set("time", l => gl.uniform1f(l, scene.time));
+
+    const blend = scene.blend === "replace" ? undefined : blendState(scene.blend || "alpha", scene.alphaMode);
+    if (blend) {
+      if ((blend.equation === "MAX" || blend.equation === "MIN") && !this.webgl2 && !this.minmax) {
+        throw new PreviewError("The '" + scene.blend + "' blend mode is unavailable in this editor.");
+      }
+      const equation = blend.equation === "MAX" ? (this.webgl2 ? gl.MAX : this.minmax.MAX_EXT)
+        : blend.equation === "MIN" ? (this.webgl2 ? gl.MIN : this.minmax.MIN_EXT) : gl[blend.equation];
+      gl.enable(gl.BLEND);
+      gl.blendEquation(equation);
+      gl.blendFuncSeparate(gl[blend.srcRGB], gl[blend.dstRGB], gl[blend.srcA], gl[blend.dstA]);
+    } else gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return { width, height };
+  }
+
+  // Copy the last draw into a 2D canvas. The draw sits at the bottom of the
+  // offscreen canvas because WebGL's origin is the bottom-left corner.
+  copy(context, size, x = 0, y = 0, scale = 1) {
+    const sourceY = this.canvas.height - size.height;
+    context.drawImage(this.canvas, 0, sourceY, size.width, size.height, x, y, size.width * scale, size.height * scale);
+  }
+
+  // RGBA bytes of the last draw, top row first, for tests and Copy image.
+  pixels(size) {
+    const gl = this.gl;
+    const bytes = new Uint8Array(size.width * size.height * 4);
+    gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    const flipped = new Uint8Array(bytes.length);
+    const row = size.width * 4;
+    for (let y = 0; y < size.height; y++) flipped.set(bytes.subarray(y * row, y * row + row), (size.height - 1 - y) * row);
+    return flipped;
+  }
+}
+
+module.exports = { PreviewRenderer, PreviewError };

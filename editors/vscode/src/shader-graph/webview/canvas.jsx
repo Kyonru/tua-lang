@@ -93,6 +93,17 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
     onContextMenu={event => { event.preventDefault(); actions.preview(node); }}>
     <button className="nodrag preview-code" title="Preview Code (P)" aria-label="Preview Code"
       onClick={event => { event.stopPropagation(); actions.preview(node); }}>{"‹/›"}</button>
+    {data.preview && <button className="nodrag preview-toggle" aria-pressed={data.preview.on}
+      title={data.preview.on ? "Hide rendered preview" : "Show rendered preview"}
+      aria-label={(data.preview.on ? "Hide" : "Show") + " rendered preview of " + title}
+      onDoubleClick={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); actions.togglePreview(node, !data.preview.on); }}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+    </button>}
+    {data.preview?.on && <div className="node-preview nodrag nopan" data-preview-node={node.id}
+      data-preview-final={data.preview.final} role="img"
+      aria-label={"Preview of " + title + (node.socket?.type ? ", " + node.socket.type : "")}
+      ref={element => { if (element) actions.previewMounted(); }} />}
     <div className="caption">
       {node.diagnostics?.[0]?.label || (data.resultName ? <span className="result-name editable" title={data.resultLabel}>
         <ResultName key={documentVersion} value={data.resultName} label={title}
