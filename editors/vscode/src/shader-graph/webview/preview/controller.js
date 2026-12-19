@@ -24,7 +24,7 @@ function previewable(node, data) {
 function defaultScene() {
   return {
     sprite: "square", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
-    tint: [1, 1, 1, 1], inputs: {}, signed: false, channel: "all", playing: false, speed: 1, time: 0,
+    tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", playing: false, speed: 1, time: 0,
   };
 }
 
@@ -149,7 +149,7 @@ function createPreviews({ document, graph, send }) {
   function sceneFor(selector, size) {
     return {
       width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
-      signed: scene.signed, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
+      signed: scene.signed, range: scene.range, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
       time: scene.playing ? scene.time : undefined,
       inputs: (probe.inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),

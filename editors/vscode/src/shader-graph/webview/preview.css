@@ -13,6 +13,8 @@
 .preview-header > div { display: grid; flex: 1; min-width: 0; }
 .preview-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .preview-header small, .preview-hint, .preview-disclaimer { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.preview-stage { display: grid; justify-items: center; max-height: 420px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.preview-canvas.zoomed { max-width: none; aspect-ratio: 1; image-rendering: pixelated; justify-self: start; }
 .preview-canvas {
   justify-self: center;
   width: min(100%, 256px);

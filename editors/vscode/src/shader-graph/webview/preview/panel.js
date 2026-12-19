@@ -91,10 +91,22 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   signed.type = "checkbox";
   signed.setAttribute("aria-label", "Signed: map −1…1 to 0…1");
   signed.onchange = () => previews.setScene({ signed: signed.checked });
+  const range = make("input");
+  range.type = "checkbox";
+  range.setAttribute("aria-label", "Range check: orange above 1, blue below 0");
+  range.onchange = () => previews.setScene({ range: range.checked });
+  // Zoom magnifies the same pixels; it never changes what is drawn.
+  const zoom = select("Zoom", [["1", "Fit"], ["2", "2×"], ["4", "4×"]], "1", value => {
+    canvas.style.width = value === "1" ? "" : SIZE * Number(value) + "px";
+    canvas.classList.toggle("zoomed", value !== "1");
+  });
   display.append(make("h3", "Display"),
     row("Channel", select("Channel", [["all", "All"], ["r", "R / X"], ["g", "G / Y"], ["b", "B / Z"], ["a", "A / W"]], scene.channel,
       channel => previews.setScene({ channel }))),
-    row("Signed", signed));
+    row("Signed", signed),
+    row("Range check", range),
+    make("small", "Orange: a component above 1. Blue: below 0. Magenta: NaN or infinite.", "preview-hint"),
+    row("Zoom", zoom));
 
   const clock = make("section", undefined, "preview-section");
   const play = make("button", "Play");
@@ -116,7 +128,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
 
   const inputs = make("section", undefined, "preview-section");
 
-  body.append(header, canvas, status, disclaimer, sceneGroup, display, clock, inputs);
+  const stage = make("div", undefined, "preview-stage");
+  stage.append(canvas);
+  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.

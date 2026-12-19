@@ -224,7 +224,9 @@ drawn, without editing GLSL:
   transparent, which shows exactly what a Canvas would hold), tint
   (`love.graphics.setColor`), blend mode, filter and whether the target is
   the screen or a Canvas.
-- **Display**: one channel as gray, or **Signed** to map −1…1 to 0…1.
+- **Display**: one channel as gray, **Signed** to map −1…1 to 0…1, **Range
+  check** to paint components above 1 orange and below 0 blue, and **Zoom**
+  to magnify pixels 2× or 4×.
 - **Time**: play, pause and speed for a `time` value.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would
   send them with `shader:send`. Color inputs (sent with `sendColor` or named

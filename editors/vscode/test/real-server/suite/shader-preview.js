@@ -387,6 +387,30 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       });
       assert.equal(doc.getText(), SOURCE, "saving an image never edits GLSL");
       console.log("SHADER_PREVIEW_IMAGE passed Save image with 64 RGBA pixels equal to stock LÖVE");
+
+      // Range check paints components above 1 orange and below 0 blue.
+      const ranged = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(uv.x * 2.0 - 0.5, 0.5, 0.5, 1.0) * color;\n}\n";
+      await replace(doc, doc.getText(), ranged);
+      await run(`const box = document.querySelector('[aria-label^="Range check"]'); box.checked = true; box.dispatchEvent(new Event("change"));`);
+      const row = Math.floor(width / 2);
+      const columns = [Math.floor(width * 0.05), Math.floor(width * 0.5), Math.floor(width * 0.95)];
+      await waitFor(async () => {
+        const shown = await status();
+        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+        const [low, mid, high] = (await panelPixels(columns.map(x => [x, row]))).values;
+        return low[0] === 0 && Math.abs(low[2] - 255) <= 1 && Math.abs(mid[0] - 128) <= 3
+          && high[0] === 255 && Math.abs(high[1] - 115) <= 1 && high[2] === 0;
+      }, "range check colors");
+      await run(`const box = document.querySelector('[aria-label^="Range check"]'); box.checked = false; box.dispatchEvent(new Event("change"));`);
+      await waitFor(async () => (await panelPixels([[columns[2], row]])).values[0][1] === 128, "range check off shows the value again");
+      // Zoom magnifies without redrawing at another size.
+      await choose("Zoom", "4");
+      assert.equal(await run(`const c = document.querySelector(${JSON.stringify(panel)}); return c.classList.contains("zoomed") && c.style.width`), "1024px");
+      assert.equal(await run(`return document.querySelector(${JSON.stringify(panel)}).width`), width);
+      await choose("Zoom", "1");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_RANGE passed range check colors, off again, and 4× zoom");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

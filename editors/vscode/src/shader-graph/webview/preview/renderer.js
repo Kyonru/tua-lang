@@ -211,6 +211,7 @@ class PreviewRenderer {
     set("tuaProbe", l => gl.uniform1i(l, scene.selector ?? -1));
     set("tuaProbeChannel", l => gl.uniform1i(l, scene.channel || 0));
     set("tuaProbeSigned", l => gl.uniform1f(l, scene.signed ? 1 : 0));
+    set("tuaProbeRange", l => gl.uniform1f(l, scene.range ? 1 : 0));
 
     let unit = 0;
     const bind = (name, source) => {

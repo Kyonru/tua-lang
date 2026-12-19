@@ -391,7 +391,9 @@ result beside each checkbox before checking it, as in the authoring plan.
   API is text-only. It writes the raw framebuffer (the values a LÖVE Canvas
   holds) with a small exact PNG encoder (`src/shader-graph/png.js`).
   Verified by `SHADER_PREVIEW_IMAGE` (64 RGBA pixels equal stock LÖVE).
-- [ ] Zoom (fit, 1×, 2×) and Range check.
+- [x] Zoom (Fit, 2×, 4×, pixelated) and Range check (`tuaProbeRange`:
+  orange above 1, blue below 0, NaN and infinite stay magenta) on every
+  preview. Verified by `SHADER_PREVIEW_RANGE`.
 - [ ] Add **Live update** options, as in Unreal: update while typing,
   animate, and refresh now.
 

@@ -1128,8 +1128,9 @@ LÖVE 11.5 GLES `pixel` and `vertex` units ready for WebGL. A pixel-only
 shader gets LÖVE's default vertex stage. Each entry in `selectors` names a
 node ID, the `index` to send as the `tuaProbe` uniform, its `type`, and
 whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
-1–4 for one component) and `tuaProbeSigned` change the painting without
-recompiling, and `tuaProbe = -1` draws the unmodified shader. `inputs`
+1–4 for one component), `tuaProbeSigned` and `tuaProbeRange` (orange above
+1, blue below 0) change the painting without recompiling, and
+`tuaProbe = -1` draws the unmodified shader unless one of them is set. `inputs`
 lists the externs and uniforms a game sends, and `refusals` explains
 requested values that cannot be previewed. The probe never edits the
 document and keeps the source's line numbers.

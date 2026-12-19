@@ -17,8 +17,9 @@ const DEFAULT_VERTEX: &str =
     "vec4 position(mat4 clipSpaceFromLocal, vec4 localPosition) { return clipSpaceFromLocal * localPosition; }\n";
 /// Uniforms and painters shared by every probe. One line, so lines stay put.
 /// Explicit `mediump` keeps uniform precision equal across GLES stages.
-const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; \
+const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
+if (tuaProbeRange > 0.5) { if (any(greaterThan(c, vec4(1.0)))) return vec4(1.0, 0.45, 0.0, 1.0); if (any(lessThan(c, vec4(0.0)))) return vec4(0.0, 0.55, 1.0, 1.0); } \
 if (tuaProbeChannel > 0) { float v = tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a; c = vec4(vec3(v), 1.0); } \
 if (tuaProbeSigned > 0.5) c.rgb = c.rgb * 0.5 + 0.5; return c; } \
 vec4 tuaProbe_show(float v) { return tuaProbe_paint(vec4(vec3(v), 1.0)); } \
@@ -27,7 +28,7 @@ vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(vec4(v, 1.0)); } \
 vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(v); } \
 vec4 tuaProbe_show(bool v) { return tuaProbe_show(v ? 1.0 : 0.0); } \
 vec4 tuaProbe_show(int v) { return tuaProbe_show(float(v)); } \
-vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5) ? tuaProbe_paint(c) : c; } \
+vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
 vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } ";
 
 pub const NO_PIXEL: &str = "Add a vec4 effect() function to preview this shader.";
