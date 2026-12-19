@@ -54,7 +54,29 @@ module.exports = async function typing(fixtures, { graphViews, openReference, re
           document.querySelector('[data-key="show-all-previews"]').click()`);
         await waitFor(() => view.evaluate("document.querySelectorAll('[data-preview-node][data-state=ready]').length >= 1"),
           "previews ready", 60000);
-        console.log("SHADER_TYPING_PREVIEWS", JSON.stringify({ rendered: await view.evaluate("document.querySelectorAll('[data-preview-node]').length") }));
+        // Zoom out until enough thumbnails are on screen at once, counting
+        // both splits.
+        const least = Math.ceil(Number(process.env.TUA_TYPING_VISIBLE || splits.length) / splits.length);
+        const onScreen = () => view.evaluate(`(() => {
+          const graph = document.querySelector("#graph").getBoundingClientRect();
+          return [...document.querySelectorAll("[data-preview-node][data-state=ready]")].filter(item => {
+            const box = item.getBoundingClientRect();
+            return box.right > graph.left && box.left < graph.right && box.bottom > graph.top && box.top < graph.bottom;
+          }).length;
+        })()`);
+        let steps = 0;
+        for (; steps < 12 && await onScreen() < least; steps++) {
+          await view.evaluate("document.querySelector('#zoom-out').click()");
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+        const visible = await onScreen();
+        console.log("SHADER_TYPING_PREVIEWS", JSON.stringify({ visible, steps, rendered: await view.evaluate("document.querySelectorAll('[data-preview-node]').length") }));
+        assert(visible >= least, "only " + visible + " previews on screen");
+      }
+      // The same zoom without previews, to tell their cost from the cards'.
+      for (let i = 0; i < Number(process.env.TUA_TYPING_ZOOM_OUT || 0); i++) {
+        await view.evaluate("document.querySelector('#zoom-out').click()");
+        await new Promise(resolve => setTimeout(resolve, 500));
       }
       await view.evaluate("(" + observe.toString() + ")()");
     }

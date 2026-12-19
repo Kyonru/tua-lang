@@ -1,6 +1,6 @@
 # Shader Graph preview plan
 
-**Proposed.** This plan decides the deferred W39 (local node probes), W40
+**Implemented.** This plan decides the deferred W39 (local node probes), W40
 (preview settings) and `Preview` rows of the
 [authoring inventory](../../editors/vscode/test/shader-graph-inventory.csv).
 W41 (paired game preview) and W42 (apply to a target) stay deferred.
@@ -19,9 +19,9 @@ release it. Releasing writes the value to GLSL exactly as today.
 M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
 feature. M14I–M14N hold those fixes. After them, all 255 shaders that LÖVE
-compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H remains, and
-editing connections beside directives needs a plan of its own: 104 of the 304
-shaders use directives such as `#define`, which keep their connections
+compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H has two open
+checks. Editing connections beside directives needs a plan of its own: 104 of
+the 304 shaders use directives such as `#define`, which keep their connections
 read-only. The order was:
 
 1. [M14I · Useful first picture](#m14i--useful-first-picture). Most shaders that
@@ -762,6 +762,7 @@ confirmed these. None is a wrong preview, so the pictures stay as they are.
 | 1 | The main texture is an `ArrayImage` | Says so, since M14M |
 | 3 | Apple's OpenGL compiler folds `cos(0.5)` to 0.8782 instead of 0.8776, and noise magnifies it | Nothing: the preview is right |
 
+- [x] **Set starting value** writes the missing value, with one undo step.
 - [x] `pitfalls.rs` finds unset variables and divisions by inputs from the
   source. Code it cannot follow counts as setting the variable.
 - [x] The `glsl3` and desktop programs check each array index as it runs. The
@@ -777,10 +778,10 @@ product, and matches without it.
 
 ### M14H · Qualify
 
-- [ ] **Performance.** With 40 previews visible, rapid typing on the
-  1,000-node fixture must stay within the current p95 of the `shader-typing`
-  suite. An animated frame must stay under the 4 ms budget on the
-  reference machine.
+- [x] **Animation.** A frame must stay under the 4 ms budget on the reference
+  machine. Verified by `SHADER_QUALIFY_FRAMES`.
+- [ ] **Typing.** With 40 previews visible, rapid typing on the 1,000-node
+  fixture must stay within the current p95 of the `shader-typing` suite.
   - Measured 2026-12-19 on the 1,000-node fixture, two splits, ms. No
     previews: split 0 median 113–115, p95 119–127; split 1 median 121–127,
     p95 129–135. Pixel Color only (the default): 114 / 121–128 and
@@ -792,18 +793,41 @@ product, and matches without it.
     completion, keeping their last image labeled Updating. Afterwards,
     every value previewed: 111–116 / 123–133 and 127–129 / 137–142, within
     noise of no previews.
-  - Still open: 40 *visible* thumbnails (the fixture's viewport shows 8)
-    and the animated-frame budget.
+  - Measured again with a release server, medians and p95 over 60 to 72
+    samples per split, and 20 thumbnails on screen in each split, 40 in all.
+    At the same zoom without previews: 105 / 115 and 121 / 134. With them:
+    112 / 123 and 132 / 143. The first split meets the target. The second
+    misses it by 8 ms, about half a frame at 60 Hz.
+  - Waiting for a pause in typing before each probe, and leaving out the
+    Updating label, did not change that beyond noise, so neither was kept.
+  - `SHADER_QUALIFY_FRAMES` animates at least 40 visible thumbnails: p95
+    2.3 to 2.6 ms per frame on the main thread, about 30 frames per second.
+    Before, every mounted card drew, 227 of them, at 9.9 ms and 7 frames per
+    second. Thumbnails outside the view now wait until they scroll back.
 - [x] Every requested node gets a selector or a reason, and helper bodies
   have no eye toggle. The typing check found loop counters in helpers that
   showed a toggle but got no answer from the probe.
-- [ ] **Robustness.** Test context loss, a GPU-watchdog hang, rapid undo and
-  redo, reopening and multiple splits.
-- [ ] **Accessibility.** Test reduced motion, high contrast, keyboard-only use,
-  narrow splits and screen-reader names.
-- [ ] Repeat the installed VSIX checks from M8, and extend the stage-wire
-  playground with preview steps.
-- [ ] Update [Shaders](../shaders.md), [LSP](../lsp.md), the extension README
+- [x] **Robustness.** Test context loss, rapid undo and redo, reopening and
+  multiple splits. Verified by `SHADER_PREVIEW_RESET`,
+  `SHADER_QUALIFY_HISTORY`, `SHADER_QUALIFY_REOPEN` and
+  `SHADER_QUALIFY_SPLITS`.
+- [ ] A real GPU-watchdog hang. It can freeze the whole screen, so it needs a
+  spare machine. Loops stop after 20,000 steps, and the recovery after a reset
+  is tested by losing the context on purpose.
+- [x] **Accessibility.** Test reduced motion, high contrast, keyboard-only use,
+  narrow splits and screen-reader names. Verified by `SHADER_QUALIFY_NAMES`,
+  `SHADER_QUALIFY_KEYBOARD` and `SHADER_QUALIFY_DISPLAY`. This found fix buttons
+  that showed when they had nothing to fix, and **Whole** cut off in the
+  narrowest panel. No screen reader was run.
+- [x] Repeat the installed VSIX checks from M8, and keep the preview playground's
+  steps current. On 2026-12-19 the `shader-qualify`, `shader-preview`,
+  `shader-graph`, `shader-stages`, `shader-typing`, `shader-validation`,
+  `shader-find`, `shader-notes` and `shader-authoring` suites, the catalog, the
+  36 presets in stock LÖVE and both package comparisons passed against one
+  installed package on macOS arm64. `shader-graph` and `shader-stages` each
+  timed out once on a busy machine, then passed every repeat. `make ci-check`
+  passed on the same source.
+- [x] Update [Shaders](../shaders.md), [LSP](../lsp.md), the extension README
   and the changelog, then move W39, W40 and `Preview` to Verified.
 
 ## Improvements elsewhere in the Shader Graph

@@ -15,6 +15,9 @@ pub struct Unset {
     pub name: String,
     /// The declaration with a starting value.
     pub fix: String,
+    /// Where the starting value goes, and its text.
+    #[serde(skip)]
+    pub insert: (usize, String),
 }
 
 /// Where the shader divides by an input.
@@ -263,6 +266,7 @@ impl<'a> Reader<'a> {
                     line: line(declarator),
                     name: name.to_owned(),
                     fix: format!("{base} {name} = {zero};"),
+                    insert: (declarator.end_byte(), format!(" = {zero}")),
                 });
             }
         }
@@ -310,7 +314,7 @@ impl<'a> Reader<'a> {
 
 /// Variables read before they have a value, and the first division by each
 /// name, in source order.
-pub(super) fn find(source: &str) -> (Vec<Unset>, BTreeMap<String, Divides>) {
+pub(in crate::shader_graph) fn find(source: &str) -> (Vec<Unset>, BTreeMap<String, Divides>) {
     let Ok(tree) = super::super::parse(source) else {
         return Default::default();
     };

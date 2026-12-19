@@ -201,6 +201,8 @@ impl LspServer {
                     check = tua_core::shader_graph::mobile_units(&after);
                     patch
                 })
+            } else if text("action") == Some("initialize") {
+                tua_core::shader_graph::initialize_edit(source)
             } else if text("action") == Some("passVarying") {
                 edit_graph(source, project.as_ref()).and_then(|graph| {
                     let (patch, preview) = tua_core::shader_graph::pass_varying(

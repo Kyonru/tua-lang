@@ -368,6 +368,27 @@ pub fn portable_edit(source: &str) -> Result<(ShaderPatch, String), &'static str
     Ok((patch, after))
 }
 
+/// Gives every variable that is read before it has a value a starting value.
+pub fn initialize_edit(source: &str) -> Result<ShaderPatch, &'static str> {
+    let mut inserts: Vec<_> = probe::find_pitfalls(source)
+        .0
+        .into_iter()
+        .map(|unset| unset.insert)
+        .collect();
+    inserts.sort();
+    let (Some((start, _)), Some((end, _))) = (inserts.first(), inserts.last()) else {
+        return Err("Every variable in this shader already has a value before it is used.");
+    };
+    let (start, end) = (*start, *end);
+    let (mut text, mut from) = (String::new(), start);
+    for (at, value) in &inserts {
+        text.push_str(&source[from..*at]);
+        text.push_str(value);
+        from = *at;
+    }
+    wires::checked_patch(source, start..end, text)
+}
+
 pub fn shader_graph_edit(
     source: &str,
     id: &str,

@@ -1273,3 +1273,19 @@ fn inputs_only_position_reads_stay_in_the_vertex_stage() {
     let push = selector(&graph, &probe, source, "extern vec2 push;").unwrap();
     assert_eq!(push.stage, "vertex");
 }
+
+#[test]
+fn initializing_sets_every_unset_variable_in_one_edit() {
+    let source = "float f(float p)\n{\n    float a, b = a; // keep\n    vec2 sum;\n    for (int i; i < 3; i++) { sum += p; }\n    float late;\n    late = p;\n    return sum.x + b + late;\n}\n";
+    let patch = super::super::initialize_edit(source).unwrap();
+    let mut after = source.to_owned();
+    after.replace_range(patch.bytes, &patch.new_text);
+    assert_eq!(
+        after,
+        source
+            .replace("float a,", "float a = 0.0,")
+            .replace("vec2 sum;", "vec2 sum = vec2(0.0);")
+            .replace("int i;", "int i = 0;")
+    );
+    assert!(super::super::initialize_edit(&after).is_err());
+}

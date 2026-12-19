@@ -593,6 +593,22 @@ function createPreviews({ document, graph, send }) {
     return { renderer, entry, size: renderer.draw(entry, { ...sceneFor(target, selector, size, edit), ...changes }) };
   }
 
+  // Thumbnails outside the view keep their last image and draw again when they
+  // scroll back. A large graph keeps many more cards mounted than it shows.
+  const offScreen = new WeakSet();
+  const watched = new WeakSet();
+  const watcher = new IntersectionObserver(entries => {
+    let shown = false;
+    for (const { target, isIntersecting } of entries) {
+      if (!target.isConnected) {
+        watcher.unobserve(target);
+        watched.delete(target);
+      } else if (!isIntersecting) offScreen.add(target);
+      else if (offScreen.delete(target)) shown = true;
+    }
+    if (shown) schedule();
+  });
+
   // Set while a program compiles in parallel; draw polls again next frame.
   let compiling = false;
   function draw() {
@@ -602,6 +618,11 @@ function createPreviews({ document, graph, send }) {
     for (const holder of document.querySelectorAll("[data-preview-node]")) {
       // The Inspector keeps a stage wire's previews while another tab is open.
       if (!graph.contains(holder) && !holder.getClientRects().length) continue;
+      if (!watched.has(holder)) {
+        watched.add(holder);
+        watcher.observe(holder);
+      }
+      if (offScreen.has(holder)) continue;
       let canvas = holder.querySelector("canvas");
       if (!canvas) {
         canvas = document.createElement("canvas");

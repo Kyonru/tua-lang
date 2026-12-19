@@ -204,8 +204,9 @@ and press 1 to 4 to switch shaders. Previews never edit GLSL.
 
 ## stages.glsl
 
-- Vertex cards have no eye button. Pixel values such as \`cell\` and
-  \`checker\` preview normally.
+- Preview a value in \`position()\`. Its card draws a 16 × 16 mesh.
+- Select the dashed stage wire. The Inspector shows the value at each vertex
+  beside what the pixel stage reads.
 - Toggle a preview off and reopen the graph: the choice is kept in the
   \`.tuashader\` layout file, not in GLSL.
 

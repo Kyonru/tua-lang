@@ -747,7 +747,7 @@ class ShaderGraphDocument {
     const preset = sample || replacing || stage || instance ? this.templates?.find(item => item.op.id === message.preset) : undefined;
     if (sample && preset?.op.stage !== "pixel" || stage && preset?.op.stage !== "vertex") return;
     if (replacing && this.document.isDirty && !message.confirmed) throw Error("Confirm replacement of unsaved text.");
-    if (replacing || stage ? !preset : !node && !["clear", "startFragment", "portable"].includes(message.type)) return;
+    if (replacing || stage ? !preset : !node && !["clear", "startFragment", "portable", "initialize"].includes(message.type)) return;
     if (message.type === "source") {
       await this.showSource(node);
     } else if (message.type === "select") {
@@ -755,7 +755,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "transferConsumers", "replaceOperation", "swapInputs", "extract", "inlineMacro", "portable"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "transferConsumers", "replaceOperation", "swapInputs", "extract", "inlineMacro", "portable", "initialize"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;

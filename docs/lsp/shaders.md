@@ -214,6 +214,9 @@ conversions desktop GLSL makes by itself, so the shader can also compile on
 mobile and web. It returns a regular edit and `check`, the `pixel` and `vertex`
 units of the result. Compile them to learn whether other problems remain.
 
+The `initialize` action gives every variable in `unset` a starting value. It
+needs no `node` and returns a regular edit.
+
 To seed preview inputs, `tua/shaderGraph` with `sends: true` lists each
 `Shader:send` or `Shader:sendColor` to this shader in game modules that load
 it: the uniform `name`, its `value` when the argument is a plain number,

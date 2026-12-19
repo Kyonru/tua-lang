@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod desktop;
 mod pitfalls;
 pub(super) use desktop::portable;
+pub(super) use pitfalls::find as find_pitfalls;
 pub use pitfalls::{Divides, Unset};
 
 /// Upper bound on instrumented values in one program. Larger requests must

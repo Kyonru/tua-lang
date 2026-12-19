@@ -225,12 +225,27 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
   const undo = () => textHistory(doc);
   const final = '[data-preview-final="true"]';
   const sine = '.node[data-label="sin(uv.x * 6.0 + time)"]';
-  const ready = holder => run(`return document.querySelector(${JSON.stringify(holder)})?.dataset.state === "ready"`);
+  // Thumbnails outside the graph's view wait, so zoom out until this one shows.
+  const seen = holder => run(`
+    const item = document.querySelector(${JSON.stringify(holder)});
+    const graph = document.querySelector("#graph");
+    if (!item || !graph.contains(item)) return;
+    const [box, view] = [item.getBoundingClientRect(), graph.getBoundingClientRect()];
+    if (box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
+      document.querySelector("#zoom-out").click();
+    }`);
+  const ready = async holder => {
+    await seen(holder);
+    return run(`return document.querySelector(${JSON.stringify(holder)})?.dataset.state === "ready"`);
+  };
   // Thumbnail pixels at canvas coordinates, top row first.
-  const pixels = (holder, points) => run(`
+  const pixels = async (holder, points) => {
+    await seen(holder);
+    return run(`
     const canvas = document.querySelector(${JSON.stringify(holder + " canvas")});
     const context = canvas.getContext("2d");
     return { size: canvas.width, values: ${JSON.stringify(points)}.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3)) };`);
+  };
   const grid = size => {
     const points = [];
     for (let i = 0; i < 8; i++) {
@@ -608,9 +623,16 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await display(PITFALLS);
       await waitFor(async () => /^Line 7: sum has no starting value.*\nLine 11 divides by size, which is 0.*\nLine 9 reads past the end of an array/.test(await advice()),
         "what can differ in LÖVE", 20000);
+      const initialize = `const b = [...document.querySelectorAll("#preview-panel button, button")].find(b => /^Set starting value of sum$/.test(b.textContent) && !b.hidden);`;
+      await run(initialize + "b.focus(); b.click();");
+      await waitFor(() => doc.getText() === PITFALLS.replace("float sum;", "float sum = 0.0;"), "write the starting value");
+      await waitFor(async () => !/no starting value/.test(await advice()) && !await run(initialize + "return !!b"), "no note after the fix", 20000);
+      assert(await run("return document.activeElement !== document.body"), "focus stays in the panel");
+      await undo();
+      assert.equal(doc.getText(), PITFALLS, "one undo step");
       await display(PITFALLS.replace("size = 0.0", "size = 2.0").replace("float sum;", "float sum = 0.0;").replace("i <= 2", "i < 2"));
       await waitFor(async () => !/Line \d+[: ](?!.*mobile)/.test(await advice()), "no notes after fixing them", 20000);
-      console.log("SHADER_PREVIEW_PITFALLS passed unset variables, division by 0 and indexes past an array");
+      console.log("SHADER_PREVIEW_PITFALLS passed unset variables and their fix, division by 0 and indexes past an array");
 
       // After a GPU reset the preview waits, and Refresh now starts again.
       await run(`const type = WebGLRenderingContext.prototype, link = type.linkProgram;
@@ -642,18 +664,22 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         const shown = await status();
         return shown.state === "ready" && shown.version === String(doc.version);
       }, "Pixel Color ready for Save image");
-      const imageFile = path.join(os.tmpdir(), "tua-preview-" + process.pid + ".png");
+      // VS Code's own dialog, in the window instead of the system's, with the
+      // name the extension suggests. Replacing the API here would not reach an
+      // installed extension, which has its own copy.
+      const imageFile = path.join(path.dirname(file), "wave-preview.png");
       fs.rmSync(imageFile, { force: true });
-      const showSaveDialog = vscode.window.showSaveDialog;
-      vscode.window.showSaveDialog = async options => {
-        assert.match(options.defaultUri.fsPath, /wave-preview\.png$/);
-        return vscode.Uri.file(imageFile);
-      };
+      const files = vscode.workspace.getConfiguration("files");
+      await files.update("simpleDialog.enable", true, vscode.ConfigurationTarget.Global);
       try {
         await click('[aria-label="Save preview image"]');
-        await waitFor(() => fs.existsSync(imageFile) && fs.statSync(imageFile).size > 0, "save the preview PNG");
+        await waitFor(async () => {
+          if (fs.existsSync(imageFile) && fs.statSync(imageFile).size > 0) return true;
+          await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+          return false;
+        }, "save the preview PNG");
       } finally {
-        vscode.window.showSaveDialog = showSaveDialog;
+        await files.update("simpleDialog.enable", undefined, vscode.ConfigurationTarget.Global);
       }
       const { decodePng } = require("../../../src/shader-graph/png");
       const image = decodePng(fs.readFileSync(imageFile));

@@ -74,6 +74,14 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   const fix = button("Fix for mobile and web…", () => send("portable"));
   fix.hidden = true;
   fix.title = "Write out the whole-number conversions that desktop LÖVE makes by itself. You review the change first.";
+  const initialize = button("", () => send("initialize"));
+  initialize.hidden = true;
+  initialize.title = "Write the starting value into the declaration. Undo restores your text.";
+  // Show or hide a fix, and keep keyboard focus when a used one goes away.
+  const offer = (element, on) => {
+    if (!on && element === document.activeElement) pin.focus();
+    element.hidden = !on;
+  };
   // Stages the shader defines where previews cannot read them.
   const hiddenNote = make("p", "", "preview-hint preview-hidden");
   hiddenNote.hidden = true;
@@ -302,7 +310,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, canvasRow, stage, status, advice, fix, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, fix, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -533,7 +541,10 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       result.mobile && "Won't compile on mobile or web, " + result.mobile].filter(Boolean).join("\n");
     if (advice.textContent !== facts) advice.textContent = facts;
     advice.hidden = !facts;
-    fix.hidden = !(result.mobile && result.portable);
+    const unset = result.unset || [];
+    if (unset.length) initialize.textContent = unset.length > 1 ? "Set " + unset.length + " starting values" : "Set starting value of " + unset[0].name;
+    offer(initialize, unset.length);
+    offer(fix, result.mobile && result.portable);
     // The document version this status describes.
     status.dataset.version = String(previews.version);
   }

@@ -259,6 +259,13 @@ including draft operations. Wire **Out** onward to pass the same value through.
 Removing the preview keeps the connection. With no input it follows selection,
 and **P** on a node pins its unsaved GLSL snippet.
 
+See what a shader draws without running the game. **Pixel Color** shows the
+finished picture, and the eye on a card shows that card's value. Open the
+**Preview** tab to choose a sprite, tint and blend mode, set the values your
+game sends, or play `time`. Previews follow unsaved edits and never change the
+GLSL. They use WebGL, so check the final result in LÖVE. See
+[Preview values and the finished shader](https://github.com/Kyonru/tua-lang/blob/main/docs/shader-graph/workspace.md#preview-rendered-values).
+
 Click **Frame branch** on Code Preview to fit the path it inspects. On the
 canvas, press **F** to frame the selected path or group. Step with `[` and
 `]` first to isolate one connection. **Shift+F** restores the earlier view.

@@ -445,7 +445,7 @@ buffer and searches a virtualized graph in two splits. See the
 [M8 qualification record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/shader-graph/m8.md)
 includes the hashes, host versions, split-view measurements, startup
 limitation and rendered results. All 275 in-scope inventory rows have
-evidence. The eight Later rows remain deferred. Repeat the installed checks
+evidence. Eight Later rows were deferred at that revision. Repeat the installed checks
 together against one package when qualifying a new build.
 
 - [x] In real VS Code, open the same shader via static `.luau` and `.tua`
@@ -755,8 +755,8 @@ Record the tested revision, commands and results before checking each box.
 
 ## Separate follow-ups
 
-The [Shader Graph preview plan](shader-graph-preview.md) proposes W39, W40
-and `Preview` as M14. W41 and W42 still require a separate decision on pairing
+The [Shader Graph preview plan](shader-graph-preview.md) covers W39, W40
+and `Preview` as M14, which are verified. W41 and W42 still require a separate decision on pairing
 and live game controls. W44 covers Feather interchange.
 W45 concerns a standalone shader bundle, distinct from existing game packaging.
 W46 covers automation. Preserve Tua’s read-only API and MCP boundaries.

@@ -158,8 +158,8 @@ results.
   Track Feather workflows, nodes and presets in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
 - Follow the [Shader Graph preview plan](docs/plans/shader-graph-preview.md)
-  to add opt-in node previews, a Preview tab, sprite scenes and manual test sets
-  rendered locally with WebGL. This is planned work, not released support.
+  for what remains of the rendered previews: connections beside directives in
+  [real LÖVE shaders](docs/plans/shader-graph-preview.md#next-steps).
 
 ### Connect Terminal Agents To Live Editor Debugging
 

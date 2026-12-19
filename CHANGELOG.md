@@ -88,7 +88,7 @@ language or editor behavior, and migration notes call out those changes.
 
 - Preview `position()` values in Shader Graph on a 16 × 16 mesh. **Vertex Position** shows the shape the shader makes, and selecting a stage wire shows its value at each vertex beside what the pixel stage reads. A **Mesh** setting in the **Preview** tab compares grids with a sprite's 4 corners.
 
-- See in Shader Graph's **Preview** tab why a shader can look different in the game. Notes name the line of a variable that is read before it has a value, an index past the end of an array, and a division by an input that is 0.
+- See in Shader Graph's **Preview** tab why a shader can look different in the game. Notes name the line of a variable that is read before it has a value, an index past the end of an array, and a division by an input that is 0. **Set starting value** fixes the first kind.
 
 - Fix shaders for mobile and web from Shader Graph's **Preview** tab. **Fix for mobile and web…** writes out the whole-number conversions that desktop LÖVE makes by itself, such as `x * 2.0`. It shows each changed line and checks the result before you apply it, and the desktop picture stays the same.
 

@@ -220,7 +220,8 @@ starts variables at 0 and keeps array indexes in range. LÖVE does neither. The
 Preview tab names the line when:
 
 - **A variable is read before it has a value**, such as `float sum;` followed by
-  `sum += x;`. The note includes the declaration to write.
+  `sum += x;`. **Set starting value** below the note writes it for
+  you.
 - **The shader divides by an input that is 0.** LÖVE inputs are 0 until the game
   sends them, so send a value before the first draw.
 - **An index is past the end of an array.** `int(color.r * 16.0)` is 16 for white,
