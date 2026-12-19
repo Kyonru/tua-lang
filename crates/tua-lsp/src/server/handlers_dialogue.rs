@@ -4,6 +4,144 @@ use super::*;
 use tua_core::analysis::{luau_dialogue_contracts, luau_spike::LuauCancellation};
 
 impl LspServer {
+    pub(super) fn dialogue_project_response(
+        &self,
+        id: Value,
+        message: &Value,
+        tokens: &crate::server::scheduler::RequestCancellation,
+    ) -> Value {
+        let Some(uri) = message
+            .pointer("/params/textDocument/uri")
+            .and_then(Value::as_str)
+        else {
+            return error_response(id, -32602, "Select a Tua project".into());
+        };
+        let path = path_from_uri(uri);
+        let project = match self.analysis.dialogue_project(&path) {
+            Ok(project) => project,
+            Err(error) => return adopted_error(id, error),
+        };
+        let Some(workspace) = self.analysis.luau_workspace_for_path(&path) else {
+            return error_response(id, -32602, "Select a Tua project".into());
+        };
+        // The contract inspector is queried on demand using actual native registry facts.
+        if let Some(inspect) = message
+            .pointer("/params/inspectUri")
+            .and_then(Value::as_str)
+        {
+            let inspect = path_from_uri(inspect);
+            if !project.documents.contains_key(&inspect) {
+                return error_response(id, -32602, "Select a valid dialogue in the project".into());
+            }
+            let Some(cancellation) = tokens.luau.as_ref() else {
+                return error_response(
+                    id,
+                    -32603,
+                    "Could not allocate dialogue cancellation".into(),
+                );
+            };
+            let facts = match self
+                .analysis
+                .luau_dialogue_facts(&inspect, None, cancellation)
+            {
+                Ok(facts) => facts,
+                Err(error) => return adopted_error(id, error),
+            };
+            let imports = facts
+                .imports
+                .iter()
+                .map(|(alias, path)| (alias, uri_from_path(path)))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            return response(
+                id,
+                json!({"analysisRevision":self.analysis.revision(),"imports":imports,
+                "characters":facts.characters,"contracts":facts.contracts}),
+            );
+        }
+        let relative = |path: &Path| {
+            path.strip_prefix(workspace.root())
+                .unwrap_or(path)
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut documents = Vec::new();
+        let mut omitted = 0;
+        let mut sections_remaining = 4096usize;
+        let mut routes_remaining = 8192usize;
+        for (path, document) in &project.documents {
+            if documents.len() == 256 {
+                omitted += 1;
+                continue;
+            }
+            let Some(source) = self.analysis.luau_source_text(path) else {
+                continue;
+            };
+            let preview = project.preview(path).expect("indexed document");
+            let sections = document.sections.iter().take(sections_remaining.min(512)).map(|section| json!({
+                "label":section.label.value,
+                "range":lsp_range_for_source(source, section.label.span),
+                "entry":tua_core::dialogue_asset::project::DialogueProject::entries(document).any(|entry| entry.value == section.label.value),
+                "excerpt": section.lines.first().map(|line| line.text.value.chars().take(180).collect::<String>()),
+                "kind":if section.wait.is_some() {"wait"} else if section.branch.is_some() {"branch"} else if section.action.is_some() {"action"} else {"dialogue"},
+            })).collect::<Vec<_>>();
+            let routes = preview
+                .routes
+                .iter()
+                .take(routes_remaining.min(2048))
+                .map(|route| {
+                    use tua_core::dialogue_asset::preview::DialogueRouteKind;
+                    let target = project.resolve(path, &route.target.value);
+                    let kind = match route.kind {
+                        DialogueRouteKind::Choice { .. } => "choice",
+                        DialogueRouteKind::Fallback { .. } => "fallback",
+                        DialogueRouteKind::Wait => "wait",
+                        DialogueRouteKind::BranchTrue => "branchTrue",
+                        DialogueRouteKind::BranchFalse => "branchFalse",
+                        DialogueRouteKind::ActionSuccess => "actionSuccess",
+                        DialogueRouteKind::ActionFailure => "actionFailure",
+                    };
+                    json!({"section":route.section, "target":route.target.value,
+                    "targetUri":target.as_ref().ok().map(|(path, _)| uri_from_path(path)),
+                    "targetLabel":target.as_ref().ok().map(|(_, label)| &label.value),
+                    "kind":kind,
+                    "range":lsp_range_for_source(source,route.target.span),
+                    "error":target.err()})
+                })
+                .collect::<Vec<_>>();
+            sections_remaining -= sections.len();
+            routes_remaining -= routes.len();
+            let imports = document
+                .imports
+                .iter()
+                .chain(document.context.iter())
+                .chain(document.actions.iter())
+                .chain(document.events.iter())
+                .map(|import| {
+                    json!({
+                        "alias":import.alias.value,"module":import.module.value,
+                        "range":lsp_range_for_source(source,import.module.span)
+                    })
+                })
+                .collect::<Vec<_>>();
+            documents.push(json!({"uri":uri_from_path(path),"path":relative(path),
+                "documentId":document.document_id.as_ref().map(|id| &id.value),"sections":sections,
+                "sectionCount":document.sections.len(),"routes":routes,"routeCount":preview.routes.len(),"imports":imports}));
+        }
+        for (path, errors) in &project.invalid {
+            if documents.len() == 256 {
+                omitted += 1;
+                continue;
+            }
+            documents.push(json!({"uri":uri_from_path(path),"path":relative(path),"error":errors.first().map(|error| &error.message),
+                "sections":[],"routes":[],"imports":[]}));
+        }
+        response(
+            id,
+            json!({"analysisRevision":self.analysis.revision(),"root":uri_from_path(workspace.root()),
+            "sourceRoot":uri_from_path(workspace.primary_source_root()),"documents":documents,"omitted":omitted}),
+        )
+    }
+
     /// Pure source proposal based on the current captured document version.
     pub(super) fn dialogue_graph_edit_response(&self, id: Value, message: &Value) -> Value {
         let result = (|| -> Result<Value, String> {
@@ -44,6 +182,31 @@ impl LspServer {
                 edit,
                 &reserved,
             )?;
+            let project = self
+                .analysis
+                .dialogue_project(&document.path)
+                .map_err(|error| error.to_string())?;
+            let prior = project.diagnostics();
+            let mut documents = project.documents.clone();
+            let updated =
+                tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
+                    .map_err(|_| "Invalid dialogue proposal")?;
+            documents.insert(document.path.clone(), std::sync::Arc::new(updated));
+            let next = tua_core::dialogue_asset::project::DialogueProject::new(
+                documents,
+                project.invalid.clone(),
+            );
+            if let Some(error) = next.diagnostics().into_iter().find(|error| {
+                error.file == document.path
+                    || !prior
+                        .iter()
+                        .any(|old| old.file == error.file && old.message == error.message)
+            }) {
+                return Err(format!(
+                    "{}; use project navigation or Rename Symbol to update incoming routes",
+                    error.message
+                ));
+            }
             let edits = proposed
                 .edits
                 .into_iter()
@@ -148,6 +311,110 @@ impl LspServer {
                 Err(error) => return adopted_error(id, error),
             }
         }
+        let flow_token = tua_core::dialogue_asset::flow::name_at(document.source, position);
+        let document_id = document
+            .source
+            .lines()
+            .nth(position.line.saturating_sub(1))
+            .is_some_and(|line| line.trim_start().starts_with("@document "));
+        let project = if flow_token.is_some() || document_id {
+            self.analysis.dialogue_project(&document.path).ok()
+        } else {
+            None
+        };
+        if let Some(project) = &project {
+            if let Some(symbol) = project.symbol_at(&document.path, document.source, position) {
+                let location = |path: &Path, name: &tua_core::dialogue_asset::DialogueName| {
+                    Some(
+                        json!({"uri":uri_from_path(path),"range":lsp_range_for_source(self.analysis.luau_source_text(path)?,name.span)}),
+                    )
+                };
+                match request {
+                    RequestKind::Definition | RequestKind::TypeDefinition => {
+                        return response(
+                            id,
+                            location(&symbol.path, &symbol.definition).unwrap_or(Value::Null),
+                        );
+                    }
+                    RequestKind::PrepareRename => {
+                        let prepared = if project.invalid.is_empty() {
+                            json!({"range":lsp_range_for_source(document.source,symbol.token.span),"placeholder":symbol.token.value})
+                        } else {
+                            Value::Null
+                        };
+                        return response(id, prepared);
+                    }
+                    RequestKind::Rename => {
+                        let Some(name) = document.params.get("newName").and_then(Value::as_str)
+                        else {
+                            return error_response(
+                                id,
+                                -32602,
+                                "Expected dialogue rename replacement".into(),
+                            );
+                        };
+                        let Some(edits) = project.rename(&symbol, name) else {
+                            return response(id, Value::Null);
+                        };
+                        let mut changes = serde_json::Map::new();
+                        for edit in edits {
+                            let Some(source) = self.analysis.luau_source_text(&edit.path) else {
+                                return response(id, Value::Null);
+                            };
+                            changes
+                                .entry(uri_from_path(&edit.path))
+                                .or_insert_with(|| json!([]))
+                                .as_array_mut()
+                                .expect("rename edit list")
+                                .push(crate::server::protocol::lsp_text_edit(edit, source));
+                        }
+                        return response(id, json!({"changes":changes}));
+                    }
+                    RequestKind::References | RequestKind::DocumentHighlight => {
+                        let highlights = request == RequestKind::DocumentHighlight;
+                        let include = highlights
+                            || document
+                                .params
+                                .pointer("/context/includeDeclaration")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                        let references = project
+                            .references(&symbol)
+                            .into_iter()
+                            .filter(|(_, _, declaration)| include || !declaration);
+                        let result = if highlights {
+                            references.filter(|(path,_,_)| path == &document.path)
+                                .map(|(_,name,_)| json!({"range":lsp_range_for_source(document.source,name.span)})).collect::<Vec<_>>()
+                        } else {
+                            references
+                                .filter_map(|(path, name, _)| location(&path, &name))
+                                .collect::<Vec<_>>()
+                        };
+                        return response(id, json!(result));
+                    }
+                    RequestKind::Hover if symbol.path != document.path || document_id => {
+                        return response(
+                            id,
+                            json!({"contents": {"kind":"plaintext","value": format!("Dialogue {} — {}:{}",symbol.definition.value,symbol.path.file_name().unwrap_or_default().to_string_lossy(),symbol.definition.span.start.line)},
+                            "range":lsp_range_for_source(document.source,symbol.token.span)}),
+                        );
+                    }
+                    _ => {}
+                }
+            } else if flow_token
+                .as_ref()
+                .is_some_and(|token| token.value.contains('#'))
+                && matches!(
+                    request,
+                    RequestKind::PrepareRename
+                        | RequestKind::Rename
+                        | RequestKind::Definition
+                        | RequestKind::TypeDefinition
+                )
+            {
+                return response(id, Value::Null);
+            }
+        }
         let facts =
             match self
                 .analysis
@@ -161,12 +428,30 @@ impl LspServer {
             Some(json!({"uri": uri_from_path(path), "range": lsp_range_for_source(source, span)}))
         };
         match request {
-            RequestKind::Completion => self.adopted_resolved_completions(
-                id,
-                document,
-                position,
-                facts.completions(&document.path, document.source, position),
-            ),
+            RequestKind::Completion => {
+                let mut items = facts.completions(&document.path, document.source, position);
+                if let Some(project) = project {
+                    items.extend(
+                        project
+                            .target_completions(&document.path, document.source, position)
+                            .into_iter()
+                            .map(|label| tua_core::Completion {
+                                label,
+                                kind: tua_core::CompletionKind::Value,
+                                detail: Some("dialogue project entry".into()),
+                                documentation: None,
+                                deprecation: None,
+                                insert_text: None,
+                                filter_text: None,
+                                is_snippet: false,
+                                module_path: None,
+                                source_module: None,
+                                additional_text_edits: Vec::new(),
+                            }),
+                    );
+                }
+                self.adopted_resolved_completions(id, document, position, items)
+            }
             RequestKind::Hover => response(
                 id,
                 facts
@@ -375,7 +660,19 @@ impl LspServer {
                 "preview": facts.preview(&request.path, request.source).map(|preview| {
                     let evaluated = mock_context.map(|facts| preview.evaluate_conditions(facts));
                     let text = mock_context.map(|facts| preview.format_texts(facts));
+                    let project = self.analysis.dialogue_project(&request.path).ok();
+                    let external = project.as_ref().map(|project| preview.routes.iter().enumerate()
+                        .filter(|(_,route)| route.target.value.contains('#'))
+                        .filter_map(|(index,route)| match project.resolve(&request.path,&route.target.value) {
+                            Ok((path,label)) => Some((index,json!({"uri":uri_from_path(path),"range":lsp_range_for_source(self.analysis.luau_source_text(path)?,label.span)}))),
+                            Err(message) => Some((index,json!({"error":message}))),
+                        }).collect::<Vec<_>>()).unwrap_or_default();
+                    let entries = project.as_ref().map(|project| project.compatible_entries(&preview.document)).unwrap_or_default();
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
+                    output["projectEntries"] = json!(entries);
+                    if let Some(routes) = output["routes"].as_array_mut() {
+                        for (index,location) in external { routes[index]["external"] = location; }
+                    }
                     output["mock"] = evaluated.map(|mock| {
                         let mut result = crate::server::protocol::lsp_dialogue_mock_from_core(mock, request.source);
                         result["text"] = text.map(|text| crate::server::protocol::lsp_dialogue_mock_text_from_core(text, request.source)).unwrap_or(Value::Null);

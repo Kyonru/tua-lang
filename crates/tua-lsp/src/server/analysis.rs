@@ -1118,6 +1118,21 @@ impl AnalysisHost {
         Some(reserved)
     }
 
+    pub(super) fn dialogue_project(
+        &self,
+        path: &Path,
+    ) -> Result<
+        std::sync::Arc<tua_core::dialogue_asset::project::DialogueProject>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            tua_core::analysis::luau_spike::LuauError::InvalidInput(
+                "Dialogue project is outside the captured workspace".into(),
+            )
+        })?;
+        self.core.luau_dialogue_project(workspace)
+    }
+
     pub(super) fn luau_dialogue_facts(
         &self,
         path: &Path,

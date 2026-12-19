@@ -338,6 +338,7 @@ impl LspServer {
         matches!(
             method,
             "tua/moduleGraph"
+                | "tua/dialogueProject"
                 | "workspace/symbol"
                 | "workspace/willRenameFiles"
                 | "tua/signalGraph"
@@ -376,6 +377,9 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if request == RequestKind::DialogueProject {
+            return self.dialogue_project_response(id, &message, tokens);
+        }
         if request == RequestKind::DialogueGraphEdit {
             return self.dialogue_graph_edit_response(id, &message);
         }
@@ -570,7 +574,9 @@ impl LspServer {
                     .unwrap_or(Value::Null),
             ),
             RequestKind::ProjectLayout => response(id, self.project_layout_response(&message)),
-            RequestKind::DialogueSetup | RequestKind::DialogueGraphEdit => {
+            RequestKind::DialogueSetup
+            | RequestKind::DialogueGraphEdit
+            | RequestKind::DialogueProject => {
                 unreachable!("handled before document routing")
             }
             RequestKind::CacheStats => response(id, self.cache_stats_response()),

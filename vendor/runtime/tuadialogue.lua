@@ -1,5 +1,5 @@
 -- Renderer-independent dialogue playback. No graphics, input or global clock.
-local Dialogue = { schemaVersion = 10 }
+local Dialogue = { schemaVersion = 11 }
 local Rich
 local function rich()
   if not Rich then Rich = require("tuadialogue.rich") end
@@ -77,7 +77,7 @@ local function events(value, schemaVersion, documentId, seen, validators)
     local payload
     if event.kind ~= nil then
       assert(
-        (schemaVersion == 5 or schemaVersion == 6 or schemaVersion == 7 or schemaVersion == 8 or schemaVersion == 9 or schemaVersion == 10) and event.kind == event.name,
+        (schemaVersion == 5 or schemaVersion == 6 or schemaVersion == 7 or schemaVersion == 8 or schemaVersion == 9 or schemaVersion == 10 or schemaVersion == 11) and event.kind == event.name,
         "invalid typed event kind"
       )
       assert(event.id ~= nil, "typed events require an explicit ID")
@@ -95,7 +95,7 @@ local function events(value, schemaVersion, documentId, seen, validators)
     end
     if event.id ~= nil or event.source ~= nil then
       assert(
-        schemaVersion == 4 or schemaVersion == 5 or schemaVersion == 6 or schemaVersion == 7 or schemaVersion == 8 or schemaVersion == 9 or schemaVersion == 10,
+        schemaVersion == 4 or schemaVersion == 5 or schemaVersion == 6 or schemaVersion == 7 or schemaVersion == 8 or schemaVersion == 9 or schemaVersion == 10 or schemaVersion == 11,
         "event identity requires schema version 4 or later"
       )
       assert(
@@ -126,6 +126,7 @@ local documentFields = {
   documentId = true,
   entry = true,
   nodes = true,
+  links = true,
   context = true,
   bindings = true,
   events = true,
@@ -208,7 +209,7 @@ end
 local function compiledRich(template, fallback, version, timing)
   if template == nil then return nil end
   assert(
-    version == 8 or version == 9 or version == 10,
+    version == 8 or version == 9 or version == 10 or version == 11,
     "rich text requires schema version 8 or later"
   )
   local compiled = rich().parse(template, timing)
@@ -221,17 +222,24 @@ local function document(value)
   assert(type(value) == "table" and type(value.nodes) == "table", "dialogue needs nodes")
   assert(type(value.entry) == "string", "dialogue needs an entry ID")
   assert(
-    value.schemaVersion == nil or value.schemaVersion == 1 or value.schemaVersion == 2 or value.schemaVersion == 3 or value.schemaVersion == 4 or value.schemaVersion == 5 or value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10,
+    value.schemaVersion == nil or value.schemaVersion == 1 or value.schemaVersion == 2 or value.schemaVersion == 3 or value.schemaVersion == 4 or value.schemaVersion == 5 or value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10 or value.schemaVersion == 11,
     "unsupported dialogue schemaVersion"
   )
   assert(optionalId(value.documentId), "invalid documentId")
   if value.schemaVersion then
     fields(value, documentFields)
   end
+  if value.links ~= nil then
+    assert(value.schemaVersion == 11 and type(value.links) == "table"
+      and type(value.documentId) == "string", "links require schema version 11 and documentId")
+    for id, module in pairs(value.links) do
+      assert(type(id) == "string" and id ~= "" and type(module) == "string" and module ~= "", "invalid dialogue link")
+    end
+  end
   local validators
   if value.events ~= nil then
     assert(
-      value.schemaVersion == 5 or value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10,
+      value.schemaVersion == 5 or value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10 or value.schemaVersion == 11,
       "event contracts require schema version 5 or later"
     )
     validators = eventDefinitions[value.events]
@@ -239,7 +247,7 @@ local function document(value)
   end
   if value.actions ~= nil then
     assert(
-      value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10,
+      value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10 or value.schemaVersion == 11,
       "action contracts require schema version 6 or later"
     )
     assert(actions().valid(value.actions), "document needs a Dialogue.actions definition")
@@ -257,7 +265,7 @@ local function document(value)
     if node.kind == "line" then
       assert(type(node.text) == "string", "line needs text")
       if node.voice ~= nil or node.speech ~= nil then
-        assert(value.schemaVersion == 10, "voice and speech metadata require schema version 10")
+        assert((value.schemaVersion == 10 or value.schemaVersion == 11), "voice and speech metadata require schema version 10")
         local Media = require("tuadialogue.media")
         if node.voice ~= nil then owned.voice = Media.voice(node.voice) end
         if node.speech ~= nil then
@@ -316,7 +324,7 @@ local function document(value)
       end
     elseif node.kind == "wait" then
       assert(
-        value.schemaVersion == 9 or value.schemaVersion == 10,
+        value.schemaVersion == 9 or value.schemaVersion == 10 or value.schemaVersion == 11,
         "waits require schema version 9 or later"
       )
       assert(seconds(node.duration) and node.duration <= 86400, "invalid wait duration")
@@ -324,7 +332,7 @@ local function document(value)
       owned.duration, owned.next, owned.source = node.duration, node.next, eventSource(node.source)
     elseif node.kind == "action" then
       assert(
-        value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10,
+        value.schemaVersion == 6 or value.schemaVersion == 7 or value.schemaVersion == 8 or value.schemaVersion == 9 or value.schemaVersion == 10 or value.schemaVersion == 11,
         "actions require schema version 6 or later"
       )
       assert(
@@ -413,17 +421,22 @@ local function document(value)
     nodes[id] = owned
   end
   assert(nodes[value.entry], "missing entry node")
+  local function target(id)
+    if nodes[id] then return true end
+    local documentId = type(id) == "string" and id:match("^([^#]+)#[^#]+$")
+    return value.links and documentId and value.links[documentId] ~= nil
+  end
   for _, node in pairs(nodes) do
-    if node.next then assert(nodes[node.next], "missing next node") end
+    if node.next then assert(target(node.next), "missing next node") end
     if node.kind == "action" then
-      assert(nodes[node.success] and nodes[node.failure], "missing action outcome target")
+      assert(target(node.success) and target(node.failure), "missing action outcome target")
     end
-    if node.fallback then assert(nodes[node.fallback], "missing fallback node") end
+    if node.fallback then assert(target(node.fallback), "missing fallback node") end
     if node.kind == "branch" then
-      assert(nodes[node.yes] and nodes[node.no], "missing branch target")
+      assert(target(node.yes) and target(node.no), "missing branch target")
     end
     for _, option in ipairs(node.options or {}) do
-      assert(nodes[option.target], "missing choice target")
+      assert(target(option.target), "missing choice target")
     end
   end
   return {
@@ -432,6 +445,78 @@ local function document(value)
     documentId = value.documentId,
     schemaVersion = value.schemaVersion,
   }
+end
+
+-- Link already validated data at player creation. Module loads are lazy with
+-- respect to requires of the root asset, so authored cycles do not recurse.
+local function linkedDocument(source)
+  if source.links == nil then return document(source) end
+  local root = document(source)
+  local byId = { [source.documentId] = source }
+  local compiled = { [source.documentId] = root }
+  local queue = { source }
+  local function sameBindings(left, right)
+    if left == nil or right == nil then return left == right end
+    if #left ~= #right then return false end
+    local byName = {}
+    for _, binding in ipairs(left) do byName[binding.name] = binding end
+    for _, binding in ipairs(right) do
+      local match = byName[binding.name]
+      if not match or match.path ~= binding.path or match.fallback ~= binding.fallback then return false end
+    end
+    return true
+  end
+  local index = 1
+  while index <= #queue do
+    local current = queue[index]
+    for id, key in pairs(current.links or {}) do
+      local destination = require(key)
+      assert(type(destination) == "table" and destination.documentId == id, "dialogue link identity mismatch: " .. id)
+      if byId[id] then
+        assert(byId[id] == destination, "ambiguous dialogue link: " .. id)
+      else
+        assert(#queue < 128, "linked dialogue document limit exceeded")
+        assert(destination.context == source.context and destination.actions == source.actions
+          and destination.events == source.events and sameBindings(source.bindings, destination.bindings),
+          "linked dialogue contracts differ: " .. id)
+        byId[id], compiled[id] = destination, document(destination)
+        queue[#queue + 1] = destination
+      end
+    end
+    index = index + 1
+  end
+  local nodes, count = {}, 0
+  local function qualified(documentId, nodeId)
+    if documentId == source.documentId then return nodeId end
+    return documentId .. "#" .. nodeId
+  end
+  local function destination(documentId, target)
+    if not target then return nil end
+    local id, label = target:match("^([^#]+)#([^#]+)$")
+    return qualified(id or documentId, label or target)
+  end
+  for id, fragment in pairs(compiled) do
+    for nodeId, node in pairs(fragment.nodes) do
+      count = count + 1
+      assert(count <= 8192 and not nodeId:find("#", 1, true), "linked dialogue node limit or invalid node identity")
+      node.documentId = id
+      for _, field in ipairs({ "next", "fallback", "yes", "no", "success", "failure" }) do
+        node[field] = destination(id, node[field])
+      end
+      for _, option in ipairs(node.options or {}) do option.target = destination(id, option.target) end
+      nodes[qualified(id, nodeId)] = node
+    end
+  end
+  for _, node in pairs(nodes) do
+    for _, field in ipairs({ "next", "fallback", "yes", "no", "success", "failure" }) do
+      assert(not node[field] or nodes[node[field]], "missing linked dialogue target")
+    end
+    for _, option in ipairs(node.options or {}) do
+      assert(nodes[option.target], "missing linked dialogue choice target")
+    end
+  end
+  root.nodes = nodes
+  return root
 end
 
 local function arguments(values)
@@ -488,7 +573,7 @@ local function newPlayer(source, options)
     checkpointNoEffects = source.actions == nil and source.events == nil,
     actionHandlers = handlers,
     transitionBudget = budget,
-    document = document(source),
+    document = linkedDocument(source),
     state = "idle",
     generation = 0,
     visit = 0,
@@ -776,7 +861,7 @@ function Player:update(dt, revealed)
     result[#result + 1] = {
       kind = event.kind,
       eventId = event.id,
-      documentId = event.id and self.document.documentId or nil,
+      documentId = event.id and (node.documentId or self.document.documentId) or nil,
       source = copy(event.source),
       name = event.name,
       payload = copy(event.payload),
@@ -909,7 +994,7 @@ function Player:snapshot()
     nodeId = self.current,
     node = presentation,
     locale = self.locale,
-    documentId = self.document and self.document.documentId,
+    documentId = self.document and (self.current and self.document.nodes[self.current].documentId or self.document.documentId),
     presentationRevision = self.presentationRevision,
     revealComplete = self.revealComplete,
   }
@@ -1056,8 +1141,8 @@ function Dialogue.context(schemas)
     assert(source.actions == registeredActions, "document uses another action definition")
     assert(source.events == registeredEvents, "document uses another event definition")
     assert(
-      source.schemaVersion == 2 or source.schemaVersion == 3 or source.schemaVersion == 4 or source.schemaVersion == 5 or source.schemaVersion == 6 or source.schemaVersion == 7 or source.schemaVersion == 8 or source.schemaVersion == 9 or source.schemaVersion == 10,
-      "typed context requires dialogue schema version 2 through 10"
+      source.schemaVersion == 2 or source.schemaVersion == 3 or source.schemaVersion == 4 or source.schemaVersion == 5 or source.schemaVersion == 6 or source.schemaVersion == 7 or source.schemaVersion == 8 or source.schemaVersion == 9 or source.schemaVersion == 10 or source.schemaVersion == 11,
+      "typed context requires dialogue schema version 2 through 11"
     )
     local player = newPlayer(source, options)
     player.facts, player.locals = copyFacts(value), copyLocals(initialLocals)

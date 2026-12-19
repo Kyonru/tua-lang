@@ -182,8 +182,9 @@ and launch guidance.
 ## Dialogue scripts {#dialogue-scripts}
 
 Dialogue scripts also support [flow-target navigation](../dialogue/editor.md#navigate-conversation-flow):
-complete local labels, follow targets, find references and rename file-local flow
-without executing project code. Rename validates the whole script and preserves prose.
+complete local labels and qualified project entries, follow targets, find references
+and rename labels or document identities across files without executing project
+code. Rename validates the project sources and preserves prose.
 Header `@entry label` declarations participate in these queries and suppress false
 unreachable-section warnings for host-started sections. Reachability is conservative:
 context-dependent routes stay possible. Cross-file text-ID refactors include
@@ -197,6 +198,9 @@ Shared character references support completion, hover, definition navigation and
 unsaved overlays through the same project analysis as Tua modules. See
 [Dialogue](../dialogue/characters-and-audio.md#share-characters-between-scripts) for the import syntax.
 Use [Format Document](../dialogue/editor.md#format-a-script) for prose-preserving
-whole-script formatting. Flow-label renames stay within the script. Text-ID
+whole-script formatting. Flow-label renames update their qualified references in other scripts. Text-ID
 renames can update configured catalogs and recognized typed localization calls
 as described above. Range and on-type script formatting remain disabled.
+
+The [Dialogue Project](../dialogue/editor.md#explore-the-dialogue-project) view maps
+file groups and their routes, supports search and opens shared typed contracts.

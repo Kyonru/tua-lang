@@ -90,7 +90,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -207,7 +207,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, onLa
     })));
     configureOperation();
   }
-  setOptions($("graph-target"), sections.map(section => ({ value: section.label, label: section.label })));
+  setOptions($("graph-target"), [...sections.map(section => ({ value: section.label, label: section.label })), ...projectEntries.map(target => ({ value: target, label: target }))]);
   $("graph-character").addEventListener("change", loadCharacter);
   $("graph-apply-character-color").addEventListener("click", () => {
     $("graph-apply-character-color").disabled = true;

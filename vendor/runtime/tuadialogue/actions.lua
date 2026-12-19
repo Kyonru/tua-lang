@@ -164,7 +164,7 @@ function Actions.request(player)
     name = node.name,
     effect = node.effect,
     source = copy(node.source),
-    documentId = player.document.documentId,
+    documentId = node.documentId or player.document.documentId,
     nodeId = player.current,
     generation = player.generation,
     visit = player.visit,

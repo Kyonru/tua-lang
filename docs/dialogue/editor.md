@@ -143,7 +143,7 @@ for the tags each button inserts, and how the preview interprets them.
 ## Navigate conversation flow
 
 In a `.tdialogue` file, request completion inside a target name to see labels in
-that file. Hover explains the label and shows the destination's opening line or
+that file and compatible project entries using `document#entry`. Hover explains the label and shows the destination's opening line or
 flow role when the document parses successfully. Go to Definition jumps to its declaration.
 This works for choice/wait `target` tags, branch `target`/`else` tags, action
 `success`/`failure` tags, and `@fallback` names.
@@ -165,16 +165,16 @@ payloads is not a flow reference.
 
 These queries only inspect source. They never run conditions or action handlers.
 Use **Find References** or **Rename Symbol** on a label or one of its targets to
-update that script's flow. Rename accepts the complete label, including dots and
+update local and qualified cross-file references. Rename accepts the complete label, including dots and
 hyphens (for example, `shop.done-end`). It updates all choice, wait, branch,
 action and fallback targets without changing prose, text IDs or JSON payloads.
 References include the label only when Include Declaration is enabled.
 
-Refactoring requires a syntactically valid script with unique labels and valid
-targets. Existing destination labels and reserved names `else`/`endif` are rejected.
-Unsaved edits participate in validation. Other scripts have independent labels;
-host entry-point strings and saved checkpoints are not migrated by this file-local
-rename. Update those external references separately before using the renamed flow.
+Refactoring requires valid project dialogue sources, unique identities and
+valid targets. Existing destination labels and reserved names `else`/`endif`
+are rejected. Place the cursor before `#` to rename a document identity, or
+after it to rename a destination label. Unsaved edits participate in validation.
+Host entry-point strings and saved checkpoints require explicit migration.
 Use the [Flow preview](#preview-the-authored-conversation) to explore the authored routes visually.
 
 ## Find authored voice cues
@@ -328,6 +328,30 @@ For an unsaved buffer or tool integration, use
 `tua fmt --stdin-filepath src/scene.tdialogue`; it returns formatted text without
 writing the file. Add `--check` to test the layout without emitting text.
 
+## Explore the dialogue project {#explore-the-dialogue-project}
+
+Run **Tua: Show Dialogue Project** from the Command Palette or the dialogue
+editor toolbar, or select **Dialogue** in the Tua workspace sidebar. The project map groups conversation files by authored document
+identity and shows their cross-file routes. Expand a file to see its sections
+and local routes, or collapse it to see the project structure. Search by file,
+section, excerpt or imported module and use **Fit** to frame matching files.
+
+- Select **Source** on a card or a connection to open the authored location.
+- Select **Contracts** or a file in the sidebar to inspect characters, context
+  fields, actions and events resolved by the shared type checker.
+- Select an imported module to open its source. Shared casts and registry
+  modules may be used by many conversations.
+- Select **New contract**, or run **Tua: Create Dialogue Contract**, to create
+  a character, context, action or event module within the project source root.
+  The same templates are available as `dialogue-characters`,
+  `dialogue-context`, `dialogue-actions` and `dialogue-events` snippets
+  in Tua source. Existing files are preserved.
+
+The map refreshes after dirty-buffer and disk edits. Invalid scripts remain
+listed, unresolved routes appear in the map status, and the view reports its
+display limits. Source references use the current project rather than filename
+guesses. See [qualified targets](syntax/flow.md#connect-dialogue-files).
+
 ## Preview the authored conversation
 
 Open a `.tdialogue` file and click the discussion icon in the editor's top
@@ -345,7 +369,9 @@ the trail and starts from the section you are reading. The section list (a dropd
 in narrow panels) also reaches disconnected sections. History retains up to 100
 visits and displays the latest eight; selection survives same-file refresh while
 the section labels and order remain unchanged. Structural edits reset the trail.
-Missing, ambiguous and out-of-limit destinations stay visible with an explanation.
+Cross-file destinations open the target entry source. Missing, ambiguous and
+out-of-limit destinations stay visible with an explanation. The project map
+shows connections across files.
 **Source** and line-number links reuse the source file’s existing tab, including
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
@@ -365,7 +391,7 @@ connection to focus its source link. Use **Locate section**, the zoom buttons,
 **Fit**, or drag empty space to pan.
 With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus wheel also
 zooms. View choice, reader visibility, pan position and zoom survive same-file refresh. The map draws up to 40
-sections and 80 routes. Missing, ambiguous or undisplayed destinations are omitted
+sections and 80 routes. Missing, ambiguous, cross-file or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
 
 ### Edit and organize the flow map
@@ -379,7 +405,9 @@ colors. Stable text and action identities keep layouts associated with
 sections when their labels change.
 
 In the **Source** tab, choose an action and **Preview source edit** to review
-the exact proposed changes before using **Apply source edit**.
+the exact proposed changes before using **Apply source edit**. For a section
+with incoming cross-file references, use **Rename Symbol** to update all files.
+The graph editor offers compatible project entries as choice destinations.
 
 | Action | Effect |
 | --- | --- |

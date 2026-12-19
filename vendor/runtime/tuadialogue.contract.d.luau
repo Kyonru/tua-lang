@@ -1,4 +1,4 @@
--- Trusted Dialogue runtime contract; source SHA-256: 358a19c546f6837c09a79eade58c2e999af310d7fc73158c240d39c7b0f7da69
+-- Trusted Dialogue runtime contract; source SHA-256: 1c929c49142e21760d23519b257511d65d31727897a1e926260f0af5fcf59815
 export type DialogueRichRun = {
   firstCluster: number,
   lastCluster: number,
@@ -156,7 +156,7 @@ export type DialogueNode = Readonly<
 >
 export type DialogueBinding = { name: string, path: string, fallback: (string | number | boolean)? }
 export type DialogueDocument =
-  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read documentId: string?, read entry: string, read nodes: { [string]: DialogueNode } }>
+  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read documentId: string?, read links: { [string]: string }?, read entry: string, read nodes: { [string]: DialogueNode } }>
 export type DialogueArguments = { [string]: string | number | boolean }
 export type DialogueResolver = (
   key: string,

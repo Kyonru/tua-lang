@@ -156,6 +156,24 @@ mod tests {
             result.push_str(rest);
             result
         }
+        fn render(path: &Path, source: &str) -> crate::emit::LuaEmission {
+            let document = std::sync::Arc::new(parse_dialogue_source(path, source).unwrap());
+            // The formatter oracle only varies source whitespace. Use stable
+            // symbolic keys for linked documents; project emission tests
+            // separately qualify the canonical module paths.
+            let links = crate::dialogue_asset::preview::DialoguePreview::new(document.clone())
+                .routes
+                .into_iter()
+                .filter_map(|route| {
+                    route
+                        .target
+                        .value
+                        .split_once('#')
+                        .map(|(id, _)| (id.to_owned(), id.to_owned()))
+                })
+                .collect();
+            crate::emit::emit_linked_dialogue_document(&document, str::to_owned, &links)
+        }
         for path in files {
             let original = std::fs::read_to_string(&path).unwrap();
             let indented = "\r\n".to_owned()
@@ -170,8 +188,8 @@ mod tests {
                 "{}",
                 path.display()
             );
-            let before = crate::emit::emit_dialogue_source(&path, &indented).unwrap();
-            let after = crate::emit::emit_dialogue_source(&path, &formatted).unwrap();
+            let before = render(&path, &indented);
+            let after = render(&path, &formatted);
             // Source coordinates intentionally follow the new layout; all emitted
             // text, payloads, graph edges and stable identities must stay identical.
             assert_eq!(

@@ -99,16 +99,17 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       const label = choice ? textHtml(choice.text, index, route.line, route.choice, "choice") : escapeHtml(labels[route.kind] || route.kind);
       const matches = destinations.get(route.target) || [];
       const destination = matches.length === 1 && matches[0] < shown.length ? matches[0] : undefined;
-      const issue = matches.length > 1 ? "Ambiguous destination" : matches.length === 0 ? "Missing destination" : "Destination outside preview limit";
+      const external = route.external?.uri;
+      const issue = route.external?.error || (matches.length > 1 ? "Ambiguous destination" : matches.length === 0 ? "Missing destination" : "Destination outside preview limit");
       const conditions = choice ? [choice.visibleCondition && "Visibility condition", choice.enabledCondition && "Availability condition"].filter(Boolean).join(" · ") : "";
       // Mock text can contain expandable authored text. Keep it outside the navigation button.
       const kind = choice ? "choice" : Object.hasOwn(labels, route.kind) ? route.kind : "other";
       return `<li class="reply route-${kind}"><div class="reply-top"><span class="reply-kind">${choice ? "Choice" : "Route"}</span>${link("Source", route.range)}</div><div class="reply-text">${label}</div>
-        ${destination === undefined ? `<small class="error">${issue}</small>` : ""}
+        ${destination === undefined && !external ? `<small class="error">${escapeHtml(issue)}</small>` : external ? `<small class="meta">Cross-file entry · open source</small>` : ""}
         ${conditions && !conditionResults.has(`${index}:${route.line}:${route.choice}`) ? `<small class="meta">${conditions} (not evaluated)</small>` : ""}
         ${choice ? resultsHtml(index, route.line, route.choice) : ""}
         ${choice?.reason ? `<div class="reason">${textHtml(choice.reason, index, route.line, route.choice, "reason")}</div>` : ""}
-        <div class="reply-actions"><button class="route-destination" type="button" ${destination === undefined ? 'disabled' : `data-follow="${destination}"`}><span>${escapeHtml(route.target)}</span><span aria-hidden="true">→</span></button></div></li>`;
+        <div class="reply-actions"><button class="route-destination" type="button" ${external ? `data-external="${preview.routes.indexOf(route)}"` : destination === undefined ? 'disabled' : `data-follow="${destination}"`}><span>${escapeHtml(route.target)}</span><span aria-hidden="true">→</span></button></div></li>`;
     };
     const routeList = entries => entries.length ? `<div class="route-group"><div class="route-heading">${entries.some(route => route.kind === "choice") ? "Choices and routes" : "Routes"} <span>${entries.length}</span></div><ol class="replies" aria-label="Outgoing routes">${entries.map(renderRoute).join("")}</ol></div>` : "";
     const shownRoutes = outgoing.slice(0, 200);
@@ -174,6 +175,8 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       document.getElementById("clear-mock").addEventListener("click", () => vscode.postMessage({command:"clearMock", uri}));
       document.getElementById("reload").addEventListener("click", () => vscode.postMessage({command:"reload"}));
       document.addEventListener("click", event => {
+        const external = event.target.closest("[data-external]");
+        if (external) return vscode.postMessage({command:"dialogueExternal",uri,index:Number(external.dataset.external)});
         const button = event.target.closest("[data-source]");
         if (!button) return;
         vscode.postMessage({command:"openLocation", uri:${jsonForHtml(uri)}, range:ranges[Number(button.dataset.source)]});

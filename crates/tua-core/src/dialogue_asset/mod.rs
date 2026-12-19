@@ -17,6 +17,7 @@ pub mod mock_text;
 pub mod paths;
 pub mod placeholders;
 pub mod preview;
+pub mod project;
 mod reachability;
 pub mod voice;
 mod waits;
@@ -321,6 +322,13 @@ pub(crate) fn identifier(value: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
+pub(crate) fn valid_target(value: &str) -> bool {
+    identifier(value)
+        || value
+            .split_once('#')
+            .is_some_and(|(document, label)| identifier(document) && flow::valid_label(label))
+}
+
 pub(crate) fn valid_module_name(value: &str) -> bool {
     value
         .split('.')
@@ -366,6 +374,21 @@ impl Parser<'_> {
                 at,
                 "expected an identifier starting with a letter or underscore",
             );
+            return None;
+        }
+        Some(DialogueName {
+            value: value.into(),
+            span: at,
+        })
+    }
+
+    fn target(&mut self, value: &str, at: SourceSpan) -> Option<DialogueName> {
+        if !valid_target(value) {
+            self.error(at, "expected a label or document#entry target");
+            return None;
+        }
+        if value.contains('#') && self.document.document_id.is_none() {
+            self.error(at, "cross-file targets require an @document ID");
             return None;
         }
         Some(DialogueName {
@@ -921,7 +944,7 @@ impl Parser<'_> {
             at.start.column + 3 + value.chars().count() + 9,
             target.chars().count(),
         );
-        let Some(target) = self.name(target, target_at) else {
+        let Some(target) = self.target(target, target_at) else {
             self.abandon_id();
             return;
         };
@@ -1006,7 +1029,8 @@ impl Parser<'_> {
         }
         for section in &self.document.sections {
             if let Some(wait) = &section.wait {
-                if !labels.contains(wait.target.value.as_str()) {
+                if !wait.target.value.contains('#') && !labels.contains(wait.target.value.as_str())
+                {
                     errors.push((
                         wait.target.span,
                         format!("unknown wait target `{}`", wait.target.value),
@@ -1015,7 +1039,7 @@ impl Parser<'_> {
             }
             if let Some(branch) = &section.branch {
                 for target in [&branch.yes, &branch.no] {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((target.span, format!("unknown target `{}`", target.value)));
                     }
                 }
@@ -1031,7 +1055,7 @@ impl Parser<'_> {
                     ));
                 }
                 for target in [&action.success, &action.failure] {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((
                             target.span,
                             format!("unknown action target `{}`", target.value),
@@ -1070,7 +1094,7 @@ impl Parser<'_> {
                     }
                 }
                 if let Some(target) = &line.fallback {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((
                             target.span,
                             format!("unknown fallback target `{}`", target.value),
@@ -1105,7 +1129,9 @@ impl Parser<'_> {
                     }
                 }
                 for choice in &line.choices {
-                    if !labels.contains(choice.target.value.as_str()) {
+                    if !choice.target.value.contains('#')
+                        && !labels.contains(choice.target.value.as_str())
+                    {
                         errors.push((
                             choice.target.span,
                             format!("unknown target `{}`", choice.target.value),

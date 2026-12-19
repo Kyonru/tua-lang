@@ -92,7 +92,7 @@
       "name": "keyword.control.tdialogue"
     },
     "choice-target": {
-      "match": "(\\[)(target)(:)([A-Za-z_][A-Za-z_0-9.-]*)(\\])\\s*$",
+      "match": "(\\[)(target)(:)([A-Za-z_][A-Za-z_0-9.-]*(?:#[A-Za-z_][A-Za-z_0-9.-]*)?)(\\])\\s*$",
       "name": "meta.route.tdialogue",
       "captures": {
         "1": {
@@ -403,7 +403,7 @@
       "name": "constant.numeric.tdialogue"
     },
     "route-tag": {
-      "match": "(\\[)(target|else|success|failure|id)(:)([A-Za-z_][A-Za-z_0-9.-]*)(\\])",
+      "match": "(\\[)(target|else|success|failure|id)(:)([A-Za-z_][A-Za-z_0-9.-]*(?:#[A-Za-z_][A-Za-z_0-9.-]*)?)(\\])",
       "name": "meta.route.tdialogue",
       "captures": {
         "1": {
@@ -533,7 +533,7 @@
       "patterns": [
         {
           "name": "meta.directive.tdialogue",
-          "begin": "^\\s*(@(?:entry|document|fallback))\\b(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*))?",
+          "begin": "^\\s*(@(?:entry|document|fallback))\\b(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*(?:#[A-Za-z_][A-Za-z_0-9.-]*)?))?",
           "end": "$",
           "beginCaptures": {
             "1": {

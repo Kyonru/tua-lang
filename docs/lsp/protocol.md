@@ -62,6 +62,7 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/explainType` | Source-linked type inference explanation |
 | `tua/dialogueSetup` | Inspect dialogue authoring defaults, validate configuration proposals and generate starter source |
 | `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
+| `tua/dialogueProject` | Project dialogue groups, public entries, resolved routes and typed contract inspection |
 | `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
 | `tua/dialogueColors` | Authored speaker ranges and literal editor colors |
 | `tua/dialogueColorEdit` | Source-owned character literal color edit proposal |
@@ -130,6 +131,16 @@ document. An optional `starterId` returns `starterSource` with the current
 authoring defaults. Both outputs are null when omitted. Invalid inputs return
 JSON-RPC error `-32602`. The request has no filesystem side effects. The editor
 applies configuration changes and creates files after explicit user actions.
+
+`tua/dialogueProject` accepts `textDocument.uri` within the owning Tua project.
+The response includes `analysisRevision`, `root`, `sourceRoot`, and
+`documents` with URI, project-relative path, authored ID, section and route
+counts, UTF-16 source ranges, imported contracts, resolved target URI/label,
+and any route or syntax error. The response reports files beyond its display
+limit of 256 files, up to 512 sections and 2,048 routes per file, and at most
+4,096 sections and 8,192 routes across the project. With optional `inspectUri` selecting a valid dialogue in that project,
+it returns the native checker’s character, context, action and event facts
+and resolved import URIs instead.
 
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,

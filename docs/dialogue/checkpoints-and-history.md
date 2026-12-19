@@ -65,6 +65,12 @@ without invalidating the graph. Bump the host key when a semantic change require
 migration despite an unchanged structure. Migration is an explicit host decision;
 there is no automatic remapping in this version.
 
+For a linked conversation, create the new player from the same starting asset.
+The signature includes the linked graph and qualified node IDs, so a checkpoint
+can restore the active node in another file. The checkpoint document ID remains
+the starting document ID, while the snapshot reports the active document. Edits
+to linked graph structure have the same compatibility rules as local edits.
+
 Graph work is capped at 8,192 node/event/option records, canonical traversal at
 16,384 entries and depth 32, string content at 256 KiB, and the final signature at
 512 KiB. Delivered-event arrays contain at most 4,096 entries. The graph signature

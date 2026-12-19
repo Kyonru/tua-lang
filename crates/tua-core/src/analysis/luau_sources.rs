@@ -67,6 +67,7 @@ pub(super) struct SourcePlan {
     pub projections: BTreeMap<PathBuf, Arc<LuaCatsProjection>>,
     pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
     pub dialogue_diagnostics: Vec<crate::Diagnostic>,
+    pub dialogue_links: BTreeMap<PathBuf, BTreeMap<String, String>>,
     pub generated_data: GeneratedDataAnnotations,
     pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     pub rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
@@ -567,6 +568,45 @@ impl SourceCatalog {
                 .values()
                 .flat_map(|projection| projection.diagnostics.iter().cloned()),
         );
+        let project = crate::dialogue_asset::project::DialogueProject::new(
+            dialogues
+                .iter()
+                .map(|(path, projection)| (path.clone(), projection.document.clone()))
+                .collect(),
+            BTreeMap::new(),
+        );
+        let mut dialogue_links = BTreeMap::new();
+        for path in dialogues.keys() {
+            match project.linked_documents(path) {
+                Ok(linked) => {
+                    let mut keys = BTreeMap::new();
+                    for (id, destination) in linked {
+                        let resolved = workspace
+                            .module_name_for_path(&destination)
+                            .and_then(|key| {
+                                modules
+                                    .resolve_luau_requirement(
+                                        path,
+                                        &key,
+                                        &workspace.config().extension,
+                                        workspace.require_path_separator(),
+                                    )
+                                    .ok()
+                            })
+                            .filter(|module| module.runtime_path.as_ref() == Some(&destination));
+                        if let Some(module) = resolved {
+                            keys.insert(id, module.canonical_runtime_key);
+                        } else {
+                            dialogue_diagnostics.push(crate::Diagnostic::error(path, 1, 1,
+                                format!("Cannot resolve canonical runtime module for dialogue `{id}`"))
+                                .with_code(crate::DiagnosticCode::DOMAIN_DIALOGUE));
+                        }
+                    }
+                    dialogue_links.insert(path.clone(), keys);
+                }
+                Err(errors) => dialogue_diagnostics.extend(errors),
+            }
+        }
         paths.sort();
         self.paired_lua_syntax
             .retain(|path, _| paired_lua.contains(path));
@@ -583,6 +623,7 @@ impl SourceCatalog {
             recoverable_lua_syntax: BTreeMap::new(),
             paired_lua,
             dialogue_diagnostics,
+            dialogue_links,
         })
     }
 }

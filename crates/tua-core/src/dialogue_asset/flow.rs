@@ -78,7 +78,10 @@ pub fn name_at(source: &str, position: SourcePosition) -> Option<DialogueName> {
     }
     for (offset, length) in ranges {
         let value = raw.get(offset..offset + length)?;
-        if !value.is_empty() && !identifier(value) {
+        if !value.is_empty()
+            && !super::valid_target(value)
+            && !value.strip_suffix('#').is_some_and(identifier)
+        {
             continue;
         }
         let range = span(

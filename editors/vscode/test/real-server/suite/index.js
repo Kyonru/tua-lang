@@ -22,6 +22,7 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
+  if (selectedSuite === "dialogue-project") return require("./dialogue-project").verifyDialogueProject(fixtures.mainPath);
   if (selectedSuite === "dialogue-graph-edit") return require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
   if (selectedSuite === "dialogue-setup") return require("./dialogue-setup").verifyDialogueSetup(fixtures.mainPath);
   if (selectedSuite === "shader-stages") return require("./shader-stages")(fixtures, require("./shader-graph"));

@@ -298,7 +298,7 @@ a complete JSON profile to override the shared one:
 Each directive follows its utterance before choices and occurs at most once per line.
 Omission means no speech preference; metadata never carries over from another line.
 Explicit selection preserves earlier scripts' schema selection. Scripts with either
-audio directive emit schema 10, which also supports prior waits, rich text, actions
+audio directive emit schema 10 (schema 11 with cross-file routes), which also supports prior waits, rich text, actions
 and expressions. Older replacement runtimes need schema-10 support for these scripts.
 
 Typed line records accept `speech = profile`, `speech = "off"`, and

@@ -12,8 +12,9 @@ file; their old “pending” and branch-status statements are not the current b
 ## Dialogue authoring expansion
 
 Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
-A1 text authoring, A2 setup and configuration, and A3 visual authoring are
-implemented and qualified. A4 project integration is next. The following six workstreams are the agreed scope, informed by
+A1 text authoring, A2 setup and configuration, A3 visual authoring and A4 project
+integration are implemented and qualified. A5 stateful playtesting is next.
+The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
 remains in the [dialogue editor guide](../dialogue/editor.md).
@@ -99,18 +100,28 @@ source decoration. The showcase passes formatting and type checking.
 
 ### A4 — Project integration
 
-- [ ] **Project-wide dialogue graph.** Offer expandable file groups, section
+- [x] **Project-wide dialogue graph.** Offer expandable file groups, section
   search, source navigation, shared cast discovery and typed cross-file
   transitions. Define document and entry identity, target syntax, import/emit
   behavior, type compatibility, reachability, cross-file rename/references,
   runtime transitions and checkpoint compatibility before expanding the dialect.
-- [ ] **Typed contract tooling.** Improve discovery, creation commands and
+- [x] **Typed contract tooling.** Improve discovery, creation commands and
   reusable templates for the existing character, context, action and event
   modules, using ordinary Tua declarations and shared type analysis.
 
 Acceptance: multiple independently authored files work across CLI, LSP, graph
 and emitted Lua, including dirty-buffer changes, duplicate local labels,
 missing/ambiguous documents, cycles and compatible saved conversations.
+
+**A4 verification (2026-12-19):** The linked dialogue example compiles and
+runs under stock Lua and LÖVE LuaJIT. It checks duplicate local labels, a cycle,
+shared typed facts/locals/actions/events, foreign event/action identity, and
+checkpoint restoration in another document. Core and protocol tests cover
+missing or ambiguous documents, private and incompatible entries, UTF-16
+qualified rename, and incomplete/unsaved target changes. The installed VSCodium
+VSIX exercises expandable groups, search, cast discovery, source navigation,
+dirty-buffer refresh and closed-file creation/deletion. Contract creation uses
+the shared source templates and refuses to replace an existing file.
 
 ### A5 — Stateful playtesting
 

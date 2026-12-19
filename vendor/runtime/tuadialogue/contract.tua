@@ -155,7 +155,7 @@ export type DialogueNode = Readonly<
 >
 export type DialogueBinding = { name: string, path: string, fallback: (string | number | boolean)? }
 export type DialogueDocument =
-  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read documentId: string?, read entry: string, read nodes: { [string]: DialogueNode } }>
+  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read documentId: string?, read links: { [string]: string }?, read entry: string, read nodes: { [string]: DialogueNode } }>
 export type DialogueArguments = { [string]: string | number | boolean }
 export type DialogueResolver = (
   key: string,

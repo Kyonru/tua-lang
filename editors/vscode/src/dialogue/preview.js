@@ -29,6 +29,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let document;
   let sequence = 0;
   let renderedVersion;
+  let externalRoutes = [];
+  let projectEntriesAvailable = false;
   let watcher;
   let sourceDeleted = false;
   let mockDraft = DEFAULT_MOCK;
@@ -162,6 +164,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
       }
       renderedVersion = response.documentVersion;
+      externalRoutes = response.preview.routes.map(route => route.external);
+      projectEntriesAvailable = !!response.preview.documentId && Array.isArray(response.preview.projectEntries);
       onPreview?.(requestedDocument, response);
       const unsupportedMock = params.mockContext !== undefined && !("mock" in response.preview);
       const unsupportedText = response.preview.mock && !("text" in response.preview.mock);
@@ -189,6 +193,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       sourceDeleted = false;
       graphLayout = normalizeLayout(workspaceState?.get("tua.dialogue.layout:" + active.uri.toString(), []));
       graphProposal = undefined;
+      projectEntriesAvailable = false;
     }
     document = active;
     refresh.cancel();
@@ -199,7 +204,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,png,jpg,jpeg,webp}");
       const onDiskChange = (uri, deleted) => {
         if (uri.toString() !== document?.uri.toString()) {
-          if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString())) return;
+          if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString()) && !(projectEntriesAvailable && /\.tdialogue$/i.test(uri.toString()))) return;
           sequence += 1;
           renderedVersion = undefined;
           refresh.schedule();
@@ -220,6 +225,11 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       panel.webview.onDidReceiveMessage(message => {
         if (message?.command === "reload") return render();
         if (message?.uri !== document?.uri.toString()) return;
+        if (message.command === "dialogueExternal") {
+          const target = externalRoutes[message.index];
+          if (renderedVersion === document.version && target?.uri) return openLocationMessage({ command:"openLocation",uri:target.uri,range:target.range },{ besidePanel:panel });
+          return;
+        }
         if (message.command === "dialogueLayout") return saveLayout(message.layout);
         if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
@@ -266,7 +276,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   });
   const changes = vscode.workspace.onDidChangeTextDocument(event => {
     if (event.document.uri.toString() !== document?.uri.toString()) {
-      if (["tua", "luau", "lua"].includes(event.document.languageId)) {
+      if ((["tua", "luau", "lua"].includes(event.document.languageId) || (projectEntriesAvailable && event.document.languageId === "tdialogue"))) {
         sequence += 1;
         renderedVersion = undefined;
         refresh.schedule();
@@ -280,7 +290,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   });
   const closes = vscode.workspace.onDidCloseTextDocument(closed => {
     if (closed.uri.toString() !== document?.uri.toString()) {
-      if (["tua", "luau", "lua"].includes(closed.languageId)) {
+      if ((["tua", "luau", "lua"].includes(closed.languageId) || (projectEntriesAvailable && closed.languageId === "tdialogue"))) {
         sequence += 1;
         renderedVersion = undefined;
         refresh.schedule();

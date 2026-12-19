@@ -199,6 +199,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
     return [{ index, section: route.section, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text }];
   });
+  const externalRoutes = preview.routes.filter(route => route.target.includes("#"));
   const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map" data-section-count="${graph.nodes.length}"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
@@ -207,7 +208,8 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; drag cards to arrange, drag empty space to pan, Control and wheel or plus and minus keys to zoom">
         <div id="dialogue-graph" class="dialogue-editable"></div>
       </div>${graphAuthoringHtml()}</div>
-      ${graph.omitted || preview.sections.length > graph.nodes.length ? '<p class="meta">Map limited to 40 sections and 80 routes. Routes with missing, ambiguous or undisplayed destinations are omitted. Use the outline and Problems for full source details.</p>' : ""}
+      ${graph.omitted || preview.sections.length > graph.nodes.length ? '<p class="meta">Map limited to 40 sections and 80 routes. Routes with missing, ambiguous, cross-file or undisplayed destinations are omitted. Open Dialogue Project for the full map.</p>' : ""}
+      ${externalRoutes.length ? `<div class="map-meta">Cross-file connections</div><ul class="dialogue-route-list">${externalRoutes.map(route => `<li>${link(route.target,route.range)} ${route.external?.uri ? `<button data-external="${preview.routes.indexOf(route)}">Open entry</button>` : ""}</li>`).join("")}</ul>` : ""}
       ${routes ? `<div class="map-meta">Select a route number to find its source link.</div><ol class="dialogue-route-list" aria-label="Map route source links">${routes}</ol>` : '<p>No drawable routes.</p>'}
       </details>`,
     styles: AUTHORING_STYLES + `
@@ -248,7 +250,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout,
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {

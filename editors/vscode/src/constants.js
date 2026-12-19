@@ -60,6 +60,8 @@ const COMMANDS = {
   previewStateMachine: "tua.previewStateMachine",
   reloadStateMachinePreview: "tua.previewStateMachine.reload",
   previewDialogue: "tua.previewDialogue",
+  showDialogueProject: "tua.dialogue.project",
+  createDialogueContract: "tua.dialogue.createContract",
   previewBehaviorTree: "tua.previewBehaviorTree",
   previewProceduralMap: "tua.previewProceduralMap",
   refreshAssets: "tua.assets.refresh",

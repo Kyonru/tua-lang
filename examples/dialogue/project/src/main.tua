@@ -1,0 +1,43 @@
+local story = require("story")
+local harbor = require("harbor")
+local options = {
+  checkpointVersion = "harbor-v1",
+  checkpointEffects = "settled" :: "settled",
+  history = { capacity = 12 },
+  handlers = {
+    remember = function(payload: { location: string }): boolean
+      return payload.location == "lighthouse"
+    end,
+  },
+}
+local player = story.new(harbor, { name = "Ada" }, options)
+player:start()
+assert(player:snapshot().documentId == "story.harbor")
+player:setLocals({ visited = true })
+assert(player:advance())
+assert(player:choose("harbor.leave"))
+assert(player:snapshot().state == "waiting")
+assert(player:snapshot().documentId == "story.lighthouse")
+-- Restore a checkpoint while the player is in another document.
+local restored = story.new(harbor, { name = "Ada" }, options)
+restored:restore(player:checkpoint())
+restored:update(0.5, false)
+local greeting = restored:snapshot()
+assert(greeting.nodeId == "story.lighthouse#greeting")
+assert(greeting.node and greeting.node.text == "The lantern is lit, Ada.")
+assert(restored:getLocals().visited)
+local events = restored:update(0, false)
+assert(#events == 1)
+assert(events[1].eventId == "lantern")
+assert(events[1].documentId == "story.lighthouse")
+assert(restored:advance())
+assert(restored:choose("lighthouse.return"))
+local action = restored:snapshot().action
+assert(action and action.documentId == "story.lighthouse" and action.actionId == "departure")
+assert(restored:runAction())
+assert(restored:snapshot().nodeId == "start")
+assert(restored:snapshot().documentId == "story.harbor")
+assert(restored:getLocals().visited)
+player:dispose()
+restored:dispose()
+print("Linked dialogue and checkpoint passed")

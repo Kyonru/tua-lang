@@ -14,7 +14,22 @@ pub fn emit_dialogue_source(
     source: &str,
 ) -> Result<LuaEmission, Vec<Diagnostic>> {
     let _profile = crate::profile::span("dialogue.emit");
+    let path = path.as_ref();
     let document = parse_dialogue_source(path, source)?;
+    if let Some(route) =
+        crate::dialogue_asset::preview::DialoguePreview::new(std::sync::Arc::new(document.clone()))
+            .routes
+            .into_iter()
+            .find(|route| route.target.value.contains('#'))
+    {
+        return Err(vec![Diagnostic::error(
+            path,
+            route.target.span.start.line,
+            route.target.span.start.column,
+            "Cross-file dialogue requires project compilation",
+        )
+        .with_code(crate::DiagnosticCode::DOMAIN_DIALOGUE)]);
+    }
     Ok(emit_dialogue_document(&document, str::to_owned))
 }
 
@@ -36,6 +51,28 @@ pub(crate) fn emit_dialogue_document_with_reader(
     document: &DialogueSource,
     module_key: impl Fn(&str) -> String,
     character_field: impl Fn(&str, &str) -> String,
+) -> LuaEmission {
+    render_document(document, module_key, character_field, &BTreeMap::new())
+}
+
+pub(crate) fn emit_linked_dialogue_document(
+    document: &DialogueSource,
+    module_key: impl Fn(&str) -> String,
+    links: &BTreeMap<String, String>,
+) -> LuaEmission {
+    render_document(
+        document,
+        module_key,
+        |receiver, field| format!("{receiver}.{field}"),
+        links,
+    )
+}
+
+fn render_document(
+    document: &DialogueSource,
+    module_key: impl Fn(&str) -> String,
+    character_field: impl Fn(&str, &str) -> String,
+    links: &BTreeMap<String, String>,
 ) -> LuaEmission {
     let entry = &document.sections[0].label;
     let speakers: BTreeMap<_, _> = document
@@ -86,7 +123,9 @@ pub(crate) fn emit_dialogue_document_with_reader(
     }
     output.line("return {", entry.span);
     output.line(
-        if document
+        if !links.is_empty() {
+            "  schemaVersion = 11,"
+        } else if document
             .sections
             .iter()
             .flat_map(|s| &s.lines)
@@ -167,6 +206,20 @@ pub(crate) fn emit_dialogue_document_with_reader(
     }
     if let Some(id) = &document.document_id {
         output.field("  documentId", &id.value, id.span);
+    }
+    if !links.is_empty() {
+        output.line("  links = {", entry.span);
+        for (id, key) in links {
+            output.line(
+                &format!(
+                    "    [{}] = {},",
+                    lua_string_literal(id),
+                    lua_string_literal(key)
+                ),
+                entry.span,
+            );
+        }
+        output.line("  },", entry.span);
     }
     output.field("  entry", &entry.value, entry.span);
     output.line("  nodes = {", entry.span);

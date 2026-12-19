@@ -347,4 +347,4 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
   return vscode.Disposable.from(command, { dispose: () => panel?.dispose() });
 }
 
-module.exports = { registerDialogueSetup };
+module.exports = { registerDialogueSetup, confined, writeNew };

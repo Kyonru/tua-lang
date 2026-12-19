@@ -1209,6 +1209,22 @@ impl AnalysisHost {
         ))
     }
 
+    pub fn luau_dialogue_project(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Result<Arc<crate::dialogue_asset::project::DialogueProject>, super::luau_spike::LuauError>
+    {
+        let snapshot = self.vfs.snapshot();
+        let modules = self.module_path_index(&snapshot);
+        let mut projects = self.luau_projects.lock().map_err(|_| {
+            super::luau_spike::LuauError::Transport("Luau project session lock poisoned".into())
+        })?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .dialogue_project(self.revision, &snapshot, workspace, &modules)
+    }
+
     /// Resolve actual authored DSL header modules using the same cached
     /// project module index and retained upstream Frontend. Incomplete
     /// dialogue buffers use only their valid recovery imports; no synthetic

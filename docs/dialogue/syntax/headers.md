@@ -49,9 +49,9 @@ for explicit event and action IDs; also useful for checkpoints. At most one.
 
 ### `@entry` — External entry point {#entry-external-entry-point}
 
-**Definition:** Declares an additional section reached from host code for
-reachability analysis. Repeatable; it does not change the default entry or
-restrict `player:start(label)`.
+**Definition:** Declares an additional public entry for host code or a qualified cross-file
+route. Repeatable; it does not change the default entry or restrict
+`player:start(label)`.
 
 **Example:**
 

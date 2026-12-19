@@ -581,3 +581,67 @@ fn dialogue_character_color_and_literal_edit_are_source_owned() {
         assert_eq!(result["edit"]["newText"], expected, "{result}");
     }
 }
+
+#[test]
+fn dialogue_project_links_resolve_overlays_and_rename_qualified_entries() {
+    let project = TempProject::new("dialogue-project-links");
+    project.write("tua.toml", "source = 'src'\n");
+    project.write("src/cast.tua", "return { Guide = { name = 'Mara' } }\n");
+    let first = "@dialogue 1\n@document harbor\n@characters Cast \"cast\"\n[start]\n// @id first.hello\nCast.Guide: Hello\n// @id first.next\n-> é🦆 Go [target:light#arrival]\n";
+    let second = "@dialogue 1\n@document light\n@characters Cast \"cast\"\n@entry arrival\n[start]\n// @id second.start\n: Closed (end)\n[arrival]\n// @id second.hello\nCast.Guide: Welcome\n// @id second.next\n-> Return [target:harbor#start]\n";
+    project.write("src/first.tdialogue", first);
+    project.write("src/second.tdialogue", second);
+    let first_uri = project.uri_for("src/first.tdialogue");
+    let second_uri = project.uri_for("src/second.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&first_uri, first));
+    server.send(did_open(&second_uri, second));
+    server.send(json!({"jsonrpc":"2.0","id":2,"method":"tua/dialogueProject","params":{"textDocument":{"uri":first_uri}}}));
+    let graph = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(graph["documents"].as_array().unwrap().len(), 2, "{graph}");
+    assert_eq!(graph["documents"][0]["routes"][0]["targetUri"], second_uri);
+    assert_eq!(graph["documents"][0]["routes"][0]["targetLabel"], "arrival");
+    server.send(json!({"jsonrpc":"2.0","id":3,"method":"tua/dialogueProject","params":{"textDocument":{"uri":first_uri},"inspectUri":first_uri}}));
+    let contracts = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(
+        contracts["characters"]["Cast"]["Guide"]["name"], "Mara",
+        "{contracts}"
+    );
+    server.send(rename_request(
+        4,
+        &first_uri,
+        first,
+        "light#arrival",
+        7,
+        "welcome",
+    ));
+    let edits = &response_with_id(server.output(), 4)["result"]["changes"];
+    assert_eq!(edits[&first_uri][0]["newText"], "welcome", "{edits}");
+    assert_eq!(edits[&second_uri].as_array().unwrap().len(), 2);
+    server.send(rename_request(
+        5,
+        &first_uri,
+        first,
+        "light#arrival",
+        2,
+        "tower",
+    ));
+    let edits = &response_with_id(server.output(), 5)["result"]["changes"];
+    assert_eq!(edits[&first_uri][0]["newText"], "tower", "{edits}");
+    assert_eq!(edits[&second_uri][0]["newText"], "tower");
+    let incomplete = first.replace("light#arrival", "light#");
+    server.send(did_change(&first_uri, &incomplete, 2));
+    server.send(completion_request(6, &first_uri, &incomplete, "light#"));
+    let completion = completion_with_label(server.output(), 6, "light#arrival");
+    assert_eq!(completion["textEdit"]["newText"], "light#arrival");
+    let changed = second.replace("@entry arrival\n", "");
+    server.send(did_change(&second_uri, &changed, 2));
+    server.send(did_change(&first_uri, first, 3));
+    server.send(json!({"jsonrpc":"2.0","id":7,"method":"tua/dialogueProject","params":{"textDocument":{"uri":first_uri}}}));
+    let graph = &response_with_id(server.output(), 7)["result"];
+    assert!(graph["documents"][0]["routes"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("public entry"));
+}

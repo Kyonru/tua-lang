@@ -131,6 +131,12 @@ function createProject(workspacePath) {
   const configPath = path.join(workspacePath, "tua.toml");
 
   fs.mkdirSync(sourcePath, { recursive: true });
+  if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-project") {
+    const example = path.resolve(__dirname, "../../../../examples/dialogue/project/src");
+    for (const name of fs.readdirSync(example)) {
+      if (name !== "main.tua") fs.copyFileSync(path.join(example,name),path.join(sourcePath,name));
+    }
+  }
   fs.mkdirSync(path.dirname(fontPath), { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"), fontPath);
   fs.writeFileSync(

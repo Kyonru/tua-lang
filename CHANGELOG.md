@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add a project-wide Dialogue graph with expandable file groups, section search,
+  typed contract discovery and reusable module templates. Link authored assets
+  with qualified `document#entry` targets, source navigation and project-wide
+  renames. Schema 11 preserves the same player across linked conversations.
+
 - Add editable Dialogue Flow maps with workspace-persistent card positions,
   named groups, card colors and automatic layout. Preview and apply validated
   section, line and route edits with ordinary editor undo and redo. Shared

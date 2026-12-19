@@ -30,7 +30,7 @@ end
 function History.capture(player, node, choice)
   return {
     kind = choice and "choice" or "line",
-    documentId = player.document.documentId,
+    documentId = player.document.nodes[player.current].documentId or player.document.documentId,
     nodeId = player.current,
     textId = choice and choice.id or node.textId,
     choiceId = choice and choice.id or nil,

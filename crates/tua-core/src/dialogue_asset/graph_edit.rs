@@ -310,7 +310,11 @@ pub fn propose(
             text,
         } => {
             validate_text(&text)?;
-            find_section(document, &target)?;
+            if !target.contains('#') {
+                find_section(document, &target)?;
+            } else if !super::valid_target(&target) {
+                return Err("Use a valid document#entry destination".into());
+            }
             let node = find_section(document, &section)?;
             let line = node
                 .lines
@@ -337,7 +341,11 @@ pub fn propose(
             target,
             text,
         } => {
-            find_section(document, &target)?;
+            if !target.contains('#') {
+                find_section(document, &target)?;
+            } else if !super::valid_target(&target) {
+                return Err("Use a valid document#entry destination".into());
+            }
             let edge = preview.routes.get(route).ok_or("Route no longer exists")?;
             patches.push(replace(source, edge.target.span, target)?);
             if let Some(text) = text {

@@ -60,7 +60,8 @@ fall through to the next label by source order.
 - Declare characters and imports before labels. Inline characters and shared
   imports can coexist, but their aliases must not collide.
 - The host may start at a named label. Use `@entry` to describe external entries
-  to the checker; it does not create a separate conversation.
+  to the checker. Public entries can also be targeted with
+  `document#entry` from another script.
 
 | Symptom | Check |
 | --- | --- |

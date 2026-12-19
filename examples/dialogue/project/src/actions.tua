@@ -1,0 +1,6 @@
+return Dialogue.actions({
+  remember = {
+    payload = Save.shape(Save.record({ location = Save.string("") })),
+    effect = "presentation",
+  },
+})

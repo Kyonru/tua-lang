@@ -129,7 +129,7 @@ and substituted text is not reinterpreted as markup by this controller.
 
 Enable rich text using the [dialect reference](syntax/rich-text.md#rich-text-tags). The same markup can be authored in the editor or supplied by a typed document.
 
-The compiler emits schema 8 (schema 9 with waits, or schema 10 with audio metadata),
+The compiler emits schema 8 (schema 9 with waits, schema 10 with audio metadata, or schema 11 with linked dialogue files),
 with both raw templates and plain fallback templates.
 
 ```text

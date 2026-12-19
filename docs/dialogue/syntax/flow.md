@@ -134,11 +134,63 @@ a stable action ID, two destination tags, and a matching JSON payload record.
 @action purchase [id:shop.purchase] [success:done] [failure:declined] {"item":"shell"}
 ```
 
-All targets are labels in the same script. Forward references are allowed.
+Local targets are labels in the same script. Forward references are allowed.
+Use `document#entry` for a target in another dialogue asset.
 Consecutive utterances advance in order. A prose section must end with a
 choice group or terminal utterance; a wait, branch or action occupies its own
 section and cannot contain utterances. See [player timing](../player.md) and
 [registered host actions](../events-and-actions.md#run-a-registered-host-action).
+
+## Connect dialogue files {#connect-dialogue-files}
+
+Give each participating script a project-unique `@document` ID. The first
+section and explicit `@entry` sections are public destinations.
+
+`harbor.tdialogue`:
+
+```text
+@dialogue 1
+@document story.harbor
+[start]
+// @id harbor.question
+: Shall we visit the lighthouse?
+// @id harbor.go
+-> Continue [target:story.lighthouse#arrival]
+```
+
+`lighthouse.tdialogue`:
+
+```text
+@dialogue 1
+@document story.lighthouse
+@entry arrival
+[start]
+// @id lighthouse.start
+: The lighthouse is closed. (end)
+[arrival]
+// @id lighthouse.welcome
+: The lantern is lit.
+// @id lighthouse.return
+-> Return [target:story.harbor#start]
+```
+
+The portion before `#` is the authored document identity. The portion after
+it is a public section label. Labels can repeat in different files. Any choice,
+wait, branch, action outcome or fallback accepts this syntax. Missing and
+ambiguous documents, private destinations and incompatible contracts are
+compiler errors.
+
+!!! note "Shared typed contracts"
+    Connected files must declare the same context, action and event module
+    names and equivalent placeholder bindings. Casts may differ. This keeps
+    the player's facts, locals, host handlers and event types consistent across
+    transitions. The compiler checks each asset against its actual imported types.
+
+A file with outgoing links emits schema 11 using canonical runtime module keys.
+The player loads and validates linked modules when created, including cycles,
+and keeps one conversation state as it follows targets. No scripts or handlers
+execute during compiler or editor analysis. See the [linked dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/project)
+and [player behavior](../player.md#linked-dialogue-documents).
 
 ## Choice conditions and reasons {#choice-conditions-and-reasons}
 

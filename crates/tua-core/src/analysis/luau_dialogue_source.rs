@@ -184,6 +184,7 @@ impl DialogueProjection {
         &self,
         path: &Path,
         keys: &BTreeMap<String, String>,
+        links: &BTreeMap<String, String>,
     ) -> Result<LuaEmission, Vec<Diagnostic>> {
         for import in self
             .document
@@ -213,9 +214,23 @@ impl DialogueProjection {
                 .with_code(DiagnosticCode::LINT_MISSING_REQUIRE)]);
             }
         }
-        Ok(crate::emit::emit_dialogue_document(
+        for route in
+            crate::dialogue_asset::preview::DialoguePreview::new(self.document.clone()).routes
+        {
+            if let Some((id, _)) = route.target.value.split_once('#') {
+                if !links.contains_key(id) {
+                    return Err(vec![domain_error(
+                        path,
+                        route.target.span,
+                        format!("Unresolved dialogue link `{id}`"),
+                    )]);
+                }
+            }
+        }
+        Ok(crate::emit::emit_linked_dialogue_document(
             &self.document,
             |literal| keys[literal].clone(),
+            links,
         ))
     }
 }

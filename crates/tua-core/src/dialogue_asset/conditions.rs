@@ -221,7 +221,7 @@ impl Parser<'_> {
                 yes_at.start.column + yes.chars().count() + 8,
                 no.chars().count(),
             );
-            let (Some(yes), Some(no)) = (self.name(yes, yes_at), self.name(no, no_at)) else {
+            let (Some(yes), Some(no)) = (self.target(yes, yes_at), self.target(no, no_at)) else {
                 return true;
             };
             let condition = match Expressions::parse(expression, rest_at) {
@@ -269,7 +269,7 @@ impl Parser<'_> {
         }
         self.abandon_id();
         if directive == "@fallback" {
-            let Some(target) = self.name(rest, rest_at) else {
+            let Some(target) = self.target(rest, rest_at) else {
                 return true;
             };
             let line = self

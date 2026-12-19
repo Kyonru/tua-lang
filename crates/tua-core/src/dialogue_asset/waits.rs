@@ -31,7 +31,7 @@ impl Parser<'_> {
             return true;
         };
         let column = raw.trim_end().chars().count() - tag.chars().count() + 9;
-        let Some(target) = self.name(target, span(at.start.line, column, target.chars().count()))
+        let Some(target) = self.target(target, span(at.start.line, column, target.chars().count()))
         else {
             return true;
         };

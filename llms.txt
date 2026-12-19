@@ -261,12 +261,12 @@ their runtime imports only when referenced; local bindings take precedence.
 Explicit `require("tuadialogue")` / `require("tuaboundedqueue")` remain supported.
 The host owns rendering, input and timing. Text IDs must be project-unique.
 Share characters using ordinary .tua exports with a required string `name` field.
-Dialogue editor queries complete file-local label references in choices, waits,
+Dialogue editor queries complete local labels and compatible project entries in choices, waits,
 branches, action outcomes, fallback directives and header `@entry label` declarations. Hover and definition follow
 unique labels; incomplete targets and unsaved label edits are supported. Duplicate
 labels are ambiguous, and prose/comments/action payloads are not flow references.
 Repeatable `@entry label` headers declare additional host-started reachability roots;
-they do not change the default entry or emitted gameplay data. Unknown/duplicate
+they do not change the default entry. Unknown/duplicate
 entries are errors. TL5012 warns about sections unreachable from the first section
 and declared roots, pruning only context-free constant conditions; dynamic routes
 remain possible. Warnings never eliminate emitted code.
@@ -275,11 +275,17 @@ locale entries and recognized typed literal localization uses in the same projec
 Rename accepts a new final key segment and rejects duplicate IDs, destination
 conflicts and malformed dialogue sources. Computed keys and arbitrary host strings
 are not inferred references. Prose, flow/document/action identity stay unchanged.
-Flow-label references and rename use strict parser facts in the current script,
-including choice/wait/branch/action/fallback targets. Rename accepts full dotted or
-hyphenated labels and rejects malformed scripts, duplicate/conflicting labels and
-reserved else/endif names. Prose, IDs, JSON, other scripts, host entry strings and
-saved checkpoints stay unchanged; migrate external entry references separately.
+Use a project-unique @document ID and document#entry targets to link assets
+(schema 11). Default and explicit @entry labels are public. Each connected file
+must declare matching context, action and event module names and equivalent
+bindings; character imports may differ. Compilation resolves document identities
+to canonical runtime modules, and the player loads linked data at construction.
+Context and locals survive transitions; snapshot().documentId identifies the
+active document, with foreign node IDs qualified by their document identity.
+Checkpoints retain the root identity and linked graph signature. Flow-label
+and document-ID rename update qualified references across project files, reject
+malformed or conflicting sources, and preserve prose and payloads. Host strings
+and existing checkpoints require explicit migration.
 The experimental VS Code Preview Dialogue command shows compiler-backed authored
 sections, text and choice/fallback/wait/branch/action routes with source links.
 It refreshes unsaved edits and clears invalid source. Apply mock context applies
