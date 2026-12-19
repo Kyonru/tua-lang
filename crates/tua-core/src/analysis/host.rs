@@ -1288,7 +1288,31 @@ impl AnalysisHost {
             facts.insert(path, file_facts);
         }
         let catalog = self.luau_localization_catalog(workspace)?;
+        let snapshot = self.vfs.snapshot();
+        let mut inputs = std::collections::BTreeSet::from([workspace.config_path().to_path_buf()]);
+        for (path, file_facts) in &facts {
+            inputs.insert(path.clone());
+            inputs.extend(file_facts.imports.values().cloned());
+        }
+        inputs.extend(
+            workspace
+                .config()
+                .i18n
+                .catalogs
+                .iter()
+                .map(|catalog| workspace.primary_source_root().join(&catalog.path)),
+        );
+        let sources = inputs
+            .iter()
+            .map(|path| (path, snapshot.source(path)))
+            .collect::<Vec<_>>();
+        let contracts = facts
+            .values()
+            .map(|facts| serde_json::to_string(&facts.contracts))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| LuauError::InvalidInput(error.to_string()))?;
         PlaytestPlan::prepare(&project, path, &facts, catalog.as_deref())
+            .map(|plan| plan.with_input_revision((sources, contracts)))
             .map_err(LuauError::InvalidInput)
     }
 

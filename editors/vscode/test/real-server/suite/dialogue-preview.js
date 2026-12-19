@@ -52,6 +52,19 @@ async function verifyDialoguePreview(mainPath) {
     edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
     assert(await vscode.workspace.applyEdit(edit));
   }
+  async function openSourceLine() {
+    await waitFor(async () => {
+      try {
+        context = await browser.documentContext("Dialogue Preview");
+        return browser.evaluate(`(() => {
+          const button = document.querySelector('main section:not([hidden]) .speaker-heading .source');
+          if (!button || button.disabled) return false;
+          button.click();
+          return true;
+        })()`, context);
+      } catch { return false; }
+    }, "visible dialogue line source link");
+  }
   try {
     await rendered("Initial native dialogue");
     await waitFor(async () => {
@@ -64,7 +77,7 @@ async function verifyDialoguePreview(mainPath) {
     await browser.evaluate("document.getElementById('flow-reader').click()", context);
     assert.equal(await browser.evaluate("getComputedStyle(document.getElementById('conversation-reader')).display !== 'none'", context), true);
     editor.selection = new vscode.Selection(0, 0, 0, 0);
-    await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
+    await openSourceLine();
     await waitFor(() => {
       const active = vscode.window.activeTextEditor;
       return active?.document.uri.toString() === document.uri.toString() && active.selection.active.line === 3;
@@ -78,7 +91,7 @@ async function verifyDialoguePreview(mainPath) {
     // Hide the existing source behind another file; it must still be reused.
     const otherSource = await vscode.workspace.openTextDocument(mainPath);
     await vscode.window.showTextDocument(otherSource, { viewColumn: editor.viewColumn, preview: false });
-    await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
+    await openSourceLine();
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString(), "reuse hidden source tab");
     assert.equal(sourceTabs().length, 1);
     await vscode.commands.executeCommand("tua.previewDialogue");
@@ -89,7 +102,7 @@ async function verifyDialoguePreview(mainPath) {
     await waitFor(() => previewGroupNow()?.viewColumn === editor.viewColumn, "preview moved into source group");
     // Moving the webview creates a new document before its inline script runs.
     await rendered("Initial native dialogue");
-    await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
+    await openSourceLine();
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString()
       && vscode.window.activeTextEditor.viewColumn !== previewGroupNow()?.viewColumn, "restore side-by-side source navigation");
     assert.equal(sourceTabs().length, 1);

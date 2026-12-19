@@ -632,20 +632,8 @@ impl LspServer {
             return error_response(id, -32602, "Select a .tdialogue file".into());
         }
         let version = self.document_versions.get(request.uri).copied();
-        let revision = self.analysis.revision();
         if version.is_none() || request.params.get("documentVersion") != Some(&json!(version)) {
             return error_response(id, -32602, "Dialogue changed; restart the playtest".into());
-        }
-        if request
-            .params
-            .get("analysisRevision")
-            .is_some_and(|expected| expected != &json!(revision))
-        {
-            return error_response(
-                id,
-                -32602,
-                "Project source changed; restart the playtest".into(),
-            );
         }
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(
@@ -661,6 +649,18 @@ impl LspServer {
             Ok(plan) => plan,
             Err(error) => return adopted_error(id, error),
         };
+        let revision = plan.input_revision;
+        if request
+            .params
+            .get("analysisRevision")
+            .is_some_and(|expected| expected != &json!(revision))
+        {
+            return error_response(
+                id,
+                -32602,
+                "Project source changed; restart the playtest".into(),
+            );
+        }
         if request.params.get("describe").and_then(Value::as_bool) == Some(true) {
             return response(
                 id,

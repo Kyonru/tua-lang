@@ -94,6 +94,33 @@ impl LspServer {
                                 "range": lsp_range_for_source(source, edit.span), "newText": edit.new_text
                             }));
                         }
+                        if catalog.has_dialogue_source(&key) {
+                            match self.dialogue_metadata_rename(
+                                catalog,
+                                &document.path,
+                                &key,
+                                replacement,
+                                document.params,
+                            ) {
+                                Ok(Some((uri, metadata_edit, metadata_version))) => {
+                                    changes.entry(uri.clone()).or_default().push(metadata_edit);
+                                    if metadata_version.is_some() {
+                                        let edits = changes.into_iter().map(|(path, edits)| {
+                                            let version = if path == uri { metadata_version } else { self.document_versions.get(&path).copied() };
+                                            json!({"textDocument":{"uri":path,"version":version},"edits":edits})
+                                        }).collect::<Vec<_>>();
+                                        return Some(response(
+                                            id.clone(),
+                                            json!({"documentChanges":edits}),
+                                        ));
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(error) => {
+                                    return Some(error_response(id.clone(), -32602, error))
+                                }
+                            }
+                        }
                         return Some(response(id.clone(), json!({"changes": changes})));
                     }
                     return Some(response(id.clone(), Value::Null));
@@ -120,6 +147,60 @@ impl LspServer {
             }
             _ => None,
         }
+    }
+
+    fn dialogue_metadata_rename(
+        &self,
+        catalog: &tua_core::analysis::luau_i18n::LuauI18nCatalog,
+        anchor: &Path,
+        key: &str,
+        replacement: &str,
+        params: &Value,
+    ) -> Result<Option<(String, Value, Option<i64>)>, String> {
+        let workspace = self
+            .analysis
+            .owning_workspace(anchor)
+            .ok_or("Select a dialogue project")?;
+        let path = workspace.root().join("dialogue-localization.json");
+        tua_core::path_security::reject_symlink_path(workspace.root(), &path)?;
+        let uri = uri_from_path(&path);
+        let (source, version) = if let Some(snapshot) = params.get("dialogueMetadata") {
+            if snapshot.get("uri").and_then(Value::as_str) != Some(uri.as_str()) {
+                return Err("The dialogue localization metadata belongs to another project".into());
+            }
+            let source = snapshot
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or("Invalid metadata snapshot")?;
+            if source.len() > tua_core::input_limits::MAX_SOURCE_BYTES {
+                return Err("Dialogue localization metadata exceeds its size limit".into());
+            }
+            (
+                source.to_owned(),
+                Some(
+                    snapshot
+                        .get("version")
+                        .and_then(Value::as_i64)
+                        .ok_or("Invalid metadata version")?,
+                ),
+            )
+        } else if let Some(source) = self.analysis.luau_source_text(&path) {
+            (source.to_owned(), self.document_versions.get(&uri).copied())
+        } else {
+            match tua_core::input_limits::read_source(&path) {
+                Ok(source) => (source, None),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        let proposed = catalog.rename_dialogue_metadata(key, replacement, &source)?;
+        Ok(proposed.map(|text| {
+            (
+                uri,
+                crate::server::protocol::lsp_full_document_text_edit(&source, text),
+                version,
+            )
+        }))
     }
 
     fn localization_workspace(

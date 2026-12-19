@@ -29,6 +29,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let document;
   let sequence = 0;
   let renderedVersion;
+  let renderedModel;
   let externalRoutes = [];
   let projectEntriesAvailable = false;
   let watcher;
@@ -45,6 +46,14 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     await workspaceState?.update(layoutKey(), graphLayout);
   };
   const postProposal = data => panel?.webview.postMessage({ type: "dialogueGraphProposal", ...data });
+  function markPending() {
+    renderedVersion = undefined;
+    graphProposal = undefined;
+    proposalSerial += 1;
+    if (renderedModel && panel && document) {
+      void panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString() });
+    }
+  }
   async function proposeGraphEdit(edit) {
     if (!document || renderedVersion !== document.version) return postProposal({ error: "Source changed. Refresh the preview and retry." });
     const client = getClient();
@@ -127,6 +136,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   }
   const showMessage = (message) => {
     renderedVersion = undefined;
+    renderedModel = undefined;
     graphProposal = undefined;
     proposalSerial += 1;
     if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft });
@@ -136,7 +146,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     if (!panel || !document) return;
     const current = ++sequence;
     let requestedDocument = document;
-    showMessage("Reading dialogue…");
+    if (!renderedModel) showMessage("Reading dialogue…");
     if (!client) return showMessage("The Tua language server is not running. Start it, then reload.");
     if (sourceDeleted && !document.isDirty) return showMessage("Dialogue file was deleted. Recreate it or open another dialogue.");
     try {
@@ -174,8 +184,16 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       const mockError = response.mockError || (unsupportedMock
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
-      panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout);
+      const model = JSON.stringify([document.uri.toString(), response.preview, response.initialView, mockDraft, appliedMock, mockError]);
+      if (renderedModel !== model) {
+        renderedModel = model;
+        graphProposal = undefined;
+        proposalSerial += 1;
+        panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
+          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion);
+      } else {
+        await panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString(), version: renderedVersion });
+      }
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);
@@ -190,6 +208,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     }
     if (!(await ensureExperimentalPreviewEnabled(configurationTarget, "Tua dialogue previews"))) return;
     if (document?.uri.toString() !== active.uri.toString()) {
+      renderedModel = undefined;
       mockDraft = DEFAULT_MOCK;
       appliedMock = undefined;
       selectedLocale = undefined;
@@ -209,24 +228,25 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (uri.toString() !== document?.uri.toString()) {
           if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString()) && !(projectEntriesAvailable && /\.tdialogue$/i.test(uri.toString()))) return;
           sequence += 1;
-          renderedVersion = undefined;
+          markPending();
           refresh.schedule();
           return;
         }
         sourceDeleted = deleted;
         if (document.isDirty) return;
         sequence += 1;
-        renderedVersion = undefined;
-        if (panel?.visible) showMessage(deleted
-          ? "Dialogue file was deleted. Recreate it or open another dialogue."
-          : "Dialogue file changed. Updating preview…");
+        markPending();
+        if (panel?.visible && deleted) showMessage("Dialogue file was deleted. Recreate it or open another dialogue.");
         refresh.schedule();
       };
       watcher.onDidChange(uri => onDiskChange(uri, false));
       watcher.onDidCreate(uri => onDiskChange(uri, false));
       watcher.onDidDelete(uri => onDiskChange(uri, true));
       panel.webview.onDidReceiveMessage(message => {
-        if (message?.command === "reload") return render();
+        if (message?.command === "reload") {
+          renderedModel = undefined;
+          return render();
+        }
         if (message?.uri !== document?.uri.toString()) return;
         if (message.command === "locale" && typeof message.locale === "string" && message.locale.length <= 128) {
           selectedLocale = message.locale;
@@ -275,7 +295,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         mockDraft = DEFAULT_MOCK;
         appliedMock = undefined;
         selectedLocale = undefined;
-        renderedVersion = undefined;
+        markPending();
+        renderedModel = undefined;
         refresh.cancel();
       });
       panel.onDidChangeViewState(() => refresh.onVisible());
@@ -288,34 +309,32 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     if (event.document.uri.toString() !== document?.uri.toString()) {
       if ((["tua", "luau", "lua"].includes(event.document.languageId) || (projectEntriesAvailable && event.document.languageId === "tdialogue"))) {
         sequence += 1;
-        renderedVersion = undefined;
+        markPending();
         refresh.schedule();
       }
       return;
     }
     sequence += 1;
-    renderedVersion = undefined;
-    if (panel?.visible) showMessage("Source changed. Updating preview…");
+    markPending();
     refresh.schedule();
   });
   const closes = vscode.workspace.onDidCloseTextDocument(closed => {
     if (closed.uri.toString() !== document?.uri.toString()) {
       if ((["tua", "luau", "lua"].includes(closed.languageId) || (projectEntriesAvailable && closed.languageId === "tdialogue"))) {
         sequence += 1;
-        renderedVersion = undefined;
+        markPending();
         refresh.schedule();
       }
       return;
     }
     sequence += 1;
-    renderedVersion = undefined;
-    if (panel?.visible) showMessage("Dialogue buffer closed. Updating preview…");
+    markPending();
     refresh.schedule();
   });
   const configuration = vscode.workspace.onDidChangeConfiguration?.(event => {
     if (event.affectsConfiguration("tua.dialogue.preview.portraits", document?.uri)) {
       sequence += 1;
-      renderedVersion = undefined;
+      markPending();
       refresh.schedule();
     }
   });

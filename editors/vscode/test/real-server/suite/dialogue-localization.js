@@ -70,6 +70,25 @@ async function verifyDialogueLocalization(mainPath) {
     await screenshot("dialogue-localization-changed.png");
     await clickText("Save translation");
     await wait('document.getElementById("summary").textContent.includes("0 keys")', "reviewing the updated source clears the locale filter");
+    const metadataValue = JSON.parse(metadata.getText());
+    metadataValue.associations["play.hello"] = { fr: { cue: "harbor.greeting", path: "src/guide.wav" } };
+    const metadataEdit = new vscode.WorkspaceEdit();
+    metadataEdit.replace(metadata.uri, new vscode.Range(metadata.positionAt(0), metadata.positionAt(metadata.getText().length)), JSON.stringify(metadataValue, null, 2) + "\n");
+    assert(await vscode.workspace.applyEdit(metadataEdit));
+    assert(metadata.isDirty, "rename uses the unsaved sidecar");
+    const renamePosition = source.positionAt(source.getText().indexOf("play.hello") + 6);
+    const rename = await vscode.commands.executeCommand("vscode.executeDocumentRenameProvider", source.uri, renamePosition, "welcome");
+    assert(rename, "rename proposal");
+    assert(await vscode.workspace.applyEdit(rename));
+    assert(source.getText().includes("// @id play.welcome"));
+    assert(catalog.getText().includes("welcome"));
+    const renamed = JSON.parse(metadata.getText());
+    assert.equal(renamed.associations["play.welcome"].fr.path, "src/guide.wav");
+    assert(renamed.reviewed["play.welcome"].fr.includes("Welcome"));
+    assert.equal(renamed.associations["play.hello"], undefined);
+    await vscode.window.showTextDocument(source, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => source.getText().includes("// @id play.hello") && JSON.parse(metadata.getText()).associations["play.hello"], "rename undo restores sidecar and script");
   } finally { webview.browser.dispose(); }
   console.log("REAL_SERVER_DIALOGUE_LOCALIZATION coverage, missing translations, conflict-checked edits, voice metadata and reviewed-source filtering passed");
 }

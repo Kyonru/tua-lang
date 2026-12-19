@@ -17,7 +17,7 @@ function initials(name) {
     .map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
 }
 
-function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "read", layout = []) {
+function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "read", layout = [], documentVersion) {
   const ranges = [];
   const portraitSources = [];
   const portraitIndices = new Map();
@@ -170,7 +170,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
     styles: graph.styles + STYLES,
-    body: `<header class="workspace-header"><div class="workspace-title"><h1>Dialogue preview</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload">Reload</button></div></header>
+    body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1>Dialogue preview</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload">Reload</button></div></header>
       <div class="context-strip">
       ${preview?.localization?.locales?.length ? `<label class="reader-locale">Locale <select id="reader-locale"><option value="" ${!preview.localization.locale ? "selected" : ""}>Authored text</option>${preview.localization.locales.map(locale => `<option value="${escapeHtml(locale)}" ${preview.localization.locale === locale ? "selected" : ""}>${escapeHtml(locale)}</option>`).join("")}</select></label>` : ""}
       <details class="mock-controls" ${mock.error ? "open" : ""}><summary>Test conditions <span id="mock-status" class="meta">${preview?.mock ? "Applied mock context" : "Authored view"}</span></summary>
@@ -199,6 +199,14 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       });
       const ranges = ${jsonForHtml(ranges)};
       const uri = ${jsonForHtml(uri)};
+      window.addEventListener("message", ({ data }) => {
+        if (data.type !== "dialoguePreviewFreshness" || data.uri !== uri) return;
+        const header = document.querySelector(".workspace-header");
+        header.dataset.documentVersion = data.version ?? "";
+        header.setAttribute("aria-busy", String(data.version === undefined));
+        document.querySelectorAll("[data-source], [data-external]").forEach(button => button.disabled = data.version === undefined);
+        document.dispatchEvent(new CustomEvent("dialogue-preview-freshness", { detail: data.version !== undefined }));
+      });
       const input = document.getElementById("mock-context");
       input.addEventListener("input", () => vscode.postMessage({command:"mockDraft", uri, text:input.value}));
       document.getElementById("apply-mock").addEventListener("click", () => vscode.postMessage({command:"applyMock", uri, text:input.value}));

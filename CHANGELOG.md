@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Keep dialogue translation drafts during asynchronous saves, reject ambiguous
+  computed catalog keys, and carry review and voice metadata through text-ID
+  renames. Preserve authored playtest text and content-based session revisions,
+  bound interchange exports, and use portable project spelling imports.
+
 - Extend Localization Explorer with editable literal translations, coverage and
   reviewed-source filters, voice asset associations, recording-sheet exports,
   conflict-checked JSON interchange, and Mermaid, DOT, SVG and PNG graph exports.

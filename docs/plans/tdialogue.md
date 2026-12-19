@@ -170,6 +170,14 @@ the native editor verifies PNG rendering, translation creation, voice associatio
 removal and reviewed-source changes. The installed VSCodium VSIX exercises the
 localization workflow with real catalog buffers.
 
+Post-audit hardening (2026-12-19) preserves edits made during a save, rejects
+computed-key ambiguity, renames review and voice metadata atomically with text
+IDs, and aligns interchange size limits. Playtest session identity follows
+captured content and typed contracts, including authored text in projects
+without localization. Project spelling imports use portable paths. The default
+native test runner qualifies the authoring, setup, graph editing, linked project,
+Reader, formatting, playtest and localization workflows in isolated profiles.
+
 Each workstream updates its focused editor or feature guide and runnable examples
 where behavior changes. Follow the existing shared verification gate below and
 capture native editor evidence for visible workflows.

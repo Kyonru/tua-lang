@@ -201,9 +201,12 @@ Edit a literal translation and choose **Save translation**. Missing entries can
 be created from the authored or fallback text, and plural entries expose each
 form. The editor validates placeholders and rich markup, preserves existing Lua
 comments and unrelated fields, and proposes changes against the captured catalog.
-Dynamic values and array-shaped legacy translations are opened in source instead.
+Dynamic values, array-shaped legacy translations, and namespaces that could be
+shadowed by computed keys are opened in source instead.
 A concurrent catalog or authored-text change rejects the proposal. Review and save
 the edited buffers to persist the changes.
+You can continue typing while a save is pending. Later edits stay in the draft
+against the newly saved value.
 
 For dialogue text, the project-level `dialogue-localization.json` records the
 source text reviewed with each saved translation. **Source changed** reports a
@@ -214,6 +217,8 @@ editor-only voice associations by stable text ID and locale. For a line with an
 project. The recording sheet includes the associated project-relative path when
 its cue still matches the authored line. Your host still resolves and plays voice
 assets at runtime.
+**Rename Symbol** on a dialogue text ID updates the review and voice association
+keys in the same workspace edit as the script and catalog references.
 
 ### Production exports and interchange
 
@@ -238,6 +243,9 @@ one file; PNG is limited to 8,192 pixels per dimension and 32 Mi pixels.
 
 To exchange translations, export JSON, edit only the `translation` values, and
 choose **Import**. Leave `id`, `locale`, `source` and `expected` as exported.
+Interchange files are limited to 8 MiB of UTF-8 data. Select a smaller file or
+locale scope if the export exceeds that limit. Each import can apply up to
+2,048 changed translations and 2 MiB of serialized changes.
 The importer compares the expected literal and authored text with the current
 project before proposing any changes. A stale value, duplicate identity,
 missing placeholder or dynamic entry rejects the batch. A `null` value denotes

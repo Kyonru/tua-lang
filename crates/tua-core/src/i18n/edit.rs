@@ -134,6 +134,13 @@ fn edit_literal(parsed: &ParsedSource, path: &[&str], value: &str) -> Result<Str
     };
     let mut table = root.as_ref();
     for (index, segment) in path.iter().enumerate() {
+        if table
+            .fields()
+            .iter()
+            .any(|field| field_key(field).is_none() && !matches!(field, Field::NoKey(_)))
+        {
+            return Err("Cannot edit a catalog namespace with computed keys".into());
+        }
         let matches = table
             .fields()
             .iter()

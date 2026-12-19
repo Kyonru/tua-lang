@@ -559,6 +559,52 @@ async function run() {
     const raster = await waitFor(() => messages.find(message => message.type === "rasterized" && message.id === "graph-export-test"), "PNG graph export");
     assert.equal(raster.error, undefined);
     assert.equal(Buffer.from(raster.data, "base64").subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    const draftPage = (root, exact) => ({
+      type: "page", page: { root, enabled: true, locales: ["en"], total: 1, offset: 0,
+        rows: [{ key: "menu.play", cells: [{ ...localizationCell("en", "translated", exact), exact, editable: true }] }] },
+    });
+    const typeDraft = value => evaluate(`(() => {
+      const field = document.querySelector('#details textarea');
+      field.value = ${JSON.stringify(value)};
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+      field.dispatchEvent(new Event('input'));
+    })()`);
+    const saveDraft = async () => {
+      const count = messages.filter(message => message.type === "save").length;
+      await evaluate("document.querySelector('#details button.primary').click()");
+      await waitFor(() => messages.filter(message => message.type === "save").length > count, "translation save operation");
+      return messages.filter(message => message.type === "save").at(-1);
+    };
+    const acknowledge = message => panel.webview.postMessage({ type: "saved", root: message.root,
+      operation: message.operation, key: message.change.key, locale: message.change.locale });
+    await panel.webview.postMessage(draftPage("file:///game", "Old"));
+    await waitFor(() => evaluate("document.querySelector('#details textarea')?.value === 'Old'"), "editable translation");
+    await typeDraft("First");
+    const firstSave = await saveDraft();
+    assert.equal(await evaluate("document.querySelector('#details button.primary').disabled"), true);
+    await typeDraft("Second");
+    await acknowledge(firstSave);
+    await panel.webview.postMessage(draftPage("file:///game", "First"));
+    await waitFor(() => evaluate("document.querySelector('#details textarea')?.value === 'Second' && !document.querySelector('#details button.primary').disabled"), "later draft survives save");
+    assert.equal(await evaluate("document.activeElement === document.querySelector('#details textarea') && document.activeElement.selectionStart === 'Second'.length"), true);
+    const secondSave = await saveDraft();
+    assert.equal(secondSave.change.expected, "First");
+    assert.equal(secondSave.change.value, "Second");
+    await panel.webview.postMessage(draftPage("file:///other", "Other"));
+    await waitFor(() => evaluate("document.querySelector('#details textarea')?.value === 'Other'"), "different localization project");
+    await typeDraft("Other draft");
+    await acknowledge(secondSave);
+    await panel.webview.postMessage(draftPage("file:///other", "Other"));
+    await waitFor(() => evaluate("document.querySelector('#details textarea')?.value === 'Other draft'"), "late acknowledgement preserves another project's draft");
+    await panel.webview.postMessage(draftPage("file:///plural", { other: "Many", one: "One" }));
+    await waitFor(() => evaluate("document.querySelector('#details textarea[aria-label=other]')?.value === 'Many'"), "plural translation draft");
+    await typeDraft("Several");
+    const pluralSave = await saveDraft();
+    await typeDraft("Some");
+    await acknowledge(pluralSave);
+    await panel.webview.postMessage(draftPage("file:///plural", { one: "One", other: "Several" }));
+    await waitFor(() => evaluate("document.querySelector('#details textarea[aria-label=other]')?.value === 'Some' && !document.querySelector('#details button.primary').disabled"), "plural save rebase tolerates reordered categories");
     const emptyExplorers = [
       ["Module Graph", moduleGraphHtml(panel.webview, { analysisRevision: 1, modules: [], edges: [], cycles: [] }), "#filter"],
       ["ECS Explorer", ecsExplorerHtml(panel.webview, { analysisRevision: 1, components: [], systems: [], queries: [], insights: [] }), "#filter"],

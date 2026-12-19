@@ -20,12 +20,44 @@ async function verifyDialogueFormatting(mainPath) {
   const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
   const buttons = `[...document.querySelectorAll('.editor-actions .action-label')]
     .filter(element => /Emphasis|Italic|Underline|Strikethrough|Highlight|Whisper/.test(element.getAttribute('aria-label') || ''))`;
-  async function state() {
-    return browser.evaluate(`${buttons}.map(element => ({
+  const menuButtons = `[...document.querySelectorAll('.context-view .action-menu-item .action-label')]
+    .filter(element => /Emphasis|Italic|Underline|Strikethrough|Highlight|Whisper/.test(element.getAttribute('aria-label') || ''))`;
+  async function pointerClick(point) {
+    await browser.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", ...point });
+    await browser.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, ...point });
+    await browser.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...point });
+  }
+  async function openOverflow() {
+    if (await browser.evaluate("!!document.querySelector('.context-view .action-menu-item')")) return true;
+    const point = await browser.evaluate(`(() => {
+      const button = document.querySelector('.editor-actions .codicon-toolbar-more');
+      if (!button) return null;
+      const rect = button.getBoundingClientRect();
+      return {x:rect.left + rect.width/2, y:rect.top + rect.height/2};
+    })()`);
+    if (!point) return false;
+    await pointerClick(point);
+    await waitFor(() => browser.evaluate("!!document.querySelector('.context-view .action-menu-item')"), "editor overflow menu");
+    return true;
+  }
+  async function closeOverflow() {
+    await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await waitFor(() => browser.evaluate("!document.querySelector('.context-view .action-menu-item')"), "closed editor overflow menu");
+  }
+  const inspect = selector => browser.evaluate(`${selector}.map(element => ({
       label: element.getAttribute('aria-label'),
       disabled: element.getAttribute('aria-disabled') === 'true' || element.closest('.action-item').classList.contains('disabled'),
       active: (element.getAttribute('aria-label') || '').includes('(active)')
     }))`);
+  async function state() {
+    const visible = await inspect(buttons);
+    if (visible.length === 6 || !await openOverflow()) return visible;
+    try {
+      return [...visible, ...await inspect(menuButtons)];
+    } finally {
+      await closeOverflow();
+    }
   }
   async function ready(active = []) {
     await waitFor(async () => {
@@ -41,7 +73,18 @@ async function verifyDialogueFormatting(mainPath) {
     }, "persistent disabled formatting icons", 10000);
   }
   async function click(name, expected) {
-    await browser.evaluate(`${buttons}.find(element => element.getAttribute('aria-label').includes(${JSON.stringify(name)})).click()`);
+    const clicked = await browser.evaluate(`(() => { const button = ${buttons}.find(element => element.getAttribute('aria-label').includes(${JSON.stringify(name)})); button?.click(); return !!button; })()`);
+    if (!clicked) {
+      assert(await openOverflow(), `overflow available for ${name}`);
+      const entry = (await inspect(menuButtons)).find(item => item.label.includes(name));
+      assert(entry && !entry.disabled, `enabled overflow action ${name}`);
+      await closeOverflow();
+      // Verify the registered action through the real command service. The
+      // menu itself is asserted separately because menu activation/focus
+      // from synthetic CDP input varies across desktop hosts.
+      const id = { Italic: "thought", Strikethrough: "strike" }[name] || name.toLowerCase();
+      assert.equal(await vscode.commands.executeCommand(`tua.dialogue.format.${id}${entry.active ? ".active" : ""}`, document.uri), true);
+    }
     await waitFor(() => document.getText() === source.replace("café", expected), `toggle ${name}`, 10000);
   }
   async function undoOrRedo(redo) {
@@ -72,6 +115,14 @@ async function verifyDialogueFormatting(mainPath) {
       () => document.getText() === source.replace("café", "[style=thought]café[/style]"),
       "redo to remove the inner emphasis mark again", 10000,
     );
+    await ready(["Italic"]);
+    await click("Highlight", "[style=highlight][style=thought]café[/style][/style]");
+    await ready(["Italic", "Highlight"]);
+    await click("Highlight", "[style=thought]café[/style]");
+    await ready(["Italic"]);
+    await click("Whisper", "[style=whisper][style=thought]café[/style][/style]");
+    await ready(["Italic", "Whisper"]);
+    await click("Whisper", "[style=thought]café[/style]");
     const beforeWrongUri = document.getText();
     assert.equal(await vscode.commands.executeCommand("tua.dialogue.format.emphasis", vscode.Uri.file(mainPath)), false);
     assert.equal(document.getText(), beforeWrongUri, "another editor's title action cannot edit this selection");
@@ -97,7 +148,7 @@ async function verifyDialogueFormatting(mainPath) {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     console.log("REAL_SERVER_DIALOGUE_FORMATTING persistent icons, disabled/pressed states, independent toggles, undo/redo, wrong URI, multiple selections and toolbar setting passed");
   } catch (error) {
-    error.message += `; document: ${document.getText()}; selection: ${JSON.stringify(editor.selection)}; toolbar state: ${JSON.stringify(await state())}`;
+    error.message += `; document: ${document.getText()}; selection: ${JSON.stringify(editor.selection)}; visible toolbar state: ${JSON.stringify(await inspect(buttons))}`;
     throw error;
   } finally {
     browser.dispose();

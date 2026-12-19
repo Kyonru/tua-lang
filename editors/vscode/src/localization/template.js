@@ -86,14 +86,18 @@ tr[aria-selected="true"] { background: var(--vscode-list-inactiveSelectionBackgr
 }
 
 function initializeLocalization(vscode) {
-  let page, selected, timer, locale;
+  let page, selected, selectedRoot, timer, locale;
   const drafts = new Map();
+  const pending = new Map();
+  let serial = 0;
   const $ = id => document.getElementById(id);
   function element(tag, text, className) { const node = document.createElement(tag); if (text != null) node.textContent = text; if (className) node.className = className; return node; }
   function setStatus(text) { $("summary").textContent = text; }
   function button(label, action, className) { const control = element("button", label, className); control.type = "button"; control.addEventListener("click", action); return control; }
   function sourceButton(label, source) { return button(label, () => vscode.postMessage({ command: "openLocation", uri: source.uri, range: source.range }), "text-action"); }
-  const identity = (key, lang) => JSON.stringify([page?.root, key, lang]);
+  const identity = (key, lang, root = page?.root) => JSON.stringify([root, key, lang]);
+  const sameValue = (left, right) => left === right || (left && right && typeof left === "object" && typeof right === "object" &&
+    Object.keys(left).length === Object.keys(right).length && Object.entries(left).every(([key, value]) => right[key] === value));
   function sample(text) { return String(text).replace(/%%|%\{([^}]+)\}/g, (match, name) => match === "%%" ? "%" : name === "count" ? $("count").value : $("sample").value); }
   function samplePreview(value) {
     const preview = $("sample-preview");
@@ -102,13 +106,19 @@ function initializeLocalization(vscode) {
     else if (value) for (const [form, text] of Object.entries(value)) preview.append(element("p", form + ": " + sample(text)));
   }
   function select(key, targetLocale = locale) {
+    const target = page.locales.includes(targetLocale) ? targetLocale : page.locales[0];
+    const active = document.activeElement;
+    const selection = selected === key && selectedRoot === page.root && locale === target && active?.tagName === "TEXTAREA"
+      ? { label: active.getAttribute("aria-label"), start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }
+      : undefined;
     selected = key;
+    selectedRoot = page.root;
     $("selected").textContent = key;
     const row = page.rows.find(item => item.key === key);
     const detail = $("details");
     detail.replaceChildren();
     if (!row) return;
-    locale = page.locales.includes(targetLocale) ? targetLocale : page.locales[0];
+    locale = target;
     $("current-locale").value = locale || "";
     if (row.source) {
       detail.append(element("div", "Dialogue source", "source-caption"), element("p", row.source.preview, "source-text"));
@@ -127,7 +137,9 @@ function initializeLocalization(vscode) {
         const initial = cell.exact ?? (cell.forms?.length ? Object.fromEntries(cell.forms) : cell.preview ?? row.source?.preview ?? "");
         const draft = drafts.get(draftId) || { key, locale, expectedSource: row.source?.preview ?? null, expected: cell.exact ?? null, value: initial };
         const remember = value => { draft.value = value; drafts.set(draftId, draft); samplePreview(value); };
-        if (drafts.has(draftId) && (JSON.stringify(draft.expected) !== JSON.stringify(cell.exact ?? null) || draft.expectedSource !== (row.source?.preview ?? null))) block.append(element("p", "Catalog or source changed. Reset the draft before editing the new version.", "error"));
+        const inFlight = pending.has(draftId);
+        const conflict = drafts.has(draftId) && (!sameValue(draft.expected, cell.exact ?? null) || draft.expectedSource !== (row.source?.preview ?? null));
+        if (conflict && !inFlight) block.append(element("p", "Catalog or source changed. Reset the draft before editing the new version.", "error"));
         const renderField = (label, value, update) => {
           const wrap = element("div", null, "field");
           const caption = element("label", label);
@@ -148,7 +160,21 @@ function initializeLocalization(vscode) {
           }
         }
         const actions = element("div", null, "actions");
-        actions.append(button("Save translation", () => { drafts.set(draftId, draft); vscode.postMessage({ type: "save", change: draft }); }, "primary"), button("Reset draft", () => { drafts.delete(draftId); select(key, locale); }));
+        const save = button(inFlight ? "Saving…" : "Save translation", () => {
+          if (pending.has(draftId) || conflict) return;
+          const operation = ++serial;
+          const change = { ...draft, value: typeof draft.value === "string" ? draft.value : { ...draft.value } };
+          drafts.set(draftId, draft);
+          pending.set(draftId, { operation, change });
+          save.disabled = true;
+          save.textContent = "Saving…";
+          reset.disabled = true;
+          vscode.postMessage({ type: "save", root: page.root, operation, change });
+        }, "primary");
+        const reset = button("Reset draft", () => { drafts.delete(draftId); select(key, locale); });
+        save.disabled = inFlight || conflict;
+        reset.disabled = inFlight;
+        actions.append(save, reset);
         block.append(actions);
         samplePreview(draft.value);
       } else {
@@ -166,10 +192,17 @@ function initializeLocalization(vscode) {
       const association = page.associations?.[key]?.[locale];
       voice.append(element("p", association?.cue === row.dialogue.voice.cue ? association.path : "No asset associated for " + locale, "small"));
       const voiceActions = element("div", null, "actions");
-      voiceActions.append(button("Associate audio…", () => vscode.postMessage({ type: "associate", id: key, locale })));
-      if (association) voiceActions.append(button("Clear association", () => vscode.postMessage({ type: "associate", id: key, locale, remove: true })));
+      voiceActions.append(button("Associate audio…", () => vscode.postMessage({ type: "associate", root: page.root, id: key, locale })));
+      if (association) voiceActions.append(button("Clear association", () => vscode.postMessage({ type: "associate", root: page.root, id: key, locale, remove: true })));
       voice.append(voiceActions);
       detail.append(voice);
+    }
+    if (selection) {
+      const field = [...detail.querySelectorAll("textarea")].find(input => input.getAttribute("aria-label") === selection.label);
+      if (field) {
+        field.focus();
+        field.setSelectionRange(selection.start, selection.end, selection.direction);
+      }
     }
     for (const tr of $("table").tBodies[0].rows) tr.setAttribute("aria-selected", tr.dataset.key === key);
   }
@@ -227,7 +260,24 @@ function initializeLocalization(vscode) {
     const message = event.data;
     if (message?.type === "page") render(message.page);
     else if (message?.type === "error" || message?.type === "notice") notify(message.message, message.type === "error");
-    else if (message?.type === "saved") for (const key of message.keys) drafts.delete(identity(key.key, key.locale));
+    else if (message?.type === "saved" || message?.type === "saveFailed") {
+      const draftId = identity(message.key, message.locale, message.root);
+      const operation = pending.get(draftId);
+      if (operation?.operation !== message.operation) return;
+      pending.delete(draftId);
+      if (message.type === "saved") {
+        const draft = drafts.get(draftId);
+        if (draft && sameValue(draft.value, operation.change.value)) drafts.delete(draftId);
+        else if (draft) draft.expected = operation.change.value;
+        // The server has applied this exact value. A refresh will supply the
+        // new source ranges and coverage, but the draft can now be edited.
+        if (page?.root === message.root) {
+          const cell = page.rows.find(row => row.key === message.key)?.cells.find(cell => cell.locale === message.locale);
+          if (cell) cell.exact = operation.change.value;
+        }
+      }
+      if (page?.root === message.root && selected === message.key && locale === message.locale) select(selected);
+    }
     else if (message?.type === "rasterize") void rasterize(message);
   });
   $("toggle-coverage").addEventListener("click", () => {
@@ -237,7 +287,7 @@ function initializeLocalization(vscode) {
   });
   $("refresh").addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
   $("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
-  $("import").addEventListener("click", () => vscode.postMessage({ type: "import" }));
+  $("import").addEventListener("click", () => vscode.postMessage({ type: "import", root: page?.root }));
   $("search").addEventListener("input", event => { clearTimeout(timer); const value = event.target.value; timer = setTimeout(() => vscode.postMessage({ type: 'search', value }), 180); });
   const applyFilter = () => vscode.postMessage({ type: "filter", filter: $("filter").value, locale: $("filter-locale").value, dialogueOnly: $("dialogue-only").checked });
   for (const id of ["filter", "filter-locale", "dialogue-only"]) $(id).addEventListener("change", applyFilter);

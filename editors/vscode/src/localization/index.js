@@ -108,9 +108,8 @@ function registerLocalizationExplorer({ getClient }) {
     clearTimeout(timer);
     timer = setTimeout(refresh, 400);
   }
-  async function applyChanges(changes) {
-    if (!latestPage?.root) throw new Error("Select a project first.");
-    const root = latestPage.root;
+  async function applyChanges(changes, root) {
+    if (!root || latestPage?.root !== root) throw new Error("The selected project changed. Refresh before editing.");
     const result = await clientRequest("tua/localizationEdit", { uri: root, changes });
     if (latestPage?.root !== root) throw new Error("The selected project changed.");
     const files = [...result.files];
@@ -125,13 +124,14 @@ function registerLocalizationExplorer({ getClient }) {
       const proposedText = JSON.stringify({ ...store.data, schemaVersion: 1, associations: store.associations, reviewed }, null, 2) + "\n";
       files.push({ uri: store.uri.toString(), source: store.source, proposedText });
     }
+    if (latestPage?.root !== root) throw new Error("The selected project changed.");
     await applyProposals(root, files);
-    panel?.webview.postMessage({ type: "saved", keys: changes.map(({ key, locale }) => ({ key, locale })) });
     notify(`${changes.length} translation change${changes.length === 1 ? "" : "s"} applied to editor buffers. Save the catalogs and review metadata to keep them.`);
     scheduleRefresh();
   }
   async function associate(message) {
     const page = latestPage;
+    if (!page?.root || page.root !== message.root) throw new Error("The selected project changed. Refresh before editing.");
     const row = page?.rows.find(row => row.key === message.id);
     const cue = row?.dialogue?.voice?.cue;
     if (!cue || !page.locales.includes(message.locale)) throw new Error("Select a dialogue line with a voice cue and configured locale.");
@@ -196,13 +196,14 @@ function registerLocalizationExplorer({ getClient }) {
     notify(`Exported ${format.label}.`);
     void vscode.window.showInformationMessage(`Dialogue export saved to ${target.fsPath}`);
   }
-  async function importDialogue() {
+  async function importDialogue(root) {
+    if (!root || latestPage?.root !== root) throw new Error("The selected project changed. Refresh before importing.");
     const files = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { "Tua localization interchange": ["json"] }, openLabel: "Import translations" });
     if (!files?.length) return;
     const data = Buffer.from(await vscode.workspace.fs.readFile(files[0]));
     const changes = importChanges(data.toString("utf8"));
     if (!changes.length) { notify("The interchange contains no translation changes."); return; }
-    await applyChanges(changes);
+    await applyChanges(changes, root);
   }
   const exportCommand = vscode.commands.registerCommand(COMMANDS.exportDialogue, async uri => {
     try {
@@ -225,10 +226,21 @@ function registerLocalizationExplorer({ getClient }) {
           if (message?.type === "search") { search = String(message.value || "").slice(0, 100); offset = 0; return refresh(); }
           if (message?.type === "filter") { filter = message.filter; localeFilter = message.locale || ""; dialogueOnly = !!message.dialogueOnly; offset = 0; return refresh(); }
           if (message?.type === "page") { offset = Math.max(0, Number(message.offset) || 0); return refresh(); }
-          if (message?.type === "save") return await applyChanges([message.change]);
+          if (message?.type === "save") {
+            const origin = panel;
+            const result = { root: message.root, operation: message.operation, key: message.change.key, locale: message.change.locale };
+            try {
+              await applyChanges([message.change], message.root);
+              if (panel === origin) origin.webview.postMessage({ type: "saved", ...result });
+            } catch (error) {
+              if (panel === origin) origin.webview.postMessage({ type: "saveFailed", ...result });
+              throw error;
+            }
+            return;
+          }
           if (message?.type === "associate") return await associate(message);
           if (message?.type === "export") return await exportDialogue();
-          if (message?.type === "import") return await importDialogue();
+          if (message?.type === "import") return await importDialogue(message.root);
           if (message?.type === "rasterized" && raster?.id === message.id) {
             const pending = raster; raster = undefined; clearTimeout(pending.timeout);
             if (message.error || typeof message.data !== "string" || message.data.length > 32 * 1024 * 1024) pending.reject(new Error(message.error || "Invalid graph image"));

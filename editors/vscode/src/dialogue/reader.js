@@ -122,7 +122,11 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
   inspector.addEventListener("click", () => {
     inspectorOpen = !inspectorOpen;
     render();
-    if (inspectorOpen) requestAnimationFrame(() => document.getElementById("dialogue-locate")?.click());
+    // The reader changes the map width. Wait for React Flow's resize
+    // observer before positioning the selected card in the new viewport.
+    if (inspectorOpen) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (inspectorOpen && view === "flow") document.getElementById("dialogue-locate")?.click();
+    }));
   });
   outlineToggle.addEventListener("click", () => {
     const next = !outlineIsOpen();

@@ -161,6 +161,12 @@ contains `files` with catalog `uri`, captured `source` and `proposedText`. The
 compiler validates identities, existing values, placeholders, rich markup and
 literal shapes. The editor checks captured buffers before applying the batch.
 
+Dialogue text-ID renames use the standard `textDocument/rename` request and
+include matching entries in `dialogue-localization.json` when present. An editor
+with an open metadata buffer may add `dialogueMetadata` containing its `uri`,
+`source` and `version`. The response includes versioned document edits for the
+captured buffer and rejects conflicting destination metadata.
+
 `tua/dialogueProduction` accepts project `uri`, optional `fileUri` and `locale`.
 It returns `root` and `production` with `locales`, `rows` (stable text IDs, source,
 voice metadata and translations), `nodes` and `edges` (authored sections and
@@ -186,7 +192,9 @@ The response carries `documentVersion`, `analysisRevision`, `description`,
 `playtest` (player snapshot, transcript, copied context and locals, event and
 mock action logs), `activeSource` and `transcriptSources` with UTF-16 source
 locations. Send the returned `analysisRevision` with subsequent evaluations;
-source changes require a new session. Each request replays up to 256 commands
+this identifies the playtest's captured source and contract inputs. Opening an
+unchanged overlay or changing an unrelated script preserves the session identity.
+Relevant input changes require a new session. Each request replays up to 256 commands
 in an independent, bounded VM. It uses the bundled player and static compiler
 facts, with no project code execution. Requests support LSP cancellation.
 

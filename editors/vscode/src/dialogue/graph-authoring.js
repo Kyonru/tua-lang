@@ -97,6 +97,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let proposal;
   let colorCleared = false;
   let pending = false;
+  let fresh = true;
   const prior = vscode.getState()?.dialogueGraphTools;
   let toolsOpen = prior?.uri === uri && prior.open === true;
   let activeTab = prior?.uri === uri && ["source", "layout", "character"].includes(prior.tab) ? prior.tab : "source";
@@ -150,6 +151,12 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-proposal").hidden = true;
     $("graph-apply").disabled = true;
   }
+  function updateProposeEnabled() {
+    const kind = $("graph-operation").value;
+    const isRoute = kind === "editRoute" || kind === "removeRoute";
+    $("graph-propose").disabled = !fresh || pending || (kind === "editLine" && !section()?.lines?.length) ||
+      (isRoute && !$("graph-route").options.length) || (kind !== "addSection" && !section());
+  }
   function configureOperation() {
     const kind = $("graph-operation").value;
     const isRoute = kind === "editRoute" || kind === "removeRoute";
@@ -163,7 +170,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (kind === "addChoice") $("graph-text").value = "Continue";
     if (kind === "editLine") loadLine();
     if (isRoute) loadRoute();
-    $("graph-propose").disabled = pending || (kind === "editLine" && !section()?.lines?.length) || (isRoute && !$("graph-route").options.length) || (kind !== "addSection" && !section());
+    updateProposeEnabled();
     clearProposal();
   }
   function loadLine() {
@@ -210,6 +217,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   setOptions($("graph-target"), [...sections.map(section => ({ value: section.label, label: section.label })), ...projectEntries.map(target => ({ value: target, label: target }))]);
   $("graph-character").addEventListener("change", loadCharacter);
   $("graph-apply-character-color").addEventListener("click", () => {
+    if (!fresh) return;
     $("graph-apply-character-color").disabled = true;
     $("graph-character-status").textContent = "Updating character module…";
     vscode.postMessage({ command: "dialogueColorApply", uri, speaker: $("graph-character").value, color: $("graph-character-color").value });
@@ -235,6 +243,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     saveLayout();
   });
   $("graph-propose").addEventListener("click", () => {
+    if (!fresh) return;
     const kind = $("graph-operation").value;
     const edit = { kind };
     if (["renameSection", "editLine", "removeSection", "addChoice"].includes(kind)) edit.section = section()?.label;
@@ -250,22 +259,36 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     vscode.postMessage({ command: "dialogueGraphPropose", uri, edit });
   });
   $("graph-apply").addEventListener("click", () => {
-    if (!proposal) return;
+    if (!fresh || !proposal) return;
     $("graph-apply").disabled = true;
     vscode.postMessage({ command: "dialogueGraphApply", uri, proposal });
   });
   $("graph-cancel").addEventListener("click", () => { clearProposal(); $("graph-edit-status").textContent = ""; });
+  document.addEventListener("dialogue-preview-freshness", event => {
+    fresh = event.detail;
+    if (!fresh) {
+      pending = false;
+      clearProposal();
+      $("graph-propose").disabled = true;
+      $("graph-apply-character-color").disabled = true;
+      $("graph-edit-status").textContent = "Updating dialogue source…";
+    } else {
+      $("graph-apply-character-color").disabled = false;
+      $("graph-edit-status").textContent = "";
+      updateProposeEnabled();
+    }
+  });
   window.addEventListener("message", ({ data }) => {
     if (data.type === "dialogueColorStatus") {
       $("graph-character-status").textContent = data.error || "Character color applied.";
-      $("graph-apply-character-color").disabled = false;
+      $("graph-apply-character-color").disabled = !fresh;
       return;
     }
     if (data.type !== "dialogueGraphProposal") return;
     pending = false;
-    $("graph-propose").disabled = false;
+    $("graph-propose").disabled = !fresh;
     $("graph-edit-status").textContent = data.error || "Review the source change, then apply it.";
-    if (!data.id) return;
+    if (!data.id || !fresh) return;
     proposal = data.id;
     $("graph-before").textContent = data.before;
     $("graph-after").textContent = data.after;

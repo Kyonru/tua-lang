@@ -37,6 +37,9 @@ pub(crate) struct CatalogIndex {
     pub entries: BTreeMap<String, BTreeMap<String, CatalogEntry>>,
     pub diagnostics: BTreeMap<PathBuf, Vec<Diagnostic>>,
     pub duplicate_keys: BTreeSet<String>,
+    // A computed or repeated namespace key can shadow an otherwise literal
+    // entry. Keep the unsafe prefixes per locale, including absent leaves.
+    pub(crate) ambiguous_namespaces: BTreeMap<String, BTreeSet<String>>,
     pub dialogue_sources: BTreeMap<String, CatalogEntry>,
     pub rich_dialogue: BTreeMap<String, crate::dialogue_asset::rich_text::FieldKind>,
     pub dialogue_details: BTreeMap<String, DialogueLocalizationDetails>,
@@ -109,6 +112,49 @@ pub struct LocalizationOptions {
 }
 
 impl CatalogIndex {
+    pub(crate) fn ambiguous_translation(&self, key: &str, locale: &str) -> bool {
+        self.ambiguous_namespaces
+            .get(locale)
+            .is_some_and(|prefixes| {
+                prefixes.contains("")
+                    || prefixes.contains(key)
+                    || key
+                        .match_indices('.')
+                        .any(|(index, _)| prefixes.contains(&key[..index]))
+            })
+    }
+
+    pub(crate) fn editable_translation(&self, key: &str, locale: &str) -> bool {
+        !self.duplicate_keys.contains(key)
+            && !self.ambiguous_translation(key, locale)
+            && self
+                .entries
+                .get(key)
+                .and_then(|entries| entries.get(locale))
+                .is_none_or(|entry| TranslationValue::from_catalog(&entry.value).is_some())
+    }
+
+    fn check_table_keys(&mut self, locale: &str, prefix: &str, table: &TableConstructor) {
+        let ambiguous = self
+            .ambiguous_namespaces
+            .entry(locale.to_owned())
+            .or_default();
+        let mut seen = BTreeSet::new();
+        for field in table.fields().iter() {
+            if let Some((name, _, _)) = field_key(field) {
+                if !seen.insert(name.clone()) {
+                    ambiguous.insert(if prefix.is_empty() {
+                        name
+                    } else {
+                        format!("{prefix}.{name}")
+                    });
+                }
+            } else if !matches!(field, Field::NoKey(_)) {
+                ambiguous.insert(prefix.to_owned());
+            }
+        }
+    }
+
     pub(crate) fn page(
         &self,
         config: &crate::I18nConfig,
@@ -202,7 +248,11 @@ impl CatalogIndex {
             .map(|locale| {
                 let mut translated = 0;
                 let mut dynamic = 0;
-                for (_, entries) in &matching {
+                for (key, entries) in &matching {
+                    if self.ambiguous_translation(key, locale) {
+                        dynamic += 1;
+                        continue;
+                    }
                     match entries.get(locale).map(|entry| &entry.value) {
                         Some(CatalogValue::Dynamic) => dynamic += 1,
                         Some(_) => translated += 1,
@@ -243,8 +293,14 @@ impl CatalogIndex {
                     .iter()
                     .map(|locale| {
                         let exact = entries.get(locale);
-                        let resolved = self.resolved_entry(key, locale, &config.fallback_locale);
+                        let ambiguous = self.ambiguous_translation(key, locale);
+                        let resolved = if ambiguous {
+                            exact
+                        } else {
+                            self.resolved_entry(key, locale, &config.fallback_locale)
+                        };
                         let status = match (exact, resolved) {
+                            _ if ambiguous => "dynamic",
                             (Some(entry), _)
                                 if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
                             {
@@ -287,10 +343,7 @@ impl CatalogIndex {
                             span: resolved.map(|entry| entry.span),
                             exact: exact
                                 .and_then(|entry| TranslationValue::from_catalog(&entry.value)),
-                            editable: !self.duplicate_keys.contains(key)
-                                && exact.is_none_or(|entry| {
-                                    TranslationValue::from_catalog(&entry.value).is_some()
-                                }),
+                            editable: self.editable_translation(key, locale),
                             resolved_locale: resolved.map(|entry| entry.locale.clone()),
                         }
                     })
@@ -339,6 +392,10 @@ impl CatalogIndex {
         parsed: Option<&ParsedSource>,
     ) {
         let Some(parsed) = parsed else {
+            self.ambiguous_namespaces
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(String::new());
             self.diagnostics.entry(path.clone()).or_default().push(
                 Diagnostic::error(
                     &path,
@@ -370,6 +427,25 @@ impl CatalogIndex {
             self.bad_shape(&path, "i18n catalog must return a literal table");
             return;
         };
+        // A computed root field can replace the entire locale table. Repeated
+        // locale keys have the same effect.
+        if root
+            .fields()
+            .iter()
+            .any(|field| field_key(field).is_none() && !matches!(field, Field::NoKey(_)))
+            || root
+                .fields()
+                .iter()
+                .filter_map(field_key)
+                .filter(|(name, _, _)| name == locale)
+                .count()
+                > 1
+        {
+            self.ambiguous_namespaces
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(String::new());
+        }
         let mut found_root = false;
         for field in root.fields().iter() {
             let Some((name, _, value)) = field_key(field) else {
@@ -416,6 +492,7 @@ impl CatalogIndex {
             }
             return;
         }
+        self.check_table_keys(locale, prefix, table);
         for field in table.fields().iter() {
             let Some((name, span, value)) = field_key(field) else {
                 continue;
@@ -430,6 +507,20 @@ impl CatalogIndex {
             };
             match value {
                 Expression::TableConstructor(child) if plural_table(child) => {
+                    self.check_table_keys(locale, &key, child);
+                    if child
+                        .fields()
+                        .iter()
+                        .filter_map(field_key)
+                        .any(|(form, _, _)| {
+                            self.ambiguous_translation(&format!("{key}.{form}"), locale)
+                        })
+                    {
+                        self.ambiguous_namespaces
+                            .entry(locale.to_owned())
+                            .or_default()
+                            .insert(key.clone());
+                    }
                     let mut forms = BTreeMap::new();
                     let mut all_literal = true;
                     let mut has_other = false;
@@ -513,6 +604,11 @@ impl CatalogIndex {
         span: SourceSpan,
         value: CatalogValue,
     ) {
+        let value = if self.ambiguous_translation(&key, locale) {
+            CatalogValue::Dynamic
+        } else {
+            value
+        };
         let placeholders = match &value {
             CatalogValue::Text(text) => placeholders(text),
             CatalogValue::Dialogue(lines) => {

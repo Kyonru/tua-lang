@@ -59,7 +59,9 @@ Tua imports `.vscode/tua-dialogue.cspell.json` into the project's CSpell
 configuration. Existing JSON and JSONC configurations retain their other
 settings, comments and dictionaries. For other configuration formats that Tua
 cannot edit, it adds the fragment through the workspace's `cSpell.import`
-setting. Existing CSpell settings retain their normal precedence. The
+setting using a portable workspace-relative path. The generated language and
+dictionary overrides in this case apply to the project's source files.
+Existing CSpell settings retain their normal precedence. The
 **Open project vocabulary** action opens
 `.vscode/tua-dialogue-words.txt`; add one custom word per line. Reconfiguring
 spelling preserves that vocabulary. Save the project's configuration before
@@ -261,8 +263,9 @@ its namespace. Find References includes the authored ID and locale entries when
 Include Declaration is enabled, plus recognized typed uses.
 
 The edit updates line, choice or disabled-reason IDs, configured locale keys,
-`I18n.t` literals and supported typed localization-wrapper calls in the same
-project. An authored ID can be renamed before translations exist. Prose, ordinary
+`I18n.t` literals, supported typed localization-wrapper calls and matching
+localization review and voice-association records in the same project. An authored
+ID can be renamed before translations exist. Prose, ordinary
 strings, flow labels, document IDs and action IDs are preserved, even when they
 contain the same text.
 
@@ -579,8 +582,11 @@ on the action. Review the translated farewell and the transcript.
 | Transcript and effects | Visited dialogue and choices, delivered events and simulated action requests |
 
 Each panel holds an independent session. Restart resets the conversation and
-its accumulated effects. Source edits invalidate the session, so restart with
-the current project before continuing. The source links beside the active line
+its accumulated effects. Changes to the conversation, linked scripts,
+contracts or catalogs invalidate the session. Opening an unchanged source
+location keeps the session active. For projects with localization disabled,
+the playtest uses the authored text and the player's normal binding behavior.
+The source links beside the active line
 and transcript open the corresponding authored locations.
 
 Mock JSON accepts record-shaped context and locals and scalar arguments, up to

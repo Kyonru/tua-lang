@@ -33,9 +33,16 @@ function localesFrom(value) {
   return locales.join(",");
 }
 
-function spellingConfig(values, locales) {
+function spellingConfig(values, locales, scopedDictionary) {
   const language = localesFrom(locales);
-  const dictionary = "tua-dialogue-words";
+  const dictionary = scopedDictionary || "tua-dialogue-words";
+  const source = values.source.replaceAll("\\", "/");
+  const dialogue = {
+    language,
+    dictionaries: [dictionary],
+    includeRegExpList: [PROSE],
+    ignoreRegExpList: SYNTAX,
+  };
   return {
     version: "0.2",
     // CSpell treats .vscode and .config as project configuration directories.
@@ -44,22 +51,19 @@ function spellingConfig(values, locales) {
     dictionaryDefinitions: [{ name: dictionary, path: "./tua-dialogue-words.txt", addWords: true }],
     languageSettings: [{
       languageId: "tdialogue",
-      language,
-      dictionaries: [dictionary],
-      includeRegExpList: [PROSE],
-      ignoreRegExpList: SYNTAX,
+      ...(scopedDictionary ? { includeRegExpList: [PROSE], ignoreRegExpList: SYNTAX } : dialogue),
     }],
-    overrides: values.i18n.catalogs.map(catalog => ({
-      filename: path.posix.join(values.source.replaceAll("\\", "/"), catalog.path.replaceAll("\\", "/")),
+    overrides: [...(scopedDictionary ? [{ filename: path.posix.join(source, "**/*.tdialogue"), ...dialogue }] : []), ...values.i18n.catalogs.map(catalog => ({
+      filename: path.posix.join(source, catalog.path.replaceAll("\\", "/")),
       language: catalog.locale,
       dictionaries: [dictionary],
       includeRegExpList: [TRANSLATION],
       ignoreRegExpList: [...SYNTAX.slice(2), String.raw`/^[ \t]*--.*$/gm`],
-    })),
+    }))],
   };
 }
 
-function addImport(source, relative, key = "import") {
+function addImport(source, relative, key = "import", replacedPath) {
   const errors = [];
   const config = parse(source, errors, { allowTrailingComma: true });
   if (errors.length || !config || typeof config !== "object" || Array.isArray(config)) {
@@ -69,8 +73,9 @@ function addImport(source, relative, key = "import") {
   if (!Array.isArray(imports) || imports.some(item => typeof item !== "string")) {
     throw new Error("CSpell imports must contain configuration paths.");
   }
-  if (imports.includes(relative)) return source;
-  return applyEdits(source, modify(source, [key], [...imports, relative], {
+  const next = [...new Set([...imports.filter(item => item !== replacedPath), relative])];
+  if (JSON.stringify(next) === JSON.stringify(imports)) return source;
+  return applyEdits(source, modify(source, [key], next, {
     formattingOptions: { insertSpaces: true, tabSize: 2 },
   }));
 }

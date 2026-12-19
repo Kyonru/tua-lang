@@ -9,6 +9,7 @@ function registerDialoguePlaytest(getClient) {
   const sessions = new Set();
 
   function invalidate(session, message = "Project source changed. Restart to play the updated dialogue.") {
+    clearTimeout(session.refreshTimer);
     session.stale = true;
     session.serial++;
     session.token?.cancel();
@@ -19,7 +20,29 @@ function registerDialoguePlaytest(getClient) {
   function changed(uri) {
     const folder = vscode.workspace.getWorkspaceFolder(uri)?.uri.toString();
     for (const session of sessions) {
-      if (folder && folder === session.workspace) invalidate(session);
+      if (folder && folder === session.workspace && session.input && !session.stale) {
+        clearTimeout(session.refreshTimer);
+        session.refreshTimer = setTimeout(() => checkInputs(session), 250);
+      }
+    }
+  }
+  async function checkInputs(session) {
+    const client = getClient();
+    const revision = session.revision;
+    const serial = session.serial;
+    if (!client || !sessions.has(session) || session.stale || revision === undefined) return;
+    try {
+      const document = await vscode.workspace.openTextDocument(session.uri);
+      await client.sendRequest("tua/dialoguePlaytest", {
+        textDocument: { uri: session.uri.toString() },
+        documentVersion: document.version,
+        analysisRevision: revision,
+        describe: true,
+      });
+    } catch (error) {
+      if (sessions.has(session) && client === getClient() && session.revision === revision && session.serial === serial && !session.stale) {
+        invalidate(session, "Project source changed. Restart to play the updated dialogue.");
+      }
     }
   }
   async function request(session, params) {
@@ -47,6 +70,7 @@ function registerDialoguePlaytest(getClient) {
   }
 
   async function describe(session) {
+    clearTimeout(session.refreshTimer);
     session.stale = false;
     session.input = undefined; session.result = undefined; session.revision = undefined;
     const result = await request(session,{describe:true});
@@ -107,6 +131,7 @@ function registerDialoguePlaytest(getClient) {
     });
     panel.onDidDispose(()=>{
       sessions.delete(session);
+      clearTimeout(session.refreshTimer);
       session.serial++;
       session.token?.cancel();
       session.token?.dispose();

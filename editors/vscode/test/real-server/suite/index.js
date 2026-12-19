@@ -27,6 +27,8 @@ async function run() {
   if (selectedSuite === "dialogue-project") return require("./dialogue-project").verifyDialogueProject(fixtures.mainPath);
   if (selectedSuite === "dialogue-graph-edit") return require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
   if (selectedSuite === "dialogue-setup") return require("./dialogue-setup").verifyDialogueSetup(fixtures.mainPath);
+  if (selectedSuite === "dialogue-authoring") return verifyDialogueAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-reader") return verifyDialoguePreview(fixtures.mainPath);
   if (selectedSuite === "shader-stages") return require("./shader-stages")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-rewire") return require("./shader-rewire")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-organization") return require("./shader-organization")(fixtures, require("./shader-graph"));
@@ -44,12 +46,11 @@ async function run() {
     await verifySourceFormatting(fixtures.mainPath);
   }
   if (selectedSuite === "source-formatting") return;
-  if (selectedSuite !== "intelligence") {
+  if (selectedSuite === "dialogue-preview" || selectedSuite === "dialogue-formatting") {
     await verifyDialogueFormatting(fixtures.mainPath);
     if (selectedSuite === "dialogue-formatting") return;
     await verifyDialogueAuthoring(fixtures.mainPath);
     await verifyDialoguePreview(fixtures.mainPath);
-    if (selectedSuite === "all") await require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
     if (selectedSuite === "dialogue-preview") return;
   }
   await testHoverActionAvailability(fixtures);

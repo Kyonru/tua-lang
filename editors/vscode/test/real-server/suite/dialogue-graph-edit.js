@@ -29,11 +29,15 @@ async function verifyDialogueGraphEdit(mainPath) {
       return await evalView(predicate);
     } catch { return false; }
   }, label, 15000);
-  const visibleNodes = () => wait('document.querySelectorAll(".dialogue-node").length >= 2', "dialogue graph cards");
   const openTools = async () => {
-    await wait('!!document.getElementById("view-flow")', "valid dialogue preview");
-    await click("#view-flow");
-    await visibleNodes();
+    // A changed source can replace the webview's execution context. Select
+    // Flow in the currently displayed document while waiting for its cards.
+    await wait(`(() => {
+      const flow = document.getElementById("view-flow");
+      if (flow && document.getElementById("flow-pane")?.hidden) flow.click();
+      return document.querySelectorAll(".dialogue-node").length >= 2 &&
+        document.querySelector(".workspace-header")?.dataset.documentVersion === ${JSON.stringify(String(document.version))};
+    })()`, "dialogue graph cards");
     await evalView('if (document.getElementById("dialogue-graph-tools").hidden) document.getElementById("graph-toggle-tools").click()');
   };
   async function proposal(kind, fields) {
@@ -117,10 +121,15 @@ async function verifyDialogueGraphEdit(mainPath) {
     await waitFor(() => document.getText() === added, "normal document redo");
     await openTools();
     await click('[data-graph-tab="character"]');
+    await set("#section-picker", "0");
+    await wait('!document.getElementById("graph-character-tools").hidden && !document.getElementById("graph-apply-character-color").disabled && document.getElementById("graph-character").value === "Cast.Guide"', "editable character color control");
     await set("#graph-character-color", "#3478bc");
     await click("#graph-apply-character-color");
     const cast = await vscode.workspace.openTextDocument(castPath);
-    await waitFor(() => cast.getText().includes("#3478bc"), "character color source edit");
+    await waitFor(() => cast.getText().includes("#3478bc"), "character color source edit").catch(async error => {
+      context = await webview.browser.documentContext("Dialogue Preview");
+      throw new Error(error.message + ": " + await evalView('document.getElementById("graph-character-status")?.textContent'));
+    });
     await wait('document.querySelector(".node-excerpt strong")?.style.getPropertyValue("--speaker-accent") === "#3478bc"', "color refreshed on graph");
     const colorTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const colorPage = await BrowserSession.connect(colorTargets.find(target => target.type === "page").webSocketDebuggerUrl);

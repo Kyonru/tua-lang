@@ -2,6 +2,7 @@
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const { execFile } = require("node:child_process");
 const vscode = require("vscode");
@@ -118,8 +119,13 @@ function spellingPaths(root) {
 async function configureSpelling(project, values, locales) {
   const root = path.dirname(project.file);
   const { fragment, vocabulary } = spellingPaths(root);
-  const config = spellingConfig(values, locales);
   const existing = await findSpellConfig(root, project.folder.uri.fsPath);
+  const workspaceImport = existing?.directory === root && !existing.json;
+  const projectRelative = path.relative(project.folder.uri.fsPath, root).replaceAll("\\", "/");
+  const scopedDictionary = workspaceImport
+    ? "tua-dialogue-words" + (projectRelative ? "-" + crypto.createHash("sha256").update(projectRelative).digest("hex").slice(0, 12) : "")
+    : undefined;
+  const config = spellingConfig(values, locales, scopedDictionary);
   for (const file of [fragment, vocabulary]) await confined(project.folder.uri.fsPath, file);
   const document = await readDocument(fragment);
   const before = document?.getText();
@@ -127,22 +133,25 @@ async function configureSpelling(project, values, locales) {
   if (document) await replaceDocument(document, before, text);
   else await writeNew(fragment, text);
   if (!await exists(vocabulary)) await writeNew(vocabulary, "");
-  if (existing?.directory === root && !existing.json) {
+  if (workspaceImport) {
     const settings = vscode.workspace.getConfiguration("cSpell", project.folder.uri);
+    const portableImport = "${workspaceFolder}/" + path.relative(project.folder.uri.fsPath, fragment).replaceAll("\\", "/");
     if (vscode.extensions.getExtension(SPELL_CHECKER)) {
       const target = vscode.workspace.workspaceFile || (vscode.workspace.workspaceFolders?.length || 0) > 1
         ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace;
-      const current = settings.get("import", []);
+      const inspected = settings.inspect("import");
+      const current = (target === vscode.ConfigurationTarget.WorkspaceFolder ? inspected?.workspaceFolderValue : inspected?.workspaceValue) || [];
       const imports = typeof current === "string" ? [current] : current;
       if (!Array.isArray(imports)) throw new Error("Review the existing cSpell.import setting.");
-      if (!imports.includes(fragment)) await settings.update("import", [...imports, fragment], target);
+      const next = [...new Set([...imports.filter(item => item !== fragment), portableImport])];
+      if (JSON.stringify(next) !== JSON.stringify(imports)) await settings.update("import", next, target);
     } else {
       // VS Code only registers cSpell settings after the companion is installed.
       const file = path.join(project.folder.uri.fsPath, ".vscode/settings.json");
       await confined(project.folder.uri.fsPath, file);
       const settingsDocument = await readDocument(file);
       const before = settingsDocument?.getText() || "{}\n";
-      const after = addImport(before, fragment, "cSpell.import");
+      const after = addImport(before, portableImport, "cSpell.import", fragment);
       if (settingsDocument) await replaceDocument(settingsDocument, before, after);
       else await writeNew(file, after);
     }
@@ -188,7 +197,12 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
       snapshot = { text, exists: !!document, values };
       const fragment = await readDocument(spellingPaths(path.dirname(project.file)).fragment);
       let locales = values.i18n.default_locale;
-      try { locales = JSON.parse(fragment?.getText() || "{}").languageSettings?.find(item => item.languageId === "tdialogue")?.language || locales; }
+      try {
+        const spelling = JSON.parse(fragment?.getText() || "{}");
+        locales = spelling.languageSettings?.find(item => item.languageId === "tdialogue")?.language
+          || spelling.overrides?.find(item => typeof item.filename === "string" && item.filename.endsWith("*.tdialogue"))?.language
+          || locales;
+      }
       catch { /* The author can repair a malformed CSpell fragment. */ }
       await post({ model: {
         path: project.file, label: path.join(project.folder.name, path.relative(project.folder.uri.fsPath, project.file)), exists: !!document, values, explicitFields, locales,

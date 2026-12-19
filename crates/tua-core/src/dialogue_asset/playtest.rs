@@ -21,6 +21,7 @@ const MAX_SCRIPT: usize = 4 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PlaytestCatalog {
+    pub enabled: bool,
     pub default_locale: String,
     pub fallback_locale: String,
     pub locales: Vec<String>,
@@ -31,6 +32,7 @@ pub(crate) struct PlaytestCatalog {
 impl Default for PlaytestCatalog {
     fn default() -> Self {
         Self {
+            enabled: false,
             default_locale: "en".into(),
             fallback_locale: "en".into(),
             locales: vec!["en".into()],
@@ -95,6 +97,7 @@ pub struct PlaytestLocation {
 
 pub struct PlaytestPlan {
     pub description: PlaytestDescription,
+    pub input_revision: u64,
     prelude: String,
     fields: Vec<LuauDialogueField>,
     nodes: BTreeMap<String, PlaytestLocation>,
@@ -584,12 +587,25 @@ impl PlaytestPlan {
         };
         Ok(Self {
             description,
+            input_revision: 0,
             prelude,
             fields,
             nodes,
             texts,
             colors,
         })
+    }
+
+    /// The editor returns this content identity through JSON and JavaScript.
+    /// Limit it to exactly representable integers, independent of VFS overlay
+    /// versions and global analysis generations.
+    pub(crate) fn with_input_revision(mut self, inputs: impl std::hash::Hash) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.prelude.hash(&mut hash);
+        inputs.hash(&mut hash);
+        self.input_revision = hash.finish() & ((1u64 << 53) - 1);
+        self
     }
 
     pub fn run(

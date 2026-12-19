@@ -1,6 +1,9 @@
 "use strict";
 
 const { ZipFile } = require("yazl");
+const MAX_INTERCHANGE_BYTES = 8 * 1024 * 1024;
+const MAX_TRANSLATION_BYTES = 2 * 1024 * 1024;
+const MAX_TRANSLATION_CHANGES = 2048;
 
 const FORMATS = [
   { label: "Recording sheet (CSV)", format: "csv", extension: "csv" },
@@ -87,11 +90,15 @@ function interchange(production, associations = {}) {
       voiceAsset: voice?.cue === row.voice?.cue ? voice?.path || null : null,
       editable: !!cell.editable, expected: cell.exact ?? null, translation: cell.exact ?? null, fallback: cell.value ?? null };
   }));
-  return Buffer.from(JSON.stringify({ schemaVersion: 1, kind: "tua-dialogue-localization", entries }, null, 2) + "\n", "utf8");
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, kind: "tua-dialogue-localization", entries }, null, 2) + "\n", "utf8");
+  if (bytes.length > MAX_INTERCHANGE_BYTES) {
+    throw new Error("Interchange export exceeds 8 MiB. Select one dialogue file or locale and export them separately.");
+  }
+  return bytes;
 }
 
 function importChanges(input) {
-  if (input.length > 8 * 1024 * 1024) throw new Error("Interchange file exceeds 8 MiB.");
+  if (Buffer.byteLength(input, "utf8") > MAX_INTERCHANGE_BYTES) throw new Error("Interchange file exceeds 8 MiB.");
   const model = JSON.parse(input);
   if (model.schemaVersion !== 1 || model.kind !== "tua-dialogue-localization" || !Array.isArray(model.entries)) throw new Error("Select a Tua dialogue localization interchange file.");
   const changes = [];
@@ -106,7 +113,10 @@ function importChanges(input) {
     if (!entry.editable || entry.translation === null) throw new Error(`Cannot replace a dynamic or remove an existing translation: ${entry.id}`);
     changes.push({ key: entry.id, locale: entry.locale, expectedSource: entry.source, expected: entry.expected, value: entry.translation });
   }
-  if (changes.length > 2048) throw new Error("Import exceeds 2,048 changed translations; split the interchange file.");
+  if (changes.length > MAX_TRANSLATION_CHANGES) throw new Error("Import exceeds 2,048 changed translations; split the interchange file.");
+  if (Buffer.byteLength(JSON.stringify(changes), "utf8") > MAX_TRANSLATION_BYTES) {
+    throw new Error("Import exceeds 2 MiB of changed translations; split the interchange file.");
+  }
   return changes;
 }
 

@@ -186,8 +186,19 @@ async function verifyDialogueSetup(mainPath) {
     const imports = spelling
       ? vscode.workspace.getConfiguration("cSpell", vscode.Uri.file(root)).inspect("import").workspaceValue
       : parse(fs.readFileSync(path.join(root, ".vscode/settings.json"), "utf8"))["cSpell.import"];
-    assert(imports.some(value => value.endsWith("tua-dialogue.cspell.json")));
+    assert(imports.includes("${workspaceFolder}/.vscode/tua-dialogue.cspell.json"), JSON.stringify(imports));
     assert.equal(fs.readFileSync(path.join(root, "cspell.yaml"), "utf8"), "version: '0.2'\nwords: [harborfolk]\n");
+    if (spelling) {
+      const freshScript = path.join(root, "src", "portable-spelling.tdialogue");
+      fs.writeFileSync(freshScript, "@dialogue 1\n[zzqsection]\n// @id zzqidentity\n: Hello zzqprose harborfolk. (end)\n");
+      const document = await vscode.workspace.openTextDocument(freshScript);
+      await vscode.window.showTextDocument(document);
+      await waitFor(() => {
+        const problems = vscode.languages.getDiagnostics(document.uri).filter(issue => /spell/i.test(issue.source || ""));
+        return problems.some(issue => issue.message.includes("zzqprose")) &&
+          !problems.some(issue => /zzqsection|zzqidentity|harborfolk/.test(issue.message));
+      }, "portable CSpell import checks prose and retains YAML vocabulary", 30000);
+    }
   } finally {
     fresh.browser.dispose();
   }

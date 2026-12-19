@@ -57,6 +57,11 @@ async function main() {
       fs.mkdirSync(directory, { recursive: true });
       fs.cpSync(path.resolve(companion), path.join(directory, path.basename(companion)), { recursive: true });
     }
+    // Expose the editor overflow menu to the browser test on hosts that
+    // otherwise use a native OS context menu.
+    const userSettings = path.join(tempRoot, "user-data", "User");
+    fs.mkdirSync(userSettings, { recursive: true });
+    fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({ "window.menuStyle": "custom" }));
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
@@ -442,7 +447,25 @@ end
   };
 }
 
-main().catch((error) => {
+async function runSuites() {
+  const selection = process.env.TUA_REAL_SERVER_SUITE || "all";
+  const suites = selection === "all"
+    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
+    : [selection];
+  const failures = [];
+  for (const suite of suites) {
+    process.env.TUA_REAL_SERVER_SUITE = suite;
+    try {
+      await main();
+    } catch (error) {
+      failures.push(new Error(`${suite}: ${error.message}`, { cause: error }));
+      console.error(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "Native extension suites failed");
+}
+
+runSuites().catch((error) => {
   console.error(error);
   process.exit(1);
 });

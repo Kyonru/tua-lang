@@ -49,7 +49,7 @@ function fixture(sendRequest) {
       tabGroups: { all: [] },
       activeTextEditor: { document },
       createWebviewPanel() {
-        panel = { visible: true, webview: { cspSource: "test", onDidReceiveMessage(handler) { panel.receive = handler; } }, onDidDispose(handler) { panel.dispose = handler; }, onDidChangeViewState(handler) { panel.reveal = handler; } };
+        panel = { visible: true, webview: { cspSource: "test", postMessage() { return Promise.resolve(true); }, onDidReceiveMessage(handler) { panel.receive = handler; } }, onDidDispose(handler) { panel.dispose = handler; }, onDidChangeViewState(handler) { panel.reveal = handler; } };
         return panel;
       },
     },
@@ -252,10 +252,12 @@ test("disk events ignore unrelated files and preserve dirty buffer authority", a
   assert.equal(calls, 1);
   assert.match(f.panel().webview.html, /Hello %/);
   f.document.isDirty = false;
+  const prior = f.panel().webview.html;
   f.disk("change");
-  assert.doesNotMatch(f.panel().webview.html, /Hello %/);
+  assert.equal(f.panel().webview.html, prior, "keep the active Reader/Flow document during refresh");
   await new Promise(resolve => setTimeout(resolve, 220));
   assert.equal(calls, 2);
+  assert.equal(f.panel().webview.html, prior, "an equal preview must not replace the webview");
   f.panel().dispose();
 });
 

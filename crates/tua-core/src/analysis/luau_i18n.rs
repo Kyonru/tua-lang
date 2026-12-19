@@ -136,6 +136,14 @@ impl LuauI18nCatalog {
                 unavailable.insert(key.clone());
                 continue;
             }
+            if self
+                .config
+                .catalogs
+                .iter()
+                .any(|catalog| self.index.ambiguous_translation(key, &catalog.locale))
+            {
+                unavailable.insert(key.clone());
+            }
             if let Some(locales) = self.index.entries.get(key) {
                 for (locale, entry) in locales {
                     let value = match &entry.value {
@@ -154,6 +162,7 @@ impl LuauI18nCatalog {
             }
         }
         crate::dialogue_asset::playtest::PlaytestCatalog {
+            enabled: true,
             default_locale: self.config.default_locale.clone(),
             fallback_locale: self.config.fallback_locale.clone(),
             locales: self
@@ -299,6 +308,11 @@ impl LuauI18nCatalog {
                 .iter()
                 .find(|catalog| catalog.locale == *locale)
                 .ok_or_else(|| format!("Unknown locale: {locale}"))?;
+            if self.index.ambiguous_translation(key, locale) {
+                return Err(format!(
+                    "Computed or ambiguous catalog namespace: {key} ({locale})"
+                ));
+            }
             let entries = self
                 .index
                 .entries
@@ -425,6 +439,9 @@ impl LuauI18nCatalog {
             .entries
             .get(key)
             .and_then(|entries| entries.get(locale));
+        if self.index.ambiguous_translation(key, locale) {
+            return serde_json::json!({"exact":null,"value":null,"resolvedLocale":null,"dynamic":true,"editable":false});
+        }
         let resolved = self
             .index
             .resolved_entry(key, locale, &self.config.fallback_locale);
@@ -432,7 +449,7 @@ impl LuauI18nCatalog {
             "value":resolved.and_then(|entry| crate::TranslationValue::from_catalog(&entry.value)),
             "resolvedLocale":resolved.map(|entry| &entry.locale),
             "dynamic":resolved.is_some_and(|entry| crate::TranslationValue::from_catalog(&entry.value).is_none()),
-            "editable":!self.index.duplicate_keys.contains(key) && exact.is_none_or(|entry| crate::TranslationValue::from_catalog(&entry.value).is_some())})
+            "editable":self.index.editable_translation(key, locale)})
     }
 
     pub(crate) fn entry(&self, key: &str, selected: Option<&str>) -> Option<&CatalogEntry> {
@@ -749,6 +766,11 @@ impl LuauI18nCatalog {
     fn renameable(&self, key: &str) -> bool {
         self.index.entries.contains_key(key)
             && !self.index.duplicate_keys.contains(key)
+            && !self
+                .config
+                .catalogs
+                .iter()
+                .any(|catalog| self.index.ambiguous_translation(key, &catalog.locale))
             && !self.invalid_dialogue
             && self.dialogue_id_counts.get(key).copied().unwrap_or(0) <= 1
     }
@@ -811,10 +833,7 @@ impl LuauI18nCatalog {
         if !self.renameable(key) || !crate::is_valid_rename_identifier(new_leaf) {
             return None;
         }
-        let new_key = key.rsplit_once('.').map_or_else(
-            || new_leaf.to_owned(),
-            |(parent, _)| format!("{parent}.{new_leaf}"),
-        );
+        let new_key = Self::renamed_key(key, new_leaf);
         if new_key != key && self.index.entries.contains_key(&new_key) {
             return None;
         }
@@ -887,13 +906,80 @@ impl LuauI18nCatalog {
         Some(crate::RenameEdit { edits })
     }
 
+    fn renamed_key(key: &str, leaf: &str) -> String {
+        key.rsplit_once('.')
+            .map_or_else(|| leaf.to_owned(), |(parent, _)| format!("{parent}.{leaf}"))
+    }
+
+    /// The editor metadata is keyed by the same authored dialogue identity as
+    /// the catalog and source refactoring. Preserve unrelated metadata.
+    pub fn rename_dialogue_metadata(
+        &self,
+        key: &str,
+        new_leaf: &str,
+        source: &str,
+    ) -> Result<Option<String>, String> {
+        if !self.index.dialogue_sources.contains_key(key) {
+            return Ok(None);
+        }
+        let new_key = Self::renamed_key(key, new_leaf);
+        if new_key == key {
+            return Ok(None);
+        }
+        let mut metadata: serde_json::Value = serde_json::from_str(source)
+            .map_err(|error| format!("Invalid dialogue-localization.json: {error}"))?;
+        if metadata
+            .get("schemaVersion")
+            .and_then(serde_json::Value::as_u64)
+            != Some(1)
+        {
+            return Err("Invalid dialogue-localization.json schema".into());
+        }
+        let mut changed = false;
+        for name in ["associations", "reviewed"] {
+            let Some(value) = metadata.get_mut(name) else {
+                if name == "reviewed" {
+                    continue;
+                }
+                return Err("Missing dialogue localization associations".into());
+            };
+            let records = value
+                .as_object_mut()
+                .ok_or("Invalid dialogue localization records")?;
+            if records.contains_key(&new_key) {
+                return Err(format!(
+                    "Dialogue localization metadata already contains '{new_key}'"
+                ));
+            }
+            if let Some(record) = records.remove(key) {
+                records.insert(new_key.clone(), record);
+                changed = true;
+            }
+        }
+        if changed {
+            Ok(Some(
+                serde_json::to_string_pretty(&metadata).map_err(|error| error.to_string())? + "\n",
+            ))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn has_dialogue_source(&self, key: &str) -> bool {
+        self.index.dialogue_sources.contains_key(key)
+    }
+
     pub fn missing_key_edit(
         &self,
         snapshot: &VfsSnapshot,
         source_root: &Path,
         key: &str,
     ) -> Option<crate::TextEdit> {
-        if self.index.entries.contains_key(key) {
+        if self.index.entries.contains_key(key)
+            || self
+                .index
+                .ambiguous_translation(key, &self.config.fallback_locale)
+        {
             return None;
         }
         let catalog = self
@@ -1108,6 +1194,9 @@ impl LuauI18nCatalogCache {
             index
                 .duplicate_keys
                 .extend(file.index.duplicate_keys.iter().cloned());
+            index
+                .ambiguous_namespaces
+                .extend(file.index.ambiguous_namespaces.clone());
         }
         let mut dialogue_id_counts = BTreeMap::new();
         let mut invalid_dialogue = false;

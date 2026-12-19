@@ -817,6 +817,44 @@ fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
 }
 
 #[test]
+fn dialogue_playtest_keeps_authored_text_and_ignores_unchanged_overlay_openings() {
+    let project = TempProject::new("dialogue-playtest-input-identity");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = "@dialogue 1\n[start]\n// @id plain.first\n: %%{literal}\n// @id plain.second\n: Bye (end)\n";
+    let other = "@dialogue 1\n[start]\n// @id other.line\n: Other (end)\n";
+    project.write("src/scene.tdialogue", source);
+    project.write("src/other.tdialogue", other);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let other_uri = project.uri_for("src/other.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    let request = |id, version, steps: Value| json!({"jsonrpc":"2.0","id":id,"method":"tua/dialoguePlaytest","params":{"textDocument":{"uri":uri},"documentVersion":version,"input":{"mock":"{}","steps":steps}}});
+    server.send(request(2, 1, json!([])));
+    let start = response_with_id(server.output(), 2)["result"].clone();
+    assert_eq!(
+        start["playtest"]["snapshot"]["node"]["text"], "%%{literal}",
+        "{start}"
+    );
+    let revision = start["analysisRevision"].clone();
+    server.send(did_open(&other_uri, other));
+    let mut next = request(3, 1, json!([{"kind":"advance"}]));
+    next["params"]["analysisRevision"] = revision.clone();
+    server.send(next);
+    let state = response_with_id(server.output(), 3)["result"].clone();
+    assert_eq!(
+        state["playtest"]["snapshot"]["node"]["text"], "Bye",
+        "{state}"
+    );
+    assert_eq!(state["analysisRevision"], revision);
+    server.send(did_change(&uri, &source.replace("Bye", "Goodbye"), 2));
+    let mut stale = request(4, 2, json!([{"kind":"advance"}]));
+    stale["params"]["analysisRevision"] = revision;
+    server.send(stale);
+    assert!(response_with_id(server.output(), 4)["error"].is_object());
+}
+
+#[test]
 fn dialogue_playtest_follows_linked_documents_and_source_locations() {
     let project = TempProject::new("dialogue-playtest-linked");
     project.write("tua.toml", "source = 'src'\n");

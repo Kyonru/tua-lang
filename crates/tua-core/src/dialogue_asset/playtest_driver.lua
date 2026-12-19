@@ -89,11 +89,13 @@ end
 local options = {
   locale = input.locale,
   args = input.args or {},
-  resolve = I18n.dialogue,
-  resolveTemplate = I18n.dialogueTemplate,
   history = { capacity = 128, maxBytes = 65536 },
   transitionBudget = 256,
 }
+if plan.catalog.enabled then
+  options.resolve = I18n.dialogue
+  options.resolveTemplate = I18n.dialogueTemplate
+end
 if actions then options.handlers = handlers end
 local player
 if context then

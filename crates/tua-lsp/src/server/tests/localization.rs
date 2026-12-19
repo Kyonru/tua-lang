@@ -297,6 +297,8 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     project.write("src/main.tua", "return I18n.t('shop.hello')");
     let source = "@dialogue 1\n[start]\n// @id shop.hello\n: é🦆 Hello (end)\n";
     project.write("src/scene.tdialogue", source);
+    let metadata = json!({"schemaVersion":1,"associations":{"shop.hello":{"en":{"cue":"guide.hello","path":"src/guide.wav"}}},"reviewed":{"shop.hello":{"en":"Hello"}}});
+    project.write("dialogue-localization.json", &metadata.to_string());
     project.write("src/other/tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
     project.write("src/other/src/en.lua", catalog);
     let other_source = source.replace(" (end)", "") + "// @id shop.welcome\n: Nested (end)\n";
@@ -319,8 +321,39 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     assert_eq!(prepared["range"]["end"], json!({"line":2,"character":17}));
     server.send(rename_request(3, &uri, source, "shop.hello", 6, "welcome"));
     let edits = &response_with_id(server.output(), 3)["result"]["changes"];
-    assert_eq!(edits.as_object().unwrap().len(), 3);
+    assert_eq!(edits.as_object().unwrap().len(), 4);
     assert_eq!(edits[&uri][0]["newText"], "shop.welcome");
+    let metadata_uri = project.uri_for("dialogue-localization.json");
+    let renamed: Value =
+        serde_json::from_str(edits[&metadata_uri][0]["newText"].as_str().unwrap()).unwrap();
+    assert_eq!(renamed["reviewed"]["shop.welcome"]["en"], "Hello");
+    assert_eq!(
+        renamed["associations"]["shop.welcome"]["en"]["cue"],
+        "guide.hello"
+    );
+    assert!(renamed["associations"].get("shop.hello").is_none());
+    let mut dirty = metadata.clone();
+    dirty["reviewed"]["shop.hello"]["en"] = json!("Unsaved review");
+    let mut overlay = rename_request(6, &uri, source, "shop.hello", 6, "welcome");
+    overlay["params"]["dialogueMetadata"] =
+        json!({"uri":metadata_uri,"version":4,"source":dirty.to_string()});
+    server.send(overlay.clone());
+    let changes = response_with_id(server.output(), 6)["result"]["documentChanges"]
+        .as_array()
+        .unwrap();
+    let metadata_edit = changes
+        .iter()
+        .find(|change| change["textDocument"]["uri"] == metadata_uri)
+        .unwrap();
+    assert_eq!(metadata_edit["textDocument"]["version"], 4);
+    let renamed: Value =
+        serde_json::from_str(metadata_edit["edits"][0]["newText"].as_str().unwrap()).unwrap();
+    assert_eq!(renamed["reviewed"]["shop.welcome"]["en"], "Unsaved review");
+    dirty["reviewed"]["shop.welcome"] = json!({"en":"Conflict"});
+    overlay["id"] = json!(7);
+    overlay["params"]["dialogueMetadata"]["source"] = json!(dirty.to_string());
+    server.send(overlay);
+    assert!(response_with_id(server.output(), 7)["error"].is_object());
     server.send(references_request(4, &uri, source, "shop.hello", 6, true));
     assert_eq!(
         response_with_id(server.output(), 4)["result"]
@@ -338,6 +371,53 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     ));
     server.send(rename_request(5, &uri, source, "shop.hello", 6, "welcome"));
     assert!(response_with_id(server.output(), 5)["result"].is_null());
+}
+
+#[test]
+fn localization_computed_namespaces_are_read_only_in_catalog_and_exports() {
+    let project = TempProject::new("computed-catalog");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
+    let source = "@dialogue 1\n[start]\n// @id nested.hello\n: Hello\n// @id nested.missing\n: Missing\n// @id safe\n: Safe (end)\n";
+    project.write("src/scene.tdialogue", source);
+    project.write("src/en.lua", "local key = 'hello'\nreturn { en = { nested = { hello = 'Old', [key] = 'Actual' }, safe = 'Safe' } }\n");
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(
+        json!({"jsonrpc":"2.0","id":2,"method":"tua/localizationCatalog","params":{"uri":uri}}),
+    );
+    let result = response_with_id(server.output(), 2)["result"].clone();
+    let rows = result["rows"].as_array().unwrap();
+    for key in ["nested.hello", "nested.missing"] {
+        let cell = &rows.iter().find(|row| row["key"] == key).unwrap()["cells"][0];
+        assert_eq!(cell["editable"], false, "{cell}");
+        assert_eq!(cell["status"], "dynamic");
+        assert!(cell["exact"].is_null());
+    }
+    assert_eq!(
+        rows.iter().find(|row| row["key"] == "safe").unwrap()["cells"][0]["editable"],
+        true
+    );
+    server.send(json!({"jsonrpc":"2.0","id":3,"method":"tua/localizationEdit","params":{"uri":uri,"changes":[{"key":"nested.hello","locale":"en","expectedSource":"Hello","expected":"Old","value":"New"}]}}));
+    assert!(response_with_id(server.output(), 3)["error"].is_object());
+    server.send(json!({"jsonrpc":"2.0","id":4,"method":"tua/dialogueProduction","params":{"uri":uri,"locale":"en"}}));
+    let production = response_with_id(server.output(), 4)["result"]["production"].clone();
+    let row = production["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "nested.hello")
+        .unwrap();
+    assert_eq!(row["translations"]["en"]["dynamic"], true);
+    assert_eq!(row["translations"]["en"]["editable"], false);
+    server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/localizationEdit","params":{"uri":uri,"changes":[{"key":"safe","locale":"en","expectedSource":"Safe","expected":"Safe","value":"Updated"}]}}));
+    assert!(
+        response_with_id(server.output(), 5)["result"]["files"][0]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("Updated")
+    );
 }
 
 #[test]

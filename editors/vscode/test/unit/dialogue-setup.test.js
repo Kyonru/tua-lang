@@ -36,6 +36,12 @@ test("dialogue spelling covers prose, choices and reasons, excluding dialogue sy
   assert.deepEqual('return { fr = { hello = "Bonjour", bye = [=[Au revoir]=] } }'.match(regex(catalog.includeRegExpList[0])), ['"Bonjour"', "[=[Au revoir]=]"]);
   assert.equal(spellingConfig(values, "fr").languageSettings[0].language, "fr");
   assert.throws(() => localesFrom(""), /locales/);
+  const scoped = spellingConfig(values, "es", "tua-dialogue-words-project");
+  assert.equal(scoped.languageSettings[0].language, undefined);
+  assert.equal(scoped.languageSettings[0].dictionaries, undefined);
+  assert.equal(scoped.overrides[0].filename, "src/**/*.tdialogue");
+  assert.equal(scoped.overrides[0].language, "es");
+  assert.deepEqual(scoped.overrides[0].dictionaries, ["tua-dialogue-words-project"]);
 });
 
 test("CSpell imports preserve JSONC comments, words and custom dictionaries", () => {
@@ -46,6 +52,10 @@ test("CSpell imports preserve JSONC comments, words and custom dictionaries", ()
   assert.deepEqual(parse(imported).dictionaryDefinitions, [{ name: "story", path: "words.txt" }]);
   assert.deepEqual(parse(imported).import, ["./shared.json", ".vscode/tua-dialogue.cspell.json"]);
   assert.equal(addImport(imported, ".vscode/tua-dialogue.cspell.json"), imported);
+  const settings = '{ "cSpell.import": ["/old/project/.vscode/tua-dialogue.cspell.json", "./shared.json"] }';
+  assert.deepEqual(parse(addImport(settings, "${workspaceFolder}/.vscode/tua-dialogue.cspell.json",
+    "cSpell.import", "/old/project/.vscode/tua-dialogue.cspell.json"))["cSpell.import"],
+  ["./shared.json", "${workspaceFolder}/.vscode/tua-dialogue.cspell.json"]);
   assert.throws(() => addImport("{invalid", "new.json"), /Repair/);
 });
 

@@ -61,3 +61,17 @@ test("production graph files retain authored routes, including return paths", as
   assert.match(svg, /Return/);
   assert.equal(svg, graphSvg(production));
 });
+
+test("interchange exports fit the import byte limit and changed batches fit the server limit", async () => {
+  const locales = Array.from({ length: 64 }, (_, index) => `en-${String(index).padStart(3, "0")}`);
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    id: `scene.line${index}`, source: "é".repeat(600), path: "scene.tdialogue", line: index + 1,
+    translations: Object.fromEntries(locales.map(locale => [locale, { editable: true, exact: null, value: null }])),
+  }));
+  await assert.rejects(exportBytes("json", { locales, rows }), /Select one dialogue file or locale/);
+  const exportFile = await exportBytes("json", { locales: [locales[0]], rows });
+  assert.deepEqual(importChanges(exportFile.toString("utf8")), []);
+  const imported = JSON.parse(exportFile);
+  for (const entry of imported.entries) entry.translation = "é".repeat(11000);
+  assert.throws(() => importChanges(JSON.stringify(imported)), /2 MiB of changed translations/);
+});
