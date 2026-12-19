@@ -59,7 +59,8 @@ Cast.Captain: All aboard! (end)
 `src/dialogue/characters.tua`, use `@characters Cast "dialogue.characters"`.
 
 In the updated extension, typing `Cast.` at a speaker position suggests character
-exports. Hover shows their types and comments; go-to-definition opens the typed
+exports. Hover shows their types and declaration details, including literal
+display names and portrait IDs when available; go-to-definition opens the typed
 module. These features also work with unsaved character edits.
 
 ### Read character metadata in your renderer

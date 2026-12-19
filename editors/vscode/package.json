@@ -2494,6 +2494,10 @@
       {
         "language": "tua",
         "path": "./snippets/tua.code-snippets"
+      },
+      {
+        "language": "tdialogue",
+        "path": "./snippets/tdialogue.code-snippets"
       }
     ],
     "iconThemes": [

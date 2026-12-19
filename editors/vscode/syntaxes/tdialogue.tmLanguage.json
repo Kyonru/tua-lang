@@ -3,11 +3,255 @@
   "scopeName": "text.tdialogue",
   "patterns": [
     {
-      "name": "comment.line.double-slash.tdialogue",
-      "match": "^\\s*//.*$"
+      "include": "#structure"
     },
     {
-      "begin": "^\\s*(@(?:dialogue|text|document|entry|context|bind|branch|visible|enabled|reason|fallback|character|characters|actions|action|events|emit|event|voice|speech|wait|timing|expression))\\b",
+      "include": "#rich-mode"
+    },
+    {
+      "include": "#plain-utterance"
+    },
+    {
+      "include": "#plain-choice"
+    },
+    {
+      "include": "#plain-reason"
+    },
+    {
+      "include": "#directives"
+    }
+  ],
+  "repository": {
+    "structure": {
+      "patterns": [
+        {
+          "match": "^\\s*(//)\\s*(@id)\\s+([A-Za-z_][A-Za-z_0-9.-]*)\\s*$",
+          "name": "meta.text-identity.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.tdialogue"
+            },
+            "2": {
+              "name": "keyword.control.tdialogue"
+            },
+            "3": {
+              "name": "entity.name.label.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "^\\s*//.*$",
+          "name": "comment.line.double-slash.tdialogue"
+        },
+        {
+          "match": "^\\s*(\\[)([A-Za-z_][A-Za-z_0-9.-]*)(\\])\\s*$",
+          "name": "meta.section.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.section.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.label.tdialogue"
+            },
+            "3": {
+              "name": "punctuation.definition.section.tdialogue"
+            }
+          }
+        }
+      ]
+    },
+    "prose": {
+      "patterns": [
+        {
+          "match": "\\\\(?:\\(end\\)|.)",
+          "name": "constant.character.escape.tdialogue"
+        },
+        {
+          "match": "%%",
+          "name": "constant.character.escape.tdialogue"
+        },
+        {
+          "match": "(%\\{)([A-Za-z_][A-Za-z_0-9]*)(\\})",
+          "name": "meta.placeholder.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.variable.tdialogue"
+            },
+            "2": {
+              "name": "variable.parameter.tdialogue"
+            },
+            "3": {
+              "name": "punctuation.definition.variable.tdialogue"
+            }
+          }
+        }
+      ]
+    },
+    "terminal": {
+      "match": "\\(end\\)\\s*$",
+      "name": "keyword.control.tdialogue"
+    },
+    "choice-target": {
+      "match": "(\\[)(target)(:)([A-Za-z_][A-Za-z_0-9.-]*)(\\])\\s*$",
+      "name": "meta.route.tdialogue",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.tag.tdialogue"
+        },
+        "2": {
+          "name": "entity.name.tag.tdialogue"
+        },
+        "3": {
+          "name": "punctuation.separator.tdialogue"
+        },
+        "4": {
+          "name": "entity.name.label.tdialogue"
+        },
+        "5": {
+          "name": "punctuation.definition.tag.tdialogue"
+        }
+      }
+    },
+    "style-marks": {
+      "patterns": [
+        {
+          "match": "(\\[/?)(em)(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "(\\[)(style)(=)([A-Za-z_][A-Za-z_0-9]*)(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "keyword.operator.assignment.tdialogue"
+            },
+            "4": {
+              "name": "string.unquoted.tdialogue"
+            },
+            "5": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "(\\[/)(style)(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        }
+      ]
+    },
+    "timing-marks": {
+      "patterns": [
+        {
+          "match": "(\\[)(speed|pause)(=)([-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?)(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "keyword.operator.assignment.tdialogue"
+            },
+            "4": {
+              "name": "constant.numeric.tdialogue"
+            },
+            "5": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "(\\[)(pronounce)(=)(\"(?:\\\\.|[^\"\\\\])*\")(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "keyword.operator.assignment.tdialogue"
+            },
+            "4": {
+              "name": "string.quoted.double.tdialogue"
+            },
+            "5": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "(\\[/)(speed|pronounce)(\\])",
+          "name": "meta.rich-text.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.tag.tdialogue"
+            },
+            "3": {
+              "name": "punctuation.definition.tag.tdialogue"
+            }
+          }
+        }
+      ]
+    },
+    "plain-utterance": {
+      "name": "meta.utterance.tdialogue",
+      "begin": "^\\s*([A-Za-z_][A-Za-z_0-9.-]*)?(:)(?: )?",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "variable.other.tdialogue"
+        },
+        "2": {
+          "name": "punctuation.separator.tdialogue"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#prose"
+        },
+        {
+          "include": "#terminal"
+        }
+      ]
+    },
+    "plain-choice": {
+      "name": "meta.choice.tdialogue",
+      "begin": "^\\s*(->)(?: )?",
       "end": "$",
       "beginCaptures": {
         "1": {
@@ -16,68 +260,404 @@
       },
       "patterns": [
         {
-          "name": "entity.name.tag.tdialogue",
-          "match": "\\[/?(?:em|style|speed|pause|pronounce)(?:=(?:\"(?:\\\\.|[^\"\\\\])*\"|[^\\]\\r\\n]*))?\\]"
+          "include": "#prose"
         },
         {
-          "name": "entity.name.tag.tdialogue",
-          "match": "\\[id:[A-Za-z_][A-Za-z_0-9.-]*\\]"
-        },
-        {
-          "name": "string.quoted.double.tdialogue",
-          "begin": "\"",
-          "end": "\"",
-          "patterns": [
-            {
-              "name": "constant.character.escape.tdialogue",
-              "match": "\\\\."
-            }
-          ]
-        },
-        {
-          "name": "keyword.operator.logical.tdialogue",
-          "match": "\\b(?:and|or|not)\\b|==|~=|!=|<=|>=|[<>]"
-        },
-        {
-          "name": "constant.language.tdialogue",
-          "match": "\\b(?:true|false|nil)\\b"
-        },
-        {
-          "name": "entity.name.type.tdialogue",
-          "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b"
-        },
-        {
-          "name": "constant.numeric.tdialogue",
-          "match": "\\b[0-9]+\\b"
+          "include": "#choice-target"
         }
       ]
     },
-    {
-      "name": "entity.name.section.tdialogue",
-      "match": "^\\s*\\[[A-Za-z_][\\w.-]*\\]\\s*$"
+    "plain-reason": {
+      "name": "meta.reason.tdialogue",
+      "begin": "^\\s*(@reason)\\b(?: )?",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.tdialogue"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#prose"
+        }
+      ]
     },
-    {
-      "match": "^\\s*([\\w.-]+)(:)",
-      "captures": {
+    "rich-utterance": {
+      "name": "meta.utterance.tdialogue",
+      "begin": "^\\s*([A-Za-z_][A-Za-z_0-9.-]*)?(:)(?: )?",
+      "end": "$",
+      "beginCaptures": {
         "1": {
           "name": "variable.other.tdialogue"
         },
         "2": {
           "name": "punctuation.separator.tdialogue"
         }
+      },
+      "patterns": [
+        {
+          "include": "#prose"
+        },
+        {
+          "include": "#terminal"
+        },
+        {
+          "include": "#style-marks"
+        },
+        {
+          "include": "#timing-marks"
+        }
+      ]
+    },
+    "rich-choice": {
+      "name": "meta.choice.tdialogue",
+      "begin": "^\\s*(->)(?: )?",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.tdialogue"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#prose"
+        },
+        {
+          "include": "#choice-target"
+        },
+        {
+          "include": "#style-marks"
+        }
+      ]
+    },
+    "rich-reason": {
+      "name": "meta.reason.tdialogue",
+      "begin": "^\\s*(@reason)\\b(?: )?",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.tdialogue"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#prose"
+        },
+        {
+          "include": "#style-marks"
+        }
+      ]
+    },
+    "rich-mode": {
+      "begin": "^\\s*(@text)\\s+(rich)\\s*$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.tdialogue"
+        },
+        "2": {
+          "name": "constant.language.tdialogue"
+        }
+      },
+      "end": "(?!)",
+      "patterns": [
+        {
+          "include": "#structure"
+        },
+        {
+          "include": "#rich-utterance"
+        },
+        {
+          "include": "#rich-choice"
+        },
+        {
+          "include": "#rich-reason"
+        },
+        {
+          "include": "#directives"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.tdialogue",
+      "begin": "\"",
+      "end": "\"|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.tdialogue"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.tdialogue"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.tdialogue"
+        }
+      ]
+    },
+    "number": {
+      "match": "(?<![A-Za-z_0-9.])[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?(?![A-Za-z_0-9.])",
+      "name": "constant.numeric.tdialogue"
+    },
+    "route-tag": {
+      "match": "(\\[)(target|else|success|failure|id)(:)([A-Za-z_][A-Za-z_0-9.-]*)(\\])",
+      "name": "meta.route.tdialogue",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.tag.tdialogue"
+        },
+        "2": {
+          "name": "entity.name.tag.tdialogue"
+        },
+        "3": {
+          "name": "punctuation.separator.tdialogue"
+        },
+        "4": {
+          "name": "entity.name.label.tdialogue"
+        },
+        "5": {
+          "name": "punctuation.definition.tag.tdialogue"
+        }
       }
     },
-    {
-      "name": "keyword.control.tdialogue",
-      "match": "^\\s*->|\\[target:[\\w.-]+\\]|\\(end\\)$"
+    "json": {
+      "name": "meta.payload.json.tdialogue",
+      "begin": "(?=\\{)",
+      "end": "$",
+      "patterns": [
+        {
+          "match": "(\"(?:\\\\.|[^\"\\\\])*\")\\s*(:)",
+          "name": "meta.mapping.key.tdialogue",
+          "captures": {
+            "1": {
+              "name": "support.type.property-name.tdialogue"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.tdialogue"
+            }
+          }
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "match": "\\b(?:true|false|null)\\b",
+          "name": "constant.language.tdialogue"
+        },
+        {
+          "match": "[{}\\[\\],:]",
+          "name": "punctuation.separator.tdialogue"
+        }
+      ]
     },
-    {
-      "name": "constant.character.escape.tdialogue",
-      "match": "\\\\."
+    "condition": {
+      "patterns": [
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#route-tag"
+        },
+        {
+          "match": "\\b(?:and|or|not)\\b",
+          "name": "keyword.operator.logical.tdialogue"
+        },
+        {
+          "match": "==|~=|!=|<=|>=|[<>]",
+          "name": "keyword.operator.comparison.tdialogue"
+        },
+        {
+          "match": "\\b(?:true|false|nil)\\b",
+          "name": "constant.language.tdialogue"
+        },
+        {
+          "match": "\\b(?:context|locals)\\b",
+          "name": "variable.language.tdialogue"
+        },
+        {
+          "match": "(\\.)([A-Za-z_][A-Za-z_0-9]*)",
+          "name": "meta.member.tdialogue",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.tdialogue"
+            },
+            "2": {
+              "name": "variable.other.property.tdialogue"
+            }
+          }
+        },
+        {
+          "match": "\\bdefault\\b",
+          "name": "keyword.control.tdialogue"
+        },
+        {
+          "match": "[()]",
+          "name": "punctuation.section.group.tdialogue"
+        }
+      ]
     },
-    {
-      "name": "entity.name.tag.tdialogue",
-      "match": "\\[/?(?:em|style|speed|pause|pronounce)(?:=(?:\"(?:\\\\.|[^\"\\\\])*\"|[^\\]\\r\\n]*))?\\]"
+    "directive-args": {
+      "patterns": [
+        {
+          "include": "#json"
+        },
+        {
+          "include": "#route-tag"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "match": "\\b(?:shown|revealed|hold|fade)\\b",
+          "name": "keyword.control.tdialogue"
+        },
+        {
+          "match": "\\b(?:rich|character|off|true|false|nil)\\b",
+          "name": "constant.language.tdialogue"
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@(?:entry|document|fallback))\\b(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*))?",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.label.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#directive-args"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@characters?)\\b(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*))?",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            },
+            "2": {
+              "name": "variable.other.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#directive-args"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@bind)\\b(?:\\s+([A-Za-z_][A-Za-z_0-9]*))?",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            },
+            "2": {
+              "name": "variable.parameter.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#condition"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@(?:branch|visible|enabled))\\b",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#condition"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@(?:event|emit))\\b(?:\\s+(shown|revealed))?(?:\\s+([-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?))?(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*))?",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            },
+            "2": {
+              "name": "keyword.control.tdialogue"
+            },
+            "3": {
+              "name": "constant.numeric.tdialogue"
+            },
+            "4": {
+              "name": "entity.name.function.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#directive-args"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@(?:action|expression))\\b(?:\\s+([A-Za-z_][A-Za-z_0-9.-]*))?",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            },
+            "2": {
+              "name": "entity.name.function.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#directive-args"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.tdialogue",
+          "begin": "^\\s*(@(?:dialogue|text|context|events|actions|voice|speech|wait|timing))\\b",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.tdialogue"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#directive-args"
+            }
+          ]
+        }
+      ]
     }
-  ]
+  }
 }

@@ -48,12 +48,13 @@ async function main() {
       `expected ${directive} to be highlighted as a dialogue directive`);
   }
 
+  const richMode = dialogueGrammar.tokenizeLine("@text rich", textmate.INITIAL).ruleStack;
   for (const line of [': [em]Hello[/em]', '-> [style=warning]Go[/style] [target:end]', '@reason [em]Wait[/em]', ': [pronounce="a ] b"]Hi[/pronounce]']) {
-    const result = dialogueGrammar.tokenizeLine(line, textmate.INITIAL);
+    const result = dialogueGrammar.tokenizeLine(line, richMode);
     assert(result.tokens.some((token) => token.scopes.includes("entity.name.tag.tdialogue")),
       `expected rich mark highlighting: ${line}`);
   }
-  const escaped = dialogueGrammar.tokenizeLine(String.raw`: \[em\]literal`, textmate.INITIAL);
+  const escaped = dialogueGrammar.tokenizeLine(String.raw`: \[em\]literal`, richMode);
   assert(!escaped.tokens.some((token) => token.scopes.includes("entity.name.tag.tdialogue")),
     "escaped prose must not be highlighted as a rich mark");
 

@@ -43,6 +43,28 @@ impl LspServer {
         position: SourcePosition,
         cancellation: &LuauCancellation,
     ) -> Value {
+        // Directive names and fixed syntax arguments only need the authored
+        // source; there is no imported type query to resolve.
+        let directives = &document.source;
+        match request {
+            RequestKind::Completion => {
+                if let Some(items) = tua_core::dialogue_asset::directives::completions(
+                    &document.path,
+                    directives,
+                    position,
+                ) {
+                    return self.adopted_resolved_completions(id, document, position, items);
+                }
+            }
+            RequestKind::Hover => {
+                if let Some(hover) =
+                    tua_core::dialogue_asset::directives::hover(directives, position)
+                {
+                    return response(id, lsp_hover_from_core(hover, document.source));
+                }
+            }
+            _ => {}
+        }
         // Authored text IDs are catalog identities, separate from flow
         // labels. The existing source-backed I18n domain owns these edits.
         if document

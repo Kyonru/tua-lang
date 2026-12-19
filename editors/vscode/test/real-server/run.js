@@ -60,6 +60,7 @@ async function main() {
         TUA_REAL_SERVER_PATH: serverPath,
         TUA_REAL_SERVER_CDP_PORT: String(cdpPort),
         TUA_FORMATTING_SCREENSHOT: process.env.TUA_FORMATTING_SCREENSHOT || "",
+        TUA_DIALOGUE_AUTHORING_SCREENSHOTS: process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS || "",
         ...(vsix || installedPath ? {} : { TUA_SERVER_PATH: serverPath }),
       },
       launchArgs: [

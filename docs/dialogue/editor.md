@@ -8,6 +8,46 @@ Author, navigate and refactor `.tdialogue` scripts in VS Code or VSCodium. Use t
 
 [Dialogue overview](index.md)
 
+## Write a script in the editor
+
+Dialogue source uses theme-aware highlighting for section names, speakers, text
+IDs, placeholders, choice destinations, directive arguments, conditions and JSON
+payloads. Spoken prose and disabled-choice reasons retain the normal reading
+color. Rich marks receive syntax highlighting after the `@text rich` header;
+escaped markup and literal percent placeholders remain distinguishable from
+active syntax.
+
+Type `@` at the start of a directive to see suggestions appropriate to the
+header, section, utterance or choice. Hover on a directive to see its syntax
+and an example. Fixed values such as `shown`, `revealed`, `hold`, `fade` and
+the supported speech modes also have completion and hover help. Complete binding
+and condition roots such as `context.` and `locals.` before selecting typed
+fields. Completion also suggests the optional binding `default` keyword.
+
+Use completion or **Insert Snippet** to find the `dialogue-` templates:
+
+| Snippet | Creates |
+| --- | --- |
+| `dialogue-start` | A complete starter dialogue |
+| `dialogue-section`, `dialogue-choice` | A section or a choice with a text ID |
+| `dialogue-conditional-choice`, `dialogue-branch` | Typed conditional flow |
+| `dialogue-wait`, `dialogue-action` | Wait and action sections |
+| `dialogue-character`, `dialogue-cast`, `dialogue-bind` | Header declarations |
+| `dialogue-event`, `dialogue-voice` | Utterance metadata |
+
+Replace the template IDs and target names with unique values and actual
+destination labels. Typed templates require the relevant imports and contracts.
+
+## Fix common authoring errors
+
+Use the editor's **Quick Fix** action on a missing text ID or unknown flow
+target. Tua can insert a new text identity based on the document, section and
+text role, using an unused suffix when necessary. It checks IDs in captured
+project dialogue sources, including unsaved scripts, before offering the edit.
+For a mistyped target, Tua suggests close, unique section names in the same
+file and replaces only the target token. Review the proposed name before
+applying the fix.
+
 ## Format rich text with the toolbar
 
 !!! important "Enable rich mode first"
@@ -49,7 +89,8 @@ for the tags each button inserts, and how the preview interprets them.
 ## Navigate conversation flow
 
 In a `.tdialogue` file, request completion inside a target name to see labels in
-that file. Hover explains the label; Go to Definition jumps to its declaration.
+that file. Hover explains the label and shows the destination's opening line or
+flow role when the document parses successfully. Go to Definition jumps to its declaration.
 This works for choice/wait `target` tags, branch `target`/`else` tags, action
 `success`/`failure` tags, and `@fallback` names.
 

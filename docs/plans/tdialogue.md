@@ -9,6 +9,128 @@ The [dialogue guide](../dialogue/index.md) documents current behavior. Historica
 implementation and verification checkpoints are preserved at the end of this
 file; their old “pending” and branch-status statements are not the current backlog.
 
+## Dialogue authoring expansion
+
+Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
+A1 text authoring are implemented and qualified. A2 setup and configuration is
+next. The following six workstreams are the agreed scope, informed by
+the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
+only checked items are implemented and qualified. The current feature contract
+remains in the [dialogue editor guide](../dialogue/editor.md).
+
+### A1 — Text authoring
+
+- [x] **Syntax highlighting.** Improve the existing TextMate grammar for light,
+  dark and high-contrast themes. Distinguish prose, speakers, section names,
+  text identities, choices, placeholders, directives, conditions, route tags,
+  JSON and rich-text markup. Preserve literal and escaped prose.
+- [x] **Autocomplete and snippets.** Add context-aware directive and argument
+  completion and reusable conversation, branch, action, event and character
+  templates. Preserve existing imported-type completion, incomplete-source
+  recovery and whole-token replacement.
+- [x] **Hover information.** Provide directive and argument help, examples,
+  resolved character details and destination excerpts alongside typed hovers.
+- [x] **Error checking and quick fixes.** Improve diagnostic explanations and
+  offer validated source edits for common errors such as missing text IDs and
+  mistyped targets. Check uniqueness and conflicts against unsaved project facts.
+
+Acceptance: representative scripts remain readable across existing light/dark
+themes. Complete and incomplete forms have grammar fixtures, protocol and native
+editor coverage. Code actions preserve prose, identities, and unrelated edits.
+
+**A1 verification (2026-12-19):** 767 core library tests passed (8 ignored),
+652 LSP tests passed, 481 extension tests passed, the optimized examples/features
+LSP smoke passed, and the native VS Code Dialogue formatting, authoring and
+preview suite passed using the freshly built compiler. Native source captures
+were reviewed in dark, light and high-contrast themes. The quick-fix tests include
+unsaved project ID conflicts, CRLF preservation and target-only replacement.
+Documentation and JSON/whitespace checks passed.
+
+### A2 — Setup and configuration
+
+- [ ] **Dialogue Setup and visual configuration editor.** Discover the owning
+  `tua.toml`, configure dialogue sources, shared modules, localization, preview
+  defaults, export destinations and recommended extensions. Show inherited
+  settings and validate edits using the existing configuration schema.
+- [ ] **Spell checking integration.** Recommend the optional VS Code Code Spell
+  Checker extension (`streetsidesoftware.code-spell-checker`) and let authors
+  choose supported language dictionary extensions. Enable `tdialogue` using
+  compatible CSpell settings, scope checking to authored prose and translations,
+  and support project vocabulary without overwriting existing dictionaries.
+  Reuse the extension's
+  [published language dictionary list](https://marketplace.visualstudio.com/items?itemName=streetsidesoftware.code-spell-checker)
+  and [file-type and language configuration](https://cspell.org/configuration/language-settings/).
+  Keep selected locales scoped to dialogue and translation files. Respect the
+  precedence of existing CSpell configuration files and editor settings, and
+  let the author install any additional dictionary from the extension catalog.
+
+Acceptance: setup works in a fresh and adopted project, preserves existing
+configurations, and lets authors select and remove language support. Test
+workspace-scoped settings, dictionary coexistence and missing extensions.
+
+### A3 — Visual authoring
+
+- [ ] **Graph editing and organization.** Extend the existing React Flow map
+  with draggable sections, persistent positions, named groups, custom colors,
+  reset/automatic layout and source-backed creation, editing and removal of
+  sections and connections. Use previewed, validated source edits and undo/redo,
+  preserve comments and stable IDs, and reconcile text and graph changes.
+- [ ] **Character colors.** Support author-defined colors in shared character
+  modules, with a color picker and consistent accents across source highlighting,
+  graph cards and previews. Preserve theme contrast and automatic fallbacks.
+
+Acceptance: layout changes persist across refresh/reopen with no semantic
+change; source and graph edits share one undoable document history. Conflicts,
+invalid source, disconnected sections, cycles and large maps remain inspectable.
+
+### A4 — Project integration
+
+- [ ] **Project-wide dialogue graph.** Offer expandable file groups, section
+  search, source navigation, shared cast discovery and typed cross-file
+  transitions. Define document and entry identity, target syntax, import/emit
+  behavior, type compatibility, reachability, cross-file rename/references,
+  runtime transitions and checkpoint compatibility before expanding the dialect.
+- [ ] **Typed contract tooling.** Improve discovery, creation commands and
+  reusable templates for the existing character, context, action and event
+  modules, using ordinary Tua declarations and shared type analysis.
+
+Acceptance: multiple independently authored files work across CLI, LSP, graph
+and emitted Lua, including dirty-buffer changes, duplicate local labels,
+missing/ambiguous documents, cycles and compatible saved conversations.
+
+### A5 — Stateful playtesting
+
+- [ ] **Interactive dialogue playtest.** Add a stateful session using the real
+  dialogue runtime semantics, configurable starting context, mock host action
+  outcomes, locale and voice-cue inspection, transcript/history and restart.
+  Keep the existing static walkthrough available. Use isolated, explicitly
+  simulated effects; authoring analysis must not execute game code.
+
+Acceptance: playtest behavior agrees with deterministic emitted-runtime fixtures
+for choices, conditions, locals, waits, actions, failure paths and localization.
+Preview sessions are independent, bounded, cancelable and clearly identify mock
+results and unimplemented host effects.
+
+### A6 — Localization and production exports
+
+- [ ] **Localization workspace.** Extend the existing Localization Explorer with
+  editable translations, missing/changed-text filters, progress, locale previews,
+  voice-asset associations and source links. Reuse the catalog engine and
+  preserve dynamic entries and translator edits.
+- [ ] **Exports.** Add CSV and XLSX recording sheets, localization interchange
+  files, Mermaid and Graphviz DOT graphs, and SVG/PNG graph images. Reuse parsed
+  source identities and authored graph facts, offer project/file/locale scope,
+  and preserve source text, IDs and relevant voice metadata.
+
+Acceptance: recording and interchange files preserve stable identities and
+Unicode; export ordering is reproducible, spreadsheets safely encode authored
+text, and graph exports represent the same routes as the editor. Import or edit
+operations validate conflicts and preserve unrelated catalog entries.
+
+Each workstream updates its focused editor or feature guide and runnable examples
+where behavior changes. Follow the existing shared verification gate below and
+capture native editor evidence for visible workflows.
+
 ## Outcome
 
 Support story conversations, NPC interactions, tutorials, radio dialogue and

@@ -1,6 +1,56 @@
 use super::*;
 
 #[test]
+fn dialogue_quick_fixes_reserve_dirty_project_ids_and_correct_targets() {
+    let project = TempProject::new("dialogue-quick-fixes");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = "@dialogue 1\n@document harbor\n[start]\n: Hello (end)\n";
+    let other = "@dialogue 1\n[start]\n// @id harbor.start.line\n: Other (end)\n";
+    project.write("src/scene.tdialogue", source);
+    project.write("src/other.tdialogue", other);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let other_uri = project.uri_for("src/other.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(code_action_request(2, &uri, 3, 0, 3, 0, Vec::new()));
+    let item = code_action_result(server.output(), 2, 0);
+    assert_eq!(item["kind"], "quickfix");
+    assert_eq!(
+        item["edit"]["changes"][&uri][0]["newText"],
+        "// @id harbor.start.line.2\n"
+    );
+    let mut open_other = did_open(&other_uri, other);
+    open_other["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open_other);
+    server.send(did_change(
+        &other_uri,
+        &other.replace(
+            ": Other (end)",
+            ": Other\n// @id harbor.start.line.2\n: Second (end)",
+        ),
+        2,
+    ));
+    server.send(code_action_request(3, &uri, 3, 0, 3, 0, Vec::new()));
+    let item = code_action_result(server.output(), 3, 0);
+    assert_eq!(
+        item["edit"]["changes"][&uri][0]["newText"],
+        "// @id harbor.start.line.3\n"
+    );
+    let changed = "@dialogue 1\n[start]\n// @id hello\n: Hello\n// @id go\n-> Continue [target:dome]\n[done]\n// @id goodbye\n: Bye (end)\n";
+    server.send(did_change(&uri, changed, 2));
+    server.send(code_action_request(4, &uri, 5, 0, 5, 25, Vec::new()));
+    let item = code_action_result(server.output(), 4, 0);
+    assert_eq!(item["edit"]["changes"][&uri][0]["newText"], "done");
+    assert_eq!(
+        item["edit"]["changes"][&uri][0]["range"]["start"],
+        lsp_position_with_offset(changed, "dome", 0)
+    );
+}
+
+#[test]
 fn code_action_adds_exact_code_suppressions() {
     let uri = test_file_uri!("code-action-suppress-diagnostic.luau");
     let source = "local value = flag and false or true\n";

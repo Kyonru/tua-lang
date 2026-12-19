@@ -36,7 +36,12 @@ pub(crate) fn closest_name(name: &str) -> Option<&'static str> {
     let (candidate, distance) = items()
         .into_iter()
         .filter(|item| name_len.abs_diff(item.label.chars().count()) <= 2)
-        .map(|item| (item.label, edit_distance(name, item.label)))
+        .map(|item| {
+            (
+                item.label,
+                crate::source_text::edit_distance(name, item.label),
+            )
+        })
         .min_by_key(|(candidate, distance)| (*distance, *candidate))?;
     let longest = name_len.max(candidate.chars().count());
 
@@ -106,27 +111,6 @@ fn parameter_names(item: LuaItem) -> Option<Vec<&'static str>> {
             })
             .collect(),
     )
-}
-
-fn edit_distance(left: &str, right: &str) -> usize {
-    let right = right.chars().collect::<Vec<_>>();
-    let mut previous = (0..=right.len()).collect::<Vec<_>>();
-
-    for (left_index, left_char) in left.chars().enumerate() {
-        let mut current = Vec::with_capacity(right.len() + 1);
-        current.push(left_index + 1);
-
-        for (right_index, right_char) in right.iter().enumerate() {
-            let substitution = previous[right_index] + usize::from(left_char != *right_char);
-            let insertion = current[right_index] + 1;
-            let deletion = previous[right_index + 1] + 1;
-            current.push(substitution.min(insertion).min(deletion));
-        }
-
-        previous = current;
-    }
-
-    previous[right.len()]
 }
 
 fn token_text(token: &TokenReference) -> String {

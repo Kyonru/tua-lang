@@ -113,6 +113,17 @@ fn hover(token: &str, detail: &str, span: SourceSpan, context: &str) -> Hover {
     }
 }
 
+// The indented code block keeps authored strings literal in Markdown hovers.
+fn hover_literal(text: &str) -> String {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = normalized.chars();
+    let mut excerpt: String = chars.by_ref().take(240).collect();
+    if chars.next().is_some() {
+        excerpt.push('…');
+    }
+    excerpt
+}
+
 fn valid_fields(fields: &[LuauDialogueField]) -> bool {
     if fields.len() > MAX_FIELDS {
         return false;
@@ -399,12 +410,44 @@ impl LuauDialogueContracts {
             if labels.next().is_some() {
                 return None;
             }
-            return Some(hover(
+            let mut value = hover(
                 "dialogue label",
                 &name.value,
                 name.span,
                 &format!("Defined on line {}", label.span.start.line),
-            ));
+            );
+            if let Some(section) = dialogue_asset::parse_dialogue_source(path, source)
+                .ok()
+                .and_then(|document| {
+                    document
+                        .sections
+                        .into_iter()
+                        .find(|section| section.label.value == name.value)
+                })
+            {
+                if let Some(line) = section.lines.first() {
+                    let speaker = line
+                        .speaker
+                        .as_ref()
+                        .map_or("", |speaker| speaker.value.as_str());
+                    let excerpt = hover_literal(&line.text.value);
+                    value.documentation = Some(if speaker.is_empty() {
+                        format!("Opening line\n\n    {excerpt}")
+                    } else {
+                        format!("Opening line\n\n    {speaker}: {excerpt}")
+                    });
+                } else if let Some(wait) = section.wait {
+                    value.context.push(format!(
+                        "Wait {} seconds; destination: {}",
+                        wait.duration, wait.target.value
+                    ));
+                } else if let Some(action) = section.action {
+                    value.context.push(format!("Action: {}", action.name.value));
+                } else if section.branch.is_some() {
+                    value.context.push("Conditional branch".into());
+                }
+            }
+            return Some(value);
         }
         if let Some(name) = placeholders::name_at(source, position) {
             let binding = dialogue_asset::binding_declarations(path, source)?
@@ -718,22 +761,49 @@ impl LuauDialogueEditorFacts {
                 .get(&target.character)?
                 .expressions
                 .get(&target.name.value)?;
-            return Some(hover(
+            let mut value = hover(
                 &target.name.value,
                 &format!("expression: {}", expression.type_label),
                 target.name.span,
                 "Authored character expression; static source declaration",
-            ));
+            );
+            let details = [
+                ("Portrait", expression.portrait.as_deref()),
+                ("Animation", expression.animation.as_deref()),
+            ]
+            .into_iter()
+            .filter_map(|(label, field)| {
+                field.map(|text| format!("    {label}: {}", hover_literal(text)))
+            })
+            .collect::<Vec<_>>();
+            if !details.is_empty() {
+                value.documentation = Some(details.join("\n"));
+            }
+            return Some(value);
         }
         let (token, span) = dialogue_asset::speaker_token(source, position, false)?;
         let (alias, name) = token.split_once('.')?;
         let character = self.characters.get(alias)?.get(name)?;
-        Some(hover(
+        let mut value = hover(
             &token,
             &format!("character: {}", character.type_label),
             span,
             "Authored character module; no runtime execution",
-        ))
+        );
+        let details = [
+            ("Display name", character.name.as_deref()),
+            ("Localization key", character.name_key.as_deref()),
+            ("Portrait", character.portrait.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(label, field)| {
+            field.map(|text| format!("    {label}: {}", hover_literal(text)))
+        })
+        .collect::<Vec<_>>();
+        if !details.is_empty() {
+            value.documentation = Some(details.join("\n"));
+        }
+        Some(value)
     }
 
     pub fn definition<'a>(

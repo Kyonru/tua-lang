@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod actions;
+pub mod assists;
 pub mod contracts;
+pub mod directives;
 pub mod editor;
 pub mod expressions;
 pub mod flow;
@@ -276,6 +278,14 @@ fn parser_for(path: &Path) -> Parser<'_> {
         header: false,
         rich_directive_allowed: false,
     }
+}
+
+fn parser_before_line<'a>(path: &'a Path, source: &str, line: usize) -> Parser<'a> {
+    let mut parser = parser_for(path);
+    for (index, raw) in source.lines().take(line.saturating_sub(1)).enumerate() {
+        parser.line(index + 1, raw);
+    }
+    parser
 }
 
 /// Parse header declarations with the real grammar while the text body is incomplete.
@@ -723,7 +733,7 @@ impl Parser<'_> {
         kind: rich_text::FieldKind,
     ) -> Option<DialogueText> {
         let Some(id) = self.pending_id.take() else {
-            self.error(at, "line or choice needs an explicit `// @id identifier`");
+            self.error(at, assists::MISSING_TEXT_ID);
             return None;
         };
         let (value, rich) = if self.document.rich_text {

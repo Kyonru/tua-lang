@@ -149,16 +149,17 @@ results.
 
 ### Expand Typed Dialogue Authoring
 
-- Follow the [consolidated dialogue implementation plan](docs/plans/tdialogue.md),
-  which includes the initial workstream's remaining items and the expanded scope.
-- M0 contracts/evidence and M1 catalog-backed localization are implemented,
-  including independent locales, translation coverage and source extraction.
-  Next: typed context, conditions, declared actions and richer presentation.
-- Finish with cancellable voice/waits, safe checkpoints/history, authoring tools,
-  three interchangeable LÖVE presentations and consuming-game qualification.
+- The initial M0–M10 dialogue milestones are implemented. Follow the
+  [dialogue authoring expansion plan](docs/plans/tdialogue.md#dialogue-authoring-expansion)
+  for the next six workstreams.
+- Text authoring (A1) is implemented, including theme-aware highlighting,
+  directive completion, snippets, hover help and validated quick fixes. Next is
+  assisted setup and visual configuration, followed by persistent visual graph
+  editing, character colors, project-wide typed flow, stateful playtesting,
+  localization management and production exports.
 - Preserve renderer independence, imported typing, existing version-one scripts
   and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating
-  localization, audio, saves or queues. This is planned work, not released support.
+  localization, audio, saves or queues.
 
 ### Add Two-Way Shader Graph Editing
 

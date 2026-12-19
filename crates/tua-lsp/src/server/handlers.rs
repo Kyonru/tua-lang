@@ -2085,21 +2085,29 @@ impl LspServer {
             .extension()
             .is_some_and(|extension| extension == "tdialogue")
         {
-            let actions = if kinds.is_empty()
+            let selection = tua_core::AssistRange {
+                start: range.start,
+                end: range.end,
+            };
+            let mut actions = if kinds.is_empty()
                 || kinds.contains(&tua_core::AssistKind::RefactorDialogueText)
             {
                 tua_core::dialogue_asset::editor::selection_actions(
                     &document.path,
                     document.source,
-                    tua_core::AssistRange {
-                        start: range.start,
-                        end: range.end,
-                    },
+                    selection,
                 )
                 .unwrap_or_default()
             } else {
                 Vec::new()
             };
+            if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+                actions.extend(self.analysis.dialogue_quick_fixes(
+                    &document.path,
+                    document.source,
+                    selection,
+                ));
+            }
             return response(
                 id,
                 json!(actions
@@ -5661,7 +5669,8 @@ fn lsp_completion_array(
     let replacement_span = uri
         .ends_with(".tdialogue")
         .then(|| {
-            tua_core::dialogue_asset::flow::replacement_span(source, position)
+            tua_core::dialogue_asset::directives::replacement_span(source, position)
+                .or_else(|| tua_core::dialogue_asset::flow::replacement_span(source, position))
                 .or_else(|| {
                     tua_core::dialogue_asset::placeholders::replacement_span(source, position)
                 })

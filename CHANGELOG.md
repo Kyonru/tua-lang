@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Improve dialogue syntax highlighting across editor themes, add context-aware
+  directive and fixed-argument completion and help, dialogue authoring snippets,
+  and opening-line excerpts and character metadata in hovers. Offer quick fixes
+  for missing text identities and mistyped flow targets.
+
 - Reorganize the documentation around task-focused guides and dedicated
   references for editor tooling, configuration, Lua interoperability,
   debugging, audio, dialogue syntax, lint rules, asset pipelines and Scene3D
