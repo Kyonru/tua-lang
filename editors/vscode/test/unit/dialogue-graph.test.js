@@ -92,3 +92,25 @@ test("non-overlapping routes reuse lanes and all route types keep source ownersh
   assert.match(view.html, /aria-label="Map route source links"/);
   assert.equal(dialogueGraph(null, () => {}).html, "");
 });
+
+test("saved layout follows stable section identities through renames and reordering", () => {
+  const { sectionKey, normalizeLayout, arrangedGraph } = require("../../src/dialogue/graph-layout");
+  const renamed = { label: "renamed", lines: [{ id: "dialogue.start" }] };
+  const key = sectionKey(renamed);
+  const layout = normalizeLayout([
+    { key, x: 180, y: 95, group: " Harbor ", color: "#467DA8" },
+    { key: "label:invalid", x: Infinity, y: 0, color: "invalid" },
+  ]);
+  assert.deepEqual(layout, [{ key, x: 180, y: 95, group: "Harbor", color: "#467da8" }]);
+  const nodes = [
+    { id: "0", position: { x: 0, y: 0 }, width: 320, height: 120, data: { key: "label:other" } },
+    { id: "1", position: { x: 400, y: 0 }, width: 320, height: 120, data: { key } },
+  ];
+  const graph = arrangedGraph(nodes, [], layout);
+  assert.deepEqual(graph.nodes.find(node => node.id === "1").position, { x: 180, y: 95 });
+  assert.equal(graph.nodes.find(node => node.id === "1").data.color, "#467da8");
+  const group = graph.nodes.find(node => node.type === "dialogueGroup");
+  assert.equal(group.data.label, "Harbor");
+  assert.deepEqual(group.position, { x: 168, y: 59 });
+  assert.deepEqual(nodes[1].position, { x: 400, y: 0 });
+});

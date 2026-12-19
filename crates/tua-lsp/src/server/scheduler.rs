@@ -1506,6 +1506,7 @@ pub(super) fn request_runs_on_coordinator(method: &str) -> bool {
             | "tua/builtinDocument"
             | "tua/projectLayout"
             | "tua/dialogueSetup"
+            | "tua/dialogueGraphEdit"
             | "tua/cacheStats"
             | "tua/health"
             | "tua/resetCompletionStats"

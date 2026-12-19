@@ -1,6 +1,7 @@
 return {
   Guide = {
     name = "Mara",
+    color = "#d3a96e",
     nameKey = "cast.mara.name",
     portrait = "mara",
     expressions = {
@@ -20,6 +21,7 @@ return {
   },
   Courier = {
     name = "Ivo",
+    color = "#6eaebc",
     nameKey = "cast.ivo.name",
     portrait = "ivo",
     expressions = { happy = { portrait = "ivo.happy" }, worried = { portrait = "ivo.worried" } },
@@ -35,6 +37,7 @@ return {
   },
   Robot = {
     name = "Beacon",
+    color = "#a49ac9",
     nameKey = "cast.beacon.name",
     portrait = "beacon",
     speech = Dialogue.speechProfile({

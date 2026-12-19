@@ -1,26 +1,27 @@
 import React, { memo, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, getViewportForBounds } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, getViewportForBounds } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 
 const DialogueNode = memo(function DialogueNode({ data }) {
-  return <div className="dialogue-node" data-active={String(data.active)} title={data.label}>
+  return <div className="dialogue-node" data-active={String(data.active)} title={data.label}
+    style={data.color ? { "--node-color": data.color } : undefined}>
     <Handle id="entry" type="target" position={Position.Right} style={{ top: 50 }} />
     <Handle id="entry-left" type="target" position={Position.Left} style={{ top: 18 }} />
     <Handle id="exit" type="source" position={Position.Right} style={{ top: 20 }} />
     <header className="node-header">
-      <button type="button" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
+      <button type="button" className="nodrag nopan" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
       {data.kind && <span className="node-kind">{data.kind}</span>}
     </header>
     <div className="node-excerpts" style={{ height: data.bodyHeight }}>
       {data.excerpts.map((line, index) => <div key={index} className="node-excerpt" title={line.text}>
-        {line.speaker && <strong className={"speaker-" + line.speakerColor}>{line.speaker} · </strong>}{line.text}
+        {line.speaker && <strong className={"speaker-" + line.speakerColor + (line.color ? " character-colored" : "")} style={line.color ? { "--speaker-accent": line.color } : undefined}>{line.speaker} · </strong>}{line.text}
       </div>)}
     </div>
     {data.choices.map(choice => <button key={choice.number} type="button"
-      className={"node-route route-" + choice.kind} data-route={choice.number} data-select-section={choice.targetIndex}
+      className={"node-route nodrag nopan route-" + choice.kind} data-route={choice.number} data-select-section={choice.targetIndex}
       title={choice.text + " → " + choice.target} aria-label={choice.text + ", go to " + choice.target}>
       <span className="node-route-number">{choice.number}</span>
       <span className="node-route-text"><span>{choice.text}</span><small>{choice.target}</small></span>
@@ -28,9 +29,13 @@ const DialogueNode = memo(function DialogueNode({ data }) {
     </button>)}
     <div className="node-footer">
       <span>{data.lines} {data.lines === 1 ? "line" : "lines"} · {data.routes} {data.routes === 1 ? "route" : "routes"}</span>
-      <button type="button" className="source" data-source={data.source}>Source</button>
+      <button type="button" className="source nodrag nopan" data-source={data.source}>Source</button>
     </div>
   </div>;
+});
+
+const DialogueGroup = memo(function DialogueGroup({ data }) {
+  return <div className="dialogue-graph-group"><span>{data.label}</span></div>;
 });
 
 const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
@@ -81,13 +86,14 @@ const PreviewEdge = memo(function PreviewEdge({ id, data, markerEnd }) {
   </>;
 });
 
-const nodeTypes = { dialogue: DialogueNode, card: PreviewCard };
+const nodeTypes = { dialogue: DialogueNode, card: PreviewCard, dialogueGroup: DialogueGroup };
 const edgeTypes = { route: RouteEdge, preview: PreviewEdge };
 
 function withHandleBounds(node) {
   // Every preview card has explicit layout dimensions. Supply its known
   // handles so edge rendering can start before the first ResizeObserver pass.
   const dialogue = node.type === "dialogue";
+  if (node.type === "dialogueGroup") return node;
   return {
     ...node,
     handles: [
@@ -103,7 +109,7 @@ function withHandleBounds(node) {
 
 // The host preview supplies graph facts and layout. React Flow owns the
 // rendering and camera without performing source analysis or source edits.
-function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds }) {
+function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds, onPositionsChange, onDragStop, onConnect }) {
   viewport = {
     x: Number.isFinite(viewport?.x) ? viewport.x : 0,
     y: Number.isFinite(viewport?.y) ? viewport.y : 0,
@@ -130,10 +136,24 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
     // Pointer gestures publish their final viewport on move end.
     if (!event) onViewportEnd?.(next);
   };
+  const onNodesChange = changes => {
+    if (!onPositionsChange) return;
+    const positions = changes.filter(change => change.type === "position");
+    if (!positions.length) return;
+    nodes = applyNodeChanges(positions, nodes);
+    const updated = onPositionsChange(nodes.filter(node => node.type !== "dialogueGroup"));
+    nodes = updated.nodes.map(withHandleBounds);
+    edges = updated.edges;
+    graphBounds = updated.bounds;
+    render();
+  };
   const render = () => root.render(<ReactFlow
     nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
     defaultViewport={viewport} onInit={onInit} onMove={onMove} onMoveEnd={(_event, next) => onViewportEnd?.(next)}
-    minZoom={0.25} maxZoom={2.5} nodesDraggable={false} nodesConnectable={false}
+    minZoom={0.25} maxZoom={2.5} nodesDraggable={!!onPositionsChange} nodesConnectable={!!onConnect}
+    onNodesChange={onPositionsChange ? onNodesChange : undefined}
+    onNodeDragStop={onDragStop ? (_event, node) => onDragStop(node) : undefined}
+    onConnect={onConnect}
     elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
     panOnDrag panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
     zoomActivationKeyCode={["Control", "Meta"]} deleteKeyCode={null}

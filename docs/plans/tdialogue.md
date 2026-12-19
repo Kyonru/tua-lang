@@ -12,8 +12,8 @@ file; their old “pending” and branch-status statements are not the current b
 ## Dialogue authoring expansion
 
 Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
-A1 text authoring and A2 setup and configuration are implemented and qualified.
-A3 visual authoring is next. The following six workstreams are the agreed scope, informed by
+A1 text authoring, A2 setup and configuration, and A3 visual authoring are
+implemented and qualified. A4 project integration is next. The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
 remains in the [dialogue editor guide](../dialogue/editor.md).
@@ -77,18 +77,25 @@ checks real spelling diagnostics for dialogue and translated prose.
 
 ### A3 — Visual authoring
 
-- [ ] **Graph editing and organization.** Extend the existing React Flow map
+- [x] **Graph editing and organization.** Extend the existing React Flow map
   with draggable sections, persistent positions, named groups, custom colors,
   reset/automatic layout and source-backed creation, editing and removal of
   sections and connections. Use previewed, validated source edits and undo/redo,
   preserve comments and stable IDs, and reconcile text and graph changes.
-- [ ] **Character colors.** Support author-defined colors in shared character
+- [x] **Character colors.** Support author-defined colors in shared character
   modules, with a color picker and consistent accents across source highlighting,
   graph cards and previews. Preserve theme contrast and automatic fallbacks.
 
 Acceptance: layout changes persist across refresh/reopen with no semantic
 change; source and graph edits share one undoable document history. Conflicts,
 invalid source, disconnected sections, cycles and large maps remain inspectable.
+
+**A3 verification (2026-12-19):** Core and LSP tests cover graph proposals,
+project-wide text identities, source versions, character color metadata and
+owned character literal edits. The native VSCodium graph authoring suite
+exercises pointer dragging, layout persistence across reopening, groups, card
+colors, source proposals, undo/redo, character color editing and the actual
+source decoration. The showcase passes formatting and type checking.
 
 ### A4 — Project integration
 

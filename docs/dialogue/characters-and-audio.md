@@ -63,6 +63,28 @@ exports. Hover shows their types and declaration details, including literal
 display names and portrait IDs when available; go-to-definition opens the typed
 module. These features also work with unsaved character edits.
 
+### Choose editor character colors
+
+Add an optional literal `color` string using the `#RRGGBB` format in a shared
+character module. For example:
+
+```lua
+return {
+  Guide = { name = "Mara", color = "#d3a96e" },
+  Courier = { name = "Ivo", color = "#6eaebc" },
+}
+```
+
+The editor underlines each character's speaker token with the authored accent
+and uses that color in the Flow map and Reader. Speaker text remains readable
+in the current editor theme. A missing or invalid color uses the existing
+automatic preview accents.
+
+Open the Flow preview's **Edit graph → Character** tab to choose a color
+for an imported character whose initializer the compiler can locate. Apply
+it to update the actual module with an undoable editor edit. Colors are
+editor presentation metadata. The game uses its own character rendering.
+
 ### Read character metadata in your renderer
 
 ```tua

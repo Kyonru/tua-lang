@@ -17,7 +17,7 @@ function initials(name) {
     .map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
 }
 
-function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "read") {
+function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "read", layout = []) {
   const ranges = [];
   const portraitSources = [];
   const portraitIndices = new Map();
@@ -114,10 +114,11 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     const shownRoutes = outgoing.slice(0, 200);
     const lines = section.lines.slice(0, 100).map((line, lineIndex) => {
       const speaker = speakers.get(line.speaker);
-      const classes = speaker === undefined ? "narration" : `bubble side-${speaker % 2} speaker-${speaker % 4}`;
+      const color = /^#[0-9a-f]{6}$/i.test(line.character?.color || "") ? line.character.color : undefined;
+      const classes = speaker === undefined ? "narration" : `bubble side-${speaker % 2} speaker-${speaker % 4}${color ? " character-colored" : ""}`;
       const name = line.character?.name || line.speaker || "";
       const portrait = portraitHtml(line.character, registerPortrait);
-      return `<div class="utterance"><div class="${classes}">
+      return `<div class="utterance"><div class="${classes}"${color ? ` data-character-color="${color}"` : ""}>
         ${line.speaker ? `<div class="speaker-heading">${portrait || `<span class="speaker-initials" aria-hidden="true">${escapeHtml(initials(name))}</span>`}<div class="speaker-identity"><strong class="speaker">${escapeHtml(name)}</strong>${line.character?.expression ? `<span class="speaker-expression">${escapeHtml(line.character.expression)}</span>` : ""}</div></div>` : `<div class="narration-label">Narration</div>`}
         <div class="speech">${textHtml(line.text, index, lineIndex, null, "line")}</div>
         <div class="line-source">${link("Line " + (line.range.start.line + 1), line.range)}${line.end ? '<span class="meta">Ends conversation</span>' : ""}</div>
@@ -133,7 +134,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       ${!section.lines.length && !outgoing.length ? '<p class="meta">No dialogue lines or outgoing routes in this section.</p>' : ""}
       ${limited ? '<p class="meta">Large section: showing the first 100 lines and 200 routes. Open source for the full section.</p>' : ""}</section>`;
   }).join("");
-  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers);
+  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers, layout);
   return webviewDocument(webview, {
     title: "Dialogue Preview",
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
@@ -155,6 +156,9 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       <main id="conversation-reader">${message ? `<p role="status">${escapeHtml(message)}</p>` : content || '<p>No dialogue sections found.</p>'}${preview?.mock?.text?.truncated ? '<p>Text preview limit reached (4,096 fields or 1 MiB combined output). Remaining text stays authored.</p>' : ""}${preview?.mock?.truncated ? '<p>Only the first 4,096 conditions were tested.</p>' : ""}${sections.length > 200 ? '<p>Showing the first 200 sections. Open source for the full conversation.</p>' : ""}</main></div>`,
     script: `${graph.script}
       (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)});
+      document.querySelectorAll("[data-character-color]").forEach(element => {
+        element.style.setProperty("--speaker-accent", element.dataset.characterColor);
+      });
       const portraitSources = ${jsonForHtml(portraitSources)};
       document.querySelectorAll("img.portrait").forEach(image => {
         const fallback = () => { image.hidden = true; image.nextElementSibling.hidden = false; };

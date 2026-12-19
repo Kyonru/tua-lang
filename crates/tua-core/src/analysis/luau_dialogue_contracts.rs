@@ -68,6 +68,9 @@ pub struct LuauDialogueCharacter {
     pub name: Option<String>,
     pub name_key: Option<String>,
     pub portrait: Option<String>,
+    pub color: Option<String>,
+    pub color_origin: Option<LuauDialogueOrigin>,
+    pub color_table_origin: Option<LuauDialogueOrigin>,
     pub expressions: BTreeMap<String, LuauDialogueExpression>,
 }
 
@@ -211,6 +214,12 @@ impl LuauDialogueContracts {
                     && valid_value(&character.name)
                     && valid_value(&character.name_key)
                     && valid_value(&character.portrait)
+                    && valid_value(&character.color)
+                    && character.color_origin.as_ref().is_none_or(&valid_origin)
+                    && character
+                        .color_table_origin
+                        .as_ref()
+                        .is_none_or(&valid_origin)
                     && character.expressions.len() <= MAX_REGISTRIES
                     && character.expressions.iter().all(|(name, expression)| {
                         valid_name(name)
@@ -794,6 +803,13 @@ impl LuauDialogueEditorFacts {
             ("Display name", character.name.as_deref()),
             ("Localization key", character.name_key.as_deref()),
             ("Portrait", character.portrait.as_deref()),
+            (
+                "Editor color",
+                character
+                    .color
+                    .as_deref()
+                    .filter(|color| valid_editor_color(color)),
+            ),
         ]
         .into_iter()
         .filter_map(|(label, field)| {
@@ -957,6 +973,12 @@ impl LuauDialogueEditorFacts {
                         .and_then(|name| value.expressions.get(&name.value));
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: value.name.clone(),
+                        color: value
+                            .color
+                            .clone()
+                            .filter(|color| valid_editor_color(color)),
+                        editable_color: value.color_origin.is_some()
+                            || value.color_table_origin.is_some(),
                         portrait: expression
                             .and_then(|shape| shape.portrait.clone())
                             .or_else(|| value.portrait.clone()),
@@ -977,6 +999,8 @@ impl LuauDialogueEditorFacts {
                     };
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: Some(value.name.clone()),
+                        color: None,
+                        editable_color: false,
                         portrait: None,
                         expression: None,
                     }
@@ -985,6 +1009,70 @@ impl LuauDialogueEditorFacts {
             }
         }
         Some(preview)
+    }
+}
+
+pub fn valid_editor_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+impl LuauDialogueEditorFacts {
+    pub fn color_edit<'a>(
+        &self,
+        speaker: &str,
+        color: &str,
+        source: impl Fn(&Path) -> Option<&'a str>,
+    ) -> Option<TextEdit> {
+        if !valid_editor_color(color) {
+            return None;
+        }
+        let (alias, member) = speaker.split_once('.')?;
+        let character = self.characters.get(alias)?.get(member)?;
+        let (origin, insert) = character
+            .color_origin
+            .as_ref()
+            .map(|origin| (origin, false))
+            .or_else(|| {
+                character
+                    .color_table_origin
+                    .as_ref()
+                    .map(|origin| (origin, true))
+            })?;
+        let text = source(&origin.module)?;
+        let mut span = origin.span.to_source_span(text)?;
+        let start = crate::source_text::byte_for_position(text, span.start)?;
+        let new_text = if insert {
+            if text.as_bytes().get(start) != Some(&b'{') {
+                return None;
+            }
+            span.start.column += 1;
+            span.end = span.start;
+            // Follow the indentation of an existing multiline table.
+            let tail = text[start + 1..].trim_start_matches([' ', '\t']);
+            if let Some(rest) = tail
+                .strip_prefix("\r\n")
+                .or_else(|| tail.strip_prefix('\n'))
+            {
+                let newline = if tail.starts_with("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                let indentation = &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()];
+                format!("{newline}{indentation}color = \"{color}\",")
+            } else {
+                format!(" color = \"{color}\",")
+            }
+        } else {
+            format!("\"{color}\"")
+        };
+        Some(TextEdit {
+            path: origin.module.clone(),
+            span,
+            new_text,
+        })
     }
 }
 

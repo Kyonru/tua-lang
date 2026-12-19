@@ -62,6 +62,9 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/explainType` | Source-linked type inference explanation |
 | `tua/dialogueSetup` | Inspect dialogue authoring defaults, validate configuration proposals and generate starter source |
 | `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
+| `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
+| `tua/dialogueColors` | Authored speaker ranges and literal editor colors |
+| `tua/dialogueColorEdit` | Source-owned character literal color edit proposal |
 | `tua/inspect` | Structured document inspector data, including sprite sheets, static state machines, and static behavior trees |
 | `tua/assetInventory` | Project assets, metadata, references, and hints |
 | `tua/signalGraph` | Typed SignalBus project graph |
@@ -128,10 +131,27 @@ authoring defaults. Both outputs are null when omitted. Invalid inputs return
 JSON-RPC error `-32602`. The request has no filesystem side effects. The editor
 applies configuration changes and creates files after explicit user actions.
 
+`tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
+`documentVersion` and an `edit` object with a `kind` of `addSection`,
+`renameSection`, `removeSection`, `editLine`, `addChoice`, `editRoute` or
+`removeRoute`. Section operations identify sections by their authored labels,
+line operations use text IDs, and route operations use zero-based indices
+in `preview.routes`. The reply returns `documentVersion`, `proposedText` and
+the UTF-16 `edits`. The compiler validates the source proposal and reserved
+project identities. The editor rechecks the proposal before applying it.
+
+`tua/dialogueColors` accepts `textDocument.uri` and returns `documentVersion`
+and a list of `colors` with speaker ranges and literal hexadecimal color strings.
+`tua/dialogueColorEdit` additionally accepts `documentVersion`, `speaker` and
+`color`. It returns the character module URI, the captured source, and an
+editable literal range or insertion. The editor checks the captured source
+before applying the color change.
+
 `tua/dialoguePreview` accepts `{ "textDocument": { "uri": "file:///..." } }` and
 returns `analysisRevision`, `documentVersion`, `initialView` (`read` or `flow`), and `preview` (null when unavailable
 or syntactically invalid). `preview.sections` carries authored text, speaker IDs,
-action names and wait durations, optional `character` literal metadata and `rich`
+action names and wait durations, a stable `layoutKey`, optional `character` literal
+metadata (including `color` and `editableColor`) and `rich`
 presentation runs (`text`, semantic `marks`, optional timing `annotation`);
 choice fields also expose `rich` and `richReason`. Absent rich metadata means plain
 fallback. `preview.routes` carries section/line/choice

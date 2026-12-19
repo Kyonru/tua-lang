@@ -22,23 +22,19 @@ pub fn text_ids(source: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn missing_identity(
+/// Use the same project-aware identity convention for authoring actions.
+pub(super) fn fresh_text_id(
     path: &Path,
-    source: &str,
-    line: usize,
+    document: &super::DialogueSource,
+    section: &str,
+    role: &str,
     reserved: &BTreeSet<String>,
-) -> Option<Assist> {
-    let raw = crate::source_text::line_at(source, line)?;
-    let text = raw.trim_start_matches([' ', '\t']);
-    let indent = &raw[..raw.len() - text.len()];
-    let mut parser = parser_before_line(path, source, line);
-    let section = parser.document.sections.last()?;
+) -> Option<String> {
     let stem = path
         .file_stem()
         .and_then(|value| value.to_str())
         .unwrap_or("scene");
-    let namespace = parser
-        .document
+    let namespace = document
         .document_id
         .as_ref()
         .map(|id| id.value.clone())
@@ -59,6 +55,26 @@ fn missing_identity(
                 format!("dialogue.{stem}")
             }
         });
+    let base = format!("{namespace}.{section}.{role}");
+    if !reserved.contains(&base) {
+        return Some(base);
+    }
+    (2..=reserved.len().saturating_add(2))
+        .map(|suffix| format!("{base}.{suffix}"))
+        .find(|id| !reserved.contains(id))
+}
+
+fn missing_identity(
+    path: &Path,
+    source: &str,
+    line: usize,
+    reserved: &BTreeSet<String>,
+) -> Option<Assist> {
+    let raw = crate::source_text::line_at(source, line)?;
+    let text = raw.trim_start_matches([' ', '\t']);
+    let indent = &raw[..raw.len() - text.len()];
+    let mut parser = parser_before_line(path, source, line);
+    let section = parser.document.sections.last()?;
     let role = if text.starts_with("-> ") {
         "choice"
     } else if text.starts_with("@reason ") {
@@ -66,17 +82,7 @@ fn missing_identity(
     } else {
         "line"
     };
-    let base = format!("{namespace}.{}.{role}", section.label.value);
-    let mut id = base.clone();
-    for suffix in 2..=reserved.len().saturating_add(2) {
-        if !reserved.contains(&id) {
-            break;
-        }
-        id = format!("{base}.{suffix}");
-    }
-    if reserved.contains(&id) {
-        return None;
-    }
+    let id = fresh_text_id(path, &parser.document, &section.label.value, role, reserved)?;
     let comment = format!("{indent}// @id {id}");
     let before = parser.diagnostics.len();
     // Validate the actual insertion with the same parser and current context,

@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add editable Dialogue Flow maps with workspace-persistent card positions,
+  named groups, card colors and automatic layout. Preview and apply validated
+  section, line and route edits with ordinary editor undo and redo. Shared
+  character modules can define editor accent colors and edit them with a picker.
+
 - Add a Preview Dialogue button to the dialogue editor toolbar.
 
 - Add Dialogue Setup with section navigation and a persistent save bar to configure project sources, shared starter modules, localization, preview and export defaults, and optional multilingual Code Spell Checker integration with a separate project vocabulary.

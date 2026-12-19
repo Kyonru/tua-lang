@@ -376,6 +376,9 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if request == RequestKind::DialogueGraphEdit {
+            return self.dialogue_graph_edit_response(id, &message);
+        }
         if request == RequestKind::DialogueSetup {
             return super::handlers_dialogue_setup::dialogue_setup_response(id, &message["params"]);
         }
@@ -567,7 +570,9 @@ impl LspServer {
                     .unwrap_or(Value::Null),
             ),
             RequestKind::ProjectLayout => response(id, self.project_layout_response(&message)),
-            RequestKind::DialogueSetup => unreachable!("handled before document routing"),
+            RequestKind::DialogueSetup | RequestKind::DialogueGraphEdit => {
+                unreachable!("handled before document routing")
+            }
             RequestKind::CacheStats => response(id, self.cache_stats_response()),
             RequestKind::Health => response(id, self.health_response()),
             RequestKind::ResetCompletionStats => {
@@ -597,6 +602,9 @@ impl LspServer {
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "preview": null}),
             ),
+            RequestKind::DialogueColors | RequestKind::DialogueColorEdit => {
+                response(id, Value::Null)
+            }
             RequestKind::ExplainType => response(
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "explanation": null}),
@@ -677,6 +685,12 @@ impl LspServer {
                 RequestKind::ExplainType => self.adopted_type_explanation_response(message, tokens),
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
+                RequestKind::DialogueColors | RequestKind::DialogueColorEdit => self
+                    .adopted_dialogue_colors(
+                        message,
+                        tokens,
+                        request == RequestKind::DialogueColorEdit,
+                    ),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
                 RequestKind::LocalInlineCompletion => response(
                     id,

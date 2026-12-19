@@ -358,7 +358,7 @@ Use **Reader** to open the selected section beside the map (below it in narrow
 panels). The section dropdown can jump directly to another section.
 
 The selected section highlights its incoming and outgoing routes. Separate ports
-distinguish choices and return routes on the same section. Connections that cross
+distinguish choices and return routes on the same section. In the automatic layout, connections that cross
 several columns or return to an earlier column run outside the card area.
 Route colors and numbers match their source links below the map. Select a numbered
 connection to focus its source link. Use **Locate section**, the zoom buttons,
@@ -367,6 +367,45 @@ With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus whe
 zooms. View choice, reader visibility, pan position and zoom survive same-file refresh. The map draws up to 40
 sections and 80 routes. Missing, ambiguous or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
+
+### Edit and organize the flow map
+
+Drag a section card to arrange the conversation. Open **Edit graph**, then use
+**Layout** to assign the selected card to a named group or choose a custom card
+color. Cards with the same group name share an outline. The editor remembers
+positions, groups and colors for each dialogue file in workspace storage.
+**Automatic layout** restores the computed columns while retaining groups and
+colors. Stable text and action identities keep layouts associated with
+sections when their labels change.
+
+In the **Source** tab, choose an action and **Preview source edit** to review
+the exact proposed changes before using **Apply source edit**.
+
+| Action | Effect |
+| --- | --- |
+| New section | Appends a labeled narration with a fresh project-wide text ID |
+| Rename section | Updates the label and its authored flow references |
+| Edit line | Replaces the selected line's text and retains its ID |
+| Remove section | Removes its authored content after incoming routes and external entries are redirected |
+| Add choice connection | Adds a choice to the last utterance and generates its text ID |
+| Edit connection | Changes a route's destination and, for a choice, its text |
+| Remove connection | Removes a choice or an optional fallback if the resulting source is valid |
+
+You can also drag from a card's output handle to a destination input handle
+to prepare a new choice. Required branch, action and wait routes can be
+redirected. Their section must retain valid control-flow destinations.
+Removing the last choice adds an ending marker to its utterance. The last
+section cannot be removed.
+
+The compiler checks the current source and reserves text identities against
+captured project files. Invalid or stale proposals are rejected. Applied edits
+enter the source editor's normal undo/redo history. Ordinary comments and
+unrelated source are retained, and the map refreshes from the edited buffer.
+
+Use **Character** in the graph tools to select a source-owned shared character
+and apply an editor accent to its module. The accent appears under the speaker
+token in source, on the card's speaker name, and in the dialogue reader. See
+[shared character colors](characters-and-audio.md#choose-editor-character-colors).
 
 This is an authoring walkthrough, not runtime simulation. Following a branch never
 updates variables, executes actions, waits in real time, or plays audio. All authored

@@ -509,3 +509,75 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
         "ivo"
     );
 }
+
+#[test]
+fn dialogue_graph_proposals_use_current_overlay_and_project_ids() {
+    let project = TempProject::new("dialogue-graph-edit");
+    project.write("tua.toml", "source = 'src'\n");
+    let source = "@dialogue 1\n@document harbor\n[start]\n// @id hello\n: Welcome (end)\n";
+    project.write("src/scene.tdialogue", source);
+    project.write(
+        "src/other.tdialogue",
+        "@dialogue 1\n[start]\n// @id harbor.dock.line\n: Other (end)\n",
+    );
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, version| {
+        json!({
+            "jsonrpc":"2.0", "id":id, "method":"tua/dialogueGraphEdit", "params":{
+                "textDocument":{"uri":uri}, "documentVersion":version,
+                "edit":{"kind":"addSection", "label":"dock", "text":"Welcome"}
+            }
+        })
+    };
+    server.send(request(2, 1));
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert!(result["proposedText"]
+        .as_str()
+        .unwrap()
+        .contains("harbor.dock.line.2"));
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+    server.send(request(3, 2));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+}
+
+#[test]
+fn dialogue_character_color_and_literal_edit_are_source_owned() {
+    let project = TempProject::new("dialogue-color-edit");
+    project.write("tua.toml", "source = 'src'\n");
+    let cast =
+        "return { Guide = { name = 'Mara', color = '#8a5ac1' }, Courier = { name = 'Ivo' } }\n";
+    project.write("src/cast.tua", cast);
+    let source = "@dialogue 1\n@characters Cast \"cast\"\n[start]\n// @id hello\nCast.Guide: Welcome.\n// @id bye\nCast.Courier: Bye. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(json!({"jsonrpc":"2.0", "id":2, "method":"tua/dialogueColors", "params":{"textDocument":{"uri":uri}}}));
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(result["colors"][0]["color"], "#8a5ac1", "{result}");
+    assert_eq!(result["colors"][0]["range"]["start"]["line"], 4);
+    for (id, speaker, expected) in [
+        (3, "Cast.Guide", "\"#123456\""),
+        (4, "Cast.Courier", " color = \"#123456\","),
+    ] {
+        server.send(json!({"jsonrpc":"2.0", "id":id, "method":"tua/dialogueColorEdit", "params":{"textDocument":{"uri":uri},"documentVersion":1,"speaker":speaker,"color":"#123456"}}));
+        let result = &response_with_id(server.output(), id)["result"];
+        assert_eq!(result["uri"], project.uri_for("src/cast.tua"));
+        assert_eq!(result["source"], cast);
+        assert_eq!(result["edit"]["newText"], expected, "{result}");
+    }
+}

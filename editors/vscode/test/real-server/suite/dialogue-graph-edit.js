@@ -1,0 +1,172 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vscode = require("vscode");
+const { previewContext } = require("./graph-previews");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
+
+async function verifyDialogueGraphEdit(mainPath) {
+  const sourcePath = path.join(path.dirname(mainPath), "graph-authoring.tdialogue");
+  const castPath = path.join(path.dirname(mainPath), "graph_cast.tua");
+  const source = '@dialogue 1\n@document graph.test\n@characters Cast "graph_cast"\n[start]\n// @id graph.hello\nCast.Guide: Hello. (end)\n[unused]\n// @id graph.bye\n: Goodbye. (end)\n';
+  fs.writeFileSync(sourcePath, source);
+  fs.writeFileSync(castPath, 'return { Guide = { name = "Mara", color = "#a874aa" } }\n');
+  const document = await vscode.workspace.openTextDocument(sourcePath);
+  await vscode.workspace.getConfiguration("tua").update("preview.enabled", true, vscode.ConfigurationTarget.Workspace);
+  await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+  await vscode.commands.executeCommand("tua.previewDialogue");
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  let webview = await previewContext(port, "Dialogue Preview");
+  let context = webview.context;
+  const evalView = expression => webview.browser.evaluate(expression, context);
+  const click = selector => evalView(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const set = (selector, value) => evalView(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  const wait = (predicate, label) => waitFor(async () => {
+    try {
+      context = await webview.browser.documentContext("Dialogue Preview");
+      return await evalView(predicate);
+    } catch { return false; }
+  }, label, 15000);
+  const visibleNodes = () => wait('document.querySelectorAll(".dialogue-node").length >= 2', "dialogue graph cards");
+  const openTools = async () => {
+    await wait('!!document.getElementById("view-flow")', "valid dialogue preview");
+    await click("#view-flow");
+    await visibleNodes();
+    await evalView('if (document.getElementById("dialogue-graph-tools").hidden) document.getElementById("graph-toggle-tools").click()');
+  };
+  async function proposal(kind, fields) {
+    await openTools();
+    await click('[data-graph-tab="source"]');
+    await set("#graph-operation", kind);
+    for (const [name, value] of Object.entries(fields)) await set("#graph-" + name, value);
+    await click("#graph-propose");
+    await wait('!document.getElementById("graph-proposal").hidden', `${kind} source proposal`);
+    return evalView('document.getElementById("graph-after").textContent');
+  }
+  try {
+    await openTools();
+    assert.equal(await evalView('document.querySelector(".node-excerpt strong").style.getPropertyValue("--speaker-accent")'), "#a874aa");
+    await click('[data-graph-tab="layout"]');
+    await set("#graph-group", "Harbor");
+    await set("#graph-color", "#467da8");
+    await click("#graph-save-decoration");
+    await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "named graph group");
+    assert.equal(document.getText(), source);
+    // Exercise a real React Flow pointer drag through the workbench.
+    await click("#graph-toggle-tools");
+    await click("#dialogue-zoom-fit");
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const page = await BrowserSession.connect(targets.find(target => target.type === "page").webSocketDebuggerUrl);
+    try {
+      await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await webview.browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const position = () => evalView('document.querySelector(".react-flow__node-dialogue").style.transform');
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const initial = await position();
+      const origin = await page.evaluate(`(() => {
+        const frame = [...document.querySelectorAll("iframe")].find(frame => frame.src.startsWith("vscode-webview:") && frame.clientWidth);
+        const box = frame.getBoundingClientRect(); return [box.x, box.y];
+      })()`);
+      const point = await evalView(`(() => {
+        const box = document.querySelector(".dialogue-node .node-excerpts").getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      })()`);
+      const [x, y] = [origin[0] + point[0], origin[1] + point[1]];
+      const mouse = (type, dx, dy, pressed) => page.send("Input.dispatchMouseEvent", {
+        type, x: x + dx, y: y + dy, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
+      });
+      await mouse("mouseMoved", 0, 0, false);
+      await mouse("mousePressed", 0, 0, true);
+      await mouse("mouseMoved", 24, 20, true);
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      await mouse("mouseMoved", 58, 44, true);
+      await mouse("mouseReleased", 58, 44, false);
+      await waitFor(async () => (await position()) !== initial, "dragged section position");
+      const moved = await position();
+      assert.equal(document.getText(), source);
+      const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith("tuaDialoguePreview"));
+      await vscode.window.tabGroups.close(tab);
+      webview.browser.dispose();
+      await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("tua.previewDialogue");
+      webview = await previewContext(port, "Dialogue Preview");
+      context = webview.context;
+      await openTools();
+      assert.equal(await position(), moved, "dragged position survives reopening");
+      await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "group survives reopening");
+    } finally {
+      page.dispose();
+    }
+
+    assert.match(await proposal("addSection", { label: "dock", text: "Welcome to the dock." }), /\[dock\]/);
+    assert.equal(document.getText(), source);
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("[dock]"), "section source edit applied");
+    await openTools();
+    assert.match(await proposal("addChoice", { target: "dock", text: "Go to the dock" }), /\[target:dock\]/);
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("-> Go to the dock"), "choice source edit applied");
+    await openTools();
+    const added = document.getText();
+    await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !document.getText().includes("-> Go to the dock"), "normal document undo");
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => document.getText() === added, "normal document redo");
+    await openTools();
+    await click('[data-graph-tab="character"]');
+    await set("#graph-character-color", "#3478bc");
+    await click("#graph-apply-character-color");
+    const cast = await vscode.workspace.openTextDocument(castPath);
+    await waitFor(() => cast.getText().includes("#3478bc"), "character color source edit");
+    await wait('document.querySelector(".node-excerpt strong")?.style.getPropertyValue("--speaker-accent") === "#3478bc"', "color refreshed on graph");
+    const colorTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const colorPage = await BrowserSession.connect(colorTargets.find(target => target.type === "page").webSocketDebuggerUrl);
+    try {
+      // Monaco renders border decorations in an overlay separate from token spans.
+      await waitFor(() => colorPage.evaluate(`(() => {
+        const speaker = [...document.querySelectorAll(".view-line span")].find(element => element.textContent === "Cast.Guide");
+        if (!speaker) return false;
+        const token = speaker.getBoundingClientRect();
+        return [...speaker.closest(".monaco-editor").querySelectorAll("*")].some(element => {
+          const style = getComputedStyle(element);
+          if (style.borderBottomColor !== "rgb(52, 120, 188)" || parseFloat(style.borderBottomWidth) < 1) return false;
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && box.left < token.right && box.right > token.left &&
+            box.top < token.bottom && box.bottom > token.top;
+        });
+      })()`), "authored character color in dialogue source highlighting", 15000);
+    } finally {
+      colorPage.dispose();
+    }
+    await openTools();
+    await click('[data-graph-tab="layout"]');
+    await click("#graph-reset-layout");
+    await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "automatic layout keeps group");
+    if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
+      fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("workbench.action.closeSidebar");
+      await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+      await vscode.commands.executeCommand("workbench.action.focusSecondEditorGroup");
+      if ((await vscode.commands.getCommands()).includes("workbench.action.maximizeEditorGroup")) {
+        await vscode.commands.executeCommand("workbench.action.maximizeEditorGroup");
+      }
+      await click("#dialogue-zoom-fit");
+      await evalView("document.getElementById('dialogue-graph-scroll').scrollIntoView({block:'start'})");
+      const all = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = await BrowserSession.connect(all.find(target => target.type === "page").webSocketDebuggerUrl);
+      try {
+        const shot = await page.send("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(path.join(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, "dialogue-graph-authoring.png"), Buffer.from(shot.data, "base64"));
+      } finally { page.dispose(); }
+    }
+  } finally {
+    webview.browser.dispose();
+  }
+  console.log("REAL_SERVER_DIALOGUE_GRAPH_EDIT drag persistence, group, graph source proposals, undo/redo and character color editing passed");
+}
+
+module.exports = { verifyDialogueGraphEdit };

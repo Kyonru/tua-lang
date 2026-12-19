@@ -185,6 +185,10 @@ const STYLES = `
   .side-1 .speaker-heading { flex-direction: row-reverse; text-align: right; }
   .speaker-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .speaker { color: color-mix(in srgb, var(--speaker-accent) 64%, var(--dialogue-text)); font-size: .94em; overflow-wrap: anywhere; }
+  .character-colored .speaker, .character-colored .speaker-initials,
+  .dialogue-node .node-excerpt strong.character-colored {
+    color: color-mix(in srgb, var(--speaker-accent) 30%, var(--dialogue-text));
+  }
   .speaker-expression { color: var(--dialogue-muted); font-size: .78em; }
   .portrait, .speaker-initials {
     width: 40px; height: 40px; flex: 0 0 40px; border-radius: 11px;
@@ -303,7 +307,7 @@ const STYLES = `
     display: flex; flex: none; height: 41px; align-items: center; gap: 8px; padding: 0 11px;
     background: var(--dialogue-raised); border-bottom: 1px solid var(--dialogue-rule);
   }
-  .dialogue-node[data-active="true"] .node-header { background: color-mix(in srgb, var(--dialogue-raised) 88%, var(--dialogue-accent)); }
+  .dialogue-node[data-active="true"] .node-header { background: color-mix(in srgb, var(--dialogue-raised) 84%, var(--node-color, var(--dialogue-accent))); }
   .node-header button[data-select-section] {
     display: block; flex: 1; padding: 3px 0; background: transparent; border: 0;
     text-align: left; font-weight: 650; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;

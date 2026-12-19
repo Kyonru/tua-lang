@@ -1069,12 +1069,18 @@ fn message_interactive_priority(message: &Value) -> Option<u8> {
         | "tua/shaderGraphEdit"
         | "tua/projectLayout"
         | "tua/dialogueSetup"
+        | "tua/dialogueGraphEdit"
+        | "tua/dialogueColorEdit"
         | "tua/localInlineCompletion"
         | "textDocument/inlineCompletion" => Some(2),
         "textDocument/hover" | "textDocument/documentHighlight" | "textDocument/inlayHint" => {
             Some(3)
         }
-        "tua/explainType" | "tua/inspect" | "tua/dialoguePreview" | "tua/signalGraph" => Some(3),
+        "tua/explainType"
+        | "tua/inspect"
+        | "tua/dialoguePreview"
+        | "tua/dialogueColors"
+        | "tua/signalGraph" => Some(3),
         _ => None,
     }
 }

@@ -1078,40 +1078,44 @@ impl AnalysisHost {
         source: &str,
         selection: tua_core::AssistRange,
     ) -> Vec<tua_core::Assist> {
-        use tua_core::dialogue_asset::assists::{quick_fixes, text_ids};
-        quick_fixes(path, source, selection, || {
-            let mut reserved = text_ids(source).map(str::to_owned).collect::<BTreeSet<_>>();
-            let Some(workspace) = self.luau_workspace_for_path(path) else {
-                return Some(reserved);
-            };
-            let inputs = self.luau_inputs.get(workspace.root())?;
-            let paths = inputs
-                .paths
-                .iter()
-                .cloned()
-                .chain(self.core.file_paths())
-                .collect::<BTreeSet<_>>();
-            for other in paths {
-                if other == path
-                    || other
-                        .extension()
-                        .is_none_or(|extension| extension != "tdialogue")
-                    || self.owning_workspace(&other).map(ProjectWorkspace::root)
-                        != Some(workspace.root())
-                    || workspace.is_ignored(&other)
-                    || !workspace
-                        .source_roots()
-                        .iter()
-                        .any(|root| other.starts_with(root))
-                {
-                    continue;
-                }
-                // A missing capture cannot establish project-unique text IDs.
-                let text = self.luau_source_text(&other)?;
-                reserved.extend(text_ids(text).map(str::to_owned));
-            }
-            Some(reserved)
+        tua_core::dialogue_asset::assists::quick_fixes(path, source, selection, || {
+            self.dialogue_text_ids(path, source)
         })
+    }
+
+    pub(super) fn dialogue_text_ids(&self, path: &Path, source: &str) -> Option<BTreeSet<String>> {
+        use tua_core::dialogue_asset::assists::text_ids;
+        let mut reserved = text_ids(source).map(str::to_owned).collect::<BTreeSet<_>>();
+        let Some(workspace) = self.luau_workspace_for_path(path) else {
+            return Some(reserved);
+        };
+        let inputs = self.luau_inputs.get(workspace.root())?;
+        let paths = inputs
+            .paths
+            .iter()
+            .cloned()
+            .chain(self.core.file_paths())
+            .collect::<BTreeSet<_>>();
+        for other in paths {
+            if other == path
+                || other
+                    .extension()
+                    .is_none_or(|extension| extension != "tdialogue")
+                || self.owning_workspace(&other).map(ProjectWorkspace::root)
+                    != Some(workspace.root())
+                || workspace.is_ignored(&other)
+                || !workspace
+                    .source_roots()
+                    .iter()
+                    .any(|root| other.starts_with(root))
+            {
+                continue;
+            }
+            // A missing capture cannot establish project-unique text IDs.
+            let text = self.luau_source_text(&other)?;
+            reserved.extend(text_ids(text).map(str::to_owned));
+        }
+        Some(reserved)
     }
 
     pub(super) fn luau_dialogue_facts(

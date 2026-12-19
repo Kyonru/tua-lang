@@ -1426,6 +1426,9 @@ pub(super) fn lsp_dialogue_preview_from_core(
         "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
         "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
             "label": section.label.value,
+            "layoutKey": section.lines.first().map(|line| format!("line:{}", line.text.id.value))
+                .or_else(|| section.action.as_ref().map(|action| format!("action:{}", action.id.value)))
+                .unwrap_or_else(|| format!("label:{}", section.label.value)),
             "range": lsp_range_for_source(source, section.label.span),
             "wait": section.wait.as_ref().map(|wait| &wait.duration),
             "action": section.action.as_ref().map(|action| &action.name.value),
@@ -1433,12 +1436,15 @@ pub(super) fn lsp_dialogue_preview_from_core(
                 "character": preview.characters.get(&(section_index, line_index)),
                 "id": line.text.id.value,
                 "text": line.text.value,
+                "authored": tua_core::dialogue_asset::preview::authored_text(source, line.text.span),
                 "rich": lsp_dialogue_rich_runs(&line.text, &mut rich_budget),
                 "range": lsp_range_for_source(source, line.text.span),
                 "speaker": line.speaker.as_ref().map(|speaker| &speaker.value),
+                "speakerRange": line.speaker.as_ref().map(|speaker| lsp_range_for_source(source, speaker.span)),
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({
                     "text": choice.text.value,
+                    "authored": tua_core::dialogue_asset::preview::authored_text(source, choice.text.span),
                     "rich": lsp_dialogue_rich_runs(&choice.text, &mut rich_budget),
                     "richReason": choice.reason.as_ref().and_then(|reason| lsp_dialogue_rich_runs(reason, &mut rich_budget)),
                     "visibleCondition": choice.visible.is_some(),

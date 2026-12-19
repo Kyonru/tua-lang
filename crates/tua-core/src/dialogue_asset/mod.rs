@@ -10,6 +10,7 @@ pub mod directives;
 pub mod editor;
 pub mod expressions;
 pub mod flow;
+pub mod graph_edit;
 mod media;
 pub mod mock;
 pub mod mock_text;

@@ -337,6 +337,9 @@ pub fn rich_runs(
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct DialoguePreviewCharacter {
     pub name: Option<String>,
+    pub color: Option<String>,
+    #[serde(rename = "editableColor")]
+    pub editable_color: bool,
     pub portrait: Option<String>,
     pub expression: Option<String>,
 }
@@ -349,4 +352,11 @@ pub fn rich_run_bytes(runs: &[DialoguePreviewRun]) -> usize {
                 + run.annotation.as_ref().map_or(0, String::len)
         })
         .sum()
+}
+
+/// The exact authored field text, including literal escape syntax.
+pub fn authored_text(source: &str, span: crate::SourceSpan) -> Option<&str> {
+    let start = crate::source_text::byte_for_position(source, span.start)?;
+    let end = crate::source_text::byte_for_position(source, span.end)?;
+    source.get(start..end)
 }

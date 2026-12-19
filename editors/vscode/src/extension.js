@@ -42,6 +42,7 @@ const { registerSignalDevex } = require("./signals");
 const { registerStateMachineDevex } = require("./state-machines");
 const { registerDialogueFormatting } = require("./dialogue/formatting");
 const { registerDialogueSetup } = require("./dialogue/setup");
+const { registerDialogueColors } = require("./dialogue/colors");
 const { registerDialoguePreview } = require("./dialogue/preview");
 const { registerBehaviorTreePreview } = require("./behavior-trees/preview");
 const { registerProceduralPreview } = require("./procedural/preview");
@@ -50,6 +51,7 @@ const { isTuaDocument } = require("./shared/documents");
 const { formatError } = require("./shared/errors");
 
 let client;
+let dialogueColors;
 let editorDevex;
 let loveDevex;
 let extensionContext;
@@ -115,7 +117,9 @@ async function activate(context) {
   );
   context.subscriptions.push(registerDialogueFormatting());
   context.subscriptions.push(registerDialogueSetup({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));
-  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri }));
+  dialogueColors = registerDialogueColors(() => client);
+  context.subscriptions.push(dialogueColors);
+  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri, workspaceState: context.workspaceState, onPreview: (document, response) => dialogueColors?.acceptPreview(document, response) }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,
     getClient: () => client,
@@ -368,6 +372,7 @@ async function startLanguageServer() {
     shaderDocuments = synchronizeShaderDocuments(vscode, client, (message) => outputChannel.appendLine(message));
     luaDocuments = synchronizeLuaDocuments(vscode, client, (message) => outputChannel.appendLine(message));
     shaderGraphs?.refresh();
+    dialogueColors?.refresh();
     currentServerInfo.state = "running";
     setServerStatus("running", serverDetail(serverCommand, cwd, preflight.version));
     void loveDevex?.refreshAssets?.();

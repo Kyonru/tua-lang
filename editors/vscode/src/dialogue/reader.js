@@ -104,6 +104,7 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
     const button = event.target.closest("[data-select-section]");
     if (button) follow(Number(button.dataset.selectSection));
   });
+  document.addEventListener("dialogue-graph-select", event => follow(event.detail));
   picker.addEventListener("change", () => {
     follow(Number(picker.value));
     if (view === "flow") document.getElementById("dialogue-locate")?.click();

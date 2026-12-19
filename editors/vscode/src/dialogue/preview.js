@@ -11,8 +11,20 @@ const { createVisiblePreviewRefresh } = require("../shared/visible-preview-refre
 const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 
 const { dialoguePreviewHtml, DEFAULT_MOCK } = require("./presentation");
+const { normalizeLayout } = require("./graph-layout");
 
-function registerDialoguePreview({ configurationTarget, getClient, extensionUri }) {
+function changedSource(document, edits) {
+  const changes = edits.map(edit => {
+    const { start, end } = edit.range;
+    const range = new vscode.Range(start.line, start.character, end.line, end.character);
+    const position = "Line " + (start.line + 1) + (end.line === start.line ? "" : "–" + (end.line + 1));
+    return { before: position + "\n" + (document.getText(range) || "(insert)"),
+      after: position + "\n" + (edit.newText || "(remove)") };
+  });
+  return { before: changes.map(change => change.before).join("\n\n"), after: changes.map(change => change.after).join("\n\n") };
+}
+
+function registerDialoguePreview({ configurationTarget, getClient, extensionUri, workspaceState, onPreview }) {
   let panel;
   let document;
   let sequence = 0;
@@ -21,8 +33,99 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
   let sourceDeleted = false;
   let mockDraft = DEFAULT_MOCK;
   let appliedMock;
+  let graphLayout = [];
+  let graphProposal;
+  let proposalSerial = 0;
+  const layoutKey = () => "tua.dialogue.layout:" + document.uri.toString();
+  const saveLayout = async value => {
+    graphLayout = normalizeLayout(value);
+    await workspaceState?.update(layoutKey(), graphLayout);
+  };
+  const postProposal = data => panel?.webview.postMessage({ type: "dialogueGraphProposal", ...data });
+  async function proposeGraphEdit(edit) {
+    if (!document || renderedVersion !== document.version) return postProposal({ error: "Source changed. Refresh the preview and retry." });
+    const client = getClient();
+    if (!client) return postProposal({ error: "Start the Tua language server first." });
+    const current = document;
+    const version = current.version;
+    const before = current.getText();
+    const serial = ++proposalSerial;
+    graphProposal = undefined;
+    try {
+      const response = await client.sendRequest("tua/dialogueGraphEdit", {
+        textDocument: { uri: current.uri.toString() }, documentVersion: version, edit,
+      });
+      if (serial !== proposalSerial || current !== document || current.version !== version || renderedVersion !== version) return;
+      if (response?.documentVersion !== version || typeof response.proposedText !== "string" || !Array.isArray(response.edits)) throw new Error("The compiler returned an invalid graph proposal.");
+      if (response.proposedText === before) return postProposal({ error: "The source is already up to date." });
+      graphProposal = { id: serial, document: current, version, before, after: response.proposedText, edits: response.edits, edit };
+      await postProposal({ id: serial, ...changedSource(current, response.edits) });
+    } catch (error) {
+      if (serial === proposalSerial && current === document) await postProposal({ error: String(error.message || error) });
+    }
+  }
+  async function applyGraphEdit(id) {
+    const proposal = graphProposal;
+    if (!proposal || proposal.id !== id || proposal.document !== document ||
+        proposal.version !== document.version || document.getText() !== proposal.before) {
+      return postProposal({ error: "The proposed edit is stale. Preview it again." });
+    }
+    graphProposal = undefined;
+    try {
+      const client = getClient();
+      if (!client) throw new Error("Start the Tua language server first.");
+      // Recheck project identities against the latest captured overlays as a
+      // different script could have claimed a generated ID during review.
+      const checked = await client.sendRequest("tua/dialogueGraphEdit", {
+        textDocument: { uri: proposal.document.uri.toString() },
+        documentVersion: proposal.version, edit: proposal.edit,
+      });
+      if (proposal.document !== document || document.version !== proposal.version ||
+          document.getText() !== proposal.before || checked?.proposedText !== proposal.after) {
+        throw new Error("The project changed. Preview the source edit again.");
+      }
+      const replacement = new vscode.WorkspaceEdit();
+      for (const edit of proposal.edits) {
+        const { start, end } = edit.range;
+        replacement.replace(document.uri, new vscode.Range(start.line, start.character, end.line, end.character), edit.newText);
+      }
+      if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
+      if (proposal.edit.kind === "renameSection") {
+        const row = graphLayout.find(row => row.key === "label:" + proposal.edit.section);
+        if (row) await saveLayout([...graphLayout, { ...row, key: "label:" + proposal.edit.label }]);
+      }
+      await render();
+    } catch (error) {
+      await postProposal({ error: String(error.message || error) });
+    }
+  }
+  async function applyCharacterColor(speaker, color) {
+    const current = document;
+    const version = renderedVersion;
+    const client = getClient();
+    const status = error => panel?.webview.postMessage({ type: "dialogueColorStatus", error });
+    if (!client || !current || version !== current.version) return status("Refresh the dialogue before editing its character.");
+    try {
+      const result = await client.sendRequest("tua/dialogueColorEdit", {
+        textDocument: { uri: current.uri.toString() }, documentVersion: version, speaker, color,
+      });
+      if (current !== document || current.version !== version || result?.documentVersion !== version) throw new Error("The dialogue has changed.");
+      const target = await vscode.workspace.openTextDocument(vscode.Uri.parse(result.uri));
+      if (target.getText() !== result.source || current !== document || current.version !== version) {
+        throw new Error("The character module has changed; refresh and retry.");
+      }
+      const range = new vscode.Range(result.edit.range.start.line, result.edit.range.start.character, result.edit.range.end.line, result.edit.range.end.character);
+      const change = new vscode.WorkspaceEdit();
+      change.replace(target.uri, range, result.edit.newText);
+      if (!await vscode.workspace.applyEdit(change)) throw new Error("Could not edit the character module.");
+      await status();
+      await render();
+    } catch (error) { await status(String(error.message || error)); }
+  }
   const showMessage = (message) => {
     renderedVersion = undefined;
+    graphProposal = undefined;
+    proposalSerial += 1;
     if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft });
   };
   const render = async () => {
@@ -59,13 +162,14 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
         if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
       }
       renderedVersion = response.documentVersion;
+      onPreview?.(requestedDocument, response);
       const unsupportedMock = params.mockContext !== undefined && !("mock" in response.preview);
       const unsupportedText = response.preview.mock && !("text" in response.preview.mock);
       const mockError = response.mockError || (unsupportedMock
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
       panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView);
+        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout);
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);
@@ -83,6 +187,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
       mockDraft = DEFAULT_MOCK;
       appliedMock = undefined;
       sourceDeleted = false;
+      graphLayout = normalizeLayout(workspaceState?.get("tua.dialogue.layout:" + active.uri.toString(), []));
+      graphProposal = undefined;
     }
     document = active;
     refresh.cancel();
@@ -114,6 +220,10 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
       panel.webview.onDidReceiveMessage(message => {
         if (message?.command === "reload") return render();
         if (message?.uri !== document?.uri.toString()) return;
+        if (message.command === "dialogueLayout") return saveLayout(message.layout);
+        if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
+        if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
+        if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);
         if (message.command === "mockDraft" || message.command === "applyMock") {
           if (typeof message.text !== "string" || message.text.length > 65536) {
             if (message.command === "applyMock") {
@@ -156,7 +266,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
   });
   const changes = vscode.workspace.onDidChangeTextDocument(event => {
     if (event.document.uri.toString() !== document?.uri.toString()) {
-      if (["tua", "lua"].includes(event.document.languageId)) {
+      if (["tua", "luau", "lua"].includes(event.document.languageId)) {
         sequence += 1;
         renderedVersion = undefined;
         refresh.schedule();
@@ -170,7 +280,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
   });
   const closes = vscode.workspace.onDidCloseTextDocument(closed => {
     if (closed.uri.toString() !== document?.uri.toString()) {
-      if (["tua", "lua"].includes(closed.languageId)) {
+      if (["tua", "luau", "lua"].includes(closed.languageId)) {
         sequence += 1;
         renderedVersion = undefined;
         refresh.schedule();

@@ -22,6 +22,7 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
+  if (selectedSuite === "dialogue-graph-edit") return require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
   if (selectedSuite === "dialogue-setup") return require("./dialogue-setup").verifyDialogueSetup(fixtures.mainPath);
   if (selectedSuite === "shader-stages") return require("./shader-stages")(fixtures, require("./shader-graph"));
   if (selectedSuite === "shader-rewire") return require("./shader-rewire")(fixtures, require("./shader-graph"));
@@ -45,6 +46,7 @@ async function run() {
     if (selectedSuite === "dialogue-formatting") return;
     await verifyDialogueAuthoring(fixtures.mainPath);
     await verifyDialoguePreview(fixtures.mainPath);
+    if (selectedSuite === "all") await require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
     if (selectedSuite === "dialogue-preview") return;
   }
   await testHoverActionAvailability(fixtures);

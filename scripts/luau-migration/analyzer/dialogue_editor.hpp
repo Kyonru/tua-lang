@@ -191,9 +191,20 @@ class RegistryFacts
         else if (auto record = get<TableType>(follow(type)); record)
             if (auto at = declaration(*record))
                 result["origin"] = origin(*at);
-        for (const auto key : {"name", "nameKey", "portrait"})
+        for (const auto key : {"name", "nameKey", "portrait", "color"})
             if (auto value = literalField(type, key))
                 result[key] = *value;
+        if (auto record = get<TableType>(follow(type)))
+            if (auto table = authoredLiteral(*record))
+            {
+                if (auto value = field(table, "color"))
+                {
+                    if (tua_ecs_spike::literal(unwrapGroup(value)))
+                        result["colorOrigin"] = origin(Identity{record->definitionModuleName, unwrapGroup(value)->location});
+                }
+                else
+                    result["colorTableOrigin"] = origin(Identity{record->definitionModuleName, table->location});
+            }
         if (auto expressions = property(type, "expressions"))
             if (auto table = get<TableType>(follow(*expressions)); table && !table->indexer)
                 for (const auto& [name, item] : table->props)

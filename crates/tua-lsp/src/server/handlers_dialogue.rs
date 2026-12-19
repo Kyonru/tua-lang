@@ -4,6 +4,59 @@ use super::*;
 use tua_core::analysis::{luau_dialogue_contracts, luau_spike::LuauCancellation};
 
 impl LspServer {
+    /// Pure source proposal based on the current captured document version.
+    pub(super) fn dialogue_graph_edit_response(&self, id: Value, message: &Value) -> Value {
+        let result = (|| -> Result<Value, String> {
+            let document = self
+                .document_request(message)
+                .ok_or("Open a captured dialogue document")?;
+            if document
+                .path
+                .extension()
+                .is_none_or(|extension| extension != "tdialogue")
+                || self
+                    .analysis
+                    .luau_workspace_for_path(&document.path)
+                    .is_none()
+            {
+                return Err("Open a dialogue file in its Tua project".into());
+            }
+            let version = self.document_versions.get(document.uri).copied();
+            if version.is_none() || document.params.get("documentVersion") != Some(&json!(version))
+            {
+                return Err("Dialogue source changed; refresh the graph and retry".into());
+            }
+            let edit = serde_json::from_value(
+                document
+                    .params
+                    .get("edit")
+                    .cloned()
+                    .ok_or("Expected a graph edit")?,
+            )
+            .map_err(|error| error.to_string())?;
+            let reserved = self
+                .analysis
+                .dialogue_text_ids(&document.path, document.source)
+                .ok_or("Could not establish project text identities")?;
+            let proposed = tua_core::dialogue_asset::graph_edit::propose(
+                &document.path,
+                document.source,
+                edit,
+                &reserved,
+            )?;
+            let edits = proposed
+                .edits
+                .into_iter()
+                .map(|edit| crate::server::protocol::lsp_text_edit(edit, document.source))
+                .collect::<Vec<_>>();
+            Ok(json!({"documentVersion": version, "proposedText": proposed.text, "edits": edits}))
+        })();
+        match result {
+            Ok(value) => response(id, value),
+            Err(message) => error_response(id, -32602, message),
+        }
+    }
+
     pub(super) fn adopted_dialogue_structure(
         &self,
         id: Value,
@@ -202,6 +255,79 @@ impl LspServer {
             RequestKind::Implementation => response(id, json!([])),
             _ => response(id, Value::Null),
         }
+    }
+
+    pub(super) fn adopted_dialogue_colors(
+        &self,
+        message: &Value,
+        tokens: &crate::server::scheduler::RequestCancellation,
+        edit: bool,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(request) = self.document_request(message) else {
+            return response(id, Value::Null);
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return response(id, Value::Null);
+        };
+        let version = self.document_versions.get(request.uri).copied();
+        if edit
+            && (version.is_none() || request.params.get("documentVersion") != Some(&json!(version)))
+        {
+            return error_response(
+                id,
+                -32602,
+                "Dialogue source changed; refresh its preview".into(),
+            );
+        }
+        let facts = match self
+            .analysis
+            .luau_dialogue_facts(&request.path, None, cancellation)
+        {
+            Ok(facts) => facts,
+            Err(error) => return adopted_error(id, error),
+        };
+        if edit {
+            let speaker = request
+                .params
+                .get("speaker")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let color = request
+                .params
+                .get("color")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let Some(change) =
+                facts.color_edit(speaker, color, |path| self.analysis.luau_source_text(path))
+            else {
+                return error_response(
+                    id,
+                    -32602,
+                    "Choose a valid color for a source-owned character literal".into(),
+                );
+            };
+            let Some(source) = self.analysis.luau_source_text(&change.path) else {
+                return response(id, Value::Null);
+            };
+            return response(
+                id,
+                json!({
+                    "documentVersion": version,
+                    "uri": uri_from_path(&change.path),
+                    "source": source,
+                    "edit": crate::server::protocol::lsp_text_edit(change, source)
+                }),
+            );
+        }
+        let colors = facts.preview(&request.path, request.source).map(|preview| {
+            preview.characters.iter().filter_map(|(&(section, line), character)| {
+                let color = character.color.as_ref()?;
+                let speaker = preview.document.sections.get(section)?.lines.get(line)?.speaker.as_ref()?;
+                Some(json!({"range": lsp_range_for_source(request.source, speaker.span), "color": color}))
+            }).collect::<Vec<_>>()
+        }).unwrap_or_default();
+        response(id, json!({"documentVersion": version, "colors": colors}))
     }
 
     pub(super) fn adopted_dialogue_preview(
