@@ -17,8 +17,12 @@ const MAX_LITERALS: usize = 8;
 /// LÖVE draws a pixel-only shader with this vertex stage.
 const DEFAULT_VERTEX: &str =
     "vec4 position(mat4 clipSpaceFromLocal, vec4 localPosition) { return clipSpaceFromLocal * localPosition; }\n";
-/// Uniforms and painters shared by every probe. One line, so lines stay put.
-/// Explicit `mediump` keeps uniform precision equal across GLES stages.
+/// LÖVE's headers end with this line, so user code starts at line 1.
+const MARKER: &str = "#line 1 1\n";
+/// Uniforms and painters shared by every probe. It joins LÖVE's header in each
+/// unit the user's source compiles into, so helpers shared by both stages
+/// compile wherever the user's `#ifdef` blocks put them. Explicit `mediump`
+/// keeps uniform precision equal across GLES stages.
 const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
 uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); bool tuaProbe_seen = false; int tuaProbe_site = -1; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
@@ -47,7 +51,7 @@ pub const SHARED_DECLARATION: &str =
     "Values in a declaration with several names cannot be previewed yet.";
 pub const COMMENT: &str = "Remove the line comment inside this value to preview it.";
 pub const OUTSIDE: &str = "Only values in the pixel effect() and its helpers are previewed so far.";
-pub const HELPER_STAGES: &str = "Values inside helpers are previewed in pixel-only shaders so far.";
+pub const VERTEX_HELPER: &str = "Only position() uses this helper, so it has no pixel to preview.";
 pub const NOT_PREVIEWABLE: &str = "This value is not inside a previewable statement.";
 pub const INCLUDES: &str = "Previews of shaders with #include are not supported yet.";
 pub const TOO_MANY: &str = "Too many previews in one request. Show fewer at once.";
@@ -68,7 +72,8 @@ pub struct ProbeOptions {
 #[derive(Serialize)]
 pub struct Probe {
     pub language: &'static str,
-    /// The instrumented user source, line for line with the original.
+    /// The instrumented user source, line for line with the original. It
+    /// needs `PRELUDE`, which the units carry in their header.
     pub source: String,
     /// LÖVE 11.5 GLES units, exactly as LÖVE wraps them on mobile and web.
     pub pixel: String,
@@ -97,8 +102,9 @@ pub struct TunedLiteral {
 pub struct Site {
     /// The call node.
     pub node: usize,
-    /// The called helper's definition node.
-    pub helper: usize,
+    /// Definition nodes of the called helper, then the helpers it calls.
+    /// All of them run during this call, so it can capture their values.
+    pub helpers: Vec<usize>,
     pub site: usize,
 }
 
@@ -214,13 +220,6 @@ pub fn probe(
             .copied()
             .filter(|&b| nodes[b].kind == "compound_statement")
     };
-    // Helpers can be previewed in pixel-only shaders: with a vertex stage,
-    // shared helper code would also compile into the vertex unit.
-    let has_vertex = nodes.iter().any(|n| {
-        n.function
-            .as_ref()
-            .is_some_and(|f| sockets::stage(f) == "vertex")
-    });
     let is_helper = |f: usize| {
         f != effect
             && nodes[f]
@@ -240,31 +239,58 @@ pub fn probe(
         }
         None
     };
+    // `start` and the helpers it calls, directly or through others.
+    let reached = |start: usize| {
+        let mut found = vec![start];
+        let mut next = 0;
+        while let Some(&function) = found.get(next) {
+            next += 1;
+            for (i, n) in nodes.iter().enumerate() {
+                if let Some(h) = n.callee.filter(|&h| is_helper(h)) {
+                    if !found.contains(&h) && owner(i) == Some(function) {
+                        found.push(h);
+                    }
+                }
+            }
+        }
+        found
+    };
+    // Helpers only position() runs never reach a pixel.
+    let in_effect = reached(effect);
+    let vertex_only: BTreeSet<usize> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| {
+            n.function
+                .as_ref()
+                .is_some_and(|f| sockets::stage(f) == "vertex")
+        })
+        .flat_map(|(i, _)| reached(i))
+        .filter(|f| !in_effect.contains(f))
+        .collect();
+    let captures = |f: usize| is_helper(f) && !vertex_only.contains(&f);
     // Helper values are instrumented only when requested by id, so a probe
     // of "every value" stays within effect() and MAX_SELECTORS.
     let helpers_wanted = options.nodes.is_some();
-    let in_scope = |i: usize| {
-        owner(i).is_some_and(|f| f == effect || (is_helper(f) && !has_vertex && helpers_wanted))
-    };
+    let in_scope =
+        |i: usize| owner(i).is_some_and(|f| f == effect || (captures(f) && helpers_wanted));
     // Why a requested node outside the previewable scope has no preview.
     let outside_reason = |i: usize| {
-        if owner(i).is_some_and(|f| is_helper(f) && has_vertex) {
-            HELPER_STAGES
+        if owner(i).is_some_and(|f| is_helper(f) && vertex_only.contains(&f)) {
+            VERTEX_HELPER
         } else {
             OUTSIDE
         }
     };
     // Calls from effect() to helpers, numbered in source order.
     let mut sites = Vec::new();
-    if !has_vertex {
-        for (i, n) in nodes.iter().enumerate() {
-            if let Some(h) = n.callee.filter(|&h| is_helper(h) && inside(i)) {
-                sites.push(Site {
-                    node: i,
-                    helper: h,
-                    site: sites.len(),
-                });
-            }
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(h) = n.callee.filter(|&h| is_helper(h) && inside(i)) {
+            sites.push(Site {
+                node: i,
+                helpers: reached(h),
+                site: sites.len(),
+            });
         }
     }
 
@@ -431,7 +457,7 @@ pub fn probe(
                 continue;
             };
             let helper = (socket.owner != effect).then_some(socket.owner);
-            if helper.is_some_and(|h| !is_helper(h) || has_vertex || !helpers_wanted) {
+            if helper.is_some_and(|h| !captures(h) || !helpers_wanted) {
                 continue;
             }
             let Some(start) = body_of(socket.owner).map(|b| nodes[b].bytes.start + 1) else {
@@ -689,19 +715,24 @@ pub fn probe(
         }
         site_marks.retain(|(at, _)| !(range.start <= *at && *at <= range.end));
         literal_edits.retain(|(at, _)| !(range.start <= at.start && at.end <= range.end));
-        let statement = marked.as_str();
-        let shown = statement
+        let value = marked
             .strip_prefix("return")
             .and_then(|rest| rest.strip_suffix(';'))
-            .filter(|value| !value.trim().is_empty())
-            .map_or_else(
-                || statement.to_string(),
-                |value| format!("return tuaProbe_final({value});"),
-            );
-        edits.push((
-            n.bytes.clone(),
-            format!("{{ {probes}if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); {shown} }}"),
-        ));
+            .filter(|value| !value.trim().is_empty());
+        let captured =
+            "if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none();";
+        let calls = sites.iter().any(|s| {
+            range.start <= nodes[s.node].bytes.start && nodes[s.node].bytes.end <= range.end
+        });
+        let shown = match value {
+            // Helpers called by the return run before their capture is read.
+            Some(value) if calls => format!(
+                "vec4 tuaProbe_result = {value}; {captured} return tuaProbe_final(tuaProbe_result);"
+            ),
+            Some(value) => format!("{captured} return tuaProbe_final({value});"),
+            None => format!("{captured} {marked}"),
+        };
+        edits.push((n.bytes.clone(), format!("{{ {probes}{shown} }}")));
     }
     // Pushed before the probe inserts: at one offset the first applied ends
     // up rightmost, so a statement's probes stay before its call marker.
@@ -712,26 +743,12 @@ pub fn probe(
         edits.push((at..at, probes.concat()));
     }
     edits.extend(literal_edits);
-    // The prelude precedes every instrumented function: the earliest helper
-    // in a pixel-only shader, otherwise effect().
-    let first = if has_vertex {
-        nodes[effect].bytes.start
-    } else {
-        nodes
-            .iter()
-            .enumerate()
-            .filter(|&(f, _)| f == effect || is_helper(f))
-            .map(|(_, n)| n.bytes.start)
-            .min()
-            .unwrap_or(nodes[effect].bytes.start)
-    };
     // A tuned literal belongs to one function. Declaring its uniform there
     // reaches every unit that compiles the function, including under #ifdef.
     for literal in &literals {
-        let at = owner(literal.node).map_or(first, |f| nodes[f].bytes.start);
+        let at = nodes[owner(literal.node).unwrap_or(effect)].bytes.start;
         edits.push((at..at, format!("uniform mediump float {}; ", literal.name)));
     }
-    edits.push((first..first, PRELUDE.to_owned()));
     edits.sort_by_key(|(range, _)| std::cmp::Reverse((range.start, range.end)));
     let mut instrumented = source.to_owned();
     for (range, replacement) in edits {
@@ -745,10 +762,14 @@ pub fn probe(
     };
     let units = shader_compile_units(&instrumented, ShaderTarget::Gles).map_err(|_| NO_PIXEL)?;
     let unit = |stage: ShaderStage| {
-        units
-            .iter()
-            .find(|u| u.stage == stage)
-            .map(|u| u.source.clone())
+        units.iter().find(|u| u.stage == stage).map(|u| {
+            let mut unit = u.source.clone();
+            unit.insert_str(
+                unit.len() - instrumented.len() - MARKER.len(),
+                &format!("{PRELUDE}\n"),
+            );
+            unit
+        })
     };
     let pixel = unit(ShaderStage::Pixel).ok_or(NO_PIXEL)?;
     let vertex = match unit(ShaderStage::Vertex) {

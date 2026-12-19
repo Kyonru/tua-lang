@@ -176,10 +176,11 @@ whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
 1, blue below 0) change the painting without recompiling, and
 `tuaProbe = -1` draws the unmodified shader unless one of them is set. `inputs`
 lists the externs and uniforms a game sends, and `refusals` explains
-requested values that cannot be previewed. In a shader without a vertex
-stage, requested values inside helper functions get selectors with a
-`helper` node ID: they are captured at a call and shown by every `effect()`
-return. `sites` numbers each call from `effect()` to a helper; set
+requested values that cannot be previewed. Requested values inside helper
+functions get selectors with a `helper` node ID: they are captured at a call
+and shown by every `effect()` return. Helpers that only `position()` runs are
+refused. `sites` numbers each call from `effect()` to a helper and lists the
+`helpers` that run during it, the called one first; set
 `tuaProbeSite` to one of them, or -1 for the first call per pixel. The optional
 `tune` list names up to eight float literal nodes to read from uniforms while
 a user edits them. Each entry in `literals` gives the `node`, the uniform

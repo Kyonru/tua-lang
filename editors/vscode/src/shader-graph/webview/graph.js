@@ -457,6 +457,7 @@ function withPreview(model) {
 function openFunction(index, call) {
   path.enter(call);
   const node = controls.nodes[index];
+  if (call && node) previews.openCall(call.id, node.id, controls.nodes[controls.scope]?.id);
   scopeKey = node?.function ? node.key || node.id : undefined;
   selected = undefined;
   render(undefined, true);
@@ -637,29 +638,10 @@ document.addEventListener("tua-side-panel", () => {
 });
 
 // Pixel Color previews by default; other cards opt in. Layout-only state.
-// Node ids a probe can show: inside effect(), and inside helper functions
-// when the shader has no vertex stage (the probe's own rule).
-function effectMembers(nodes) {
-  const effect = nodes.findIndex(n => n.function?.name === "effect");
-  const vertex = nodes.some(n => n.function?.name === "position" && n.function.output === "vec4"
-    && String(n.function.inputTypes) === "mat4,vec4");
-  const roots = vertex ? [effect] : nodes.flatMap((n, i) => n.function && n.function.name !== "position" ? [i] : []);
-  const memo = new Map(roots.map(i => [i, true]));
-  const inside = i => {
-    if (i == null || i < 0) return false;
-    if (memo.has(i)) return memo.get(i);
-    memo.set(i, false);
-    const result = inside(nodes[i].parent);
-    memo.set(i, result);
-    return result;
-  };
-  return new Set(effect < 0 ? [] : nodes.filter((_, i) => inside(i)).map(n => n.id));
-}
-
 function markPreviews(items) {
   const chosen = controls.layout.previews || {};
   const ids = new Set();
-  const members = effectMembers(controls.nodes || []);
+  const members = require("./preview/members").effectMembers(controls.nodes || []);
   for (const entry of items) {
     const node = entry.node;
     if (!node || entry.node.op || !previews.previewable(node, entry, members.has(node.id))) {

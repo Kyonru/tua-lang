@@ -68,6 +68,25 @@ test("a quad and size give draw()'s scale and texture region", () => {
   assert.deepEqual([1, 2, 3, 128, 902, 0].map(state.powerOfTwo), [true, true, false, true, false, false]);
 });
 
+test("helpers offer previews unless only position() runs them", () => {
+  const { calledFrom, effectMembers } = require("../../src/shader-graph/webview/preview/members");
+  const fn = (id, name) => ({ id, function: { name } });
+  const nodes = [
+    fn("tone", "tone"), { id: "warm", parent: 0 },
+    fn("shade", "shade"), { id: "lifted", parent: 2, callee: 0 },
+    fn("grow", "grow"), { id: "more", parent: 4 },
+    fn("idle", "idle"), { id: "unused", parent: 6 },
+    fn("position", "position"), { id: "move", parent: 8, callee: 4 }, { id: "bend", parent: 8, callee: 2 },
+    fn("effect", "effect"), { id: "statement", parent: 11 }, { id: "call", parent: 12, callee: 2 },
+  ];
+  assert.deepEqual([...calledFrom(nodes, 11)], [11, 2, 0]);
+  const members = effectMembers(nodes);
+  for (const id of ["call", "lifted", "warm", "unused"]) assert(members.has(id), id);
+  for (const id of ["more", "move", "bend"]) assert(!members.has(id), id);
+  // Without effect() there is nothing to draw.
+  assert.equal(effectMembers(nodes.slice(0, 11)).size, 0);
+});
+
 test("tint clamps like setColor and test-set values fall back to zero", () => {
   assert.deepEqual(state.constantColor([2, -1, 0.5]), [1, 0, 0.5, 1]);
   assert.deepEqual(state.uniformValue("vec3", [1, "2", "x"]), [1, 2, 0]);

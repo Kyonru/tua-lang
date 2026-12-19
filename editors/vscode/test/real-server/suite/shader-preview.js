@@ -923,9 +923,50 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await choose("Call site", "0");
       await waitFor(() => helperShows(grayAt(u)), "call 1 captures shade(uv.x)");
       assert.equal(doc.getText(), helperText, "helper previews never edit GLSL");
+
+      // A helper shared by both stages compiles into each, and shows only
+      // its pixel calls: one is inside the return, and position() has one too.
+      const tone = "float tone(float x)\n{\n    float warm = x * 0.5;\n    return warm;\n}\n\n";
+      const sharedText = tone + helperText.replace("lifted = x * 0.5 + 0.25", "lifted = tone(x) + 0.25")
+        .replace("vec4 effect", "float grow(float x)\n{\n    float more = x + 1.0;\n    return more;\n}\n\n#ifdef VERTEX\n"
+          + "vec4 position(mat4 transform, vec4 pos)\n{\n    pos.x += shade(0.0) - 0.25 + grow(0.0) - 1.0;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect")
+        .replace("    float b = shade(uv.y);\n    return vec4(a, b,", "    return vec4(a, shade(uv.y),") + "#endif\n";
+      await replace(doc, doc.getText(), sharedText);
+      const warm = '.node[data-label="x * 0.5"]';
+      const sharedLifted = '.node[data-label="tone(x) + 0.25"]';
+      await waitFor(() => has(sharedLifted + " .preview-toggle"), "a shared helper value offers a preview");
+      assert(await has('.node[data-label="x + 1.0"]'), "position()'s helper is on the canvas");
+      assert(!await has('.node[data-label="x + 1.0"] .preview-toggle'), "a helper only position() runs offers none");
+      // Opening the helper from its second call shows that call, on the card
+      // and in the Preview tab.
+      await click('.node[data-label="shade(uv.y)"] .drill');
+      await waitFor(async () => await has(sharedLifted) && !await has(warm), "shade() opened from its second call");
+      await click(sharedLifted + " strong");
+      await waitFor(() => helperShows(grayAt(v)), "the Preview tab shows the opened call");
+      assert.equal(await run('return document.querySelector(\'[aria-label="Call site"]\').value'), "1");
+      await click(sharedLifted + " .preview-toggle");
+      const holder = sharedLifted + " [data-preview-node]";
+      const cardShows = async want => {
+        if (!await ready(holder)) return false;
+        const side = await run(`return document.querySelector(${JSON.stringify(holder + " canvas")}).width`);
+        const near = value => Math.round((Math.floor(side * value) + 0.5) / side * 0.5 * 255 + 0.25 * 255);
+        const [value] = (await pixels(holder, [[Math.floor(side * 0.25), Math.floor(side * 0.75)]])).values;
+        return Math.abs(value[0] - near(want)) <= 2;
+      };
+      await waitFor(() => cardShows(0.75), "the thumbnail shows the opened call");
+      await choose("Call site", "0");
+      await waitFor(async () => await helperShows(grayAt(u)) && await cardShows(0.25), "both follow the Call site picker");
+      // A helper opened from this one keeps showing the same call.
+      await choose("Call site", "1");
+      await click('.node[data-label="tone(x)"] .drill');
+      await waitFor(() => has(warm), "tone() opened from shade()");
+      await click(warm + " strong");
+      await waitFor(() => helperShows(Math.round(v * 0.5 * 255)), "the nested helper keeps the second call");
+      assert.equal(doc.getText(), sharedText, "shared helper previews never edit GLSL");
+      await run('const scope = document.querySelector("#scope"); scope.value = ""; scope.dispatchEvent(new Event("change"));');
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
-      console.log("SHADER_PREVIEW_HELPERS passed helper capture at the first call and at chosen call sites");
+      console.log("SHADER_PREVIEW_HELPERS passed helper capture at chosen calls, helpers shared by both stages, and opening a helper from a call");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

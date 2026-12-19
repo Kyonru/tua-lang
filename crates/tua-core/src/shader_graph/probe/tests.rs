@@ -276,23 +276,40 @@ fn example_probes_compile_as_gles_units() {
     let dir = env::temp_dir().join(format!("tua-probe-glslang-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let mut failures = Vec::new();
-    for (name, source) in fixtures() {
+    let mut captured = 0;
+    for (name, source) in fixtures().into_iter().chain([("shared", SHARED)]) {
         let graph = shader_graph(source, None).unwrap();
-        let probe = probe(source, &graph, &ProbeOptions::default()).unwrap();
-        for (stage, unit) in [("frag", &probe.pixel), ("vert", &probe.vertex)] {
-            let path = dir.join(format!("{name}.{stage}"));
-            fs::write(&path, unit).unwrap();
-            let output = Command::new(&glslang).arg(&path).output().unwrap();
-            if !output.status.success() {
-                failures.push(format!(
-                    "{name} {stage}: {}",
-                    String::from_utf8_lossy(&output.stdout)
-                ));
+        // Every effect() value at once, then every node, helpers included.
+        let ids: Vec<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
+        let requests = std::iter::once(ProbeOptions::default()).chain(ids.chunks(200).map(|ids| {
+            ProbeOptions {
+                nodes: Some(ids.to_vec()),
+                ..Default::default()
+            }
+        }));
+        for (part, options) in requests.enumerate() {
+            let probe = probe(source, &graph, &options).unwrap();
+            captured += probe
+                .selectors
+                .iter()
+                .filter(|s| s.helper.is_some())
+                .count();
+            for (stage, unit) in [("frag", &probe.pixel), ("vert", &probe.vertex)] {
+                let path = dir.join(format!("{name}-{part}.{stage}"));
+                fs::write(&path, unit).unwrap();
+                let output = Command::new(&glslang).arg(&path).output().unwrap();
+                if !output.status.success() {
+                    failures.push(format!(
+                        "{name} {part} {stage}: {}",
+                        String::from_utf8_lossy(&output.stdout)
+                    ));
+                }
             }
         }
     }
     fs::remove_dir_all(&dir).unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(captured > 100, "{captured} helper values");
 }
 
 /// Render probes in stock LÖVE and compare painted values with the values
@@ -379,7 +396,7 @@ function love.load()
     love.event.quit(failed == 0 and 0 or 1)
 end
 "#,
-        probe.source
+        standalone(&probe)
     );
     let dir = env::temp_dir().join(format!("tua-probe-love-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -471,7 +488,7 @@ fn helper_values_are_captured_at_numbered_call_sites() {
         None
     );
     assert_eq!(probe.sites.len(), 2);
-    assert!(probe.sites.iter().all(|s| s.helper == shade));
+    assert!(probe.sites.iter().all(|s| s.helpers == [shade]));
     assert!(probe
         .source
         .contains("float a = (tuaProbe_site = 0, shade(uv.x));"));
@@ -483,14 +500,7 @@ fn helper_values_are_captured_at_numbered_call_sites() {
         lifted.index
     );
     assert!(probe.source.contains(&capture), "{}", probe.source);
-    // The prelude precedes the helper on its first line; lines are kept.
-    assert!(probe.source.starts_with("uniform mediump int tuaProbe;"));
-    assert!(probe
-        .source
-        .lines()
-        .next()
-        .unwrap()
-        .ends_with("float shade(float x)"));
+    assert!(probe.source.starts_with("float shade(float x)\n"));
     assert_eq!(probe.source.lines().count(), HELPER.lines().count());
     // Without an explicit request, helpers are not instrumented.
     let everything = probe_all(&graph);
@@ -507,54 +517,104 @@ fn helper_calls_inside_returns_keep_their_markers() {
     let graph = shader_graph(source, None).unwrap();
     let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
     assert!(probe.source.contains(
-        "return tuaProbe_final( vec4((tuaProbe_site = 0, shade((tuaProbe_site = 1, shade(uv.x)))), 0.0, 0.0, 1.0) * color);"
+        "vec4 tuaProbe_result =  vec4((tuaProbe_site = 0, shade((tuaProbe_site = 1, shade(uv.x)))), 0.0, 0.0, 1.0) * color; if (tuaProbe >= 0)"
     ), "{}", probe.source);
 }
 
+/// `shade` runs in both stages, `grow` only in position(), and `tone` only
+/// through `shade`.
+const SHARED: &str = "float tone(float x)\n{\n    float warm = x * 0.5;\n    return warm;\n}\n\nfloat shade(float x)\n{\n    float lifted = tone(x) + 0.25;\n    return lifted;\n}\n\nfloat grow(float x)\n{\n    float more = x + 1.0;\n    return more;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    pos.x += shade(0.0) - 0.25 + grow(0.0) - 1.0;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float a = shade(uv.x);\n    float b = shade(uv.y);\n    return vec4(a, b, tone(1.0), 1.0) * color;\n}\n#endif\n";
+
 #[test]
-fn helpers_in_two_stage_shaders_explain_why() {
-    let source = "float shade(float x)\n{\n    float lifted = x * 0.5;\n    return lifted;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(shade(uv.x)) * color;\n}\n#endif\n";
-    let graph = shader_graph(source, None).unwrap();
-    let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
-    let lifted = graph
+fn shared_helpers_are_captured_in_the_pixel_stage() {
+    let graph = shader_graph(SHARED, None).unwrap();
+    let probe = probe(SHARED, &graph, &all_nodes(&graph)).unwrap();
+    let function = |name: &str| {
+        graph
+            .nodes
+            .iter()
+            .position(|n| n.function.as_ref().is_some_and(|f| f.name == name))
+            .unwrap()
+    };
+    let (shade, tone) = (function("shade"), function("tone"));
+    let lifted = selector(&graph, &probe, SHARED, "float lifted = tone(x) + 0.25;").unwrap();
+    assert_eq!(lifted.helper, Some(shade));
+    // Calls from position() are not sites; nested helpers belong to a call.
+    let sites: Vec<_> = probe.sites.iter().map(|s| s.helpers.clone()).collect();
+    assert_eq!(sites, [vec![shade, tone], vec![shade, tone], vec![tone]]);
+    // Both units declare the prelude before LÖVE's marker, so the helper
+    // compiles in each and the user's lines keep their numbers.
+    for unit in [&probe.pixel, &probe.vertex] {
+        let (header, user) = unit.split_once("#line 1 1\n").unwrap();
+        assert!(header.ends_with(&format!("{PRELUDE}\n")));
+        assert_eq!(user, probe.source);
+    }
+    assert_eq!(probe.source.lines().count(), SHARED.lines().count());
+}
+
+#[test]
+fn helpers_only_position_runs_explain_why() {
+    let graph = shader_graph(SHARED, None).unwrap();
+    let probe = probe(SHARED, &graph, &all_nodes(&graph)).unwrap();
+    let more = graph
         .nodes
         .iter()
-        .position(|n| &source[n.bytes.clone()] == "float lifted = x * 0.5;")
+        .position(|n| &SHARED[n.bytes.clone()] == "float more = x + 1.0;")
         .unwrap();
     assert_eq!(
         probe
             .refusals
             .iter()
-            .find(|r| r.node == lifted)
+            .find(|r| r.node == more)
             .unwrap()
             .reason,
-        HELPER_STAGES
+        VERTEX_HELPER
     );
-    assert!(probe.sites.is_empty());
+    assert!(!probe.source.contains("tuaProbe_show(more)"));
+}
+
+/// The instrumented source with its prelude, as stock LÖVE can load it.
+fn standalone(probe: &Probe) -> String {
+    format!("{PRELUDE}\n{}", probe.source)
 }
 
 /// Draw helper captures with stock LÖVE at each call site.
 #[test]
 #[ignore = "requires stock LÖVE and a graphics session"]
 fn helper_probes_paint_each_call_site_in_love() {
-    use std::{env, fs, process::Command};
-    let graph = shader_graph(HELPER, None).unwrap();
-    let probe = probe(HELPER, &graph, &all_nodes(&graph)).unwrap();
-    let index = |label: &str| selector(&graph, &probe, HELPER, label).unwrap().index;
-    let lifted = index("float lifted = x * 0.5 + 0.25;");
-    let parameter = index("float x");
     // Pixel (4, 12) of a 16x16 sprite samples uv = (4.5/16, 12.5/16).
     let (u, v) = (4.5_f64 / 16.0, 12.5_f64 / 16.0);
-    // (selector, site, expected gray)
-    let cases = [
-        (lifted, 0, u * 0.5 + 0.25),
-        (lifted, 1, v * 0.5 + 0.25),
-        (lifted, -1, u * 0.5 + 0.25),
-        (parameter, 1, v),
-    ];
+    // (value, site, expected gray)
+    assert_captures_in_love(
+        HELPER,
+        &[
+            ("float lifted = x * 0.5 + 0.25;", 0, u * 0.5 + 0.25),
+            ("float lifted = x * 0.5 + 0.25;", 1, v * 0.5 + 0.25),
+            ("float lifted = x * 0.5 + 0.25;", -1, u * 0.5 + 0.25),
+            ("float x", 1, v),
+        ],
+    );
+    // position() also runs shade() and tone(); only pixel calls are shown.
+    assert_captures_in_love(
+        SHARED,
+        &[
+            ("float lifted = tone(x) + 0.25;", 0, u * 0.5 + 0.25),
+            ("float lifted = tone(x) + 0.25;", 1, v * 0.5 + 0.25),
+            ("float warm = x * 0.5;", -1, u * 0.5),
+            ("float warm = x * 0.5;", 1, v * 0.5),
+            ("float warm = x * 0.5;", 2, 0.5),
+        ],
+    );
+}
+
+fn assert_captures_in_love(source: &str, cases: &[(&str, i32, f64)]) {
+    use std::{env, fs, process::Command};
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
+    let index = |label: &str| selector(&graph, &probe, source, label).unwrap().index;
     let checks: String = cases
         .iter()
-        .map(|(k, site, gray)| format!("  {{{k}, {site}, {gray}}},\n"))
+        .map(|(label, site, gray)| format!("  {{{}, {site}, {gray}}},\n", index(label)))
         .collect();
     let program = format!(
         r#"local source = [==[{}]==]
@@ -587,7 +647,7 @@ function love.load()
     love.event.quit(failed == 0 and 0 or 1)
 end
 "#,
-        probe.source
+        standalone(&probe)
     );
     let dir = env::temp_dir().join(format!("tua-probe-helper-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -662,7 +722,7 @@ fn tuned_literals_keep_signs_call_sites_and_adjacent_tokens() {
     assert!(tuned.source.contains("float a = uv.x - (tuaProbeK1);"));
     assert!(
         tuned.source.contains(
-            "vec4((tuaProbe_site = 0, shade((tuaProbeK2))), a, (tuaProbe_site = 1, shade((tuaProbe_site = 2, shade((tuaProbeK3))))), 1.0) * color);"
+            "vec4((tuaProbe_site = 0, shade((tuaProbeK2))), a, (tuaProbe_site = 1, shade((tuaProbe_site = 2, shade((tuaProbeK3))))), 1.0) * color; if"
         ),
         "{}",
         tuned.source
@@ -828,7 +888,7 @@ function love.load()
     love.event.quit(failed == 0 and 0 or 1)
 end
 "#,
-        tuned.source
+        standalone(&tuned)
     );
     let dir = env::temp_dir().join(format!(
         "tua-probe-tune-love-{}-{}",

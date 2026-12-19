@@ -496,15 +496,27 @@ result beside each checkbox before checking it, as in the authoring plan.
   (`tuaProbeSite`, -1 for the first call per pixel); each call from
   `effect()` is marked `(tuaProbe_site = n, call)` with two insertions so
   nested calls and calls inside returns keep their offsets; every
-  `effect()` return shows the capture. Pixel-only shaders only, since
-  shared helpers would also compile into the vertex unit; others get
-  `HELPER_STAGES`. The Preview tab's **Call site** picker chooses the call.
+  `effect()` return shows the capture, after evaluating any helper calls in
+  the returned value. The Preview tab's **Call site** picker chooses the call.
   Verified by `helper_values_are_captured_at_numbered_call_sites`,
   `helper_calls_inside_returns_keep_their_markers`,
   `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
   `SHADER_PREVIEW_HELPERS`.
-- [ ] Choose the call site from the subgraph breadcrumb when drilling in,
-  and preview helpers in two-stage shaders.
+- [x] Preview helpers in two-stage shaders. The probe's uniforms and
+  painters join LÖVE's header in both units, before `#line 1 1`, so a shared
+  helper compiles wherever the user's `#ifdef` blocks put it. Only calls from
+  `effect()` are numbered, and helpers that only `position()` runs get
+  `VERTEX_HELPER` and no eye toggle. Verified by
+  `shared_helpers_are_captured_in_the_pixel_stage`,
+  `helpers_only_position_runs_explain_why`,
+  `example_probes_compile_as_gles_units` (glslang, now with every helper
+  value), `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
+  `SHADER_PREVIEW_HELPERS`.
+- [x] Choose the call site when drilling in. Opening a helper from a call
+  shows that call on its cards and in the Preview tab; opening another helper
+  from there keeps it. Each entry in `sites` lists every helper its call
+  runs. Verified by `SHADER_PREVIEW_HELPERS`. On the 1,000-node typing
+  fixture, medians stay within 3 ms of the previous build.
 - [ ] Preview `position()` values on a grid mesh. Show a stage wire's
   vertex value and interpolated read side by side.
 - [x] Add a define-set picker for user `#ifdef` blocks, and add

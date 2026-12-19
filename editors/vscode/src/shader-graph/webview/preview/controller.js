@@ -18,7 +18,7 @@ function previewable(node, data, inEffect = true) {
   if (data.boundary) return data.boundary === "pixel";
   if (data.stage === "vertex" || node.socket?.stage === "vertex") return false;
   if (data.uniform) return PREVIEWABLE.has(data.uniform.type === "number" ? "float" : data.uniform.type);
-  // Values in effect(), or in helpers of a pixel-only shader, have previews.
+  // Values in effect() and in helpers it can run have previews.
   if (!inEffect) return false;
   if (node.kind === "local_declaration") return true;
   return PREVIEWABLE.has(node.socket?.type);
@@ -198,6 +198,7 @@ function createPreviews({ document, graph, send }) {
     if (data.stale || data.documentVersion !== done.version) return schedule();
     probe = parse(data, done.key);
     build(probe);
+    followCall();
     panel?.onProbe?.(probe.inputs);
     animate();
     schedule();
@@ -265,6 +266,40 @@ function createPreviews({ document, graph, send }) {
   }
   document.addEventListener("visibilitychange", animate);
 
+  // Values inside a helper show one call from effect(): the first per pixel,
+  // or a chosen one. Calls and helpers are graph node ids.
+  const callSites = new Map();
+  // A call whose helper was opened before its probe arrived.
+  let opened;
+
+  // The calls from effect() that run a helper, directly or through others.
+  const sitesFor = helper => (probe?.sites || []).filter(site => site.helpers.includes(helper));
+
+  function callSite(helper) {
+    const site = callSites.get(helper) ?? -1;
+    return sitesFor(helper).some(item => item.site === site) ? site : -1;
+  }
+
+  function setCallSite(helper, site) {
+    callSites.set(helper, site);
+    panel?.onSite?.();
+    schedule();
+  }
+
+  // Opening a helper from a call shows that call. Opening it from inside
+  // another helper keeps the call that helper is showing.
+  function openCall(call, helper, from) {
+    opened = { call, helper, from };
+    followCall();
+  }
+
+  function followCall() {
+    if (!opened || !probe || probe.documentVersion !== version) return;
+    const { call, helper, from } = opened;
+    opened = undefined;
+    setCallSite(helper, sitesFor(helper).find(site => site.node === call)?.site ?? (from ? callSite(from) : -1));
+  }
+
   // What a target shows: a selector, or a reason it cannot be shown yet.
   function resolve(target, probe) {
     if (!probe) return { waiting: "Updating…" };
@@ -281,7 +316,7 @@ function createPreviews({ document, graph, send }) {
     if (failure) return { reason: failure };
     if (target.final) return { selector: { index: -1 }, stale };
     const selector = probe.selectors.get(target.id);
-    if (selector && target.site != null && selector.helper) return { selector: { ...selector, site: target.site }, stale };
+    if (selector?.helper) return { selector: { ...selector, site: callSite(selector.helper) }, stale };
     if (!selector && stale) return { reason: "Live update is off. Refresh to preview this value." };
     if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
     const reason = !selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet.");
@@ -392,6 +427,7 @@ function createPreviews({ document, graph, send }) {
 
   return {
     sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
+    sitesFor, callSite, setCallSite, openCall,
     // The sprite's size in pixels, as image:getDimensions() returns it.
     get spriteSize() { const image = spriteImage(); return [image.width, image.height]; },
     get live() { return live; },

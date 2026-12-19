@@ -82,9 +82,10 @@ cards in the view.
 | NaN or infinity | Magenta |
 
 A value inside an `if` appears only where that branch runs. A loop value
-shows its first iteration. In pixel-only shaders, a helper value shows
-the first call per pixel by default. Choose a **Call site** in the Preview tab
-to see one call in `effect()` instead.
+shows its first iteration. A helper value shows the first call per pixel by
+default. Open the helper from a call's card to see that call instead, or
+choose a **Call site** in the Preview tab; cards and the tab show the same
+call. A helper that only `position()` uses has no pixel to preview.
 
 Previews use the LÖVE 11.5 GLES program, drawn with WebGL on a white square
 sprite by default. They leave GLSL, undo history and the saved file unchanged.
