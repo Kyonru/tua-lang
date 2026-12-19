@@ -521,6 +521,17 @@ class ShaderGraphDocument {
     if (version !== this.document.version || version !== this.snapshot?.documentVersion) {
       throw new Error("The shader changed. Select the node again.");
     }
+    if (message.type === "setPreviews") {
+      // One layout write for many cards. Layout-only, never GLSL.
+      const ids = new Set(Array.isArray(message.ids) ? message.ids.slice(0, 512) : []);
+      const keys = this.currentNodes.filter(node => ids.has(node.id) && node.key).map(node => node.key);
+      if (!keys.length || typeof message.on !== "boolean") return;
+      return this.updateLayout(layout => {
+        if (message.documentVersion !== this.document.version) return false;
+        layout.previews = { ...layout.previews, ...Object.fromEntries(keys.map(key => [key, message.on])) };
+        return true;
+      }, panel);
+    }
     const node = this.currentNodes.find(node => node.id === message.id);
     if (message.type === "previewChain") {
       const client = this.getClient();

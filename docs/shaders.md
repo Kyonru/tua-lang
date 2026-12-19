@@ -200,7 +200,9 @@ preview that card's value the same way: floats are gray, `vec2` values fill
 red and green, `vec3` values fill RGB, and `vec4` values draw over a
 checkerboard so alpha is visible. NaN and infinite values paint magenta.
 A value inside an `if` block appears only where that branch runs, and a
-value inside a loop shows its first iteration.
+value inside a loop shows its first iteration. **Selection actions** offers
+**Show previews** and **Hide previews** for the selected cards, and **Show
+all previews** and **Hide all previews** for every card in the view.
 
 Previews compile the same GLES program LÖVE 11.5 builds on mobile and the
 web, draw it with WebGL on a white square sprite, and leave GLSL, undo and

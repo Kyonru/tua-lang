@@ -1107,6 +1107,16 @@ function command(key) {
     subgraphs.open("extract", selected);
     return true;
   }
+  // Show or hide previews on the selected cards, or on every card in view.
+  const previewAction = /^(show|hide)(-all)?-previews$/.exec(key);
+  if (previewAction && !pending) {
+    const all = !!previewAction[2];
+    const ids = entries.filter(entry => entry.preview && entry.node?.key
+      && (all || selection.has(entry.node.id))).map(entry => entry.node.id);
+    if (!ids.length) report("No previewable cards " + (all ? "in this view." : "selected."));
+    else send("setPreviews", { documentVersion: controls.documentVersion, ids: ids.slice(0, 512), on: previewAction[1] === "show" });
+    return true;
+  }
   const type = { c: "copy", v: "paste", d: "duplicate", x: "cut", delete: "remove", backspace: "remove" }[key];
   if (!type || pending) return false;
   if (selectedEdge && type === "remove") {
@@ -1147,6 +1157,7 @@ document.getElementById("edit-selection").onclick = () => {
   bendAction.hidden = foldAction.hidden || !!wire?.data?.route?.label;
   bendAction.textContent = wire?.data?.route?.bend ? "Remove bend (B)" : "Add bend (B)";
   actionsMenu.querySelector(".arrange-selection").hidden = selection.size < 2;
+  for (const action of ["show-previews", "hide-previews"]) actionsMenu.querySelector('[data-key="' + action + '"]').hidden = !selection.size;
   actionsMenu.hidden = !actionsMenu.hidden;
   if (!actionsMenu.hidden) actionsMenu.querySelector("button").focus();
 };

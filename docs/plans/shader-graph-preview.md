@@ -342,10 +342,14 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14C · Embedded node previews
 
-- [ ] Draw overlay thumbnails above cards, with an eye toggle (done),
-  **Show all previews** and **Hide all previews**, and a port chooser for
-  multi-output cards. Visibility is stored in the layout file only (done).
-  Thumbnails share one WebGL context; an atlas is still to come.
+- [x] Draw overlay thumbnails above cards with an eye toggle, plus **Show
+  previews**/**Hide previews** for the selection and **Show all
+  previews**/**Hide all previews** in Selection actions, each one layout
+  write. Visibility is stored in the layout file only. Verified by
+  `SHADER_PREVIEW_CARD`, `SHADER_PREVIEW_TOGGLE` and `SHADER_PREVIEW_ALL`
+  (17 thumbnails).
+- [ ] A port chooser for multi-output cards, and a thumbnail atlas.
+  Thumbnails already share one WebGL context.
 - [x] Refresh after text and graph edits, undo and redo with the same
   versioning as Code Preview, and show **Updating** instead of a stale
   result. Verified by `SHADER_PREVIEW_EDITS`.

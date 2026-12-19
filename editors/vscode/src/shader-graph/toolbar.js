@@ -115,6 +115,10 @@ const modes = `<section id="graph-find" role="search" aria-label="Find in Graph"
     <button data-key="reroute" hidden>Fold wire…</button>
     <button data-key="bend" hidden>Add bend</button>
     <button data-key="frame">Add labeled frame…</button>
+    <button data-key="show-previews">Show previews</button>
+    <button data-key="hide-previews">Hide previews</button>
+    <button data-key="show-all-previews">Show all previews</button>
+    <button data-key="hide-all-previews">Hide all previews</button>
     <div class="arrange-selection" hidden>
       <button data-key="arrange">Arrange selection</button>
       <button data-key="align-x">Align left</button>

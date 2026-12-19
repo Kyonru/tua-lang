@@ -243,6 +243,17 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
     await waitFor(async () => !await has(sineHolder), "hide the Sine preview");
     assert.equal(doc.getText(), SOURCE);
     console.log("SHADER_PREVIEW_TOGGLE passed layout-only hide without GLSL changes");
+
+    // Selection actions show or hide every preview in one layout write.
+    const previewable = await run('return document.querySelectorAll(".preview-toggle").length');
+    await click("#edit-selection");
+    await click('[data-key="show-all-previews"]');
+    await waitFor(() => run(`return document.querySelectorAll("[data-preview-node]").length === ${previewable}`), "show every preview");
+    await click("#edit-selection");
+    await click('[data-key="hide-all-previews"]');
+    await waitFor(() => run('return document.querySelectorAll("[data-preview-node]").length === 0'), "hide every preview");
+    assert.equal(doc.getText(), SOURCE);
+    console.log("SHADER_PREVIEW_ALL passed Show all and Hide all previews for " + previewable + " cards");
   } finally {
     browser.dispose();
     view.browser.dispose();
