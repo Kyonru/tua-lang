@@ -232,6 +232,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
           selectedLocale = message.locale;
           return render();
         }
+        if (message.command === "export") return vscode.commands.executeCommand(COMMANDS.exportDialogue, document.uri);
         if (message.command === "playtest") return vscode.commands.executeCommand(COMMANDS.playtestDialogue,document.uri);
         if (message.command === "dialogueExternal") {
           const target = externalRoutes[message.index];

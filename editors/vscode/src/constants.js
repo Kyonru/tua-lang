@@ -78,6 +78,7 @@ const COMMANDS = {
   showObjectPoolExplorer: "tua.showObjectPoolExplorer",
   showAudioExplorer: "tua.showAudioExplorer",
   showLocalizationExplorer: "tua.showLocalizationExplorer",
+  exportDialogue: "tua.dialogue.export",
   whyModuleIncluded: "tua.whyModuleIncluded",
   organizeImports: "tua.source.organizeImports",
   sortImports: "tua.source.sortImports",

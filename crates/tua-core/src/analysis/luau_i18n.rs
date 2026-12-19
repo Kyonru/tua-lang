@@ -260,12 +260,179 @@ impl LuauI18nCatalog {
         json!({"locale":locale,"locales":locales,"fields":fields,"truncated":truncated})
     }
 
+    pub fn translation_proposals(
+        &self,
+        source_root: &Path,
+        snapshot: &VfsSnapshot,
+        changes: &[crate::TranslationChange],
+    ) -> Result<Vec<crate::TranslationProposal>, String> {
+        use crate::TranslationValue;
+        if changes.is_empty() || changes.len() > 2048 {
+            return Err("Submit between 1 and 2,048 translation changes".into());
+        }
+        let mut proposals = BTreeMap::<PathBuf, crate::TranslationProposal>::new();
+        let mut seen = BTreeSet::new();
+        for change in changes {
+            let key = &change.key;
+            let locale = &change.locale;
+            if !seen.insert((key, locale))
+                || self.index.duplicate_keys.contains(key)
+                || self
+                    .dialogue_id_counts
+                    .get(key)
+                    .is_some_and(|count| *count != 1)
+            {
+                return Err(format!(
+                    "Duplicate or ambiguous translation identity: {key} ({locale})"
+                ));
+            }
+            if key.len() > 1024
+                || key
+                    .split('.')
+                    .any(|part| part.is_empty() || part == "_formats")
+            {
+                return Err(format!("Invalid translation key: {key}"));
+            }
+            let catalog = self
+                .config
+                .catalogs
+                .iter()
+                .find(|catalog| catalog.locale == *locale)
+                .ok_or_else(|| format!("Unknown locale: {locale}"))?;
+            let entries = self
+                .index
+                .entries
+                .get(key)
+                .ok_or_else(|| format!("Unknown translation key: {key}"))?;
+            let authored = self.index.dialogue_sources.get(key);
+            let source_text = authored.and_then(|entry| match &entry.value {
+                CatalogValue::Text(text) => Some(text),
+                _ => None,
+            });
+            if source_text != change.expected_source.as_ref()
+                || (authored.is_some() && self.invalid_dialogue)
+            {
+                return Err(format!("Authored dialogue changed or is invalid: {key}"));
+            }
+            let exact = entries.get(locale);
+            let actual = exact.and_then(|entry| TranslationValue::from_catalog(&entry.value));
+            if (exact.is_some() && actual.is_none()) || actual != change.expected {
+                return Err(format!(
+                    "Translation changed or is dynamic: {key} ({locale})"
+                ));
+            }
+            if let TranslationValue::Plural(forms) = &change.value {
+                if !forms.contains_key("other")
+                    || forms.keys().any(|key| {
+                        !matches!(
+                            key.as_str(),
+                            "zero" | "one" | "two" | "few" | "many" | "other"
+                        )
+                    })
+                {
+                    return Err(format!(
+                        "Plural translation {key} needs valid categories including other"
+                    ));
+                }
+            }
+            let expected = authored.or_else(|| {
+                self.index
+                    .resolved_entry(key, locale, &self.config.fallback_locale)
+            });
+            let expected = expected.map(|entry| &entry.placeholders);
+            let mut generic_names = BTreeSet::new();
+            for text in change.value.texts() {
+                if text.len() > 65536 {
+                    return Err(format!("Translation exceeds 64 KiB: {key}"));
+                }
+                if authored.is_some() {
+                    let plain = if let Some(kind) = self.index.rich_dialogue.get(key) {
+                        crate::dialogue_asset::rich_text::parse(text, *kind)
+                            .map_err(|error| {
+                                format!("Invalid rich translation {key}: {}", error.message)
+                            })?
+                            .plain_template
+                    } else {
+                        text.to_owned()
+                    };
+                    let names = crate::i18n::dialogue_placeholders(&plain)?;
+                    if expected.is_some_and(|expected| *expected != names) {
+                        return Err(format!("Placeholder mismatch in {key}"));
+                    }
+                } else {
+                    generic_names.extend(crate::i18n::placeholders(text));
+                }
+            }
+            if authored.is_none() {
+                if matches!(change.value, TranslationValue::Plural(_)) {
+                    generic_names.insert("count".into());
+                }
+                if expected.is_some_and(|expected| *expected != generic_names) {
+                    return Err(format!("Placeholder mismatch in {key}"));
+                }
+            }
+            let path = normalize_path(source_root.join(&catalog.path));
+            if !path.starts_with(source_root) {
+                return Err("Catalog path outside source root".into());
+            }
+            let proposed = proposals.entry(path.clone()).or_insert_with(|| {
+                let source = snapshot.source(&path).unwrap_or_default().to_owned();
+                crate::TranslationProposal {
+                    path: path.clone(),
+                    proposed: source.clone(),
+                    source,
+                }
+            });
+            if proposed.source.is_empty() {
+                return Err(format!("Catalog unavailable: {locale}"));
+            }
+            proposed.proposed =
+                crate::i18n::edit::apply_translation(&path, &proposed.proposed, change)?;
+        }
+        Ok(proposals.into_values().collect())
+    }
+
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         self.index.diagnostics.values().flatten().cloned().collect()
     }
 
     pub fn page(&self, search: &str, offset: usize, limit: usize) -> LocalizationPage {
         self.index.page(&self.config, search, offset, limit)
+    }
+
+    pub fn workspace_page(
+        &self,
+        search: &str,
+        offset: usize,
+        limit: usize,
+        options: &crate::LocalizationOptions,
+    ) -> LocalizationPage {
+        self.index
+            .filtered_page(&self.config, search, offset, limit, options)
+    }
+
+    pub fn locales(&self) -> Vec<String> {
+        self.config
+            .catalogs
+            .iter()
+            .map(|catalog| catalog.locale.clone())
+            .collect()
+    }
+
+    pub fn production_translation(&self, key: &str, locale: &str) -> serde_json::Value {
+        let exact = self
+            .index
+            .entries
+            .get(key)
+            .and_then(|entries| entries.get(locale));
+        let resolved = self
+            .index
+            .resolved_entry(key, locale, &self.config.fallback_locale);
+        serde_json::json!({"exact":exact.and_then(|entry| crate::TranslationValue::from_catalog(&entry.value)),
+            "value":resolved.and_then(|entry| crate::TranslationValue::from_catalog(&entry.value)),
+            "resolvedLocale":resolved.map(|entry| &entry.locale),
+            "dynamic":resolved.is_some_and(|entry| crate::TranslationValue::from_catalog(&entry.value).is_none()),
+            "editable":!self.index.duplicate_keys.contains(key) && exact.is_none_or(|entry| crate::TranslationValue::from_catalog(&entry.value).is_some())})
     }
 
     pub(crate) fn entry(&self, key: &str, selected: Option<&str>) -> Option<&CatalogEntry> {
@@ -741,7 +908,7 @@ impl LuauI18nCatalog {
     }
 }
 
-fn plain_catalog(path: &Path, source: &str) -> Option<ParsedSource> {
+pub(crate) fn plain_catalog(path: &Path, source: &str) -> Option<ParsedSource> {
     // This is the existing restricted literal-table parser's data input,
     // not LuaCATS extraction and not the legacy project language checker.
     (source.len() <= 1_048_576)
@@ -999,6 +1166,24 @@ impl super::AnalysisHost {
             .entry(workspace.root().to_path_buf())
             .or_default()
             .localization_catalog(self.revision, &snapshot, workspace, &modules)
+    }
+
+    pub fn luau_translation_proposals(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        changes: &[crate::TranslationChange],
+    ) -> Result<Vec<crate::TranslationProposal>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let catalog = self
+            .luau_localization_catalog(workspace)?
+            .ok_or_else(|| LuauError::InvalidInput("Localization is disabled".into()))?;
+        catalog
+            .translation_proposals(
+                workspace.primary_source_root(),
+                &self.vfs.snapshot(),
+                changes,
+            )
+            .map_err(LuauError::InvalidInput)
     }
 
     pub fn luau_i18n_references(

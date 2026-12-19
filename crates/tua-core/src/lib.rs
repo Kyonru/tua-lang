@@ -27,7 +27,10 @@ pub mod hir;
 pub mod hover;
 mod i18n;
 mod save;
-pub use i18n::{LocalizationCell, LocalizationPage, LocalizationRow};
+pub use i18n::{
+    LocalizationCell, LocalizationOptions, LocalizationPage, LocalizationRow, TranslationChange,
+    TranslationProposal, TranslationValue,
+};
 pub mod inline_completion;
 mod inline_ignore;
 mod input;

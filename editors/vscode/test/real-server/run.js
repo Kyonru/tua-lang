@@ -137,10 +137,17 @@ function createProject(workspacePath) {
       if (name !== "main.tua") fs.copyFileSync(path.join(example,name),path.join(sourcePath,name));
     }
   }
-  if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-playtest") {
+  if (["dialogue-playtest", "dialogue-localization"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     const example = path.resolve(__dirname, "../../../../examples/dialogue/playtest");
     fs.cpSync(path.join(example,"src"),sourcePath,{recursive:true});
     fs.copyFileSync(path.join(example,"tua.toml"),configPath);
+    if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-localization") {
+      const catalog = path.join(sourcePath,"locales/fr.lua");
+      fs.writeFileSync(catalog,fs.readFileSync(catalog,"utf8").replace('      leave = "Partir.",\n',""));
+      const voice = path.join(sourcePath, "guide.wav");
+      fs.copyFileSync(path.resolve(__dirname, "../../../../examples/dialogue/showcase/src/assets/guide.wav"), voice);
+      fs.writeFileSync(path.join(workspacePath, "dialogue-localization.json"), JSON.stringify({ schemaVersion: 1, associations: { "play.hello": { fr: { cue: "harbor.greeting", path: "src/guide.wav" } } }, reviewed: {} }, null, 2));
+    }
     return { mainPath };
   }
   fs.mkdirSync(path.dirname(fontPath), { recursive: true });

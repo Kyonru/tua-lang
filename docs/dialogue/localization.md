@@ -186,6 +186,65 @@ continue to distinguish exact, fallback, missing and dynamic entries. Hover over
 script text ID for source text; definition navigates to its default-locale/fallback
 catalog entry when present. Unsaved scripts and catalogs refresh shared analysis.
 
+### Translate and review in the Localization Explorer
+
+![Localization Explorer showing dialogue source, a French translation, coverage, and a voice asset association alongside the dialogue script](../assets/editor/dialogue-localization.png)
+
+Open **Tua: Show Localization Explorer**. Select a key in the list and the current
+language in the editor. Source text, speaker, section, and document identity give
+context for dialogue lines and choices. Select a locale cell to switch the editor
+quickly. Progress bars count exact literal translations and report dynamic entries
+separately for the search scope. Use **Missing translations**, **Source changed**,
+and **Dialogue only** to focus the worklist. Select **Hide keys** for a wider editor.
+
+Edit a literal translation and choose **Save translation**. Missing entries can
+be created from the authored or fallback text, and plural entries expose each
+form. The editor validates placeholders and rich markup, preserves existing Lua
+comments and unrelated fields, and proposes changes against the captured catalog.
+Dynamic values and array-shaped legacy translations are opened in source instead.
+A concurrent catalog or authored-text change rejects the proposal. Review and save
+the edited buffers to persist the changes.
+
+For dialogue text, the project-level `dialogue-localization.json` records the
+source text reviewed with each saved translation. **Source changed** reports a
+changed reviewed source or, for entries without a review baseline, default-locale
+prose drift. The file also stores
+editor-only voice associations by stable text ID and locale. For a line with an
+`@voice` cue, select **Associate audio…** and choose a file inside the owning
+project. The recording sheet includes the associated project-relative path when
+its cue still matches the authored line. Your host still resolves and plays voice
+assets at runtime.
+
+### Production exports and interchange
+
+Choose **Export…** in Localization Explorer or the Dialogue preview, or run
+**Tua: Export Dialogue**. Select a project or dialogue file and the desired locale
+scope. Graphs can also be exported using authored text even when localization is
+disabled. The exporter uses the compiler's parsed sections, stable text IDs,
+source locations, voice metadata, and resolved project routes.
+
+| Format | Purpose |
+| --- | --- |
+| CSV | Recording sheet with quoted, spreadsheet-safe cells and UTF-8 text |
+| XLSX | Excel recording sheet with typed text cells, column filters and headers |
+| JSON | Versioned localization interchange with exact values and source baselines |
+| Mermaid (`.mmd`) | Text-based branching graph for documentation |
+| Graphviz (`.dot`) | Directed graph of authored sections and routes |
+| SVG / PNG | Rendered graph images. Unresolved or external routes are marked. |
+
+Select a language or all configured locales for recording sheets. Graph images
+show one selected locale or authored text. Very large exports can be narrowed to
+one file; PNG is limited to 8,192 pixels per dimension and 32 Mi pixels.
+
+To exchange translations, export JSON, edit only the `translation` values, and
+choose **Import**. Leave `id`, `locale`, `source` and `expected` as exported.
+The importer compares the expected literal and authored text with the current
+project before proposing any changes. A stale value, duplicate identity,
+missing placeholder or dynamic entry rejects the batch. A `null` value denotes
+an absent exact translation. Unchanged entries are skipped. Voice metadata and
+fallback values travel with the interchange for translator context; only edited
+translation values are imported. Save the resulting catalog and review buffers.
+
 Incomplete translations and default-locale source drift are warnings (`TL5010`);
 `check --deny-warnings` can enforce completeness. Wrong entry shapes, malformed
 placeholders and missing/extra placeholders are errors. Each plural form is checked.

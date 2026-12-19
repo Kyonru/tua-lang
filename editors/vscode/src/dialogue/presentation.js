@@ -170,7 +170,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
     styles: graph.styles + STYLES,
-    body: `<header class="workspace-header"><div class="workspace-title"><h1>Dialogue preview</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="reload">Reload</button></div></header>
+    body: `<header class="workspace-header"><div class="workspace-title"><h1>Dialogue preview</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload">Reload</button></div></header>
       <div class="context-strip">
       ${preview?.localization?.locales?.length ? `<label class="reader-locale">Locale <select id="reader-locale"><option value="" ${!preview.localization.locale ? "selected" : ""}>Authored text</option>${preview.localization.locales.map(locale => `<option value="${escapeHtml(locale)}" ${preview.localization.locale === locale ? "selected" : ""}>${escapeHtml(locale)}</option>`).join("")}</select></label>` : ""}
       <details class="mock-controls" ${mock.error ? "open" : ""}><summary>Test conditions <span id="mock-status" class="meta">${preview?.mock ? "Applied mock context" : "Authored view"}</span></summary>
@@ -205,6 +205,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       document.getElementById("clear-mock").addEventListener("click", () => vscode.postMessage({command:"clearMock", uri}));
       document.getElementById("reader-locale")?.addEventListener("change", event => vscode.postMessage({command:"locale",uri,locale:event.target.value}));
       document.getElementById("playtest").addEventListener("click", () => vscode.postMessage({command:"playtest",uri}));
+      document.getElementById("export-dialogue").addEventListener("click", () => vscode.postMessage({command:"export",uri}));
       document.getElementById("reload").addEventListener("click", () => vscode.postMessage({command:"reload"}));
       document.addEventListener("click", event => {
         const external = event.target.closest("[data-external]");

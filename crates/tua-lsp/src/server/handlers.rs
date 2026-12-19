@@ -434,8 +434,15 @@ impl LspServer {
             };
             return response(id, result);
         }
-        if request == RequestKind::LocalizationCatalog {
-            return self.localization_catalog_response(id, &message);
+        match request {
+            RequestKind::LocalizationCatalog => {
+                return self.localization_catalog_response(id, &message)
+            }
+            RequestKind::LocalizationEdit => return self.localization_edit_response(id, &message),
+            RequestKind::DialogueProduction => {
+                return self.dialogue_production_response(id, &message)
+            }
+            _ => {}
         }
         if let Some(result) =
             self.documentation_annotation_response(&id, &message, request, cancelled)
@@ -618,6 +625,9 @@ impl LspServer {
             ),
             RequestKind::AssetInventory => self.retained_asset_inventory_response(&message, tokens),
             RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
+            RequestKind::LocalizationEdit | RequestKind::DialogueProduction => {
+                unreachable!("handled before document routing")
+            }
             RequestKind::ModuleGraph => self.retained_module_graph_response(id, tokens),
             RequestKind::EcsGraph | RequestKind::ObjectPoolGraph => self
                 .retained_game_graph_response(id, request == RequestKind::ObjectPoolGraph, tokens),

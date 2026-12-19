@@ -62,6 +62,9 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/explainType` | Source-linked type inference explanation |
 | `tua/dialogueSetup` | Inspect dialogue authoring defaults, validate configuration proposals and generate starter source |
 | `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
+| `tua/localizationCatalog` | Paginated localization coverage, exact/fallback values, source context and progress |
+| `tua/localizationEdit` | Conflict-checked literal catalog edit proposals |
+| `tua/dialogueProduction` | Source-owned recording-sheet and graph export data |
 | `tua/dialoguePlaytest` | Isolated runtime-backed dialogue simulation, mock effects and transcript |
 | `tua/dialogueProject` | Project dialogue groups, public entries, resolved routes and typed contract inspection |
 | `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
@@ -143,6 +146,26 @@ limit of 256 files, up to 512 sections and 2,048 routes per file, and at most
 4,096 sections and 8,192 routes across the project. With optional `inspectUri` selecting a valid dialogue in that project,
 it returns the native checker’s character, context, action and event facts
 and resolved import URIs instead.
+
+`tua/localizationCatalog` accepts project `uri`, `search`, `offset`, optional
+`filter` (`all`, `missing`, `changed`), `locale`, `dialogueOnly` and a `reviewed`
+map from text ID and locale to previously reviewed source text. Responses include
+project `root`, `locales`, per-locale `progress`, and rows with `sourceChanged`,
+dialogue context and exact/fallback cell values. `editable` and `exact` distinguish
+literal entries from dynamic values and absent entries.
+
+`tua/localizationEdit` accepts project `uri` and `changes`, each with `key`,
+`locale`, `expectedSource` (authored text or null), `expected` (current literal or
+null for missing), and `value` (string or plural-category object). The response
+contains `files` with catalog `uri`, captured `source` and `proposedText`. The
+compiler validates identities, existing values, placeholders, rich markup and
+literal shapes. The editor checks captured buffers before applying the batch.
+
+`tua/dialogueProduction` accepts project `uri`, optional `fileUri` and `locale`.
+It returns `root` and `production` with `locales`, `rows` (stable text IDs, source,
+voice metadata and translations), `nodes` and `edges` (authored sections and
+resolved or unresolved routes). The editor serializes these facts to recording
+sheets, interchange files and graph formats. The request is read-only and bounded.
 
 `tua/dialoguePlaytest` accepts `textDocument.uri` and `documentVersion`. Set
 `describe: true` to receive `description` with available entries, locales,

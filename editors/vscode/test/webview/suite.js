@@ -519,7 +519,7 @@ async function run() {
     await panel.webview.postMessage({ type: "page", page: { enabled: true, locales: ["en", "fr"], total: 101, offset: 0, rows: localizationRows } });
     await waitFor(() => evaluate("document.querySelectorAll('#table tbody tr').length === 100"), "populated localization page");
     assert.equal(await evaluate("document.getElementById('range').textContent"), "1–100 of 101");
-    assert.equal(await evaluate("document.querySelector('#details .sample').textContent"), "Play Ada", "source-text preview substitutes sample arguments");
+    assert.equal(await evaluate("document.querySelector('#sample-preview p').textContent"), "Play Ada", "source-text preview substitutes sample arguments");
     assert.equal(await evaluate("document.querySelector('#table tbody tr:first-child button').getAttribute('type')"), "button", "translation keys are keyboard buttons");
     await evaluate("(() => { const button = document.querySelector('#details button'); button.focus(); button.click(); })()");
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === "file:///game/locales/en.lua"), "catalog source navigation");
@@ -546,7 +546,7 @@ async function run() {
     await waitFor(() => messages.filter(message => message.type === "refresh").length > refreshMessageCount, "localization retry request");
     await panel.webview.postMessage({ type: "page", page: { enabled: true, locales: ["en", "fr"], total: 1, offset: 0,
       rows: [{ key: "menu.play", cells: [localizationCell("en", "translated", "Play"), localizationCell("fr", "translated", "Jouer")] }] } });
-    await waitFor(() => evaluate("document.getElementById('summary').textContent === '1 keys · 2 locales'"), "localization recovery");
+    await waitFor(() => evaluate("document.getElementById('summary').textContent === '1 key · 2 locales'"), "localization recovery");
     await workbench.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 900, deviceScaleFactor: 1, mobile: false });
     await waitFor(() => workbench.evaluate("window.innerWidth <= 640"), "narrow localization viewport");
     const localizationWidths = await evaluate("({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, coverage: document.querySelector('.layout > section').scrollWidth, table: document.getElementById('table').scrollWidth, tableWrap: document.querySelector('.table-wrap').clientWidth })");
@@ -554,6 +554,11 @@ async function run() {
       "localization view fits a narrow editor while the coverage table scrolls inside its pane: " + JSON.stringify(localizationWidths));
     await screenshot("localization-narrow");
     await workbench.send("Emulation.clearDeviceMetricsOverride");
+    const svg = require("../../src/localization/production-exports").graphSvg({ nodes: [{ id: "a", section: "Start", path: "scene.tdialogue" }, { id: "b", section: "End", path: "scene.tdialogue" }], edges: [{ from: "a", to: "b", label: "Go", kind: "choice" }] });
+    await panel.webview.postMessage({ type: "rasterize", id: "graph-export-test", svg: Buffer.from(svg).toString("base64") });
+    const raster = await waitFor(() => messages.find(message => message.type === "rasterized" && message.id === "graph-export-test"), "PNG graph export");
+    assert.equal(raster.error, undefined);
+    assert.equal(Buffer.from(raster.data, "base64").subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     const emptyExplorers = [
       ["Module Graph", moduleGraphHtml(panel.webview, { analysisRevision: 1, modules: [], edges: [], cycles: [] }), "#filter"],
       ["ECS Explorer", ecsExplorerHtml(panel.webview, { analysisRevision: 1, components: [], systems: [], queries: [], insights: [] }), "#filter"],

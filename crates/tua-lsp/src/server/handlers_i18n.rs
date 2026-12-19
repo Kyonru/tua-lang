@@ -122,6 +122,81 @@ impl LspServer {
         }
     }
 
+    fn localization_workspace(
+        &self,
+        message: &Value,
+    ) -> Result<&tua_core::ProjectWorkspace, String> {
+        if let Some(uri) = message.pointer("/params/uri").and_then(Value::as_str) {
+            return self
+                .analysis
+                .owning_workspace(&path_from_uri(uri))
+                .ok_or_else(|| "Localization source is outside the workspace".into());
+        }
+        if self.analysis.has_luau_projects() && self.analysis.has_unmarked_workspaces() {
+            return Err("Select a project for the Localization Explorer".into());
+        }
+        self.analysis
+            .project_model()
+            .as_ref()
+            .and_then(tua_core::ProjectModel::primary_workspace)
+            .and_then(|workspace| self.analysis.owning_workspace(workspace.root()))
+            .ok_or_else(|| "Select a Tua project".into())
+    }
+
+    pub(super) fn localization_edit_response(&self, id: Value, message: &Value) -> Value {
+        let workspace = match self.localization_workspace(message) {
+            Ok(workspace) => workspace,
+            Err(error) => return error_response(id, -32602, error),
+        };
+        let input = message
+            .pointer("/params/changes")
+            .cloned()
+            .unwrap_or(Value::Null);
+        if input.to_string().len() > 2 * 1024 * 1024 {
+            return error_response(id, -32602, "Translation input exceeds 2 MiB".into());
+        }
+        let changes = match serde_json::from_value::<Vec<tua_core::TranslationChange>>(input) {
+            Ok(changes) => changes,
+            Err(error) => return error_response(id, -32602, error.to_string()),
+        };
+        match self.analysis.localization_proposals(workspace, &changes) {
+            Ok(proposals) => response(
+                id,
+                json!({"files":proposals.into_iter().map(|proposal| json!({"uri":uri_from_path(&proposal.path),"source":proposal.source,"proposedText":proposal.proposed})).collect::<Vec<_>>()}),
+            ),
+            Err(error) => adopted_error(id, error),
+        }
+    }
+
+    pub(super) fn dialogue_production_response(&self, id: Value, message: &Value) -> Value {
+        let workspace = match self.localization_workspace(message) {
+            Ok(workspace) => workspace,
+            Err(error) => return error_response(id, -32602, error),
+        };
+        let selected = message
+            .pointer("/params/fileUri")
+            .and_then(Value::as_str)
+            .map(path_from_uri);
+        let locale = message.pointer("/params/locale").and_then(Value::as_str);
+        match self
+            .analysis
+            .dialogue_production(workspace, selected.as_deref(), locale)
+        {
+            Ok(production) => {
+                let value = json!({"root":uri_from_path(workspace.root()),"production":production});
+                if value.to_string().len() > 8 * 1024 * 1024 {
+                    return error_response(
+                        id,
+                        -32602,
+                        "Production data exceeds 8 MiB; select one dialogue file".into(),
+                    );
+                }
+                response(id, value)
+            }
+            Err(error) => adopted_error(id, error),
+        }
+    }
+
     pub(super) fn localization_catalog_response(&self, id: Value, message: &Value) -> Value {
         let search = message
             .pointer("/params/search")
@@ -131,35 +206,26 @@ impl LspServer {
             .pointer("/params/offset")
             .and_then(Value::as_u64)
             .unwrap_or(0) as usize;
-        let model = self.analysis.project_model();
-        let workspace = if let Some(uri) = message.pointer("/params/uri").and_then(Value::as_str) {
-            self.analysis.owning_workspace(&path_from_uri(uri))
-        } else {
-            if self.analysis.has_luau_projects() && self.analysis.has_unmarked_workspaces() {
-                return error_response(
-                    id,
-                    -32602,
-                    "Select a project for the Localization Explorer".into(),
-                );
-            }
-            model
-                .as_ref()
-                .and_then(tua_core::ProjectModel::primary_workspace)
+        let workspace = match self.localization_workspace(message) {
+            Ok(workspace) => workspace,
+            Err(error) => return error_response(id, -32602, error),
         };
-        let Some(workspace) = workspace else {
-            return error_response(
-                id,
-                -32602,
-                "Localization Explorer source is outside the workspace".into(),
-            );
+        let options_value = message.get("params").cloned().unwrap_or_else(|| json!({}));
+        if options_value.to_string().len() > 2 * 1024 * 1024 {
+            return error_response(id, -32602, "Localization filter exceeds 2 MiB".into());
+        }
+        let options = match serde_json::from_value::<tua_core::LocalizationOptions>(options_value) {
+            Ok(options) => options,
+            Err(error) => return error_response(id, -32602, error.to_string()),
         };
         let page = match self.analysis.adopted_i18n_catalog(workspace) {
-            Ok(Some(catalog)) => catalog.page(search, offset, 100),
+            Ok(Some(catalog)) => catalog.workspace_page(search, offset, 100, &options),
             Ok(None) => tua_core::LocalizationPage {
                 enabled: false,
                 locales: Vec::new(),
                 total: 0,
                 rows: Vec::new(),
+                progress: Vec::new(),
             },
             Err(error) => {
                 return response(
@@ -171,6 +237,8 @@ impl LspServer {
         };
         let rows = page.rows.into_iter().map(|row| json!({
             "key": row.key,
+            "sourceChanged": row.source_changed,
+            "dialogue": row.dialogue,
             "source": row.source.map(|cell| {
                 let range = cell.path.as_ref().zip(cell.span).and_then(|(path, span)| self.analysis.luau_source_text(path).map(|source| lsp_range_for_source(source, span)));
                 json!({ "preview": cell.preview, "placeholders": cell.placeholders, "uri": cell.path.as_deref().map(uri_from_path), "range": range })
@@ -179,13 +247,14 @@ impl LspServer {
                 let range = cell.path.as_ref().zip(cell.span).and_then(|(path, span)| self.analysis.luau_source_text(path).map(|source| lsp_range_for_source(source, span)));
                 json!({ "locale": cell.locale, "status": cell.status, "preview": cell.preview,
                     "forms": cell.forms, "placeholders": cell.placeholders,
+                    "exact":cell.exact,"editable":cell.editable,"resolvedLocale":cell.resolved_locale,
                     "uri": cell.path.as_deref().map(uri_from_path), "range": range })
             }).collect::<Vec<_>>()
         })).collect::<Vec<_>>();
         response(
             id,
             json!({ "analysisRevision": self.analysis.revision(), "enabled": page.enabled,
-            "locales": page.locales, "total": page.total, "offset": offset, "rows": rows }),
+            "root":uri_from_path(workspace.root()),"locales": page.locales, "progress":page.progress,"total": page.total, "offset": offset, "rows": rows }),
         )
     }
 }

@@ -9,11 +9,29 @@ impl CatalogIndex {
     ) {
         for section in &source.sections {
             for line in &section.lines {
-                for text in
-                    std::iter::once(&line.text).chain(line.choices.iter().flat_map(|choice| {
-                        std::iter::once(&choice.text).chain(choice.reason.iter())
-                    }))
-                {
+                for (text, kind) in std::iter::once((&line.text, "line")).chain(
+                    line.choices.iter().flat_map(|choice| {
+                        std::iter::once((&choice.text, "choice"))
+                            .chain(choice.reason.iter().map(|reason| (reason, "reason")))
+                    }),
+                ) {
+                    self.dialogue_details
+                        .entry(text.id.value.clone())
+                        .or_insert_with(|| DialogueLocalizationDetails {
+                            document_id: source.document_id.as_ref().map(|id| id.value.clone()),
+                            section: section.label.value.clone(),
+                            kind,
+                            speaker: line.speaker.as_ref().map(|speaker| speaker.value.clone()),
+                            expression: line
+                                .expression
+                                .as_ref()
+                                .map(|expression| expression.value.clone()),
+                            voice: if kind == "line" {
+                                line.voice.clone()
+                            } else {
+                                None
+                            },
+                        });
                     let template = text.rich.as_ref().map_or(&text.value, |rich| &rich.source);
                     if let Some(rich) = &text.rich {
                         self.rich_dialogue.insert(text.id.value.clone(), rich.kind);

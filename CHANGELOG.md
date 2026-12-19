@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Extend Localization Explorer with editable literal translations, coverage and
+  reviewed-source filters, voice asset associations, recording-sheet exports,
+  conflict-checked JSON interchange, and Mermaid, DOT, SVG and PNG graph exports.
+
 - Redesign Dialogue Read as an interactive screenplay with aligned character
   portraits, serif text, clickable numbered choices and a collapsible outline.
 

@@ -135,7 +135,10 @@ translation is not statically guaranteed.
 the project containing the active Tua or Lua file. It
 labels exact translations, fallback results, missing entries, and entries
 calculated by Lua. Select a key to compare its catalog text and plural forms,
-then open the source entry. Search and paging keep large catalogs manageable.
+edit literal translations, or open the source entry. Search, per-locale progress,
+filters and paging keep large catalogs manageable. See the
+[dialogue localization workflow](dialogue/localization.md#translate-and-review-in-the-localization-explorer)
+for reviewed source tracking, voice associations, interchange and recording exports.
 This is a static source view; it does not claim to show the game's current
 locale or rendered pixel width.
 

@@ -34,7 +34,10 @@ After saving settings, choose **New dialogue…** to enter a unique document ID
 and create a starter under the source directory. It includes the configured
 imports, rich mode and a starting narration. **Export saved dialogue JSON…**
 runs the existing `tua dialogue-extract` command and prompts for an output file.
-The export uses saved source text and leaves translation catalogs unchanged.
+The extraction uses saved source text and leaves translation catalogs unchanged.
+For recording sheets, localization interchange and graph exports, use
+**Export…** in the dialogue preview or the
+[Localization Explorer](localization.md#production-exports-and-interchange).
 The initial preview view applies when opening a dialogue without a restored
 reader view.
 

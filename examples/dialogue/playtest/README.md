@@ -19,3 +19,12 @@ Choose `fr`, start the session and advance the greeting. The first choice is
 disabled until you apply `{"visits":1}` as live locals. Choose it, finish the wait
 and simulate either action outcome. The event, action request, transcript and
 voice cue are visible without running game code or playing audio.
+
+## Localization and production
+
+Open **Tua: Show Localization Explorer** in this project, select `play.hello`
+and French. Edit a translation while preserving `%{name}` and `%{visits}`. Save
+the catalog and the editor's `dialogue-localization.json` review metadata.
+Use **Export…** to create a recording sheet, localization interchange, or graph
+for this conversation. Modify an interchange translation and import it to review
+the catalog edits in the editor.

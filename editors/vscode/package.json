@@ -1194,6 +1194,12 @@
         "icon": "$(globe)"
       },
       {
+        "command": "tua.dialogue.export",
+        "title": "Export Dialogue",
+        "category": "Tua",
+        "icon": "$(export)"
+      },
+      {
         "command": "tua.showEcsExplorer",
         "title": "Show ECS Explorer",
         "category": "Tua",
@@ -2719,7 +2725,8 @@
     "react-dom": "19.2.6",
     "vscode-languageclient": "10.1.2",
     "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.3.2"
+    "vscode-textmate": "^9.3.2",
+    "yazl": "2.5.1"
   },
   "overrides": {
     "@vscode/vsce": "$@vscode/vsce",

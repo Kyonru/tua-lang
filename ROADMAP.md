@@ -147,21 +147,6 @@ results.
 
 ## Next
 
-### Expand Typed Dialogue Authoring
-
-- The initial M0–M10 dialogue milestones are implemented. Follow the
-  [dialogue authoring expansion plan](docs/plans/tdialogue.md#dialogue-authoring-expansion)
-  for the next six workstreams.
-- Text authoring (A1) is implemented, including theme-aware highlighting,
-  directive completion, snippets, hover help and validated quick fixes. Assisted
-  setup and visual configuration (A2) are implemented, including optional
-  multilingual spelling. Persistent visual graph editing and character colors (A3),
-  project-wide typed flow (A4) and isolated stateful playtesting (A5) are implemented.
-  Next is localization management and production exports (A6).
-- Preserve renderer independence, imported typing, existing version-one scripts
-  and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating
-  localization, audio, saves or queues.
-
 ### Add Two-Way Shader Graph Editing
 
 - Follow the [Shader Graph plan](docs/plans/shader-graph.md) to edit the same

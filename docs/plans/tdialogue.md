@@ -13,8 +13,8 @@ file; their old “pending” and branch-status statements are not the current b
 
 Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
 A1 text authoring, A2 setup and configuration, A3 visual authoring and A4 project
-integration and A5 stateful playtesting are implemented and qualified. A6
-localization and production exports are next.
+integration, A5 stateful playtesting, and A6 localization and production exports
+are implemented and qualified.
 The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
@@ -147,11 +147,11 @@ and actual host effects remain outside the isolated simulation.
 
 ### A6 — Localization and production exports
 
-- [ ] **Localization workspace.** Extend the existing Localization Explorer with
+- [x] **Localization workspace.** Extend the existing Localization Explorer with
   editable translations, missing/changed-text filters, progress, locale previews,
   voice-asset associations and source links. Reuse the catalog engine and
   preserve dynamic entries and translator edits.
-- [ ] **Exports.** Add CSV and XLSX recording sheets, localization interchange
+- [x] **Exports.** Add CSV and XLSX recording sheets, localization interchange
   files, Mermaid and Graphviz DOT graphs, and SVG/PNG graph images. Reuse parsed
   source identities and authored graph facts, offer project/file/locale scope,
   and preserve source text, IDs and relevant voice metadata.
@@ -160,6 +160,15 @@ Acceptance: recording and interchange files preserve stable identities and
 Unicode; export ordering is reproducible, spreadsheets safely encode authored
 text, and graph exports represent the same routes as the editor. Import or edit
 operations validate conflicts and preserve unrelated catalog entries.
+
+Qualification: the shared catalog engine proposes literal edits against captured
+source, exact values and placeholder contracts; tests exercise missing namespaces,
+plural edits, dynamic neighbors and stale conflicts. Production facts come from the
+same project route resolver and retain text IDs, source locations, locale values and
+voice cues. Recording and interchange formats have deterministic, formula-safe tests;
+the native editor verifies PNG rendering, translation creation, voice association
+removal and reviewed-source changes. The installed VSCodium VSIX exercises the
+localization workflow with real catalog buffers.
 
 Each workstream updates its focused editor or feature guide and runnable examples
 where behavior changes. Follow the existing shared verification gate below and

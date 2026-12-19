@@ -719,6 +719,35 @@ impl AnalysisHost {
         self.core.luau_localization_catalog(workspace)
     }
 
+    pub(super) fn localization_proposals(
+        &self,
+        workspace: &tua_core::ProjectWorkspace,
+        changes: &[tua_core::TranslationChange],
+    ) -> Result<Vec<tua_core::TranslationProposal>, tua_core::analysis::luau_spike::LuauError> {
+        self.core.luau_translation_proposals(workspace, changes)
+    }
+
+    pub(super) fn dialogue_production(
+        &self,
+        workspace: &tua_core::ProjectWorkspace,
+        selected: Option<&Path>,
+        locale: Option<&str>,
+    ) -> Result<
+        tua_core::dialogue_asset::production::DialogueProduction,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        let project = self.core.luau_dialogue_project(workspace)?;
+        let catalog = self.core.luau_localization_catalog(workspace)?;
+        project
+            .production(
+                workspace.primary_source_root(),
+                selected,
+                locale,
+                catalog.as_deref(),
+            )
+            .map_err(tua_core::analysis::luau_spike::LuauError::InvalidInput)
+    }
+
     pub(super) fn adopted_i18n_references(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
