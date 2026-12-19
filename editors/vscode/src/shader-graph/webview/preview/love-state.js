@@ -34,14 +34,17 @@ function screenSize(width, height, target = "screen") {
   return target === "canvas" ? [width, height, 1, 0] : [width, height, -1, height];
 }
 
-// LÖVE's 2D projection: (0, 0) at the top-left corner, y growing downward.
-// Column-major, ready for uniformMatrix4fv.
-function orthographic(width, height, near = -10, far = 10) {
+// LÖVE's 2D projection: ortho(0, w, h, 0) for the screen, so (0, 0) is the
+// top-left corner. A Canvas uses ortho(0, w, 0, h): the image is stored
+// bottom-up and love_ScreenSize flips love_PixelCoord back, so both targets
+// see (0, 0) at the top-left. Column-major, ready for uniformMatrix4fv.
+function orthographic(width, height, target = "screen", near = -10, far = 10) {
+  const flip = target === "canvas" ? -1 : 1;
   return [
     2 / width, 0, 0, 0,
-    0, -2 / height, 0, 0,
+    0, -2 / height * flip, 0, 0,
     0, 0, -2 / (far - near), 0,
-    -1, 1, -(far + near) / (far - near) || 0, 1,
+    -1, flip, -(far + near) / (far - near) || 0, 1,
   ];
 }
 

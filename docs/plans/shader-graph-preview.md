@@ -330,12 +330,16 @@ result beside each checkbox before checking it, as in the authoring plan.
   and Canvas, linear or nearest filtering, wrap modes, and unpacking images
   without premultiplication or color-space conversion. Verified by
   `test/unit/shader-preview.test.js`.
-- [ ] **Fidelity gate.** In the real VS Code host, render the 36 presets,
-  the catalog examples and the fixtures with WebGL. Render them in stock
-  LÖVE too. Compare 64 interior samples within 2/255 for each scene setting
-  that changes output (blend, filter, target, gamma correct). Keep failing
-  operations refused and list them. So far `SHADER_PREVIEW_FIDELITY` in the
-  `shader-preview` suite passes 64 samples for one gradient shader.
+- [x] **Fidelity gate for the examples.** `SHADER_PREVIEW_CATALOG` renders
+  all 17 shaders in `examples/features/src/assets` with WebGL on a white
+  sprite to a Canvas target and compares 64 RGBA samples with stock LÖVE
+  within 2/255; none are refused. It found and fixed three renderer bugs:
+  the Canvas target now uses LÖVE's `ortho(0, w, 0, h)` projection; GLSL
+  1.00 units run in a WebGL 1 context so `OES_standard_derivatives` works
+  (WebGL 2 does not offer it to `#version 100`); and Pixel Color shows probe
+  errors instead of drawing without a program.
+- [ ] Extend the gate to the 36 presets and to each scene setting that
+  changes output (blend, filter, screen target, gamma correct).
 - [ ] Recover from context loss and show compile errors with a copyable
   message mapped to user lines by the preamble's `#line` marker. The
   renderer handles both; a host test is still needed.

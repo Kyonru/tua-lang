@@ -12,7 +12,11 @@ const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "Constant
 class PreviewError extends Error {}
 
 class PreviewRenderer {
-  constructor(document) {
+  // `api` is "webgl" for GLSL 1.00 units and "webgl2" for GLSL 3.00 ES units.
+  // WebGL 2 does not offer OES_standard_derivatives to #version 100 shaders,
+  // while LÖVE on GLES 2 enables it, so each language gets its own context.
+  constructor(document, api = "webgl") {
+    this.api = api;
     this.canvas = document.createElement("canvas");
     this.canvas.width = this.canvas.height = 256;
     this.programs = new Map();
@@ -35,7 +39,7 @@ class PreviewRenderer {
 
   setup() {
     const options = { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: false };
-    this.gl = this.canvas.getContext("webgl2", options) || this.canvas.getContext("webgl", options);
+    this.gl = this.canvas.getContext(this.api, options);
     this.webgl2 = typeof WebGL2RenderingContext !== "undefined" && this.gl instanceof WebGL2RenderingContext;
     if (!this.gl) return;
     const gl = this.gl;
@@ -62,7 +66,7 @@ class PreviewRenderer {
   }
 
   get unavailable() {
-    if (!this.gl) return "WebGL is unavailable in this editor.";
+    if (!this.gl) return this.api === "webgl2" ? "This shader needs WebGL 2 to preview." : "WebGL is unavailable in this editor.";
     if (this.lost) return "Preview paused: the GPU context was reset.";
     return undefined;
   }
@@ -180,7 +184,9 @@ class PreviewRenderer {
     gl.disableVertexAttribArray(3);
     gl.vertexAttrib4fv(3, constantColor(scene.tint));
 
-    const projection = orthographic(width, height);
+    const projection = orthographic(width, height, scene.target);
+    // A Canvas draw is stored bottom-up, like a LÖVE Canvas texture.
+    this.flipped = scene.target === "canvas";
     const set = (name, apply) => {
       const uniform = entry.uniforms.get(name);
       if (uniform) apply(uniform.location);
@@ -237,7 +243,15 @@ class PreviewRenderer {
   // offscreen canvas because WebGL's origin is the bottom-left corner.
   copy(context, size, x = 0, y = 0, scale = 1) {
     const sourceY = this.canvas.height - size.height;
-    context.drawImage(this.canvas, 0, sourceY, size.width, size.height, x, y, size.width * scale, size.height * scale);
+    if (!this.flipped) {
+      context.drawImage(this.canvas, 0, sourceY, size.width, size.height, x, y, size.width * scale, size.height * scale);
+      return;
+    }
+    context.save();
+    context.translate(x, y + size.height * scale);
+    context.scale(1, -1);
+    context.drawImage(this.canvas, 0, sourceY, size.width, size.height, 0, 0, size.width * scale, size.height * scale);
+    context.restore();
   }
 
   // RGBA bytes of the last draw, top row first, for tests and Copy image.
@@ -245,6 +259,7 @@ class PreviewRenderer {
     const gl = this.gl;
     const bytes = new Uint8Array(size.width * size.height * 4);
     gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    if (this.flipped) return bytes;
     const flipped = new Uint8Array(bytes.length);
     const row = size.width * 4;
     for (let y = 0; y < size.height; y++) flipped.set(bytes.subarray(y * row, y * row + row), (size.height - 1 - y) * row);

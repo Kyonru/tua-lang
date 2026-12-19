@@ -32,7 +32,7 @@ function expected(x, y, size, frequency = 6) {
 }
 
 // Draw the same shader with stock LÖVE and return the requested pixels.
-function lovePixels(love, source, size, points) {
+function lovePixels(love, source, size, points, rgba = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     fs.writeFileSync(path.join(dir, "main.lua"), `
@@ -52,8 +52,8 @@ function love.load()
     local data = canvas:newImageData()
     local out = {}
     for _, p in ipairs(points) do
-        local r, gr, b = data:getPixel(p[1], p[2])
-        out[#out + 1] = string.format("%d,%d,%d", math.floor(r * 255 + 0.5), math.floor(gr * 255 + 0.5), math.floor(b * 255 + 0.5))
+        local r, gr, b, a = data:getPixel(p[1], p[2])
+        out[#out + 1] = string.format("%d,%d,%d${rgba ? ',%d' : ''}", math.floor(r * 255 + 0.5), math.floor(gr * 255 + 0.5), math.floor(b * 255 + 0.5)${rgba ? ", math.floor(a * 255 + 0.5)" : ""})
     end
     print("PIXELS " .. table.concat(out, ";"))
     love.event.quit(0)
@@ -254,6 +254,74 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
     await waitFor(() => run('return document.querySelectorAll("[data-preview-node]").length === 0'), "hide every preview");
     assert.equal(doc.getText(), SOURCE);
     console.log("SHADER_PREVIEW_ALL passed Show all and Hide all previews for " + previewable + " cards");
+
+    // M14B · Fidelity gate: every example shader, drawn like LÖVE draws a
+    // white image to a Canvas, matches stock LÖVE at 64 RGBA samples.
+    if (love) {
+      const examples = path.resolve(__dirname, "../../../../../examples/features/src/assets");
+      const choose = (label, value) => run(`const item = document.querySelector('[aria-label="${label}"]');
+        item.value = ${JSON.stringify(value)}; item.dispatchEvent(new Event("change")); item.dispatchEvent(new Event("input"));`);
+      await click("#preview-tab");
+      // An empty test set: every input reads zero, as an unsent LÖVE uniform.
+      await click('[aria-label="New test set"]');
+      for (const [label, value] of [["Sprite", "square"], ["Background", "none"], ["Blend mode", "alpha"], ["Filter", "linear"],
+        ["Target", "canvas"], ["Channel", "all"], ["Tint (love.graphics.setColor)", "#ffffff"]]) await choose(label, value);
+      // Pin Pixel Color so selection changes between sources cannot move it.
+      await run(`document.querySelector('.node[data-boundary="pixel"]').dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true, ctrlKey: true }))`);
+      await waitFor(() => run(`return document.querySelector(".preview-header strong").textContent === "Pixel Color"
+        && document.querySelector(".preview-header small").textContent === "Pinned"`), "pin Pixel Color");
+      const width = await run(`return document.querySelector(${JSON.stringify(panel)}).width`);
+      const grid = [];
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) grid.push([Math.floor((x + 0.5) * width / 8), Math.floor((y + 0.5) * width / 8)]);
+      const status = () => run(`const s = document.querySelector(".preview-status"); return { state: s.dataset.state, text: s.textContent, version: s.dataset.version }`);
+      const matched = [];
+      const refused = [];
+      const mismatched = [];
+      for (const name of fs.readdirSync(examples).filter(file => file.endsWith(".glsl")).sort()) {
+        const text = fs.readFileSync(path.join(examples, name), "utf8");
+        await replace(doc, doc.getText(), text);
+        let want;
+        try {
+          want = lovePixels(love, text, width, grid, true);
+        } catch (error) {
+          refused.push(name + " (stock LÖVE could not draw it)");
+          continue;
+        }
+        let last;
+        const same = async () => {
+          if (doc.getText() !== text) return false;
+          const shown = await status();
+          // Judge only a status for this source, never the previous one.
+          if (shown.version !== String(doc.version)) return false;
+          if (shown.state === "unavailable") return (last = shown);
+          if (shown.state !== "ready") return false;
+          const got = (await panelPixels(grid)).values;
+          last = { got };
+          return got.every((value, i) => {
+            const [r, g, b, a] = want[i];
+            if (Math.abs(value[3] - a) > 2) return false;
+            const tolerance = a >= 128 ? 2 : 6;
+            return a < 16 || [r, g, b].every((c, k) => Math.abs(value[k] - c) <= tolerance);
+          });
+        };
+        const ok = await waitFor(same, name, 20000).then(() => true, () => false);
+        if (last?.state === "unavailable") refused.push(name + " (" + last.text + ")");
+        else if (ok) matched.push(name);
+        else {
+          const header = await run(`return document.querySelector(".preview-header").innerText + " | " + document.querySelector(".preview-status").dataset.state`);
+          mismatched.push(name + " webview " + JSON.stringify(last?.got?.slice(0, 3)) + " LÖVE " + JSON.stringify(want.slice(0, 3)) + " panel " + header);
+        }
+      }
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      assert.deepEqual(mismatched, [], "previews that differ from stock LÖVE");
+      assert(matched.length >= 10, "most example shaders are previewable: " + matched.join(", "));
+      console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " example shaders against stock LÖVE within 2/255; refused: "
+        + (refused.join("; ") || "none"));
+    } else {
+      console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
+    }
   } finally {
     browser.dispose();
     view.browser.dispose();

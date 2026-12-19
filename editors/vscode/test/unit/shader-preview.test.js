@@ -36,6 +36,11 @@ test("the projection puts (0, 0) at the top-left corner", () => {
   assert.deepEqual(apply(0, 0), [-1, 1]);
   assert.deepEqual(apply(200, 100), [1, -1]);
   assert.deepEqual(state.multiply(m, state.IDENTITY), m);
+  // A Canvas stores the image bottom-up: (0, 0) maps to the bottom row.
+  const c = state.orthographic(200, 100, "canvas");
+  const canvasAt = (x, y) => [c[0] * x + c[4] * y + c[12], c[1] * x + c[5] * y + c[13]];
+  assert.deepEqual(canvasAt(0, 0), [-1, -1]);
+  assert.deepEqual(canvasAt(200, 100), [1, 1]);
 });
 
 test("sprites are LÖVE draw() quads with texcoords, white vertex colors and quad regions", () => {

@@ -218,8 +218,10 @@ to keep one value in view while you select others. **Show card** selects
 and centers the previewed card. The tab also changes how the preview is
 drawn, without editing GLSL:
 
-- **Scene**: the sprite, background, tint (`love.graphics.setColor`), blend
-  mode, filter and whether the target is the screen or a Canvas.
+- **Scene**: the sprite, background (checkerboard, dark, light or
+  transparent, which shows exactly what a Canvas would hold), tint
+  (`love.graphics.setColor`), blend mode, filter and whether the target is
+  the screen or a Canvas.
 - **Display**: one channel as gray, or **Signed** to map −1…1 to 0…1.
 - **Time**: play, pause and speed for a `time` value.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would

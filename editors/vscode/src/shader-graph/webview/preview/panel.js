@@ -65,7 +65,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   const sceneGroup = make("section", undefined, "preview-section");
   sceneGroup.append(make("h3", "Scene"),
     row("Sprite", select("Sprite", SPRITES.map(key => [key, LABELS[key]]), scene.sprite, sprite => previews.setScene({ sprite }))),
-    row("Background", select("Background", [["checker", "Checkerboard"], ["dark", "Dark"], ["light", "Light"]], scene.background,
+    row("Background", select("Background", [["checker", "Checkerboard"], ["dark", "Dark"], ["light", "Light"], ["none", "Transparent"]], scene.background,
       background => previews.setScene({ background }))),
     row("Tint", (() => {
       const input = make("input");
@@ -261,6 +261,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   function onStatus(result) {
     status.textContent = result.text || (result.branch ? "Shown where this branch runs." : "");
     status.dataset.state = result.state;
+    // The document version this status describes.
+    status.dataset.version = String(previews.version);
   }
 
   pin.onclick = () => {

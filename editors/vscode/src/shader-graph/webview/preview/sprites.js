@@ -47,8 +47,13 @@ function builtinSprite(document, kind = "square", size = 128) {
   return canvas;
 }
 
-// Checkerboard, dark or light backgrounds behind a preview, sized in CSS pixels.
+// Checkerboard, dark, light or transparent backgrounds behind a preview, sized in CSS pixels.
 function paintBackground(context, width, height, background = "checker", scale = 1) {
+  // Transparent shows exactly what a LÖVE Canvas would hold.
+  if (background === "none") {
+    context.clearRect(0, 0, width, height);
+    return;
+  }
   if (background === "dark" || background === "light") {
     context.fillStyle = background === "dark" ? "#1e1e1e" : "#f3f3f3";
     context.fillRect(0, 0, width, height);

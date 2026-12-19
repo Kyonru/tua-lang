@@ -480,7 +480,7 @@ class ShaderGraphDocument {
         if (result.documentVersion !== this.document.version) return reply({ documentVersion: version, stale: true });
         reply(result);
       } catch (error) {
-        reply({ documentVersion: version, error: error.message });
+        reply({ documentVersion: version, error: error.message || "The language server could not build a preview." });
       }
       return;
     }

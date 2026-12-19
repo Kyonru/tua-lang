@@ -29,7 +29,8 @@ function defaultScene() {
 }
 
 function createPreviews({ document, graph, send }) {
-  let renderer;
+  // One renderer per GLSL language, created on first use.
+  const renderers = new Map();
   let probe;
   let counter = 0;
   // The request in flight and what it was for. Only one at a time.
@@ -42,10 +43,13 @@ function createPreviews({ document, graph, send }) {
   // The Preview tab: its canvas, status line and target, when visible.
   let panel;
 
-  function ensureRenderer() {
+  function ensureRenderer(language) {
+    const api = language === "glsl3" ? "webgl2" : "webgl";
+    let renderer = renderers.get(api);
     if (!renderer) {
-      renderer = new PreviewRenderer(document);
+      renderer = new PreviewRenderer(document, api);
       renderer.onChange(() => schedule());
+      renderers.set(api, renderer);
     }
     return renderer;
   }
@@ -82,11 +86,14 @@ function createPreviews({ document, graph, send }) {
     if (data.stale || data.documentVersion !== version) return schedule();
     probe = { ...data, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
       refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
-    if (!data.error) {
+    if (data.error || !data.pixel) {
+      probe.error = data.error || "This shader has no preview program.";
+    } else {
       try {
-        probe.entry = ensureRenderer().program(data);
+        probe.renderer = ensureRenderer(data.language);
+        probe.entry = probe.renderer.program(data);
       } catch (error) {
-        probe.error = error.message;
+        probe.error = error.message || "The preview program could not be built.";
       }
     }
     panel?.onProbe?.(probe.inputs);
@@ -128,11 +135,13 @@ function createPreviews({ document, graph, send }) {
   // What a target shows: a selector, or a reason it cannot be shown yet.
   function resolve(target) {
     if (!probe || probe.documentVersion !== version) return { waiting: "Updating…" };
+    // A probe or renderer failure explains every target, Pixel Color too.
+    const failure = probe.error || probe.renderer?.unavailable;
+    if (failure) return { reason: failure };
     if (target.final) return { selector: { index: -1 } };
     const selector = probe.selectors.get(target.id);
     if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
-    const reason = probe.error || renderer?.unavailable
-      || (!selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet."));
+    const reason = !selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet.");
     return reason ? { reason } : { selector };
   }
 
@@ -150,6 +159,7 @@ function createPreviews({ document, graph, send }) {
     }
     try {
       paintBackground(context, size, size, scene.background, ratio);
+      const renderer = probe.renderer;
       const drawn = renderer.draw(probe.entry, {
         width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
         signed: scene.signed, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
