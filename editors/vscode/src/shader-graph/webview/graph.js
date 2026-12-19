@@ -599,6 +599,10 @@ const previews = require("./preview/controller").createPreviews({ document, grap
 // The Preview tab follows the selection or a pinned card.
 const previewPanel = require("./preview/panel").createPreviewPanel({
   document, previews, send,
+  lineOf: id => {
+    const node = controls.nodes?.find(item => item.id === id);
+    return node && node.range.start.line + 1;
+  },
   body: document.getElementById("preview-body"),
   tab: document.getElementById("preview-tab"),
   jump(target) {
@@ -627,10 +631,14 @@ document.addEventListener("tua-side-panel", () => {
 });
 
 // Pixel Color previews by default; other cards opt in. Layout-only state.
-// Node ids inside the pixel effect(), by walking each node's parents.
+// Node ids a probe can show: inside effect(), and inside helper functions
+// when the shader has no vertex stage (the probe's own rule).
 function effectMembers(nodes) {
   const effect = nodes.findIndex(n => n.function?.name === "effect");
-  const memo = new Map([[effect, true]]);
+  const vertex = nodes.some(n => n.function?.name === "position" && n.function.output === "vec4"
+    && String(n.function.inputTypes) === "mat4,vec4");
+  const roots = vertex ? [effect] : nodes.flatMap((n, i) => n.function && n.function.name !== "position" ? [i] : []);
+  const memo = new Map(roots.map(i => [i, true]));
   const inside = i => {
     if (i == null || i < 0) return false;
     if (memo.has(i)) return memo.get(i);

@@ -554,6 +554,37 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
       console.log("SHADER_PREVIEW_DEFINES passed TUA_PREVIEW, an opt-in user define and unchanged GLSL");
+
+      // M14G · Values inside a helper are captured at a chosen call site.
+      const helperText = "float shade(float x)\n{\n    float lifted = x * 0.5 + 0.25;\n    return lifted;\n}\n\n"
+        + "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float a = shade(uv.x);\n    float b = shade(uv.y);\n"
+        + "    return vec4(a, b, 0.0, 1.0) * color;\n}\n";
+      await replace(doc, doc.getText(), helperText);
+      // Follow the selection again instead of the pinned Pixel Color.
+      if (await run('return document.querySelector(".preview-header small").textContent === "Pinned"')) await click(".preview-header button");
+      const lifted = '.node[data-label="x * 0.5 + 0.25"]';
+      await waitFor(() => run(`return !!document.querySelector(${JSON.stringify(lifted)} + " .preview-toggle")`), "helper value offers a preview");
+      await click(lifted + " strong");
+      await waitFor(() => run('return !document.querySelector(\'[aria-label="Call site"]\').closest(".preview-row").hidden'), "call site picker");
+      const at = [Math.floor(width * 0.25), Math.floor(width * 0.75)];
+      const grayAt = value => Math.round((value * 0.5 + 0.25) * 255);
+      const [u, v] = at.map(c => (c + 0.5) / width);
+      const helperShows = async want => {
+        const shown = await status();
+        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+        const [value] = (await panelPixels([at])).values;
+        return Math.abs(value[0] - want) <= 2 && Math.abs(value[1] - want) <= 2;
+      };
+      await waitFor(() => helperShows(grayAt(u)), "first call captures shade(uv.x)");
+      await choose("Call site", "1");
+      await waitFor(() => helperShows(grayAt(v)), "call 2 captures shade(uv.y)");
+      assert.match(await run('return document.querySelector(".preview-status").textContent'), /Call 2/);
+      await choose("Call site", "0");
+      await waitFor(() => helperShows(grayAt(u)), "call 1 captures shade(uv.x)");
+      assert.equal(doc.getText(), helperText, "helper previews never edit GLSL");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_HELPERS passed helper capture at the first call and at chosen call sites");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

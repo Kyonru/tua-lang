@@ -40,7 +40,7 @@ function button(text, click, label) {
 
 const DEFAULT_SETS = () => ({ active: "Default", sets: [{ name: "Default", values: {} }] });
 
-function createPreviewPanel({ document, body, tab, previews, jump, send }) {
+function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf = () => undefined }) {
   const scene = previews.scene;
   const FINAL = { final: true, label: "Pixel Color" };
   let target = FINAL;
@@ -203,9 +203,41 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
 
   const inputs = make("section", undefined, "preview-section");
 
+  // Helper values are captured at one call of their helper: the first per
+  // pixel, or a chosen call in effect(). Remembered per helper.
+  const sitePicker = make("select");
+  sitePicker.setAttribute("aria-label", "Call site");
+  const siteRow = row("Call site", sitePicker);
+  siteRow.hidden = true;
+  const chosenSites = new Map();
+  let siteHelper;
+  sitePicker.onchange = () => {
+    chosenSites.set(siteHelper, Number(sitePicker.value));
+    target = { ...target, site: Number(sitePicker.value) };
+    update();
+  };
+  function renderSite() {
+    const probe = previews.probe;
+    const helper = target.id && probe?.selectors?.get(target.id)?.helper;
+    siteRow.hidden = !helper;
+    if (!helper) return;
+    const sites = (probe.sites || []).filter(site => site.helper === helper);
+    const value = chosenSites.get(helper) ?? -1;
+    if (siteHelper !== helper || sitePicker.options.length !== sites.length + 1) {
+      siteHelper = helper;
+      sitePicker.replaceChildren(new Option("First call per pixel", "-1"));
+      for (const site of sites) {
+        const line = lineOf(site.node);
+        sitePicker.add(new Option("Call " + (site.site + 1) + (line ? " · line " + line : ""), String(site.site)));
+      }
+    }
+    sitePicker.value = String(value);
+    if (target.site !== value) target = { ...target, site: value };
+  }
+
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, stage, status, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -386,13 +418,20 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   }
 
   function update() {
+    renderSite();
     title.textContent = target.label;
     mode.textContent = pinned ? "Pinned" : "Following the selection";
     pin.textContent = pinned ? "Unpin" : "Pin";
     pin.setAttribute("aria-pressed", String(pinned));
     reveal.disabled = target.final && !target.id;
     canvas.setAttribute("aria-label", "Preview of " + target.label);
-    previews.setPanel({ visible, canvas, size: SIZE, target, onStatus, onProbe: renderInputs,
+    previews.setPanel({ visible, canvas, size: SIZE, target, onStatus, onProbe: list => {
+      renderInputs(list);
+      // A new probe may add or move call sites.
+      const before = target.site;
+      renderSite();
+      if (target.site !== before) previews.setPanel({ target });
+    },
       onTime: seconds => { time.value = seconds.toFixed(2); } });
   }
 

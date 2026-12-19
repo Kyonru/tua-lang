@@ -451,8 +451,20 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14G · Helpers, stages and defines
 
-- [ ] Preview inside helpers and subgraphs at the call site chosen in the
-  breadcrumb.
+- [x] Preview inside helpers at a chosen call site. Helper values write a
+  captured global on their first evaluation at the selected site
+  (`tuaProbeSite`, -1 for the first call per pixel); each call from
+  `effect()` is marked `(tuaProbe_site = n, call)` with two insertions so
+  nested calls and calls inside returns keep their offsets; every
+  `effect()` return shows the capture. Pixel-only shaders only, since
+  shared helpers would also compile into the vertex unit; others get
+  `HELPER_STAGES`. The Preview tab's **Call site** picker chooses the call.
+  Verified by `helper_values_are_captured_at_numbered_call_sites`,
+  `helper_calls_inside_returns_keep_their_markers`,
+  `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
+  `SHADER_PREVIEW_HELPERS`.
+- [ ] Choose the call site from the subgraph breadcrumb when drilling in,
+  and preview helpers in two-stage shaders.
 - [ ] Preview `position()` values on a grid mesh. Show a stage wire's
   vertex value and interpolated read side by side.
 - [x] Add a define-set picker for user `#ifdef` blocks, and add

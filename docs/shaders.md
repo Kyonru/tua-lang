@@ -200,7 +200,10 @@ preview that card's value the same way: floats are gray, `vec2` values fill
 red and green, `vec3` values fill RGB, and `vec4` values draw over a
 checkerboard so alpha is visible. NaN and infinite values paint magenta.
 A value inside an `if` block appears only where that branch runs, and a
-value inside a loop shows its first iteration. **Selection actions** offers
+value inside a loop shows its first iteration. In a shader without a vertex
+stage, values inside helper functions preview too: by default each pixel
+shows the helper's first call, and the Preview tab's **Call site** picks one
+call in `effect()` instead. **Selection actions** offers
 **Show previews** and **Hide previews** for the selected cards, and **Show
 all previews** and **Hide all previews** for every card in the view.
 

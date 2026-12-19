@@ -71,6 +71,9 @@ test("eye toggles appear on pixel values, locals, uniforms and Pixel Color only"
   assert(previewable({ kind: "local_declaration" }, {}));
   // Helper bodies have no preview yet, so no eye toggle there.
   assert(!previewable({ kind: "local_declaration" }, {}, false));
+  // Helper values preview when the probe can capture them.
+  assert(previewable({ kind: "function_call", socket: { type: "float", stage: "helper" } }, {}, true));
+  assert(!previewable({ kind: "function_call", socket: { type: "float", stage: "helper" } }, {}, false));
   assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }, false));
   assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }));
   assert(previewable({ kind: "return_statement" }, { boundary: "pixel" }));

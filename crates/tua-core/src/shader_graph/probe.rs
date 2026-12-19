@@ -18,6 +18,7 @@ const DEFAULT_VERTEX: &str =
 /// Uniforms and painters shared by every probe. One line, so lines stay put.
 /// Explicit `mediump` keeps uniform precision equal across GLES stages.
 const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
+uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); bool tuaProbe_seen = false; int tuaProbe_site = -1; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
 if (tuaProbeRange > 0.5) { if (any(greaterThan(c, vec4(1.0)))) return vec4(1.0, 0.45, 0.0, 1.0); if (any(lessThan(c, vec4(0.0)))) return vec4(0.0, 0.55, 1.0, 1.0); } \
 if (tuaProbeChannel > 0) { float v = tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a; c = vec4(vec3(v), 1.0); } \
@@ -43,7 +44,8 @@ pub const SIDE_EFFECTS: &str =
 pub const SHARED_DECLARATION: &str =
     "Values in a declaration with several names cannot be previewed yet.";
 pub const COMMENT: &str = "Remove the line comment inside this value to preview it.";
-pub const OUTSIDE: &str = "Only values in the pixel effect() are previewed so far.";
+pub const OUTSIDE: &str = "Only values in the pixel effect() and its helpers are previewed so far.";
+pub const HELPER_STAGES: &str = "Values inside helpers are previewed in pixel-only shaders so far.";
 pub const NOT_PREVIEWABLE: &str = "This value is not inside a previewable statement.";
 pub const INCLUDES: &str = "Previews of shaders with #include are not supported yet.";
 pub const TOO_MANY: &str = "Too many previews in one request. Show fewer at once.";
@@ -67,6 +69,18 @@ pub struct Probe {
     pub selectors: Vec<Selector>,
     pub refusals: Vec<Refusal>,
     pub inputs: Vec<RuntimeInput>,
+    /// Calls from effect() to helpers, numbered for `tuaProbeSite`.
+    pub sites: Vec<Site>,
+}
+
+/// One call from effect() to a helper function.
+#[derive(Serialize)]
+pub struct Site {
+    /// The call node.
+    pub node: usize,
+    /// The called helper's definition node.
+    pub helper: usize,
+    pub site: usize,
 }
 
 #[derive(Serialize)]
@@ -77,6 +91,9 @@ pub struct Selector {
     pub ty: &'static str,
     /// Inside a conditional block: other pixels show the no-value pattern.
     pub branch: bool,
+    /// Inside a helper function: the value is captured at a call site of
+    /// that helper, the first call per pixel unless `tuaProbeSite` names one.
+    pub helper: Option<usize>,
     /// Inside a loop: the preview shows the first iteration.
     #[serde(rename = "loop")]
     pub in_loop: bool,
@@ -171,6 +188,67 @@ pub fn probe(
         }
         false
     };
+    // A function definition's body block, if it has one.
+    let body_of = |f: usize| {
+        children[f]
+            .last()
+            .copied()
+            .filter(|&b| nodes[b].kind == "compound_statement")
+    };
+    // Helpers can be previewed in pixel-only shaders: with a vertex stage,
+    // shared helper code would also compile into the vertex unit.
+    let has_vertex = nodes.iter().any(|n| {
+        n.function
+            .as_ref()
+            .is_some_and(|f| sockets::stage(f) == "vertex")
+    });
+    let is_helper = |f: usize| {
+        f != effect
+            && nodes[f]
+                .function
+                .as_ref()
+                .is_some_and(|func| sockets::stage(func) == "helper")
+            && body_of(f).is_some()
+    };
+    // The function whose body contains `i`.
+    let owner = |i: usize| {
+        let mut current = nodes[i].parent;
+        while let Some(c) = current {
+            if nodes[c].function.is_some() {
+                return Some(c);
+            }
+            current = nodes[c].parent;
+        }
+        None
+    };
+    // Helper values are instrumented only when requested by id, so a probe
+    // of "every value" stays within effect() and MAX_SELECTORS.
+    let helpers_wanted = options.nodes.is_some();
+    let in_scope = |i: usize| {
+        owner(i).is_some_and(|f| f == effect || (is_helper(f) && !has_vertex && helpers_wanted))
+    };
+    // Why a requested node outside the previewable scope has no preview.
+    let outside_reason = |i: usize| {
+        if owner(i).is_some_and(|f| is_helper(f) && has_vertex) {
+            HELPER_STAGES
+        } else {
+            OUTSIDE
+        }
+    };
+    // Calls from effect() to helpers, numbered in source order.
+    let mut sites = Vec::new();
+    if !has_vertex {
+        for (i, n) in nodes.iter().enumerate() {
+            if let Some(h) = n.callee.filter(|&h| is_helper(h) && inside(i)) {
+                sites.push(Site {
+                    node: i,
+                    helper: h,
+                    site: sites.len(),
+                });
+            }
+        }
+    }
+
     let wanted: Option<BTreeSet<&str>> = options
         .nodes
         .as_ref()
@@ -192,6 +270,7 @@ pub fn probe(
                    value: String,
                    branch: bool,
                    in_loop: bool,
+                   helper: Option<usize>,
                    selectors: &mut Vec<Selector>|
      -> Result<(), &'static str> {
         let key = (at, format!("{ty}:{value}"));
@@ -203,10 +282,16 @@ pub fn probe(
                     return Err(TOO_MANY);
                 }
                 seen.insert(key, index);
-                inserts.entry(at).or_default().push(format!(
-                    "if (tuaProbe == {index}) return {}; ",
-                    show(ty, &value)
-                ));
+                // Inside a helper the value cannot return from effect(), so
+                // the first evaluation at the chosen call site is captured.
+                inserts.entry(at).or_default().push(if helper.is_some() {
+                    format!(
+                        "if (tuaProbe == {index} && !tuaProbe_seen && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)) {{ tuaProbe_value = {}; tuaProbe_seen = true; }} ",
+                        show(ty, &value)
+                    )
+                } else {
+                    format!("if (tuaProbe == {index}) return {}; ", show(ty, &value))
+                });
                 index
             }
         };
@@ -215,6 +300,7 @@ pub fn probe(
             index,
             ty,
             branch,
+            helper,
             in_loop,
         });
         Ok(())
@@ -242,21 +328,32 @@ pub fn probe(
                     u.name.clone(),
                     false,
                     false,
+                    None,
                     &mut selectors,
                 )?;
             }
         } else if n.kind == "parameter_declaration" && requested(i) {
-            let Some(socket) = n.socket.filter(|s| s.owner == effect && previewable(s.ty)) else {
+            // Effect parameters show on entry; helper parameters are captured
+            // on entry to the helper at the chosen call site.
+            let Some(socket) = n.socket.filter(|s| previewable(s.ty)) else {
+                continue;
+            };
+            let helper = (socket.owner != effect).then_some(socket.owner);
+            if helper.is_some_and(|h| !is_helper(h) || has_vertex || !helpers_wanted) {
+                continue;
+            }
+            let Some(start) = body_of(socket.owner).map(|b| nodes[b].bytes.start + 1) else {
                 continue;
             };
             if let Some(&name) = children[i].last() {
                 add(
                     i,
-                    body_start,
+                    start,
                     socket.ty,
                     text(name).to_owned(),
                     false,
                     false,
+                    helper,
                     &mut selectors,
                 )?;
             }
@@ -265,7 +362,7 @@ pub fn probe(
 
     let in_loop = |mut i: usize| {
         while let Some(p) = nodes[i].parent {
-            if p == effect {
+            if nodes[p].function.is_some() {
                 return false;
             }
             if matches!(
@@ -312,16 +409,19 @@ pub fn probe(
         if !requested(i) {
             continue;
         }
-        if !inside(i) {
+        if !in_scope(i) {
             // Requested values elsewhere explain why they have no preview.
             if wanted.is_some() && n.socket.is_some_and(|s| previewable(s.ty)) {
                 refusals.push(Refusal {
                     node: i,
-                    reason: OUTSIDE,
+                    reason: outside_reason(i),
                 });
             }
             continue;
         }
+        let function = owner(i).unwrap();
+        let helper = (function != effect).then_some(function);
+        let own_body = body_of(function).unwrap_or(body);
         // A local declaration shows its name's value after the statement.
         if n.kind == "local_declaration" {
             let Some(&list) = children[i].first() else {
@@ -364,8 +464,9 @@ pub fn probe(
                 n.bytes.end,
                 ty,
                 text(name).to_owned(),
-                block != body,
+                block != own_body,
                 in_loop(i),
+                helper,
                 &mut selectors,
             )?;
             continue;
@@ -376,7 +477,7 @@ pub fn probe(
         if n.kind == "parameter_declaration" || assigned(i) {
             continue;
         }
-        if socket.owner != effect || socket.stage != "pixel" {
+        if socket.owner != function || (helper.is_none() && socket.stage != "pixel") {
             if wanted.is_some() {
                 refusals.push(Refusal {
                     node: i,
@@ -426,8 +527,9 @@ pub fn probe(
             start,
             socket.ty,
             value,
-            block != body,
+            block != own_body,
             in_loop(i),
+            helper,
             &mut selectors,
         )?;
     }
@@ -441,7 +543,11 @@ pub fn probe(
             {
                 refusals.push(Refusal {
                     node: i,
-                    reason: if inside(i) { NOT_PREVIEWABLE } else { OUTSIDE },
+                    reason: if in_scope(i) {
+                        NOT_PREVIEWABLE
+                    } else {
+                        outside_reason(i)
+                    },
                 });
             }
         }
@@ -450,6 +556,19 @@ pub fn probe(
     // Every return in effect() falls back to the no-value pattern while a
     // probe is selected, so branch-only values never show the final color.
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    // `(tuaProbe_site = n, call)` around each call from effect() to a helper,
+    // as two insertions so nested calls keep their offsets. Sorted by offset.
+    let mut site_marks: Vec<(usize, String)> = sites
+        .iter()
+        .flat_map(|s| {
+            let call = &nodes[s.node].bytes;
+            [
+                (call.start, format!("(tuaProbe_site = {}, ", s.site)),
+                (call.end, ")".to_owned()),
+            ]
+        })
+        .collect();
+    site_marks.sort_by_key(|(at, _)| *at);
     for (i, n) in nodes.iter().enumerate() {
         if n.kind != "return_statement" || !inside(i) {
             continue;
@@ -457,7 +576,16 @@ pub fn probe(
         let probes = inserts.remove(&n.bytes.start).unwrap_or_default().concat();
         // The finished color passes through unchanged unless the preview
         // shows one channel or a signed range. Wrapping in place keeps lines.
-        let statement = text(i);
+        // Helper calls inside the return keep their call-site markers.
+        let range = n.bytes.clone();
+        let mut marked = text(i).to_owned();
+        for (at, mark) in site_marks.iter().rev() {
+            if range.start <= *at && *at <= range.end {
+                marked.insert_str(at - range.start, mark);
+            }
+        }
+        site_marks.retain(|(at, _)| !(range.start <= *at && *at <= range.end));
+        let statement = marked.as_str();
         let shown = statement
             .strip_prefix("return")
             .and_then(|rest| rest.strip_suffix(';'))
@@ -468,16 +596,31 @@ pub fn probe(
             );
         edits.push((
             n.bytes.clone(),
-            format!("{{ {probes}if (tuaProbe >= 0) return tuaProbe_none(); {shown} }}"),
+            format!("{{ {probes}if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); {shown} }}"),
         ));
+    }
+    // Pushed before the probe inserts: at one offset the first applied ends
+    // up rightmost, so a statement's probes stay before its call marker.
+    for (at, mark) in site_marks {
+        edits.push((at..at, mark));
     }
     for (at, probes) in inserts {
         edits.push((at..at, probes.concat()));
     }
-    edits.push((
-        nodes[effect].bytes.start..nodes[effect].bytes.start,
-        PRELUDE.to_owned(),
-    ));
+    // The prelude precedes every instrumented function: the earliest helper
+    // in a pixel-only shader, otherwise effect().
+    let first = if has_vertex {
+        nodes[effect].bytes.start
+    } else {
+        nodes
+            .iter()
+            .enumerate()
+            .filter(|&(f, _)| f == effect || is_helper(f))
+            .map(|(_, n)| n.bytes.start)
+            .min()
+            .unwrap_or(nodes[effect].bytes.start)
+    };
+    edits.push((first..first, PRELUDE.to_owned()));
     edits.sort_by_key(|(range, _)| std::cmp::Reverse((range.start, range.end)));
     let mut instrumented = source.to_owned();
     for (range, replacement) in edits {
@@ -520,6 +663,7 @@ pub fn probe(
         selectors,
         refusals,
         inputs,
+        sites,
     })
 }
 

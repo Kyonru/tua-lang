@@ -306,6 +306,10 @@ impl LspServer {
                     "selectors": probe.selectors.iter().map(|s| json!({
                         "node": node(s.node), "index": s.index, "type": s.ty,
                         "branch": s.branch, "loop": s.in_loop,
+                        "helper": s.helper.map(node),
+                    })).collect::<Vec<_>>(),
+                    "sites": probe.sites.iter().map(|s| json!({
+                        "node": node(s.node), "helper": node(s.helper), "site": s.site,
                     })).collect::<Vec<_>>(),
                     "refusals": probe.refusals.iter().map(|r| json!({
                         "node": node(r.node), "reason": r.reason,

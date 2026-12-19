@@ -16,9 +16,9 @@ const PREVIEWABLE = new Set(["float", "vec2", "vec3", "vec4", "bool", "int", "Im
 // explains refusals; this only decides where the eye toggle appears.
 function previewable(node, data, inEffect = true) {
   if (data.boundary) return data.boundary === "pixel";
-  if (data.stage === "vertex" || node.socket?.stage === "vertex" || node.socket?.stage === "helper") return false;
+  if (data.stage === "vertex" || node.socket?.stage === "vertex") return false;
   if (data.uniform) return PREVIEWABLE.has(data.uniform.type === "number" ? "float" : data.uniform.type);
-  // Only values computed in the pixel effect() have a preview so far.
+  // Values in effect(), or in helpers of a pixel-only shader, have previews.
   if (!inEffect) return false;
   if (node.kind === "local_declaration") return true;
   return PREVIEWABLE.has(node.socket?.type);
@@ -184,6 +184,7 @@ function createPreviews({ document, graph, send }) {
     if (failure) return { reason: failure };
     if (target.final) return { selector: { index: -1 }, stale };
     const selector = probe.selectors.get(target.id);
+    if (selector && target.site != null && selector.helper) return { selector: { ...selector, site: target.site }, stale };
     if (!selector && stale) return { reason: "Live update is off. Refresh to preview this value." };
     if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
     const reason = !selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet.");
@@ -194,6 +195,7 @@ function createPreviews({ document, graph, send }) {
   function sceneFor(selector, size) {
     return {
       width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+      site: selector.site ?? -1,
       signed: scene.signed, range: scene.range, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
       time: scene.playing ? scene.time : undefined,
@@ -219,10 +221,12 @@ function createPreviews({ document, graph, send }) {
       const drawn = renderer.draw(probe.entry, sceneFor(selector, size));
       renderer.copy(context, drawn);
       if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
+      const call = selector.helper ? (selector.site >= 0 ? "Call " + (selector.site + 1) : "First call") : "";
       return {
         state: "ready",
-        text: selector.loop ? "First iteration" : "",
-        title: selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "",
+        text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
+        title: selector.helper ? "Captured inside the helper at " + (selector.site >= 0 ? "call " + (selector.site + 1) : "its first call per pixel")
+          : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "",
         branch: selector.branch,
       };
     } catch (error) {

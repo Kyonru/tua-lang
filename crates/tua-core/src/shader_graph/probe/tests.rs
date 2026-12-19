@@ -84,7 +84,7 @@ fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
     // Every return falls back to the no-value pattern while a probe is
     // selected, and passes the finished color through for display modes.
     assert!(probe.source.contains(
-        "if (tuaProbe >= 0) return tuaProbe_none(); return tuaProbe_final( Texel(texture, uv) * color); }"
+        "if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); return tuaProbe_final( Texel(texture, uv) * color); }"
     ));
     assert!(probe.pixel.starts_with("#version 100\n#define PIXEL PIXEL"));
     assert!(probe.pixel.ends_with(&probe.source));
@@ -124,7 +124,7 @@ fn branches_and_loops_are_labeled_and_fall_through() {
     // The unbraced return becomes a block, so the fallback cannot escape the if.
     assert!(probe
         .source
-        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_none(); return tuaProbe_final( vec4(1.0)); }"));
+        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); return tuaProbe_final( vec4(1.0)); }"));
     assert_eq!(probe.source.lines().count(), source.lines().count());
 }
 
@@ -422,7 +422,8 @@ fn every_requested_node_gets_a_selector_or_a_reason() {
             &source[n.bytes.clone()]
         );
     }
-    // The helper's loop counter is explained, not silently dropped.
+    // The helper's loop counter cannot take a statement before it, so it is
+    // explained rather than silently dropped.
     let init = graph
         .nodes
         .iter()
@@ -435,6 +436,166 @@ fn every_requested_node_gets_a_selector_or_a_reason() {
             .find(|r| r.node == init)
             .unwrap()
             .reason,
-        OUTSIDE
+        NOT_PREVIEWABLE
+    );
+}
+
+const HELPER: &str = "float shade(float x)\n{\n    float lifted = x * 0.5 + 0.25;\n    return lifted;\n}\n\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float a = shade(uv.x);\n    float b = shade(uv.y);\n    return vec4(a, b, 0.0, 1.0) * color;\n}\n";
+
+fn all_nodes(graph: &crate::shader_graph::ShaderGraph) -> ProbeOptions {
+    ProbeOptions {
+        nodes: Some(graph.nodes.iter().map(|n| n.id.clone()).collect()),
+    }
+}
+
+#[test]
+fn helper_values_are_captured_at_numbered_call_sites() {
+    let graph = shader_graph(HELPER, None).unwrap();
+    let probe = probe(HELPER, &graph, &all_nodes(&graph)).unwrap();
+    let shade = graph
+        .nodes
+        .iter()
+        .position(|n| n.function.as_ref().is_some_and(|f| f.name == "shade"))
+        .unwrap();
+    let lifted = selector(&graph, &probe, HELPER, "float lifted = x * 0.5 + 0.25;").unwrap();
+    assert_eq!(lifted.helper, Some(shade));
+    assert!(!lifted.branch && !lifted.in_loop);
+    // Effect values still return directly.
+    assert_eq!(
+        selector(&graph, &probe, HELPER, "float a = shade(uv.x);")
+            .unwrap()
+            .helper,
+        None
+    );
+    assert_eq!(probe.sites.len(), 2);
+    assert!(probe.sites.iter().all(|s| s.helper == shade));
+    assert!(probe
+        .source
+        .contains("float a = (tuaProbe_site = 0, shade(uv.x));"));
+    assert!(probe
+        .source
+        .contains("float b = (tuaProbe_site = 1, shade(uv.y));"));
+    let capture = format!(
+        "float lifted = x * 0.5 + 0.25;if (tuaProbe == {} && !tuaProbe_seen && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)) {{ tuaProbe_value = tuaProbe_show(lifted); tuaProbe_seen = true; }} ",
+        lifted.index
+    );
+    assert!(probe.source.contains(&capture), "{}", probe.source);
+    // The prelude precedes the helper on its first line; lines are kept.
+    assert!(probe.source.starts_with("uniform mediump int tuaProbe;"));
+    assert!(probe
+        .source
+        .lines()
+        .next()
+        .unwrap()
+        .ends_with("float shade(float x)"));
+    assert_eq!(probe.source.lines().count(), HELPER.lines().count());
+    // Without an explicit request, helpers are not instrumented.
+    let everything = probe_all(&graph);
+    assert!(everything.selectors.iter().all(|s| s.helper.is_none()));
+}
+
+fn probe_all(graph: &crate::shader_graph::ShaderGraph) -> Probe {
+    probe(HELPER, graph, &ProbeOptions::default()).unwrap()
+}
+
+#[test]
+fn helper_calls_inside_returns_keep_their_markers() {
+    let source = "float shade(float x)\n{\n    return x * 0.5;\n}\n\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(shade(shade(uv.x)), 0.0, 0.0, 1.0) * color;\n}\n";
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
+    assert!(probe.source.contains(
+        "return tuaProbe_final( vec4((tuaProbe_site = 0, shade((tuaProbe_site = 1, shade(uv.x)))), 0.0, 0.0, 1.0) * color);"
+    ), "{}", probe.source);
+}
+
+#[test]
+fn helpers_in_two_stage_shaders_explain_why() {
+    let source = "float shade(float x)\n{\n    float lifted = x * 0.5;\n    return lifted;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(shade(uv.x)) * color;\n}\n#endif\n";
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
+    let lifted = graph
+        .nodes
+        .iter()
+        .position(|n| &source[n.bytes.clone()] == "float lifted = x * 0.5;")
+        .unwrap();
+    assert_eq!(
+        probe
+            .refusals
+            .iter()
+            .find(|r| r.node == lifted)
+            .unwrap()
+            .reason,
+        HELPER_STAGES
+    );
+    assert!(probe.sites.is_empty());
+}
+
+/// Draw helper captures with stock LÖVE at each call site.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn helper_probes_paint_each_call_site_in_love() {
+    use std::{env, fs, process::Command};
+    let graph = shader_graph(HELPER, None).unwrap();
+    let probe = probe(HELPER, &graph, &all_nodes(&graph)).unwrap();
+    let index = |label: &str| selector(&graph, &probe, HELPER, label).unwrap().index;
+    let lifted = index("float lifted = x * 0.5 + 0.25;");
+    let parameter = index("float x");
+    // Pixel (4, 12) of a 16x16 sprite samples uv = (4.5/16, 12.5/16).
+    let (u, v) = (4.5_f64 / 16.0, 12.5_f64 / 16.0);
+    // (selector, site, expected gray)
+    let cases = [
+        (lifted, 0, u * 0.5 + 0.25),
+        (lifted, 1, v * 0.5 + 0.25),
+        (lifted, -1, u * 0.5 + 0.25),
+        (parameter, 1, v),
+    ];
+    let checks: String = cases
+        .iter()
+        .map(|(k, site, gray)| format!("  {{{k}, {site}, {gray}}},\n"))
+        .collect();
+    let program = format!(
+        r#"local source = [==[{}]==]
+local cases = {{
+{checks}}}
+function love.load()
+    local g = love.graphics
+    local shader = g.newShader(source)
+    local white = love.image.newImageData(16, 16)
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    local sprite = g.newImage(white)
+    local canvas = g.newCanvas(16, 16)
+    local failed = 0
+    for _, case in ipairs(cases) do
+        shader:send("tuaProbe", case[1])
+        shader:send("tuaProbeSite", case[2])
+        g.setCanvas(canvas)
+        g.clear(0, 0, 0, 0)
+        g.setShader(shader)
+        g.draw(sprite)
+        g.setShader()
+        g.setCanvas()
+        local r = canvas:newImageData():getPixel(4, 12)
+        if math.abs(r - case[3]) > 2 / 255 then
+            failed = failed + 1
+            print(("probe %d site %d: got %f want %f"):format(case[1], case[2], r, case[3]))
+        end
+    end
+    print(failed == 0 and "HELPER readback passed" or "HELPER readback failed")
+    love.event.quit(failed == 0 and 0 or 1)
+end
+"#,
+        probe.source
+    );
+    let dir = env::temp_dir().join(format!("tua-probe-helper-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.lua"), program).unwrap();
+    let love = env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into());
+    let output = Command::new(love).arg(&dir).output().unwrap();
+    let report = String::from_utf8_lossy(&output.stdout);
+    fs::remove_dir_all(&dir).ok();
+    assert!(
+        output.status.success() && report.contains("HELPER readback passed"),
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }
