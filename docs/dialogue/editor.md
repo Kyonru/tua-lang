@@ -257,7 +257,7 @@ in narrow panels). Selecting a node opens its text; the selected section highlig
 its incoming and outgoing routes. Select a numbered connection to focus its source
 link below the map. Use the zoom buttons, **Fit**, or drag empty space to pan.
 With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus wheel also
-zooms. View choice and zoom survive same-file refresh. The map draws up to 40
+zooms. View choice, pan position and zoom survive same-file refresh. The map draws up to 40
 sections and 80 routes. Missing, ambiguous or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
 

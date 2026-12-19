@@ -119,6 +119,11 @@ The signal, module, ECS, and object-pool views retain their filters and selected
 mode when refreshed. ECS and object-pool views reset those choices when opened
 for a different source file.
 
+Dialogue, state-machine, module, and signal graphs share canvas navigation.
+Drag empty space to pan, use a pinch or Control/Command with the wheel to zoom,
+or choose **Fit** to see the whole graph. With the canvas focused, `+` and `-`
+change zoom and `0` restores 100%. Graphs retain their viewport on refresh.
+
 In standard Luau projects the Signal Graph's inserted listeners use the
 existing contextual event types without redundant parameter annotations.
 Its declaration action is offered only for an exact source-portable checked

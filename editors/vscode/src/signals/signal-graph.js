@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { displayUriPath, openLocationMessage } = require("../shared/locations");
 const { createRenderGate } = require("../shared/render-gate");
-const { createGraphViewport } = require("../shared/graph-viewport");
+const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 const { signalEventFocus } = require("./focus");
 
@@ -12,9 +12,9 @@ let graphPanel;
 let latestGraphViewModel;
 const renderGate = createRenderGate();
 
-function registerSignalGraphFeature({ getClient }) {
+function registerSignalGraphFeature({ getClient, extensionUri }) {
   const command = vscode.commands.registerCommand(COMMANDS.showSignalGraph, (selection) =>
-    showSignalGraph({ getClient }, selection),
+    showSignalGraph({ getClient, extensionUri }, selection),
   );
 
   return vscode.Disposable.from(command, {
@@ -26,7 +26,7 @@ function registerSignalGraphFeature({ getClient }) {
   });
 }
 
-async function showSignalGraph({ getClient }, selection) {
+async function showSignalGraph({ getClient, extensionUri }, selection) {
   const client = getClient();
 
   if (!client) {
@@ -44,6 +44,7 @@ async function showSignalGraph({ getClient }, selection) {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: extensionUri ? [previewGraphRoot(extensionUri)] : [],
       },
     );
     graphPanel.onDidDispose?.(() => {
@@ -51,19 +52,19 @@ async function showSignalGraph({ getClient }, selection) {
       graphPanel = undefined;
     });
     graphPanel.webview.onDidReceiveMessage?.((message) =>
-      handleGraphMessage(message, { getClient }),
+      handleGraphMessage(message, { getClient, extensionUri }),
     );
   }
 
-  await renderSignalGraph(graphPanel, client, selection);
+  await renderSignalGraph(graphPanel, client, selection, extensionUri);
 }
 
-async function handleGraphMessage(message, { getClient }) {
+async function handleGraphMessage(message, { getClient, extensionUri }) {
   if (message?.command === "reload") {
     const client = getClient();
 
     if (client && graphPanel) {
-      await renderSignalGraph(graphPanel, client);
+      await renderSignalGraph(graphPanel, client, undefined, extensionUri);
     }
     return;
   }
@@ -81,7 +82,7 @@ async function handleGraphMessage(message, { getClient }) {
   await openLocationMessage(message);
 }
 
-async function renderSignalGraph(panel, client, selection) {
+async function renderSignalGraph(panel, client, selection, extensionUri) {
   const request = renderGate.begin();
   panel.webview.html = signalGraphLoadingHtml(panel.webview);
 
@@ -96,7 +97,7 @@ async function renderSignalGraph(panel, client, selection) {
       .join("\n");
     latestGraphViewModel = viewModel;
 
-    panel.webview.html = signalGraphHtml(panel.webview, viewModel);
+    panel.webview.html = signalGraphHtml(panel.webview, viewModel, previewGraphAssets(panel.webview, extensionUri));
   } catch (error) {
     if (!renderGate.isCurrent(request) || graphPanel !== panel) return;
     latestGraphViewModel = undefined;
@@ -374,7 +375,7 @@ function signalGraphErrorHtml(webview, error) {
   );
 }
 
-function signalGraphHtml(webview, graph) {
+function signalGraphHtml(webview, graph, assets) {
   const graphJson = jsonForHtml(graph);
   const body = `
     <header class="toolbar">
@@ -397,7 +398,7 @@ function signalGraphHtml(webview, graph) {
     <main class="layout">
       <section class="graph-band" aria-label="Signal event and file graph">
         <div class="column-labels"><span>Events → Files</span><div class="graph-zoom" role="group" aria-label="Signal graph zoom"><button id="zoom-out" type="button" aria-label="Zoom out">−</button><output id="zoom-level">100%</output><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-fit" type="button" aria-label="Fit graph to view">Fit</button></div></div>
-        <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="Signal graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom"><div id="graph" class="graph"></div></div>
+        <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="Signal graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom"><div id="graph" class="graph"></div><div id="graph-empty"></div></div>
       </section>
       <aside id="inspector" class="inspector" aria-live="polite"></aside>
     </main>`;
@@ -406,7 +407,6 @@ function signalGraphHtml(webview, graph) {
     const graphData = ${graphJson};
     const root = document.getElementById("graph");
     const graphScroll = document.getElementById("graph-scroll");
-    const createGraphViewport = (${createGraphViewport.toString()});
     const inspector = document.getElementById("inspector");
     const summary = document.getElementById("summary");
     const eventFilterInput = document.getElementById("event-filter");
@@ -422,14 +422,15 @@ function signalGraphHtml(webview, graph) {
     let selectedEvent = graphData.focusEventId || restored?.selectedEvent || graphData.events[0]?.id || null;
     let selectedFile = graphData.focusEventName ? null : restored?.selectedFile || null;
     let viewportScale = Number.isFinite(restored?.scale) ? restored.scale : 1;
-    const viewport = createGraphViewport(graphScroll, root, {
-      initialScale: viewportScale,
-      onScale: (scale) => {
-        viewportScale = scale;
-        document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
-        persistState();
+    const viewport = window.tuaMountPreviewGraph(root, {
+      viewport: (!graphData.focusEventName && restored?.viewport) || { x: 0, y: 0, zoom: viewportScale },
+      onViewportChange: camera => {
+        viewportScale = camera.zoom;
+        document.getElementById("zoom-level").textContent = Math.round(camera.zoom * 100) + "%";
       },
+      onViewportEnd: persistState,
     });
+    document.getElementById("zoom-level").textContent = Math.round(viewportScale * 100) + "%";
     document.getElementById("zoom-in").addEventListener("click", () => viewport.zoom(viewport.scale() * 1.2));
     document.getElementById("zoom-out").addEventListener("click", () => viewport.zoom(viewport.scale() / 1.2));
     document.getElementById("zoom-fit").addEventListener("click", () => viewport.fit());
@@ -439,7 +440,7 @@ function signalGraphHtml(webview, graph) {
     function persistState() {
       vscode.setState({ ...(vscode.getState() || {}), signalGraph: {
         workspaceKey: graphData.workspaceKey || "",
-        mode, eventQuery, busFilter, fileFilter, selectedEvent, selectedFile, scale: viewportScale,
+        mode, eventQuery, busFilter, fileFilter, selectedEvent, selectedFile, scale: viewportScale, viewport: viewport.camera(),
       } });
     }
 
@@ -464,16 +465,19 @@ function signalGraphHtml(webview, graph) {
     eventFilterInput.addEventListener("input", () => {
       eventQuery = eventFilterInput.value.trim().toLowerCase();
       selectedFile = null;
+      viewport.resetPosition();
       render();
     });
     busFilterSelect.addEventListener("change", () => {
       busFilter = busFilterSelect.value;
       selectedFile = null;
+      viewport.resetPosition();
       render();
     });
     fileFilterSelect.addEventListener("change", () => {
       fileFilter = fileFilterSelect.value;
       selectedFile = fileFilter || null;
+      viewport.resetPosition();
       render();
     });
     for (const button of segmentButtons) {
@@ -482,6 +486,7 @@ function signalGraphHtml(webview, graph) {
         for (const candidate of segmentButtons) {
           candidate.classList.toggle("active", candidate === button);
         }
+        viewport.resetPosition();
         render();
       });
     }
@@ -535,22 +540,22 @@ function signalGraphHtml(webview, graph) {
       const files = Array.from(new Set(events.flatMap((event) => event.calls.map((call) => call.file)))).sort();
       const callCount = events.reduce((total, event) => total + event.calls.length, 0);
       summary.textContent = events.length + " events / " + files.length + " files / " + callCount + " calls";
-      root.replaceChildren();
       graphScroll.classList.toggle("is-empty", events.length === 0);
 
       if (events.length === 0) {
-        viewport.setSize(Math.max(1, graphScroll.clientWidth), 240);
+        viewport.update([], [], { x: 0, y: 0, width: Math.max(1, graphScroll.clientWidth), height: 240 });
         const empty = document.createElement("div");
         empty.className = "empty";
         empty.textContent = graphData.events.length === 0
           ? "No SignalBus calls found. Add an event declaration, listener, or emit call to see it here."
           : "No signal calls match these filters.";
-        root.appendChild(empty);
+        document.getElementById("graph-empty").replaceChildren(empty);
         inspector.replaceChildren();
         persistState();
         return;
       }
 
+      document.getElementById("graph-empty").replaceChildren();
       if (!events.some((event) => event.id === selectedEvent)) {
         selectedEvent = events[0].id;
         selectedFile = null;
@@ -565,15 +570,8 @@ function signalGraphHtml(webview, graph) {
       const nodeWidth = Math.min(260, Math.max(210, Math.floor(width * 0.31)));
       const fileX = width - nodeWidth - 18;
       const height = Math.max(events.length, files.length) * rowHeight + top * 2;
-      viewport.setSize(width, height);
-
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 " + width + " " + height);
-      svg.setAttribute("width", String(width));
-      svg.setAttribute("height", String(height));
-      svg.classList.add("edges");
-      root.appendChild(svg);
-
+      const nodes = [];
+      const edges = [];
       const eventY = new Map(events.map((event, index) => [event.id, top + index * rowHeight]));
       const fileY = new Map(files.map((file, index) => [file, top + index * rowHeight]));
 
@@ -585,7 +583,6 @@ function signalGraphHtml(webview, graph) {
           grouped.set(call.file, calls);
         }
         for (const [file, calls] of grouped) {
-          const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
           const y1 = eventY.get(event.id) + 22;
           const y2 = fileY.get(file) + 22;
           const x1 = nodeWidth + 18;
@@ -593,18 +590,20 @@ function signalGraphHtml(webview, graph) {
           const bend = Math.max(50, (x2 - x1) * 0.45);
           const roles = Array.from(new Set(calls.map((call) => call.role)));
           const role = roles.length === 1 ? roles[0] : "mixed";
-          line.setAttribute("d", "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2);
-          line.setAttribute("class", "edge role-" + role);
-          line.setAttribute("stroke-width", String(Math.min(5, 1.5 + calls.length * 0.65)));
-          line.addEventListener("click", () => {
-            selectedEvent = event.id;
-            selectedFile = file;
-            render();
+          edges.push({
+            id: JSON.stringify([event.id, file]), type: "preview",
+            source: "event:" + event.id, target: "file:" + file,
+            data: {
+              path: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
+              className: "edge role-" + role, strokeWidth: Math.min(5, 1.5 + calls.length * 0.65),
+              title: event.name + " / " + event.bus + " / " + file + " / " + calls.length + " calls",
+              onClick: () => {
+                selectedEvent = event.id;
+                selectedFile = file;
+                render();
+              },
+            },
           });
-          const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-          title.textContent = event.name + " / " + event.bus + " / " + file + " / " + calls.length + " calls";
-          line.appendChild(title);
-          svg.appendChild(line);
         }
       }
 
@@ -613,9 +612,6 @@ function signalGraphHtml(webview, graph) {
         const detailPrefix = event.schemaConflict ? "schema conflict / " : "";
         const detail = detailPrefix + (busDetail ? busDetail + " / " : "") + event.calls.length + " calls";
         const button = graphNode("event", event.name, detail);
-        button.style.left = "18px";
-        button.style.top = eventY.get(event.id) + "px";
-        button.style.width = nodeWidth + "px";
         button.classList.toggle("conflict", event.schemaConflict);
         button.classList.toggle("selected", selectedEvent === event.id && !selectedFile);
         button.addEventListener("click", () => {
@@ -623,29 +619,23 @@ function signalGraphHtml(webview, graph) {
           selectedFile = null;
           render();
         });
-        root.appendChild(button);
+        nodes.push({ id: "event:" + event.id, type: "card", position: { x: 18, y: eventY.get(event.id) }, width: nodeWidth, height: 44, data: { element: button } });
       }
 
       for (const file of files) {
         const count = events.reduce((total, event) => total + event.calls.filter((call) => call.file === file).length, 0);
         const button = graphNode("file", file, count + " calls");
-        button.style.left = fileX + "px";
-        button.style.top = fileY.get(file) + "px";
-        button.style.width = nodeWidth + "px";
         button.classList.toggle("selected", selectedFile === file);
         button.addEventListener("click", () => {
           if (!events.find((event) => event.id === selectedEvent)?.calls.some((call) => call.file === file)) {
             selectedEvent = events.find((event) => event.calls.some((call) => call.file === file))?.id || selectedEvent;
           }
           selectedFile = selectedFile === file ? null : file;
-          renderInspector(events);
-          persistState();
-          for (const candidate of root.querySelectorAll(".node.file")) {
-            candidate.classList.toggle("selected", candidate === button && selectedFile === file);
-          }
+          render();
         });
-        root.appendChild(button);
+        nodes.push({ id: "file:" + file, type: "card", position: { x: fileX, y: fileY.get(file) }, width: nodeWidth, height: 44, data: { element: button } });
       }
+      viewport.update(nodes, edges, { x: 0, y: 0, width, height });
 
       renderInspector(events);
       persistState();
@@ -807,11 +797,11 @@ function signalGraphHtml(webview, graph) {
 
     render();`;
 
-  return documentHtml(webview, "Signal Graph", body, script);
+  return documentHtml(webview, "Signal Graph", body, script, assets);
 }
 
-function documentHtml(webview, title, body, script) {
-  return webviewDocument(webview, { title, body, script, styles: `
+function documentHtml(webview, title, body, script, assets) {
+  return webviewDocument(webview, { title, body, script, assets, styles: `
     :root { color-scheme: light dark; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
     * { box-sizing: border-box; }
     body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
@@ -842,21 +832,20 @@ function documentHtml(webview, title, body, script) {
     .graph-zoom { display: flex; align-items: center; gap: 4px; }
     .graph-zoom button { min-width: 26px; height: 24px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); cursor: pointer; }
     .graph-zoom output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
-    .graph-scroll { overflow: auto; max-height: 65vh; min-height: 240px; touch-action: none; cursor: grab; }
-    .graph-scroll.is-panning { cursor: grabbing; }
-    .graph-scroll.is-empty .graph-viewport-stage, .graph-scroll.is-empty .graph { width: 100% !important; }
+    .graph-scroll { overflow: hidden; height: 65vh; position: relative; min-height: 240px; touch-action: none; cursor: grab; }
+    .graph-scroll.is-empty #graph { visibility: hidden; }
+    #graph-empty { position: absolute; inset: 0; pointer-events: none; }
     .graph-scroll:focus-visible, .graph-zoom button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
-    .graph { position: relative; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); overflow: hidden; }
-    .edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+    .graph { position: relative; width: 100%; height: 100%; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); overflow: hidden; }
     .edge { fill: none; opacity: .58; pointer-events: stroke; cursor: pointer; }
-    .edge:hover { opacity: 1; stroke-width: 5; }
+    .edge:hover, .edge.hovered { opacity: 1; stroke-width: 5; }
     .role-declaration { stroke: var(--vscode-charts-yellow, #c9a227); }
     .role-listener { stroke: var(--vscode-charts-green, #4da36c); }
     .role-emit { stroke: var(--vscode-charts-red, #d35f72); }
     .role-cleanup { stroke: var(--vscode-charts-orange, #c77b30); }
     .role-query { stroke: var(--vscode-charts-blue, #4b91d1); }
     .role-mixed { stroke: var(--vscode-descriptionForeground); }
-    .node { position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: stretch; justify-content: center; height: 44px; min-width: 0; padding: 0 10px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); text-align: left; gap: 2px; }
+    .node { position: static; z-index: 2; display: flex; flex-direction: column; align-items: stretch; justify-content: center; height: 44px; min-width: 0; padding: 0 10px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); text-align: left; gap: 2px; }
     .node:hover { border-color: var(--vscode-focusBorder); }
     .node.selected { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
     .node strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

@@ -39,12 +39,15 @@ test("non-overlapping routes reuse lanes and all route types keep source ownersh
   const view = dialogueGraph({ sections, routes: kinds.map(kind => route(0, "done", kind)) }, (label, source) => {
     linked.push({ label, source });
     return "source link";
+  }, "", source => {
+    linked.push({ label: "Source", source });
+    return linked.length - 1;
   });
   assert.equal(linked.length, sections.length + kinds.length);
   assert.ok(linked.every(link => link.source === range));
-  assert.match(view.html, /Action succeeds/);
-  assert.match(view.html, /Action fails/);
-  assert.match(view.html, /After wait/);
+  assert.match(view.script, /Action succeeds/);
+  assert.match(view.script, /Action fails/);
+  assert.match(view.script, /After wait/);
   assert.match(view.html, /aria-label="Map route source links"/);
   assert.equal(dialogueGraph(null, () => {}).html, "");
 });

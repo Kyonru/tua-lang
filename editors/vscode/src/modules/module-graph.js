@@ -4,6 +4,7 @@ const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { activeFileUri, openLocationMessage } = require("../shared/locations");
 const { createRenderGate } = require("../shared/render-gate");
+const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 const { moduleGraphViewModel } = require("./view-model");
 const {
   moduleGraphErrorHtml,
@@ -15,12 +16,12 @@ let graphPanel;
 let graphFocus;
 const renderGate = createRenderGate();
 
-function registerModuleGraphFeature({ getClient }) {
+function registerModuleGraphFeature({ getClient, extensionUri }) {
   const showCommand = vscode.commands.registerCommand(COMMANDS.showModuleGraph, () =>
-    showModuleGraph({ getClient, focusUri: activeFileUri(), initialTab: "overview" }),
+    showModuleGraph({ getClient, extensionUri, focusUri: activeFileUri(), initialTab: "overview" }),
   );
   const whyCommand = vscode.commands.registerCommand(COMMANDS.whyModuleIncluded, () =>
-    showModuleGraph({ getClient, focusUri: activeFileUri(), initialTab: "why" }),
+    showModuleGraph({ getClient, extensionUri, focusUri: activeFileUri(), initialTab: "why" }),
   );
 
   return vscode.Disposable.from(showCommand, whyCommand, {
@@ -33,7 +34,7 @@ function registerModuleGraphFeature({ getClient }) {
   });
 }
 
-async function showModuleGraph({ getClient, focusUri, initialTab }) {
+async function showModuleGraph({ getClient, extensionUri, focusUri, initialTab }) {
   const client = getClient();
 
   if (!client) {
@@ -53,6 +54,7 @@ async function showModuleGraph({ getClient, focusUri, initialTab }) {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
+        localResourceRoots: extensionUri ? [previewGraphRoot(extensionUri)] : [],
       },
     );
     graphPanel.onDidDispose?.(() => {
@@ -61,19 +63,19 @@ async function showModuleGraph({ getClient, focusUri, initialTab }) {
       graphFocus = undefined;
     });
     graphPanel.webview.onDidReceiveMessage?.((message) =>
-      handleGraphMessage(message, { getClient }),
+      handleGraphMessage(message, { getClient, extensionUri }),
     );
   }
 
-  await renderModuleGraph(graphPanel, client, graphFocus);
+  await renderModuleGraph(graphPanel, client, graphFocus, extensionUri);
 }
 
-async function handleGraphMessage(message, { getClient }) {
+async function handleGraphMessage(message, { getClient, extensionUri }) {
   if (message?.command === "reload") {
     const client = getClient();
 
     if (client && graphPanel) {
-      await renderModuleGraph(graphPanel, client, graphFocus);
+      await renderModuleGraph(graphPanel, client, graphFocus, extensionUri);
     }
     return;
   }
@@ -81,7 +83,7 @@ async function handleGraphMessage(message, { getClient }) {
   await openLocationMessage(message);
 }
 
-async function renderModuleGraph(panel, client, focus) {
+async function renderModuleGraph(panel, client, focus, extensionUri) {
   const request = renderGate.begin();
   panel.webview.html = moduleGraphLoadingHtml(panel.webview);
 
@@ -90,7 +92,7 @@ async function renderModuleGraph(panel, client, focus) {
     if (!renderGate.isCurrent(request) || graphPanel !== panel) return;
     const viewModel = moduleGraphViewModel(response, focus);
 
-    panel.webview.html = moduleGraphHtml(panel.webview, viewModel);
+    panel.webview.html = moduleGraphHtml(panel.webview, viewModel, previewGraphAssets(panel.webview, extensionUri));
   } catch (error) {
     if (!renderGate.isCurrent(request) || graphPanel !== panel) return;
     panel.webview.html = moduleGraphErrorHtml(panel.webview, error);

@@ -6,15 +6,16 @@ const path = require("path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("./cdp");
 const { spritePreviewHtml, spritePreviewErrorHtml } = require("../../src/love/sprite-preview/template");
-const { stateMachinePreviewHtml } = require("../../src/state-machines/template");
+const { stateMachinePreviewHtml: renderStateMachinePreviewHtml } = require("../../src/state-machines/template");
 const { loadPortraits } = require("../../src/dialogue/media");
-const { dialoguePreviewHtml } = require("../../src/dialogue/preview");
+const { dialoguePreviewHtml: renderDialoguePreviewHtml } = require("../../src/dialogue/preview");
+const { previewGraphAssets, previewGraphRoot } = require("../../src/shared/preview-graph/assets");
 const { behaviorTreePreviewHtml } = require("../../src/behavior-trees/preview");
 const { audioExplorerHtml, audioExplorerErrorHtml } = require("../../src/audio");
 const { ecsExplorerHtml } = require("../../src/ecs/template");
-const { moduleGraphHtml } = require("../../src/modules/template");
+const { moduleGraphHtml: renderModuleGraphHtml } = require("../../src/modules/template");
 const { objectPoolExplorerHtml } = require("../../src/object-pools/template");
-const { signalGraphHtml } = require("../../src/signals/signal-graph");
+const { signalGraphHtml: renderSignalGraphHtml } = require("../../src/signals/signal-graph");
 const { signalGraphViewModel } = require("../../src/signals/signal-graph");
 const { ecsExplorerViewModel } = require("../../src/ecs/view-model");
 const { objectPoolExplorerViewModel } = require("../../src/object-pools/view-model");
@@ -27,10 +28,19 @@ const { buildProfileModel } = require("../../src/profiler/model");
 const { renderProfileHtml } = require("../../src/profiler/view");
 
 async function run() {
+  const extensionUri = vscode.Uri.file(path.resolve(__dirname, "../.."));
   const panel = vscode.window.createWebviewPanel("tuaPreviewTest", "Tua Preview Test", vscode.ViewColumn.One, {
     enableScripts: true,
-    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets"))],
+    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets")), previewGraphRoot(extensionUri)],
   });
+  const dialoguePreviewHtml = (webview, uri, preview, message, mock) =>
+    renderDialoguePreviewHtml(webview, uri, preview, message, mock, previewGraphAssets(webview, extensionUri));
+  const stateMachinePreviewHtml = (webview, model) =>
+    renderStateMachinePreviewHtml(webview, model, previewGraphAssets(webview, extensionUri));
+  const moduleGraphHtml = (webview, model) =>
+    renderModuleGraphHtml(webview, model, previewGraphAssets(webview, extensionUri));
+  const signalGraphHtml = (webview, model) =>
+    renderSignalGraphHtml(webview, model, previewGraphAssets(webview, extensionUri));
   const messages = [];
   panel.webview.onDidReceiveMessage((message) => messages.push(message));
   const png = fs.readFileSync(path.join(__dirname, "../fixtures/player.png"));
@@ -72,6 +82,7 @@ async function run() {
       const next = await browser.documentContext(title);
       return next !== previous ? next : undefined;
     }, "replacement preview document");
+    await waitFor(() => evaluate("typeof vscode !== 'undefined'"), "preview script loaded");
   };
   try {
     context = await browser.documentContext("Tua Sprite Preview");
@@ -189,7 +200,7 @@ async function run() {
     await evaluate("drawConnections()");
     await waitFor(() => evaluate("document.querySelectorAll('.edge-label').length === 2"), "state graph routes");
     assert.equal(await evaluate("document.querySelectorAll('.connection-hit').length"), 2, "each arrow has a pointer target");
-    await evaluate("document.querySelector('.connection-hit').dispatchEvent(new MouseEvent('mouseenter'))");
+    await evaluate("document.querySelector('.connection-hit').dispatchEvent(new MouseEvent('mouseover', {bubbles:true}))");
     assert.equal(await evaluate("document.querySelector('path.connection').classList.contains('hovered')"), true, "arrow hover highlights its route");
     await evaluate("document.querySelector('.connection-hit').dispatchEvent(new MouseEvent('click', {bubbles:true}))");
     assert.equal(await evaluate("document.querySelector('.edge-label.selected')?.textContent"), "start", "arrow click selects its transition");
@@ -205,12 +216,12 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('#machine-picker').selectedOptions[0].textContent"), "player");
     const pathBeforeZoom = await evaluate("document.querySelector('path.connection')?.getAttribute('d')");
     await evaluate("document.getElementById('zoom-in').click(); drawConnections()");
-    assert.equal(await evaluate("document.getElementById('zoom-level').textContent"), "120%");
+    await waitFor(() => evaluate("document.getElementById('zoom-level').textContent === '120%'"), "state graph zoom in");
     assert.equal(await evaluate("document.querySelector('path.connection')?.getAttribute('d')"), pathBeforeZoom, "zoom keeps graph routes aligned with states");
-    await evaluate("document.getElementById('graph-scroll').dispatchEvent(new WheelEvent('wheel', {deltaY:-40, ctrlKey:true, bubbles:true, cancelable:true, clientX:200, clientY:200}))");
-    assert.equal(await evaluate("viewport.scale() > 1.2"), true, "Control-wheel gesture zooms the graph");
+    await evaluate("document.querySelector('#graph .react-flow__pane').dispatchEvent(new WheelEvent('wheel', {deltaY:-40, ctrlKey:true, bubbles:true, cancelable:true, clientX:200, clientY:200}))");
+    await waitFor(() => evaluate("viewport.scale() > 1.2"), "Control-wheel gesture zooms the graph");
     await evaluate("document.getElementById('zoom-fit').click()");
-    assert.equal(await evaluate("viewport.scale() <= 1"), true, "Fit keeps the whole graph visible");
+    await waitFor(() => evaluate("viewport.scale() <= 1"), "Fit keeps the whole graph visible");
     await screenshot("state-machine");
     await workbench.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 900, deviceScaleFactor: 1, mobile: false });
     await waitFor(() => workbench.evaluate("window.innerWidth <= 640"), "narrow graph viewport");
@@ -269,12 +280,11 @@ async function run() {
     assert.equal(await evaluate("document.getElementById('reader-back').disabled"), true);
 
     await evaluate("document.getElementById('view-flow').click(); document.querySelector('.dialogue-map').scrollIntoView()");
-    assert.equal(await evaluate("document.querySelectorAll('.dialogue-node').length"), 4);
-    assert.equal(await evaluate("document.querySelectorAll('#dialogue-graph svg>path').length"), 4);
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 4 && document.querySelectorAll('#dialogue-graph .react-flow__edge-path').length === 4"), "React Flow dialogue nodes and routes");
     await evaluate("document.getElementById('dialogue-zoom-in').click()");
-    assert.equal(await evaluate("document.getElementById('dialogue-zoom-level').textContent"), "120%");
+    await waitFor(() => evaluate("document.getElementById('dialogue-zoom-level').textContent === '120%'"), "map zoom in");
     await evaluate("document.getElementById('dialogue-graph-scroll').dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }))");
-    assert.equal(await evaluate("document.getElementById('dialogue-zoom-level').textContent"), "100%");
+    await waitFor(() => evaluate("document.getElementById('dialogue-zoom-level').textContent === '100%'"), "keyboard zoom reset");
     await evaluate("document.querySelector('.dialogue-edge').focus(); document.activeElement.click()");
     assert.equal(await evaluate("document.activeElement.closest('li').id"), "dialogue-route-1");
     assert.equal(await evaluate("document.getElementById('dialogue-path-1').classList.contains('selected')"), true);
@@ -282,13 +292,15 @@ async function run() {
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === "file:///map.tdialogue"), "map route navigation");
     await evaluate("document.querySelector('.dialogue-map').scrollIntoView()");
     await evaluate("document.getElementById('dialogue-zoom-in').click()");
+    await waitFor(() => evaluate("document.getElementById('dialogue-zoom-level').textContent === '120%'"), "zoom before refreshing map");
     await load(dialoguePreviewHtml(panel.webview, "file:///map.tdialogue", mapDialogue), "Dialogue Preview");
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 4 && document.querySelectorAll('#dialogue-graph .react-flow__edge-path').length === 4"), "restored map");
     assert.equal(await evaluate("document.querySelector('.dialogue-map').open"), true, "map stays expanded after refresh");
     assert.equal(await evaluate("document.getElementById('dialogue-zoom-level').textContent"), "120%", "map zoom survives refresh");
     await evaluate("document.getElementById('dialogue-zoom-reset').click(); document.querySelector('.dialogue-map').scrollIntoView()");
     await evaluate("document.querySelector('.dialogue-node [data-select-section=\"1\"]').click()");
     assert.equal(await evaluate("document.querySelector('[data-section=\"1\"]').hidden"), false);
-    assert.equal(await evaluate("document.getElementById('dialogue-path-3').classList.contains('selected')"), true);
+    await waitFor(() => evaluate("document.getElementById('dialogue-path-3')?.classList.contains('selected')"), "section routes highlighted");
     await screenshot("dialogue-conversation-map");
     await workbench.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 740, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "map stays within narrow pane");
@@ -482,7 +494,7 @@ async function run() {
       const widths = await evaluate("({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, toolbar: document.querySelector('.toolbar')?.scrollWidth, graph: document.querySelector('.graph')?.scrollWidth })");
       assert(widths.document <= widths.viewport + 1, `${title} should fit a narrow editor: ${JSON.stringify(widths)}`);
       if (title === "Signal Graph") {
-        const emptyBounds = await evaluate("(() => { const empty = document.querySelector('.graph .empty')?.getBoundingClientRect(); const scroll = document.getElementById('graph-scroll')?.getBoundingClientRect(); return empty && {left:empty.left,width:empty.width,viewport:window.innerWidth,scrollLeft:scroll?.left,scrollWidth:scroll?.width}; })()");
+        const emptyBounds = await evaluate("(() => { const empty = document.querySelector('.graph-scroll .empty')?.getBoundingClientRect(); const scroll = document.getElementById('graph-scroll')?.getBoundingClientRect(); return empty && {left:empty.left,width:empty.width,viewport:window.innerWidth,scrollLeft:scroll?.left,scrollWidth:scroll?.width}; })()");
         assert(emptyBounds && emptyBounds.left >= 0 && emptyBounds.left < emptyBounds.viewport && emptyBounds.width <= emptyBounds.viewport,
           "the signal empty state must be visible without horizontal scrolling: " + JSON.stringify(emptyBounds));
       }
@@ -516,7 +528,7 @@ async function run() {
       await evaluate(`(() => { const filter = document.querySelector(${JSON.stringify(filterSelector)}); filter.value = "player"; filter.dispatchEvent(new Event("input")); document.querySelector(${JSON.stringify(modeSelector)}).click(); })()`);
       if (title === "Module Graph" || title === "Signal Graph") {
         await evaluate("document.getElementById('zoom-in').click()");
-        assert.equal(await evaluate("document.getElementById('zoom-level').textContent"), "120%");
+        await waitFor(() => evaluate("document.getElementById('zoom-level').textContent === '120%'"), title + " zoom in");
       }
       await load(createHtml(3), title);
       assert.equal(await evaluate(`document.querySelector(${JSON.stringify(filterSelector)}).value`), "player", `${title} preserves filtering after refresh`);
@@ -524,6 +536,32 @@ async function run() {
       if (title === "Module Graph") assert.equal(await evaluate("document.getElementById('zoom-level').textContent"), "120%", "module graph preserves zoom after refresh");
       if (title === "Signal Graph") assert.equal(await evaluate("document.getElementById('zoom-level').textContent"), "120%", "signal graph preserves zoom after refresh");
     }
+    const moduleNode = (name, root = false) => ({
+      uri: "file:///modules/" + name + ".tua", file: name + ".tua", sourceKind: "tua", root,
+      dependencyCount: root ? 1 : 0, reverseDependencyCount: root ? 0 : 1,
+      unresolvedDependencyCount: 0, exports: [], inCycle: false,
+    });
+    const mainModule = moduleNode("main", true);
+    const importedModule = moduleNode("player");
+    const moduleModel = {
+      analysisRevision: 4, focusUri: mainModule.uri, initialTab: "overview",
+      modules: [mainModule, importedModule], cycles: [],
+      edges: [{ id: "edge:0", sourceUri: mainModule.uri, sourceFile: mainModule.file,
+        specifier: "player", kind: "require", range,
+        resolution: { status: "resolved", targetUri: importedModule.uri, targetFile: importedModule.file } }],
+    };
+    await load(moduleGraphHtml(panel.webview, moduleModel), "Module Graph");
+    await waitFor(() => evaluate("document.querySelectorAll('.module-node').length === 2 && document.querySelectorAll('path.connection').length === 1"), "populated module graph");
+    await evaluate("document.querySelector('[data-module-uri=\"file:///modules/player.tua\"]').click()");
+    assert.equal(await evaluate("document.querySelector('.module-node.selected')?.dataset.moduleUri"), importedModule.uri);
+    await evaluate("document.querySelector('.module-node.selected').dispatchEvent(new MouseEvent('dblclick', { bubbles:true }))");
+    await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === importedModule.uri), "module graph source navigation");
+    await screenshot("module-graph-populated");
+    const manyModules = Array.from({ length: 320 }, (_, index) => moduleNode("module" + index, true));
+    await load(moduleGraphHtml(panel.webview, { analysisRevision: 5, modules: manyModules, edges: [], cycles: [] }), "Module Graph");
+    await waitFor(() => evaluate("document.querySelectorAll('.module-node').length > 0 && document.querySelectorAll('.module-node').length < 320"), "large module graph viewport culling");
+    await evaluate("(() => { const filter = document.getElementById('filter'); filter.value = 'module319.tua'; filter.dispatchEvent(new Event('input')); })()");
+    await waitFor(() => evaluate("document.querySelectorAll('.module-node').length === 1 && document.querySelector('.module-node').dataset.moduleUri.endsWith('/module319.tua')"), "offscreen module remains discoverable by filtering");
     const projectSignalView = (workspaceKey, name) => ({
       ...signalGraphViewModel({ events: [{
         id: name, name, bus: "Events", busUri: `file:///${workspaceKey}/events.tua`,

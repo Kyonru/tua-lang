@@ -1,7 +1,5 @@
 "use strict";
 
-const { createGraphViewport } = require("../shared/graph-viewport");
-
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 
 function moduleGraphLoadingHtml(webview) {
@@ -24,7 +22,7 @@ function moduleGraphErrorHtml(webview, error) {
   );
 }
 
-function moduleGraphHtml(webview, viewModel) {
+function moduleGraphHtml(webview, viewModel, assets) {
   const graphJson = jsonForHtml(viewModel);
   const body = `
     <header class="toolbar">
@@ -51,10 +49,7 @@ function moduleGraphHtml(webview, viewModel) {
           <span id="revision" class="revision"></span>
         </div>
         <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="Module graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom">
-          <div id="graph" class="graph">
-            <svg id="connections" class="connections" aria-hidden="true"></svg>
-            <div id="nodes" class="nodes"></div>
-          </div>
+          <div id="graph" class="graph"></div><div id="graph-empty"></div>
         </div>
       </section>
       <aside id="inspector" class="inspector" aria-live="polite"></aside>
@@ -63,10 +58,6 @@ function moduleGraphHtml(webview, viewModel) {
   const script = `
     const graphData = ${graphJson};
     const graphRoot = document.getElementById("graph");
-    const graphScroll = document.getElementById("graph-scroll");
-    const createGraphViewport = (${createGraphViewport.toString()});
-    const nodesRoot = document.getElementById("nodes");
-    const connections = document.getElementById("connections");
     const inspector = document.getElementById("inspector");
     const filterInput = document.getElementById("filter");
     const summary = document.getElementById("summary");
@@ -80,15 +71,15 @@ function moduleGraphHtml(webview, viewModel) {
     let selectedUri = moduleByUri.has(restored?.selectedUri) ? restored.selectedUri : graphData.focusUri || graphData.modules[0]?.uri || null;
     let selectedTab = ["overview", "dependencies", "dependents", "exports", "why"].includes(restored?.selectedTab) ? restored.selectedTab : graphData.initialTab || "overview";
     let viewportScale = Number.isFinite(restored?.scale) ? restored.scale : 1;
-    const viewport = createGraphViewport(graphScroll, graphRoot, {
-      initialScale: viewportScale,
-      onScale: (scale) => {
-        viewportScale = scale;
-        document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
-        if (graphRoot.querySelector(".module-node")) requestAnimationFrame(drawConnections);
-        persistState();
+    const viewport = window.tuaMountPreviewGraph(graphRoot, {
+      viewport: restored?.viewport || { x: 0, y: 0, zoom: viewportScale },
+      onViewportChange: camera => {
+        viewportScale = camera.zoom;
+        document.getElementById("zoom-level").textContent = Math.round(camera.zoom * 100) + "%";
       },
+      onViewportEnd: persistState,
     });
+    document.getElementById("zoom-level").textContent = Math.round(viewportScale * 100) + "%";
     document.getElementById("zoom-in").addEventListener("click", () => viewport.zoom(viewport.scale() * 1.2));
     document.getElementById("zoom-out").addEventListener("click", () => viewport.zoom(viewport.scale() / 1.2));
     document.getElementById("zoom-fit").addEventListener("click", () => viewport.fit());
@@ -98,7 +89,7 @@ function moduleGraphHtml(webview, viewModel) {
     function persistState() {
       vscode.setState({ ...(vscode.getState() || {}), moduleGraph: {
         focusUri: graphData.focusUri || "", initialTab: graphData.initialTab || "overview",
-        mode, query, selectedUri, selectedTab, scale: viewportScale,
+        mode, query, selectedUri, selectedTab, scale: viewportScale, viewport: viewport.camera(),
       } });
     }
 
@@ -108,6 +99,7 @@ function moduleGraphHtml(webview, viewModel) {
     });
     filterInput.addEventListener("input", () => {
       query = filterInput.value.trim().toLowerCase();
+      viewport.resetPosition();
       render();
     });
     for (const button of segmentButtons) {
@@ -116,10 +108,10 @@ function moduleGraphHtml(webview, viewModel) {
         for (const candidate of segmentButtons) {
           candidate.classList.toggle("active", candidate === button);
         }
+        viewport.resetPosition();
         render();
       });
     }
-    window.addEventListener("resize", debounce(drawConnections, 80));
 
     function moduleMatches(module) {
       if (mode === "unresolved" && module.unresolvedDependencyCount === 0) return false;
@@ -156,12 +148,15 @@ function moduleGraphHtml(webview, viewModel) {
       ).length;
       summary.textContent = graphData.modules.length + " modules / " + graphData.edges.length +
         " dependencies / " + unresolved + " unresolved / " + graphData.cycles.length + " cycles" + (graphData.inclusionLimited ? " / inclusion paths limited" : "");
-      requestAnimationFrame(drawConnections);
       persistState();
     }
 
     function renderGraph(visible) {
-      nodesRoot.replaceChildren();
+      const nodes = [];
+      const edges = [];
+      const positions = new Map();
+      const empty = document.getElementById("graph-empty");
+      empty.replaceChildren();
       const maxKnownDepth = Math.max(0, ...visible.modules.map(moduleDepth));
       const rowsByDepth = new Map();
 
@@ -182,26 +177,52 @@ function moduleGraphHtml(webview, viewModel) {
 
       const depths = Array.from(rowsByDepth.keys()).sort((left, right) => left - right);
       if (depths.length === 0) {
-        nodesRoot.append(emptyState("No modules match this view."));
-        viewport.setSize(620, 320);
+        empty.append(emptyState("No modules match this view."));
+        viewport.update([], [], { x: 0, y: 0, width: 620, height: 320 });
         return;
       }
 
       const columnWidth = 250;
       const rowHeight = 118;
       const maxRows = Math.max(...depths.map((depth) => rowsByDepth.get(depth).length));
-      viewport.setSize(Math.max(620, (Math.max(...depths) + 1) * columnWidth + 100), Math.max(360, maxRows * rowHeight + 100));
+      const width = Math.max(620, (Math.max(...depths) + 1) * columnWidth + 100);
+      const height = Math.max(360, maxRows * rowHeight + 100);
+      const nodeWidth = 214;
+      const nodeHeight = 106;
 
       for (const depth of depths) {
-        const column = element("section", "graph-column");
-        column.style.left = (depth * columnWidth + 28) + "px";
-        column.append(label(depth === 0 ? "Roots" : "Depth " + depth, "depth-label"));
+        const x = depth * columnWidth + 28;
+        const heading = label(depth === 0 ? "Roots" : "Depth " + depth, "depth-label");
+        nodes.push({ id: "depth:" + depth, type: "card", position: { x, y: 18 }, width: nodeWidth, height: 18, data: { element: heading } });
         const entries = rowsByDepth.get(depth).sort(compareEntries);
-        for (const entry of entries) {
-          column.append(entry.kind === "module" ? moduleNode(entry.module) : unresolvedNode(entry.edge));
+        for (const [index, entry] of entries.entries()) {
+          const button = entry.kind === "module" ? moduleNode(entry.module) : unresolvedNode(entry.edge);
+          const id = button.dataset.nodeUri;
+          const position = { x, y: 48 + index * rowHeight };
+          positions.set(id, position);
+          nodes.push({ id, type: "card", position, width: nodeWidth, height: nodeHeight, data: { element: button } });
         }
-        nodesRoot.append(column);
       }
+
+      for (const edge of visible.edges) {
+        const targetId = edge.resolution.targetUri || ("unresolved:" + edge.id);
+        const source = positions.get(edge.sourceUri);
+        const target = positions.get(targetId);
+        if (!source || !target) continue;
+        const x1 = source.x + nodeWidth;
+        const y1 = source.y + nodeHeight / 2;
+        const x2 = target.x;
+        const y2 = target.y + nodeHeight / 2;
+        const bend = Math.max(26, Math.abs(x2 - x1) * 0.42);
+        edges.push({
+          id: String(edge.id), type: "preview", source: edge.sourceUri, target: targetId,
+          data: {
+            path: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
+            className: "connection " + (edge.inCycle ? "cycle" : edge.resolution.status),
+          },
+        });
+      }
+      viewport.update(nodes, edges, { x: 0, y: 0, width, height });
     }
 
     function moduleDepth(module) {
@@ -262,35 +283,6 @@ function moduleGraphHtml(webview, viewModel) {
       });
       button.addEventListener("dblclick", () => openLocation(edge.sourceUri, edge.range));
       return button;
-    }
-
-    function drawConnections() {
-      connections.replaceChildren();
-      const visible = visibleGraph();
-      const graphRect = graphRoot.getBoundingClientRect();
-      connections.setAttribute("viewBox", "0 0 " + graphRoot.scrollWidth + " " + graphRoot.scrollHeight);
-      connections.setAttribute("width", graphRoot.scrollWidth);
-      connections.setAttribute("height", graphRoot.scrollHeight);
-
-      for (const edge of visible.edges) {
-        const source = graphRoot.querySelector('[data-node-uri="' + cssEscape(edge.sourceUri) + '"]');
-        const targetKey = edge.resolution.targetUri || ("unresolved:" + edge.id);
-        const target = graphRoot.querySelector('[data-node-uri="' + cssEscape(targetKey) + '"]');
-        if (!source || !target) continue;
-        const sourceRect = source.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        const coordinate = (value) => Math.round(value / viewport.scale() * 1000) / 1000;
-        const x1 = coordinate(sourceRect.right - graphRect.left);
-        const y1 = coordinate(sourceRect.top + sourceRect.height / 2 - graphRect.top);
-        const x2 = coordinate(targetRect.left - graphRect.left);
-        const y2 = coordinate(targetRect.top + targetRect.height / 2 - graphRect.top);
-        const bend = Math.max(26, Math.abs(x2 - x1) * 0.42);
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " +
-          (x2 - bend) + " " + y2 + ", " + x2 + " " + y2);
-        path.setAttribute("class", "connection " + (edge.inCycle ? "cycle" : edge.resolution.status));
-        connections.append(path);
-      }
     }
 
     function renderInspector() {
@@ -576,26 +568,14 @@ function moduleGraphHtml(webview, viewModel) {
       return node;
     }
 
-    function cssEscape(value) {
-      return globalThis.CSS?.escape ? CSS.escape(value) : value.replace(/["\\\\]/g, "\\\\$&");
-    }
-
-    function debounce(callback, wait) {
-      let timer;
-      return (...args) => {
-        clearTimeout(timer);
-        timer = setTimeout(() => callback(...args), wait);
-      };
-    }
-
     render();
   `;
 
-  return documentHtml(webview, "Module Graph", body, script);
+  return documentHtml(webview, "Module Graph", body, script, assets);
 }
 
-function documentHtml(webview, title, body, script) {
-  return webviewDocument(webview, { title, body, script, styles: `
+function documentHtml(webview, title, body, script, assets) {
+  return webviewDocument(webview, { title, body, script, assets, styles: `
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -669,17 +649,14 @@ function documentHtml(webview, title, body, script) {
     .graph-zoom { display: flex; align-items: center; gap: 4px; margin-left: auto; }
     .graph-zoom button { min-width: 26px; height: 24px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); cursor: pointer; }
     .graph-zoom output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
-    .graph-scroll { min-height: 0; flex: 1; overflow: auto; background: var(--vscode-editor-background); touch-action: none; cursor: grab; }
-    .graph-scroll.is-panning { cursor: grabbing; }
+    .graph-scroll { position: relative; min-height: 360px; flex: 1; overflow: hidden; background: var(--vscode-editor-background); touch-action: none; cursor: grab; }
     .graph-scroll:focus-visible, .graph-zoom button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
-    .graph { position: relative; min-height: 360px; isolation: isolate; }
-    .connections { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
+    .graph { position: relative; width: 100%; height: 100%; isolation: isolate; }
+    #graph-empty { position: absolute; inset: 0; pointer-events: none; }
     .connection { fill: none; stroke: var(--vscode-editorWidget-border); stroke-width: 1.5; opacity: .9; }
     .connection.cycle { stroke: var(--vscode-editorWarning-foreground); stroke-dasharray: 5 4; }
     .connection.missing, .connection.invalid { stroke: var(--vscode-editorError-foreground); stroke-dasharray: 3 4; }
     .connection.duplicate { stroke: var(--vscode-editorWarning-foreground); }
-    .nodes { position: relative; z-index: 1; }
-    .graph-column { position: absolute; top: 18px; width: 214px; display: flex; flex-direction: column; gap: 12px; }
     .depth-label { height: 18px; color: var(--vscode-descriptionForeground); font-size: 10px; text-transform: uppercase; }
     .module-node {
       width: 214px;

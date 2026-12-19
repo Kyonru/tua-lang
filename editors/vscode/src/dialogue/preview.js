@@ -8,10 +8,11 @@ const { isStaleDocumentResponse } = require("../shared/documents");
 const { openLocationMessage } = require("../shared/locations");
 const { ensureExperimentalPreviewEnabled } = require("../shared/preview-gate");
 const { createVisiblePreviewRefresh } = require("../shared/visible-preview-refresh");
+const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 
 const { dialoguePreviewHtml, DEFAULT_MOCK } = require("./presentation");
 
-function registerDialoguePreview({ configurationTarget, getClient }) {
+function registerDialoguePreview({ configurationTarget, getClient, extensionUri }) {
   let panel;
   let document;
   let sequence = 0;
@@ -63,7 +64,8 @@ function registerDialoguePreview({ configurationTarget, getClient }) {
       const mockError = response.mockError || (unsupportedMock
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
-      panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined, { draft: mockDraft, applied: appliedMock, error: mockError });
+      panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
+        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri));
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);
@@ -85,7 +87,9 @@ function registerDialoguePreview({ configurationTarget, getClient }) {
     document = active;
     refresh.cancel();
     if (!panel) {
-      panel = vscode.window.createWebviewPanel("tuaDialoguePreview", "Tua Dialogue Preview", vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
+      panel = vscode.window.createWebviewPanel("tuaDialoguePreview", "Tua Dialogue Preview", vscode.ViewColumn.Beside, {
+        enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extensionUri ? [previewGraphRoot(extensionUri)] : [],
+      });
       watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,png,jpg,jpeg,webp}");
       const onDiskChange = (uri, deleted) => {
         if (uri.toString() !== document?.uri.toString()) {

@@ -113,8 +113,8 @@ transitions, cycles, and self-transitions. Selecting a state or route opens a
 source-linked inspector; double-clicking it jumps to the declaration.
 
 Drag empty canvas space to pan; pinch or use Control/Command + wheel to zoom.
-Zoom in, Zoom out, and Fit also have keyboard shortcuts: `+`, `-`, and `0`
-when the canvas has focus. Select a route in the inspector to highlight its
+Use `+` and `-` to zoom or `0` to reset to 100% when the canvas has focus.
+Choose **Fit** to see all states and routes. Select a route in the inspector to highlight its
 edge when transitions overlap.
 
 The visible preview follows edits; a hidden preview catches up when reopened. It

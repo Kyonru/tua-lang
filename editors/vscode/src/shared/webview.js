@@ -25,7 +25,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function webviewDocument(webview, { title, body, styles = "", script = "", imageSources = "" }) {
+function webviewDocument(webview, { title, body, styles = "", script = "", imageSources = "", assets }) {
   const nonce = webviewNonce();
 
   return `<!DOCTYPE html>
@@ -35,12 +35,29 @@ function webviewDocument(webview, { title, body, styles = "", script = "", image
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${imageSources ? `img-src ${imageSources};` : ''} style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
   <title>${escapeHtml(title)}</title>
+  ${assets?.stylesheet ? `<link rel="stylesheet" href="${escapeHtml(assets.stylesheet)}">` : ""}
   <style nonce="${nonce}">${styles}</style>
 </head>
 <body>
   ${body}
+  ${assets?.script && !assets.lazy ? `<script nonce="${nonce}" src="${escapeHtml(assets.script)}"></script>` : ""}
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    ${assets?.script && assets.lazy ? `
+    let assetLoad;
+    function loadPreviewGraph() {
+      if (!assetLoad) {
+        assetLoad = new Promise((resolve, reject) => {
+          const resource = document.createElement("script");
+          resource.nonce = ${jsonForHtml(nonce)};
+          resource.src = ${jsonForHtml(assets.script)};
+          resource.onload = resolve;
+          resource.onerror = reject;
+          document.head.append(resource);
+        });
+      }
+      return assetLoad;
+    }` : ""}
     ${script}
   </script>
 </body>

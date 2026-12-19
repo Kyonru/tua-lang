@@ -8,7 +8,7 @@ const { displayUriPath } = require("../shared/locations");
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 const DEFAULT_MOCK = '{\n  "context": {},\n  "locals": {},\n  "args": {}\n}';
 
-function dialoguePreviewHtml(webview, uri, preview, message, mock = {}) {
+function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets) {
   const ranges = [];
   const portraitSources = [];
   const portraitIndices = new Map();
@@ -19,8 +19,9 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}) {
     }
     return portraitIndices.get(uri);
   };
+  const registerSource = range => ranges.push(range) - 1;
   const link = (label, range) => {
-    const index = ranges.push(range) - 1;
+    const index = registerSource(range);
     return `<button type="button" class="source" data-source="${index}">${escapeHtml(label)}</button>`;
   };
   const conditionResults = new Map();
@@ -116,9 +117,10 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}) {
       ${!section.lines.length && !outgoing.length ? '<p class="meta">No dialogue lines or outgoing routes in this section.</p>' : ""}
       ${limited ? '<p class="meta">Large section: showing the first 100 lines and 200 routes. Open source for the full section.</p>' : ""}</section>`;
   }).join("");
-  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri);
+  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource);
   return webviewDocument(webview, {
     title: "Dialogue Preview",
+    assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
     styles: graph.styles + STYLES,
     body: `<header><div><h1>Dialogue preview</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><button type="button" id="reload">Reload</button></header>
@@ -150,9 +152,11 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}) {
       document.getElementById("apply-mock").addEventListener("click", () => vscode.postMessage({command:"applyMock", uri, text:input.value}));
       document.getElementById("clear-mock").addEventListener("click", () => vscode.postMessage({command:"clearMock", uri}));
       document.getElementById("reload").addEventListener("click", () => vscode.postMessage({command:"reload"}));
-      document.querySelectorAll("[data-source]").forEach(button => button.addEventListener("click", () => {
+      document.addEventListener("click", event => {
+        const button = event.target.closest("[data-source]");
+        if (!button) return;
         vscode.postMessage({command:"openLocation", uri:${jsonForHtml(uri)}, range:ranges[Number(button.dataset.source)]});
-      }));`,
+      });`,
   });
 }
 

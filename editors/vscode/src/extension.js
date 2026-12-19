@@ -106,13 +106,14 @@ async function activate(context) {
   context.subscriptions.push(
     registerStateMachineDevex({
       configurationTarget,
+      extensionUri: context.extensionUri,
       getClient: () => client,
       inspector: runtimeInspector.sessions,
       isTuaDocument,
     }),
   );
   context.subscriptions.push(registerDialogueFormatting());
-  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client }));
+  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,
     getClient: () => client,
@@ -122,8 +123,8 @@ async function activate(context) {
     configurationTarget,
     getServerCommand: () => currentServerInfo?.command || configuredServerPath(context),
   }));
-  context.subscriptions.push(registerSignalDevex({ getClient: () => client }));
-  context.subscriptions.push(registerModuleDevex({ getClient: () => client }));
+  context.subscriptions.push(registerSignalDevex({ getClient: () => client, extensionUri: context.extensionUri }));
+  context.subscriptions.push(registerModuleDevex({ getClient: () => client, extensionUri: context.extensionUri }));
   context.subscriptions.push(registerEcsDevex({ getClient: () => client }));
   context.subscriptions.push(registerObjectPoolDevex({ getClient: () => client }));
   context.subscriptions.push(registerAudioDevex({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));

@@ -39,8 +39,13 @@ async function verifyDialoguePreview(mainPath) {
   }
   try {
     await rendered("Initial native dialogue");
-    await browser.evaluate("document.querySelector('.dialogue-map').open = true", context);
-    assert.equal(await browser.evaluate("document.querySelectorAll('.dialogue-node').length", context), 2);
+    await waitFor(async () => {
+      context = await browser.documentContext("Dialogue Preview");
+      return browser.evaluate("(() => { const flow = document.getElementById('view-flow'); if (!flow) return false; if (flow.getAttribute('aria-pressed') !== 'true') flow.click(); return document.querySelectorAll('.dialogue-node').length === 2; })()", context);
+    }, "native dialogue graph nodes").catch(async error => {
+      const status = await browser.evaluate("({ map: document.getElementById('dialogue-graph')?.textContent, flow: document.getElementById('view-flow')?.getAttribute('aria-pressed'), nodes: document.querySelectorAll('.dialogue-node').length, loaded: typeof window.tuaMountPreviewGraph })", context);
+      throw new Error(error.message + "; " + JSON.stringify(status) + "; " + JSON.stringify(browser.errors));
+    });
     editor.selection = new vscode.Selection(0, 0, 0, 0);
     await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
     await waitFor(() => {

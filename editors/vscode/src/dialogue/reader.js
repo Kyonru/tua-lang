@@ -76,8 +76,9 @@ function installReader(uri, labels, appliedMock, hasMock) {
   document.querySelectorAll("[data-follow]").forEach(button => {
     button.addEventListener("click", () => follow(Number(button.dataset.follow)));
   });
-  document.querySelectorAll("[data-select-section]").forEach(button => {
-    button.addEventListener("click", () => follow(Number(button.dataset.selectSection)));
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-select-section]");
+    if (button) follow(Number(button.dataset.selectSection));
   });
   picker.addEventListener("change", () => follow(Number(picker.value)));
   document.getElementById("reader-back").addEventListener("click", () => {

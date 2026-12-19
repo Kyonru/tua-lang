@@ -14,6 +14,10 @@ language or editor behavior, and migration notes call out those changes.
 - Give every documentation section an icon and a clickable overview, with
   independent controls to expand its child pages.
 
+- Use shared React Flow navigation and rendering in Dialogue, State Machine,
+  Module and Signal Graph previews, retaining source-linked cards, route
+  geometry and the selected viewport across refreshes.
+
 - Add a dedicated Shader Graph feature guide, with runnable workflows, node and
   stage references, real VS Code screenshots and LÖVE effect renders. The
   Preview tab also keeps its rendered image visible when settings need to scroll.

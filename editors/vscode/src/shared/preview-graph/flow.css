@@ -1,0 +1,12 @@
+.react-flow {
+  --xy-edge-stroke-default: var(--vscode-descriptionForeground);
+  --xy-edge-stroke-selected-default: var(--vscode-focusBorder);
+  --xy-background-color-default: var(--vscode-editor-background);
+}
+.react-flow__handle { visibility: hidden; pointer-events: none; }
+.preview-card-content { width: 100%; height: 100%; }
+.preview-card-content > button { position: static; width: 100%; height: 100%; }
+.react-flow__edge .connection-hit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.react-flow__edge-path.selected { stroke: var(--vscode-focusBorder); stroke-width: 3px; }
+.react-flow__attribution { background: var(--vscode-editor-background); }
+.react-flow__attribution a { color: var(--vscode-descriptionForeground); }

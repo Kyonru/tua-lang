@@ -3,7 +3,6 @@
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 
 const { restoreGraphState } = require("./selection");
-const { createGraphViewport } = require("../shared/graph-viewport");
 
 const GRAPH_LAYOUT = {
   columnWidth: 320,
@@ -404,7 +403,7 @@ function stateMachinePreviewErrorHtml(webview, source, message) {
   );
 }
 
-function stateMachinePreviewHtml(webview, viewModel) {
+function stateMachinePreviewHtml(webview, viewModel, assets) {
   const data = jsonForHtml(viewModel);
   const body = `
     <header class="toolbar">
@@ -436,17 +435,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
           </div>
         </div>
         <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="State transition graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom">
-          <div id="graph" class="graph">
-            <svg id="connections" class="connections" aria-hidden="true">
-              <defs>
-                <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
-                  <path d="M 0 0 L 8 4 L 0 8 z"></path>
-                </marker>
-              </defs>
-            </svg>
-            <div id="nodes" class="nodes"></div>
-            <div id="edge-labels" class="edge-labels"></div>
-          </div>
+          <div id="graph" class="graph"></div>
         </div>
       </section>
       <aside id="inspector" class="inspector" aria-live="polite"></aside>
@@ -457,11 +446,6 @@ function stateMachinePreviewHtml(webview, viewModel) {
     const picker = document.getElementById("machine-picker");
     const summary = document.getElementById("summary");
     const graph = document.getElementById("graph");
-    const graphScroll = document.getElementById("graph-scroll");
-    const createGraphViewport = (${createGraphViewport.toString()});
-    const nodes = document.getElementById("nodes");
-    const connections = document.getElementById("connections");
-    const edgeLabels = document.getElementById("edge-labels");
     const inspector = document.getElementById("inspector");
     const runtimeStatus = document.getElementById("runtime-status");
     let liveRuntime = preview.runtime;
@@ -469,18 +453,24 @@ function stateMachinePreviewHtml(webview, viewModel) {
     const restored = restoreGraphState(preview, vscode.getState());
     let machineIndex = restored.machineIndex;
     let selection = restored.selection;
-    let routeElements = [];
+    let graphNodes = [];
     let positionedNodes = new Map();
     let renderedEdges = [];
     let renderedLayout;
-    const viewport = createGraphViewport(graphScroll, graph, {
-      initialScale: restored.scale,
-      onScale: (scale) => {
-        document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
-        if (renderedLayout) requestAnimationFrame(drawConnections);
-        if (renderedLayout) requestAnimationFrame(saveState);
+    const savedCamera = vscode.getState()?.camera;
+    const initialCamera = vscode.getState()?.source === preview.source &&
+      vscode.getState()?.machine === preview.machines[machineIndex]?.name &&
+      Number.isFinite(savedCamera?.x) && Number.isFinite(savedCamera?.y)
+      ? { x: savedCamera.x, y: savedCamera.y, zoom: restored.scale }
+      : { x: -restored.left, y: -restored.top, zoom: restored.scale };
+    const viewport = window.tuaMountPreviewGraph(graph, {
+      viewport: initialCamera,
+      onViewportChange: camera => {
+        document.getElementById("zoom-level").textContent = Math.round(camera.zoom * 100) + "%";
       },
+      onViewportEnd: saveState,
     });
+    document.getElementById("zoom-level").textContent = Math.round(restored.scale * 100) + "%";
     document.getElementById("zoom-in").addEventListener("click", () => viewport.zoom(viewport.scale() * 1.2));
     document.getElementById("zoom-out").addEventListener("click", () => viewport.zoom(viewport.scale() / 1.2));
     document.getElementById("zoom-fit").addEventListener("click", () => viewport.fit());
@@ -499,15 +489,13 @@ function stateMachinePreviewHtml(webview, viewModel) {
     picker.addEventListener("change", () => {
       machineIndex = Number(picker.value) || 0;
       selection = { kind: "machine" };
-      graphScroll.scrollLeft = 0;
-      graphScroll.scrollTop = 0;
+      viewport.resetPosition();
       render();
       saveState();
     });
     document.getElementById("reload").addEventListener("click", () => {
       vscode.postMessage({ command: "reload" });
     });
-    window.addEventListener("resize", debounce(() => requestAnimationFrame(drawConnections), 80));
     window.addEventListener("message", (event) => {
       if (event.data?.command !== "tua/liveStateMachine") return;
       liveRuntime = event.data.runtime;
@@ -515,13 +503,8 @@ function stateMachinePreviewHtml(webview, viewModel) {
     });
     setInterval(updateLiveState, 1000);
 
-    graphScroll.addEventListener("scroll", debounce(saveState, 100));
     window.addEventListener("beforeunload", saveState);
     render();
-    requestAnimationFrame(() => {
-      graphScroll.scrollLeft = restored.left;
-      graphScroll.scrollTop = restored.top;
-    });
 
     function saveState() {
       const machine = currentMachine();
@@ -530,7 +513,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
       vscode.setState({
         source: preview.source, machine: machine.name,
         selection: transition ? { ...selection, event: transition.event, to: transition.to } : selection,
-        left: graphScroll.scrollLeft, top: graphScroll.scrollTop, scale: viewport.scale(),
+        left: Math.max(0, -viewport.camera().x), top: Math.max(0, -viewport.camera().y), scale: viewport.scale(), camera: viewport.camera(),
       });
     }
 
@@ -542,13 +525,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
         entry.element.classList.toggle("selected", selected);
         entry.element.setAttribute("aria-pressed", String(selected));
       }
-      for (const { edge, path, label } of routeElements) {
-        const selected = selection.kind === "transition" &&
-          selection.id === edge.transition.id && selection.source === edge.source;
-        path.classList.toggle("selected", selected);
-        label.classList.toggle("selected", selected);
-        label.setAttribute("aria-pressed", String(selected));
-      }
+      drawConnections();
       renderInspector(currentMachine());
       if (fromInspector) inspector.querySelector(".source-button, .source-link")?.focus();
       saveState();
@@ -566,19 +543,16 @@ function stateMachinePreviewHtml(webview, viewModel) {
       renderGraph(machine);
       updateLiveState();
       renderInspector(machine);
-      requestAnimationFrame(drawConnections);
+      drawConnections();
     }
 
     function renderGraph(machine) {
-      nodes.replaceChildren();
-      edgeLabels.replaceChildren();
-      clearConnectionPaths();
+      graphNodes = [];
       positionedNodes = new Map();
       renderedEdges = expandedEdges(machine);
 
       const layout = stateLayout(machine, renderedEdges, graphLayoutConfig);
       renderedLayout = layout;
-      viewport.setSize(layout.width, layout.height);
 
       for (const state of layout.states) {
         const button = document.createElement("button");
@@ -588,8 +562,6 @@ function stateMachinePreviewHtml(webview, viewModel) {
           (state.initial ? " initial" : "") +
           (state.wildcard ? " wildcard" : "") +
           (selected ? " selected" : "");
-        button.style.left = state.x + "px";
-        button.style.top = state.y + "px";
         if (!state.wildcard) {
           button.style.setProperty("--state-hue", statePastelHue(state.colorIndex) + "deg");
         }
@@ -616,7 +588,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
         }
 
         positionedNodes.set(state.name, { element: button, state });
-        nodes.append(button);
+        graphNodes.push({ id: state.name, type: "card", position: { x: state.x, y: state.y }, width: graphLayoutConfig.nodeWidth, height: graphLayoutConfig.nodeHeight, data: { element: button } });
       }
     }
 
@@ -656,97 +628,42 @@ function stateMachinePreviewHtml(webview, viewModel) {
     }
 
     function drawConnections() {
-      routeElements = [];
-      clearConnectionPaths();
-      edgeLabels.replaceChildren();
-      const graphRect = graph.getBoundingClientRect();
-      connections.setAttribute("viewBox", "0 0 " + graph.clientWidth + " " + graph.clientHeight);
-      connections.setAttribute("width", graph.clientWidth);
-      connections.setAttribute("height", graph.clientHeight);
-
+      const graphEdges = [];
+      const rectangle = state => ({
+        left: state.x, top: state.y,
+        right: state.x + graphLayoutConfig.nodeWidth, bottom: state.y + graphLayoutConfig.nodeHeight,
+        centerX: state.x + graphLayoutConfig.nodeWidth / 2,
+        centerY: state.y + graphLayoutConfig.nodeHeight / 2,
+      });
       for (const [edgeIndex, edge] of renderedEdges.entries()) {
-        const sourceEntry = positionedNodes.get(edge.source);
-        const targetEntry = positionedNodes.get(edge.target);
-        if (!sourceEntry || !targetEntry) continue;
-
-        const sourceRect = sourceEntry.element.getBoundingClientRect();
-        const targetRect = targetEntry.element.getBoundingClientRect();
+        const source = positionedNodes.get(edge.source);
+        const target = positionedNodes.get(edge.target);
+        if (!source || !target) continue;
         const route = renderedLayout.routes[edgeIndex];
-        const source = relativeRect(sourceRect, graphRect);
-        const target = relativeRect(targetRect, graphRect);
         const selected = selection.kind === "transition" &&
-          selection.id === edge.transition.id &&
-          selection.source === edge.source;
+          selection.id === edge.transition.id && selection.source === edge.source;
         const geometry = connectionGeometry(
-          edge,
-          route,
-          source,
-          target,
-          renderedLayout,
-          { height: graph.clientHeight, width: graph.clientWidth },
-          graphLayoutConfig,
+          edge, route, rectangle(source.state), rectangle(target.state), renderedLayout,
+          { height: renderedLayout.height, width: renderedLayout.width }, graphLayoutConfig,
         );
-
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", geometry.pathData);
-        path.setAttribute(
-          "class",
-          "connection" +
-            (edge.wildcard ? " wildcard" : "") +
-            (selected ? " selected" : ""),
-        );
-        path.setAttribute("marker-end", "url(#arrow)");
-        connections.append(path);
-        const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        hit.setAttribute("d", geometry.pathData);
-        hit.setAttribute("class", "connection-hit");
-        hit.setAttribute("aria-label", edge.transition.event + ": " + edge.source + " to " + edge.target);
-        hit.addEventListener("mouseenter", () => path.classList.add("hovered"));
-        hit.addEventListener("mouseleave", () => path.classList.remove("hovered"));
-        hit.addEventListener("click", () => select({ kind: "transition", id: edge.transition.id, source: edge.source }));
-        hit.addEventListener("dblclick", () => openLocation(edge.transition.selectionRange));
-        connections.append(hit);
-
-        const label = document.createElement("button");
-        label.type = "button";
-        label.className = "edge-label" +
-          (route.kind === "loop" ? " loop" : "") +
-          (selected ? " selected" : "");
-        label.textContent = edge.transition.event;
-        label.setAttribute("aria-pressed", String(selected));
-        label.style.left = geometry.labelX + "px";
-        label.style.top = geometry.labelY + "px";
-        label.title = edge.source + " → " + edge.target;
-        label.addEventListener("click", () => {
-          select({ kind: "transition", id: edge.transition.id, source: edge.source });
+        graphEdges.push({
+          id: JSON.stringify([edge.transition.id, edge.source, edgeIndex]),
+          type: "preview", source: edge.source, target: edge.target, markerEnd: viewport.arrow,
+          data: {
+            path: geometry.pathData,
+            className: "connection" + (edge.wildcard ? " wildcard" : "") + (selected ? " selected" : ""),
+            title: edge.transition.event + ": " + edge.source + " to " + edge.target,
+            label: {
+              className: "edge-label" + (route.kind === "loop" ? " loop" : "") + (selected ? " selected" : ""),
+              text: edge.transition.event, title: edge.source + " → " + edge.target,
+              x: geometry.labelX, y: geometry.labelY, selected,
+            },
+            onClick: () => select({ kind: "transition", id: edge.transition.id, source: edge.source }),
+            onDoubleClick: () => openLocation(edge.transition.selectionRange),
+          },
         });
-        label.addEventListener("dblclick", () => openLocation(edge.transition.selectionRange));
-        label.addEventListener("mouseenter", () => path.classList.add("hovered"));
-        label.addEventListener("mouseleave", () => path.classList.remove("hovered"));
-        edgeLabels.append(label);
-        routeElements.push({ edge, path, label });
       }
-    }
-
-    function relativeRect(rect, graphRect) {
-      const scale = viewport.scale();
-      const coordinate = (value) => Math.round(value / scale * 1000) / 1000;
-      const left = coordinate(rect.left - graphRect.left);
-      const top = coordinate(rect.top - graphRect.top);
-      return {
-        bottom: coordinate(rect.bottom - graphRect.top),
-        centerX: coordinate(rect.left + rect.width / 2 - graphRect.left),
-        centerY: coordinate(rect.top + rect.height / 2 - graphRect.top),
-        left,
-        right: coordinate(rect.right - graphRect.left),
-        top,
-      };
-    }
-
-    function clearConnectionPaths() {
-      for (const path of connections.querySelectorAll("path.connection, path.connection-hit")) {
-        path.remove();
-      }
+      viewport.update(graphNodes, graphEdges, { x: 0, y: 0, width: renderedLayout.width, height: renderedLayout.height });
     }
 
     function renderInspector(machine) {
@@ -887,24 +804,17 @@ function stateMachinePreviewHtml(webview, viewModel) {
       return node;
     }
 
-    function debounce(callback, delay) {
-      let timer;
-      return () => {
-        clearTimeout(timer);
-        timer = setTimeout(callback, delay);
-      };
-    }
   `;
 
-  return previewDocument(webview, body, script);
+  return previewDocument(webview, body, script, assets);
 }
 
-function previewDocument(webview, body, script) {
+function previewDocument(webview, body, script, assets) {
   return webviewDocument(webview, {
     title: "Tua State Machine Preview",
     body,
     styles: STYLES,
-    script,
+    script, assets,
   });
 }
 
@@ -1055,15 +965,12 @@ const STYLES = `
 
   .graph-scroll {
     min-height: 420px;
-    overflow: auto;
+    overflow: hidden;
     background: var(--canvas);
     touch-action: none;
     cursor: grab;
   }
-  .graph-scroll.is-panning { cursor: grabbing; }
-  .graph { position: relative; }
-  .connections, .nodes, .edge-labels { position: absolute; inset: 0; }
-  .connections { overflow: visible; pointer-events: none; }
+  .graph { position: relative; width: 100%; height: 100%; min-height: 420px; }
   .connection {
     fill: none;
     stroke: color-mix(in srgb, var(--muted) 72%, transparent);
@@ -1076,15 +983,10 @@ const STYLES = `
     stroke: var(--accent);
     stroke-width: 2;
   }
-  #arrow path {
-    fill: color-mix(in srgb, var(--muted) 72%, transparent);
-    fill: context-stroke;
-  }
-
   .state-node {
     --state-pastel: hsl(var(--state-hue, 210deg) 72% 82%);
     --state-pastel-border: hsl(var(--state-hue, 210deg) 54% 62%);
-    position: absolute;
+    position: static;
     width: var(--node-width);
     min-height: var(--node-height);
     display: grid;
