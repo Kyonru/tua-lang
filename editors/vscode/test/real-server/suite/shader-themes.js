@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 
 // Executed in the webview. Resolve CSS colors through Chromium, including
 // color-mix() and alpha on the SVG path and its parent edge group.
@@ -159,8 +160,7 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen)
     assert.deepEqual(new Set(group.map(([type]) => type)), new Set(["float", "vec2", "vec3", "vec4", "Image"]));
     for (const [type, color] of group) assert.equal(color, colors.get(type), type + " matches its card");
   }
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => !wave.isDirty && contains(view, "0.01"), "restore original after checking value colors");
   console.log("SHADER_GRAPH_COLORS passed mixed cards, sockets, UV components and all eight wires");
 };

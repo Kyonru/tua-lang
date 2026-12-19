@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const { pointerTools } = require("./shader-wiring");
 
 module.exports = async function organization(fixtures, { openReference, graphViews }) {
@@ -26,7 +27,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
   const [view] = await graphViews("sin(uv.x)");
-  const { run, frames, browser, screenshot, mouse, point, paletteDrop } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, press, point, paletteDrop } = await pointerTools(view);
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
     await frames();
@@ -66,8 +67,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     };
     const dragBy = async (selector, dx, dy) => {
       const [x, y] = await point(selector);
-      await mouse("mouseMoved", x, y, false);
-      await mouse("mousePressed", x, y, true);
+      await press(x, y);
       await mouse("mouseMoved", x + dx / 2, y + dy / 2, true);
       await frames();
       await mouse("mouseMoved", x + dx, y + dy, true);
@@ -150,12 +150,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
       });
       assert.equal(doc.getText(), source.replace("sin(uv.x)", "sin(cos(uv.x))"));
       await waitFor(() => run('return !!document.querySelector(\'.node[data-label="sin(cos(uv.x))"]\')'), "inserted card");
-      await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
-      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-      await waitFor(() => vscode.window.activeTextEditor?.document === doc, "shared text focus");
-      await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "keyboard focus in text");
-      await frames();
-      await vscode.commands.executeCommand("undo");
+      await textHistory(doc);
       await waitFor(async () => doc.getText() === source && await hasBend(), "undo restores bend").catch(async error => {
         console.log("SHADER_UNDO_FAILURE", JSON.stringify({ segment, version: doc.version, text: doc.getText(),
           state: await run('return [document.querySelector("#status").textContent, ...[...document.querySelectorAll(".node")].map(n => n.dataset.label)]'),

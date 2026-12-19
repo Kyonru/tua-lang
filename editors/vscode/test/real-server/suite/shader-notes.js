@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const { pointerTools } = require("./shader-wiring");
 
 module.exports = async function shaderNotes(fixtures, { graphViews, openReference, captureEvidence }) {
@@ -96,8 +97,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
       "note and label stay on the renamed calculation");
     assert.equal(await fs.readFile(fixtures.shaderGraphWave, "utf8"), original);
     async function undo() {
-      await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-      await vscode.commands.executeCommand("undo");
+      await textHistory(file);
       await waitFor(() => file.getText() === original, "one undo restores exact source");
     }
     await undo();
@@ -133,8 +133,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     const bindingNotes = name => `document.querySelector('[data-uniform="${name}"] .node-note')?.title === "Light level"
       && document.querySelector('[data-label="c * ${name}"] .node-note')?.title === "Apply lighting"`;
     await wait(bindingNotes("power"), "rename preserves notes on the extern and its consumer");
-    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(file);
     await waitFor(() => file.getText() === source, "undo extern rename");
     await wait(bindingNotes("amount"), "undo restores both extern notes");
     const afterRename = JSON.parse(await fs.readFile(layout, "utf8"));
@@ -186,8 +185,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await click("#wire-menu > button:last-of-type");
     await wait("document.querySelector('.node:not(.draft) .node-note')?.title === 'Use the bridge'", "bridge keeps note");
     assert.equal(file.getText(), simple.replace("vec4(0.25)", "((vec4(0.25)) * 0.0)"));
-    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(file);
     await waitFor(() => file.getText() === simple, "undo annotated bridge");
     await wait("!document.querySelector('.node-note')", "bridge note disappears on undo");
     await place("Float Constant");
@@ -246,13 +244,12 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
       await frames();
       await captureEvidence(file);
     }
-    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(file);
     await waitFor(() => file.getText() === simple, "undo annotated connection in one step");
     await wait("!document.querySelector('.node-note')", "notes do not leak onto old operands");
-    await vscode.commands.executeCommand("redo");
+    await textHistory(file, "redo");
     await wait(hasNotes, "redo restores both notes");
-    await vscode.commands.executeCommand("undo");
+    await textHistory(file);
     await waitFor(() => file.getText() === simple, "undo connection before restoring fixture");
     await undo();
     console.log("SHADER_DRAFT_NOTES passed nested draft labels, descriptions, exact GLSL, undo and redo");
@@ -347,8 +344,7 @@ function helperTools(view, shader) {
     throw error;
   });
   const history = async command => {
-    await vscode.window.showTextDocument(shader, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand(command);
+    await textHistory(shader, command);
   };
   const annotate = async (text, title, description) => {
     await run(`

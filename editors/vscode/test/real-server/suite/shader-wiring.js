@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const palettePointer = require("./palette-pointer");
 
 // Use the workbench's real hit testing and a multi-frame pointer drag. Synthetic
@@ -53,6 +54,36 @@ async function pointerTools(view) {
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
     type, x, y, modifiers, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
   });
+  // Press at workbench coordinates. After focus moves to a text editor, the
+  // workbench can drop the next pointer events before the webview gets them,
+  // so nudge the pointer until a move arrives and only then press.
+  async function press(x, y) {
+    await run(`if (!window.tuaPointerMoves) {
+      window.tuaPointerMoves = { count: 0 };
+      window.addEventListener("pointermove", () => window.tuaPointerMoves.count++, true);
+    }`);
+    const moves = () => run("return window.tuaPointerMoves.count");
+    const before = await moves();
+    await waitFor(async () => {
+      await mouse("mouseMoved", x + 1, y, false);
+      await mouse("mouseMoved", x, y, false);
+      await frames();
+      return await moves() > before;
+    }, "the webview to receive pointer events");
+    await mouse("mousePressed", x, y, true);
+  }
+  // Wait for edits, fits and pans to finish, so a point read now stays right.
+  async function still() {
+    const view = () => run("return document.querySelector('.react-flow__viewport')?.style.transform");
+    let last;
+    await waitFor(async () => {
+      const previous = last;
+      last = await view();
+      await frames();
+      return previous === last && last === await view()
+        && !await run("return document.querySelector('#status').textContent.includes('Updating')");
+    }, "the canvas to stop moving");
+  }
   async function point(selector, wire = false, segment) {
     const origin = await browser.evaluate(`(() => {
       const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
@@ -104,16 +135,15 @@ async function pointerTools(view) {
   }
   const click = async (selector, wire = false) => {
     const p = await point(selector, wire);
-    await mouse("mouseMoved", ...p, false);
-    await mouse("mousePressed", ...p, true);
+    await press(...p);
     await mouse("mouseReleased", ...p, false);
     await frames();
   };
   const drag = async (from, to, wire = false, interrupt) => {
+    await still();
     const [x, y] = await point(from);
     const [endX, endY] = await point(to, wire);
-    await mouse("mouseMoved", x, y, false);
-    await mouse("mousePressed", x, y, true);
+    await press(x, y);
     for (let i = 1; i <= 12; i++) {
       await mouse("mouseMoved", x + (endX - x) * i / 12, y + (endY - y) * i / 12, true);
       await view.evaluate("new Promise(r => requestAnimationFrame(() => r(true)))");
@@ -139,6 +169,7 @@ async function pointerTools(view) {
   async function paletteDrop(from, to, compatible = true, expected, via, segment) {
     await run("document.querySelector(" + JSON.stringify(from) + ").scrollIntoView({block:'center'})");
     await frames();
+    await still();
     const [x, y] = await point(from);
     // Overview reveals compatible port labels when the drag starts.
     let [endX, endY] = to.includes(".port") ? [x, y] : await point(to, true, segment);
@@ -147,8 +178,7 @@ async function pointerTools(view) {
       await frames();
     };
     try {
-      await mouse("mouseMoved", x, y, false);
-      await mouse("mousePressed", x, y, true);
+      await press(x, y);
       await frames();
       await move(x + 12, y);
       await move(x + 27, y);
@@ -186,7 +216,7 @@ async function pointerTools(view) {
     assert(!await run("return document.body.classList.contains('palette-dragging')"), "the drop ends the drag");
     assert(!await run("return !!document.querySelector('.wire-feedback')"));
   }
-  return { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop, alt, feedback };
+  return { browser, run, wait, frames, screenshot, click, mouse, press, still, point, drag, paletteDrop, alt, feedback };
 }
 
 async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser }) {
@@ -309,7 +339,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
 }
 
 async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
-  const { browser, run, wait, frames, screenshot, click, mouse, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
+  const { browser, run, wait, frames, screenshot, click, mouse, press, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -418,12 +448,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), original, "the shader remains unsaved");
     }
     async function undo(text, label, command = "undo") {
-      await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-      await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shared text document");
-      await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "text editor keyboard focus");
-      await frames();
-      await vscode.commands.executeCommand(command);
+      await textHistory(wave, command);
       await waitFor(async () => wave.getText() === text && await contains(view, label), command + " to " + label);
       await frames();
     }
@@ -766,10 +791,10 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     // edit, a new card, a stray ghost or the click that would add the node.
     const cards = () => run("return document.querySelectorAll('.react-flow__node').length");
     const unchanged = [wave.version, await cards()];
-    const startDrag = async () => {
+    const startDrag = async beforeMove => {
       const [x, y] = await point('[data-item="sin"]');
-      await mouse("mouseMoved", x, y, false);
-      await mouse("mousePressed", x, y, true);
+      await press(x, y);
+      await beforeMove?.();
       await mouse("mouseMoved", x + 30, y, true);
       await frames();
       await wait("document.body.classList.contains('palette-dragging')", "start a palette drag to cancel");
@@ -798,6 +823,21 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     assert(!await run("return " + dragging), "releasing over the palette ends the drag");
     assert.deepEqual([wave.version, await cards()], unchanged, "releasing over the palette changes nothing");
     console.log("SHADER_GRAPH_PALETTE_CANCEL passed Escape and palette release without edits, cards or clicks");
+    // An edit elsewhere rebuilds the palette. A row pressed just before it
+    // must still start its drag.
+    await run(`document.querySelector('[data-item="sin"]').dataset.before = "true"`);
+    await startDrag(async () => {
+      await replace(wave, wave.getText(), fanout + "\n");
+      await wait(`!document.querySelector('[data-item="sin"]').dataset.before && !document.querySelector('[data-item="sin"]').disabled`,
+        "rebuild the pressed row");
+    });
+    const [releaseX, releaseY] = await point("#palette-items");
+    await mouse("mouseMoved", releaseX, releaseY, true);
+    await mouse("mouseReleased", releaseX, releaseY, false);
+    await frames();
+    await undo(fanout, "cos(uv.x)");
+    assert.deepEqual(await cards(), unchanged[1]);
+    console.log("SHADER_GRAPH_PALETTE_REFRESH passed starting a drag from a row pressed before a refresh");
     await click("#close-palette");
     await click("#fit");
     console.log("SHADER_GRAPH_WIRE_DROP passed palette and canvas drops, branch isolation, stable viewport and no source edits");
@@ -886,7 +926,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     // An abandoned wire should leave the draft and the document untouched.
     const output = '.draft .source[data-handleid=x]';
     const [x, y] = await point(output);
-    await mouse("mousePressed", x, y, true);
+    await press(x, y);
     await mouse("mouseMoved", x + 18, y + 6, true);
     await frames();
     await mouse("mouseReleased", x + 18, y + 6, false);
@@ -1060,10 +1100,9 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
     const screen = sample.replace("Texel(texture, texture_coords)", "Texel(texture, screen_coords)");
     await waitFor(() => wave.getText() === screen && contains(view, "Texel(texture, screen_coords)"), "change only UV");
     await screenshot("input-drop");
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === sample && contains(view, "Texel(texture, texture_coords)"), "undo one socket change");
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === shader && contains(view, "return color;"), "undo sample");
     await click("#fit");
     await paletteDrop("[data-item=sampleTexture]", ".react-flow__pane");
@@ -1160,9 +1199,8 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
     const channel = sine.replace("sin(elapsed)", "sin(screen_coords.x)");
     await waitFor(() => wave.getText() === channel && contains(view, "sin(screen_coords.x)"), "choose X on a scalar input");
     await screenshot("choose-channel");
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
     for (const text of [sine, connected, originalScalar]) {
-      await vscode.commands.executeCommand("undo");
+      await textHistory(wave);
       await waitFor(() => wave.getText() === text, "undo one palette drop");
     }
     await waitFor(() => contains(view, "vec4(0.5)"), "restore scalar after palette edits");
@@ -1187,8 +1225,7 @@ module.exports.parameters = async function exerciseParameters(view, wave, origin
       document.querySelector("#close-palette").click();
       document.querySelector("#close-inspector").click();
     `);
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    for (let i = 0; i < 4; i++) await vscode.commands.executeCommand("undo");
+    for (let i = 0; i < 4; i++) await textHistory(wave);
     await waitFor(() => !wave.isDirty && contains(view, "0.01"), "restore original after parameter edits");
     assert.equal(wave.getText(), original.toString());
     console.log("SHADER_GRAPH_PARAMETERS passed named sockets, native drops, shared extern, rename, keyboard connection and undo");

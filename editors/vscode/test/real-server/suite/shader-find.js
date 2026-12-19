@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const { pointerTools } = require("./shader-wiring");
 
 module.exports = async function shaderFind(fixtures, { graphViews, openReference, captureEvidence }) {
@@ -99,8 +100,7 @@ module.exports = async function shaderFind(fixtures, { graphViews, openReference
     await type("lakeSample");
     assert.match(await location(), /Wave · lakeSample/);
     await click("#find-close");
-    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(file);
     await waitFor(() => file.getText() === original, "search added no undo steps");
     assert.equal(await fs.readFile(file.uri.fsPath, "utf8"), original);
     await wait("[...document.querySelectorAll('.node .result-field')].some(field => field.value === 'reflection')", "undo repaints the shader");
@@ -155,8 +155,7 @@ module.exports = async function shaderFind(fixtures, { graphViews, openReference
       assert(await right.evaluate("document.querySelector('#graph-find').hidden"));
       assert.equal(await right.evaluate(camera), other);
       await left.evaluate("document.querySelector('#find-close').click()");
-      await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
-      await vscode.commands.executeCommand("undo");
+      await textHistory(file);
       await waitFor(() => file.getText() === original, "no new undo entries in splits");
       console.log("SHADER_FIND_SPLITS passed virtualized offscreen search, narrow panel and independent camera");
     } finally {

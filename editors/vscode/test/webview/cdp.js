@@ -60,13 +60,25 @@ class BrowserSession {
 
   async focusActiveTextEditor() {
     await this.send("Page.bringToFront");
+    await waitFor(() => this.focusTextEditor(), "active text editor to have keyboard focus");
+  }
+
+  // Whether the active text editor already had keyboard focus. Focuses it if not.
+  async focusTextEditor() {
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await waitFor(() => this.evaluate(`(() => {
+    return this.evaluate(`(() => {
       const editor = document.querySelector(".editor-group-container.active .monaco-editor");
       const input = editor?.querySelector(".native-edit-context, textarea.inputarea");
-      input?.focus();
-      return !!input && document.hasFocus() && document.activeElement === input;
-    })()`), "active text editor to have keyboard focus");
+      if (!input) return false;
+      // In a window without OS focus the input can be active although the
+      // editor never saw a focus event, and then it ignores commands.
+      const focused = document.hasFocus() && document.activeElement === input && editor.classList.contains("focused");
+      if (!focused) {
+        input.blur();
+        input.focus();
+      }
+      return focused;
+    })()`);
   }
 
   async documentContext(title) {

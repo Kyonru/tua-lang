@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 
 // Exercise the actual palette, draft editor, connection menu and reparsed
 // source cards. Keep the expected output names independent of the server.
@@ -109,12 +110,7 @@ async function checkOperations(view, wave, original, browser, frames, batch, nod
       }, title);
       assert.deepEqual(layout, { collisions: [], storage: 0 }, title);
       assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
-      await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-      await waitFor(() => vscode.window.activeTextEditor?.document === wave, "wave has focus");
-      await waitFor(() => browser.evaluate('!!document.activeElement?.closest(".monaco-editor")'), "text editor keyboard focus");
-      await frames();
-      await vscode.commands.executeCommand("undo");
+      await textHistory(wave);
       await waitFor(() => wave.getText() === initial, title + " single undo");
       count++;
       await frames();

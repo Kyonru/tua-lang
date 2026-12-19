@@ -65,6 +65,9 @@ async function main() {
       launchArgs: [
         workspacePath,
         "--disable-workspace-trust",
+        // Chromium stops animation frames in a covered window, and the graph
+        // and its pointer checks wait for them.
+        "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
         ...(["shader-stages", "shader-preview", "shader-rewire", "shader-organization", "shader-discovery", "shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing", "shader-validation"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
           "--skip-welcome", "--skip-release-notes",
           "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",

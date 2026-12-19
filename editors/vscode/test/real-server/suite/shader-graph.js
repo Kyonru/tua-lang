@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const palettePointer = require("./palette-pointer");
 
 async function graphViews(expected, count = 1) {
@@ -139,9 +140,8 @@ async function exercisePorts(view, wave, original, drag) {
   const first = initial.replace("sin(0.5)", "sin(0.41)");
   await waitFor(() => wave.getText() === first.replace("cos(time), 0.3", "cos(time), 0.42")
     && contains(view, "mix(sin(0.41), cos(time), 0.42)"), "overlapping inline edits");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const expected of [first, initial]) {
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === expected, "independent undo for each inline field");
   }
   await waitFor(() => contains(view, after), "initial fields restored");
@@ -165,8 +165,7 @@ async function exercisePorts(view, wave, original, drag) {
     && wave.getText().includes("mix(tuaValue1, cos(time), tuaValue1)"), "share a built-in result once");
   await waitFor(() => contains(view, "mix(tuaValue1, cos(time), tuaValue1)"), "shared result snapshot before undo");
   if (process.env.TUA_TEST_RESULT_OUTPUT) await fs.writeFile(process.env.TUA_TEST_RESULT_OUTPUT, wave.getText());
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === edited && contains(view, "sin(0.625)"), "undo result wire");
   await waitFor(() => contains(view, "mix(sin(0.625), cos(time), 0.3)"), "restored two different inputs");
   await fit();
@@ -175,9 +174,8 @@ async function exercisePorts(view, wave, original, drag) {
   await waitFor(() => view.evaluate("document.querySelectorAll('.react-flow__edge.uniform').length === 2"), "one extern supplies both calls");
   assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
   if (process.env.TUA_TEST_PORTS_OUTPUT) await fs.writeFile(process.env.TUA_TEST_PORTS_OUTPUT, wave.getText());
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const expected of [edited, initial, original.toString()]) {
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === expected, "undo port edit");
   }
   await waitFor(() => contains(view, before), "original shader restored");
@@ -186,9 +184,8 @@ async function exercisePorts(view, wave, original, drag) {
     await replace(wave, before, expression);
     await editValue(view, "0.5", "-0.7", "Enter");
     await waitFor(() => wave.getText() === original.toString().replace(before, expected + " /* keep */"), "negative subtraction");
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
     for (const value of [expression, before]) {
-      await vscode.commands.executeCommand("undo");
+      await textHistory(wave);
       await waitFor(() => wave.getText() === original.toString().replace(before, value), "undo negative subtraction");
     }
     await waitFor(() => contains(view, before), "restore the authored wave");
@@ -262,11 +259,7 @@ async function exerciseTypedWires(view, wave, original, drag) {
   await choose('.node[data-node="' + savedSplit + '"] .source[data-handleid=y]', "Connect · Vector 2", " · X");
   await waitFor(() => wave.getText() === expected.replace("tuaWire1.x", "tuaWire1.y"), "reconnect only X");
   const undo = async text => {
-    // The undo command acts on the focused editor, not the graph webview.
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shader editor before undo");
-    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === text, "one undo per typed edit");
   };
   await undo(expected);
@@ -443,11 +436,7 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   const run = script => view.evaluate("(() => {" + script + "})()");
   const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
   const undo = async text => {
-    // The undo command acts on the focused editor, not the graph webview.
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus the shader editor before undo");
-    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === text, "undo canvas operation");
   };
   await click("#clear-shader");
@@ -554,7 +543,7 @@ async function exerciseCanvasCards(view, wave, original, drag) {
   await undo(connected);
   await undo(original.toString());
   await waitFor(() => contains(view, "0.01"), "draft wire undone");
-  await vscode.commands.executeCommand("redo");
+  await textHistory(wave, "redo");
   await waitFor(() => contains(view, "sin(0.5)"), "connected draft redo");
   await undo(original.toString());
   await waitFor(() => contains(view, "0.01"), "draft workflow restored");
@@ -670,13 +659,11 @@ async function exerciseFlow(view, wave, original, layout) {
   assert.equal(wave.getText(), shared.replace("20.0", "0.025"));
   await view.evaluate("document.querySelector('#wire-menu > button:last-of-type').click()");
   await waitFor(() => wave.getText().includes("* 0.025;"), "disconnect retains current value");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === shared.replace("20.0", "0.025"), "undo disconnect");
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === shared, "undo inline shared edit");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => !wave.isDirty && wave.getText() === original.toString(), "undo numeric handle drag");
   await waitFor(() => contains(view, "0.01"), "restored graph after dragging a wire");
   await drag(true, true);
@@ -685,7 +672,7 @@ async function exerciseFlow(view, wave, original, layout) {
   await view.evaluate("document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, view: window }))");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   assert.equal(wave.getText(), original.toString().replace("0.01", "0.04"));
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => !wave.isDirty && wave.getText() === original.toString(), "stale wire leaves the newer edit undoable");
   await waitFor(() => contains(view, "0.01"), "undo after a stale connection");
   await view.evaluate("document.getElementById('zoom-reset').click()");
@@ -736,8 +723,7 @@ async function exercisePalette(view, wave, original) {
   await replace(wave, "20.0", "22.0");
   await waitFor(() => view.evaluate("!document.getElementById('extract').open"), "stale creation closes");
   assert(!wave.getText().includes("tuaGraph"));
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => contains(view, "20.0"), "restored input before creation");
   await clickNode(view, "0.01 * 1.0", "binary_expression");
   await run(`
@@ -779,7 +765,7 @@ async function exercisePalette(view, wave, original) {
   ]) {
     await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
     assert(wave.getText().includes(removed), "expected an individual undo step for " + removed);
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => !wave.getText().includes(removed) && contains(view, restored), "undo " + removed);
   }
   assert.equal(wave.getText(), original.toString());
@@ -811,8 +797,7 @@ async function exercisePresets(view, wave, original) {
   assert.equal(await view.evaluate("document.getElementById('preset-apply').textContent"), "Confirm replacement");
   assert.equal(wave.getText(), original.toString().replace("20.0", "21.0"));
   await view.evaluate("document.getElementById('preset-cancel').click()");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => contains(view, "20.0"), "shader restored after stale preset");
   await open();
   if (process.env.TUA_TEST_PICKER_SCREENSHOT) await captureEvidence(wave, process.env.TUA_TEST_PICKER_SCREENSHOT);
@@ -836,9 +821,7 @@ async function exercisePresets(view, wave, original) {
     && !!document.querySelector('.node[data-label^="tuaWaveDistort("]')`), "drill into wave implementation");
   await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const source of [expected, original.toString()]) {
-    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    await waitFor(() => vscode.window.activeTextEditor?.document === wave, "focus wave source for preset undo");
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === source, "undo preset action");
   }
   await waitFor(() => contains(view, "0.01"), "restored shader after preset undo");
@@ -852,8 +835,7 @@ async function exercisePresets(view, wave, original) {
   await waitFor(() => wave.getText() === wrapped, "one sample wrapped in place with existing time uniform");
   await waitFor(() => view.evaluate("!!document.querySelector('.node[data-family=UV] .drill')"), "inserted instance is navigable");
   if (process.env.TUA_TEST_SAMPLE_OUTPUT) await fs.writeFile(process.env.TUA_TEST_SAMPLE_OUTPUT, wave.getText());
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo sample wrapper");
   await view.evaluate(`document.getElementById("show-palette").click(); document.getElementById("fit").click()`);
   await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
@@ -865,8 +847,7 @@ async function exercisePresets(view, wave, original) {
   await waitFor(() => view.evaluate(`Array.from(document.querySelectorAll('.node[data-kind=function_call][data-label^="tuaPresetPosterize("] .target'))
     .map(port => port.dataset.glsl).join(",") === "Image,vec2,float"`), "typed texture, UV and float ports");
   await view.evaluate("document.getElementById('close-palette').click()");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && contains(view, "Texel(texture, uv)"), "undo dropped preset");
   await open();
   await view.evaluate(`(() => {
@@ -886,8 +867,7 @@ async function exercisePresets(view, wave, original) {
   // actual function list on both sides of undo before placing another draft.
   await waitFor(() => view.evaluate(`[...document.querySelector("#scope").options]
     .some(option => option.text.startsWith("position "))`), "vertex stage visible in the graph");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   const originalGraph = () => wave.getText() === original.toString()
     && view.evaluate(`document.querySelector("#scope").options.length === 2
       && !!document.querySelector('.node[data-builtin=Texel]') && !document.querySelector('.draft')`);
@@ -908,8 +888,7 @@ async function exercisePresets(view, wave, original) {
   await waitFor(() => wave.getText().includes("tuaPresetWave(texture, texture_coords, time, 0.05, 28.0, 1.6)")
     && view.evaluate(`!document.querySelector(".draft") && !!document.querySelector('[aria-label="Wave · strength"]')`),
     "connect Wave using actual stage inputs");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(originalGraph, "undo draft insertion");
   await open();
   const noise = await view.evaluate(`(() => {
@@ -944,9 +923,8 @@ async function exercisePresets(view, wave, original) {
   await view.evaluate(`[...document.querySelectorAll("#inspector-body button")].find(b => b.textContent === "Reset instance").click()`);
   await waitFor(() => wave.getText() === noiseSource, "restore the noise binding");
   await view.evaluate("document.getElementById('details').click()");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
   for (const text of [overridden, noiseSource, original.toString()]) {
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === text, "undo each preset input edit separately");
   }
   await waitFor(() => contains(view, "0.01"), "graph restored after resetting a preset instance");
@@ -983,8 +961,7 @@ async function exerciseInspector(view, wave, original) {
   await edit("Enter");
   await waitFor(() => wave.getText() === original.toString().replace("0.01", "0.025"), "inspector applies the literal");
   await waitFor(() => contains(view, "0.025"), "inspector update reaches the canvas");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && contains(view, "0.01"), "undo inspector edit");
   const expression = "sin(uv.y * 20.0 + time)";
   await clickNode(view, expression, "function_call");
@@ -1003,8 +980,7 @@ async function exerciseInspector(view, wave, original) {
   `);
   await waitFor(() => wave.getText() === original.toString().replace("sin(", "cos(")
     && contains(view, expression.replace("sin(", "cos(")), "Inspector applies only the selected function");
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  await vscode.commands.executeCommand("undo");
+  await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && contains(view, expression), "undo source block edit");
   await clickNode(view, "0.01");
   assert(await run(`
@@ -1184,8 +1160,7 @@ async function exerciseSubgraphs(view, wave, original) {
   await click("#close-inspector");
   const changes = wave.version - base;
   assert.equal(changes, 11);
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
+  for (let i = 0; i < changes; i++) await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M5 edit");
   console.log("SHADER_GRAPH_M5 passed extraction, linked ports, interface preview, nested return, detachment, custom helper and undo");
 }
@@ -1432,8 +1407,7 @@ async function exerciseControls(view, wave, original) {
   await click("#close-inspector");
   const changes = wave.version - baseVersion;
   assert.equal(changes, 13 + families.length);
-  await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-  for (let i = 0; i < changes; i++) await vscode.commands.executeCommand("undo");
+  for (let i = 0; i < changes; i++) await textHistory(wave);
   await waitFor(() => wave.getText() === original.toString() && !wave.isDirty && contains(view, "0.01"), "undo each M4 edit");
   console.log("SHADER_GRAPH_M4 passed pinned preview, resize, shared extern, Tab focus, overlapping vector edits, RGBA, send warning, texture picker, missing image, demotion and undo");
 }
@@ -1514,9 +1488,9 @@ async function verifyShaderGraph(fixtures) {
     assert.deepEqual(await fs.readFile(wave.uri.fsPath), original);
 
     const source = await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText() === original.toString(), "undo graph patch in source");
-    await vscode.commands.executeCommand("redo");
+    await textHistory(wave, "redo");
     await waitFor(() => wave.getText().includes("0.02"), "redo graph patch in source");
     await waitFor(() => contains(first, "0.02"), "redo refreshes the graph");
     await clickNode(first, "0.02");
@@ -1525,8 +1499,7 @@ async function verifyShaderGraph(fixtures) {
       "numeric reconnection available after redo");
     await first.evaluate(`document.querySelector('#inspector [aria-label="Reconnect Input"]').click()`);
     await waitFor(() => wave.getText() === original.toString().replace("0.01", "20.0"), "reconnect patches one literal");
-    await vscode.window.showTextDocument(wave, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(wave);
     await waitFor(() => wave.getText().includes("0.02"), "undo reconnect in source");
     await first.evaluate("document.getElementById('details').click()");
     await vscode.commands.executeCommand("vscode.openWith", wave.uri, "tua.shaderGraph", vscode.ViewColumn.Three);

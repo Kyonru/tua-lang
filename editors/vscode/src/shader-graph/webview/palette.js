@@ -111,6 +111,8 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   // drag; `drag` is an active one; `dragged` swallows the click that ends it.
   let drag;
   let pressed;
+  // How each listed row starts its drag.
+  const starts = new Map();
   let dragged;
   let request;
   let context;
@@ -226,6 +228,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     search.setAttribute("aria-label", prompt);
     const fragment = document.createDocumentFragment();
     const matches = [];
+    starts.clear();
     for (const [name, rows] of groups) {
       const results = [];
       for (const row of rows) {
@@ -300,33 +303,32 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
           // A stale flag from a drag without a final click must not eat this one.
           dragged = undefined;
           if (event.button !== 0 || event.pointerType === "touch" || row.disabled) return;
-          pressed = { row, x: event.clientX, y: event.clientY, begin: () => {
-            const state = getState();
-            const source = paletteSource(key, info, op, nodes);
-            drag = { key, version: documentVersion, epoch: state.epoch, scope, name, source, wire: key === "preview" || !!wireType };
-            if (source && state.sockets) {
-              for (const el of graph.querySelectorAll(".target.connectable")) {
-                if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
-              }
+          pressed = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+          hold(row);
+        });
+        starts.set(row, () => {
+          const state = getState();
+          const source = paletteSource(key, info, op, nodes);
+          drag = { key, version: documentVersion, epoch: state.epoch, scope, name, source, wire: key === "preview" || !!wireType };
+          if (source && state.sockets) {
+            for (const el of graph.querySelectorAll(".target.connectable")) {
+              if (choices(drag, el.dataset.handleid, state).length) el.classList.add("input-drop-ready");
             }
-            if (drag.wire) wireDrops.begin(info || op, name);
-            const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
-            for (const card of graph.querySelectorAll(".node")) {
-              if (eligible.has(card.dataset.node)) card.classList.add("drop-ready");
-            }
-          } };
-          // Capture keeps the moves and the release on this row; synthetic or
-          // already-released pointers cannot be captured and still work.
-          try {
-            row.setPointerCapture(event.pointerId);
-          } catch {}
+          }
+          if (drag.wire) wireDrops.begin(info || op, name);
+          const eligible = new Set(nodes.filter(node => accepts(node, key, nodes)).map(node => node.id));
+          for (const card of graph.querySelectorAll(".node")) {
+            if (eligible.has(card.dataset.node)) card.classList.add("drop-ready");
+          }
         });
         row.addEventListener("pointermove", event => {
           if (pressed?.row !== row) return;
           if (!drag) {
             // A short movement is still a click.
             if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) return;
-            pressed.begin();
+            // An edit is landing. The drag starts once the row is ready again.
+            if (row.disabled) return;
+            starts.get(row)();
             document.body.classList.add("palette-dragging");
           }
           hover(at(event));
@@ -376,12 +378,29 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
       fragment.append(empty);
     }
     list.replaceChildren(fragment);
+    // The pressed row was just replaced. Follow the press to its new row, or
+    // a refresh between pressing and moving would swallow the drag.
+    if (pressed) {
+      const item = pressed.row.dataset.item;
+      const row = [...starts.keys()].find(next => next.dataset.item === item);
+      if (row) hold(row);
+      else pressed = undefined;
+    }
     const suggestion = completion(search, matches[0]?.results[0].row[1]);
     hint.textContent = suggestion || (context ? "Choose a node to place here." : pending ? "Updating shader…"
       : filter === "effects" || (filter === "all" && selected?.builtin?.title === "Texel")
         ? "Drag onto Texel to wrap it, or onto empty canvas to place a draft."
         : selected?.floatOwner != null ? "Click to apply to the selection. Use + to place at center."
           : "Drag onto a matching input, wire or empty canvas, or click to add.");
+  }
+
+  function hold(row) {
+    pressed.row = row;
+    // Capture keeps the moves and the release on this row; synthetic or
+    // already-released pointers cannot be captured and still work.
+    try {
+      row.setPointerCapture(pressed.pointer);
+    } catch {}
   }
 
   function choices(item, id, state = getState()) {

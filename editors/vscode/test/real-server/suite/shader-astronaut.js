@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 
 // Rebuild the independent preset-layers example using public UI controls.
 // Strings are wires, numbers/tuples are field edits. The last column opts
@@ -246,8 +247,7 @@ module.exports = async function astronaut(fixtures, { graphViews, openReference,
     });
     await waitFor(() => reopened.getText() === shader.replace(/\bp\b/g, "relativeUV"), "rename every read of p");
     assert.equal(await fs.readFile(doc.uri.fsPath, "utf8"), saved);
-    await vscode.window.showTextDocument(reopened, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await vscode.commands.executeCommand("undo");
+    await textHistory(reopened);
     await waitFor(() => reopened.getText() === shader, "undo one result rename");
     await waitFor(async () => (await inspect()).names.includes("p"), "restored p on the calculation");
     // An independently written shader has fewer parentheses and a different
