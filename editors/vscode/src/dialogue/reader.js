@@ -23,18 +23,38 @@ function installReader(uri, labels, appliedMock, hasMock) {
   let history = restored && Array.isArray(saved.history) ? saved.history.filter(validIndex).slice(-100) : [0];
   if (!history.length) history = [0];
   let view = restored && saved.view === "flow" ? "flow" : "read";
+  let inspectorOpen = restored && saved.inspectorOpen === true;
   const layout = document.querySelector(".reader-layout");
+  const toolbar = document.querySelector(".reader-toolbar");
   const picker = document.getElementById("section-picker");
+  const inspector = document.getElementById("flow-reader");
+  const filter = document.getElementById("section-filter");
+  const sectionButtons = [...document.querySelectorAll(".section-list [data-select-section]")];
   const map = document.querySelector(".dialogue-map");
+  const mappedSectionCount = Number(map?.dataset.sectionCount || 0);
   const mockPanel = document.querySelector(".mock-controls");
   if (restored && saved.mockOpen) mockPanel.open = true;
   const save = () => vscode.setState({ ...vscode.getState(), dialogueReader: {
-    uri, signature, history, view, mockOpen: mockPanel.open,
+    uri, signature, history, view, inspectorOpen, mockOpen: mockPanel.open, filter: filter.value,
   } });
   mockPanel.addEventListener("toggle", save);
+  function filterSections() {
+    const query = filter.value.trim().toLocaleLowerCase();
+    let count = 0;
+    for (const button of sectionButtons) {
+      button.hidden = !button.dataset.label.toLocaleLowerCase().includes(query);
+      if (!button.hidden) count++;
+    }
+    document.getElementById("section-filter-count").textContent = query ? count + " / " + sectionButtons.length : String(sectionButtons.length);
+    document.getElementById("section-filter-empty").hidden = count > 0;
+  }
+  filter.value = restored && typeof saved.filter === "string" ? saved.filter : "";
+  filterSections();
+  filter.addEventListener("input", () => { filterSections(); save(); });
 
   function render(focus = false) {
     const current = history[history.length - 1];
+    if (focus && view === "flow" && current >= mappedSectionCount) inspectorOpen = true;
     document.querySelectorAll("[data-section]").forEach(section => {
       section.hidden = Number(section.dataset.section) !== current;
     });
@@ -47,6 +67,10 @@ function installReader(uri, labels, appliedMock, hasMock) {
     document.getElementById("view-flow").setAttribute("aria-pressed", String(view === "flow"));
     document.getElementById("flow-pane").hidden = view !== "flow";
     layout.classList.toggle("flow-view", view === "flow");
+    layout.classList.toggle("map-only", view === "flow" && !inspectorOpen);
+    inspector.hidden = view !== "flow";
+    inspector.setAttribute("aria-pressed", String(inspectorOpen));
+    toolbar.classList.toggle("flow-view-active", view === "flow");
     if (map) map.open = view === "flow";
     const trail = document.getElementById("reader-history");
     trail.replaceChildren();
@@ -65,7 +89,7 @@ function installReader(uri, labels, appliedMock, hasMock) {
     });
     document.dispatchEvent(new CustomEvent("dialogue-section-selected", { detail: current }));
     save();
-    if (focus) document.querySelector(`[data-section="${current}"] h2`)?.focus();
+    if (focus && (view === "read" || inspectorOpen)) document.querySelector(`[data-section="${current}"] h2`)?.focus();
   }
   function follow(index) {
     if (!validIndex(index)) return;
@@ -80,7 +104,15 @@ function installReader(uri, labels, appliedMock, hasMock) {
     const button = event.target.closest("[data-select-section]");
     if (button) follow(Number(button.dataset.selectSection));
   });
-  picker.addEventListener("change", () => follow(Number(picker.value)));
+  picker.addEventListener("change", () => {
+    follow(Number(picker.value));
+    if (view === "flow") document.getElementById("dialogue-locate")?.click();
+  });
+  inspector.addEventListener("click", () => {
+    inspectorOpen = !inspectorOpen;
+    render();
+    if (inspectorOpen) requestAnimationFrame(() => document.getElementById("dialogue-locate")?.click());
+  });
   document.getElementById("reader-back").addEventListener("click", () => {
     if (history.length > 1) history.pop();
     render(true);
@@ -92,6 +124,7 @@ function installReader(uri, labels, appliedMock, hasMock) {
   for (const mode of ["read", "flow"]) {
     document.getElementById("view-" + mode).addEventListener("click", () => {
       view = mode;
+      if (view === "flow" && history[history.length - 1] >= mappedSectionCount) inspectorOpen = true;
       render();
     });
   }

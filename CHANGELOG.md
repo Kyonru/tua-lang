@@ -14,6 +14,11 @@ language or editor behavior, and migration notes call out those changes.
 - Give every documentation section an icon and a clickable overview, with
   independent controls to expand its child pages.
 
+- Refresh the Dialogue preview with a searchable section outline, character
+  accents and portrait badges, styled choices and condition results, compact
+  navigation, and a full-width branching Flow map with authored dialogue and
+  choice text on section cards, source links and an optional reader pane.
+
 - Use shared React Flow navigation and rendering in Dialogue, State Machine,
   Module and Signal Graph previews, retaining source-linked cards, route
   geometry and the selected viewport across refreshes.

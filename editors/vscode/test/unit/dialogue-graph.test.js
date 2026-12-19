@@ -13,8 +13,14 @@ test("map preserves cycles, parallel routes, disconnected nodes and source order
   const graph = dialogueGraphLayout({ sections, routes });
   assert.deepEqual(graph.nodes.map(node => node.label), ["start", "branch", "done", "unused"]);
   assert.equal(graph.edges.length, 4);
-  const endpoints = graph.edges.flatMap(edge => [edge.start, edge.end]);
-  assert.equal(new Set(endpoints).size, endpoints.length, "every incoming and outgoing port is distinct");
+  for (const node of graph.nodes) {
+    const endpoints = [
+      ...node.outgoing.map(edge => edge.start),
+      ...node.incoming.map(edge => edge.end),
+    ];
+    assert.equal(new Set(endpoints).size, endpoints.length, "every port on a card is distinct");
+  }
+  assert.ok(graph.nodes[1].x > graph.nodes[0].x, "forward routes lead to the next column");
   for (const edge of graph.edges) {
     assert.ok(edge.start >= graph.nodes[edge.section].y);
     assert.ok(edge.start < graph.nodes[edge.section].y + graph.nodes[edge.section].height);
@@ -23,13 +29,35 @@ test("map preserves cycles, parallel routes, disconnected nodes and source order
   }
   assert.notEqual(graph.edges[3].start, graph.edges[3].end, "self-connection has separate endpoints");
   for (const [index, edge] of graph.edges.entries()) {
-    for (const other of graph.edges.slice(index + 1).filter(other => other.x === edge.x)) {
+    for (const other of graph.edges.slice(index + 1).filter(other => other.x === edge.x && other.outerY === undefined && edge.outerY === undefined)) {
       assert.ok(Math.max(edge.start, edge.end) < Math.min(other.start, other.end) ||
         Math.max(other.start, other.end) < Math.min(edge.start, edge.end), "reused lanes have non-overlapping routes");
     }
   }
   assert.equal(graph.edges[2].label, "branch → start: Condition false");
   assert.equal(graph.omitted, 0);
+});
+
+test("branching columns keep connection segments outside every card", () => {
+  const routes = [route(0, "branch"), route(0, "done"), route(1, "unused"), route(2, "unused"),
+    route(3, "start"), route(0, "unused"), route(2, "done")];
+  const graph = dialogueGraphLayout({ sections, routes });
+  for (const edge of graph.edges) {
+    const [, startX, startY, ...commands] = edge.path.split(" ");
+    let x = Number(startX);
+    let y = Number(startY);
+    for (let i = 0; i < commands.length; i += 2) {
+      const nextX = commands[i] === "H" ? Number(commands[i + 1]) : x;
+      const nextY = commands[i] === "V" ? Number(commands[i + 1]) : y;
+      for (const node of graph.nodes) {
+        const crosses = Math.max(x, nextX) > node.x && Math.min(x, nextX) < node.x + 320 &&
+          Math.max(y, nextY) > node.y && Math.min(y, nextY) < node.y + node.height;
+        assert.equal(crosses, false, "connection does not run through " + node.label);
+      }
+      x = nextX;
+      y = nextY;
+    }
+  }
 });
 
 test("map bounds nodes/routes and does not invent unresolved destinations", () => {

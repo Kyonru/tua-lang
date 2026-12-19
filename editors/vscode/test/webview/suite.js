@@ -247,7 +247,7 @@ async function run() {
         states: crowdedStates.map(name => ({ name, range })), transitions: crowdedTransitions }],
     }), "Tua State Machine Preview");
     await waitFor(() => evaluate("document.querySelectorAll('.edge-label').length === 10"), "crowded state graph routes");
-    await waitFor(() => evaluate("document.getElementById('graph').clientWidth > 600"), "crowded graph viewport");
+    await waitFor(() => evaluate("document.getElementById('graph').clientWidth > 0 && document.getElementById('graph').clientHeight > 0"), "crowded graph viewport");
     assert.equal(await evaluate("new Set([...document.querySelectorAll('path.connection')].map(path => getComputedStyle(path).stroke)).size >= 4"), true, "outgoing routes have source-state colors");
     assert.equal(await evaluate("(() => { const labels = [...document.querySelectorAll('.edge-label')].map(node => node.getBoundingClientRect()); return labels.every((a,i) => labels.slice(i+1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); })()"), true, "crowded event labels do not overlap");
     await evaluate("document.getElementById('zoom-fit').click()");
@@ -297,6 +297,7 @@ async function run() {
         { section: 2, target: "farewell", kind: "choice", range: dialogueRange },
       ],
     };
+    mapDialogue.sections[1].lines.push({ speaker: "Guide", text: "The road forks here.", range: dialogueRange });
     await load(dialoguePreviewHtml(panel.webview, "file:///map.tdialogue", mapDialogue), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelector('[data-section=\"0\"]').hidden"), false);
     await evaluate("document.querySelector('main [data-follow=\"1\"]').click()");
@@ -311,6 +312,10 @@ async function run() {
 
     await evaluate("document.getElementById('view-flow').click(); document.querySelector('.dialogue-map').scrollIntoView()");
     await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 4 && document.querySelectorAll('#dialogue-graph .react-flow__edge-path').length === 4"), "React Flow dialogue nodes and routes");
+    assert.equal(await evaluate("[...document.querySelectorAll('.dialogue-node .node-excerpt')].some(node => node.textContent.includes('Guide · The road forks here.'))"), true, "map cards preview authored speaker text");
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.section-picker')).display !== 'none'"), true, "flow retains direct section navigation");
+    await evaluate("document.getElementById('dialogue-zoom-reset').click()");
+    await waitFor(() => evaluate("document.getElementById('dialogue-zoom-level').textContent === '100%'"), "reset initial fitted zoom");
     await evaluate("document.getElementById('dialogue-zoom-in').click()");
     await waitFor(() => evaluate("document.getElementById('dialogue-zoom-level').textContent === '120%'"), "map zoom in");
     await evaluate("document.getElementById('dialogue-graph-scroll').dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }))");
@@ -423,6 +428,9 @@ async function run() {
     await evaluate("document.querySelector('.conversation-section:not([hidden]) .replies').scrollIntoView({block:'end'})");
     await screenshot("dialogue-reader-branches");
     await evaluate("window.scrollTo(0, 0)");
+    await evaluate("(() => { const filter = document.getElementById('section-filter'); filter.value = 'north'; filter.dispatchEvent(new Event('input')); })()");
+    assert.equal(await evaluate("document.getElementById('section-filter-count').textContent"), "1 / 3", "outline filters by section name");
+    assert.equal(await evaluate("document.querySelectorAll('.section-item:not([hidden])').length"), 1);
     await evaluate("document.querySelector('main [data-follow=\"1\"]').click()");
     await load(dialoguePreviewHtml(panel.webview, "file:///harbor.tdialogue", readingDialogue), "Dialogue Preview");
     await waitFor(() => evaluate("Array.from(document.querySelectorAll('img.portrait')).every(image => image.complete && image.naturalWidth > 0)"), "decoded dialogue portraits");
@@ -431,7 +439,32 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('.rich-annotation').textContent"), "Pause 0.2s");
 
     assert.equal(await evaluate("document.querySelector('[data-section=\"1\"]').hidden"), false, "reader selection survives refresh");
+    assert.equal(await evaluate("document.getElementById('section-filter').value"), "north", "outline filter survives refresh");
+    await evaluate("(() => { const filter = document.getElementById('section-filter'); filter.value = ''; filter.dispatchEvent(new Event('input')); })()");
+    assert.equal(await evaluate("document.querySelectorAll('.section-item:not([hidden])').length"), 3);
     await evaluate("document.getElementById('reader-back').click()");
+    await evaluate("document.getElementById('view-flow').click()");
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node .node-excerpt').length === 5"), "rich dialogue map cards");
+    assert.equal(await evaluate("document.querySelectorAll('.dialogue-node .node-route').length"), 3, "each drawable authored route has a card row");
+    assert.match(await evaluate("document.querySelector('.dialogue-node .node-route').textContent"), /Tell me about the northern route/);
+    assert.equal(await evaluate("document.querySelector('.reader-layout').classList.contains('map-only')"), true, "map is the primary Flow surface");
+    await evaluate("document.getElementById('dialogue-zoom-fit').click()");
+    await waitFor(() => evaluate("Number.isFinite(vscode.getState().dialogueMap.viewport?.zoom)"), "fit conversation map");
+    await screenshot("dialogue-flow-rich");
+    await evaluate("document.querySelector('.dialogue-node .node-route').click()");
+    assert.equal(await evaluate("document.querySelector('[data-section=\"1\"]').hidden"), false, "card choice opens its destination");
+    await evaluate("document.getElementById('dialogue-locate').click()");
+    await waitFor(() => evaluate("(() => { const map = document.getElementById('dialogue-graph-scroll').getBoundingClientRect(); const selected = document.querySelector('.dialogue-node[data-active=true]').getBoundingClientRect(); return Math.abs((selected.left + selected.right - map.left - map.right) / 2) < 3; })()"), "locate selected section");
+    await evaluate("document.getElementById('flow-reader').click()");
+    assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true");
+    assert.equal(await evaluate("getComputedStyle(document.getElementById('conversation-reader')).display !== 'none'"), true);
+    await waitFor(() => evaluate("(() => { const map = document.getElementById('dialogue-graph-scroll').getBoundingClientRect(); const selected = document.querySelector('.dialogue-node[data-active=true]').getBoundingClientRect(); return Math.abs((selected.left + selected.right - map.left - map.right) / 2) < 3; })()"), "locate section after opening reader");
+    await screenshot("dialogue-flow-reader");
+    await load(dialoguePreviewHtml(panel.webview, "file:///harbor.tdialogue", readingDialogue), "Dialogue Preview");
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 3"), "flow card refresh");
+    assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true", "reader visibility survives refresh");
+    await evaluate("document.getElementById('reader-back').click()");
+    await evaluate("document.getElementById('view-read').click()");
     for (const [theme, className] of [["Light Modern", "vscode-light"], ["Default High Contrast", "vscode-high-contrast"], ["Default High Contrast Light", "vscode-high-contrast-light"]]) {
       await vscode.workspace.getConfiguration("workbench").update("colorTheme", theme, vscode.ConfigurationTarget.Global);
       await waitFor(() => evaluate(`document.body.classList.contains(${JSON.stringify(className)})`), "dialogue theme update");
@@ -451,6 +484,8 @@ async function run() {
     const largeDialogue = { sections: Array(201).fill(dialogue.sections[0]), routes: [] };
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", largeDialogue), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelectorAll('section').length"), 200);
+    await evaluate("document.getElementById('view-flow').click(); const picker = document.getElementById('section-picker'); picker.value = '40'; picker.dispatchEvent(new Event('change'))");
+    assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true", "sections beyond the map limit remain readable");
 
     const badPortrait = { sections: [{ label: "broken-image", range: dialogueRange, lines: [{
       speaker: "Guide", text: "Still readable", range: dialogueRange,

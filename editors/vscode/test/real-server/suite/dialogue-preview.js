@@ -23,7 +23,7 @@ async function verifyDialoguePreview(mainPath) {
     return waitFor(async () => {
       try {
         context = await browser.documentContext("Dialogue Preview");
-        lastText = await browser.evaluate("document.body.innerText", context);
+        lastText = await browser.evaluate("typeof vscode === 'undefined' ? '' : document.body.innerText", context);
         return lastText.includes(text);
       } catch {
         return false;
@@ -46,6 +46,8 @@ async function verifyDialoguePreview(mainPath) {
       const status = await browser.evaluate("({ map: document.getElementById('dialogue-graph')?.textContent, flow: document.getElementById('view-flow')?.getAttribute('aria-pressed'), nodes: document.querySelectorAll('.dialogue-node').length, loaded: typeof window.tuaMountPreviewGraph })", context);
       throw new Error(error.message + "; " + JSON.stringify(status) + "; " + JSON.stringify(browser.errors));
     });
+    await browser.evaluate("document.getElementById('flow-reader').click()", context);
+    assert.equal(await browser.evaluate("getComputedStyle(document.getElementById('conversation-reader')).display !== 'none'", context), true);
     editor.selection = new vscode.Selection(0, 0, 0, 0);
     await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
     await waitFor(() => {
@@ -70,7 +72,8 @@ async function verifyDialoguePreview(mainPath) {
     // preview aside instead of duplicating the source into a fresh group.
     await vscode.commands.executeCommand("workbench.action.moveEditorToPreviousGroup");
     await waitFor(() => previewGroupNow()?.viewColumn === editor.viewColumn, "preview moved into source group");
-    context = await browser.documentContext("Dialogue Preview");
+    // Moving the webview creates a new document before its inline script runs.
+    await rendered("Initial native dialogue");
     await browser.evaluate("document.querySelector('main .line-source .source').click()", context);
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString()
       && vscode.window.activeTextEditor.viewColumn !== previewGroupNow()?.viewColumn, "restore side-by-side source navigation");

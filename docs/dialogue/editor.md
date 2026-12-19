@@ -236,13 +236,15 @@ writing the file. Add `--check` to test the layout without emitting text.
 ## Preview the authored conversation
 
 Open a `.tdialogue` file and run **Tua: Preview Dialogue**. Enable experimental
-previews when prompted. **Read** opens a conversation reader: speakers keep the same
-side and accent across sections, narration sits between their speech bubbles, and
-choices appear beneath the line that owns them. Speaker sides are preview conventions;
-your game's renderer still controls its own layout.
+previews when prompted. **Read** opens a conversation reader with a searchable
+section outline. Speakers keep the same side and accent across sections, with
+portrait or initial badges, while narration and stage directions have their own
+presentation. Choice cards appear beneath the line that owns them, with destination
+buttons, source links and any authored conditions.
+Your game's renderer controls its own layout.
 
 Choose a destination button to follow a branch. **Back** and the visited-section
-trail return to earlier sections, including loops. **Restart from section** clears
+trail return to earlier sections, including loops. **Restart** clears
 the trail and starts from the section you are reading. The section list (a dropdown
 in narrow panels) also reaches disconnected sections. History retains up to 100
 visits and displays the latest eight; selection survives same-file refresh while
@@ -252,14 +254,21 @@ Missing, ambiguous and out-of-limit destinations stay visible with an explanatio
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
 
-Switch to **Flow** for the conversation map alongside the selected section (stacked
-in narrow panels). Selecting a node opens its text; the selected section highlights
-its incoming and outgoing routes. Separate ports distinguish choices and return
-routes on the same section. Route colors match the numbered source links below
-the map. Select a numbered connection to focus its source
-link below the map. Use the zoom buttons, **Fit**, or drag empty space to pan.
+Switch to **Flow** for a full-width conversation map. Sections branch into columns
+from the first section and any disconnected roots. Cards show up to three authored dialogue excerpts, the
+drawable outgoing choices and routes, and total line and route counts.
+Choose a card's title to select it or a route row to follow its destination.
+Use **Reader** to open the selected section beside the map (below it in narrow
+panels). The section dropdown can jump directly to another section.
+
+The selected section highlights its incoming and outgoing routes. Separate ports
+distinguish choices and return routes on the same section. Connections that cross
+several columns or return to an earlier column run outside the card area.
+Route colors and numbers match their source links below the map. Select a numbered
+connection to focus its source link. Use **Locate section**, the zoom buttons,
+**Fit**, or drag empty space to pan.
 With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus wheel also
-zooms. View choice, pan position and zoom survive same-file refresh. The map draws up to 40
+zooms. View choice, reader visibility, pan position and zoom survive same-file refresh. The map draws up to 40
 sections and 80 routes. Missing, ambiguous or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
 
@@ -299,7 +308,7 @@ This mapping affects only the editor. It supports PNG, JPEG and WebP, up to 2 Mi
 per image, 8 MiB per preview and 32 distinct portrait IDs. Remote URLs, absolute
 paths and symlinks outside the source directory are rejected. Unknown IDs, missing
 files and decoding failures show a fallback instead of a broken image. Characters
-without portraits keep a text-only heading. Use **Reload** after changing an image
+without portraits have a badge with their initials. Use **Reload** after changing an image
 if the editor has not yet received its filesystem event.
 
 Expand **Test conditions**, enter explicit JSON in **Mock context**, then choose

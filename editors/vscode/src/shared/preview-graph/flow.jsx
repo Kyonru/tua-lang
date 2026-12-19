@@ -6,11 +6,30 @@ import "@xyflow/react/dist/style.css";
 import "./flow.css";
 
 const DialogueNode = memo(function DialogueNode({ data }) {
-  return <div className="dialogue-node" title={data.label}>
+  return <div className="dialogue-node" data-active={String(data.active)} title={data.label}>
     <Handle id="entry" type="target" position={Position.Right} style={{ top: 50 }} />
+    <Handle id="entry-left" type="target" position={Position.Left} style={{ top: 18 }} />
     <Handle id="exit" type="source" position={Position.Right} style={{ top: 20 }} />
-    <button type="button" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
-    <small>{data.kind} · <button type="button" className="source" data-source={data.source}>Source</button></small>
+    <header className="node-header">
+      <button type="button" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
+      {data.kind && <span className="node-kind">{data.kind}</span>}
+    </header>
+    <div className="node-excerpts" style={{ height: data.bodyHeight }}>
+      {data.excerpts.map((line, index) => <div key={index} className="node-excerpt" title={line.text}>
+        {line.speaker && <strong className={"speaker-" + line.speakerColor}>{line.speaker} · </strong>}{line.text}
+      </div>)}
+    </div>
+    {data.choices.map(choice => <button key={choice.number} type="button"
+      className={"node-route route-" + choice.kind} data-route={choice.number} data-select-section={choice.targetIndex}
+      title={choice.text + " → " + choice.target} aria-label={choice.text + ", go to " + choice.target}>
+      <span className="node-route-number">{choice.number}</span>
+      <span className="node-route-text"><span>{choice.text}</span><small>{choice.target}</small></span>
+      <span aria-hidden="true">→</span>
+    </button>)}
+    <div className="node-footer">
+      <span>{data.lines} {data.lines === 1 ? "line" : "lines"} · {data.routes} {data.routes === 1 ? "route" : "routes"}</span>
+      <button type="button" className="source" data-source={data.source}>Source</button>
+    </div>
   </div>;
 });
 
@@ -76,6 +95,8 @@ function withHandleBounds(node) {
         x: dialogue ? node.width : 0, y: dialogue ? 50 : node.height / 2, width: 0, height: 0 },
       { id: dialogue ? "exit" : null, type: "source", position: Position.Right,
         x: node.width, y: dialogue ? 20 : node.height / 2, width: 0, height: 0 },
+      ...(dialogue ? [{ id: "entry-left", type: "target", position: Position.Left,
+        x: 0, y: 18, width: 0, height: 0 }] : []),
     ],
   };
 }
@@ -145,6 +166,11 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
     camera: () => camera,
     resetPosition: () => withCamera(flow => flow.setViewport({ x: 0, y: 0, zoom: camera.zoom })),
     zoom,
+    center: (x, y) => withCamera(flow => flow.setViewport({
+      x: element.clientWidth / 2 - x * camera.zoom,
+      y: element.clientHeight / 2 - y * camera.zoom,
+      zoom: camera.zoom,
+    })),
     fit: () => withCamera(flow => flow.setViewport(getViewportForBounds(graphBounds, element.clientWidth, element.clientHeight, 0.25, 1, 0.1))),
     arrow: { type: MarkerType.ArrowClosed, color: "var(--vscode-descriptionForeground)", width: 8, height: 8 },
   };
