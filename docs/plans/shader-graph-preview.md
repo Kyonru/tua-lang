@@ -338,8 +338,21 @@ result beside each checkbox before checking it, as in the authoring plan.
   1.00 units run in a WebGL 1 context so `OES_standard_derivatives` works
   (WebGL 2 does not offer it to `#version 100`); and Pixel Color shows probe
   errors instead of drawing without a program.
-- [ ] Extend the gate to the 36 presets and to each scene setting that
-  changes output (blend, filter, screen target, gamma correct).
+- [x] Extend the gate to the 36 presets (each preset's own `source` from
+  the language server's catalog) and to the `add`, `subtract`, `screen` and
+  `replace` blend modes on partly transparent output: 57 shaders match. It
+  found that `replace` keeps blending on (`SRC_ALPHA, ZERO` under
+  alphamultiply), now fixed.
+- [ ] Extend the gate to the nearest filter on a textured sprite, the screen
+  target, and gamma correct.
+- [ ] **Finding: `vertex-wave` cannot link on strict GLES drivers.** Its
+  `extern number time;` is read by both stages, and LÖVE declares vertex
+  floats `highp` and pixel floats `mediump` on GLES. GLSL ES requires one
+  precision, so WebGL (ANGLE) refuses to link it, as strict mobile drivers
+  may. The preview explains the refusal, and the gate proves that
+  `extern mediump float time;` links and matches LÖVE. Decide whether the
+  preset should emit that declaration, and whether `gles` validation should
+  report cross-stage precision mismatches, since glslang does not.
 - [ ] Recover from context loss and show compile errors with a copyable
   message mapped to user lines by the preamble's `#line` marker. The
   renderer handles both; a host test is still needed.

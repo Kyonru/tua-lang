@@ -143,3 +143,12 @@ test("test set names stay unique and the layout keeps only valid sets", () => {
   assert.deepEqual(cleanTestSets({ sets: [] }), {});
   assert.deepEqual(cleanTestSets("nope"), {});
 });
+
+test("cross-stage precision link errors say how to fix the shader", () => {
+  // renderer.js only touches the DOM when constructed.
+  const { linkMessage } = require("../../src/shader-graph/webview/preview/renderer");
+  const message = linkMessage("Precisions of uniform 'time' differ between VERTEX and FRAGMENT shaders.");
+  assert.match(message, /^'time' is used in both stages/);
+  assert.match(message, /extern mediump float time;/);
+  assert.equal(linkMessage("error X"), "Preview link: error X");
+});

@@ -32,7 +32,7 @@ function expected(x, y, size, frequency = 6) {
 }
 
 // Draw the same shader with stock LÖVE and return the requested pixels.
-function lovePixels(love, source, size, points, rgba = false) {
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     fs.writeFileSync(path.join(dir, "main.lua"), `
@@ -46,6 +46,7 @@ function love.load()
     g.setCanvas(canvas)
     g.clear(0, 0, 0, 0)
     g.setShader(g.newShader(source))
+    g.setBlendMode("${blend}")
     g.draw(g.newImage(white))
     g.setShader()
     g.setCanvas()
@@ -278,15 +279,16 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const matched = [];
       const refused = [];
       const mismatched = [];
-      for (const name of fs.readdirSync(examples).filter(file => file.endsWith(".glsl")).sort()) {
-        const text = fs.readFileSync(path.join(examples, name), "utf8");
-        await replace(doc, doc.getText(), text);
+      // Show `text` in the graph and compare the pinned Pixel Color preview.
+      const compare = async (name, text, blend = "alpha") => {
+        if (doc.getText() !== text) await replace(doc, doc.getText(), text);
+        await choose("Blend mode", blend);
         let want;
         try {
-          want = lovePixels(love, text, width, grid, true);
+          want = lovePixels(love, text, width, grid, true, blend);
         } catch (error) {
           refused.push(name + " (stock LÖVE could not draw it)");
-          continue;
+          return;
         }
         let last;
         const same = async () => {
@@ -308,16 +310,52 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         const ok = await waitFor(same, name, 20000).then(() => true, () => false);
         if (last?.state === "unavailable") refused.push(name + " (" + last.text + ")");
         else if (ok) matched.push(name);
-        else {
-          const header = await run(`return document.querySelector(".preview-header").innerText + " | " + document.querySelector(".preview-status").dataset.state`);
-          mismatched.push(name + " webview " + JSON.stringify(last?.got?.slice(0, 3)) + " LÖVE " + JSON.stringify(want.slice(0, 3)) + " panel " + header);
-        }
+        else mismatched.push(name + " webview " + JSON.stringify(last?.got?.slice(0, 3)) + " LÖVE " + JSON.stringify(want.slice(0, 3)));
+      };
+      for (const name of fs.readdirSync(examples).filter(file => file.endsWith(".glsl")).sort()) {
+        await compare(name, fs.readFileSync(path.join(examples, name), "utf8"));
       }
+      // LÖVE's blend modes on partly transparent output.
+      const controls = fs.readFileSync(path.join(examples, "controls.glsl"), "utf8");
+      for (const blend of ["add", "subtract", "screen", "replace"]) await compare("controls.glsl · " + blend, controls, blend);
+      // Every preset's own shader, as the language server's catalog lists it.
+      const { LspClient, pathToFileURL } = require("../../../scripts/lsp-profile-common");
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-presets-"));
+      const client = new LspClient(process.env.TUA_REAL_SERVER_PATH || path.resolve(__dirname, "../../../bin/tua"), root);
+      let templates;
+      try {
+        fs.writeFileSync(path.join(root, "tua.toml"), 'source = "."\n');
+        const fixture = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return Texel(tex, uv) * color;\n}\n";
+        fs.writeFileSync(path.join(root, "fixture.glsl"), fixture);
+        await client.start();
+        await client.request("initialize", { rootUri: pathToFileURL(root).href, capabilities: {} });
+        client.notify("initialized", {});
+        const textDocument = { uri: pathToFileURL(path.join(root, "fixture.glsl")).href };
+        client.notify("textDocument/didOpen", { textDocument: { ...textDocument, version: 1, languageId: "glsl", text: fixture } });
+        ({ templates } = await client.request("tua/shaderGraph", { textDocument, documentVersion: 1, includeOperations: true }));
+      } finally {
+        client.child?.kill();
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+      assert.equal(templates.length, 36, "the preset catalog");
+      for (const template of templates) await compare("preset " + template.op.id.slice(7), template.source);
+      // The advice for a cross-stage precision refusal must produce a shader
+      // that links and matches stock LÖVE.
+      const precision = refused.find(item => item.includes("used in both stages with different precision"));
+      if (precision) {
+        const template = templates.find(t => precision.startsWith("preset " + t.op.id.slice(7) + " "));
+        assert(template?.source.includes("extern number time;"), precision);
+        const before = matched.length;
+        await compare("preset " + template.op.id.slice(7) + " · mediump time",
+          template.source.replace("extern number time;", "extern mediump float time;"));
+        assert.equal(matched.length, before + 1, "the suggested mediump declaration links and matches LÖVE");
+      }
+      await choose("Blend mode", "alpha");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
       assert.deepEqual(mismatched, [], "previews that differ from stock LÖVE");
-      assert(matched.length >= 10, "most example shaders are previewable: " + matched.join(", "));
-      console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " example shaders against stock LÖVE within 2/255; refused: "
+      assert(matched.length >= 50, "most shaders are previewable: " + matched.join(", "));
+      console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " examples, blend modes and presets against stock LÖVE within 2/255; refused: "
         + (refused.join("; ") || "none"));
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");

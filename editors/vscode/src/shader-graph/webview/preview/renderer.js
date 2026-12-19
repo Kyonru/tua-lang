@@ -11,6 +11,17 @@ const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "Constant
 
 class PreviewError extends Error {}
 
+// GLSL ES requires a uniform used by both stages to have one precision. LÖVE
+// declares vertex floats highp and pixel floats mediump on GLES, so strict
+// mobile drivers refuse to link these shaders too. Say how to fix it.
+function linkMessage(log) {
+  const mismatch = /Precisions of uniform '([^']+)' differ/.exec(log);
+  if (!mismatch) return "Preview link: " + log;
+  return "'" + mismatch[1] + "' is used in both stages with different precision (highp in vertex, mediump in pixel). "
+    + "Strict GLES drivers refuse to link this. Declare it with one precision for both stages, for example "
+    + "'extern mediump float " + mismatch[1] + ";', which every GLES device supports.";
+}
+
 class PreviewRenderer {
   // `api` is "webgl" for GLSL 1.00 units and "webgl2" for GLSL 3.00 ES units.
   // WebGL 2 does not offer OES_standard_derivatives to #version 100 shaders,
@@ -110,7 +121,7 @@ class PreviewRenderer {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
         const log = gl.getProgramInfoLog(program) || "Unknown link error";
         gl.deleteProgram(program);
-        throw new PreviewError("Preview link: " + log.trim());
+        throw new PreviewError(linkMessage(log.trim()));
       }
       const uniforms = new Map();
       const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
@@ -224,17 +235,17 @@ class PreviewRenderer {
     // While animating, the preview clock drives `time` over any test-set value.
     if (scene.time != null) set("time", l => gl.uniform1f(l, scene.time));
 
-    const blend = scene.blend === "replace" ? undefined : blendState(scene.blend || "alpha", scene.alphaMode);
-    if (blend) {
-      if ((blend.equation === "MAX" || blend.equation === "MIN") && !this.webgl2 && !this.minmax) {
-        throw new PreviewError("The '" + scene.blend + "' blend mode is unavailable in this editor.");
-      }
-      const equation = blend.equation === "MAX" ? (this.webgl2 ? gl.MAX : this.minmax.MAX_EXT)
-        : blend.equation === "MIN" ? (this.webgl2 ? gl.MIN : this.minmax.MIN_EXT) : gl[blend.equation];
-      gl.enable(gl.BLEND);
-      gl.blendEquation(equation);
-      gl.blendFuncSeparate(gl[blend.srcRGB], gl[blend.dstRGB], gl[blend.srcA], gl[blend.dstA]);
-    } else gl.disable(gl.BLEND);
+    // Blending stays on for "replace": LÖVE uses SRC_ALPHA, ZERO there in
+    // the default alphamultiply mode, so RGB is still multiplied by alpha.
+    const blend = blendState(scene.blend || "alpha", scene.alphaMode);
+    if ((blend.equation === "MAX" || blend.equation === "MIN") && !this.webgl2 && !this.minmax) {
+      throw new PreviewError("The '" + scene.blend + "' blend mode is unavailable in this editor.");
+    }
+    const equation = blend.equation === "MAX" ? (this.webgl2 ? gl.MAX : this.minmax.MAX_EXT)
+      : blend.equation === "MIN" ? (this.webgl2 ? gl.MIN : this.minmax.MIN_EXT) : gl[blend.equation];
+    gl.enable(gl.BLEND);
+    gl.blendEquation(equation);
+    gl.blendFuncSeparate(gl[blend.srcRGB], gl[blend.dstRGB], gl[blend.srcA], gl[blend.dstA]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return { width, height };
   }
@@ -267,4 +278,4 @@ class PreviewRenderer {
   }
 }
 
-module.exports = { PreviewRenderer, PreviewError };
+module.exports = { PreviewRenderer, PreviewError, linkMessage };
