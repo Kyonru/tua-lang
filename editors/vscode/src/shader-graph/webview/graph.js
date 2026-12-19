@@ -623,6 +623,7 @@ function previewTarget(node) {
   const entry = node && entries.find(item => item.node === node);
   if (!entry || !previews.previewable(node, entry)) return undefined;
   const label = entry.title || entry.resultLabel || node.label;
+  if (entry.boundary === "vertex") return { final: "vertex", id: node.id, label: "Vertex Position" };
   return entry.boundary === "pixel" ? { final: true, id: node.id, label: "Pixel Color" } : { id: node.id, label };
 }
 function openPreviewTab() {
@@ -648,8 +649,8 @@ function markPreviews(items) {
       entry.preview = undefined;
       continue;
     }
-    const final = entry.boundary === "pixel";
-    const on = chosen[node.key] ?? final;
+    const final = entry.boundary === "vertex" ? "vertex" : entry.boundary === "pixel";
+    const on = chosen[node.key] ?? final === true;
     entry.preview = { on, final };
     if (on && !final) ids.add(node.id);
   }
@@ -795,6 +796,8 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
 }
 
 function renderInspector() {
+  const ends = selectedEdge?.interpolated && require("./varyings").stageWireEnds(controls, selectedEdge);
+  previews.setWire(ends ? [ends.write, ends.read] : []);
   if (selectedEdge?.interpolated) {
     const body = document.getElementById("inspector-body");
     const section = require("./varyings").stageWireSection(selectedEdge, controls, {
@@ -806,6 +809,7 @@ function renderInspector() {
     if (section) {
       body.dataset.node = "stage-wire:" + (selectedEdge.data?.varying || selectedEdge.label);
       body.replaceChildren(section);
+      previews.schedule();
       return;
     }
   }

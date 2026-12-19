@@ -73,6 +73,31 @@ function sprite(width, height, region = [0, 0, 1, 1]) {
   ]);
 }
 
+// The same rectangle as a love.graphics.newMesh of n x n cells, row by row.
+// One cell has the sprite's vertices. Triangles split each cell along the
+// sprite's diagonal. At most eight cells a side get lines, to stay readable.
+function grid(width, height, region = [0, 0, 1, 1], n = 1) {
+  const [u, v, uw, vh] = region;
+  const vertices = [], triangles = [], lines = [];
+  const at = (x, y) => y * (n + 1) + x;
+  const step = Math.max(1, Math.ceil(n / 8));
+  const ruled = i => i % step === 0 || i === n;
+  for (let y = 0; y <= n; y++) {
+    for (let x = 0; x <= n; x++) {
+      const s = x / n, t = y / n;
+      vertices.push(width * s, height * t, 0, 1, u + uw * s, v + vh * t, 0, 0, 1, 1, 1, 1);
+      if (x < n && ruled(y)) lines.push(at(x, y), at(x + 1, y));
+      if (y < n && ruled(x)) lines.push(at(x, y), at(x, y + 1));
+      if (x < n && y < n) triangles.push(at(x, y), at(x + 1, y), at(x, y + 1), at(x, y + 1), at(x + 1, y), at(x + 1, y + 1));
+    }
+  }
+  return { vertices: new Float32Array(vertices), triangles: new Uint16Array(triangles), lines: new Uint16Array(lines) };
+}
+
+// love.graphics.draw(mesh, x, y): LÖVE sends this transform to the shader and
+// position() sees the mesh's own coordinates.
+const translation = (x, y) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1];
+
 // The size and texture region of love.graphics.draw(image, quad, 0, 0, 0, sx, sy).
 // `quad` is newQuad's x, y, width and height in image pixels. `size` is "fill"
 // (stretch over `fill` pixels), "native" (scale 1) or the longest side.
@@ -118,4 +143,4 @@ function uniformValue(type, value) {
   });
 }
 
-module.exports = { BLENDS, blendState, screenSize, orthographic, multiply, IDENTITY, sprite, placement, quadFrom, powerOfTwo, constantColor, CHANNELS, uniformValue };
+module.exports = { BLENDS, blendState, screenSize, orthographic, multiply, IDENTITY, sprite, grid, translation, placement, quadFrom, powerOfTwo, constantColor, CHANNELS, uniformValue };

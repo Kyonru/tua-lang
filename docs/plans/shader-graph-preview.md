@@ -505,10 +505,8 @@ result beside each checkbox before checking it, as in the authoring plan.
 - [x] Preview helpers in two-stage shaders. The probe's uniforms and
   painters join LÖVE's header in both units, before `#line 1 1`, so a shared
   helper compiles wherever the user's `#ifdef` blocks put it. Only calls from
-  `effect()` are numbered, and helpers that only `position()` runs get
-  `VERTEX_HELPER` and no eye toggle. Verified by
+  `effect()` are numbered for a shared helper. Verified by
   `shared_helpers_are_captured_in_the_pixel_stage`,
-  `helpers_only_position_runs_explain_why`,
   `example_probes_compile_as_gles_units` (glslang, now with every helper
   value), `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
   `SHADER_PREVIEW_HELPERS`.
@@ -517,8 +515,23 @@ result beside each checkbox before checking it, as in the authoring plan.
   from there keeps it. Each entry in `sites` lists every helper its call
   runs. Verified by `SHADER_PREVIEW_HELPERS`. On the 1,000-node typing
   fixture, medians stay within 3 ms of the previous build.
-- [ ] Preview `position()` values on a grid mesh. Show a stage wire's
-  vertex value and interpolated read side by side.
+- [x] Preview `position()` values on a grid mesh. Show a stage wire's
+  vertex value and interpolated read side by side. A vertex value is captured
+  unpainted and passed through a varying, and `effect()` paints it when
+  `tuaProbeStage` is 1; `position()` still returns the authored value, so the
+  mesh takes the shader's shape. Helpers only `position()` runs are captured
+  too. Several `position()` definitions get `POSITIONS` and no eye toggle;
+  other directives beside stage guards hide both stages from the graph
+  (`wires::stage_guards`), which is documented in the workspace guide. Vertex previews draw
+  16 × 16 cells with a margin; pixel values keep a sprite's 4 corners unless
+  **Mesh** says otherwise. **Vertex Position** rules the mesh over the shape,
+  and a selected stage wire shows dots at each vertex beside the pixel read.
+  Verified by `vertex_values_reach_the_pixel_stage_unpainted`,
+  `helpers_only_position_runs_are_captured_per_vertex`,
+  `several_position_functions_explain_why`,
+  `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
+  `SHADER_PREVIEW_VERTEX` (against a stock LÖVE `Mesh`). Typing medians on the
+  1,000-node fixture are unchanged.
 - [x] Add a define-set picker for user `#ifdef` blocks, and add
   `TUA_PREVIEW`. Checked macros and `TUA_PREVIEW` go into LÖVE's preamble
   before the `#line 1 1` marker, so user lines and the file are unchanged;

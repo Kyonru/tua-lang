@@ -151,7 +151,7 @@ fn side_effects_shared_declarations_and_comments_are_refused() {
 }
 
 #[test]
-fn requested_nodes_limit_instrumentation_and_explain_other_stages() {
+fn requested_nodes_limit_instrumentation_to_their_stage() {
     let graph = shader_graph(STAGE_LINK, None).unwrap();
     let id = |label: &str| {
         graph
@@ -167,12 +167,55 @@ fn requested_nodes_limit_instrumentation_and_explain_other_stages() {
         ..ProbeOptions::default()
     };
     let probe = probe(STAGE_LINK, &graph, &options).unwrap();
-    assert_eq!(probe.selectors.len(), 1, "only the requested pixel value");
-    assert_eq!(probe.refusals.len(), 1);
-    assert_eq!(probe.refusals[0].reason, OUTSIDE);
-    assert_eq!(probe.source.matches("if (tuaProbe == ").count(), 1);
+    let stages: Vec<_> = probe.selectors.iter().map(|s| s.stage).collect();
+    assert_eq!(stages, ["vertex", "pixel"], "only the requested values");
+    assert!(probe.refusals.is_empty());
+    assert_eq!(probe.source.matches("if (tuaProbe == ").count(), 2);
     // A two-stage shader keeps its authored vertex stage.
     assert!(probe.vertex.contains("vec2 gradient = VertexTexCoord.xy"));
+}
+
+#[test]
+fn vertex_values_reach_the_pixel_stage_unpainted() {
+    let graph = shader_graph(STAGE_LINK, None).unwrap();
+    let probe = probe(STAGE_LINK, &graph, &all_nodes(&graph)).unwrap();
+    let height = selector(&graph, &probe, STAGE_LINK, "float height = gradient.y;").unwrap();
+    assert_eq!((height.stage, height.helper), ("vertex", None));
+    let index = height.index;
+    assert!(probe.source.contains(&format!(
+        "if (tuaProbe == {index} && !tuaProbe_seen) {{ tuaProbe_value = tuaProbe_raw(height); tuaProbe_seen = true; }}"
+    )));
+    assert!(probe.source.contains(
+        "vec4 tuaProbe_result =  transform * pos; tuaProbe_pass(); return tuaProbe_result; }"
+    ));
+    assert!(probe
+        .source
+        .contains("if (tuaProbeStage > 0) return tuaProbe_stageColor(); "));
+    assert_eq!(probe.source.lines().count(), STAGE_LINK.lines().count());
+    // A probe of "every value" stays within effect().
+    let (_, plain) = all(STAGE_LINK);
+    assert!(plain.selectors.iter().all(|s| s.stage == "pixel"));
+    // Pixel-only shaders carry no stage plumbing.
+    let (_, wave) = all(WAVE);
+    assert!(!wave.source.contains("tuaProbeStage") && !wave.pixel.contains("tuaProbeStage"));
+}
+
+#[test]
+fn several_position_functions_explain_why() {
+    let source = STAGE_LINK.replace(
+        "#ifdef PIXEL",
+        "#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    float other = 1.0;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL",
+    );
+    let graph = shader_graph(&source, None).unwrap();
+    let probe = probe(&source, &graph, &all_nodes(&graph)).unwrap();
+    assert!(probe.selectors.iter().all(|s| s.stage == "pixel"));
+    let other = graph
+        .nodes
+        .iter()
+        .position(|n| &source[n.bytes.clone()] == "float other = 1.0;")
+        .unwrap();
+    let refusal = probe.refusals.iter().find(|r| r.node == other).unwrap();
+    assert_eq!(refusal.reason, POSITIONS);
 }
 
 #[test]
@@ -539,43 +582,49 @@ fn shared_helpers_are_captured_in_the_pixel_stage() {
     let (shade, tone) = (function("shade"), function("tone"));
     let lifted = selector(&graph, &probe, SHARED, "float lifted = tone(x) + 0.25;").unwrap();
     assert_eq!(lifted.helper, Some(shade));
-    // Calls from position() are not sites; nested helpers belong to a call.
+    assert_eq!(lifted.stage, "pixel");
+    // Nested helpers belong to a call. position()'s call to the shared helper
+    // is not a site; its call to its own helper comes last.
     let sites: Vec<_> = probe.sites.iter().map(|s| s.helpers.clone()).collect();
-    assert_eq!(sites, [vec![shade, tone], vec![shade, tone], vec![tone]]);
+    assert_eq!(
+        sites,
+        [
+            vec![shade, tone],
+            vec![shade, tone],
+            vec![tone],
+            vec![function("grow")]
+        ]
+    );
     // Both units declare the prelude before LÖVE's marker, so the helper
     // compiles in each and the user's lines keep their numbers.
     for unit in [&probe.pixel, &probe.vertex] {
         let (header, user) = unit.split_once("#line 1 1\n").unwrap();
-        assert!(header.ends_with(&format!("{PRELUDE}\n")));
+        assert!(header.ends_with(&format!("{PRELUDE}\n{STAGE_PRELUDE}")));
         assert_eq!(user, probe.source);
     }
     assert_eq!(probe.source.lines().count(), SHARED.lines().count());
 }
 
 #[test]
-fn helpers_only_position_runs_explain_why() {
+fn helpers_only_position_runs_are_captured_per_vertex() {
     let graph = shader_graph(SHARED, None).unwrap();
     let probe = probe(SHARED, &graph, &all_nodes(&graph)).unwrap();
-    let more = graph
-        .nodes
-        .iter()
-        .position(|n| &SHARED[n.bytes.clone()] == "float more = x + 1.0;")
-        .unwrap();
-    assert_eq!(
-        probe
-            .refusals
-            .iter()
-            .find(|r| r.node == more)
-            .unwrap()
-            .reason,
-        VERTEX_HELPER
-    );
-    assert!(!probe.source.contains("tuaProbe_show(more)"));
+    let more = selector(&graph, &probe, SHARED, "float more = x + 1.0;").unwrap();
+    assert_eq!(more.stage, "vertex");
+    assert_eq!(probe.sites.last().unwrap().helpers, [more.helper.unwrap()]);
+    assert!(probe
+        .source
+        .contains("tuaProbe_value = tuaProbe_raw(more);"));
 }
 
 /// The instrumented source with its prelude, as stock LÖVE can load it.
 fn standalone(probe: &Probe) -> String {
-    format!("{PRELUDE}\n{}", probe.source)
+    let stages = if probe.source.contains("tuaProbeStage") {
+        STAGE_PRELUDE
+    } else {
+        ""
+    };
+    format!("{PRELUDE}\n{stages}{}", probe.source)
 }
 
 /// Draw helper captures with stock LÖVE at each call site.
@@ -603,7 +652,13 @@ fn helper_probes_paint_each_call_site_in_love() {
             ("float warm = x * 0.5;", -1, u * 0.5),
             ("float warm = x * 0.5;", 1, v * 0.5),
             ("float warm = x * 0.5;", 2, 0.5),
+            ("float more = x + 1.0;", 3, 1.0),
         ],
+    );
+    // Vertex values blend between the sprite's corners.
+    assert_captures_in_love(
+        STAGE_LINK,
+        &[("float height = gradient.y;", -1, v * 0.47 + 0.21)],
     );
 }
 
@@ -611,10 +666,13 @@ fn assert_captures_in_love(source: &str, cases: &[(&str, i32, f64)]) {
     use std::{env, fs, process::Command};
     let graph = shader_graph(source, None).unwrap();
     let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
-    let index = |label: &str| selector(&graph, &probe, source, label).unwrap().index;
     let checks: String = cases
         .iter()
-        .map(|(label, site, gray)| format!("  {{{}, {site}, {gray}}},\n", index(label)))
+        .map(|(label, site, gray)| {
+            let shown = selector(&graph, &probe, source, label).unwrap();
+            let stage = i32::from(shown.stage == "vertex");
+            format!("  {{{}, {site}, {gray}, {stage}}},\n", shown.index)
+        })
         .collect();
     let program = format!(
         r#"local source = [==[{}]==]
@@ -630,7 +688,8 @@ function love.load()
     local failed = 0
     for _, case in ipairs(cases) do
         shader:send("tuaProbe", case[1])
-        shader:send("tuaProbeSite", case[2])
+        if shader:hasUniform("tuaProbeSite") then shader:send("tuaProbeSite", case[2]) end
+        if shader:hasUniform("tuaProbeStage") then shader:send("tuaProbeStage", case[4]) end
         g.setCanvas(canvas)
         g.clear(0, 0, 0, 0)
         g.setShader(shader)

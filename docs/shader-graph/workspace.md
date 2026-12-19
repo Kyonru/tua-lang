@@ -69,7 +69,7 @@ canvas changes only the layout. Dropping onto a highlighted wire can edit GLSL.
 ### See the result of a calculation
 
 The **Pixel Color** card shows a small preview of the final shader. Hover
-a pixel-stage card and choose its eye button to preview that value. Use
+another card and choose its eye button to preview that value. Use
 **Selection actions** to show or hide previews on selected cards or all
 cards in the view.
 
@@ -85,11 +85,54 @@ A value inside an `if` appears only where that branch runs. A loop value
 shows its first iteration. A helper value shows the first call per pixel by
 default. Open the helper from a call's card to see that call instead, or
 choose a **Call site** in the Preview tab; cards and the tab show the same
-call. A helper that only `position()` uses has no pixel to preview.
+call.
 
 Previews use the LÖVE 11.5 GLES program, drawn with WebGL on a white square
 sprite by default. They leave GLSL, undo history and the saved file unchanged.
 The optional layout file remembers which cards display previews.
+
+### See what the vertex stage does
+
+`position()` runs once for each vertex, so its values are drawn on a 16 × 16
+mesh and blend between the vertices. The **Vertex Position** card shows the
+sprite's new shape with the mesh lines over it. These previews leave a margin
+around the sprite for vertices that move.
+
+Select a dashed stage wire to compare its two ends in the Inspector. Dots show
+the value at each vertex, and the picture beside them shows what the pixel
+stage reads after blending.
+
+`love.graphics.draw` gives a sprite only 4 corners, so a smooth bend needs a
+subdivided `love.graphics.newMesh` in your game. Set **Mesh** in the Preview
+tab to **4 corners, like a sprite** to see the difference, or choose a grid to
+draw Pixel Color on it too.
+
+#### Shaders with several versions of position()
+
+Vertex previews need exactly one `position()`. If `#ifdef` blocks define it
+more than once, Shader Graph cannot tell which version your game uses, so
+those cards have no eye button. In a shader with `#ifdef VERTEX` or
+`#ifdef PIXEL` guards, any other directive except `#pragma language` (such as
+`#ifdef WOBBLE` or `#define`) hides both stages from the graph, and pixel
+previews go too.
+
+To preview both versions, keep one `position()` and switch with a value the
+game sends:
+
+```glsl
+extern number wobble; // 0 turns the effect off
+
+#ifdef VERTEX
+vec4 position(mat4 transform, vec4 pos)
+{
+    float bend = VertexTexCoord.y * 8.0;
+    pos.x += bend * wobble;
+    return transform * pos;
+}
+#endif
+```
+
+Change `wobble` under **Runtime inputs** to compare them.
 
 ### Tune a value live
 
@@ -123,7 +166,7 @@ while selecting others. **Show card** jumps back to the previewed card.
 
 | Section | Settings |
 | --- | --- |
-| **Scene** | Sprite shape or **Custom asset…**, size, quad, background, tint (`love.graphics.setColor`), blend mode, filter, wrap, screen or Canvas target. Choose transparent to view Canvas pixels. |
+| **Scene** | Sprite shape or **Custom asset…**, size, quad, mesh, background, tint (`love.graphics.setColor`), blend mode, filter, wrap, screen or Canvas target. Choose transparent to view Canvas pixels. |
 | **Display** | Isolate one channel as gray, **Signed** maps −1…1 to 0…1, **Range check** colors above 1 orange and below 0 blue, **Zoom** magnifies pixels 2× or 4×. |
 | **Time** | Play, pause, speed and elapsed seconds for the `time` uniform. |
 | **Defines** | Enable macros tested by `#ifdef`. Previews always define `TUA_PREVIEW`; use it for a preview-only stand-in for game data. |

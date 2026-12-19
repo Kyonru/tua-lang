@@ -68,7 +68,7 @@ test("a quad and size give draw()'s scale and texture region", () => {
   assert.deepEqual([1, 2, 3, 128, 902, 0].map(state.powerOfTwo), [true, true, false, true, false, false]);
 });
 
-test("helpers offer previews unless only position() runs them", () => {
+test("vertex values offer previews unless position() is ambiguous", () => {
   const { calledFrom, effectMembers } = require("../../src/shader-graph/webview/preview/members");
   const fn = (id, name) => ({ id, function: { name } });
   const nodes = [
@@ -80,11 +80,37 @@ test("helpers offer previews unless only position() runs them", () => {
     fn("effect", "effect"), { id: "statement", parent: 11 }, { id: "call", parent: 12, callee: 2 },
   ];
   assert.deepEqual([...calledFrom(nodes, 11)], [11, 2, 0]);
-  const members = effectMembers(nodes);
-  for (const id of ["call", "lifted", "warm", "unused"]) assert(members.has(id), id);
-  for (const id of ["more", "move", "bend"]) assert(!members.has(id), id);
+  const one = effectMembers(nodes);
+  for (const id of ["call", "lifted", "warm", "unused", "more", "move", "bend"]) assert(one.has(id), id);
+  const two = effectMembers([...nodes, fn("position2", "position"), { id: "other", parent: 14 }]);
+  for (const id of ["call", "lifted", "warm", "unused"]) assert(two.has(id), id);
+  for (const id of ["more", "move", "bend", "other"]) assert(!two.has(id), id);
   // Without effect() there is nothing to draw.
   assert.equal(effectMembers(nodes.slice(0, 11)).size, 0);
+});
+
+test("a preview mesh extends the sprite's vertices and diagonal", () => {
+  const { grid, sprite, translation, multiply, orthographic } = require("../../src/shader-graph/webview/preview/love-state");
+  const region = [0.25, 0.5, 0.5, 0.25];
+  const one = grid(40, 20, region, 1);
+  assert.deepEqual([...one.vertices], [...sprite(40, 20, region)]);
+  assert.deepEqual([...one.triangles], [0, 1, 2, 2, 1, 3]);
+  const many = grid(32, 32, undefined, 32);
+  assert.equal(many.vertices.length / 12, 33 * 33);
+  assert.equal(many.triangles.length, 32 * 32 * 6);
+  assert.equal(Math.max(...many.triangles), 33 * 33 - 1);
+  // Nine ruled rows and nine columns, each following every vertex.
+  assert.equal(many.lines.length, 2 * 9 * 32 * 2);
+  // A margin moves the mesh without changing its own coordinates.
+  const matrix = multiply(orthographic(48, 48), translation(8, 8));
+  assert(Math.abs(matrix[12] - (8 / 24 - 1)) < 1e-9 && Math.abs(matrix[13] - (1 - 8 / 24)) < 1e-9);
+});
+
+test("only vertex previews leave the sprite's 4 corners by default", () => {
+  const { meshCells, meshNote } = require("../../src/shader-graph/webview/preview/controller");
+  assert.deepEqual([meshCells("auto", false), meshCells("auto", true), meshCells("1", true), meshCells("32", false)], [1, 16, 1, 32]);
+  assert.equal(meshNote(1), "");
+  assert.match(meshNote(16), /16 × 16 mesh.*4 corners/);
 });
 
 test("tint clamps like setColor and test-set values fall back to zero", () => {
@@ -100,8 +126,8 @@ test("eye toggles appear on pixel values, locals, uniforms and Pixel Color only"
   assert(previewable(value("float"), {}));
   assert(previewable(value("Image"), {}));
   assert(!previewable(value("mat4"), {}));
-  assert(!previewable({ kind: "function_call", socket: { type: "vec2", stage: "vertex" } }, {}));
-  assert(!previewable(value("vec2"), { stage: "vertex" }));
+  assert(previewable({ kind: "function_call", socket: { type: "vec2", stage: "vertex" } }, {}));
+  assert(previewable(value("vec2"), { stage: "vertex" }));
   assert(previewable({ kind: "local_declaration" }, {}));
   // Helper bodies have no preview yet, so no eye toggle there.
   assert(!previewable({ kind: "local_declaration" }, {}, false));
@@ -111,7 +137,8 @@ test("eye toggles appear on pixel values, locals, uniforms and Pixel Color only"
   assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }, false));
   assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }));
   assert(previewable({ kind: "return_statement" }, { boundary: "pixel" }));
-  assert(!previewable({ kind: "return_statement" }, { boundary: "vertex" }));
+  assert(previewable({ kind: "return_statement" }, { boundary: "vertex" }));
+  assert(!previewable({ kind: "return_statement" }, { boundary: "vertex" }, false));
 });
 
 test("preview visibility is cleaned layout-only state", () => {

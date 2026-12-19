@@ -15,14 +15,15 @@ function calledFrom(nodes, start) {
   return found;
 }
 
-// Node ids a probe can show: inside effect() and inside helper functions,
-// except helpers only position() runs (the probe's own rule).
+// Node ids a probe can show: inside any function when the shader has effect().
+// Several position() functions are ambiguous, so neither they nor the helpers
+// only they run have previews (the probe's own rule).
 function effectMembers(nodes) {
   const effect = nodes.findIndex(n => n.function?.name === "effect");
-  const position = nodes.findIndex(n => n.function?.name === "position");
+  const positions = nodes.flatMap((n, i) => n.function?.name === "position" ? [i] : []);
   const inEffect = calledFrom(nodes, effect);
-  const vertexOnly = [...calledFrom(nodes, position)].filter(f => !inEffect.has(f));
-  const roots = nodes.flatMap((n, i) => n.function && !vertexOnly.includes(i) ? [i] : []);
+  const hidden = new Set(positions.length > 1 ? positions.flatMap(i => [...calledFrom(nodes, i)]).filter(f => !inEffect.has(f)) : []);
+  const roots = nodes.flatMap((n, i) => n.function && !hidden.has(i) ? [i] : []);
   const memo = new Map(roots.map(i => [i, true]));
   const inside = i => {
     if (i == null || i < 0) return false;

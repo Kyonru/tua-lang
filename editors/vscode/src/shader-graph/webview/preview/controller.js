@@ -10,16 +10,17 @@ const { CHANNELS, placement, powerOfTwo } = require("./love-state");
 const { withDefines } = require("./defines");
 
 const THUMBNAIL = 96;
+// Each end of a stage wire in the Inspector.
+const WIRE = 128;
 const PREVIEWABLE = new Set(["float", "vec2", "vec3", "vec4", "bool", "int", "Image"]);
 
 // Cards whose value a probe can show. The probe makes the final decision and
 // explains refusals; this only decides where the eye toggle appears.
-function previewable(node, data, inEffect = true) {
-  if (data.boundary) return data.boundary === "pixel";
-  if (data.stage === "vertex" || node.socket?.stage === "vertex") return false;
+function previewable(node, data, member = true) {
+  if (data.boundary) return data.boundary === "pixel" || data.boundary === "vertex" && member;
   if (data.uniform) return PREVIEWABLE.has(data.uniform.type === "number" ? "float" : data.uniform.type);
-  // Values in effect() and in helpers it can run have previews.
-  if (!inEffect) return false;
+  // Values in effect(), position() and their helpers have previews.
+  if (!member) return false;
   if (node.kind === "local_declaration") return true;
   return PREVIEWABLE.has(node.socket?.type);
 }
@@ -27,9 +28,19 @@ function previewable(node, data, inEffect = true) {
 function defaultScene() {
   return {
     sprite: "square", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
-    size: "fill", quad: undefined,
+    size: "fill", quad: undefined, mesh: "auto",
     tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", playing: false, speed: 1, time: 0,
   };
+}
+
+// Cells per side of the mesh a preview draws. A sprite has one, so "auto"
+// keeps pixel values as love.graphics.draw shows them and gives vertex values
+// enough vertices to see.
+const VERTEX_CELLS = 16;
+const meshCells = (mesh, vertex) => mesh === "auto" ? (vertex ? VERTEX_CELLS : 1) : Number(mesh);
+
+function meshNote(cells) {
+  return cells > 1 ? "Drawn as a " + cells + " × " + cells + " mesh. love.graphics.draw uses only a sprite's 4 corners." : "";
 }
 
 function createPreviews({ document, graph, send }) {
@@ -83,7 +94,7 @@ function createPreviews({ document, graph, send }) {
 
   // Prepare a field's literals when it gains focus, before its value changes.
   function tune(ids, field) {
-    if (!live || version < 0 || !(panel?.visible || graph.querySelector("[data-preview-node]"))) return;
+    if (!live || version < 0 || !(panel?.visible || document.querySelector("[data-preview-node]"))) return;
     if (tuning && tuning.field === field && tuning.ids.join("\n") === ids.join("\n")) return;
     tuning = { ids: [...ids], field, values: new Map() };
     requestTuning();
@@ -142,11 +153,13 @@ function createPreviews({ document, graph, send }) {
 
   // Ask for a probe whenever the document version or the shown values change.
   let cards = new Set();
+  // Both ends of the selected stage wire, shown in the Inspector.
+  let wire = [];
   // With live updates off, edits keep the last probe until Refresh.
   let live = true;
   function sync(documentVersion, ids) {
     cards = new Set(ids);
-    const all = new Set(ids);
+    const all = new Set([...ids, ...wire]);
     if (panel?.visible && panel.target?.id && !panel.target.final) all.add(panel.target.id);
     const key = [...all].sort().join("\n");
     if (documentVersion !== version || key !== wanted) {
@@ -157,6 +170,12 @@ function createPreviews({ document, graph, send }) {
       if (tuning) requestTuning();
     }
     schedule();
+  }
+
+  function setWire(ids) {
+    if (ids.join("\n") === wire.join("\n")) return;
+    wire = ids;
+    if (version >= 0) sync(version, cards);
   }
 
   function setLive(on) {
@@ -246,7 +265,7 @@ function createPreviews({ document, graph, send }) {
   // Advance `time` only while playing, visible, and used by the program.
   function animate() {
     const needed = scene.playing && probe?.entry?.time && document.visibilityState === "visible"
-      && (panel?.visible || graph.querySelector("[data-preview-node]"));
+      && (panel?.visible || document.querySelector("[data-preview-node]"));
     if (!needed) {
       if (clock) cancelAnimationFrame(clock.frame);
       clock = undefined;
@@ -266,14 +285,16 @@ function createPreviews({ document, graph, send }) {
   }
   document.addEventListener("visibilitychange", animate);
 
-  // Values inside a helper show one call from effect(): the first per pixel,
-  // or a chosen one. Calls and helpers are graph node ids.
+  // Values inside a helper show one call: the first per pixel (or vertex), or
+  // a chosen one. Calls and helpers are graph node ids.
   const callSites = new Map();
   // A call whose helper was opened before its probe arrived.
   let opened;
 
-  // The calls from effect() that run a helper, directly or through others.
-  const sitesFor = helper => (probe?.sites || []).filter(site => site.helpers.includes(helper));
+  // The calls that run a helper, directly or through others. Labels count
+  // within one helper, as its picker does.
+  const sitesFor = helper => (probe?.sites || []).filter(site => site.helpers.includes(helper))
+    .map((site, i) => ({ ...site, label: "Call " + (i + 1) }));
 
   function callSite(helper) {
     const site = callSites.get(helper) ?? -1;
@@ -314,7 +335,12 @@ function createPreviews({ document, graph, send }) {
     // A probe or renderer failure explains every target, Pixel Color too.
     const failure = probe.error || probe.renderer?.unavailable || probe.entry?.error;
     if (failure) return { reason: failure };
-    if (target.final) return { selector: { index: -1 }, stale };
+    if (target.final) {
+      if (target.final === "vertex" && !probe.entry.uniforms.has("tuaProbeStage")) {
+        return { reason: "This shader defines position() more than once. Choose one configuration in GLSL." };
+      }
+      return { selector: { index: -1 }, stale };
+    }
     const selector = probe.selectors.get(target.id);
     if (selector?.helper) return { selector: { ...selector, site: callSite(selector.helper) }, stale };
     if (!selector && stale) return { reason: "Live update is off. Refresh to preview this value." };
@@ -323,12 +349,24 @@ function createPreviews({ document, graph, send }) {
     return reason ? { reason } : { selector, stale };
   }
 
+  // Vertex values, the Vertex Position card and both ends of a stage wire draw
+  // a mesh with room around it for vertices that move.
+  const onMesh = (target, selector) => !!target.view || target.final === "vertex" || selector.stage === "vertex";
+
   // What the renderer needs for one draw of `size` device pixels.
-  function sceneFor(selector, size, edit) {
+  function sceneFor(target, selector, size, edit) {
     const { inputs, literals } = edit?.probe || probe;
     const image = spriteImage();
+    const vertex = onMesh(target, selector);
+    const mesh = meshCells(scene.mesh, vertex);
+    const edge = vertex ? Math.round(size / 8) : 0;
+    const placed = placement([image.width, image.height], scene.quad, scene.size, size - edge * 2);
+    const longest = Math.max(placed.width, placed.height);
     return {
-      ...placement([image.width, image.height], scene.quad, scene.size, size), selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+      ...placed, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+      mesh, margin: !vertex ? 0 : scene.size === "fill" ? edge : Math.round(longest / 6),
+      stage: selector.stage === "vertex" ? 1 : 0, lines: target.final === "vertex",
+      points: target.view === "points" ? Math.max(2, Math.min(longest / 8, longest / mesh * 0.65)) : 0,
       site: selector.site ?? -1,
       signed: scene.signed, range: scene.range, sprite: image, tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
@@ -354,16 +392,18 @@ function createPreviews({ document, graph, send }) {
     try {
       paintBackground(context, size, size, scene.background, ratio);
       const { renderer } = program;
-      const drawn = renderer.draw(program.entry, sceneFor(selector, size, edit));
+      const drawn = renderer.draw(program.entry, sceneFor(target, selector, size, edit));
       const scale = Math.min(size / drawn.width, size / drawn.height);
       renderer.copy(context, drawn, (size - drawn.width * scale) / 2, (size - drawn.height * scale) / 2, scale);
       if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
-      const call = selector.helper ? (selector.site >= 0 ? "Call " + (selector.site + 1) : "First call") : "";
+      const chosen = selector.helper && sitesFor(selector.helper).find(item => item.site === selector.site)?.label;
+      const call = selector.helper ? chosen || "First call" : "";
+      const note = meshNote(meshCells(scene.mesh, onMesh(target, selector)));
       return {
-        state: "ready",
+        state: "ready", note,
         text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
-        title: selector.helper ? "Captured inside the helper at " + (selector.site >= 0 ? "call " + (selector.site + 1) : "its first call per pixel")
-          : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "",
+        title: [selector.helper ? "Captured inside the helper at " + (chosen ? chosen.toLowerCase() : "its first call per " + selector.stage)
+          : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note].filter(Boolean).join(". "),
         branch: selector.branch,
       };
     } catch (error) {
@@ -393,14 +433,18 @@ function createPreviews({ document, graph, send }) {
   function draw() {
     compiling = false;
     const edit = adjusted();
-    for (const holder of graph.querySelectorAll("[data-preview-node]")) {
+    for (const note of document.querySelectorAll("[data-preview-note]")) note.textContent = meshNote(meshCells(scene.mesh, true));
+    for (const holder of document.querySelectorAll("[data-preview-node]")) {
+      // The Inspector keeps a stage wire's previews while another tab is open.
+      if (!graph.contains(holder) && !holder.getClientRects().length) continue;
       let canvas = holder.querySelector("canvas");
       if (!canvas) {
         canvas = document.createElement("canvas");
         holder.prepend(canvas);
       }
-      const target = { id: holder.dataset.previewNode, final: holder.dataset.previewFinal === "true" };
-      label(holder, paint(canvas, target, THUMBNAIL, edit));
+      const { previewNode: id, previewFinal, previewView: view } = holder.dataset;
+      const target = { id, view, final: previewFinal === "vertex" ? "vertex" : previewFinal === "true" };
+      label(holder, paint(canvas, target, view ? WIRE : THUMBNAIL, edit));
     }
     if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256, edit));
     if (compiling) schedule();
@@ -426,7 +470,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
+    sync, setWire, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
     sitesFor, callSite, setCallSite, openCall,
     // The sprite's size in pixels, as image:getDimensions() returns it.
     get spriteSize() { const image = spriteImage(); return [image.width, image.height]; },
@@ -444,7 +488,7 @@ function createPreviews({ document, graph, send }) {
       if (!selector) return undefined;
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       const size = Math.round((panel.size || 256) * ratio);
-      const drawn = program.renderer.draw(program.entry, sceneFor(selector, size, edit));
+      const drawn = program.renderer.draw(program.entry, sceneFor(target, selector, size, edit));
       const bytes = program.renderer.pixels(drawn);
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -453,4 +497,4 @@ function createPreviews({ document, graph, send }) {
   };
 }
 
-module.exports = { createPreviews, previewable, defaultScene, THUMBNAIL };
+module.exports = { createPreviews, previewable, defaultScene, meshCells, meshNote, THUMBNAIL };

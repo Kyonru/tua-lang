@@ -1,4 +1,4 @@
-//! Preview probes: one instrumented copy of the pixel stage that can paint any
+//! Preview probes: one instrumented copy of the shader that can paint any
 //! previewable value, selected at draw time by the `tuaProbe` uniform.
 //!
 //! Instrumentation only inserts text on existing lines, so the user's line
@@ -29,14 +29,36 @@ vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c),
 if (tuaProbeRange > 0.5) { if (any(greaterThan(c, vec4(1.0)))) return vec4(1.0, 0.45, 0.0, 1.0); if (any(lessThan(c, vec4(0.0)))) return vec4(0.0, 0.55, 1.0, 1.0); } \
 if (tuaProbeChannel > 0) { float v = tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a; c = vec4(vec3(v), 1.0); } \
 if (tuaProbeSigned > 0.5) c.rgb = c.rgb * 0.5 + 0.5; return c; } \
-vec4 tuaProbe_show(float v) { return tuaProbe_paint(vec4(vec3(v), 1.0)); } \
-vec4 tuaProbe_show(vec2 v) { return tuaProbe_paint(vec4(v, 0.0, 1.0)); } \
-vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(vec4(v, 1.0)); } \
-vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(v); } \
-vec4 tuaProbe_show(bool v) { return tuaProbe_show(v ? 1.0 : 0.0); } \
-vec4 tuaProbe_show(int v) { return tuaProbe_show(float(v)); } \
+vec4 tuaProbe_raw(float v) { return vec4(vec3(v), 1.0); } \
+vec4 tuaProbe_raw(vec2 v) { return vec4(v, 0.0, 1.0); } \
+vec4 tuaProbe_raw(vec3 v) { return vec4(v, 1.0); } \
+vec4 tuaProbe_raw(vec4 v) { return v; } \
+vec4 tuaProbe_raw(bool v) { return tuaProbe_raw(v ? 1.0 : 0.0); } \
+vec4 tuaProbe_raw(int v) { return tuaProbe_raw(float(v)); } \
+vec4 tuaProbe_show(float v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(vec2 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(bool v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(int v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
 vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } ";
+/// Follows `PRELUDE` when the shader defines position(). Vertex values reach
+/// the pixel stage unpainted, so channels, ranges and NaN checks apply to what
+/// is drawn. `tuaProbeStage` is 0 for the pixel program, 1 for the captured
+/// vertex value and 2 for the lines of a preview mesh. The guards matter
+/// because an unguarded position() also compiles into the pixel stage, which
+/// cannot write varyings.
+const STAGE_PRELUDE: &str = "uniform mediump int tuaProbeStage; varying vec4 tuaProbe_vertex; varying float tuaProbe_vertexSeen;
+#ifdef VERTEX
+void tuaProbe_pass() { tuaProbe_vertex = tuaProbe_value; tuaProbe_vertexSeen = tuaProbe_seen ? 1.0 : 0.0; }
+vec4 tuaProbe_stageColor() { return vec4(0.0); }
+#else
+void tuaProbe_pass() {}
+vec4 tuaProbe_stageColor() { if (tuaProbeStage == 2) return vec4(0.3, 0.75, 1.0, 1.0); \
+return tuaProbe_vertexSeen > 0.999 ? tuaProbe_paint(tuaProbe_vertex) : tuaProbe_none(); }
+#endif
+";
 
 pub const NO_PIXEL: &str = "Add a vec4 effect() function to preview this shader.";
 pub const CUSTOM_EFFECT: &str =
@@ -50,8 +72,9 @@ pub const SIDE_EFFECTS: &str =
 pub const SHARED_DECLARATION: &str =
     "Values in a declaration with several names cannot be previewed yet.";
 pub const COMMENT: &str = "Remove the line comment inside this value to preview it.";
-pub const OUTSIDE: &str = "Only values in the pixel effect() and its helpers are previewed so far.";
-pub const VERTEX_HELPER: &str = "Only position() uses this helper, so it has no pixel to preview.";
+pub const OUTSIDE: &str = "Only values in effect(), position() and their helpers are previewed.";
+pub const POSITIONS: &str =
+    "This shader defines position() more than once. Choose one configuration in GLSL.";
 pub const NOT_PREVIEWABLE: &str = "This value is not inside a previewable statement.";
 pub const INCLUDES: &str = "Previews of shaders with #include are not supported yet.";
 pub const TOO_MANY: &str = "Too many previews in one request. Show fewer at once.";
@@ -81,7 +104,7 @@ pub struct Probe {
     pub selectors: Vec<Selector>,
     pub refusals: Vec<Refusal>,
     pub inputs: Vec<RuntimeInput>,
-    /// Calls from effect() to helpers, numbered for `tuaProbeSite`.
+    /// Calls to helpers, numbered for `tuaProbeSite`.
     pub sites: Vec<Site>,
     /// Requested literals that became uniforms. Others stay constants.
     pub literals: Vec<TunedLiteral>,
@@ -97,7 +120,8 @@ pub struct TunedLiteral {
     pub value: f32,
 }
 
-/// One call from effect() to a helper function.
+/// One call from effect() to a helper, or from position() to a helper that
+/// effect() does not run.
 #[derive(Serialize)]
 pub struct Site {
     /// The call node.
@@ -117,8 +141,11 @@ pub struct Selector {
     /// Inside a conditional block: other pixels show the no-value pattern.
     pub branch: bool,
     /// Inside a helper function: the value is captured at a call site of
-    /// that helper, the first call per pixel unless `tuaProbeSite` names one.
+    /// that helper, the first one that runs unless `tuaProbeSite` names one.
     pub helper: Option<usize>,
+    /// "vertex" values are computed at each vertex and drawn with
+    /// `tuaProbeStage` 1; "pixel" values at each pixel.
+    pub stage: &'static str,
     /// Inside a loop: the preview shows the first iteration.
     #[serde(rename = "loop")]
     pub in_loop: bool,
@@ -147,11 +174,13 @@ fn previewable(ty: &str) -> bool {
     )
 }
 
-fn show(ty: &str, value: &str) -> String {
+/// `raw` values are painted later, in the pixel stage.
+fn show(ty: &str, value: &str, raw: bool) -> String {
+    let painter = if raw { "tuaProbe_raw" } else { "tuaProbe_show" };
     if ty == "Image" {
-        format!("tuaProbe_show(Texel({value}, VaryingTexCoord.st))")
+        format!("{painter}(Texel({value}, VaryingTexCoord.st))")
     } else {
-        format!("tuaProbe_show({value})")
+        format!("{painter}({value})")
     }
 }
 
@@ -255,42 +284,65 @@ pub fn probe(
         }
         found
     };
-    // Helpers only position() runs never reach a pixel.
-    let in_effect = reached(effect);
-    let vertex_only: BTreeSet<usize> = nodes
+    let positions: Vec<usize> = nodes
         .iter()
         .enumerate()
-        .filter(|(_, n)| {
+        .filter(|(i, n)| {
             n.function
                 .as_ref()
                 .is_some_and(|f| sockets::stage(f) == "vertex")
+                && body_of(*i).is_some()
         })
-        .flat_map(|(i, _)| reached(i))
+        .map(|(i, _)| i)
+        .collect();
+    let position = match positions.as_slice() {
+        [position] => Some(*position),
+        _ => None,
+    };
+    // position() and the helpers only it runs compute values per vertex.
+    // Helpers effect() also runs show their pixel calls.
+    let in_effect = reached(effect);
+    let per_vertex: BTreeSet<usize> = positions
+        .iter()
+        .flat_map(|&i| reached(i))
         .filter(|f| !in_effect.contains(f))
         .collect();
-    let captures = |f: usize| is_helper(f) && !vertex_only.contains(&f);
-    // Helper values are instrumented only when requested by id, so a probe
-    // of "every value" stays within effect() and MAX_SELECTORS.
-    let helpers_wanted = options.nodes.is_some();
+    let captures = |f: usize| {
+        position == Some(f) || (is_helper(f) && (position.is_some() || !per_vertex.contains(&f)))
+    };
+    // Values outside effect() are instrumented only when requested by id, so
+    // a probe of "every value" stays within effect() and MAX_SELECTORS.
+    let others_wanted = options.nodes.is_some();
     let in_scope =
-        |i: usize| owner(i).is_some_and(|f| f == effect || (captures(f) && helpers_wanted));
+        |i: usize| owner(i).is_some_and(|f| f == effect || (captures(f) && others_wanted));
     // Why a requested node outside the previewable scope has no preview.
     let outside_reason = |i: usize| {
-        if owner(i).is_some_and(|f| is_helper(f) && vertex_only.contains(&f)) {
-            VERTEX_HELPER
+        if position.is_none() && owner(i).is_some_and(|f| per_vertex.contains(&f)) {
+            POSITIONS
         } else {
             OUTSIDE
         }
     };
-    // Calls from effect() to helpers, numbered in source order.
+    // Calls from effect(), then calls from position() to helpers only it runs,
+    // each in source order. A helper both stages run shows its pixel calls.
     let mut sites = Vec::new();
-    for (i, n) in nodes.iter().enumerate() {
-        if let Some(h) = n.callee.filter(|&h| is_helper(h) && inside(i)) {
-            sites.push(Site {
-                node: i,
-                helpers: reached(h),
-                site: sites.len(),
-            });
+    for vertex in [false, true] {
+        for (i, n) in nodes.iter().enumerate() {
+            let Some(h) = n.callee.filter(|&h| is_helper(h)) else {
+                continue;
+            };
+            let numbered = if vertex {
+                position.is_some() && owner(i) == position && per_vertex.contains(&h)
+            } else {
+                inside(i)
+            };
+            if numbered {
+                sites.push(Site {
+                    node: i,
+                    helpers: reached(h),
+                    site: sites.len(),
+                });
+            }
         }
     }
 
@@ -382,15 +434,23 @@ pub fn probe(
     let mut inserts: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut seen: BTreeMap<(usize, String), usize> = BTreeMap::new();
     let body_start = nodes[body].bytes.start + 1;
+    if position.is_some() {
+        inserts
+            .entry(body_start)
+            .or_default()
+            .push("if (tuaProbeStage > 0) return tuaProbe_stageColor(); ".into());
+    }
     let mut add = |node: usize,
                    at: usize,
                    ty: &'static str,
                    value: String,
                    branch: bool,
                    in_loop: bool,
-                   helper: Option<usize>,
+                   function: usize,
                    selectors: &mut Vec<Selector>|
      -> Result<(), &'static str> {
+        let vertex = per_vertex.contains(&function);
+        let helper = (function != effect && position != Some(function)).then_some(function);
         let key = (at, format!("{ty}:{value}"));
         let index = match seen.get(&key) {
             Some(&index) => index,
@@ -400,15 +460,23 @@ pub fn probe(
                     return Err(TOO_MANY);
                 }
                 seen.insert(key, index);
-                // Inside a helper the value cannot return from effect(), so
-                // the first evaluation at the chosen call site is captured.
-                inserts.entry(at).or_default().push(if helper.is_some() {
+                // Only effect() can return the value. Elsewhere its first
+                // evaluation is captured, in helpers at the chosen call site.
+                inserts.entry(at).or_default().push(if function == effect {
                     format!(
-                        "if (tuaProbe == {index} && !tuaProbe_seen && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)) {{ tuaProbe_value = {}; tuaProbe_seen = true; }} ",
-                        show(ty, &value)
+                        "if (tuaProbe == {index}) return {}; ",
+                        show(ty, &value, false)
                     )
                 } else {
-                    format!("if (tuaProbe == {index}) return {}; ", show(ty, &value))
+                    let chosen = if helper.is_some() {
+                        " && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "if (tuaProbe == {index} && !tuaProbe_seen{chosen}) {{ tuaProbe_value = {}; tuaProbe_seen = true; }} ",
+                        show(ty, &value, vertex)
+                    )
                 });
                 index
             }
@@ -419,6 +487,7 @@ pub fn probe(
             ty,
             branch,
             helper,
+            stage: if vertex { "vertex" } else { "pixel" },
             in_loop,
         });
         Ok(())
@@ -446,18 +515,17 @@ pub fn probe(
                     u.name.clone(),
                     false,
                     false,
-                    None,
+                    effect,
                     &mut selectors,
                 )?;
             }
         } else if n.kind == "parameter_declaration" && requested(i) {
-            // Effect parameters show on entry; helper parameters are captured
-            // on entry to the helper at the chosen call site.
+            // Effect parameters show on entry; others are captured on entry,
+            // in helpers at the chosen call site.
             let Some(socket) = n.socket.filter(|s| previewable(s.ty)) else {
                 continue;
             };
-            let helper = (socket.owner != effect).then_some(socket.owner);
-            if helper.is_some_and(|h| !captures(h) || !helpers_wanted) {
+            if socket.owner != effect && !(captures(socket.owner) && others_wanted) {
                 continue;
             }
             let Some(start) = body_of(socket.owner).map(|b| nodes[b].bytes.start + 1) else {
@@ -471,7 +539,7 @@ pub fn probe(
                     text(name).to_owned(),
                     false,
                     false,
-                    helper,
+                    socket.owner,
                     &mut selectors,
                 )?;
             }
@@ -538,7 +606,6 @@ pub fn probe(
             continue;
         }
         let function = owner(i).unwrap();
-        let helper = (function != effect).then_some(function);
         let own_body = body_of(function).unwrap_or(body);
         // A local declaration shows its name's value after the statement.
         if n.kind == "local_declaration" {
@@ -584,7 +651,7 @@ pub fn probe(
                 text(name).to_owned(),
                 block != own_body,
                 in_loop(i),
-                helper,
+                function,
                 &mut selectors,
             )?;
             continue;
@@ -595,7 +662,7 @@ pub fn probe(
         if n.kind == "parameter_declaration" || assigned(i) {
             continue;
         }
-        if socket.owner != function || (helper.is_none() && socket.stage != "pixel") {
+        if socket.owner != function || (function == effect && socket.stage != "pixel") {
             if wanted.is_some() {
                 refusals.push(Refusal {
                     node: i,
@@ -651,7 +718,7 @@ pub fn probe(
             value,
             block != own_body,
             in_loop(i),
-            helper,
+            function,
             &mut selectors,
         )?;
     }
@@ -678,7 +745,7 @@ pub fn probe(
     // Every return in effect() falls back to the no-value pattern while a
     // probe is selected, so branch-only values never show the final color.
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-    // `(tuaProbe_site = n, call)` around each call from effect() to a helper,
+    // `(tuaProbe_site = n, call)` around each numbered call to a helper,
     // as two insertions so nested calls keep their offsets. Sorted by offset.
     let mut site_marks: Vec<(usize, String)> = sites
         .iter()
@@ -693,7 +760,8 @@ pub fn probe(
     site_marks.sort_by_key(|(at, _)| *at);
     let mut literal_edits = tuned(&(0..source.len()));
     for (i, n) in nodes.iter().enumerate() {
-        if n.kind != "return_statement" || !inside(i) {
+        let in_position = position.is_some() && owner(i) == position;
+        if n.kind != "return_statement" || !(inside(i) || in_position) {
             continue;
         }
         let probes = inserts.remove(&n.bytes.start).unwrap_or_default().concat();
@@ -725,6 +793,11 @@ pub fn probe(
             range.start <= nodes[s.node].bytes.start && nodes[s.node].bytes.end <= range.end
         });
         let shown = match value {
+            // position() hands its capture to the pixel stage and returns the
+            // authored value, so a preview mesh takes the shader's own shape.
+            Some(value) if in_position => {
+                format!("vec4 tuaProbe_result = {value}; tuaProbe_pass(); return tuaProbe_result;")
+            }
             // Helpers called by the return run before their capture is read.
             Some(value) if calls => format!(
                 "vec4 tuaProbe_result = {value}; {captured} return tuaProbe_final(tuaProbe_result);"
@@ -761,12 +834,17 @@ pub fn probe(
         "glsl1"
     };
     let units = shader_compile_units(&instrumented, ShaderTarget::Gles).map_err(|_| NO_PIXEL)?;
+    let stages = if position.is_some() {
+        STAGE_PRELUDE
+    } else {
+        ""
+    };
     let unit = |stage: ShaderStage| {
         units.iter().find(|u| u.stage == stage).map(|u| {
             let mut unit = u.source.clone();
             unit.insert_str(
                 unit.len() - instrumented.len() - MARKER.len(),
-                &format!("{PRELUDE}\n"),
+                &format!("{PRELUDE}\n{stages}"),
             );
             unit
         })

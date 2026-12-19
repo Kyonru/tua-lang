@@ -235,12 +235,43 @@ function stagePreview(graph, wire) {
   };
 }
 
+// The assigned expression in position() and the read in effect(), by node id.
+function stageWireEnds(graph, edge) {
+  const row = (graph.varyings || []).find(v => v.name === (edge.data?.varying || edge.label));
+  const write = edge.data?.write ?? row?.writes[0];
+  const read = graph.nodes[edge.data?.read ?? row?.reads[0]];
+  const parent = graph.nodes[write]?.parent;
+  const value = graph.nodes.findLast((node, i) => node.parent === parent && i !== write && node.kind !== "comment");
+  return parent != null && value && read ? { write: value.id, read: read.id } : undefined;
+}
+
+// The value at each vertex beside what the pixel stage reads from the wire.
+function stageWirePreviews({ write, read }, name) {
+  const wrap = make("div", undefined, "stage-wire-previews");
+  for (const [id, view, caption] of [[write, "points", "At each vertex"], [read, "mesh", "Read by pixels"]]) {
+    const figure = make("figure");
+    const holder = make("div", undefined, "node-preview");
+    holder.dataset.previewNode = id;
+    holder.dataset.previewView = view;
+    holder.setAttribute("role", "img");
+    holder.setAttribute("aria-label", name + ", " + caption.toLowerCase());
+    figure.append(holder, make("figcaption", caption));
+    wrap.append(figure);
+  }
+  const note = make("small");
+  note.dataset.previewNote = "";
+  wrap.append(note);
+  return wrap;
+}
+
 function stageWireSection(edge, graph, actions) {
   const row = (graph.varyings || []).find(v => v.name === (edge.data?.varying || edge.label));
   if (!row) return;
   const wrap = make("section", undefined, "inspect-stage-wire");
   wrap.dataset.stageWire = row.name;
   wrap.append(make("h3", "Stage wire · " + row.name));
+  const ends = stageWireEnds(graph, edge);
+  if (ends) wrap.append(stageWirePreviews(ends, row.name));
   wrap.append(varyingCard(row, graph, actions.send, {
     manage: actions.manage,
     follow: actions.follow,
@@ -250,4 +281,4 @@ function stageWireSection(edge, graph, actions) {
   return wrap;
 }
 
-module.exports = { varyingAt, varyingGroup, varyingCard, stageWireSection, stagePreview, ownedVarying, reusableVaryings, siteDiagnostics };
+module.exports = { varyingAt, varyingGroup, varyingCard, stageWireSection, stageWireEnds, stagePreview, ownedVarying, reusableVaryings, siteDiagnostics };

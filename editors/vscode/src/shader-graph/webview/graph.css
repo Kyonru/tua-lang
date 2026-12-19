@@ -1086,6 +1086,12 @@ body:is(.vscode-light, .vscode-high-contrast-light) {
   overflow-wrap: anywhere;
 }
 .node-preview[data-state="unavailable"] .node-preview-status { inset: 0; display: flex; align-items: center; padding: 6px; color: var(--vscode-descriptionForeground); }
+.stage-wire-previews { display: grid; grid-template-columns: repeat(2, minmax(0, 128px)); gap: 8px; margin-bottom: 8px; }
+.stage-wire-previews figure { display: grid; gap: 4px; margin: 0; }
+.stage-wire-previews figcaption, .stage-wire-previews small { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.stage-wire-previews small { grid-column: 1 / -1; }
+.stage-wire-previews .node-preview { position: relative; inset: auto; width: 100%; height: auto; aspect-ratio: 1; box-shadow: none; }
+.stage-wire-previews .node-preview canvas { width: 100%; height: 100%; }
 @media (forced-colors: active) {
   .node-preview { border-color: CanvasText; }
 }

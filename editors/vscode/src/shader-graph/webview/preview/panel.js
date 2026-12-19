@@ -148,6 +148,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       applyQuad();
     })),
     quadRow,
+    row("Mesh", select("Mesh", [["auto", "Automatic"], ["1", "4 corners, like a sprite"],
+      ...[8, 16, 32].map(cells => [String(cells), cells + " × " + cells + " grid"])], scene.mesh, mesh => previews.setScene({ mesh }))),
+    make("small", "Automatic draws pixel values on a sprite's 4 corners and vertex values on a 16 × 16 grid.", "preview-hint"),
     row("Background", select("Background", [["checker", "Checkerboard"], ["dark", "Dark"], ["light", "Light"], ["none", "Transparent"]], scene.background,
       background => previews.setScene({ background }))),
     row("Tint", (() => {
@@ -246,7 +249,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   const inputs = make("section", undefined, "preview-section");
 
   // Helper values are captured at one call of their helper: the first per
-  // pixel, or a chosen call in effect(). Card thumbnails show the same call.
+  // pixel or vertex, or a chosen one. Card thumbnails show the same call.
   const sitePicker = make("select");
   sitePicker.setAttribute("aria-label", "Call site");
   const siteRow = row("Call site", sitePicker);
@@ -261,9 +264,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     siteHelper = helper;
     const sites = previews.sitesFor(helper).map(site => {
       const line = lineOf(site.node);
-      return ["Call " + (site.site + 1) + (line ? " · line " + line : ""), String(site.site)];
+      return [site.label + (line ? " · line " + line : ""), String(site.site)];
     });
-    const options = [["First call per pixel", "-1"], ...sites];
+    const options = [["First call per " + probe.selectors.get(target.id).stage, "-1"], ...sites];
     if (JSON.stringify(options) !== JSON.stringify([...sitePicker.options].map(o => [o.text, o.value]))) {
       sitePicker.replaceChildren(...options.map(([text, value]) => new Option(text, value)));
     }
@@ -469,7 +472,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   }
 
   function onStatus(result) {
-    status.textContent = result.text || (result.branch ? "Shown where this branch runs." : "");
+    status.textContent = [result.text || (result.branch ? "Shown where this branch runs." : ""), result.note].filter(Boolean).join(" ");
     status.dataset.state = result.state;
     // The document version this status describes.
     status.dataset.version = String(previews.version);

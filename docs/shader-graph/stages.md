@@ -29,12 +29,17 @@ A top-level `#ifdef VERTEX` around `position` or `#ifdef PIXEL` around
 `effect` exposes the same typed calculations as an unguarded entry.
 Open **Syntax** to see the original directives. Nested configurations,
 alternate branches and mismatched guards stay available as source blocks.
+[Keep one `position()`](workspace.md#shaders-with-several-versions-of-position)
+to preview its values.
 
 When both stages have typed sockets, the canvas groups them into **Vertex**
 and **Pixel** regions. Follow **Vertex Position** and **Pixel Color** to
 the outputs. Choose **Focus** on a region to work inside one function, then
 **Both stages** to return. The arrow on a heading folds that stage in this
 view. These actions leave the document and saved layout alone.
+
+To see a `position()` value or the shape it makes, use the eye buttons described
+in [See what the vertex stage does](workspace.md#see-what-the-vertex-stage-does).
 
 ## Inspect varyings
 

@@ -4,7 +4,7 @@
 // wrapping of the shader, so this file only supplies what LÖVE's renderer
 // would: built-in uniforms, vertex attributes, textures and blend state.
 
-const { blendState, screenSize, orthographic, multiply, IDENTITY, sprite, powerOfTwo, constantColor, uniformValue } = require("./love-state");
+const { blendState, screenSize, orthographic, multiply, grid, translation, powerOfTwo, constantColor, uniformValue } = require("./love-state");
 
 const MAX_PROGRAMS = 16;
 const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "ConstantColor"];
@@ -65,6 +65,7 @@ class PreviewRenderer {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.buffer = gl.createBuffer();
+    this.indexes = gl.createBuffer();
     this.white = this.texture({ width: 1, height: 1, white: true }, "linear", "clamp");
   }
 
@@ -196,10 +197,14 @@ class PreviewRenderer {
 
   // Draw one probe value the way love.graphics.draw(sprite) would, into the
   // bottom-left corner of the offscreen canvas. Returns the drawn size.
+  // `scene.mesh` draws a Mesh of n x n cells instead, `scene.margin` leaves
+  // room for vertices that move, `scene.points` draws only the vertices at
+  // that size, and `scene.lines` rules the mesh over the result.
   draw(entry, scene) {
     const gl = this.gl;
-    const width = Math.max(1, Math.round(scene.width));
-    const height = Math.max(1, Math.round(scene.height));
+    const margin = scene.margin || 0;
+    const width = Math.max(1, Math.round(scene.width)) + margin * 2;
+    const height = Math.max(1, Math.round(scene.height)) + margin * 2;
     if (this.canvas.width < width || this.canvas.height < height) {
       this.canvas.width = Math.max(this.canvas.width, width);
       this.canvas.height = Math.max(this.canvas.height, height);
@@ -211,7 +216,13 @@ class PreviewRenderer {
     gl.useProgram(entry.program);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, sprite(width, height, scene.region), gl.STREAM_DRAW);
+    const mesh = grid(width - margin * 2, height - margin * 2, scene.region, scene.mesh);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STREAM_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexes);
+    const elements = (mode, list) => {
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STREAM_DRAW);
+      gl.drawElements(mode, list.length, gl.UNSIGNED_SHORT, 0);
+    };
     for (let i = 0; i < 3; i++) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, i * 16);
@@ -220,23 +231,26 @@ class PreviewRenderer {
     gl.vertexAttrib4fv(3, constantColor(scene.tint));
 
     const projection = orthographic(width, height, scene.target);
+    const view = translation(margin, margin);
     // A Canvas draw is stored bottom-up, like a LÖVE Canvas texture.
     this.flipped = scene.target === "canvas";
     const set = (name, apply) => {
       const uniform = entry.uniforms.get(name);
       if (uniform) apply(uniform.location);
     };
-    set("ViewSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, IDENTITY));
+    set("ViewSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, view));
     set("ClipSpaceFromView", l => gl.uniformMatrix4fv(l, false, projection));
-    set("ClipSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, multiply(projection, IDENTITY)));
+    set("ClipSpaceFromLocal", l => gl.uniformMatrix4fv(l, false, multiply(projection, view)));
     set("ViewNormalFromLocal", l => gl.uniformMatrix3fv(l, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]));
     set("love_ScreenSize", l => gl.uniform4fv(l, screenSize(width, height, scene.target)));
-    set("love_PointSize", l => gl.uniform1f(l, 1));
+    set("love_PointSize", l => gl.uniform1f(l, scene.points || 1));
     set("tuaProbe", l => gl.uniform1i(l, scene.selector ?? -1));
     set("tuaProbeChannel", l => gl.uniform1i(l, scene.channel || 0));
     set("tuaProbeSigned", l => gl.uniform1f(l, scene.signed ? 1 : 0));
     set("tuaProbeRange", l => gl.uniform1f(l, scene.range ? 1 : 0));
-    // -1 captures a helper value at its first call per pixel.
+    // 1 paints the value captured at each vertex.
+    set("tuaProbeStage", l => gl.uniform1i(l, scene.stage || 0));
+    // -1 captures a helper value at its first call.
     set("tuaProbeSite", l => gl.uniform1i(l, scene.site ?? -1));
 
     let unit = 0;
@@ -275,7 +289,13 @@ class PreviewRenderer {
     gl.enable(gl.BLEND);
     gl.blendEquation(equation);
     gl.blendFuncSeparate(gl[blend.srcRGB], gl[blend.dstRGB], gl[blend.srcA], gl[blend.dstA]);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (scene.points) gl.drawArrays(gl.POINTS, 0, mesh.vertices.length / 12);
+    else elements(gl.TRIANGLES, mesh.triangles);
+    if (scene.lines) {
+      set("tuaProbeStage", l => gl.uniform1i(l, 2));
+      gl.disable(gl.BLEND);
+      elements(gl.LINES, mesh.lines);
+    }
     return { width, height };
   }
 

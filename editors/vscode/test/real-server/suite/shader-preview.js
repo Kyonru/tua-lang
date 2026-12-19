@@ -36,8 +36,9 @@ function expected(x, y, size, frequency = 6) {
 // Options: blend mode, project images (sprite and Image inputs), filter, and
 // target "canvas" (default, read back as RGBA) or "screen" (a window of
 // `size` pixels without high-DPI scaling, read with captureScreenshot). A
-// `quad` is drawn over a Canvas of `width` x `height` pixels.
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, width = size, height = size } = {}) {
+// `quad` is drawn over a Canvas of `width` x `height` pixels. A `mesh` of
+// `cells` x `cells` squares is drawn `margin` pixels from each edge.
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, mesh, width = size, height = size } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     // Project images: a custom sprite and Image inputs, copied into the game.
@@ -78,10 +79,27 @@ local function report(data)
     love.event.quit(0)
 end
 local shader, sprite
+local function grid(cells, side)
+    local vertices, map = {}, {}
+    for y = 0, cells do
+        for x = 0, cells do
+            vertices[#vertices + 1] = { side * x / cells, side * y / cells, x / cells, y / cells }
+            if x < cells and y < cells then
+                local a = y * (cells + 1) + x + 1
+                local b = a + cells + 1
+                for _, i in ipairs({ a, a + 1, b, b, a + 1, b + 1 }) do map[#map + 1] = i end
+            end
+        end
+    end
+    local mesh = g.newMesh(vertices, "triangles")
+    mesh:setVertexMap(map)
+    mesh:setTexture(sprite)
+    return mesh
+end
 local function paint()
     g.setShader(shader)
     g.setBlendMode("${blend}")
-    ${quad ? `g.draw(sprite, g.newQuad(${quad.join(", ")}, sprite:getDimensions()), 0, 0, 0, ${width / quad[2]}, ${height / quad[3]})`
+    ${mesh ? `g.draw(grid(${mesh.cells}, ${size - mesh.margin * 2}), ${mesh.margin}, ${mesh.margin})` : quad ? `g.draw(sprite, g.newQuad(${quad.join(", ")}, sprite:getDimensions()), 0, 0, 0, ${width / quad[2]}, ${height / quad[3]})`
     : `g.draw(sprite, 0, 0, 0, ${size} / sprite:getWidth(), ${size} / sprite:getHeight())`}
     g.setShader()
     g.setBlendMode("alpha")
@@ -936,7 +954,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const sharedLifted = '.node[data-label="tone(x) + 0.25"]';
       await waitFor(() => has(sharedLifted + " .preview-toggle"), "a shared helper value offers a preview");
       assert(await has('.node[data-label="x + 1.0"]'), "position()'s helper is on the canvas");
-      assert(!await has('.node[data-label="x + 1.0"] .preview-toggle'), "a helper only position() runs offers none");
+      assert(await has('.node[data-label="x + 1.0"] .preview-toggle'), "position()'s helper offers a preview too");
       // Opening the helper from its second call shows that call, on the card
       // and in the Preview tab.
       await click('.node[data-label="shade(uv.y)"] .drill');
@@ -966,6 +984,75 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await run('const scope = document.querySelector("#scope"); scope.value = ""; scope.dispatchEvent(new Event("change"));');
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
+      // M14G · position() values and shapes on a mesh, against a LÖVE Mesh.
+      const bend = "sin(pos.y * 0.05) * 0.5 + 0.5";
+      const vertexText = "varying vec2 meshUV;\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n"
+        + "    float wave = " + bend + ";\n    vec2 half_uv = VertexTexCoord.xy * 0.5;\n    meshUV = half_uv;\n    pos.x += wave * 24.0;\n    return transform * pos;\n}\n#endif\n\n"
+        + "#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    vec2 read = meshUV;\n    return vec4(read, 0.5, 1.0) * color;\n}\n#endif\n";
+      const margin = Math.round(width / 8);
+      const onMesh = { mesh: { cells: 16, margin } };
+      await replace(doc, doc.getText(), vertexText);
+      const waveCard = '.node[data-label="' + bend + '"]';
+      await waitFor(() => has(waveCard + " .preview-toggle"), "a position() value offers a preview");
+      await click(waveCard + " strong");
+      await matchLove("position() value on a mesh", vertexText.replace("varying vec2 meshUV;", "varying vec2 meshUV; varying float shown;")
+        .replace("    meshUV =", "    shown = wave;\n    meshUV =").replace("vec4(read, 0.5, 1.0) * color", "vec4(vec3(shown), 1.0)"), onMesh, false, {});
+      const panelStatus = () => run('return document.querySelector(".preview-status").textContent');
+      assert.match(await panelStatus(), /16 × 16 mesh\. love\.graphics\.draw uses only a sprite's 4 corners/);
+      await choose("Mesh", "1");
+      await matchLove("position() value on 4 corners", vertexText.replace("varying vec2 meshUV;", "varying vec2 meshUV; varying float shown;")
+        .replace("    meshUV =", "    shown = wave;\n    meshUV =").replace("vec4(read, 0.5, 1.0) * color", "vec4(vec3(shown), 1.0)"), { mesh: { cells: 1, margin } }, false, {});
+      assert.equal(await panelStatus(), "");
+      await choose("Mesh", "auto");
+      // Pixel Color stays a sprite unless a mesh is chosen.
+      await click('.node[data-boundary="pixel"] strong');
+      await matchLove("a sprite's 4 corners", vertexText, {}, false, {});
+      await choose("Mesh", "16");
+      await matchLove("Pixel Color on a mesh", vertexText, { mesh: { cells: 16, margin: 0 } }, false, {});
+      await choose("Mesh", "auto");
+      // Vertex Position shows the bent sprite with the mesh ruled over it.
+      await click('.node[data-boundary="vertex"] strong');
+      await waitFor(() => run('return document.querySelector(".preview-header strong").textContent === "Vertex Position"'), "the Preview tab follows Vertex Position");
+      const column = y => Array.from({ length: width }, (_, x) => [x, y]);
+      const ruled = value => Math.abs(value[0] - 77) < 4 && Math.abs(value[1] - 191) < 4 && value[2] > 250;
+      await waitFor(async () => {
+        const shown = await status();
+        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+        // Between two ruled rows, the left edge follows the shader's offset.
+        const y = margin + Math.floor((width - margin * 2) * 0.3);
+        const first = (await panelPixels(column(y))).values.findIndex(ruled);
+        const want = margin + (Math.sin((y - margin) * 0.05) * 0.5 + 0.5) * 24;
+        return Math.abs(first - want) <= 3;
+      }, "mesh lines follow the bend");
+      await click('.node[data-boundary="vertex"] .preview-toggle');
+      await waitFor(() => ready('[data-preview-final="vertex"]'), "the Vertex Position thumbnail");
+      await click(waveCard + " .preview-toggle");
+      await screenshot("vertex-preview");
+      // A stage wire shows its vertices beside what the pixel stage reads.
+      await run(`const edge = document.querySelector(".react-flow__edge.stage-wire");
+        (edge.querySelector(".react-flow__edge-interaction") || edge.querySelector("path")).dispatchEvent(new MouseEvent("click", { bubbles: true }));`);
+      await waitFor(() => has('[data-stage-wire="meshUV"]'), "inspect the stage wire");
+      await click("#inspect-tab");
+      const [dots, read] = ["points", "mesh"].map(end => '[data-preview-view="' + end + '"]');
+      await waitFor(async () => await ready(dots) && await ready(read), "both ends of the stage wire");
+      const side = await run(`return document.querySelector(${JSON.stringify(read + " canvas")}).width`);
+      const pad = Math.round(side / 8);
+      const inner = side - pad * 2;
+      // Vertex (8, 2) of the mesh, moved by the shader; then a cell's middle.
+      const vertexAt = (i, j) => [pad + inner * i / 16 + (Math.sin(inner * j / 16 * 0.05) * 0.5 + 0.5) * 24, pad + inner * j / 16].map(Math.floor);
+      const spots = [vertexAt(8, 2), vertexAt(8.5, 2.5)];
+      const [atDots, atRead] = [(await pixels(dots, spots)).values, (await pixels(read, spots)).values];
+      const uvNear = (value, i, j) => Math.abs(value[0] - i / 32 * 255) <= 6 && Math.abs(value[1] - j / 32 * 255) <= 6 && value[2] <= 2;
+      assert(uvNear(atDots[0], 8, 2) && uvNear(atRead[0], 8, 2), "a vertex and the pixels on it agree: " + JSON.stringify([atDots, atRead]));
+      assert(uvNear(atRead[1], 8.5, 2.5), "pixels between vertices read the blend: " + JSON.stringify(atRead));
+      assert(!uvNear(atDots[1], 8.5, 2.5), "vertices leave gaps between them: " + JSON.stringify(atDots));
+      assert.match(await run('return document.querySelector("[data-preview-note]").textContent'), /16 × 16 mesh/);
+      await screenshot("stage-wire-preview");
+      assert.equal(doc.getText(), vertexText, "vertex previews never edit GLSL");
+      await click("#preview-tab");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_VERTEX passed position() values and shapes against a LÖVE Mesh, 4 corners, and both ends of a stage wire");
       console.log("SHADER_PREVIEW_HELPERS passed helper capture at chosen calls, helpers shared by both stages, and opening a helper from a call");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
