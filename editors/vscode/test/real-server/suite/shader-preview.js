@@ -32,6 +32,26 @@ function expected(x, y, size, frequency = 6) {
   return [u, 0.5 + 0.5 * wave, 1 - v].map(c => Math.round(Math.min(1, Math.max(0, c)) * 255));
 }
 
+const DESKTOP = `extern number strength = 0.75;
+extern int rings;
+
+vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
+{
+    float sum = 0;
+    for (int i = 0; i < rings + 1; i++) {
+        sum += uv.x * i / 4;
+    }
+    vec4 base = Texel(image, uv);
+    return vec4(mix(base.rgb, vec3(fract(sum), uv.y * 2 - 1, 1), strength), 1);
+}
+`;
+const FLAT = `vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
+{
+    vec3 base = vec3(0.2);
+    return vec4(base.rg, 0.5, 1.0);
+}
+`;
+
 // Draw the same shader with stock LÖVE and return the requested pixels.
 // Options: blend mode, project images (sprite and Image inputs), filter, and
 // target "canvas" (default, read back as RGBA) or "screen" (a window of
@@ -181,7 +201,12 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
     await waitFor(() => ready(final), "final output preview", 20000);
     const size = await run(`return document.querySelector(${JSON.stringify(final + " canvas")}).width`);
     const points = grid(size);
-    const shown = await pixels(final, points);
+    // Cards read the literal `wave:send("time", 0)` before any tab opens.
+    let shown;
+    await waitFor(async () => {
+      shown = await pixels(final, points);
+      return Math.abs(shown.values[0][1] - expected(...points[0], size)[1]) <= 2;
+    }, "the time that game code sends", 20000);
     points.forEach(([x, y], i) => close(shown.values[i], expected(x, y, size), "final " + x + "," + y));
     assert.equal(doc.getText(), SOURCE, "previews never edit GLSL");
     console.log("SHADER_PREVIEW_FINAL passed Pixel Color thumbnail against the shader's values at 64 pixels");
@@ -334,11 +359,17 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const choose = (label, value) => run(`const item = document.querySelector('[aria-label="${label}"]');
         item.value = ${JSON.stringify(value)}; item.dispatchEvent(new Event("change")); item.dispatchEvent(new Event("input"));`);
       await click("#preview-tab");
-      // A new test set: every input but time reads zero, as an unsent LÖVE
-      // uniform. Time moves the waves and shimmers away from their start.
+      // A new test set. Time moves the waves and shimmers away from their
+      // start; other inputs keep the values the panel starts with.
       const clock = 1.7;
       await click('[aria-label="New test set"]');
       await waitFor(() => has('#preview-body [data-input="time"] input'), "the time input");
+      // The panel's inputs as Lua values, for LÖVE to send.
+      const shownInputs = () => run(`return Object.fromEntries([...document.querySelectorAll("#preview-body [data-input]")].map(fields => {
+        const box = fields.querySelector('input[type="checkbox"]');
+        const numbers = [...fields.querySelectorAll('input[type="number"]')].map(field => Number(field.value));
+        return [fields.dataset.input, box ? String(box.checked) : numbers.length > 1 ? "{ " + numbers.join(", ") + " }" : String(numbers[0])];
+      }))`);
       await run(`const field = document.querySelector('#preview-body [data-input="time"] input'); field.value = "${clock}"; field.dispatchEvent(new Event("input"));`);
       for (const [label, value] of [["Sprite", "square"], ["Background", "none"], ["Blend mode", "alpha"], ["Filter", "linear"],
         ["Target", "canvas"], ["Channel", "all"], ["Tint (love.graphics.setColor)", "#ffffff"]]) await choose(label, value);
@@ -373,13 +404,18 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const compare = async (name, text, blend = "alpha") => {
         if (doc.getText() !== text) await replace(doc, doc.getText(), text);
         await choose("Blend mode", blend);
+        await waitFor(async () => {
+          const shown = await status();
+          return shown.version === String(doc.version) && ["ready", "unavailable"].includes(shown.state);
+        }, name + " inputs", 20000).catch(() => undefined);
+        const values = await shownInputs();
         let want;
         try {
-          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values: { time: clock } });
+          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values });
           const white = !varies(want);
           if (white) {
             onWhite.push(name);
-            want = lovePixels(love, text, width, grid, true, blend, { values: { time: clock } });
+            want = lovePixels(love, text, width, grid, true, blend, { values });
             // Subtracting from a cleared Canvas leaves nothing, in LÖVE too.
             if (!varies(want) && blend !== "subtract") flat.push(name);
           }
@@ -460,6 +496,33 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       assert.deepEqual(mismatched, [], "previews that differ from stock LÖVE");
       assert.deepEqual(flat, [], "comparisons of a single color, which prove nothing");
       assert(matched.length >= 50, "most shaders are previewable: " + matched.join(", "));
+      // Desktop LÖVE turns whole numbers into floats and reads defaults; GLES
+      // does neither. The preview draws what LÖVE draws and says so.
+      await replace(doc, doc.getText(), DESKTOP);
+      const advice = () => run('const note = document.querySelector(".preview-advice"); return note.hidden ? "" : note.textContent');
+      await waitFor(async () => (await status()).version === String(doc.version) && /Won't compile on mobile or web, line \d+: /.test(await advice()),
+        "the mobile note", 20000);
+      const drawn = matched.length;
+      await compare("desktop GLSL", DESKTOP);
+      assert.equal(matched.length, drawn + 1, "desktop GLSL matches LÖVE: " + mismatched.join("; ") + refused.join("; "));
+      assert.deepEqual(await shownInputs(), { strength: "0.75", rings: "3" }, "the shader's own default and a sample");
+      await click('[aria-label^="Reset every value to zero"]');
+      await waitFor(async () => Object.values(await shownInputs()).every(value => value === "0"), "reset to zero");
+      console.log("SHADER_PREVIEW_DESKTOP passed whole numbers, defaults and a runtime loop against stock LÖVE");
+      await choose("Sprite", "square");
+      // One color everywhere is explained, and clears with the next picture.
+      await replace(doc, doc.getText(), FLAT);
+      await waitFor(async () => /One color everywhere/.test(await advice()), "the one-color note", 20000);
+      // Incomplete GLSL marks the last picture instead of passing for new.
+      await replace(doc, doc.getText(), FLAT.replace("0.5, 1.0);", "0.5"));
+      await waitFor(async () => (await status()).state === "stale" && /Out of date.*last complete version/.test((await status()).text), "stale while incomplete");
+      // An error takes the image's place.
+      await replace(doc, doc.getText(), FLAT.replace("vec3(0.2)", "vec3(missing)"));
+      await waitFor(async () => (await status()).state === "unavailable" && /missing/.test((await status()).text)
+        && await run('return document.querySelector(".preview-stage").hidden'), "an error in place of the image", 20000);
+      await replace(doc, doc.getText(), SOURCE);
+      await waitFor(async () => (await status()).state === "ready" && !await run('return document.querySelector(".preview-stage").hidden'), "recover", 20000);
+      console.log("SHADER_PREVIEW_STATES passed one color, incomplete and error states");
       console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " examples, blend modes and presets against stock LÖVE within 2/255 on player.png; on white: "
         + (onWhite.join(", ") || "none") + "; refused: " + (refused.join("; ") || "none"));
 
@@ -793,7 +856,8 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       // Compare the pinned Pixel Color with stock LÖVE; `rgb` skips alpha
       // for an opaque screenshot.
       const matchLove = async (label, text, options, rgbOnly = false, withAssets = assets) => {
-        const want = lovePixels(love, text, width, grid, true, "alpha", withAssets, options);
+        await waitFor(async () => (await status()).version === String(doc.version) && (await status()).state === "ready", label + " inputs", 20000);
+        const want = lovePixels(love, text, width, grid, true, "alpha", { ...withAssets, values: await shownInputs() }, options);
         let last;
         const ok = await waitFor(async () => {
           const shown = await status();

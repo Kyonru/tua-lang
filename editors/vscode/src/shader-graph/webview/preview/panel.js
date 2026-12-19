@@ -6,7 +6,7 @@
 
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
-const { resolveInputs, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
+const { resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
 const { PREVIEW, userMacros } = require("./defines");
 const { placement, quadFrom } = require("./love-state");
@@ -66,6 +66,10 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   canvas.setAttribute("role", "img");
   const status = make("p", "", "preview-status");
   status.setAttribute("role", "status");
+  // Facts about a preview that works: one color everywhere, desktop only.
+  const advice = make("p", "", "preview-hint preview-advice");
+  advice.setAttribute("role", "status");
+  advice.hidden = true;
   // Stages the shader defines where previews cannot read them.
   const hiddenNote = make("p", "", "preview-hint preview-hidden");
   hiddenNote.hidden = true;
@@ -95,6 +99,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     spriteNote.textContent = custom ? (spritePath ? imageStatus(spritePath, entry) : "Choose a project image") : "";
     previews.setScene({ image: entry?.bitmap });
     applyQuad();
+    // Sample values follow the sprite's size.
+    if (inputList.length) renderInputs();
   }
 
   // How the sprite is drawn: love.graphics.newQuad and the draw's scale.
@@ -278,7 +284,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, stage, status, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, stage, status, advice, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -300,10 +306,12 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   // Resolve values and hand them to every preview, visible or not.
   function apply() {
-    const resolved = resolveInputs(inputList, activeSet(), sends);
+    const side = Math.round(SIZE * Math.min(2, window.devicePixelRatio || 1));
+    const resolved = resolveInputs(inputList, activeSet(), sends, { sprite: previews.spriteSize, screen: [side, side] });
     const chosen = imageList();
     previews.setScene({
       inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
+      screenInputs: Object.fromEntries(resolved.filter(input => input.screen).map(input => [input.name, input.screen])),
       images: Object.fromEntries(chosen.map(input => [input.name, images.get(input.path)?.bitmap])),
     });
     return resolved;
@@ -315,10 +323,10 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   }
 
   // Literal shader:send values only change with game code, so ask again
-  // only when the panel opens or the shader's inputs change.
+  // only when the shader's inputs change. Cards use these values too.
   function requestSends() {
     const key = inputList.map(input => input.name).join("\n");
-    if (!visible || !inputList.length || key === sendsKey || previews.version < 0) return;
+    if (!inputList.length || key === sendsKey || previews.version < 0) return;
     sendsKey = key;
     send("previewSends", { documentVersion: previews.version });
   }
@@ -364,6 +372,11 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       button("New", () => add("Set", {}), "New test set"),
       button("Duplicate", () => add(activeSet().name + " copy", activeSet().values), "Duplicate test set"),
       remove,
+      button("Reset to zero", () => {
+        for (const input of inputList) activeSet().values[input.name] = zero(input.type);
+        save();
+        renderInputs();
+      }, "Reset every value to zero, as LÖVE reads them before the game sends any"),
       button("Copy as Lua", () => send("copyLua", { text: luaCalls(apply(), "shader", imageList()) }), "Copy as Lua shader:send calls"));
     bar.append(row("Set", picker), row("Name", name), actions);
     return bar;
@@ -486,8 +499,16 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   }
 
   function onStatus(result) {
-    status.textContent = [result.text || (result.branch ? "Shown where this branch runs." : ""), result.note].filter(Boolean).join(" ");
+    status.textContent = [result.state === "stale" ? result.text + ". " + result.title : result.text || (result.branch ? "Shown where this branch runs." : ""), result.note].filter(Boolean).join(" ");
+    status.title = result.title || "";
     status.dataset.state = result.state;
+    // An error takes the place of the image.
+    stage.hidden = result.state === "unavailable";
+    canvas.dataset.state = result.state;
+    const facts = [result.flat && "One color everywhere. Try another sprite or change the inputs.",
+      result.mobile && "Won't compile on mobile or web, " + result.mobile].filter(Boolean).join("\n");
+    if (advice.textContent !== facts) advice.textContent = facts;
+    advice.hidden = !facts;
     // The document version this status describes.
     status.dataset.version = String(previews.version);
   }

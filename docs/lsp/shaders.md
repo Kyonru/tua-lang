@@ -169,13 +169,19 @@ For rendered previews, `tua/shaderGraph` accepts `probe`, optionally with
 `nodes` (node IDs to instrument; all previewable pixel values otherwise).
 It returns the document version, `language` (`glsl1` or `glsl3`), and
 LÖVE 11.5 GLES `pixel` and `vertex` units ready for WebGL. A pixel-only
-shader gets LÖVE's default vertex stage. Each entry in `selectors` names a
+shader gets LÖVE's default vertex stage, and a shader with only `position()`
+gets its default pixel stage. `desktop` holds a second `pixel` and `vertex`
+pair for shaders that those units reject but desktop LÖVE accepts. It needs
+GLSL ES 3.00, converts whole numbers where desktop GLSL does, leaves out extern
+defaults and stops a loop without a fixed end after 20,000 steps. Compile it
+only when the first pair fails. Each entry in `selectors` names a
 node ID, the `index` to send as the `tuaProbe` uniform, its `type`, and
 whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
 1–4 for one component), `tuaProbeSigned` and `tuaProbeRange` (orange above
 1, blue below 0) change the painting without recompiling, and
 `tuaProbe = -1` draws the unmodified shader unless one of them is set. `inputs`
-lists the externs and uniforms a game sends, and `refusals` explains
+lists the externs and uniforms a game sends, each with the `default` its
+declaration gives it or `null`, and `refusals` explains
 requested values that cannot be previewed. `hidden` lists `position()`
 definitions without previews and why. Requested values inside helper
 functions get selectors with a `helper` node ID: they are captured at a call

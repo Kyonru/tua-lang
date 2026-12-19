@@ -8,7 +8,9 @@
 
 mod glslang;
 mod stock_lua;
-pub use glslang::{parse_glslang_output, shader_compile_units, ShaderCompileUnit};
+pub use glslang::{
+    parse_glslang_output, shader_compile_units, shader_desktop_units, ShaderCompileUnit,
+};
 pub(crate) use stock_lua::{collect_stock_lua_asset_facts, StockLuaAssetFact};
 pub(crate) use stock_lua::{
     collect_stock_lua_shader_references, group_asset_references, stock_lua_shader_requests,

@@ -30,7 +30,17 @@
   border-radius: 8px;
 }
 .preview-status { margin: 0; min-height: 1.4em; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
-.preview-status[data-state="unavailable"] { color: var(--vscode-errorForeground); }
+.preview-status[data-state="unavailable"] {
+  display: grid;
+  min-height: 256px;
+  align-content: center;
+  justify-self: center;
+  width: min(100%, 256px);
+  color: var(--vscode-errorForeground);
+}
+.preview-stage[hidden], .preview-advice[hidden] { display: none; }
+.preview-canvas[data-state="stale"] { opacity: 0.5; }
+.preview-advice { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .preview-hidden { margin: 0; overflow-wrap: anywhere; }
 .preview-disclaimer { justify-self: center; }
 .preview-section { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--vscode-panel-border); }

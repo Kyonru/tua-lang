@@ -34,8 +34,10 @@ pub struct Socket {
 }
 
 pub(super) fn ty(s: &str) -> Option<&'static str> {
-    if s == "number" {
-        return Some("float");
+    match s {
+        "number" => return Some("float"),
+        "sampler2D" => return Some("Image"),
+        _ => {}
     }
     [
         "float", "bool", "vec2", "vec3", "vec4", "mat3", "mat4", "Image", "int", "uint",
@@ -46,7 +48,11 @@ pub(super) fn ty(s: &str) -> Option<&'static str> {
 
 pub(super) fn stage(f: &Function) -> &'static str {
     if f.output.as_deref() == Some("vec4") {
-        if f.name == "effect" && f.input_types == ["vec4", "Image", "vec2", "vec2"] {
+        let image = f.input_types.get(1).and_then(|t| ty(t)) == Some("Image");
+        if f.name == "effect"
+            && matches!(f.input_types.as_slice(), [c, _, uv, at] if c == "vec4" && uv == "vec2" && at == "vec2")
+            && image
+        {
             return "pixel";
         }
         if f.name == "position" && f.input_types == ["mat4", "vec4"] {
@@ -120,6 +126,58 @@ fn binary(op: &str, a: &'static str, b: &'static str) -> Option<&'static str> {
     }
 }
 
+/// A unary operator is not always projected, so read it from the source.
+fn operator<'a>(n: &'a GraphNode, token: &'a str) -> Option<&'a str> {
+    match n.kind {
+        "unary_expression" => token.get(..1),
+        _ => n.operator.as_deref(),
+    }
+}
+
+/// Desktop LÖVE accepts more than the rules above: whole numbers become
+/// floats, and both arms of `?:` or a negated value keep their type.
+fn loose(
+    kind: &str,
+    operator: Option<&str>,
+    name: &str,
+    args: &[&'static str],
+) -> Option<&'static str> {
+    let float = |t: &'static str| if t == "int" { "float" } else { t };
+    match (kind, args) {
+        ("binary_expression", ["int", "int"]) => match operator? {
+            "+" | "-" | "*" | "/" | "%" => Some("int"),
+            "<" | ">" | "<=" | ">=" | "==" | "!=" => Some("bool"),
+            _ => None,
+        },
+        ("binary_expression", ["bool", "bool"]) => {
+            matches!(operator?, "&&" | "||" | "^^").then_some("bool")
+        }
+        ("binary_expression", [a, b]) => binary(operator?, float(a), float(b)),
+        ("unary_expression", ["bool"]) if operator == Some("!") => Some("bool"),
+        ("unary_expression", [value]) if operator == Some("-") => {
+            (*value == "int" || width(value).is_some()).then_some(*value)
+        }
+        ("conditional_expression", ["bool", a, b]) if a == b => Some(*a),
+        ("conditional_expression", ["bool", a, b]) if float(a) == float(b) => Some("float"),
+        ("function_call", ["int" | "float" | "bool"]) if matches!(name, "int" | "float") => {
+            ty(name)
+        }
+        ("function_call", ["int", ..])
+            if matches!(name, "abs" | "sign" | "min" | "max" | "clamp")
+                && args.iter().all(|t| *t == "int") =>
+        {
+            Some("int")
+        }
+        ("function_call", _) => {
+            let name = if name == "texture2D" { "Texel" } else { name };
+            let args: Vec<_> = args.iter().map(|t| float(t)).collect();
+            super::ports::signature(name, args.len())?;
+            call(name, &args)
+        }
+        _ => None,
+    }
+}
+
 // Restrict source links to straight-line statements. A declaration in a
 // different branch, a shadow or a conditional side effect needs a source edit.
 // `macros` holds the types of constant macros when other directives are
@@ -132,6 +190,7 @@ pub(super) fn annotate(
     source: &str,
     varying_types: &BTreeMap<usize, &'static str>,
     macros: Option<&BTreeMap<&str, &'static str>>,
+    show: bool,
 ) {
     let text = |n: &GraphNode| &source[n.bytes.clone()];
     let mut locals = BTreeMap::new();
@@ -149,11 +208,18 @@ pub(super) fn annotate(
             let [t, _, init] = children[i].as_slice() else {
                 return None;
             };
+            // `float a[3]`: the third part is a length, not a value.
+            if text(&nodes[*init]).starts_with('[') {
+                return None;
+            }
             let ty = ty(text(&nodes[*t]).trim_start_matches("const ").trim())?;
             Some((block, statement, ty, *init))
         })();
         locals.entry(key).and_modify(|v| *v = None).or_insert(local);
     }
+    // Values typed only by `loose`, or from one. They show a type and have a
+    // preview, but the canvas does not rewire them.
+    let mut shown_only = vec![false; nodes.len()];
     for i in (0..nodes.len()).rev() {
         let Some(owner) = owners[i] else { continue };
         let Some(f) = nodes[owner].function.as_ref() else {
@@ -161,6 +227,9 @@ pub(super) fn annotate(
         };
         let n = &nodes[i];
         let Some(parent) = n.parent else { continue };
+        if n.kind == "array_specifier" || text(n).starts_with('[') {
+            continue;
+        }
         if n.kind == "parameter_declaration" && (f.helper || stage(f) != "helper") {
             if let Some(j) = children[parent].iter().position(|&idx| idx == i) {
                 if let Some(p) = f.ports.get(j).filter(|p| p.role != "out") {
@@ -287,6 +356,30 @@ pub(super) fn annotate(
             }
             _ => None,
         };
+        let relaxed = || {
+            if !show || n.callee.is_some() || n.macro_invocation {
+                return None;
+            }
+            let name = args.first().map(|&a| text(&nodes[a])).unwrap_or_default();
+            let operands = match n.kind {
+                "function_call" if args.len() == 2 => &children[args[1]],
+                "function_call" => return None,
+                _ => args,
+            };
+            let known = operands
+                .iter()
+                .map(|&a| types(a))
+                .collect::<Option<Vec<_>>>()?;
+            loose(n.kind, operator(n, token), name, &known)
+        };
+        let guessed = inferred.is_none().then(relaxed).flatten();
+        let only_shown = guessed.is_some()
+            || args.iter().any(|&a| {
+                shown_only[a]
+                    || nodes[a].kind == "argument_list"
+                        && children[a].iter().any(|&b| shown_only[b])
+            });
+        let inferred = inferred.or(guessed);
         let required = || match (nodes[parent].kind, children[parent].as_slice()) {
             ("return_statement", [value]) if *value == i => f.output.as_deref().and_then(ty),
             ("declarator", [declared, _, value]) if *value == i => {
@@ -299,30 +392,31 @@ pub(super) fn annotate(
         };
         let parent_kind = nodes[parent].kind;
         let boundary = parent_kind == "return_statement" && stage(f) != "helper" && ty == "vec4";
-        let input = match parent_kind {
-            "assignment_expression" => children[parent].last() == Some(&i),
-            "declarator" => children[parent].last() == Some(&i) && children[parent].len() == 3,
-            "argument_list" => nodes[parent].parent.is_some_and(|p| {
-                nodes[p].builtin.is_some()
-                    || nodes[p].callee.is_some_and(|idx| {
-                        let def = nodes[idx].function.as_ref().unwrap();
-                        def.helper
-                            && idx < owner
-                            && children[parent]
-                                .iter()
-                                .position(|&j| j == i)
-                                .and_then(|j| def.ports.get(j))
-                                .is_some_and(|port| {
-                                    port.role != "out" && self::ty(&port.ty) == Some(ty)
-                                })
-                    })
-            }),
-            "return_statement" => f.output.as_deref().and_then(self::ty) == Some(ty),
-            "binary_expression" | "parenthesized_expression" => true,
-            _ => false,
-        } && (n.callee.is_none()
-            || !n.results.is_empty()
-            || super::recipes::pure_call(nodes, n))
+        shown_only[i] = only_shown;
+        let input = !only_shown
+            && match parent_kind {
+                "assignment_expression" => children[parent].last() == Some(&i),
+                "declarator" => children[parent].last() == Some(&i) && children[parent].len() == 3,
+                "argument_list" => nodes[parent].parent.is_some_and(|p| {
+                    nodes[p].builtin.is_some()
+                        || nodes[p].callee.is_some_and(|idx| {
+                            let def = nodes[idx].function.as_ref().unwrap();
+                            def.helper
+                                && idx < owner
+                                && children[parent]
+                                    .iter()
+                                    .position(|&j| j == i)
+                                    .and_then(|j| def.ports.get(j))
+                                    .is_some_and(|port| {
+                                        port.role != "out" && self::ty(&port.ty) == Some(ty)
+                                    })
+                        })
+                }),
+                "return_statement" => f.output.as_deref().and_then(self::ty) == Some(ty),
+                "binary_expression" | "parenthesized_expression" => true,
+                _ => false,
+            }
+            && (n.callee.is_none() || !n.results.is_empty() || super::recipes::pure_call(nodes, n))
             && !token.contains("/*")
             && !token.contains("//")
             && !source[statement..].starts_with("const ");
@@ -339,7 +433,8 @@ pub(super) fn annotate(
             binding,
             local: match children[parent].as_slice() {
                 [decl, name, init]
-                    if parent_kind == "declarator"
+                    if !only_shown
+                        && parent_kind == "declarator"
                         && *init == i
                         && nodes[*name].kind == "identifier"
                         && self::ty(text(&nodes[*decl])) == Some(ty)

@@ -66,6 +66,7 @@ class PreviewRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.buffer = gl.createBuffer();
     this.indexes = gl.createBuffer();
+    this.blanks = new Map();
     this.white = this.texture({ width: 1, height: 1, white: true }, "linear", "clamp");
   }
 
@@ -150,10 +151,39 @@ class PreviewRenderer {
     const count = gl.getProgramParameter(entry.program, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < count; i++) {
       const info = gl.getActiveUniform(entry.program, i);
-      entry.uniforms.set(info.name.replace(/\[0\]$/, ""), { location: gl.getUniformLocation(entry.program, info.name), type: info.type });
+      entry.uniforms.set(info.name.replace(/\[0\]$/, ""), {
+        location: gl.getUniformLocation(entry.program, info.name), type: info.type, size: info.size,
+      });
     }
     entry.time = entry.uniforms.has("time");
     return true;
+  }
+
+  // White textures for images the game has not sent, as LÖVE binds them.
+  // `type` is a sampler's active uniform type; other types have none.
+  blank(type) {
+    const gl = this.gl;
+    if (type === gl.SAMPLER_2D) return { target: gl.TEXTURE_2D, texture: this.white };
+    const target = type === gl.SAMPLER_CUBE ? gl.TEXTURE_CUBE_MAP
+      : this.webgl2 && type === gl.SAMPLER_3D ? gl.TEXTURE_3D
+        : this.webgl2 && type === gl.SAMPLER_2D_ARRAY ? gl.TEXTURE_2D_ARRAY : undefined;
+    if (!target) return undefined;
+    let texture = this.blanks.get(target);
+    if (!texture) {
+      const pixel = new Uint8Array([255, 255, 255, 255]);
+      texture = gl.createTexture();
+      gl.bindTexture(target, texture);
+      if (target === gl.TEXTURE_CUBE_MAP) {
+        for (let face = 0; face < 6; face++) {
+          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        }
+      } else {
+        gl.texImage3D(target, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      }
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      this.blanks.set(target, texture);
+    }
+    return { target, texture };
   }
 
   release(entry) {
@@ -254,9 +284,11 @@ class PreviewRenderer {
     set("tuaProbeSite", l => gl.uniform1i(l, scene.site ?? -1));
 
     let unit = 0;
+    const bound = new Set();
     const bind = (name, source) => {
       const uniform = entry.uniforms.get(name);
-      if (!uniform) return;
+      if (!uniform || uniform.type !== gl.SAMPLER_2D) return;
+      bound.add(name);
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, source ? this.texture(source, scene.filter, scene.wrap) : this.white);
       gl.uniform1i(uniform.location, unit++);
@@ -272,6 +304,13 @@ class PreviewRenderer {
       if (!uniform || !values) continue;
       if (input.type === "int" || input.type === "bool") gl.uniform1i(uniform.location, values[0]);
       else gl[["uniform1fv", "uniform2fv", "uniform3fv", "uniform4fv"][values.length - 1]](uniform.location, values);
+    }
+    for (const [name, uniform] of entry.uniforms) {
+      const blank = !bound.has(name) && this.blank(uniform.type);
+      if (!blank) continue;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(blank.target, blank.texture);
+      gl.uniform1iv(uniform.location, new Int32Array(uniform.size).fill(unit++));
     }
     // Literals being edited, read from uniforms instead of constants.
     for (const [name, value] of scene.literals || []) set(name, l => gl.uniform1f(l, value));

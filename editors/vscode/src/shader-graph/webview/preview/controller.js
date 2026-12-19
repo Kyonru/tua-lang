@@ -27,7 +27,7 @@ function previewable(node, data, member = true) {
 
 function defaultScene() {
   return {
-    sprite: "square", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
+    sprite: "sample", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
     size: "fill", quad: undefined, mesh: "auto",
     tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", playing: false, speed: 1, time: 0,
   };
@@ -41,6 +41,23 @@ const meshCells = (mesh, vertex) => mesh === "auto" ? (vertex ? VERTEX_CELLS : 1
 
 function meshNote(cells) {
   return cells > 1 ? "Drawn as a " + cells + " × " + cells + " mesh. love.graphics.draw uses only a sprite's 4 corners." : "";
+}
+
+const STOPPED = "The GPU was reset while this preview was open. Edit the shader or select Refresh now to try again.";
+
+// The compiler's first complaint, as "line 12: …" for the author's file.
+function firstProblem(log) {
+  const found = /ERROR:\s*\d+:(\d+):\s*([^\n]+)/.exec(log);
+  if (found) return "line " + found[1] + ": " + found[2].trim();
+  return log.replace(/^(Vertex|Pixel) preview: /, "").split("\n")[0];
+}
+
+// Whether every pixel has the same color, within rounding.
+function oneColor(bytes) {
+  for (let i = 4; i < bytes.length; i++) {
+    if (Math.abs(bytes[i] - bytes[i & 3]) > 1) return false;
+  }
+  return true;
 }
 
 function createPreviews({ document, graph, send }) {
@@ -63,7 +80,7 @@ function createPreviews({ document, graph, send }) {
   // WebGL 1 gives GLSL 1.00 shaders derivatives, but it repeats only images
   // with power-of-two sides. WebGL 2 repeats any image.
   function apiFor(probe) {
-    if (probe.language === "glsl3") return "webgl2";
+    if (probe.language === "glsl3" || probe.mobile) return "webgl2";
     const repeats = scene.wrap !== "clamp" && [spriteImage(), ...Object.values(scene.images || {})]
       .some(image => image && !(powerOfTwo(image.width) && powerOfTwo(image.height)));
     return repeats && !/\b(dFdx|dFdy|fwidth)\b/.test(probe.pixel) ? "webgl2" : "webgl";
@@ -73,7 +90,14 @@ function createPreviews({ document, graph, send }) {
     let renderer = renderers.get(api);
     if (!renderer) {
       renderer = new PreviewRenderer(document, api);
-      renderer.onChange(() => schedule());
+      renderer.onChange(() => {
+        // A shader that resets the GPU would do it again on the next draw.
+        // Wait for an edit or Refresh.
+        for (const item of [probe, tuning?.probe, held?.probe]) {
+          if (renderer.lost && item?.renderer === renderer && item.entry) item.error = STOPPED;
+        }
+        schedule();
+      });
       renderers.set(api, renderer);
     }
     return renderer;
@@ -142,7 +166,7 @@ function createPreviews({ document, graph, send }) {
       const next = item?.probe;
       if (!next?.entry || next.documentVersion !== version || item.key !== wanted) continue;
       if (!next.literals.some(literal => item.values.has(literal.node))) continue;
-      if (!next.renderer.settle(next.entry)) {
+      if (!ready(next)) {
         compiling = true;
         continue;
       }
@@ -157,7 +181,15 @@ function createPreviews({ document, graph, send }) {
   let wire = [];
   // With live updates off, edits keep the last probe until Refresh.
   let live = true;
+  // The document is incomplete, so no new probe can come.
+  let broken = false;
+  function incomplete() {
+    broken = true;
+    schedule();
+  }
+
   function sync(documentVersion, ids) {
+    broken = false;
     cards = new Set(ids);
     const all = new Set([...ids, ...wire]);
     if (panel?.visible && panel.target?.id && !panel.target.final) all.add(panel.target.id);
@@ -187,7 +219,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   function refresh() {
-    if (!sent && (!probe || probe.documentVersion !== version || probe.key !== wanted)) request();
+    if (!sent && (!probe || probe.error === STOPPED || probe.documentVersion !== version || probe.key !== wanted)) request();
     schedule();
   }
 
@@ -229,6 +261,7 @@ function createPreviews({ document, graph, send }) {
   function build(probe) {
     if (!probe) return;
     probe.entry = undefined;
+    probe.mobile = undefined;
     probe.error = probe.serverError;
     if (probe.error || !probe.pixel) {
       probe.error ||= "This shader has no preview program.";
@@ -245,6 +278,29 @@ function createPreviews({ document, graph, send }) {
     } catch (error) {
       probe.error = error.message || "The preview program could not be built.";
     }
+  }
+
+  // Whether a probe's program finished compiling. Shaders that only desktop
+  // LÖVE accepts fail as GLES, and continue with their desktop program.
+  // `mobile` then says why the shader won't compile on mobile or web.
+  function ready(probe) {
+    if (!probe.entry || !probe.renderer.settle(probe.entry)) return !probe.entry;
+    if (!probe.entry.error || !probe.desktop || probe.mobile || probe.renderer.unavailable) return true;
+    const strict = probe.entry;
+    probe.mobile = firstProblem(strict.error);
+    try {
+      const renderer = ensureRenderer("webgl2");
+      const entry = renderer.program({
+        language: "glsl3",
+        pixel: withDefines(probe.desktop.pixel, defines),
+        vertex: withDefines(probe.desktop.vertex, defines),
+      });
+      Object.assign(probe, { api: "webgl2", renderer, entry });
+    } catch {
+      // No WebGL 2: the GLES error stays.
+      return true;
+    }
+    return probe.renderer.settle(probe.entry);
   }
 
   function setDefines(names) {
@@ -323,12 +379,12 @@ function createPreviews({ document, graph, send }) {
 
   // What a target shows: a selector, or a reason it cannot be shown yet.
   function resolve(target, probe) {
-    if (!probe) return { waiting: "Updating…" };
+    if (!probe) return broken ? { reason: "Incomplete GLSL. Finish the edit to see a preview." } : { waiting: "Updating…" };
     // Paused: keep showing the last probe, marked out of date.
     const stale = probe.documentVersion !== version;
-    if (stale && live) return { waiting: "Updating…" };
+    if (stale && live && !broken) return { waiting: "Updating…" };
     // A program still compiling keeps the last image, labeled Updating.
-    if (probe.entry?.pending && !probe.renderer.settle(probe.entry)) {
+    if (!ready(probe)) {
       compiling = true;
       return { waiting: "Updating…" };
     }
@@ -339,14 +395,15 @@ function createPreviews({ document, graph, send }) {
       if (target.final === "vertex" && !probe.entry.uniforms.has("tuaProbeStage")) {
         return { reason: "This shader defines position() more than once. Choose one configuration in GLSL." };
       }
-      return { selector: { index: -1 }, stale };
+      return { selector: { index: -1 }, stale: stale || broken };
     }
     const selector = probe.selectors.get(target.id);
-    if (selector?.helper) return { selector: { ...selector, site: callSite(selector.helper) }, stale };
+    if (selector?.helper) return { selector: { ...selector, site: callSite(selector.helper) }, stale: stale || broken };
+    if (!selector && broken) return { reason: "Incomplete GLSL. Finish the edit to see a preview." };
     if (!selector && stale) return { reason: "Live update is off. Refresh to preview this value." };
     if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
     const reason = !selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet.");
-    return reason ? { reason } : { selector, stale };
+    return reason ? { reason } : { selector, stale: stale || broken };
   }
 
   // Vertex values, the Vertex Position card and both ends of a stage wire draw
@@ -362,7 +419,7 @@ function createPreviews({ document, graph, send }) {
     const edge = vertex ? Math.round(size / 8) : 0;
     const placed = placement([image.width, image.height], scene.quad, scene.size, size - edge * 2);
     const longest = Math.max(placed.width, placed.height);
-    return {
+    const drawn = {
       ...placed, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
       mesh, margin: !vertex ? 0 : scene.size === "fill" ? edge : Math.round(longest / 6),
       stage: selector.stage === "vertex" ? 1 : 0, lines: target.final === "vertex",
@@ -374,6 +431,13 @@ function createPreviews({ document, graph, send }) {
       literals: edit && literals.map(literal => [literal.name, edit.values.get(literal.node) ?? literal.value]),
       inputs: (inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
     };
+    // A sample screen size is the size of this draw.
+    const whole = [drawn.width, drawn.height].map(side => side + drawn.margin * 2);
+    for (const input of drawn.inputs) {
+      const side = scene.screenInputs?.[input.name];
+      if (side) input.value = side === "xy" ? whole : whole[side === "x" ? 0 : 1];
+    }
+    return drawn;
   }
 
   // Paint one target into a 2D canvas of `css` pixels. Returns a status.
@@ -395,15 +459,19 @@ function createPreviews({ document, graph, send }) {
       const drawn = renderer.draw(program.entry, sceneFor(target, selector, size, edit));
       const scale = Math.min(size / drawn.width, size / drawn.height);
       renderer.copy(context, drawn, (size - drawn.width * scale) / 2, (size - drawn.height * scale) / 2, scale);
-      if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
+      if (stale) {
+        return broken ? { state: "stale", text: "Out of date", title: "The GLSL is incomplete. This is the last complete version." }
+          : { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
+      }
       const chosen = selector.helper && sitesFor(selector.helper).find(item => item.site === selector.site)?.label;
       const call = selector.helper ? chosen || "First call" : "";
       const note = meshNote(meshCells(scene.mesh, onMesh(target, selector)));
       return {
-        state: "ready", note,
+        state: "ready", note, mobile: program.mobile,
         text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
         title: [selector.helper ? "Captured inside the helper at " + (chosen ? chosen.toLowerCase() : "its first call per " + selector.stage)
-          : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note].filter(Boolean).join(". "),
+          : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note,
+          program.mobile ? "Won't compile on mobile or web, " + program.mobile : ""].filter(Boolean).join(". "),
         branch: selector.branch,
       };
     } catch (error) {
@@ -428,6 +496,38 @@ function createPreviews({ document, graph, send }) {
     text.textContent = status.text;
   }
 
+  // Tell the author when Pixel Color has one color everywhere. Reading pixels
+  // waits for the GPU, so check once after drawing settles.
+  let flat = false;
+  let flatTimer;
+  function checkFlat(status) {
+    clearTimeout(flatTimer);
+    if (status.state !== "ready" || scene.playing || tuning || !(panel.target?.final === true || !panel.target)) {
+      flat = false;
+      return;
+    }
+    flatTimer = setTimeout(() => {
+      if (!panel?.visible || scene.playing || tuning || document.visibilityState !== "visible") return;
+      const drawn = drawPanel();
+      const next = !!drawn && oneColor(drawn.renderer.pixels(drawn.size));
+      if (next === flat) return;
+      flat = next;
+      panel.onStatus({ ...status, flat });
+    }, 250);
+  }
+
+  // Draw the Preview tab's target offscreen, without a background.
+  function drawPanel() {
+    const target = panel.target || { final: true };
+    const edit = adjusted();
+    const program = edit?.probe || probe;
+    const { selector } = resolve(target, program);
+    if (!selector) return undefined;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const size = Math.round((panel.size || 256) * ratio);
+    return { renderer: program.renderer, size: program.renderer.draw(program.entry, sceneFor(target, selector, size, edit)) };
+  }
+
   // Set while a program compiles in parallel; draw polls again next frame.
   let compiling = false;
   function draw() {
@@ -446,7 +546,11 @@ function createPreviews({ document, graph, send }) {
       const target = { id, view, final: previewFinal === "vertex" ? "vertex" : previewFinal === "true" };
       label(holder, paint(canvas, target, view ? WIRE : THUMBNAIL, edit));
     }
-    if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256, edit));
+    if (panel?.visible && panel.canvas) {
+      const status = paint(panel.canvas, panel.target || { final: true }, panel.size || 256, edit);
+      checkFlat(status);
+      panel.onStatus({ ...status, flat });
+    }
     if (compiling) schedule();
     // A program that just finished may drive `time`.
     else if (scene.playing && !clock) animate();
@@ -470,7 +574,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, setWire, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
+    sync, incomplete, setWire, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
     sitesFor, callSite, setCallSite, openCall,
     // The sprite's size in pixels, as image:getDimensions() returns it.
     get spriteSize() { const image = spriteImage(); return [image.width, image.height]; },
@@ -480,16 +584,10 @@ function createPreviews({ document, graph, send }) {
     // Raw RGBA of the Preview tab's target, as a LÖVE Canvas would hold it:
     // no background, no browser color management. Base64 for postMessage.
     capture() {
-      if (!panel?.canvas) return undefined;
-      const target = panel.target || { final: true };
-      const edit = adjusted();
-      const program = edit?.probe || probe;
-      const { selector } = resolve(target, program);
-      if (!selector) return undefined;
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
-      const size = Math.round((panel.size || 256) * ratio);
-      const drawn = program.renderer.draw(program.entry, sceneFor(target, selector, size, edit));
-      const bytes = program.renderer.pixels(drawn);
+      const result = panel?.canvas && drawPanel();
+      if (!result) return undefined;
+      const drawn = result.size;
+      const bytes = result.renderer.pixels(drawn);
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return { width: drawn.width, height: drawn.height, data: btoa(binary) };
@@ -497,4 +595,4 @@ function createPreviews({ document, graph, send }) {
   };
 }
 
-module.exports = { createPreviews, previewable, defaultScene, meshCells, meshNote, THUMBNAIL };
+module.exports = { createPreviews, previewable, defaultScene, firstProblem, oneColor, meshCells, meshNote, THUMBNAIL };

@@ -771,6 +771,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending && !controls.sourceWires, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   if (!controls.incomplete && !controls.truncated) previews.sync(controls.documentVersion, previewIds);
+  else if (controls.incomplete) previews.incomplete();
   previewPanel.layout(controls.layout?.testSets);
   previewPanel.source(controls.sourceText);
   restoredView = undefined;

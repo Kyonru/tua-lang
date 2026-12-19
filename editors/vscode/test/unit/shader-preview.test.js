@@ -47,6 +47,8 @@ test("sprites are LÖVE draw() quads with texcoords, white vertex colors and qua
   const quad = state.sprite(32, 16);
   assert.equal(quad.length, 4 * 12);
   assert.deepEqual([...quad.slice(0, 12)], [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1]);
+  // LÖVE's Quad goes down the left side first, as gl_VertexID shows.
+  assert.deepEqual([...quad.slice(12, 16)], [0, 16, 0, 1]);
   assert.deepEqual([...quad.slice(36, 40)], [32, 16, 0, 1]);
   const region = state.sprite(8, 8, [0.5, 0, 0.5, 0.25]);
   assert.deepEqual([...region.slice(4, 6)], [0.5, 0]);
@@ -151,7 +153,7 @@ test("preview visibility is cleaned layout-only state", () => {
 const { resolveInputs, luaCalls, uniqueName, fits } = require("../../src/shader-graph/webview/preview/test-sets");
 const { cleanTestSets } = require("../../src/shader-graph/preview-layout");
 
-test("runtime inputs come from the set, then a literal send, then zero", () => {
+test("runtime inputs come from the set, then a literal send, the default, then a sample", () => {
   const inputs = [
     { name: "time", type: "float" },
     { name: "center", type: "vec2" },
@@ -170,13 +172,40 @@ test("runtime inputs come from the set, then a literal send, then zero", () => {
     ["time", 2, "set"],
     ["center", [0.25, 0.75], "code"],
     ["tint", [1, 0.5, 0], "code"],
-    ["on", false, "dynamic"],
+    ["on", true, "dynamic"],
   ]);
   assert.equal(resolved[1].origin.text, "From main.luau:5");
   assert.match(resolveInputs(inputs.slice(0, 1), {}, [])[0].origin.text, /LÖVE reads 0/);
   // A set value of the wrong shape falls back instead of breaking the draw.
-  assert.equal(resolveInputs(inputs.slice(1, 2), { values: { center: 1 } }, [])[0].origin.kind, "default");
+  assert.equal(resolveInputs(inputs.slice(1, 2), { values: { center: 1 } }, [])[0].origin.kind, "sample");
+  const defaults = resolveInputs([
+    { name: "strength", type: "float", default: [2] },
+    { name: "shift", type: "vec2", default: [1, -1] },
+    { name: "flip", type: "bool", default: [0] },
+  ], {}, []);
+  assert.deepEqual(defaults.map(input => [input.value, input.origin.text]), [
+    [2, "Default in the shader"], [[1, -1], "Default in the shader"], [false, "Default in the shader"],
+  ]);
   assert(fits("vec3", [1, 2, 3, 4], true) && !fits("vec3", [1, 2, 3, 4]));
+});
+
+test("samples follow an input's name and the sizes it describes", () => {
+  const sizes = { sprite: [64, 32], screen: [256, 128] };
+  const values = list => resolveInputs(list.map(([type, name]) => ({ type, name })), {}, [], sizes).map(input => [input.value, input.screen]);
+  assert.deepEqual(values([["vec2", "textureSize"], ["vec2", "screenSize"], ["vec2", "resolution"], ["float", "width"], ["float", "screen_height"]]), [
+    [[64, 32], undefined], [[256, 128], "xy"], [[256, 128], "xy"], [256, "x"], [128, "y"],
+  ]);
+  assert.deepEqual(values([["float", "time"], ["float", "amount"], ["int", "steps"], ["bool", "on"], ["vec4", "tint"], ["vec2", "center"]]).map(([value]) => value),
+    [1, 0.6, 3, true, [1, 0.55, 0.15, 1], [0.4, 0.6]]);
+});
+
+test("a preview reports one color and the strict compiler's first problem", () => {
+  const { oneColor, firstProblem, defaultScene } = require("../../src/shader-graph/webview/preview/controller");
+  assert.equal(defaultScene().sprite, "sample");
+  assert(oneColor([10, 20, 30, 255, 11, 20, 30, 255]));
+  assert(!oneColor([10, 20, 30, 255, 10, 20, 34, 255]));
+  assert.equal(firstProblem("Pixel preview: ERROR: 1:12: '*' : wrong operand types\nERROR: 1:14: again"), "line 12: '*' : wrong operand types");
+  assert.equal(firstProblem("Preview link: too many varyings"), "Preview link: too many varyings");
 });
 
 test("Copy as Lua writes shader:send calls a game can paste", () => {

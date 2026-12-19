@@ -18,7 +18,9 @@ release it. Releasing writes the value to GLSL exactly as today.
 
 M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
-feature. Work in this order:
+feature. M14I–M14L hold those fixes. After them, 251 of the 255 shaders that
+LÖVE compiles draw, up from 143, and 240 match LÖVE, up from 134. Their open
+items and M14H remain. The order was:
 
 1. [M14I · Useful first picture](#m14i--useful-first-picture). Most shaders that
    draw correctly look blank with the default scene.
@@ -616,107 +618,104 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 Opening any shader should show what it does before the author changes a setting.
 
-- [ ] Add a **Sample picture** sprite and make it the default. Draw it in
-  `preview/sprites.js` like the other built-in sprites: several hues, a
+- [x] **Sample picture** is a built-in sprite and the default: several hues, a
   light-to-dark ramp, sharp edges, fine detail, and transparent and partly
   transparent areas. **Square** stays in the Sprite menu. Unsent `Image` inputs
   stay white, as in LÖVE.
-- [ ] Choose each input's starting value in this order, and name the source
-  beside the field:
-  1. the active test set;
-  2. a literal `shader:send` in game code;
-  3. the default in the shader, once M14K reads it;
-  4. a sample value, labeled **Sample · LÖVE reads 0 until sent**.
-- [ ] Pick sample values in `preview/test-sets.js` from the type and name. A
-  code site whose value is not a literal also gets a sample and keeps its link.
+- [x] Each input starts from the active test set, then a literal `shader:send`,
+  then the shader's default, then a sample labeled **Sample · LÖVE reads 0 until
+  sent**. The field names its source.
+- [x] `preview/test-sets.js` picks samples from the type and name. A code site
+  whose value is not a literal also gets a sample and keeps its link.
 
   | Input | Sample |
   | --- | --- |
   | Image or texture size | The sprite's size in pixels |
-  | Screen, canvas or resolution size | The preview's size in pixels |
+  | Screen, canvas or resolution size | The size of each preview in pixels |
   | `time` | 1 until **Play** runs the clock |
   | A color, by the existing name rule | Orange, alpha 1 |
   | Other `float` | 0.6 |
   | Other `vec2`, `vec3`, `vec4` | Different values between 0 and 1 |
   | `int`, `bool` | 3, true |
 
-- [ ] Add **Reset to zero**, which stores zeros in the active test set, so the
-  unsent LÖVE result is one click away. **Copy as Lua** copies the values shown,
-  samples included.
-- [ ] Explain a flat result in the Preview tab: "One color everywhere. Try
-  another sprite or change the inputs." Check the pixels once after a redraw
+- [x] **Reset to zero** stores zeros in the active test set. **Copy as Lua**
+  copies the values shown, samples included.
+- [x] The Preview tab explains a flat Pixel Color: "One color everywhere. Try
+  another sprite or change the inputs." It reads the pixels once after drawing
   settles, never during playback or a drag, and never for thumbnails.
-- [ ] Update **Test runtime inputs** and the default sprite in the
-  [workspace guide](../shader-graph/workspace.md).
+- [x] Cards use literal `shader:send` values before the Preview tab opens.
 
-**Done when** at least 130 of the 143 shaders draw more than one color with no
-setting changed, the fidelity gates still pass, and typing medians on the
-1,000-node fixture are unchanged. The rest, such as 3D, skinning and light-data
-shaders, need inputs that a sprite cannot supply and should show the flat-result
-message.
+**Result.** 120 of the 143 shaders that drew before show more than one color
+with no setting changed, up from 12, and 198 of all 251 that draw now. The goal
+was 130. Ten of the remaining 23 are one family of card shaders that need a
+sprite-atlas layout and a hover position. The others are mostly 3D, skinning,
+shadow and light-data shaders. Sample rules for one family would not help other
+authors, so these show the one-color message instead.
 
 ### M14J · Wrong or stale results
 
-- [ ] Treat `sampler2D` as `Image` in types, the `effect()` signature and
-  inputs (`sockets.rs`, `probe.rs`, `controls.rs`). Today 9 shaders are told to
-  add the `effect()` they already have. In 4 more, an unsent `sampler2D` shows
-  the sprite instead of white. Edits must keep the spelling the author used.
-- [ ] Give unsent `CubeImage`, `ArrayImage` and `VolumeImage` inputs a white
-  texture, as LÖVE does, or say that they cannot be previewed.
-- [ ] Clear the old image and message when the new text is incomplete. In 5
-  trial cases, the Preview tab kept the previous shader's result.
-- [ ] Show errors where the image would be. The message now sits below an empty
-  square and can be out of view.
-- [ ] Fix inner values that break a working shader. One fails
-  when `effect()` names its image `texture` under `glsl3`. Another fails to
-  link because showing an input that only `position()` uses adds a pixel read
-  with another precision.
-- [ ] Find why one noise shader took over 40 s with about 150 values
-  requested on its first run, but not on a repeat. If compiling is the cause,
+- [x] `sampler2D` counts as `Image` in types, the `effect()` signature and
+  inputs. Precision words in the signatures of `effect()` and `position()` are
+  accepted too. Edits keep the author's spelling.
+- [x] Unsent `sampler2D`, `CubeImage`, `ArrayImage` and `VolumeImage` inputs
+  are white, as in LÖVE.
+- [x] While GLSL is incomplete, the last picture stays, dimmed and labeled "Out
+  of date". Clearing it, as first planned, would blank every preview during
+  ordinary typing.
+- [x] Errors take the place of the image.
+- [x] Inner values no longer break a working shader: not with an image named
+  `texture`, an input only `position()` reads, an array declared without a
+  value, or a helper that returns nothing or an array under `glsl3`.
+- [ ] One noise shader took over 40 s with about 150 values requested, on its
+  first run only. A driver's first compile is the likely cause. Measure it, then
   limit the values in one program or split them.
-- [ ] Use LÖVE's vertex order for a sprite, so `gl_VertexID` matches. Record
-  the one noise mismatch as driver-dependent if it has the same cause as
-  `color-tiles.glsl`.
+- [x] Sprites use LÖVE's vertex order, so `gl_VertexID` matches.
 
-**Done when** each case has a regression test, and every remaining mismatch with
-LÖVE has a recorded reason.
+**Result.** 11 drawn shaders differ from LÖVE. Their GLSL has no defined result
+or no valid input here. Three divide by a size of zero, two read past the end of
+an array and two read a variable before setting it. Three use hash noise that
+depends on the driver, as `color-tiles.glsl` does. One needs an `ArrayImage` as
+its sprite, which LÖVE refuses to draw.
 
 ### M14K · Desktop LÖVE GLSL
 
-The core writes these changes into the probe source only, on the same line, so
-error lines still match the file.
+Desktop LÖVE compiles older shaders as GLSL 3.30, and its own GLES 3 header has
+the same mode (`LOVE_GLSL1_ON_GLSL3`). The probe returns a second, desktop
+program built with that header. The editor compiles the GLES program first and
+uses the desktop one only when GLES fails, so shaders that already worked are
+unchanged. The header covers runtime loop limits, arrays, changing indexes, the
+`f` suffix and an image named `texture`. The rest is adapted in the probe source
+only, on the same line:
 
-- [ ] Convert whole numbers where GLSL needs a decimal: `x * 2` becomes
-  `x * 2.0`, and an `int` expression becomes `float(n)`. Use the types the graph
-  already resolves. Leave an expression alone when its type is unknown.
-- [ ] Read defaults such as `extern float strength = 2.0;`. Remove the default
-  from the probe and use it as the input's starting value. Defaults in the trial
-  are numbers or vectors of numbers; refuse anything else with a reason. Check
-  in stock LÖVE that an unsent extern keeps its default.
-- [ ] Drop the `f` suffix from numbers such as `1.0f`.
-- [ ] Use GLSL ES 3.00 only for shaders that need runtime loop limits, array
-  initializers or changing array indexes. Rename an image parameter called
-  `texture` in that copy, since the name hides the built-in function.
-- [ ] Return each adaptation from the probe with its line and reason. The
-  Preview tab shows one note, for example "Won't compile on mobile or web: line
-  12 uses a whole number as a decimal." It is information, not an error.
-- [ ] Keep the compiler's message when adapting is not enough, without repeated
-  lines.
+- [x] Whole numbers become floats where GLSL 3.30 converts them: `x * 2` is
+  `x * 2.0`, and an `int` expression is `float(n)`. This covers operators,
+  assignments, returns, arguments, built-ins and macro bodies. An expression
+  whose type is unknown is left alone.
+- [x] Number and vector defaults leave the probe and become the input's
+  starting value. Stock LÖVE keeps the default of an unsent extern, and the
+  trial matches it.
+- [x] A loop without a fixed end stops after 20,000 steps. Without this, an
+  input of zero reset the GPU and spoiled every later drawing.
+- [x] After a GPU reset, the preview waits for an edit or **Refresh now**.
+- [x] The Preview tab shows the GLES compiler's first complaint as a note:
+  "Won't compile on mobile or web, line 12: …".
+- [x] Values such as `x * 2` have a type and a preview. Their sockets stay
+  read-only, so no new connection becomes possible.
 
-**Done when** at least 42 of the 84 shaders draw (31 with only number problems
-and 11 with only defaults), every one matches stock LÖVE, the GLSL bytes are
-unchanged, and shaders that already compile produce the same probe as before.
+**Result.** All 84 shaders that did not compile now draw, and 77 match LÖVE.
+GLSL bytes are unchanged.
 
 ### M14L · More shader forms
 
-- [ ] Preview `void effect()` by showing what it writes to `love_PixelColor`.
-  With several canvases, show `love_Canvases[0]` first and let the author choose
-  another.
-- [ ] Preview shaders with only `position()` through LÖVE's default pixel stage.
-  Say when a custom vertex attribute has no data in a sprite.
-
-**Done when** the 12 `void effect()` and 7 `position()` shaders each draw or
-explain what is missing.
+- [x] `void effect()` previews what it writes to `love_PixelColor`, or to
+  `love_Canvases[0]`.
+- [ ] Let the author choose another canvas.
+- [x] Shaders with only `position()` draw through LÖVE's default pixel stage.
+- [ ] Say when a custom vertex attribute has no data in a sprite.
+- [ ] Preview shaders that declare `attribute` or assign a `varying` outside
+  `#ifdef VERTEX`. LÖVE accepts them because its driver drops unused code. This
+  is most of the four shaders that still do not draw; the other starts global
+  variables from a uniform.
 
 ### M14H · Qualify
 

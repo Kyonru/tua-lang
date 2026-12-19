@@ -64,7 +64,8 @@ pub(super) fn readable(source: &str) -> bool {
     })
 }
 
-/// Types of macros that always stand for one numeric literal, such as PI.
+/// Types of macros that always stand for the same number, such as PI or
+/// `(2.0 * 3.14)`.
 pub(super) fn constants(source: &str) -> BTreeMap<&str, &'static str> {
     let mut types = BTreeMap::new();
     for (directive, text) in directives(source) {
@@ -84,7 +85,8 @@ pub(super) fn constants(source: &str) -> BTreeMap<&str, &'static str> {
             .ends_with(|c: char| c.is_ascii_digit() || c == '.')
             .then(|| digits.parse::<f64>().ok())
             .flatten()
-            .and_then(|_| super::wires::scalar(value));
+            .and_then(|_| super::wires::scalar(value))
+            .or_else(|| arithmetic(body));
         types
             .entry(name)
             .and_modify(|known| {
@@ -98,6 +100,27 @@ pub(super) fn constants(source: &str) -> BTreeMap<&str, &'static str> {
         .into_iter()
         .filter_map(|(name, ty)| Some((name, ty?)))
         .collect()
+}
+
+/// The type of a parenthesized calculation with numbers only.
+fn arithmetic(body: &str) -> Option<&'static str> {
+    let inner = body.strip_prefix('(')?.strip_suffix(')')?;
+    let mut types = inner
+        .split(['+', '-', '*', '/', '(', ')'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            part.trim_end_matches(['f', 'F'])
+                .parse::<f64>()
+                .ok()
+                .and_then(|_| super::wires::scalar(part))
+        });
+    let first = types.next()??;
+    types.try_fold(first, |known, ty| match (known, ty?) {
+        ("int", "int") => Some("int"),
+        ("int" | "float", "int" | "float") => Some("float"),
+        _ => None,
+    })
 }
 
 /// Macros whose expansion assigns a value, directly or through another macro.

@@ -61,34 +61,36 @@ function multiply(a, b) {
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 // love.graphics.draw(image, x, y, 0, sx, sy) of a full image or one quad.
-// Each vertex: VertexPosition (xyzw), VertexTexCoord (stpq), VertexColor (rgba).
+// LÖVE's Quad orders them down the left side, then down the right, which
+// gl_VertexID shows. Each vertex: VertexPosition (xyzw), VertexTexCoord (stpq), VertexColor (rgba).
 function sprite(width, height, region = [0, 0, 1, 1]) {
   const [u, v, uw, vh] = region;
   const vertex = (x, y, s, t) => [x, y, 0, 1, s, t, 0, 0, 1, 1, 1, 1];
   return new Float32Array([
     ...vertex(0, 0, u, v),
-    ...vertex(width, 0, u + uw, v),
     ...vertex(0, height, u, v + vh),
+    ...vertex(width, 0, u + uw, v),
     ...vertex(width, height, u + uw, v + vh),
   ]);
 }
 
-// The same rectangle as a love.graphics.newMesh of n x n cells, row by row.
+// The same rectangle as a love.graphics.newMesh of n x n cells, column by
+// column.
 // One cell has the sprite's vertices. Triangles split each cell along the
 // sprite's diagonal. At most eight cells a side get lines, to stay readable.
 function grid(width, height, region = [0, 0, 1, 1], n = 1) {
   const [u, v, uw, vh] = region;
   const vertices = [], triangles = [], lines = [];
-  const at = (x, y) => y * (n + 1) + x;
+  const at = (x, y) => x * (n + 1) + y;
   const step = Math.max(1, Math.ceil(n / 8));
   const ruled = i => i % step === 0 || i === n;
-  for (let y = 0; y <= n; y++) {
-    for (let x = 0; x <= n; x++) {
+  for (let x = 0; x <= n; x++) {
+    for (let y = 0; y <= n; y++) {
       const s = x / n, t = y / n;
       vertices.push(width * s, height * t, 0, 1, u + uw * s, v + vh * t, 0, 0, 1, 1, 1, 1);
       if (x < n && ruled(y)) lines.push(at(x, y), at(x + 1, y));
       if (y < n && ruled(x)) lines.push(at(x, y), at(x, y + 1));
-      if (x < n && y < n) triangles.push(at(x, y), at(x + 1, y), at(x, y + 1), at(x, y + 1), at(x + 1, y), at(x + 1, y + 1));
+      if (x < n && y < n) triangles.push(at(x, y), at(x, y + 1), at(x + 1, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1));
     }
   }
   return { vertices: new Float32Array(vertices), triangles: new Uint16Array(triangles), lines: new Uint16Array(lines) };

@@ -87,8 +87,10 @@ default. Open the helper from a call's card to see that call instead, or
 choose a **Call site** in the Preview tab; cards and the tab show the same
 call.
 
-Previews use the LÖVE 11.5 GLES program, drawn with WebGL on a white square
-sprite by default. They leave GLSL, undo history and the saved file unchanged.
+Previews use the LÖVE 11.5 GLES program, drawn with WebGL on a sample picture
+by default. The picture has several hues, a black to white ramp, sharp edges,
+fine detail and transparent areas, so most effects are visible right away.
+Choose **Square** under **Scene → Sprite** for plain white. Previews leave GLSL, undo history and the saved file unchanged.
 The optional layout file remembers which cards display previews.
 
 ### See what the vertex stage does
@@ -184,12 +186,47 @@ the sprite and to `Image` inputs. VS Code cannot repeat an image whose sides
 are not powers of two when the shader also uses `dFdx`, `dFdy` or `fwidth`;
 the preview says so instead of drawing a wrong result.
 
+### Shaders that only run on desktop
+
+Desktop LÖVE accepts GLSL that phones and browsers reject, such as `x * 2`
+with a `float`, `extern number strength = 2.0;` or a loop that ends at an
+input. The preview draws these shaders the way desktop LÖVE does and adds a
+note such as "Won't compile on mobile or web, line 12: …". Write `x * 2.0`,
+send the default from Lua or give the loop a fixed limit if your game targets
+those platforms.
+
+In a preview of such a shader, a loop without a fixed end stops after 20,000
+steps, so an input cannot freeze the editor. The running game has no such limit.
+
+### Preview void effect() and position() alone
+
+`void effect()` previews the color it writes to `love_PixelColor`, or to
+`love_Canvases[0]` when it writes several canvases. A shader with only
+`position()` draws the sprite with LÖVE's default pixel stage.
+
+### Messages in the Preview tab
+
+| Message | Meaning |
+| --- | --- |
+| One color everywhere | The shader draws, but every pixel is the same. Try another sprite or change the inputs. Shaders for 3D models or sprite atlases often need data that only the game has. |
+| Out of date | The GLSL is incomplete, or **Live update** is off. The picture shows the last complete version. |
+| The GPU was reset | Drawing took too long. Edit the shader or choose **Refresh now** to try again. |
+
 ### Test runtime inputs
 
 The **Runtime inputs** section lets you simulate each extern or uniform
-as the game would send it. Values start from a compatible literal
-`shader:send` in game code when available, otherwise from zero (or a white
-image for an unsent Image). Each input shows where its value came from.
+as the game would send it. Each input starts from the first of these and
+shows which one it used:
+
+1. The active test set.
+2. A literal `shader:send` in game code.
+3. The default in the shader, as in `extern number strength = 2.0;`.
+4. A sample value. Sizes use the sprite's or the preview's size, `time` is 1,
+   colors are orange, and other numbers lie between 0 and 1.
+
+LÖVE reads 0 for an input until your game sends it, so a sample can look
+different from the running game. Choose **Reset to zero** to see what LÖVE
+draws before any `shader:send`. An unsent Image is white, as in LÖVE.
 Color inputs sent through `sendColor` or named like tint or color also
 get a swatch.
 
@@ -197,7 +234,8 @@ get a swatch.
 2. Change numbers, colors or Image bindings. Choose a project image for
    a texture uniform. Missing images fall back to white and show a warning.
 3. Switch between test sets to compare your results.
-4. Choose **Copy as Lua** to copy `shader:send` calls for the current values.
+4. Choose **Copy as Lua** to copy `shader:send` calls for the values shown,
+   samples included.
    The copied code loads chosen images with `love.graphics.newImage`.
 
 Test sets are stored in the optional `.tuashader` layout. Game builds and

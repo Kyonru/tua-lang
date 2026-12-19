@@ -50,7 +50,11 @@ impl Parameter {
             [ty, name] | ["in", ty, name] => (
                 *ty,
                 *name,
-                if *ty == "Image" { "texture" } else { "input" },
+                if matches!(*ty, "Image" | "sampler2D") {
+                    "texture"
+                } else {
+                    "input"
+                },
                 "",
             ),
             ["out", ty, name] => (*ty, *name, "out", ""),
@@ -79,7 +83,9 @@ impl Parameter {
     pub(super) fn valid(&self) -> bool {
         match self.role.as_str() {
             "out" | "input" => value_type(&self.ty) && self.default.is_empty(),
-            "texture" => self.ty == "Image" && self.default.is_empty(),
+            "texture" => {
+                matches!(self.ty.as_str(), "Image" | "sampler2D") && self.default.is_empty()
+            }
             "control" => literal(&self.ty, &self.default),
             _ => false,
         }

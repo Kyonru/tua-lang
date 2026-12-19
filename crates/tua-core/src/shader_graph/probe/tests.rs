@@ -5,6 +5,15 @@ const WAVE: &str = include_str!("../../../../../examples/features/src/assets/wav
 const STAGE_LINK: &str =
     include_str!("../../../../../examples/features/src/assets/stage-link.glsl");
 
+/// A folder of its own for each run: tests run side by side, and LÖVE waits on
+/// its error screen forever when its game folder disappears.
+fn run_dir(kind: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("tua-probe-{kind}-{}-{run}", std::process::id()))
+}
+
 fn all(source: &str) -> (ShaderGraph, Probe) {
     let graph = shader_graph(source, None).unwrap();
     let probe = probe(source, &graph, &ProbeOptions::default()).unwrap();
@@ -64,9 +73,7 @@ fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
         local.index
     )));
     let texture = selector(&graph, &probe, WAVE, "Image texture").unwrap();
-    assert!(probe
-        .source
-        .contains("return tuaProbe_show(Texel(texture, VaryingTexCoord.st));"));
+    assert!(probe.source.contains("return tuaProbe_show(texture);"));
     assert_eq!(texture.ty, "Image");
     // The write target of `uv.x +=` is not a value to preview.
     assert!(selector(&graph, &probe, WAVE, "uv.x").is_none());
@@ -221,12 +228,12 @@ fn several_position_functions_explain_why() {
 #[test]
 fn shaders_without_a_previewable_effect_explain_why() {
     let reserved = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s) { float tuaProbeX = 1.0; return vec4(tuaProbeX); }";
-    let custom = "void effect() { love_Canvases[0] = vec4(1.0); }";
-    let vertex_only = "vec4 position(mat4 m, vec4 p) { return m * p; }";
+    let helpers = "float half(float x) { return x * 0.5; }";
+    let wrong = "vec4 effect(vec4 color, vec2 uv) { return color; }";
     for (source, reason) in [
         (reserved, RESERVED),
-        (custom, CUSTOM_EFFECT),
-        (vertex_only, NO_PIXEL),
+        (helpers, NO_PIXEL),
+        (wrong, SIGNATURE),
     ] {
         let graph = shader_graph(source, None).unwrap();
         assert_eq!(
@@ -316,14 +323,18 @@ fn every_example_shader_produces_a_probe_or_a_reason() {
 fn example_probes_compile_as_gles_units() {
     use std::{env, fs, process::Command};
     let glslang = env::var_os("TUA_GLSLANG").unwrap_or_else(|| "glslangValidator".into());
-    let dir = env::temp_dir().join(format!("tua-probe-glslang-{}", std::process::id()));
+    let dir = run_dir("glslang");
     fs::create_dir_all(&dir).unwrap();
     let mut failures = Vec::new();
     let mut captured = 0;
-    for (name, source) in fixtures()
-        .into_iter()
-        .chain([("shared", SHARED), ("directives", DIRECTIVES)])
-    {
+    for (name, source) in fixtures().into_iter().chain([
+        ("shared", SHARED),
+        ("directives", DIRECTIVES),
+        ("desktop", DESKTOP),
+        ("writes", WRITES),
+        ("canvases", CANVASES),
+        ("vertex-only", VERTEX_ONLY),
+    ]) {
         let graph = shader_graph(source, None).unwrap();
         // Every effect() value at once, then every node, helpers included.
         let ids: Vec<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
@@ -340,7 +351,17 @@ fn example_probes_compile_as_gles_units() {
                 .iter()
                 .filter(|s| s.helper.is_some())
                 .count();
-            for (stage, unit) in [("frag", &probe.pixel), ("vert", &probe.vertex)] {
+            let desktop = probe.desktop.as_ref().unwrap();
+            for (stage, unit) in [
+                ("frag", &probe.pixel),
+                ("vert", &probe.vertex),
+                ("desktop.frag", &desktop.pixel),
+                ("desktop.vert", &desktop.vertex),
+            ] {
+                // Only desktop LÖVE accepts this shader.
+                if name == "desktop" && !stage.starts_with("desktop") {
+                    continue;
+                }
                 let path = dir.join(format!("{name}-{part}.{stage}"));
                 fs::write(&path, unit).unwrap();
                 let output = Command::new(&glslang).arg(&path).output().unwrap();
@@ -444,7 +465,7 @@ end
 "#,
         standalone(&probe)
     );
-    let dir = env::temp_dir().join(format!("tua-probe-love-{}", std::process::id()));
+    let dir = run_dir("love");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
@@ -711,7 +732,7 @@ end
 "#,
         standalone(&probe)
     );
-    let dir = env::temp_dir().join(format!("tua-probe-helper-{}", std::process::id()));
+    let dir = run_dir("helper");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.lua"), program).unwrap();
     let love = env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into());
@@ -844,7 +865,7 @@ fn tuned_example_probes_compile_as_gles_units() {
     use std::{env, fs, process::Command};
     let validator =
         env::var_os("TUA_GLSLANG_VALIDATOR").unwrap_or_else(|| "glslangValidator".into());
-    let dir = env::temp_dir().join(format!("tua-probe-tuned-{}", std::process::id()));
+    let dir = run_dir("tuned");
     fs::create_dir_all(&dir).unwrap();
     let mut compiled = 0;
     for (name, source) in fixtures().into_iter().chain([("two-stage", TWO_STAGE)]) {
@@ -952,11 +973,7 @@ end
 "#,
         standalone(&tuned)
     );
-    let dir = env::temp_dir().join(format!(
-        "tua-probe-tune-love-{}-{}",
-        std::process::id(),
-        source.len()
-    ));
+    let dir = run_dir("tune-love");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
@@ -1040,4 +1057,101 @@ fn probes_beside_other_directives_paint_in_love() {
             ("float more = x * HALF + amount;", -1, v * 0.5),
         ],
     );
+}
+
+/// Whole numbers, defaults, arrays and loops that GLES rejects.
+const DESKTOP: &str = "#define STEPS 4\n#define TAU (2 * 3.14159)\nextern float strength = 0.5;\nextern vec2 shift = vec2(1, 0), spare;\nuniform sampler2D mask;\nextern int count;\n\nattribute vec4 unused;\nvoid bump(inout float x)\n{\n    x += 1;\n}\nfloat[2] pair(float x)\n{\n    return float[2](x, 1);\n}\nfloat weigh(float x, int i)\n{\n    return x / STEPS * i;\n}\n\nvec4 effect(vec4 color, sampler2D texture, highp vec2 uv, vec2 screen)\n{\n    float kernel[3] = float[3](1, 2, 1);\n    float spare[2];\n    spare[0] = pair(uv.x)[0];\n    float sum = 0;\n    if (uv.x > 2) bump(sum); else bump(sum);\n    for (int i = 0; i < count + 3; i++) {\n        sum += kernel[i] * weigh(uv.x * 2, i);\n    }\n    float wave = sin(uv.y * TAU + 1) * 0.5f;\n    vec4 base = Texel(texture, uv + shift * 0) * Texel(mask, uv);\n    return vec4(max(sum, 0), wave > 0 ? 1 : wave, strength, 1) * base;\n}\n";
+const WRITES: &str = "#ifdef PIXEL\nextern Image mask;\nvoid effect()\n{\n    vec4 base = Texel(mask, VaryingTexCoord.xy);\n    if (base.a < 0.1) discard;\n    float fade = VaryingTexCoord.x * 0.5;\n    if (fade > 0.4) {\n        love_PixelColor = vec4(1.0);\n        return;\n    }\n    love_PixelColor = base * fade;\n}\n#endif\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    float lift = pos.y * 2.0;\n    return transform * pos;\n}\n#endif\n";
+const CANVASES: &str = "#pragma language glsl3\nvoid effect()\n{\n    float depth = VaryingTexCoord.y;\n    love_Canvases[0] = vec4(depth);\n    love_Canvases[1] = vec4(1.0);\n}\n";
+const VERTEX_ONLY: &str = "extern number lift;\nvec4 position(mat4 transform, vec4 pos)\n{\n    float rise = pos.x * lift;\n    return transform * (pos + vec4(0.0, rise, 0.0, 0.0));\n} // end";
+
+#[test]
+fn desktop_shaders_get_units_gles_accepts() {
+    let graph = shader_graph(DESKTOP, None).unwrap();
+    let probe = probe(DESKTOP, &graph, &all_nodes(&graph)).unwrap();
+    let desktop = probe.desktop.as_ref().unwrap();
+    assert!(desktop
+        .pixel
+        .starts_with("#version 300 es\n#define LOVE_GLSL1_ON_GLSL3 1"));
+    assert!(desktop
+        .vertex
+        .starts_with("#version 300 es\n#define LOVE_GLSL1_ON_GLSL3 1"));
+    let user = desktop.pixel.rsplit_once(MARKER).unwrap().1;
+    assert_eq!(user.lines().count(), DESKTOP.lines().count());
+    assert!(user.contains("extern float strength ;"));
+    assert!(user.contains("return x / float(STEPS) * float(i);"));
+    // The authored program is unchanged, so GLES errors still describe it.
+    assert!(probe.pixel.contains("extern float strength = 0.5;"));
+    let inputs: Vec<_> = probe
+        .inputs
+        .iter()
+        .map(|i| (i.name.as_str(), i.ty, i.default.as_deref()))
+        .collect();
+    assert_eq!(
+        inputs,
+        [
+            ("strength", "float", Some(&[0.5][..])),
+            ("shift", "vec2", Some(&[1.0, 0.0][..])),
+            ("spare", "vec2", None),
+            ("mask", "Image", None),
+            ("count", "int", None),
+        ]
+    );
+    for (label, ty) in [
+        ("uv.y * TAU + 1", "float"),
+        ("sampler2D texture", "Image"),
+        ("uv.x * 2", "float"),
+    ] {
+        let shown = selector(&graph, &probe, DESKTOP, label).unwrap_or_else(|| panic!("{label}"));
+        assert_eq!(shown.ty, ty);
+    }
+    // The canvas shows these types but does not rewire them.
+    let mixed = graph
+        .nodes
+        .iter()
+        .find(|n| &DESKTOP[n.bytes.clone()] == "uv.x * 2")
+        .unwrap();
+    assert!(!mixed.socket.unwrap().input);
+    let planned = crate::shader_graph::edit_graph(DESKTOP, None).unwrap();
+    assert!(planned
+        .nodes
+        .iter()
+        .all(|n| n.id != mixed.id || n.socket.is_none()));
+}
+
+#[test]
+fn effects_that_write_their_color_keep_every_return() {
+    for (source, label) in [
+        (WRITES, "VaryingTexCoord.x * 0.5"),
+        (CANVASES, "float depth = VaryingTexCoord.y;"),
+    ] {
+        let graph = shader_graph(source, None).unwrap();
+        let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
+        assert!(selector(&graph, &probe, source, label).is_some(), "{label}");
+        assert!(probe.pixel.contains("\teffect();\n\ttuaProbe_finish();\n"));
+        assert_eq!(
+            probe.source.matches("return;").count(),
+            source.matches("return;").count() + usize::from(source == WRITES)
+        );
+    }
+}
+
+#[test]
+fn position_alone_uses_loves_default_pixel_stage() {
+    let graph = shader_graph(VERTEX_ONLY, None).unwrap();
+    let probe = probe(VERTEX_ONLY, &graph, &all_nodes(&graph)).unwrap();
+    let rise = selector(&graph, &probe, VERTEX_ONLY, "float rise = pos.x * lift;").unwrap();
+    assert_eq!(rise.stage, "vertex");
+    assert!(probe.selectors.iter().all(|s| s.node < graph.nodes.len()));
+    assert!(probe.refusals.iter().all(|r| r.node < graph.nodes.len()));
+    assert_eq!(probe.inputs.len(), 1);
+}
+
+#[test]
+fn inputs_only_position_reads_stay_in_the_vertex_stage() {
+    let source = "extern vec2 push;\nvec4 position(mat4 transform, vec4 pos)\n{\n    pos.xy += push;\n    return transform * pos;\n}\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\n{\n    return Texel(image, uv) * color;\n}\n";
+    let graph = shader_graph(source, None).unwrap();
+    let probe = probe(source, &graph, &all_nodes(&graph)).unwrap();
+    let push = selector(&graph, &probe, source, "extern vec2 push;").unwrap();
+    assert_eq!(push.stage, "vertex");
 }

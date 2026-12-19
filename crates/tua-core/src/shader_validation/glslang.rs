@@ -59,6 +59,35 @@ pub fn shader_compile_units(
         .collect())
 }
 
+/// The same shader as desktop LÖVE reads it, for a GLSL ES 3.00 context. LÖVE's
+/// header compiles older shaders this way when `LOVE_GLSL1_ON_GLSL3` is set.
+/// Desktop GLSL ignores precision, so both stages use the highest.
+pub fn shader_desktop_units(source: &str) -> Result<Vec<ShaderCompileUnit>, String> {
+    let modern = source.trim_start().starts_with("#pragma language glsl3");
+    let marked = format!("#pragma language glsl3\n{source}");
+    let authored = if modern { source } else { &marked };
+    let mut units = shader_compile_units(authored, ShaderTarget::Gles)?;
+    for unit in &mut units {
+        let header = unit.source.len() - authored.len();
+        let mut text = unit.source[..header].replace(
+            "precision mediump float;",
+            "precision highp float; precision highp int;",
+        );
+        if !modern {
+            text = text.replacen('\n', "\n#define LOVE_GLSL1_ON_GLSL3 1\n", 1);
+        }
+        // Desktop pixel shaders may declare attributes they never read.
+        if unit.stage == ShaderStage::Pixel && !modern {
+            text.insert_str(
+                text.len() - "#line 1 1\n".len(),
+                "#ifndef attribute\n#define attribute in\n#endif\n",
+            );
+        }
+        unit.source = text + source;
+    }
+    Ok(units)
+}
+
 // Match LOVE's Lua patterns, including its treatment of signatures in comments.
 fn has_entry(source: &str, result: &str, name: &str) -> bool {
     source.match_indices(result).any(|(index, _)| {

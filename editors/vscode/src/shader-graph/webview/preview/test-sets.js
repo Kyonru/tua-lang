@@ -1,8 +1,10 @@
 "use strict";
 
 // Manual test sets for runtime inputs. Values come from the active set, then
-// from a literal shader:send in game code, then from zero, as an unsent LÖVE
-// uniform reads. Nothing here writes GLSL or talks to a running game.
+// from a literal shader:send in game code, then from the shader's default,
+// then from a sample. LÖVE reads zero until the game sends a value, and with
+// zeros most shaders draw a single color. Nothing here writes GLSL or talks to
+// a running game.
 
 const WIDTHS = { float: 1, int: 1, bool: 1, vec2: 2, vec3: 3, vec4: 4 };
 
@@ -21,16 +23,48 @@ function zero(type) {
   return width === 1 ? 0 : Array(width).fill(0);
 }
 
-// The value and origin of every editable input.
-function resolveInputs(inputs, set, sends) {
+const COLOR = /colou?r|tint|albedo|diffuse|emissive|fill|stroke/i;
+const SIZE = /size|resolution|dimensions?|_res$/i;
+const SCREEN = /screen|canvas|window|viewport|output|display|resolution/i;
+const SIDE = /^(?:u_|i)?(?:screen|canvas|window)?_?(width|height)$/i;
+
+// An input that holds the size of what the shader draws to. "x" and "y" name
+// one side; previews fill it in for each size they draw.
+function screenSide(input) {
+  if (input.type === "vec2" && SCREEN.test(input.name) && (SIZE.test(input.name) || /^(screen|canvas|viewport)$/i.test(input.name))) return "xy";
+  const side = input.type === "float" && SIDE.exec(input.name);
+  return side ? (side[1].toLowerCase() === "width" ? "x" : "y") : undefined;
+}
+
+// A value that usually shows what an input does.
+function sample(input, color, sizes) {
+  const screen = screenSide(input);
+  if (screen) return screen === "xy" ? [...sizes.screen] : sizes.screen[screen === "x" ? 0 : 1];
+  switch (input.type) {
+    case "bool": return true;
+    case "int": return 3;
+    case "float": return /time/i.test(input.name) ? 1 : 0.6;
+    case "vec2": return SIZE.test(input.name) ? [...sizes.sprite] : [0.4, 0.6];
+    case "vec3": return color ? [1, 0.55, 0.15] : [0.9, 0.5, 0.2];
+    default: return color ? [1, 0.55, 0.15, 1] : [0.9, 0.5, 0.2, 1];
+  }
+}
+
+// The value and origin of every editable input. `sizes` are the sprite's and
+// the preview's width and height in pixels.
+function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen: [256, 256] }) {
   const result = [];
   for (const input of inputs || []) {
     if (!(input.type in WIDTHS)) continue;
     const own = set?.values?.[input.name];
     const sites = (sends || []).filter(send => send.name === input.name);
     const literal = sites.find(send => send.value != null && fits(input.type, send.value, send.color));
+    // A swatch helps for vec3/vec4 colors: sent with sendColor, or named so.
+    const color = (input.type === "vec3" || input.type === "vec4") && (sites.some(send => send.color) || COLOR.test(input.name));
+    const initial = input.default && (input.type === "bool" ? !!input.default[0] : input.default.length > 1 ? [...input.default] : input.default[0]);
     let value;
     let origin;
+    let screen;
     if (own !== undefined && fits(input.type, own)) {
       value = own;
       origin = { kind: "set", text: "Test set" };
@@ -38,16 +72,18 @@ function resolveInputs(inputs, set, sends) {
       value = Array.isArray(literal.value) ? literal.value.slice(0, WIDTHS[input.type]) : literal.value;
       origin = { kind: "code", text: "From " + literal.site, site: literal.site };
     } else if (sites.length) {
-      value = zero(input.type);
-      origin = { kind: "dynamic", text: "Set in code at " + sites[0].site + " · not a literal", site: sites[0].site };
+      value = sample(input, color, sizes);
+      screen = screenSide(input);
+      origin = { kind: "dynamic", text: "Sample · set in code at " + sites[0].site + ", not a literal", site: sites[0].site };
+    } else if (initial !== undefined && fits(input.type, initial)) {
+      value = initial;
+      origin = { kind: "default", text: "Default in the shader" };
     } else {
-      value = zero(input.type);
-      origin = { kind: "default", text: "Not sent · LÖVE reads 0" };
+      value = sample(input, color, sizes);
+      screen = screenSide(input);
+      origin = { kind: "sample", text: "Sample · LÖVE reads 0 until sent" };
     }
-    // A swatch helps for vec3/vec4 colors: sent with sendColor, or named so.
-    const color = (input.type === "vec3" || input.type === "vec4")
-      && (sites.some(send => send.color) || /colou?r|tint|albedo|diffuse|emissive|fill|stroke/i.test(input.name));
-    result.push({ ...input, value, origin, color });
+    result.push({ ...input, value, origin, color, screen });
   }
   return result;
 }

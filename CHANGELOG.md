@@ -79,6 +79,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Preview `position()` values in Shader Graph on a 16 × 16 mesh. **Vertex Position** shows the shape the shader makes, and selecting a stage wire shows its value at each vertex beside what the pixel stage reads. A **Mesh** setting in the **Preview** tab compares grids with a sprite's 4 corners.
 
+- Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
+
 - Preview values inside Shader Graph helpers that both stages share. Opening a helper from a call shows that call on its cards and in the **Preview** tab, also through nested helpers. Helpers called inside `effect()`'s `return` now show their value instead of the no-value pattern.
 
 - Preview one frame of a sprite sheet, a chosen sprite size, and repeated or mirrored images with the new **Quad**, **Size** and **Wrap** settings in Shader Graph's **Preview** tab. They match `love.graphics.newQuad`, the draw's scale and `Image:setWrap`. Buttons in that tab also keep their text on one line in narrow panels.

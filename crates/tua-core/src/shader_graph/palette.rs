@@ -51,7 +51,16 @@ fn function(signature: &str, name: &str) -> Function {
             .strip_suffix(')')?
             .split(',')
             .filter(|arg| !arg.trim().is_empty() || tail.contains(','))
-            .map(super::Parameter::parse)
+            .map(|arg| {
+                // LÖVE calls these two, whatever precision they ask for.
+                // Helpers keep theirs out of reach of signature edits.
+                if matches!(name, "effect" | "position") {
+                    let words = arg.split_whitespace();
+                    let plain = words.filter(|w| !matches!(*w, "highp" | "mediump" | "lowp"));
+                    return super::Parameter::parse(&plain.collect::<Vec<_>>().join(" "));
+                }
+                super::Parameter::parse(arg)
+            })
             .collect::<Option<Vec<_>>>()?;
         Some((inputs, Some(output.to_owned())))
     });
@@ -71,7 +80,7 @@ fn function(signature: &str, name: &str) -> Function {
     }
 }
 
-pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool) {
+pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, show: bool) {
     let varying_types = super::varyings::read_types(source, graph);
     let nodes = &mut graph.nodes;
     let mut children = vec![Vec::new(); nodes.len()];
@@ -162,6 +171,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool) {
         source,
         &varying_types,
         (!graph.plain).then_some(&macros),
+        show,
     );
     // Bottom-up, accept only proven scalar subtrees with at most one free
     // input. Moving a subtree must never capture a local or duplicate a call.

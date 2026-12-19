@@ -5,9 +5,13 @@
 //! numbers survive LÖVE's `#line 1 1` marker. Every inserted value is copied
 //! from an exact byte range and evaluated where its statement would run.
 use super::{sockets, wires, ShaderGraph};
-use crate::shader_validation::{shader_compile_units, ShaderStage, ShaderTarget};
+use crate::shader_validation::{
+    shader_compile_units, shader_desktop_units, ShaderCompileUnit, ShaderStage, ShaderTarget,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod desktop;
 
 /// Upper bound on instrumented values in one program. Larger requests must
 /// name the nodes they show.
@@ -24,7 +28,7 @@ const MARKER: &str = "#line 1 1\n";
 /// compile wherever the user's `#ifdef` blocks put them. Explicit `mediump`
 /// keeps uniform precision equal across GLES stages.
 const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
-uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); bool tuaProbe_seen = false; int tuaProbe_site = -1; \
+uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); bool tuaProbe_seen = false; bool tuaProbe_drawn = false; int tuaProbe_site = -1; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
 if (tuaProbeRange > 0.5) { if (any(greaterThan(c, vec4(1.0)))) return vec4(1.0, 0.45, 0.0, 1.0); if (any(lessThan(c, vec4(0.0)))) return vec4(0.0, 0.55, 1.0, 1.0); } \
 if (tuaProbeChannel > 0) { float v = tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a; c = vec4(vec3(v), 1.0); } \
@@ -35,12 +39,14 @@ vec4 tuaProbe_raw(vec3 v) { return vec4(v, 1.0); } \
 vec4 tuaProbe_raw(vec4 v) { return v; } \
 vec4 tuaProbe_raw(bool v) { return tuaProbe_raw(v ? 1.0 : 0.0); } \
 vec4 tuaProbe_raw(int v) { return tuaProbe_raw(float(v)); } \
+vec4 tuaProbe_raw(sampler2D v) { return Texel(v, VaryingTexCoord.st); } \
 vec4 tuaProbe_show(float v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_show(vec2 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_show(bool v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_show(int v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
+vec4 tuaProbe_show(sampler2D v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
 vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } ";
 /// Follows `PRELUDE` when the shader defines position(). Vertex values reach
@@ -60,9 +66,20 @@ return tuaProbe_vertexSeen > 0.999 ? tuaProbe_paint(tuaProbe_vertex) : tuaProbe_
 #endif
 ";
 
-pub const NO_PIXEL: &str = "Add a vec4 effect() function to preview this shader.";
-pub const CUSTOM_EFFECT: &str =
-    "Previews of void effect() and multiple canvases are not supported yet.";
+/// Follows the preludes for `void effect()`, which writes its color instead of
+/// returning it. LÖVE's main() calls this after effect().
+const FINISH: &str = "#ifdef PIXEL
+void tuaProbe_finish() { if (tuaProbe_drawn) return; \
+if (tuaProbe >= 0) love_PixelColor = tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); \
+else love_PixelColor = tuaProbe_final(love_PixelColor); }
+#endif
+";
+/// What LÖVE's default pixel stage does, for shaders with only position().
+const DEFAULT_EFFECT: &str =
+    "\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) { return Texel(image, uv) * color; }\n";
+
+pub const NO_PIXEL: &str = "Add an effect() or position() function to preview this shader.";
+pub const SIGNATURE: &str = "Write effect() as vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) or void effect() to preview this shader.";
 pub const AMBIGUOUS: &str =
     "This shader defines effect() more than once. Choose one configuration in GLSL.";
 pub const CONDITIONAL_EFFECT: &str = "effect() is inside a conditional block that previews cannot read. Keep one effect(), unguarded or inside #ifdef PIXEL.";
@@ -103,6 +120,9 @@ pub struct Probe {
     /// LÖVE 11.5 GLES units, exactly as LÖVE wraps them on mobile and web.
     pub pixel: String,
     pub vertex: String,
+    /// The same program as desktop LÖVE reads it, for shaders that the units
+    /// above reject. It always needs GLSL ES 3.00.
+    pub desktop: Option<DesktopUnits>,
     pub selectors: Vec<Selector>,
     pub refusals: Vec<Refusal>,
     /// position() definitions that have no previews, and why.
@@ -112,6 +132,14 @@ pub struct Probe {
     pub sites: Vec<Site>,
     /// Requested literals that became uniforms. Others stay constants.
     pub literals: Vec<TunedLiteral>,
+}
+
+/// LÖVE compiles older shaders as GLSL 3.30 on desktop. These units use its
+/// own header for that mode, with whole numbers converted to floats.
+#[derive(Serialize)]
+pub struct DesktopUnits {
+    pub pixel: String,
+    pub vertex: String,
 }
 
 /// A float literal read from a uniform while its value is being edited.
@@ -169,6 +197,9 @@ pub struct RuntimeInput {
     #[serde(rename = "type")]
     pub ty: &'static str,
     pub external: bool,
+    /// The value its declaration gives it, until the game sends another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<Vec<f32>>,
 }
 
 fn previewable(ty: &str) -> bool {
@@ -179,13 +210,9 @@ fn previewable(ty: &str) -> bool {
 }
 
 /// `raw` values are painted later, in the pixel stage.
-fn show(ty: &str, value: &str, raw: bool) -> String {
+fn show(value: &str, raw: bool) -> String {
     let painter = if raw { "tuaProbe_raw" } else { "tuaProbe_show" };
-    if ty == "Image" {
-        format!("{painter}(Texel({value}, VaryingTexCoord.st))")
-    } else {
-        format!("{painter}({value})")
-    }
+    format!("{painter}({value})")
 }
 
 pub fn probe(
@@ -220,6 +247,15 @@ pub fn probe(
         return Err(if effects.is_empty() {
             if (0..nodes.len()).any(|i| wires::entry(source, graph, i) == Some("effect")) {
                 CONDITIONAL_EFFECT
+            } else if nodes.iter().any(|n| {
+                n.function
+                    .as_ref()
+                    .is_some_and(|f| sockets::stage(f) == "vertex")
+            }) {
+                // Added after the last node, so every index and id stays.
+                let complete = format!("{source}{DEFAULT_EFFECT}");
+                let graph = super::shader_graph(&complete, None)?;
+                return probe(&complete, &graph, options);
             } else {
                 NO_PIXEL
             }
@@ -229,12 +265,10 @@ pub fn probe(
     };
     let effect = *effect;
     let function = nodes[effect].function.as_ref().unwrap();
-    if sockets::stage(function) != "pixel" {
-        return Err(if function.output.as_deref() == Some("void") {
-            CUSTOM_EFFECT
-        } else {
-            NO_PIXEL
-        });
+    // `void effect()` writes love_PixelColor or love_Canvases.
+    let writes = function.output.as_deref() == Some("void") && function.inputs.is_empty();
+    if sockets::stage(function) != "pixel" && !writes {
+        return Err(SIGNATURE);
     }
     let body = *children[effect]
         .last()
@@ -352,6 +386,10 @@ pub fn probe(
             let Some(h) = n.callee.filter(|&h| is_helper(h)) else {
                 continue;
             };
+            // Nor does it have one for arrays.
+            if text(h).split('(').next().unwrap_or_default().contains('[') {
+                continue;
+            }
             let numbered = if vertex {
                 position.is_some() && owner(i) == position && per_vertex.contains(&h)
             } else {
@@ -459,7 +497,11 @@ pub fn probe(
         inserts
             .entry(body_start)
             .or_default()
-            .push("if (tuaProbeStage > 0) return tuaProbe_stageColor(); ".into());
+            .push(if writes {
+                "if (tuaProbeStage > 0) { love_PixelColor = tuaProbe_stageColor(); tuaProbe_drawn = true; return; } ".into()
+            } else {
+                "if (tuaProbeStage > 0) return tuaProbe_stageColor(); ".into()
+            });
     }
     let mut add = |node: usize,
                    at: usize,
@@ -481,12 +523,12 @@ pub fn probe(
                     return Err(TOO_MANY);
                 }
                 seen.insert(key, index);
-                // Only effect() can return the value. Elsewhere its first
+                // Only vec4 effect() can return the value. Elsewhere its first
                 // evaluation is captured, in helpers at the chosen call site.
-                inserts.entry(at).or_default().push(if function == effect {
+                inserts.entry(at).or_default().push(if function == effect && !writes {
                     format!(
                         "if (tuaProbe == {index}) return {}; ",
-                        show(ty, &value, false)
+                        show(&value, false)
                     )
                 } else {
                     let chosen = if helper.is_some() {
@@ -496,7 +538,7 @@ pub fn probe(
                     };
                     format!(
                         "if (tuaProbe == {index} && !tuaProbe_seen{chosen}) {{ tuaProbe_value = {}; tuaProbe_seen = true; }} ",
-                        show(ty, &value, vertex)
+                        show(&value, vertex)
                     )
                 });
                 index
@@ -516,31 +558,51 @@ pub fn probe(
 
     // Parameters and runtime inputs show their value on entry.
     let parameters: BTreeSet<&str> = function.inputs.iter().map(String::as_str).collect();
-    let mut inputs = Vec::new();
+    let mut inputs: Vec<RuntimeInput> = Vec::new();
+    for declared in desktop::declared(source) {
+        let node = nodes
+            .iter()
+            .position(|n| n.kind == "declaration" && n.bytes == declared.bytes);
+        let (Some(node), Some(ty)) = (node, sockets::ty(&declared.ty).filter(|t| previewable(t)))
+        else {
+            continue;
+        };
+        if !inputs.iter().any(|input| input.name == declared.name) {
+            inputs.push(RuntimeInput {
+                node,
+                name: declared.name,
+                ty,
+                external: declared.external,
+                default: declared.default,
+            });
+        }
+    }
     for (i, n) in nodes.iter().enumerate() {
         if let Some(u) = &n.uniform {
             let Some(ty) = sockets::ty(&u.ty).filter(|t| previewable(t)) else {
                 continue;
             };
-            if !inputs
-                .iter()
-                .any(|input: &RuntimeInput| input.name == u.name)
-            {
-                inputs.push(RuntimeInput {
-                    node: i,
-                    name: u.name.clone(),
-                    ty,
-                    external: u.external,
+            // Declared inside #ifdef VERTEX, it exists only in that stage. One
+            // that only position() reads stays there too: a pixel read would
+            // make GLES compare its precision in both stages.
+            let read_by = |functions: &dyn Fn(usize) -> bool| {
+                nodes.iter().enumerate().any(|(j, other)| {
+                    other.kind == "identifier"
+                        && text(j) == u.name
+                        && owner(j).is_some_and(functions)
+                })
+            };
+            let vertex_only = position.is_some()
+                && !read_by(&|f| in_effect.contains(&f))
+                && read_by(&|f| per_vertex.contains(&f));
+            let vertex = vertex_only
+                || n.parent.is_some_and(|p| {
+                    text(p)
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .contains("VERTEX")
                 });
-            }
-            // Declared inside #ifdef VERTEX, it exists only in that stage.
-            let vertex = n.parent.is_some_and(|p| {
-                text(p)
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .contains("VERTEX")
-            });
             let (function, start) = match position {
                 Some(position) if vertex && others_wanted => {
                     let body = body_of(position).unwrap();
@@ -573,7 +635,10 @@ pub fn probe(
             let Some(start) = body_of(socket.owner).map(|b| nodes[b].bytes.start + 1) else {
                 continue;
             };
-            if let Some(&name) = children[i].last() {
+            if let Some(&name) = children[i]
+                .last()
+                .filter(|&&name| nodes[name].kind == "identifier")
+            {
                 add(
                     i,
                     start,
@@ -683,7 +748,11 @@ pub fn probe(
             let Some(&name) = parts.get(1).filter(|&&p| nodes[p].kind == "identifier") else {
                 continue;
             };
-            if !previewable(ty) {
+            // An array has no single value to show.
+            let array = source[nodes[name].bytes.end..nodes[*declarator].bytes.end]
+                .trim_start()
+                .starts_with('[');
+            if !previewable(ty) || array {
                 continue;
             }
             let Some((block, _)) = super::wires::context(nodes, i) else {
@@ -711,7 +780,7 @@ pub fn probe(
         if n.kind == "parameter_declaration" || assigned(i) {
             continue;
         }
-        if socket.owner != function || (function == effect && socket.stage != "pixel") {
+        if socket.owner != function || (function == effect && socket.stage != "pixel" && !writes) {
             if wanted.is_some() {
                 refusals.push(Refusal {
                     node: i,
@@ -800,6 +869,21 @@ pub fn probe(
         .iter()
         .flat_map(|s| {
             let call = &nodes[s.node].bytes;
+            // GLSL ES 3.00 has no comma operator for void, so a call that is
+            // a whole statement becomes a block.
+            let statement = nodes[s.node]
+                .parent
+                .map(|p| &nodes[p])
+                .filter(|p| p.kind.ends_with("statement") && p.kind != "return_statement")
+                .filter(|p| {
+                    p.bytes.start == call.start && source[call.end..p.bytes.end].trim() == ";"
+                });
+            if let Some(statement) = statement {
+                return [
+                    (call.start, format!("{{ tuaProbe_site = {}; ", s.site)),
+                    (statement.bytes.end, " }".to_owned()),
+                ];
+            }
             [
                 (call.start, format!("(tuaProbe_site = {}, ", s.site)),
                 (call.end, ")".to_owned()),
@@ -810,7 +894,7 @@ pub fn probe(
     let mut literal_edits = tuned(&(0..source.len()));
     for (i, n) in nodes.iter().enumerate() {
         let in_position = position.is_some() && owner(i) == position;
-        if n.kind != "return_statement" || !(inside(i) || in_position) {
+        if n.kind != "return_statement" || !(inside(i) && !writes || in_position) {
             continue;
         }
         let probes = inserts.remove(&n.bytes.start).unwrap_or_default().concat();
@@ -882,43 +966,67 @@ pub fn probe(
     } else {
         "glsl1"
     };
-    let units = shader_compile_units(&instrumented, ShaderTarget::Gles).map_err(|_| NO_PIXEL)?;
     let stages = if position.is_some() {
         STAGE_PRELUDE
     } else {
         ""
     };
-    let unit = |stage: ShaderStage| {
-        units.iter().find(|u| u.stage == stage).map(|u| {
-            let mut unit = u.source.clone();
-            unit.insert_str(
-                unit.len() - instrumented.len() - MARKER.len(),
-                &format!("{PRELUDE}\n{stages}"),
-            );
-            unit
-        })
-    };
-    let pixel = unit(ShaderStage::Pixel).ok_or(NO_PIXEL)?;
-    let vertex = match unit(ShaderStage::Vertex) {
-        Some(vertex) => vertex,
-        None => {
-            let default = if language == "glsl3" {
-                format!("#pragma language glsl3\n{DEFAULT_VERTEX}")
-            } else {
-                DEFAULT_VERTEX.to_owned()
+    // The pixel and vertex unit of `source`, with the probe's own uniforms.
+    let pair =
+        |source: &str, limits: &str, compile: &dyn Fn(&str) -> Option<Vec<ShaderCompileUnit>>| {
+            let units = compile(source)?;
+            let unit = |stage: ShaderStage| {
+                units.iter().find(|u| u.stage == stage).map(|u| {
+                    let mut unit = u.source.clone();
+                    unit.insert_str(
+                        unit.len() - source.len() - MARKER.len(),
+                        &format!(
+                            "{limits}{PRELUDE}\n{stages}{}",
+                            if writes { FINISH } else { "" }
+                        ),
+                    );
+                    if writes {
+                        unit = unit
+                            .replacen(
+                                "void effect();",
+                                "void effect(); void tuaProbe_finish();",
+                                1,
+                            )
+                            .replacen("\teffect();\n", "\teffect();\n\ttuaProbe_finish();\n", 1);
+                    }
+                    unit
+                })
             };
-            shader_compile_units(&default, ShaderTarget::Gles)
-                .ok()
-                .and_then(|units| units.into_iter().next())
-                .map(|u| u.source)
-                .ok_or(NO_PIXEL)?
-        }
-    };
+            let vertex = match unit(ShaderStage::Vertex) {
+                Some(vertex) => vertex,
+                None => {
+                    let default = if language == "glsl3" {
+                        format!("#pragma language glsl3\n{DEFAULT_VERTEX}")
+                    } else {
+                        DEFAULT_VERTEX.to_owned()
+                    };
+                    compile(&default)?.into_iter().next()?.source
+                }
+            };
+            Some((unit(ShaderStage::Pixel)?, vertex))
+        };
+    let (pixel, vertex) = pair(&instrumented, "", &|source| {
+        shader_compile_units(source, ShaderTarget::Gles).ok()
+    })
+    .ok_or(NO_PIXEL)?;
+    let desktop = desktop::adapt(&instrumented)
+        .and_then(|source| {
+            pair(&source, desktop::STEPS, &|source| {
+                shader_desktop_units(source).ok()
+            })
+        })
+        .map(|(pixel, vertex)| DesktopUnits { pixel, vertex });
     Ok(Probe {
         language,
         source: instrumented,
         pixel,
         vertex,
+        desktop,
         selectors,
         refusals,
         hidden,

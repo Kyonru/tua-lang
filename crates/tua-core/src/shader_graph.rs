@@ -250,7 +250,7 @@ fn resolve(
     if guarded || show && readable {
         graph.stages = wires::stages(source, &graph);
     }
-    palette::annotate(&mut graph, source, readable);
+    palette::annotate(&mut graph, source, readable, show);
     Ok(graph)
 }
 
