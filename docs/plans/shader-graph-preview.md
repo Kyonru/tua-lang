@@ -20,8 +20,8 @@ M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
 feature. M14I–M14N hold those fixes. After them, all 255 shaders that LÖVE
 compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H has two open
-checks. Editing connections beside directives needs a plan of its own: 104 of
-the 304 shaders use directives such as `#define`, which keep their connections
+checks. The [directives plan](shader-graph-directives.md) covers editing
+connections beside `#define` and `#ifdef`, which keep 104 of the 304 shaders
 read-only. The order was:
 
 1. [M14I · Useful first picture](#m14i--useful-first-picture). Most shaders that

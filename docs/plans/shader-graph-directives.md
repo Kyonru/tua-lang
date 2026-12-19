@@ -1,0 +1,165 @@
+# Shader Graph directives plan
+
+**Proposed.** Today one `#define` makes every connection in a shader read-only
+on the canvas. This plan follows the
+[preview plan](shader-graph-preview.md) and makes those connections editable,
+except where Tua cannot show that an edit is safe.
+
+Start with one interaction. Put `#define PI 3.14159` at the top of
+`examples/features/src/assets/wave.glsl` and use `PI` in the wave. Drag **Sine**
+onto a wire. It connects as it does without the `#define`, the directive line
+stays exactly as written, and one undo restores the file.
+
+## What real shaders need
+
+The local set of 304 public LÖVE shaders has 104 whose connections are
+read-only. Each row counts a shader at the last step it needs. **Inputs** are
+the connections the canvas could edit after that step.
+
+| Step | Shaders | Compile in LÖVE | Inputs | Running total of shaders |
+| --- | ---: | ---: | ---: | ---: |
+| A `#` inside a comment, with no directive | 4 | 4 | 538 | 4 |
+| Stage blocks with helpers, externs or varyings | 25 | 24 | 953 | 29 |
+| Number macros such as `PI` | 35 | 31 | 5,218 | 64 |
+| Other value macros, such as `vec2(0.5, 0.5)` | 7 | 6 | 1,496 | 71 |
+| Function macros | 3 | 3 | 448 | 74 |
+| `#if` and `#ifdef` on anything but a stage | 23 | 16 | 4,678 | 97 |
+| Includes and template directives | 5 | 0 | — | 102 |
+| `#extension` and unsupported languages | 2 | 0 | — | 104 |
+
+The first three steps open 64 shaders and half of the inputs. In the 23 shaders
+with conditions, 90% of the expression inputs sit outside the conditional
+blocks, so most of each shader can open without editing inside a block.
+
+### A trial with the lock removed
+
+A throwaway build allowed edits in all 104 shaders and made 4,092 of them:
+insert, connect, disconnect, remove, move, share a value and rename. In the
+shaders that LÖVE compiles, all 3,427 edited files still compiled. The 415
+renames and shared values that were drawn left every pixel unchanged.
+
+Small shaders written to break it then found three unsafe edits:
+
+| Trap | What happens |
+| --- | --- |
+| A macro uses a local: `#define GLOW (base * 2.0)` | Renaming or removing `base` breaks the shader. The canvas does not show that use. |
+| A macro replaces a built-in: `#define sin(x) ((x) * 0.1)` | Inserting **Sine** compiles, but calculates something else. |
+| An `extern` declared inside `#ifdef VERTEX` | The canvas lets you connect it in the pixel stage, where it does not exist. |
+
+The second trap shows why compiling is not enough as a check. The trial only
+compiled the branches that were switched on, and sampled up to ten edits of
+each kind per shader.
+
+## How an edit stays safe
+
+Do not try every combination of macros: ten `#ifdef` names already give 1,024.
+Use rules that hold in every combination instead.
+
+1. **Directive lines never change.** An edit may add or replace statements
+   between directives. The list of directives, including their order and text,
+   is identical before and after.
+2. **Reserved names.** Collect every macro name and every name a macro body
+   uses. An edit cannot introduce a macro name as a function, local or
+   operation. It cannot rename, remove or redeclare a name that a macro body
+   uses.
+3. **A macro keeps its definition.** Text that uses a macro cannot move across
+   a `#define` or `#undef` of that macro.
+4. **A connection stays in its region.** The output must exist wherever the
+   input does. A value from inside a conditional block cannot leave it, and a
+   stage's declarations stay in that stage.
+5. **Unknown means no.** A macro that assigns a value, ends a statement, or
+   changes a type stays a source block. So does everything inside `#else`
+   branches that declare the same name.
+
+Apply the rules in one place, after an action has built its patch and before it
+leaves `shader_graph_edit`. Every present and future action then gets the same
+check. When an edit is refused, say which directive is responsible and its
+line, not only that the shader is read-only.
+
+Number fields, color pickers and the Preview tab's fix buttons already work in
+these shaders and stay as they are.
+
+## Milestones
+
+### M15A · Rules first
+
+- [ ] Replace the whole-shader `plain` flag with the facts above: directive
+  regions, macro definitions and reserved names. Keep the display and the edit
+  graph on one resolver, with the same node IDs.
+- [ ] Add the shared check with all three traps as failing tests first, plus a
+  macro redefined halfway, a conditional `extern`, a function defined in both
+  branches, a macro that assigns, and a continued (`\`) definition.
+- [ ] Ignore `#` inside comments. This alone opens 4 shaders.
+- [ ] Replace `sourceWires` in the LSP with a reason and line per refused
+  connection, so the canvas can explain the cards that stay read-only.
+
+Done when shaders without directives give identical patches to today.
+
+### M15B · Stage blocks
+
+- [ ] Allow helpers, externs, varyings and constants inside `#ifdef VERTEX` and
+  `#ifdef PIXEL` for editing, as the display already does.
+- [ ] Keep each stage's declarations out of the other stage.
+
+Opens 29 shaders in total.
+
+### M15C · Number macros
+
+- [ ] Edit connections beside macros that always stand for one number, including
+  `(2.0 * 3.14)` and a macro built from other number macros.
+- [ ] Let a number macro be a source: drag `PI` to an input and the GLSL says
+  `PI`.
+- [ ] Treat a body such as `0.2 + 0.3`, without parentheses, as a source block.
+  In `uv.x * SUM` it does not mean what the card would show.
+- [ ] Extend **Controls** to list number macros and edit their value.
+
+Opens 64 shaders in total. Stop here and try it before continuing.
+
+### M15D · Other macros
+
+- [ ] Show value and function macros as cards with the type they produce, and
+  connect their outputs.
+- [ ] Connect the arguments of a function macro only when its body uses each one
+  exactly once. Otherwise an expression would run twice or not at all.
+- [ ] Keep macros that assign or end a statement read-only, with the reason.
+
+Opens 74 shaders in total.
+
+### M15E · Conditions
+
+- [ ] Edit statements outside conditional blocks. A value that a block may
+  change follows the existing "may have changed" rule.
+- [ ] Recognize macros that only choose a precision, such as `highp` or
+  `mediump`, in every definition. 11 of the 23 shaders use one.
+- [ ] Mark cards whose block is switched off by the Preview tab's define set.
+- [ ] Decide from use whether to allow edits inside a block. They hold 10% of
+  the inputs.
+
+Opens 97 shaders in total.
+
+### M15F · Qualify
+
+- [ ] Repeat the trial as a local script and record totals only. Every edited
+  shader that compiled before must still compile, and edits that should not
+  change the picture must not change a pixel.
+- [ ] Draw each edited fixture in stock LÖVE with every `#ifdef` name on and
+  off, so the branches this trial skipped are covered.
+- [ ] Keep the `shader-typing` p95 within its current limit, and answer an edit
+  within 50 ms on the 1,000-node fixture with ten macros added.
+- [ ] Run the suites against the installed extension, then update
+  [Edit guarded stages](../shader-graph/stages.md#edit-guarded-stages),
+  [LSP](../lsp.md) and the changelog.
+
+## Left out
+
+- **Includes and template directives.** `#import`, custom include lines and
+  similar text are filled in by a game at run time. None of the five shaders
+  compiles on its own.
+- **Editing directives from the canvas.** Adding or removing a `#define`, or
+  moving a card into an `#ifdef`, stays in the text editor. Changing a number
+  macro's value is the one exception.
+- **`#extension` and languages other than `glsl1` and `glsl3`.** LÖVE 11.5 does
+  not compile these shaders.
+
+Use small original shaders as fixtures. The public shaders stay out of the
+repository.

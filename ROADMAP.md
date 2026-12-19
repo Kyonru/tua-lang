@@ -160,6 +160,8 @@ results.
 - Follow the [Shader Graph preview plan](docs/plans/shader-graph-preview.md)
   for what remains of the rendered previews: connections beside directives in
   [real LÖVE shaders](docs/plans/shader-graph-preview.md#next-steps).
+- Follow the [Shader Graph directives plan](docs/plans/shader-graph-directives.md)
+  to edit connections on the canvas in shaders that use `#define` and `#ifdef`.
 
 ### Connect Terminal Agents To Live Editor Debugging
 
