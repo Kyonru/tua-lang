@@ -531,6 +531,29 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
       console.log("SHADER_PREVIEW_SCREEN passed screen-coordinate shaders on the screen target against stock LÖVE");
+
+      // M14G · TUA_PREVIEW is always defined; user macros are opt-in.
+      const defined = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    vec3 shade = vec3(0.2);\n"
+        + "#ifdef TUA_PREVIEW\n    shade.g = 0.6;\n#endif\n#ifdef FANCY\n    shade.b = 0.9;\n#endif\n"
+        + "    return vec4(shade, 1.0) * color;\n}\n";
+      await replace(doc, doc.getText(), defined);
+      const center = [[Math.floor(width / 2), Math.floor(width / 2)]];
+      const shows = async rgb => {
+        const shown = await status();
+        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+        const [value] = (await panelPixels(center)).values;
+        return rgb.every((c, k) => Math.abs(value[k] - c) <= 2);
+      };
+      await waitFor(() => shows([51, 153, 51]), "TUA_PREVIEW is defined in previews");
+      await waitFor(() => run(`return !!document.querySelector('[aria-label="Define FANCY"]')`), "FANCY is offered");
+      await run(`const box = document.querySelector('[aria-label="Define FANCY"]'); box.checked = true; box.dispatchEvent(new Event("change"));`);
+      await waitFor(() => shows([51, 153, 230]), "a checked define changes the preview");
+      assert.equal(doc.getText(), defined, "defines never edit GLSL");
+      await run(`const box = document.querySelector('[aria-label="Define FANCY"]'); box.checked = false; box.dispatchEvent(new Event("change"));`);
+      await waitFor(() => shows([51, 153, 51]), "unchecking restores the preview");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_DEFINES passed TUA_PREVIEW, an opt-in user define and unchanged GLSL");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

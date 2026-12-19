@@ -7,6 +7,7 @@
 const { PreviewRenderer } = require("./renderer");
 const { builtinSprite, paintBackground } = require("./sprites");
 const { CHANNELS } = require("./love-state");
+const { withDefines } = require("./defines");
 
 const THUMBNAIL = 96;
 const PREVIEWABLE = new Set(["float", "vec2", "vec3", "vec4", "bool", "int", "Image"]);
@@ -99,20 +100,40 @@ function createPreviews({ document, graph, send }) {
       return schedule();
     }
     if (data.stale || data.documentVersion !== done.version) return schedule();
-    probe = { ...data, key: done.key, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
+    probe = { ...data, serverError: data.error, key: done.key, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
       refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
-    if (data.error || !data.pixel) {
-      probe.error = data.error || "This shader has no preview program.";
-    } else {
-      try {
-        probe.renderer = ensureRenderer(data.language);
-        probe.entry = probe.renderer.program(data);
-      } catch (error) {
-        probe.error = error.message || "The preview program could not be built.";
-      }
-    }
+    build();
     panel?.onProbe?.(probe.inputs);
     animate();
+    schedule();
+  }
+
+  // Checked preview defines; TUA_PREVIEW is always added.
+  let defines = [];
+  // Compile the current probe with the current defines.
+  function build() {
+    if (!probe) return;
+    probe.entry = undefined;
+    probe.error = probe.serverError;
+    if (probe.error || !probe.pixel) {
+      probe.error ||= "This shader has no preview program.";
+      return;
+    }
+    try {
+      probe.renderer = ensureRenderer(probe.language);
+      probe.entry = probe.renderer.program({
+        language: probe.language,
+        pixel: withDefines(probe.pixel, defines),
+        vertex: withDefines(probe.vertex, defines),
+      });
+    } catch (error) {
+      probe.error = error.message || "The preview program could not be built.";
+    }
+  }
+
+  function setDefines(names) {
+    defines = [...names];
+    build();
     schedule();
   }
 
@@ -260,7 +281,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh,
+    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines,
     get live() { return live; },
     get probe() { return probe; },
     get version() { return version; },

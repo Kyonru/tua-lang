@@ -200,3 +200,21 @@ test("Image inputs keep a project path in the test set and copy as newImage", ()
   assert.match(imageStatus("a.png", { missing: true }), /^Missing: a\.png · using white$/);
   assert.equal(imageStatus("a.png", { bitmap: {} }), "Test set · a.png");
 });
+
+test("preview defines list the shader's own macros and keep user lines", () => {
+  const { userMacros, withDefines } = require("../../src/shader-graph/webview/preview/defines");
+  const source = [
+    "#define GAIN 2.0",
+    "#ifdef FANCY",
+    "#if defined(SOFT) || defined(PIXEL)",
+    "#ifndef GAIN",
+    "#elif defined ( LOW )",
+    "#ifdef TUA_PREVIEW",
+    "#ifdef GL_ES",
+  ].join("\n");
+  assert.deepEqual(userMacros(source), ["FANCY", "SOFT", "LOW"]);
+  const unit = "#version 100\n#define PIXEL PIXEL\n#line 1 1\nvoid main() {}\n";
+  const defined = withDefines(unit, ["FANCY"]);
+  assert.equal(defined, "#version 100\n#define PIXEL PIXEL\n#define TUA_PREVIEW 1\n#define FANCY 1\n#line 1 1\nvoid main() {}\n");
+  assert.equal(withDefines("no marker", ["X"]), "no marker");
+});

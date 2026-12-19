@@ -455,7 +455,12 @@ result beside each checkbox before checking it, as in the authoring plan.
   breadcrumb.
 - [ ] Preview `position()` values on a grid mesh. Show a stage wire's
   vertex value and interpolated read side by side.
-- [ ] Add a define-set picker for user `#ifdef` blocks, and add `TUA_PREVIEW`.
+- [x] Add a define-set picker for user `#ifdef` blocks, and add
+  `TUA_PREVIEW`. Checked macros and `TUA_PREVIEW` go into LÖVE's preamble
+  before the `#line 1 1` marker, so user lines and the file are unchanged;
+  each define set compiles its own cached program. The choice is per
+  session and preview-only (it does not drive validation). Verified by
+  `SHADER_PREVIEW_DEFINES`.
 
 ### M14H · Qualify
 

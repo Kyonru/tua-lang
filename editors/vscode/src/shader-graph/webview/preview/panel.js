@@ -8,6 +8,7 @@ const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
 const { resolveInputs, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
+const { PREVIEW, userMacros } = require("./defines");
 
 const SIZE = 256;
 
@@ -178,11 +179,33 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   updates.append(make("h3", "Updates"), row("Live update", live), row("Previews", refresh),
     make("small", "Turn off for very large shaders; previews then show the last result as out of date.", "preview-hint"));
 
+  // Preview-only defines for the shader's own #ifdef blocks.
+  const definesGroup = make("section", undefined, "preview-section");
+  let macros = [];
+  const checked = new Set();
+  function renderDefines() {
+    definesGroup.replaceChildren(make("h3", "Defines"),
+      make("small", PREVIEW + " is always defined in previews, never in the game.", "preview-hint"));
+    for (const name of macros) {
+      const box = make("input");
+      box.type = "checkbox";
+      box.checked = checked.has(name);
+      box.setAttribute("aria-label", "Define " + name);
+      box.onchange = () => {
+        if (box.checked) checked.add(name);
+        else checked.delete(name);
+        previews.setDefines([...checked]);
+      };
+      definesGroup.append(row(name, box));
+    }
+  }
+  renderDefines();
+
   const inputs = make("section", undefined, "preview-section");
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, updates, inputs);
+  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -424,6 +447,15 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
       testSets = incoming;
       if (!inputs.contains(document.activeElement)) renderInputs();
       else apply();
+    },
+    // The shader's macros, from each snapshot's source text.
+    source(text) {
+      const next = userMacros(text);
+      if (next.join("\n") === macros.join("\n")) return;
+      macros = next;
+      for (const name of [...checked]) if (!macros.includes(name)) checked.delete(name);
+      previews.setDefines([...checked]);
+      if (!definesGroup.contains(document.activeElement)) renderDefines();
     },
     images(data) {
       images.receive(data);

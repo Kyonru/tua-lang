@@ -771,6 +771,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   if (!controls.incomplete && !controls.truncated) previews.sync(controls.documentVersion, previewIds);
   previewPanel.layout(controls.layout?.testSets);
+  previewPanel.source(controls.sourceText);
   restoredView = undefined;
   finder.refresh();
   if (target) {

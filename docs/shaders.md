@@ -229,6 +229,10 @@ drawn, without editing GLSL:
   check** to paint components above 1 orange and below 0 blue, and **Zoom**
   to magnify pixels 2× or 4×.
 - **Time**: play, pause and speed for a `time` value.
+- **Defines**: check the macros your shader tests with `#ifdef` to preview
+  those blocks. Previews always define `TUA_PREVIEW` and the game never
+  does, so `#ifdef TUA_PREVIEW` can supply a stand-in for a value only the
+  game provides. Defines never change the GLSL file.
 - **Updates**: turn off **Live update** for very large shaders. Previews
   then keep the last result, marked out of date, until **Refresh now**.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would
