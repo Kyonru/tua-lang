@@ -126,11 +126,22 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   time.onchange = () => previews.setScene({ time: Number(time.value) || 0 });
   clock.append(make("h3", "Time"), make("small", "Drives the time uniform while playing.", "preview-hint"), row("Clock", play, speed), row("Seconds", time));
 
+  // Live update, as in Unreal: off keeps the last result until Refresh.
+  const updates = make("section", undefined, "preview-section");
+  const live = make("input");
+  live.type = "checkbox";
+  live.checked = true;
+  live.setAttribute("aria-label", "Live update while editing");
+  const refresh = button("Refresh now", () => previews.refresh(), "Refresh previews now");
+  live.onchange = () => previews.setLive(live.checked);
+  updates.append(make("h3", "Updates"), row("Live update", live), row("Previews", refresh),
+    make("small", "Turn off for very large shaders; previews then show the last result as out of date.", "preview-hint"));
+
   const inputs = make("section", undefined, "preview-section");
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, inputs);
+  body.append(header, stage, status, disclaimer, sceneGroup, display, clock, updates, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.

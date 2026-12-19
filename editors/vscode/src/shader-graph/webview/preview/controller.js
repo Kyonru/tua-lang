@@ -61,6 +61,8 @@ function createPreviews({ document, graph, send }) {
 
   // Ask for a probe whenever the document version or the shown values change.
   let cards = new Set();
+  // With live updates off, edits keep the last probe until Refresh.
+  let live = true;
   function sync(documentVersion, ids) {
     cards = new Set(ids);
     const all = new Set(ids);
@@ -69,8 +71,19 @@ function createPreviews({ document, graph, send }) {
     if (documentVersion !== version || key !== wanted) {
       version = documentVersion;
       wanted = key;
-      if (!sent) request();
+      if (!sent && (live || !probe)) request();
     }
+    schedule();
+  }
+
+  function setLive(on) {
+    live = on;
+    if (on) refresh();
+    else schedule();
+  }
+
+  function refresh() {
+    if (!sent && (!probe || probe.documentVersion !== version || probe.key !== wanted)) request();
     schedule();
   }
 
@@ -79,12 +92,12 @@ function createPreviews({ document, graph, send }) {
     const done = sent;
     sent = undefined;
     // The document or the shown cards changed while this probe was in flight.
-    if (done.version !== version || done.key !== wanted) {
+    if (live && (done.version !== version || done.key !== wanted)) {
       request();
       return schedule();
     }
-    if (data.stale || data.documentVersion !== version) return schedule();
-    probe = { ...data, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
+    if (data.stale || data.documentVersion !== done.version) return schedule();
+    probe = { ...data, key: done.key, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
       refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
     if (data.error || !data.pixel) {
       probe.error = data.error || "This shader has no preview program.";
@@ -134,15 +147,19 @@ function createPreviews({ document, graph, send }) {
 
   // What a target shows: a selector, or a reason it cannot be shown yet.
   function resolve(target) {
-    if (!probe || probe.documentVersion !== version) return { waiting: "Updating…" };
+    if (!probe) return { waiting: "Updating…" };
+    // Paused: keep showing the last probe, marked out of date.
+    const stale = probe.documentVersion !== version;
+    if (stale && live) return { waiting: "Updating…" };
     // A probe or renderer failure explains every target, Pixel Color too.
     const failure = probe.error || probe.renderer?.unavailable;
     if (failure) return { reason: failure };
-    if (target.final) return { selector: { index: -1 } };
+    if (target.final) return { selector: { index: -1 }, stale };
     const selector = probe.selectors.get(target.id);
+    if (!selector && stale) return { reason: "Live update is off. Refresh to preview this value." };
     if (!selector && sent && !probe.refusals.has(target.id)) return { waiting: "Updating…" };
     const reason = !selector && (probe.refusals.get(target.id) || "This value cannot be previewed yet.");
-    return reason ? { reason } : { selector };
+    return reason ? { reason } : { selector, stale };
   }
 
   // What the renderer needs for one draw of `size` device pixels.
@@ -162,7 +179,7 @@ function createPreviews({ document, graph, send }) {
     const size = Math.round(css * ratio);
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");
-    const { waiting, reason, selector } = resolve(target);
+    const { waiting, reason, selector, stale } = resolve(target);
     if (waiting) return { state: "updating", text: waiting };
     if (reason) {
       context.clearRect(0, 0, size, size);
@@ -173,6 +190,7 @@ function createPreviews({ document, graph, send }) {
       const renderer = probe.renderer;
       const drawn = renderer.draw(probe.entry, sceneFor(selector, size));
       renderer.copy(context, drawn);
+      if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
       return {
         state: "ready",
         text: selector.loop ? "First iteration" : "",
@@ -229,7 +247,8 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, receive, schedule, setScene, setPanel, scene, previewable,
+    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh,
+    get live() { return live; },
     get probe() { return probe; },
     get version() { return version; },
     // Raw RGBA of the Preview tab's target, as a LÖVE Canvas would hold it:

@@ -394,8 +394,10 @@ result beside each checkbox before checking it, as in the authoring plan.
 - [x] Zoom (Fit, 2×, 4×, pixelated) and Range check (`tuaProbeRange`:
   orange above 1, blue below 0, NaN and infinite stay magenta) on every
   preview. Verified by `SHADER_PREVIEW_RANGE`.
-- [ ] Add **Live update** options, as in Unreal: update while typing,
-  animate, and refresh now.
+- [x] **Live update** (on by default) and **Refresh now**, as in Unreal.
+  Off keeps the last probe on every preview, labeled "Out of date"; values
+  the old probe lacks ask for a refresh. **Play** covers animation.
+  Verified by `SHADER_PREVIEW_LIVE`.
 
 ### M14E · Scene and sprites
 

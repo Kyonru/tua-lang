@@ -411,6 +411,25 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
       console.log("SHADER_PREVIEW_RANGE passed range check colors, off again, and 4× zoom");
+
+      // Live update off keeps the last result, marked out of date, until
+      // Refresh now; turning it back on follows edits again.
+      const probePoint = [Math.floor(width * 0.3), Math.floor(width / 2)];
+      const green = async () => (await panelPixels([probePoint])).values[0][1];
+      const wantGreen = frequency => expected(...probePoint, width, frequency)[1];
+      await waitFor(async () => (await status()).state === "ready" && Math.abs(await green() - wantGreen(6)) <= 2, "SOURCE before pausing");
+      await run(`const box = document.querySelector('[aria-label="Live update while editing"]'); box.checked = false; box.dispatchEvent(new Event("change"));`);
+      await replace(doc, SOURCE, SOURCE.replace("uv.x * 6.0", "uv.x * 3.0"));
+      await waitFor(async () => (await status()).state === "stale", "paused preview is out of date");
+      assert(Math.abs(await green() - wantGreen(6)) <= 2, "a paused preview keeps the last result");
+      await click('[aria-label="Refresh previews now"]');
+      await waitFor(async () => (await status()).state === "stale" && Math.abs(await green() - wantGreen(3)) <= 2
+        || (await status()).state === "ready" && Math.abs(await green() - wantGreen(3)) <= 2, "Refresh now shows the edit");
+      await run(`const box = document.querySelector('[aria-label="Live update while editing"]'); box.checked = true; box.dispatchEvent(new Event("change"));`);
+      await replace(doc, doc.getText(), SOURCE);
+      await waitFor(async () => (await status()).state === "ready" && Math.abs(await green() - wantGreen(6)) <= 2, "live updates follow edits again");
+      await doc.save();
+      console.log("SHADER_PREVIEW_LIVE passed pause, out-of-date label, Refresh now and resume");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

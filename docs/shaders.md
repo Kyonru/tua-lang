@@ -228,6 +228,8 @@ drawn, without editing GLSL:
   check** to paint components above 1 orange and below 0 blue, and **Zoom**
   to magnify pixels 2× or 4×.
 - **Time**: play, pause and speed for a `time` value.
+- **Updates**: turn off **Live update** for very large shaders. Previews
+  then keep the last result, marked out of date, until **Refresh now**.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would
   send them with `shader:send`. Color inputs (sent with `sendColor` or named
   like `tint` or `color`) also get a color swatch. A value starts from a literal
