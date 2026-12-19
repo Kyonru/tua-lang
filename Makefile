@@ -139,7 +139,7 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: dialogue-contract-drift-check
 dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
@@ -165,8 +165,9 @@ docs: ## Serve the Zensical documentation site locally.
 	bash scripts/docs.sh serve
 
 .PHONY: docs-build
-docs-build: ## Build the Zensical documentation site.
+docs-build: ## Build and check the Zensical documentation site.
 	bash scripts/docs.sh build
+	python3 scripts/check-doc-navigation.py
 
 .PHONY: logo
 logo: ## Sync logo assets and render 256px PNGs for docs and the VS Code extension.
@@ -549,6 +550,14 @@ extension-real-server-test: extension-deps extension-server ## Run VS Code integ
 json-check: ## Validate tracked strict JSON metadata (excluding upstream editor JSONC).
 	node --test scripts/check-json.test.js
 	node scripts/check-json.js
+
+.PHONY: shader-docs-capture shader-docs-capture-check
+shader-docs-capture: ## Regenerate real Shader Graph screenshots and shader effect PNGs (requires VS Code and LÖVE).
+	$(NPM) --prefix $(VSCODE_DIR) run build
+	node $(VSCODE_DIR)/scripts/shader-docs-capture.js
+
+shader-docs-capture-check: ## Verify Shader Graph documentation PNG sizes and capture hashes.
+	node $(VSCODE_DIR)/scripts/shader-docs-capture.js --check
 
 .PHONY: extension-screenshots extension-screenshots-check
 extension-screenshots: ## Capture README feature screenshots in a local graphical editor (requires staged server).

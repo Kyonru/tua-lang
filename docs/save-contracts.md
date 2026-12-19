@@ -231,3 +231,7 @@ uses an explicit typed envelope and fresh contracts. Save validates its shape;
 dialogue restore validates content compatibility and rebinds current game facts.
 See [persist checkpoints](dialogue/checkpoints-and-history.md#persist-checkpoints-with-save) for ownership
 and error handling.
+
+**Feature tour.** The tour defines a typed profile and its persistent fields. Open
+[`save_contracts.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/save_contracts.tua).
+See the [build and run instructions](examples.md#examplesfeatures).

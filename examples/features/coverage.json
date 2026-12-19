@@ -11,6 +11,7 @@
   "levels/index.md": ["src/level_authoring.tua"],
   "shove.md": ["src/virtual_viewport.tua"],
   "camera.md": ["src/camera.tua"],
+  "shader-graph/index.md": ["src/shaders.tua"],
   "roguelike.md": ["src/roguelike.tua"],
   "behavior-trees.md": ["src/behavior_tree.tua"],
   "ecs.md": ["src/ecs.tua"],

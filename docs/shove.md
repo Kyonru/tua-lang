@@ -10,7 +10,9 @@ the built-in `Shove` directly. An explicit `local shove = require("shove")`
 loads the same module from Luau or plain Lua. The upstream profiler and MIT
 notice accompany it.
 
-Run `tua dev` in `examples/shove`. Resize the window and move the pointer over
+## Draw at a fixed logical resolution
+
+Run `tua dev` in [examples/shove](https://github.com/Kyonru/tua-lang/tree/main/examples/shove). Resize the window and move the pointer over
 the letterbox bars. The marker follows the pointer only inside the viewport.
 The HUD is drawn on its own layer.
 
@@ -27,11 +29,22 @@ function love.draw()
 end
 ```
 
+## Choose direct or layer rendering
+
 Direct mode applies the viewport transform to window drawing. Layer mode renders to
 virtual-resolution canvases and supports ordered layers, masks and shader effects.
 Create layers and shaders during setup. Use `addEffect(layerName, shader)` to affect
 one layer or `addGlobalEffect(shader)` for the composite. Draw a native-resolution HUD
 after `endDraw()`. Shöve installs a resize handler when loaded.
+
+## Convert pointer coordinates
+
+```mermaid
+flowchart LR
+    Pointer["Window pointer"] --> Viewport["screenToViewport"]
+    Viewport -->|Inside| Camera["Virtual x, y"]
+    Viewport -->|Outside| Bars["Ignore letterbox bars"]
+```
 
 For camera picking, convert window coordinates with `Shove.screenToViewport(x, y)`.
 It returns an inside flag followed by the virtual x and y. Use those coordinates with
@@ -84,3 +97,8 @@ These measurements used the physical RG35XX Plus, KNULLI, Mali-G31 and a
 still presented at 59.92–59.96 FPS. Both resolutions meet the display budget
 for this scene. Presentation timing here cannot resolve spare GPU time or predict
 the gain for a scene with expensive pixel shaders.
+
+**Feature tour.** The tour converts a window pointer to virtual viewport coordinates.
+Open
+[`virtual_viewport.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/virtual_viewport.tua).
+See the [build and run instructions](examples.md#examplesfeatures).

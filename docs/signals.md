@@ -14,6 +14,16 @@ calls it can connect, completes known event names, and lets you rename an event
 across a project. Emitted values can also provide contextual types for an
 unannotated handler's parameters, including field completion in the handler.
 
+```mermaid
+flowchart LR
+    Hit["Gameplay: emit player.hit"] --> Bus["Shared SignalBus"]
+    Bus --> Damage["1. Update health"]
+    Bus --> Log["2. Log damage"]
+```
+
+Handlers run synchronously in registration order. The same bus can connect
+the systems in the example below.
+
 === "Luau source"
 
     ```tua
@@ -54,6 +64,11 @@ unannotated handler's parameters, including field completion in the handler.
 !!! info "Explicit buses, not a global event system"
     `signal` is a constructor. Share one bus by returning it from a module, or
     create separate buses for a scene, a UI screen, or a test.
+
+**Feature tour.** The tour declares typed events, registers handlers and emits payloads.
+Open
+[`signals.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/signals.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
 
 ## Signal API
 
@@ -240,7 +255,7 @@ the scene can't leak handlers onto a shared bus.
   declaration action is unavailable when the exact payload cannot be
   expressed inline.
 - **Live-to-source navigation:** with the optional development
-  [Runtime Inspector](debugging.md#live-runtime-inspector) enabled, select a
+  [Runtime Inspector](debugging/inspector.md#live-runtime-inspector) enabled, select a
   recent emitted event to open its declaration, listeners, and emitters in the
   static Signal Graph. When several buses use the same name and the source
   cannot disambiguate them, the graph filters to that name for you to choose.

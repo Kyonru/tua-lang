@@ -26,6 +26,15 @@ owns its release.
 | Decide whether pooling is appropriate | [When pooling helps](#when-pooling-helps) |
 | Use a pool with ECS | [Pooling and ECS](#pooling-and-ecs) |
 
+```mermaid
+flowchart LR
+    Free["Available object"] --> Acquire["Acquire"]
+    Acquire --> Init["Initialize for this use"]
+    Init --> Active["Game owns active object"]
+    Active --> Release["Release once"]
+    Release --> Free
+```
+
 ## Create A Typed Pool
 
 === "Luau source"
@@ -132,6 +141,10 @@ keeps its explicit dynamic boundary.
 The `reset` hook runs before a released object becomes available again. Keep it
 small and deterministic. If resetting fails, the object remains active instead
 of entering the available stack in a partially reset state.
+
+**Feature tour.** The tour acquires and releases typed bullets. Open
+[`object_pool.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/object_pool.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
 
 ## Lifecycle API
 

@@ -55,15 +55,18 @@ Both run in repository CI.
 The [feature file index](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md)
 lists the language, game-helper, and Lua interop examples.
 
+Try the [Shader Graph guide](shader-graph/index.md) to edit a runnable wave effect,
+or browse the node reference for additional shader demos.
+
 For structural update contracts, start with `src/protocols.tua`: it
 demonstrates function-valued records and generic helpers, with assertions
 that run without LÖVE. `src/polymorphism.tua` demonstrates imported shared
-methods and typed adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
+methods and typed adapters; see the [migration guide](lua-interop/migration.md#migrate-singleton-tables-and-mixins).
 
 `src/timer_services.tua` binds an existing handle-based timer to a typed service
 with cancellation closures. `examples/type-libraries/hump/timer.lua` is a
 copyable declaration subset, not an executable example or bundled HUMP runtime.
-See [timer migration](lua-interop.md#keep-existing-timers-and-engine-services)
+See [timer migration](lua-interop/migration.md#keep-existing-timers-and-engine-services)
 for installation, supported methods and update ownership.
 
 ## `examples/linter`

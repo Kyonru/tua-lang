@@ -6,6 +6,8 @@ icon: lucide/move
 
 Continue from the project you built in [chapter 1](build-the-courtyard.md).
 
+## Create a player controller
+
 Create `src/player.tua`. The capsule handle owns its resolved feet. The game owns
 the velocity and grounded flag, as well as the cyan drawing that shows where
 the capsule ended up. Use `SceneCharacter` for the body and `ScenePoint` for
@@ -92,6 +94,8 @@ descending or level to decide whether the player landed. Clear upward velocity
 on a ceiling impact. Keep the jump request for one update so holding the key
 doesn't trigger a fresh jump at every landing.
 
+## Connect input and drawing
+
 Replace `src/main.tua`. Keep the fixed camera for this stage and map the keys
 directly onto world axes. The update caps large frame steps for this example.
 
@@ -140,6 +144,8 @@ function love.quit()
   yard.world:release()
 end
 ```
+
+## Test movement and collision
 
 Run `tua check`, `tua build` and `tua dev`. Hold **D** from spawn to stop at the blue
 wall. Use **A** to return to the ramp's centerline, then hold **W** to climb and

@@ -6,6 +6,8 @@ icon: lucide/signpost
 
 Continue from the project you built in [chapter 3](switch-camera-views.md).
 
+## Define waypoints and the enemy controller
+
 Create `src/enemy.tua`. Start with a directed graph of feet positions. Waypoint 1
 is the enemy's current feet, 4 is the goal, and 2 and 3 take it around the left
 side. Waypoint 5 lets it retreat to the spawn side to find the detour when the
@@ -104,6 +106,8 @@ yard's flat interior, so the follower can move horizontally with ground
 following and advance when the resolved feet reach the waypoint. For a graph
 with gaps or stairs, author and check suitable links and movement rules.
 
+## Connect replanning to the game
+
 Replace `src/main.tua`. Replan at spawn and immediately after moving either
 blocker. The next route starts from the current resolved feet. If the goal is
 disconnected, `routeCapsule` returns `nil` and the follower waits until a blocker
@@ -190,6 +194,8 @@ function love.quit()
   yard.world:release()
 end
 ```
+
+## Test the detour
 
 Run `tua check`, `tua build` and `tua dev`. Move with **WASD** and the **mouse**,
 jump with **Space**, switch views with **Tab**, and quit with **Esc**. From

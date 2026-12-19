@@ -6,6 +6,8 @@ icon: lucide/map-pin
 
 Start with the project setup in the [series overview](index.md#set-up-the-project).
 
+## Build the terrain and obstacles
+
 Create `src/yard.tua`. The heightfield samples 13 × 9 vertices at construction.
 The interior is flat at Y = 0, and the outer samples rise slightly. X and Z are
 horizontal and Y is up. Think of one world unit as roughly one meter in this game.
@@ -81,6 +83,8 @@ gate moves its collider with the visible box. A decorative box can opt out with
 `collision = false`. The painted actors in later stages are draw submissions.
 Only their registered capsules participate in queries.
 
+## Add a fixed camera
+
 Replace the setup probe in `src/main.tua` with a fixed camera.
 
 ```tua title="src/main.tua"
@@ -111,6 +115,8 @@ function love.quit()
   yard.world:release()
 end
 ```
+
+## Try the gate and ramp
 
 Run `tua check`, `tua build` and `tua dev`. Press **G** to lower or raise the orange
 gate and **Esc** to quit. The ramp should meet the top of the tan platform, and the

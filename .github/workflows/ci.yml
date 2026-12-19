@@ -54,6 +54,8 @@ jobs:
         run: make config-schema-drift-check
       - name: Verify LLM language evaluation corpus
         run: make llm-language-eval-test
+      - name: Check documentation galleries
+        run: make extension-screenshots-check shader-docs-capture-check
       - name: Build documentation
         env:
           TUA_DOCS_VENV_DIR: ${{ runner.temp }}/tua-docs

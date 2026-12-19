@@ -6,6 +6,18 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Reorganize the documentation around task-focused guides and dedicated
+  references for editor tooling, configuration, Lua interoperability,
+  debugging, audio, dialogue syntax, lint rules, asset pipelines and Scene3D
+  records. Preserve existing section bookmarks, add feature-tour links and
+  illustrate common workflows with diagrams and current editor captures.
+- Give every documentation section an icon and a clickable overview, with
+  independent controls to expand its child pages.
+
+- Add a dedicated Shader Graph feature guide, with runnable workflows, node and
+  stage references, real VS Code screenshots and LÖVE effect renders. The
+  Preview tab also keeps its rendered image visible when settings need to scroll.
+
 - Drag a vertex result to a matching pixel input. Review the GLSL changes before applying them and follow the named, dashed wire between stages.
 
 - Focus or fold Vertex and Pixel regions independently in a two-stage shader.

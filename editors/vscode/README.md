@@ -290,7 +290,7 @@ Detaching keeps the call’s
 label and description and gives the private helpers independent copies of
 their node details. Follow breadcrumbs back to the exact instance. **Palette → Custom GLSL function** checks a definition
 before inserting it. Use VS Code undo and redo
-for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua-lang/shaders/#edit-a-shader-in-shader-graph)
+for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua-lang/shader-graph/#edit-a-shader-in-shader-graph)
 
 ## Optional setup
 

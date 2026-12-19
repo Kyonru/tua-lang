@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "completed": true,
-  "capturedAt": "2026-12-11T17:24:07.580Z",
-  "extensionVersion": "0.12.0",
-  "compilerVersion": "tua 0.12.0",
-  "bundleSha256": "f5e808cfb46f418119970f7de34f4e800c0c876b5050c853ab4df7cf70b07cd5",
+  "capturedAt": "2026-12-19T13:45:06.967Z",
+  "extensionVersion": "1.0.0-alpha",
+  "compilerVersion": "tua 1.0.0-alpha",
+  "bundleSha256": "9f4b93c3e19a45301eeca3b631ce4740991d81c19c976d0b7222325b1d9cd156",
   "images": [
     {
       "file": "workspace.png",
       "width": 1440,
       "height": 960,
-      "bytes": 215571,
-      "sha256": "39d6e1b0127de0803a89f2d6bc1cb337107f086b275e0d4fd0978d791b2ba0c7"
+      "bytes": 218296,
+      "sha256": "aac4d9bf68409912c663db4f9282b112fd1af509a9dced7e4abff287d253a184"
     },
     {
       "file": "state-machine.png",
@@ -24,8 +24,8 @@
       "file": "sprite-animation.png",
       "width": 1440,
       "height": 960,
-      "bytes": 122494,
-      "sha256": "a8cbce95129a9b487d37d4d58e3943e68517a4c0632b33c36b848f453e3f5ebe"
+      "bytes": 123203,
+      "sha256": "f606e973627d6cfe4ee0220eae6a7b3bb244fe1f0cffe87765745244c51df7b5"
     },
     {
       "file": "module-graph.png",
@@ -38,8 +38,8 @@
       "file": "runtime-inspector.png",
       "width": 1440,
       "height": 960,
-      "bytes": 202984,
-      "sha256": "24db421e64a6de819dfa3e54a4acd9081606e5d514728a2db992c422a9ac2eff"
+      "bytes": 203444,
+      "sha256": "38d8a3a046941d2c663a14ef383068ba65787dd13819e535def9df7a001e964b"
     }
   ]
 }

@@ -12,19 +12,32 @@ Run these commands from the project folder containing `tua.toml`. Install the
 [standalone CLI](installation.md#standalone-cli-release) to use `tua` in a shell;
 the VS Code extension's bundled server is not added to your `PATH`.
 
+## Everyday commands
+
 | Task | Command | Writes files? |
 | --- | --- | --- |
-| Create the project layout | `tua init` | Creates missing project files. |
-| Check types and project diagnostics | `tua check` | No Lua output; configured asset pipelines may generate their outputs. |
-| Export dialogue source text | `tua dialogue-extract` | No; prints JSON to standard output. |
-| Execute unit tests with Busted | `tua test` | Writes temporary test output; configured asset pipelines may generate files. |
-| Apply formatting | `tua fmt` | Rewrites project Luau and dialogue source. |
-| Check formatting in CI | `tua fmt --check` | No. |
-| Run lint rules | `tua lint` | No. |
-| Build Lua and copy assets | `tua build` | Writes the configured output directory. |
-| Rebuild after saves | `tua watch` | Writes build output; does not launch LOVE. |
-| Play with hot reload | `tua dev` | Builds and starts LOVE. |
-| Produce a distributable game | `tua package` | Builds and writes `dist/`. |
+| Create the project layout | [`tua init`](#init) | Creates missing project files. |
+| Check types and project diagnostics | [`tua check`](#check) | No Lua output; configured asset pipelines may generate their outputs. |
+| Export dialogue source text | [`tua dialogue-extract`](#dialogue-extract) | No; prints JSON to standard output. |
+| Execute unit tests with Busted | [`tua test`](#test) | Writes temporary test output; configured asset pipelines may generate files. |
+| Apply formatting | [`tua fmt`](#fmt) | Rewrites project Luau and dialogue source. |
+| Check formatting in CI | [`tua fmt --check`](#fmt) | No. |
+| Run lint rules | [`tua lint`](#lint) | No. |
+| Build Lua and copy assets | [`tua build`](#build) | Writes the configured output directory. |
+| Rebuild after saves | [`tua watch`](#watch) | Writes build output; does not launch LOVE. |
+| Play with hot reload | [`tua dev`](#dev) | Builds and starts LOVE. |
+| Produce a distributable game | [`tua package`](#package) | Builds and writes `dist/`. |
+
+## Editor, debugging and automation commands
+
+| Task | Command |
+| --- | --- |
+| Create a game packaging workflow | [`tua actions init`](#actions-init) |
+| Remap a Lua traceback | [`tua traceback`](#traceback) |
+| Start the language server | [`tua lsp`](#lsp) |
+| Analyze a workspace from an external tool | [`tua api`](#api) · [`tua mcp`](#mcp) |
+| Check available shader validators | [`tua shader-tools`](#shader-tools) |
+| Inspect a build's identity | [`tua --version --json`](#compiler-build-identity) |
 
 Repository contributors can substitute `cargo run -p tua-cli --` for `tua`.
 See [Configuration](configuration.md) for paths and [Troubleshooting](troubleshooting.md)

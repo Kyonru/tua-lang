@@ -1,0 +1,48 @@
+---
+icon: lucide/gamepad-2
+---
+
+# Features
+
+Use the game APIs and libraries appropriate for your project. Tua's optional
+helpers add typed configuration, editor assistance and stock-compatible
+runtime modules when used.
+
+## Rendering and movement
+
+| I want to… | Feature |
+| --- | --- |
+| Animate a sprite sheet | [Sprites and animation](../sprites.md) |
+| Work with vectors and game math | [Vectors and game math](../vectors.md) |
+| Animate values over time | [Tweening](../tweening.md) |
+| Track a player or control a view | [Camera](../camera.md) |
+| Design and preview GLSL effects | [Shader Graph](../shader-graph/index.md) |
+| Draw at a fixed logical resolution | [Virtual resolution and layers](../shove.md) |
+| Place and render objects in world space | [Experimental 3D](../experimental-3d/index.md) |
+| Import painted terrain and authored levels | [Level authoring](../levels/index.md) |
+
+## Gameplay and state
+
+| I want to… | Feature |
+| --- | --- |
+| Map player input | [Input](../input.md) |
+| Send typed events between systems | [Signals](../signals.md) |
+| Share observable state | [State Stores](../stores.md) |
+| Persist typed game data | [Typed Save Contracts](../save-contracts.md) |
+| Model states and transitions | [State Machines](../state-machines.md) |
+| Generate maps and seeded procedural data | [Procedural Game Helpers](../roguelike.md) |
+| Choose an actor's behavior | [Behavior Trees](../behavior-trees.md) |
+| Process many objects by component | [Entity Component Systems](../ecs.md) |
+| Reuse objects | [Object Pooling](../object-pooling.md) |
+| Limit queued work per frame | [Bounded Queues](../bounded-queues.md) |
+
+## Sound and storytelling
+
+| I want to… | Feature |
+| --- | --- |
+| Manage sound effects, buses and music | [Audio](../audio.md) |
+| Translate text with checked keys | [Localization](../localization.md) |
+| Write branching conversations | [Dialogue](../dialogue/index.md) |
+
+See [runnable examples](../examples.md#examplesfeatures) or work through the
+[game tutorials](../tutorials/index.md) to combine these features.

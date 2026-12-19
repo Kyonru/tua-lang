@@ -480,6 +480,10 @@ the workspace and editor-regression unit tests still run in the debug profile.
 Use the smallest focused test while iterating. Before merging a cross-layer
 change, include the relevant integration test and run `make diff-check`.
 
+### Asset converter qualification
+
+Run `python3 scripts/check-scene3d-models.py --tua target/release/tua --fbx-dependencies /path/to/node_modules` from the framework checkout to check the pinned converter. The qualification fixtures contain their own package manifest and lockfile. The check compares packaged triangles, normals, UVs and texture bytes, exercises a texture-only rebuild, then checks the same weighted hand and hinge positions in GLB and FBX.
+
 ## Non-Goals
 
 - Tua does not run user code to improve static analysis.

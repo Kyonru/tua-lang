@@ -233,7 +233,7 @@ command. Direct-call-only and project-policy rules (`TL4031`, `TL4070` through
 `TL4074`) remain opt-in. Inline ignore behavior remains controlled by project
 or editor configuration.
 
-See [Configuration](configuration.md#diagnostics) for every setting and its
+See [Configuration](configuration/diagnostics.md#diagnostics) for every setting and its
 VS Code override.
 
 ## Suppress A Diagnostic

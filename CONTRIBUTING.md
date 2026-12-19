@@ -46,6 +46,12 @@ Keep both file-pattern matching and VSIX packaging checks for dependency updates
 `make docs-build` creates a Python virtual environment under `.venv/docs` and
 installs Zensical when it is not already available.
 
+In `zensical.toml`, each navigation group starts with a page named
+**Overview**. Every page in navigation declares an `icon` in its Markdown
+front matter. The section title opens its overview and the arrow expands its
+children. `make docs-build` checks both the configuration and the rendered
+sidebar, including icons and landing links.
+
 Specialized benchmark, extension, generated-catalog, and evaluation workflows
 are exposed through the corresponding Makefile targets.
 

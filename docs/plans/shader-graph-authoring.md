@@ -91,7 +91,7 @@ must run without a Feather checkout or network access.
 
 **Installed regression.** Run `editors/vscode/test/real-server/suite/shader-graph.js`
 with a real palette drag to blank space after panning and zooming. Cover both the wave
-shader and a completely empty document. See the [walkthrough](../shaders.md#place-a-draft-and-preview-its-glsl).
+shader and a completely empty document. See the [walkthrough](../shader-graph/editing.md#place-a-draft-and-preview-its-glsl).
 
 - [x] Add a small core operation contract for Float Constant, Sine and Cosine.
   Test valid literals, invalid input, stale versions and exact replacement of
@@ -183,7 +183,7 @@ history untouched. Repeat during malformed typing, recovery and M8 rapid edits.
   operations for combining, scaling, sampling, mixing and compositing. Show
   recipes only as their operations become available. Keep conversions visible.
 
-**Verified workflow.** See [Connect typed sockets](../shaders.md#connect-typed-sockets).
+**Verified workflow.** See [Connect typed sockets](../shader-graph/editing.md#connect-typed-sockets).
 The catalog check compares the live server with all 74 operation and boundary
 rows. It exercises 117 input pairs plus the two authored stage returns. The
 graphics test validates desktop and GLES and samples the center pixel on the
@@ -210,7 +210,7 @@ vertex shader. Test one incompatible type, stage and scope for each family.
 movement and keyboard focus in `exerciseSelection`. In `exerciseFragments`,
 the test copies a Sine/Cosine pair into `effect`, reconnects its missing
 parameter to `time`, then deletes, cuts and restores the result. Try the
-[selection walkthrough](../shaders.md#copy-a-wired-selection). Clipboard
+[selection walkthrough](../shader-graph/editing.md#copy-a-wired-selection). Clipboard
 fragments contain typed draft operations and references. A source block
 without a matching operation stays available as GLSL.
 
@@ -244,7 +244,7 @@ parameter family, exposes two reads as one extern card and verifies a Luau
 send warning. It edits offset X, RGB and alpha, rejects a missing image,
 demotes the shared value and undoes each edit. Stock LÖVE drew the saved
 shader using two images through ShaderScan with identical package bytes
-with and without layout. See the [Controls walkthrough](../shaders.md#edit-values-and-expose-parameters).
+with and without layout. See the [Controls walkthrough](../shader-graph/editing.md#edit-values-and-expose-parameters).
 The image picker supplies a game snippet. It stores no texture paths.
 
 **Exit test.** Expose a scalar used twice, inspect the one extern card, use
@@ -275,7 +275,7 @@ It also rejected a duplicate name and recursion, inserted a corrected custom
 function, dragged it from the palette and changed an explicit control
 default. Every document edit was undone. The core suite rejects ambiguous
 overloads. Stock LÖVE read back the private branch at 75% of the shared
-result. See the [two-result example](../shaders.md#extract-a-helper-with-multiple-results).
+result. See the [two-result example](../shader-graph/stages.md#extract-a-helper-with-multiple-results).
 
 **Exit test.** Extract two inputs and two results, instantiate twice, edit the
 shared definition, detach one instance and change it independently. Reopen
@@ -283,21 +283,21 @@ from GLSL alone. Reject an ambiguous signature change without a partial edit.
 
 ## M6 · Expand the node library in five batches
 
-**Batch A implemented.** The [Color and Composite walkthrough](../shaders.md#color-and-composite-nodes)
+**Batch A implemented.** The [Color and Composite walkthrough](../shader-graph/nodes.md#color-and-composite-nodes)
 covers all 26 operations. The real-server suite exercises 41 output connections
 in `shader-colors.js`. Run `node editors/vscode/test/shader-graph-catalog.js target/debug/tua`
 to check saved result channels. With a graphics session, run
 `cargo test -p tua-core --lib catalog_love_readback -- --ignored --nocapture`
 for desktop and GLES validation and RGBA readback in stock LÖVE.
 
-**Batch B implemented.** The [billboard example](../shaders.md#fake-3d-sprites)
+**Batch B implemented.** The [billboard example](../shader-graph/nodes.md#fake-3d-sprites)
 combines UV, Effect and Fake 3D nodes. The same palette and reopen tests
 cover 28 more operations and 39 outputs. The LÖVE readback gate includes
 a non-square sprite, a separate two-cell atlas and a varying depth gradient.
 The pixel-stage helpers target desktop and GLES shader validation. The
 readbacks exercise the host graphics backend.
 
-**Batch C implemented.** The [color tiles example](../shaders.md#color-tiles-example)
+**Batch C implemented.** The [color tiles example](../shader-graph/nodes.md#color-tiles-example)
 combines Complex, Quaternion, Symmetry and Random nodes. The palette and
 reopen checks cover 23 operations and 27 outputs, including the angle and
 axis of a rotation, the three tiling outputs and paired RGB and HSV.
@@ -305,14 +305,14 @@ The LÖVE tests check signed math before framebuffer clamping, unit rotations,
 tile boundaries and seeded values. The example also checks the color of each
 tile across a 16 × 16 render. Random values may vary between graphics drivers.
 
-**Batch D implemented.** The [screen-print example](../shaders.md#screen-print-example)
+**Batch D implemented.** The [screen-print example](../shader-graph/nodes.md#screen-print-example)
 combines Noise, Pattern and Halftone. Palette and reopen checks cover
 15 nodes and 17 outputs. Render checks exercise square, triangular and
 hexagonal tiles, scrolling, fractional pixel coverage, RGB screen
 orientation, preserved alpha and repeatable frames at the same time.
 LÖVE validates desktop and GLES shaders and renders on the host backend.
 
-**Batch E implemented.** The [eclipse example](../shaders.md#eclipse-example)
+**Batch E implemented.** The [eclipse example](../shader-graph/nodes.md#eclipse-example)
 combines Pixel Perfect and SDF. Palette and reopen checks cover 16 nodes
 and 20 outputs, bringing M6 to 108 nodes and 144 outputs. LÖVE tests
 compare pixel masks, signed distances, hard and smooth combinations,
@@ -340,7 +340,7 @@ profiles explicitly. A card with a matching title alone cannot pass.
 
 ## M7 · Qualify all 36 presets
 
-**Implemented.** [Preset workflows](../shaders.md#start-from-a-preset-or-apply-one-to-a-sample)
+**Implemented.** [Preset workflows](../shader-graph/nodes.md#start-from-a-preset-or-apply-one-to-a-sample)
 use the server's typed recipes. The `love build --presets` example
 keeps the original wave fixture independent. The installed-host suite checks
 the picker, dirty replacement, draft connection, stage insertion, texture
@@ -421,7 +421,7 @@ node editors/vscode/test/shader-presets-love.js "$tua"
 
 The host suite compares its saved document with `astronaut.glsl` after line
 ending normalization. With no output override the LÖVE test renders the
-checked-in example. See [Build and reuse a named vector](../shaders.md#build-and-reuse-a-named-vector).
+checked-in example. See [Build and reuse a named vector](../shader-graph/editing.md#build-and-reuse-a-named-vector).
 
 ## M7C · Find in Graph
 
@@ -437,7 +437,7 @@ With the extension built and a Tua server available, run
 Set `TUA_TEST_VSIX` to the packaged extension for installed qualification.
 The host test finds both Wave calls, jumps to reflection, renames it in the
 buffer and searches a virtualized graph in two splits. See the
-[Find in Graph walkthrough](../shaders.md#find-a-node-in-the-graph).
+[Find in Graph walkthrough](../shader-graph/workspace.md#find-a-node-in-the-graph).
 
 ## M8 · Qualify the installed workflow
 

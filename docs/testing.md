@@ -13,6 +13,17 @@ Pure functions, data transformations, and objects are easiest to test. Code
 that calls LOVE needs test doubles or a separate game/runtime test; Busted runs
 under a Lua interpreter and does not create a LOVE window or graphics context.
 
+## Choose a test workflow
+
+| I want to… | Read next |
+| --- | --- |
+| Check a pure function or module | [Install Busted](#install-the-backend) and [write a typed spec](#write-a-typed-spec) |
+| Run just one file or case | [Select tests](#select-tests) |
+| Report test results to a tool | [Discover tests and export results](#discover-tests-and-export-results) |
+| See what source code the tests execute | [Measure line coverage](#measure-line-coverage) |
+| Run tests automatically | [Run in VS Code or CI](#run-in-vs-code-or-ci) |
+| Exercise graphics, input or a real LÖVE frame | [Native LÖVE scenarios and video](#native-love-scenarios-and-video) |
+
 ## Install The Backend
 
 Install Lua/LuaJIT, LuaRocks, and Busted for the interpreter you plan to use:

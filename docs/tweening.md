@@ -173,3 +173,8 @@ different name.
   group's `update(dt)` from the game loop.
 - `:after(...)` starts a follow-up tween after completion. Use `:delay(seconds)`
   when the current tween should wait before starting.
+
+**Feature tour.** The tour animates banner position and alpha with a delay and easing
+curve. Open
+[`tweening.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/tweening.tua).
+See the [build and run instructions](examples.md#examplesfeatures).

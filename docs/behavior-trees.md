@@ -14,6 +14,17 @@ progress through that behavior. Share the definition, create one runner per
 actor, and update each runner from the game loop. The runner owns timers and
 composite cursors; the context is the actor data your callbacks read or change.
 
+```mermaid
+flowchart TD
+    Root["Reactive selector"] --> Sequence["Sequence"]
+    Root --> Idle["Idle action (running)"]
+    Sequence --> Visible["Condition: seesPlayer"]
+    Sequence --> Fire["Action: fire"]
+```
+
+The selector checks the sequence first. When visibility fails it uses the
+idle action, then revisits the condition on later updates.
+
 ```tua
 local enemy = { seesPlayer = false, shots = 0 }
 local tree = BehaviorTree.new(BehaviorTree.reactiveSelector({

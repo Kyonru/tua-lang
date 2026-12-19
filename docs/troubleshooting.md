@@ -42,7 +42,7 @@ If it fails, check **Tua: Focus Output** for the selected executable and error.
   an import, or only while saving. Cold and warm requests exercise different work.
 - If testing optional inline completion, distinguish normal menu completion,
   deterministic inline suggestions, and Ollama suggestions. They have separate
-  settings and workloads; see [Language Server](lsp.md#completion-hover-and-signature-help).
+  settings and workloads; see [Language Server](lsp/completion.md#completion-hover-and-signature-help).
 - After replacing a development server binary, run **Tua: Restart Language Server**.
   Repeated restarts make every test cold and do not fix a persistent inference issue.
 
@@ -77,7 +77,7 @@ an instance type alias; a runtime local is not an automatic type-only import.
 See [Modules and Imports](modules.md) and [Objects and prototypes](classes.md).
 
 For third-party Lua, provide the runtime module and, when needed, supported
-LuaDoc or configured [type libraries](configuration.md#declaration-only-type-libraries).
+LuaDoc or configured [type libraries](configuration/project.md#declaration-only-type-libraries).
 Types do not install a missing runtime dependency. The editor indexes generated
 asset modules only after their pipeline has materialized them; run `tua check`
 or `tua build` to run configured pipelines.

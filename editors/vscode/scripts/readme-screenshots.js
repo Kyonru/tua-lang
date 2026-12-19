@@ -94,7 +94,7 @@ exports.run = async () => {
   }
 };
 async function main() {
-  const { inspect, hash } = require("./readme-screenshot-artifacts");
+  const { inspect, hash, copyDocsGallery } = require("./readme-screenshot-artifacts");
   const executable = require("../test/vscode-executable").localVSCodeExecutable();
   if (!executable || !fs.existsSync(executable)) throw new Error("Set VSCODE_EXECUTABLE_PATH to a local VS Code or VSCodium executable; capture requires a graphical session.");
   const compiler = path.join(extension, "bin", process.platform === "win32" ? "tua.exe" : "tua");
@@ -146,6 +146,7 @@ async function main() {
     // manifest last, so an interrupted copy is detected by the verification command.
     fs.mkdirSync(output, { recursive: true });
     for (const image of images) fs.copyFileSync(path.join(captures, image.file), path.join(output, image.file));
+    if (!process.env.TUA_CAPTURE_OUTPUT) copyDocsGallery(captures);
     fs.writeFileSync(path.join(output, "capture.json"), JSON.stringify(manifest, null, 2) + "\n");
     console.log("Gallery ready for visual review: " + output);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }

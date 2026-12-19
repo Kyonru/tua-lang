@@ -1,0 +1,165 @@
+---
+icon: lucide/network
+---
+
+# LSP protocol reference
+
+Connect another editor or tool to the language server and look up the standard and Tua-specific requests.
+
+[← Language Server overview](../lsp.md)
+
+## Start the server
+
+The standalone server runs over standard input and output:
+
+```bash
+tua lsp
+```
+
+`tua lsp --stdio` is also accepted for editor-client compatibility. The server
+speaks JSON-RPC/LSP on stdout, so clients must not treat it as an interactive
+terminal command.
+
+Editor request bursts wait in a bounded queue when worker slots are occupied.
+Interactive requests retain priority over background refreshes; cancelled or
+outdated queued requests are discarded before analysis starts. Capacity errors
+can still occur at the overall limit of 256 outstanding client requests.
+The coordinator checks newly arrived input between queued-job dispatches so
+background refreshes do not fill worker slots in one uninterrupted batch.
+
+## Other LSP Clients {#other-lsp-clients}
+
+Point an LSP client at `tua lsp` and use the workspace containing `tua.toml` as
+the root. A client should send incremental document synchronization, workspace
+folder changes, configuration changes, and watched-file events for `.tua`,
+indexed `.lua`, assets, and `tua.toml` when supported.
+
+### Standard Protocol Surface {#standard-protocol-surface}
+
+| Area | Supported requests |
+| --- | --- |
+| Synchronization | Open, incremental change, save with text, and close |
+| Diagnostics | Push diagnostics and pull diagnostics when the client advertises support |
+| Writing | Completion with resolve, hover, and signature help |
+| Navigation | Definition, type definition, implementation, references, document highlight, links, symbols, workspace symbols, and call hierarchy |
+| Editing | Prepare rename, rename, quick fixes, source actions, code lenses, selection ranges, and folding ranges |
+| Presentation | Inlay hints and full, range, and delta semantic tokens |
+| Formatting | Full-document, range, and on-type formatting |
+| Workspace | Workspace folders, watched files, and will-rename file edits |
+
+Folding ranges include multiline functions, `if`/loop/`do` blocks, table
+constructors, multiline type aliases, and adjacent comment blocks.
+Semantic tokens for Luau derive from the upstream parser and checked bindings.
+Type declarations and function calls are highlighted according to their
+syntactic and semantic roles.
+
+### Tua Extension Requests {#tua-extension-requests}
+
+The bundled VS Code extension also uses version-matched Tua requests:
+
+| Method | Result |
+| --- | --- |
+| `tua/explainType` | Source-linked type inference explanation |
+| `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
+| `tua/inspect` | Structured document inspector data, including sprite sheets, static state machines, and static behavior trees |
+| `tua/assetInventory` | Project assets, metadata, references, and hints |
+| `tua/signalGraph` | Typed SignalBus project graph |
+| `tua/moduleGraph` | Module dependency and export graph |
+| `tua/ecsGraph` | ECS components, systems, queries, and insights |
+| `tua/objectPoolGraph` | Object-pool declarations and lifecycle facts |
+| `tua/audioGraph` | Static audio declarations with stable item IDs, ranges, source kinds, authored properties, and cue/scene/layer relationships; dynamic expressions stay unknown |
+| `tua/builtinDocument` | Generated Lua and LOVE builtin stub source |
+| `tua/cacheStats` | Analysis cache, workspace-warming, and experimental pattern-corpus counters |
+| `tua/health` | Server revision, queues, cache, pattern-corpus, stale-result, and latency health |
+| `tua/resetCompletionStats` | Clear local adaptive completion statistics |
+| `tua/localInlineCompletion` | Return a version-bound deterministic inline-completion candidate from enabled local sources |
+
+Rich `.tdialogue` selections also support standard `textDocument/codeAction`
+requests with kind `refactor.rewrite.dialogueText` (or its `refactor` parents).
+The compiler supplies source edits for emphasis and common named styles, only
+within one prose field and without splitting placeholders, escapes or markup.
+Plain scripts require explicit `@text rich` opt-in immediately after `@dialogue 1`.
+The extension presents these edits through **Tua: Format Dialogue Text** and
+persistent [title-bar icon toggles](../dialogue/editor.md#format-rich-text-with-the-toolbar).
+A `Remove …` action identifies a mark covering exactly the selected content,
+including nested styles with the same content boundaries.
+
+**Tua: Preview Dialogue** opens a source-linked conversation reader for the active `.tdialogue`
+file. It uses the experimental `tua.preview.enabled` setting. Text and outgoing
+choice, fallback, wait, branch and action routes come from the compiler. Follow
+destination buttons to navigate sections; source and line-number links open
+the authored location, reusing existing source tabs and keeping the preview in
+a separate editor group. Speaker bubbles keep consistent sides and accents. Back,
+the visited-section trail and Restart from section support inspecting branches. Conditions
+can be tested with explicit mock JSON; named placeholders produce preview text with
+compiler-owned rich runs. Authored
+literal character names and expression portraits are included. The host loads only
+bounded local raster portraits from the owning source directory, with optional
+`tua.dialogue.preview.portraits` mappings for game IDs. No game handler executes.
+Edits and workspace `.tdialogue` file changes refresh the visible view, while hidden
+views catch up on reveal. Deletion clears clean-source previews and invalidates
+navigation; recreation refreshes them. Dirty buffers remain authoritative until
+closed or saved. Closed documents reopen before requesting analysis; obsolete
+requests cannot restore cleared content. At the protocol level, a disk deletion
+keeps an open document's text, diagnostics and version tracking until `didClose`;
+further edits and recreation do not require a second `didOpen`. This also applies
+to Luau and Lua buffers. Invalid
+syntax clears the previous outline and points to Problems. Large views show at most
+200 sections, 100 lines per section and 200 routes per section with an explicit notice.
+Use **Apply mock context** to test each condition independently with explicit
+`context` and `locals` JSON records. **Use authored view** clears evaluation. These
+probes do not simulate conversation traversal. **Test conditions** is collapsed by
+default and distinguishes unapplied drafts from applied JSON. **Read** and **Flow**
+share section selection; the map highlights incoming/outgoing routes and retains
+keyboard zoom and pan controls. It draws up to 40 sections and 80 routes; missing,
+ambiguous and undisplayed destinations are omitted with a notice. View choice and
+zoom survive same-file refresh. Reader history retains 100 visits, shows the latest
+eight, and resets when section labels/order change. No additional parsing or
+reachability analysis runs in the extension. Following a route changes only preview
+navigation; it does not mutate context or execute the game.
+
+`tua/dialoguePreview` accepts `{ "textDocument": { "uri": "file:///..." } }` and
+returns `analysisRevision`, `documentVersion`, and `preview` (null when unavailable
+or syntactically invalid). `preview.sections` carries authored text, speaker IDs,
+action names and wait durations, optional `character` literal metadata and `rich`
+presentation runs (`text`, semantic `marks`, optional timing `annotation`);
+choice fields also expose `rich` and `richReason`. Absent rich metadata means plain
+fallback. `preview.routes` carries section/line/choice
+indices, route kinds, targets and their ranges. These are authored possibilities,
+not reachability or observed execution. Semantic project diagnostics remain separate.
+An optional `mockContext` parameter contains **JSON text**, not a JSON object.
+Omitting it leaves `preview.mock` null. Valid input returns `preview.mock.conditions`
+with section/line/choice indices, kind (`branch`, `visibility`, `availability`), a
+boolean `value` or `error` message, and source range. Results are independent and
+never prune routes. `preview.mock.truncated` indicates the 4,096-condition cap.
+Invalid mock input returns `mockError` and null mock results while preserving the
+static outline.
+`preview.mock.text` contains `texts` (section/line/choice indices, `kind` of `line`,
+`choice` or `reason`, substituted `value` or `error`, optional `rich` runs, and source
+range), an optional
+`bindingError` for argument/binding resolution, and `truncated`. Authored section
+text is never overwritten. The core formats up to 4,096 fields, 64 KiB per field,
+and 1 MiB combined output. Rich runs use the shared parser and literal argument
+substitution without localization
+or game presentation effects; numbers use deterministic preview spelling. Older
+compilers without mock text support show an update message rather than implied
+success. Older responses without rich runs or character metadata retain plain
+text and speaker identifiers.
+
+See [mock input limits](../dialogue/editor.md#preview-the-authored-conversation).
+
+
+`tua/inspect` accepts an optional `kind` (`spriteSheet`, `stateMachine`, or
+`behaviorTree`). With a position and `fallbackToAll: true`, it returns all
+items of that kind when the position matches none and sets `fallbackApplied` in
+the response. This lets previews keep cursor targeting with one request.
+
+`tua/assetInventory` accepts `diagnosticsOnly: true` for hidden Assets views.
+The response keeps unused-asset diagnostics current and returns an empty
+`assets` list; opening the view requests the full inventory.
+
+`tua/setTrace` updates runtime trace configuration. These requests are an
+extension integration surface rather than a general stable external API; keep
+custom clients matched to the server version. For versioned, read-only tooling
+outside the editor protocol, use the shipped stdio JSON-RPC API or MCP adapter
+documented in [External API And MCP](../external-api-bridge.md).

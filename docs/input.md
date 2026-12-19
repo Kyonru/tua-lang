@@ -76,6 +76,20 @@ poll; they are not an event queue independent of the update loop.
     end
     ```
 
+**Feature tour.** The tour defines keyboard and controller bindings with named controls.
+Open
+[`input.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/input.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
+
+```mermaid
+flowchart LR
+    Device["Keyboard / mouse / gamepad"] --> Poll["controls:update()"]
+    Poll --> State["Frame's held values and edges"]
+    State --> Game["Movement and actions"]
+```
+
+Poll once before reading the controls for the frame.
+
 ## Move a player and trigger an action
 
 This standalone example combines continuous movement with a single action per

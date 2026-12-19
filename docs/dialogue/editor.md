@@ -43,7 +43,7 @@ your game's renderer; the editor preview provides its own presentation.
 Selections must keep placeholders, escapes and existing markup intact.
 Multi-cursor selections and malformed rich text are not formatted. Hide the
 title-bar buttons with `tua.dialogue.formattingToolbar`; the formatting command
-stays available. See the [named style vocabulary](dialect.md#named-style-vocabulary)
+stays available. See the [named style vocabulary](syntax/rich-text.md#named-style-vocabulary)
 for the tags each button inserts, and how the preview interprets them.
 
 ## Navigate conversation flow
@@ -348,7 +348,7 @@ template. Game handlers never run. See the
 
 ## Inspect a running dialogue
 
-Enable the [Runtime Inspector](../debugging.md#live-runtime-inspector) and restart the
+Enable the [Runtime Inspector](../debugging/inspector.md#live-runtime-inspector) and restart the
 game. The **Dialogue players and actions** group shows sampled state, node/action
 IDs, waits and issue codes for `Dialogue.new` and typed context/action/event constructors.
 It omits dialogue text, context values, payloads and error messages. Inspection
@@ -365,4 +365,4 @@ choices and disabled reasons, capped at 64 fields. It distinguishes requested-lo
 matches, locale fallback and authored-source fallback with the direct
 `I18n.dialogueTemplate` resolver. Plain resolvers and custom resolvers without
 provenance remain unknown. Text and arguments are omitted; inspection never calls
-the resolver again. See [sampling limits](../debugging.md#live-runtime-inspector).
+the resolver again. See [sampling limits](../debugging/inspector.md#live-runtime-inspector).

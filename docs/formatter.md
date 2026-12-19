@@ -133,7 +133,7 @@ source contains any CRLF line endings, otherwise LF. `final_newline` controls th
 final terminator independently.
 
 Use `[format]` in `tua.toml`, or the extension's `tua.format.*` overrides. A separate
-`stylua.toml` is not read. See [configuration](configuration.md#format) for the
+`stylua.toml` is not read. See [configuration](configuration/project.md#format) for the
 complete settings reference.
 
 ## Keep A Statement's Layout

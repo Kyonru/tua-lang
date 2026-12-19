@@ -4,7 +4,7 @@ icon: lucide/type
 
 # Text presentation and reveal
 
-Reveal a line progressively and render rich presentation metadata with your own fonts, layout and input controls. See the [dialect reference](dialect.md#rich-text-tags) for every inline tag.
+Reveal a line progressively and render rich presentation metadata with your own fonts, layout and input controls. See the [dialect reference](syntax/rich-text.md#rich-text-tags) for every inline tag.
 
 [Dialogue overview](index.md)
 
@@ -127,7 +127,7 @@ and substituted text is not reinterpreted as markup by this controller.
 
 ## Rich presentations and timing
 
-Enable rich text using the [dialect reference](dialect.md#rich-text-tags). The same markup can be authored in the editor or supplied by a typed document.
+Enable rich text using the [dialect reference](syntax/rich-text.md#rich-text-tags). The same markup can be authored in the editor or supplied by a typed document.
 
 The compiler emits schema 8 (schema 9 with waits, or schema 10 with audio metadata),
 with both raw templates and plain fallback templates.

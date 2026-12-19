@@ -95,7 +95,15 @@ generated built-in schema. Definition on an event method such as `light:warn()`
 or a callback key such as `onenterred` returns to the source event or state
 string from which Tua derived it.
 
+**Feature tour.** The tour declares events, callbacks and a checked state machine. Open
+[`state_machine.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/state_machine.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
+
 ## Preview The Graph
+
+[![State Machine Preview showing title, playing and over connected by play and crash events](assets/editor/state-machine.png)](assets/editor/state-machine.png)
+
+*The static State Machine Preview draws the declared states and event routes. Click the screenshot for its original size.*
 
 Enable `tua.preview.enabled`, then run **Tua: Preview State Machine** from a
 Tua file, or follow **Preview `<name>` State Machine** directly from the

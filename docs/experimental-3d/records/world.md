@@ -1,0 +1,160 @@
+---
+icon: lucide/box
+---
+
+# World and placement records
+
+Look up world axes, placement transforms, terrain, foliage, water and solid geometry options.
+
+[← Options and results overview](../records.md)
+
+## ScenePoint {#scenepoint}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `x` | `number` | Horizontal X component. |
+| `y` | `number` | Vertical component, positive upward. |
+| `z` | `number` | Horizontal Z component. |
+
+## SceneWorldOptions {#sceneworldoptions}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `particleLimit?` | `number` | Shared capacity for live particles and reserved field slots. Defaults to 256. |
+| `lighting?` | `"daylight"` | Enable the daylight renderer and its directional sun. |
+| `shadowResolution?` | `number` | Directional shadow map width and height in pixels. Defaults to 1024. |
+| `msaa?` | `number` | Samples for the solid scene canvas: 0 (default), 2, 4 or 8. |
+
+## ScenePlacementTransform {#sceneplacementtransform}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `center?` | `ScenePoint` | new world-space bounds center |
+| `scale?` | `ScenePoint` | absolute positive scale on authored dimensions |
+| `pitch?` | `number` | radians |
+| `yaw?` | `number` | radians |
+| `roll?` | `number` | radians |
+
+## ScenePlanePlacement {#sceneplaneplacement}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `collisionSide?` | `"both"\|"front"\|"back"` | front is local positive Y; defaults to both |
+| `sensor?` | `boolean` | query as a nonblocking sensor, defaults to false |
+| `visible?` | `boolean` | draw this placement, defaults to true |
+| `collision?` | `boolean` | include this placement in spatial queries, defaults to true |
+| `layer?` | `string` | collision layer name, defaults to "default" |
+| `owner?` | `any` | opaque game identity shared by related placements |
+| `center` | `ScenePoint` | World-space center of the bounds. |
+| `width` | `number` | full local X extent |
+| `depth` | `number` | full local Z extent |
+| `material?` | `SceneMaterial` | Appearance applied to this placement or part. |
+| `pitch?` | `number` | Rotation around local X in radians. |
+| `yaw?` | `number` | Y-axis rotation in radians. |
+| `roll?` | `number` | Z-axis rotation in radians. |
+| `scale?` | `ScenePoint` | Positive multipliers along the local axes. |
+
+## SceneSolidPlacement {#scenesolidplacement}
+
+Size is full width, height and depth. Roll around Z, pitch around X, then yaw around Y. Scale acts on the local axes before rotation.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `sensor?` | `boolean` | query as a nonblocking sensor, defaults to false |
+| `visible?` | `boolean` | draw this placement, defaults to true |
+| `collision?` | `boolean` | include this placement in spatial queries, defaults to true |
+| `layer?` | `string` | collision layer name, defaults to "default" |
+| `owner?` | `any` | opaque game identity shared by related placements |
+| `center` | `ScenePoint` | bounding-box center in world units; Y is up |
+| `size` | `ScenePoint` | full extents in world units |
+| `material?` | `SceneMaterial` | shared appearance copied at placement |
+| `pitch?` | `number` | X rotation in radians |
+| `yaw?` | `number` | Y rotation in radians |
+| `roll?` | `number` | Z rotation in radians |
+| `scale?` | `ScenePoint` | positive local-axis size multipliers |
+| `color?` | `{ number }` | opaque RGB channels from zero to one |
+
+## SceneHeightGrid {#sceneheightgrid}
+
+A grid of N by M cells needs (N + 1) × (M + 1) corner heights. Column and row start at zero.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `originX` | `number` | World X of the first grid corner. |
+| `originZ` | `number` | World Z of the first grid corner. |
+| `spacingX` | `number` | World units between adjacent columns. |
+| `spacingZ` | `number` | World units between adjacent rows. |
+| `cellsX` | `number` | Number of cells along X. |
+| `cellsZ` | `number` | Number of cells along Z. |
+
+## ScenePaintStyle {#scenepaintstyle}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `rotation?` | `number` | Billboard rotation in radians |
+| `facing?` | `"camera"\|"upright"\|"ground"` | Select the orientation of the artwork. |
+| `scale?` | `number` | positive uniform scale |
+| `opacity?` | `number` | from zero to one |
+
+## SceneFoliageSpec {#scenefoliagespec}
+
+Defaults to fixed facing, alpha cutoff 0.5, card size 1 and wind strength 0. Supply a fill texture to enable fill modulation.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `shape` | `Image\|Canvas` | alpha mask |
+| `ramp` | `Image\|Canvas` | horizontal lighting gradient |
+| `facing?` | `"fixed"\|"leaf"\|"object"` | Select the orientation of the artwork. |
+| `fill?` | `Image\|Canvas` | Optional image modulating the foliage lighting ramp. |
+| `fillAmount?` | `number` | Fill contribution from 0 to 1. |
+| `fillScale?` | `number` | Texture scale of the fill pattern. |
+| `alphaCutoff?` | `number` | Minimum coverage for a texel to survive the cutout. |
+| `cardSize?` | `number` | Leaf size or object-facing multiplier; defaults to 1. |
+| `normalOffset?` | `number` | Offset along the normal, in local units. |
+| `lightDirection?` | `ScenePoint` | Direction toward the light in world space. |
+| `windDirection?` | `ScenePoint` | Direction of wind displacement. |
+| `windStrength?` | `number` | Amount of vertex displacement. |
+| `windSpeed?` | `number` | Animation speed multiplier. |
+| `rimColor?` | `{ number }` | RGBA, alpha controls rim strength |
+| `rimPower?` | `number` | Exponent shaping the rim highlight. |
+| `rimStart?` | `number` | Threshold where the rim begins. |
+| `flipV?` | `boolean` | bottom-origin source UVs |
+
+## SceneRampMaterial {#scenerampmaterial}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ramp` | `Image` | two-dimensional color lookup, X is diffuse and Y is facing |
+| `lightDirection` | `ScenePoint\|"camera"` | world direction toward the light, or follow the active view |
+
+## SceneWaterSpec {#scenewaterspec}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `center` | `ScenePoint` | center of the water plane |
+| `size` | `SceneWaterSize` | Full width and depth of the water footprint. |
+| `terrain?` | `SceneHeightfield` | Sample this heightfield for bed depth. |
+| `shape?` | `"ellipse"` | Elliptical footprint. |
+| `reflection?` | `Image\|Canvas` | alpha silhouette panorama |
+
+## SceneWaterWind {#scenewaterwind}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `x` | `number` | world velocity along X |
+| `z` | `number` | world velocity along Z |
+
+## SceneWaterSize {#scenewatersize}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `x` | `number` | full width |
+| `z` | `number` | full depth |
+
+## SceneWaterImpulse {#scenewaterimpulse}
+
+A positive or negative strength displaces the simulated water surface.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `strength` | `number` | signed displacement |

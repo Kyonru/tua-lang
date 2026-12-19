@@ -298,6 +298,10 @@ leaf players that share an image.
 
 ## Editor Support
 
+[![Sprite Animation Preview showing the selected astronaut frame, playback controls and source sheet](assets/editor/sprite-animation.png)](assets/editor/sprite-animation.png)
+
+*The sprite preview shows a declared animation's current frame, timing and source sheet. Click the screenshot for its original size.*
+
 - Completion inside the configuration suggests sheet, frame, animation, range,
   origin, metadata, and marker fields, inserts their value shapes, and offers
   common `onLoop` method names.

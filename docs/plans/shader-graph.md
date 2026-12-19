@@ -30,7 +30,7 @@ graph. The reference files in Feather are
   and `.luau`. Reuse Tua’s existing shader asset resolution so the command
   opens the same file that supplies uniform completion and diagnostics. A
   shader that Tua cannot resolve still opens directly from the editor when the
-  user selects the file. [Tua shader uniform editing](../lsp.md#shader-uniform-editing)
+  user selects the file. [Tua shader uniform editing](../lsp/shaders.md#shader-uniform-editing)
 - Use `.tuashader` only for optional shared layout metadata, stored at
   `shader-graphs/<source-relative-path>.tuashader`. Store the schema version,
   positions, and collapsed groups. Keep personal zoom and pan in VS Code
@@ -88,7 +88,7 @@ graph. The reference files in Feather are
   replacement as one undoable edit. The newly inlined code can then be
   specialized in text or graph.
   [GLSL preprocessor library](https://docs.rs/glsl-lang-pp/latest/glsl_lang_pp/) ·
-  [Tua shader compilation diagnostics](../lsp.md#shader-compilation-diagnostics)
+  [Tua shader compilation diagnostics](../lsp/shaders.md#shader-compilation-diagnostics)
 
 ## Implementation sequence and release checks
 

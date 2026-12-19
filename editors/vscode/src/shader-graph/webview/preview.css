@@ -2,6 +2,7 @@
 #preview-body {
   display: grid;
   align-content: start;
+  grid-auto-rows: max-content;
   gap: 8px;
   padding: 10px 12px;
   overflow: auto;
