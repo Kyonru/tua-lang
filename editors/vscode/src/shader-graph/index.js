@@ -477,8 +477,10 @@ class ShaderGraphDocument {
       const client = this.getClient();
       if (!client || version !== this.document.version) return reply({ documentVersion: version, stale: true });
       const nodes = Array.isArray(message.nodes) ? message.nodes.filter(id => typeof id === "string").slice(0, 256) : undefined;
+      // Literals under a number field being edited, read from uniforms.
+      const tune = Array.isArray(message.tune) ? message.tune.filter(id => typeof id === "string").slice(0, 8) : undefined;
       try {
-        const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), probe: nodes ? { nodes } : {} });
+        const result = await client.sendRequest("tua/shaderGraph", { ...this.params(version), probe: { ...(nodes && { nodes }), ...(tune?.length && { tune }) } });
         if (result.documentVersion !== this.document.version) return reply({ documentVersion: version, stale: true });
         reply(result);
       } catch (error) {

@@ -221,3 +221,32 @@ test("preview defines list the shader's own macros and keep user lines", () => {
   assert.equal(defined, "#version 100\n#define PIXEL PIXEL\n#define TUA_PREVIEW 1\n#define FANCY 1\n#line 1 1\nvoid main() {}\n");
   assert.equal(withDefines("no marker", ["X"]), "no marker");
 });
+
+test("dragging a number steps below its leading digit and spells a GLSL float", () => {
+  const { scrubbed, scrubbable } = require("../../src/shader-graph/webview/preview/scrub");
+  assert.equal(scrubbed("20.0", 3), "23.0");
+  assert.equal(scrubbed("0.5", 7), "0.57");
+  assert.equal(scrubbed("0.01", -4), "0.006");
+  assert.equal(scrubbed("0.0", 5), "0.05");
+  assert.equal(scrubbed("-1.0", 10), "0.0");
+  assert.equal(scrubbed("1.0", 1), "1.1");
+  // Alt moves by tenths of a step.
+  assert.equal(scrubbed("0.5", 0.3), "0.503");
+  // No step returns the same value; repeated addition leaves no float noise.
+  assert.equal(scrubbed("0.1", 0), "0.1");
+  assert.equal(scrubbed("0.1", 20), "0.3");
+  // A bounded preset control keeps its range and ticks.
+  const recipe = { min: 0, max: 1, step: 0.01 };
+  assert.equal(scrubbed("0.95", 20, recipe), "1.0");
+  assert.equal(scrubbed("0.35", 0.4, recipe), "0.35");
+  for (const text of ["0.5", "-0.5", ".5", "2."]) assert(scrubbable(text), text);
+  for (const text of ["3", "1e3", "0.5f", "uv.x", "", "1.0, 2.0"]) assert(!scrubbable(text), text);
+});
+
+test("an unfinished or out-of-range number has no live value", () => {
+  const { liveNumber } = require("../../src/shader-graph/webview/values");
+  assert.equal(liveNumber("0.25"), 0.25);
+  assert.equal(liveNumber("-"), undefined);
+  assert.equal(liveNumber("0.5 + x"), undefined);
+  assert.equal(liveNumber("1.5", { min: 0, max: 1, step: 0.01 }), undefined);
+});

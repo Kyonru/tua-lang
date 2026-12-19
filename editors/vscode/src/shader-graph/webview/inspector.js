@@ -289,7 +289,8 @@ function draftSections(node, version, pending, canConnect, actions) {
 // declaration ID so scope and type are checked again in the current snapshot.
 function presetSection(node, graph, actions) {
   const { recipe, args } = node.preset;
-  const { checked, rgb } = require("./values");
+  const { checked, liveNumber, rgb } = require("./values");
+  const { beginScrub, scrubbable } = require("./preview/scrub");
   const { parameterRows } = require("./shader-parameters");
   const rows = [];
   let resettable = false;
@@ -325,6 +326,27 @@ function presetSection(node, graph, actions) {
       const original = tokens.join(", ");
       field.value = original;
       field.title = "Default · " + port.default;
+      // Previews follow the field until it commits or cancels.
+      const ids = arg.control.parts.map(i => graph.nodes[i].id);
+      let committed = false;
+      const lanes = () => {
+        if (!port.components) return [liveNumber(field.value, arg.recipe)];
+        try { return draftValue(port, field.value).split(" ").map(Number); } catch { return []; }
+      };
+      field.onfocus = () => {
+        committed = false;
+        actions.live.tune(ids, field);
+      };
+      field.oninput = () => {
+        actions.live.tune(ids, field);
+        const values = lanes();
+        ids.forEach((id, i) => actions.live.adjust(id, values[i]));
+      };
+      field.onblur = () => actions.live.settle(committed);
+      if (!port.components && scrubbable(original)) {
+        field.dataset.scrub = "true";
+        field.onpointerdown = event => beginScrub(event, arg.recipe);
+      }
       resettable ||= tokens.join(" ") !== port.default;
       field.onkeydown = event => {
         if (event.key === "Escape") {
@@ -337,6 +359,7 @@ function presetSection(node, graph, actions) {
         try {
           const values = port.components ? draftValue(port, field.value).split(" ") : [checked(field.value, arg.recipe)];
           actions.parameters.edits.set(arg, values);
+          committed = true;
         } catch (error) {
           field.value = original;
           actions.report(error.message);

@@ -164,6 +164,7 @@ fn requested_nodes_limit_instrumentation_and_explain_other_stages() {
     };
     let options = ProbeOptions {
         nodes: Some(vec![id("vec2 band = uv;"), id("gradient.y")]),
+        ..ProbeOptions::default()
     };
     let probe = probe(STAGE_LINK, &graph, &options).unwrap();
     assert_eq!(probe.selectors.len(), 1, "only the requested pixel value");
@@ -409,6 +410,7 @@ fn every_requested_node_gets_a_selector_or_a_reason() {
         &graph,
         &ProbeOptions {
             nodes: Some(ids.clone()),
+            ..ProbeOptions::default()
         },
     )
     .unwrap();
@@ -445,6 +447,7 @@ const HELPER: &str = "float shade(float x)\n{\n    float lifted = x * 0.5 + 0.25
 fn all_nodes(graph: &crate::shader_graph::ShaderGraph) -> ProbeOptions {
     ProbeOptions {
         nodes: Some(graph.nodes.iter().map(|n| n.id.clone()).collect()),
+        ..ProbeOptions::default()
     }
 }
 
@@ -595,6 +598,214 @@ end
     fs::remove_dir_all(&dir).ok();
     assert!(
         output.status.success() && report.contains("HELPER readback passed"),
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Ids of every node spelled `label`, in source order.
+fn ids(graph: &ShaderGraph, source: &str, label: &str) -> Vec<String> {
+    graph
+        .nodes
+        .iter()
+        .filter(|n| &source[n.bytes.clone()] == label)
+        .map(|n| n.id.clone())
+        .collect()
+}
+
+fn tune(source: &str, labels: &[&str]) -> Probe {
+    let graph = shader_graph(source, None).unwrap();
+    let options = ProbeOptions {
+        tune: labels
+            .iter()
+            .flat_map(|label| ids(&graph, source, label))
+            .collect(),
+        ..ProbeOptions::default()
+    };
+    probe(source, &graph, &options).unwrap()
+}
+
+#[test]
+fn tuned_literals_become_uniforms_wherever_their_value_is_shown() {
+    let tuned = tune(WAVE, &["0.01"]);
+    let [literal] = tuned.literals.as_slice() else {
+        panic!("one tuned literal");
+    };
+    assert_eq!((literal.name.as_str(), literal.value), ("tuaProbeK0", 0.01));
+    assert!(tuned.source.contains("uniform mediump float tuaProbeK0; "));
+    // The statement and the previewed expression read the same uniform.
+    assert!(tuned
+        .source
+        .contains("uv.x += sin(uv.y * 20.0 + time) * (tuaProbeK0);"));
+    assert!(tuned
+        .source
+        .contains("tuaProbe_show(sin(uv.y * 20.0 + time) * (tuaProbeK0));"));
+    assert!(!tuned.source.contains("0.01"));
+    assert_eq!(tuned.source.lines().count(), WAVE.lines().count());
+    // Without a request every literal stays the constant LÖVE compiles.
+    let (_, plain) = all(WAVE);
+    assert!(plain.literals.is_empty());
+    assert!(!plain.source.contains("tuaProbeK"));
+}
+
+#[test]
+fn tuned_literals_keep_signs_call_sites_and_adjacent_tokens() {
+    let source = "float shade(float x)\n{\n    return.25 * x;\n}\n\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float a = uv.x - -0.5;\n    return vec4(shade(0.75), a, shade(shade(0.125)), 1.0) * color;\n}\n";
+    let tuned = tune(source, &[".25", "-0.5", "0.75", "0.125"]);
+    let values: Vec<_> = tuned.literals.iter().map(|l| l.value).collect();
+    assert_eq!(values, [0.25, -0.5, 0.75, 0.125]);
+    assert!(
+        tuned.source.contains("return(tuaProbeK0) * x;"),
+        "{}",
+        tuned.source
+    );
+    assert!(tuned.source.contains("float a = uv.x - (tuaProbeK1);"));
+    assert!(
+        tuned.source.contains(
+            "vec4((tuaProbe_site = 0, shade((tuaProbeK2))), a, (tuaProbe_site = 1, shade((tuaProbe_site = 2, shade((tuaProbeK3))))), 1.0) * color);"
+        ),
+        "{}",
+        tuned.source
+    );
+}
+
+#[test]
+fn literals_glsl_needs_as_constants_are_not_tuned() {
+    let source = "const float SCALE = 0.11;\n#define GAIN 0.12\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    const float fixed_value = 0.13;\n    float sum = 0.0;\n    for (float i = 0.14; i < 4.15; i += 0.16) {\n        sum += 0.17;\n    }\n    if (uv.x > 0.18) sum *= 0.19;\n    int count = 3;\n    return vec4(sum * SCALE * GAIN * fixed_value * float(count)) * color;\n}\n";
+    let tuned = tune(
+        source,
+        &[
+            "0.11", "0.12", "0.13", "0.14", "4.15", "0.16", "0.17", "0.18", "0.19", "3",
+        ],
+    );
+    let values: Vec<_> = tuned.literals.iter().map(|l| l.value).collect();
+    assert_eq!(values, [0.17, 0.18, 0.19], "{}", tuned.source);
+    // Values shared with the vertex stage stay constant as well.
+    let two_stage = tune(
+        STAGE_LINK,
+        &["0.0", "1.0", "0.5", "0.05", "0.1", "4.0", "8.0"],
+    );
+    let graph = shader_graph(STAGE_LINK, None).unwrap();
+    let effect = STAGE_LINK.find("vec4 effect").unwrap();
+    assert!(two_stage
+        .literals
+        .iter()
+        .all(|l| graph.nodes[l.node].bytes.start > effect));
+}
+
+#[test]
+fn a_request_tunes_a_bounded_number_of_literals() {
+    let terms: Vec<String> = (1..=12).map(|i| format!("{i}.5")).collect();
+    let source = format!(
+        "vec4 effect(vec4 c, Image t, vec2 uv, vec2 s) {{ return vec4({}); }}",
+        terms.join(" + ")
+    );
+    let labels: Vec<&str> = terms.iter().map(String::as_str).collect();
+    assert_eq!(tune(&source, &labels).literals.len(), MAX_LITERALS);
+}
+
+/// Every float literal in the examples can be tuned, or is left alone, and
+/// the result still compiles as LÖVE's GLES units.
+#[test]
+#[ignore = "requires glslangValidator"]
+fn tuned_example_probes_compile_as_gles_units() {
+    use std::{env, fs, process::Command};
+    let validator =
+        env::var_os("TUA_GLSLANG_VALIDATOR").unwrap_or_else(|| "glslangValidator".into());
+    let dir = env::temp_dir().join(format!("tua-probe-tuned-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut compiled = 0;
+    for (name, source) in fixtures() {
+        let graph = shader_graph(source, None).unwrap();
+        let literals: Vec<String> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.numeric)
+            .map(|n| n.id.clone())
+            .collect();
+        for chunk in literals.chunks(MAX_LITERALS) {
+            let options = ProbeOptions {
+                tune: chunk.to_vec(),
+                ..ProbeOptions::default()
+            };
+            let Ok(probe) = probe(source, &graph, &options) else {
+                continue;
+            };
+            if probe.literals.is_empty() {
+                continue;
+            }
+            let file = dir.join("unit.frag");
+            fs::write(&file, &probe.pixel).unwrap();
+            let output = Command::new(&validator).arg(&file).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{name}: {}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+            compiled += 1;
+        }
+    }
+    fs::remove_dir_all(&dir).ok();
+    assert!(compiled > 0);
+    println!("{compiled} tuned units compiled");
+}
+
+/// A tuned probe with a new value paints what stock LÖVE paints after the
+/// same value is written to GLSL.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn tuned_values_match_an_edited_literal_in_love() {
+    use std::{env, fs, process::Command};
+    let source = "vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen)\n{\n    float wave = sin(uv.x * 6.0);\n    return vec4(uv.x, 0.5 + 0.25 * wave, 0.0, 1.0) * color;\n}\n";
+    let tuned = tune(source, &["6.0", "0.25"]);
+    let edited = source.replace("6.0", "3.0").replace("0.25", "0.4");
+    let program = format!(
+        r#"local function render(source, values)
+    local g = love.graphics
+    local shader = g.newShader(source)
+    for name, value in pairs(values) do shader:send(name, value) end
+    local white = love.image.newImageData(32, 32)
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    local canvas = g.newCanvas(32, 32)
+    g.setCanvas(canvas)
+    g.clear(0, 0, 0, 0)
+    g.setShader(shader)
+    g.draw(g.newImage(white))
+    g.setShader()
+    g.setCanvas()
+    return canvas:newImageData()
+end
+function love.load()
+    local a = render([==[{}]==], {{ tuaProbe = -1, tuaProbeK0 = 3.0, tuaProbeK1 = 0.4 }})
+    local b = render([==[{edited}]==], {{}})
+    local failed = 0
+    for x = 0, 31 do
+        local _, got = a:getPixel(x, 16)
+        local _, want = b:getPixel(x, 16)
+        if math.abs(got - want) > 1 / 255 then
+            failed = failed + 1
+            print(("x %d: got %f want %f"):format(x, got, want))
+        end
+    end
+    print(failed == 0 and "TUNED readback passed" or "TUNED readback failed")
+    love.event.quit(failed == 0 and 0 or 1)
+end
+"#,
+        tuned.source
+    );
+    let dir = env::temp_dir().join(format!("tua-probe-tune-love-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.lua"), program).unwrap();
+    let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
+    love.arg(&dir);
+    if cfg!(target_os = "macos") {
+        love.args(["-ApplePersistenceIgnoreState", "YES"]);
+    }
+    let output = love.output().unwrap();
+    fs::remove_dir_all(&dir).ok();
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        report.contains("TUNED readback passed"),
         "{report}{}",
         String::from_utf8_lossy(&output.stderr)
     );

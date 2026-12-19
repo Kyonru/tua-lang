@@ -441,9 +441,22 @@ result beside each checkbox before checking it, as in the authoring plan.
   `testSets` in the layout file (at most 16 sets of 64 values). **Copy as
   Lua** writes `shader:send` calls. Verified by
   `test/unit/shader-preview.test.js` and `SHADER_PREVIEW_SETS`.
-- [ ] Turn editable literals into preview uniforms, so dragging a value
-  updates every preview without recompiling. Commit on release through the
-  existing edit path.
+- [x] Turn the literals under an edited number field into preview uniforms,
+  so dragging or typing a value updates every preview without recompiling.
+  Commit once on release through the existing edit path; Escape cancels.
+  Only the edited field's literals are tuned (`tune`, at most 8), in a second
+  program prepared when the field gains focus. The main program keeps the
+  authored constants, because compilers can fold a constant differently from
+  a uniform, for example `pow(x, 2.0)` of a negative `x`. `const`
+  initializers, loop headers, vertex code and helpers of two-stage shaders
+  keep their constants and update on commit. Verified by
+  `tuned_literals_become_uniforms_wherever_their_value_is_shown`,
+  `literals_glsl_needs_as_constants_are_not_tuned`,
+  `tuned_example_probes_compile_as_gles_units` (glslang),
+  `tuned_values_match_an_edited_literal_in_love` (stock LÖVE) and
+  `SHADER_PREVIEW_DRAG`.
+- [ ] Tune literals in two-stage shaders and draft cards, and preview a
+  card's color swatch before it commits. Controls' RGB swatch already does.
 - [ ] Never write GLSL from the preview, never send values to a game, and
   never package the layout. `SHADER_PREVIEW_SETS` checks the GLSL bytes,
   and builds already skip `.tuashader` files (`crates/tua-cli/src/source/mod.rs`).

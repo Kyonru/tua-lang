@@ -4,7 +4,7 @@
 //! Instrumentation only inserts text on existing lines, so the user's line
 //! numbers survive LÖVE's `#line 1 1` marker. Every inserted value is copied
 //! from an exact byte range and evaluated where its statement would run.
-use super::{sockets, ShaderGraph};
+use super::{sockets, wires, ShaderGraph};
 use crate::shader_validation::{shader_compile_units, ShaderStage, ShaderTarget};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Upper bound on instrumented values in one program. Larger requests must
 /// name the nodes they show.
 const MAX_SELECTORS: usize = 256;
+/// Literals one request can turn into uniforms: a vector field and spares.
+const MAX_LITERALS: usize = 8;
 /// LÖVE draws a pixel-only shader with this vertex stage.
 const DEFAULT_VERTEX: &str =
     "vec4 position(mat4 clipSpaceFromLocal, vec4 localPosition) { return clipSpaceFromLocal * localPosition; }\n";
@@ -56,6 +58,11 @@ pub struct ProbeOptions {
     /// Graph node ids to instrument. All previewable values when absent.
     #[serde(default)]
     pub nodes: Option<Vec<String>>,
+    /// Float literals to read from uniforms, so a preview can follow a value
+    /// being dragged without compiling. Empty keeps the authored constants,
+    /// which compilers may fold differently (`pow(x, 2.0)` of a negative x).
+    #[serde(default)]
+    pub tune: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -71,6 +78,18 @@ pub struct Probe {
     pub inputs: Vec<RuntimeInput>,
     /// Calls from effect() to helpers, numbered for `tuaProbeSite`.
     pub sites: Vec<Site>,
+    /// Requested literals that became uniforms. Others stay constants.
+    pub literals: Vec<TunedLiteral>,
+}
+
+/// A float literal read from a uniform while its value is being edited.
+#[derive(Serialize)]
+pub struct TunedLiteral {
+    pub node: usize,
+    /// The uniform that replaces the literal.
+    pub name: String,
+    /// The authored value.
+    pub value: f32,
 }
 
 /// One call from effect() to a helper function.
@@ -257,6 +276,72 @@ pub fn probe(
         wanted
             .as_ref()
             .is_none_or(|w| w.contains(nodes[i].id.as_str()))
+    };
+
+    // Requested float literals become uniforms. GLSL needs constants in loop
+    // headers and const initializers, so those keep their authored value.
+    let tunable = |i: usize| {
+        let n = &nodes[i];
+        let in_function = owner(i).is_some_and(|f| f == effect || (is_helper(f) && !has_vertex));
+        if !n.numeric
+            || n.parent.is_some_and(|p| nodes[p].numeric)
+            || wires::scalar(text(i)) != Some("float")
+            || !in_function
+        {
+            return None;
+        }
+        let mut current = i;
+        while let Some(p) = nodes[current].parent {
+            let parent = &nodes[p];
+            if parent.function.is_some() {
+                break;
+            }
+            let body =
+                nodes[current].kind.ends_with("statement") && children[p].last() == Some(&current);
+            let constant = match parent.kind {
+                "for_statement" | "while_statement" => !body,
+                "do_statement" => nodes[current].kind != "compound_statement",
+                "local_declaration" | "declaration" => text(p)
+                    .split('=')
+                    .next()
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .any(|word| word == "const"),
+                _ => parent.macro_invocation || parent.kind.starts_with("preproc_def"),
+            };
+            if constant {
+                return None;
+            }
+            current = p;
+        }
+        text(i)
+            .strip_suffix(['f', 'F'])
+            .unwrap_or(text(i))
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+    };
+    let literals: Vec<TunedLiteral> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| options.tune.contains(&n.id))
+        .filter_map(|(i, _)| Some((i, tunable(i)?)))
+        .take(MAX_LITERALS)
+        .enumerate()
+        .map(|(k, (node, value))| TunedLiteral {
+            node,
+            name: format!("tuaProbeK{k}"),
+            value,
+        })
+        .collect();
+    // Edits that read each tuned literal inside `range` from its uniform, in
+    // source order. Parentheses keep the name apart from adjacent tokens.
+    let tuned = |range: &std::ops::Range<usize>| {
+        literals
+            .iter()
+            .map(|l| (nodes[l.node].bytes.clone(), format!("({})", l.name)))
+            .filter(|(at, _)| range.start <= at.start && at.end <= range.end)
+            .collect::<Vec<_>>()
     };
 
     let mut selectors = Vec::new();
@@ -521,6 +606,10 @@ pub fn probe(
             });
             continue;
         }
+        let mut value = value.to_owned();
+        for (at, name) in tuned(&n.bytes).into_iter().rev() {
+            value.replace_range(at.start - n.bytes.start..at.end - n.bytes.start, &name);
+        }
         let value = value.replace(['\r', '\n'], " ");
         add(
             i,
@@ -569,6 +658,7 @@ pub fn probe(
         })
         .collect();
     site_marks.sort_by_key(|(at, _)| *at);
+    let mut literal_edits = tuned(&(0..source.len()));
     for (i, n) in nodes.iter().enumerate() {
         if n.kind != "return_statement" || !inside(i) {
             continue;
@@ -576,15 +666,22 @@ pub fn probe(
         let probes = inserts.remove(&n.bytes.start).unwrap_or_default().concat();
         // The finished color passes through unchanged unless the preview
         // shows one channel or a signed range. Wrapping in place keeps lines.
-        // Helper calls inside the return keep their call-site markers.
+        // Helper calls inside the return keep their call-site markers, and
+        // tuned literals keep their uniforms.
         let range = n.bytes.clone();
+        let mut inner: Vec<_> = site_marks
+            .iter()
+            .filter(|(at, _)| range.start <= *at && *at <= range.end)
+            .map(|(at, mark)| (*at..*at, mark.clone()))
+            .chain(tuned(&range))
+            .collect();
+        inner.sort_by_key(|(at, _)| (at.start, at.end));
         let mut marked = text(i).to_owned();
-        for (at, mark) in site_marks.iter().rev() {
-            if range.start <= *at && *at <= range.end {
-                marked.insert_str(at - range.start, mark);
-            }
+        for (at, replacement) in inner.iter().rev() {
+            marked.replace_range(at.start - range.start..at.end - range.start, replacement);
         }
         site_marks.retain(|(at, _)| !(range.start <= *at && *at <= range.end));
+        literal_edits.retain(|(at, _)| !(range.start <= at.start && at.end <= range.end));
         let statement = marked.as_str();
         let shown = statement
             .strip_prefix("return")
@@ -607,6 +704,7 @@ pub fn probe(
     for (at, probes) in inserts {
         edits.push((at..at, probes.concat()));
     }
+    edits.extend(literal_edits);
     // The prelude precedes every instrumented function: the earliest helper
     // in a pixel-only shader, otherwise effect().
     let first = if has_vertex {
@@ -620,7 +718,11 @@ pub fn probe(
             .min()
             .unwrap_or(nodes[effect].bytes.start)
     };
-    edits.push((first..first, PRELUDE.to_owned()));
+    let mut prelude = PRELUDE.to_owned();
+    for literal in &literals {
+        prelude.push_str(&format!("uniform mediump float {}; ", literal.name));
+    }
+    edits.push((first..first, prelude));
     edits.sort_by_key(|(range, _)| std::cmp::Reverse((range.start, range.end)));
     let mut instrumented = source.to_owned();
     for (range, replacement) in edits {
@@ -664,6 +766,7 @@ pub fn probe(
         refusals,
         inputs,
         sites,
+        literals,
     })
 }
 

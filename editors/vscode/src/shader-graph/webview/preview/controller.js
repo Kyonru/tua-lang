@@ -62,6 +62,73 @@ function createPreviews({ document, graph, send }) {
     send("probe", { documentVersion: version, nodes: wanted ? wanted.split("\n") : [], request: sent.request });
   }
 
+  // A number field being edited. Its literals are read from uniforms by a
+  // second program, so every preview follows a drag without compiling. The
+  // authored constants stay in the main program: LÖVE compiles those, and
+  // drivers can fold them differently from a uniform.
+  let tuning;
+  // A committed value stays visible until its edited document arrives.
+  let held;
+
+  // Prepare a field's literals when it gains focus, before its value changes.
+  function tune(ids, field) {
+    if (!live || version < 0 || !(panel?.visible || graph.querySelector("[data-preview-node]"))) return;
+    if (tuning && tuning.field === field && tuning.ids.join("\n") === ids.join("\n")) return;
+    tuning = { ids: [...ids], field, values: new Map() };
+    requestTuning();
+  }
+
+  function requestTuning() {
+    Object.assign(tuning, { request: ++counter, version, key: wanted, probe: undefined });
+    send("probe", { documentVersion: version, nodes: wanted ? wanted.split("\n") : [], tune: tuning.ids, request: tuning.request });
+  }
+
+  // Show a literal's unsaved value; undefined returns to the authored one.
+  function adjust(id, value) {
+    if (!tuning) return;
+    if (Number.isFinite(value)) tuning.values.set(id, value);
+    else tuning.values.delete(id);
+    schedule();
+  }
+
+  // The field is done. Keep a committed value on screen until the edit lands;
+  // a rejected edit falls back to the saved value.
+  function settle(committed) {
+    if (!tuning) return;
+    release();
+    if (committed && tuning.probe && tuning.values.size) {
+      const kept = held = tuning;
+      kept.timer = setTimeout(() => {
+        if (held !== kept) return;
+        held = undefined;
+        schedule();
+      }, 2000);
+    }
+    tuning = undefined;
+    schedule();
+  }
+
+  function release() {
+    clearTimeout(held?.timer);
+    held = undefined;
+  }
+
+  // The edited field's program, once it can draw this document version.
+  function adjusted() {
+    if (tuning && !tuning.field.isConnected) tuning = undefined;
+    for (const item of [tuning, held]) {
+      const next = item?.probe;
+      if (!next?.entry || next.documentVersion !== version || item.key !== wanted) continue;
+      if (!next.literals.some(literal => item.values.has(literal.node))) continue;
+      if (!next.renderer.settle(next.entry)) {
+        compiling = true;
+        continue;
+      }
+      if (!next.entry.error && !next.renderer.unavailable) return item;
+    }
+    return undefined;
+  }
+
   // Ask for a probe whenever the document version or the shown values change.
   let cards = new Set();
   // With live updates off, edits keep the last probe until Refresh.
@@ -72,15 +139,19 @@ function createPreviews({ document, graph, send }) {
     if (panel?.visible && panel.target?.id && !panel.target.final) all.add(panel.target.id);
     const key = [...all].sort().join("\n");
     if (documentVersion !== version || key !== wanted) {
+      if (documentVersion !== version) release();
       version = documentVersion;
       wanted = key;
       if (!sent && (live || !probe)) request();
+      if (tuning) requestTuning();
     }
     schedule();
   }
 
   function setLive(on) {
     live = on;
+    release();
+    tuning = undefined;
     if (on) refresh();
     else schedule();
   }
@@ -90,7 +161,21 @@ function createPreviews({ document, graph, send }) {
     schedule();
   }
 
+  function parse(data, key) {
+    return { ...data, serverError: data.error, key, literals: data.literals || [],
+      selectors: new Map((data.selectors || []).map(s => [s.node, s])),
+      refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
+  }
+
   function receive(data) {
+    if (tuning && data.request === tuning.request) {
+      if (!data.stale) {
+        tuning.probe = parse(data, tuning.key);
+        build(tuning.probe);
+        schedule();
+      }
+      return;
+    }
     if (!sent || data.request !== sent.request) return;
     const done = sent;
     sent = undefined;
@@ -100,9 +185,8 @@ function createPreviews({ document, graph, send }) {
       return schedule();
     }
     if (data.stale || data.documentVersion !== done.version) return schedule();
-    probe = { ...data, serverError: data.error, key: done.key, selectors: new Map((data.selectors || []).map(s => [s.node, s])),
-      refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
-    build();
+    probe = parse(data, done.key);
+    build(probe);
     panel?.onProbe?.(probe.inputs);
     animate();
     schedule();
@@ -110,8 +194,8 @@ function createPreviews({ document, graph, send }) {
 
   // Checked preview defines; TUA_PREVIEW is always added.
   let defines = [];
-  // Compile the current probe with the current defines.
-  function build() {
+  // Compile a probe with the current defines.
+  function build(probe) {
     if (!probe) return;
     probe.entry = undefined;
     probe.error = probe.serverError;
@@ -133,7 +217,8 @@ function createPreviews({ document, graph, send }) {
 
   function setDefines(names) {
     defines = [...names];
-    build();
+    build(probe);
+    build(tuning?.probe);
     schedule();
   }
 
@@ -169,7 +254,7 @@ function createPreviews({ document, graph, send }) {
   document.addEventListener("visibilitychange", animate);
 
   // What a target shows: a selector, or a reason it cannot be shown yet.
-  function resolve(target) {
+  function resolve(target, probe) {
     if (!probe) return { waiting: "Updating…" };
     // Paused: keep showing the last probe, marked out of date.
     const stale = probe.documentVersion !== version;
@@ -192,24 +277,27 @@ function createPreviews({ document, graph, send }) {
   }
 
   // What the renderer needs for one draw of `size` device pixels.
-  function sceneFor(selector, size) {
+  function sceneFor(selector, size, edit) {
+    const { inputs, literals } = edit?.probe || probe;
     return {
       width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
       site: selector.site ?? -1,
       signed: scene.signed, range: scene.range, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
       time: scene.playing ? scene.time : undefined,
-      inputs: (probe.inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
+      literals: edit && literals.map(literal => [literal.name, edit.values.get(literal.node) ?? literal.value]),
+      inputs: (inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
     };
   }
 
   // Paint one target into a 2D canvas of `css` pixels. Returns a status.
-  function paint(canvas, target, css) {
+  function paint(canvas, target, css, edit) {
+    const program = edit?.probe || probe;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const size = Math.round(css * ratio);
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");
-    const { waiting, reason, selector, stale } = resolve(target);
+    const { waiting, reason, selector, stale } = resolve(target, program);
     if (waiting) return { state: "updating", text: waiting };
     if (reason) {
       context.clearRect(0, 0, size, size);
@@ -217,8 +305,8 @@ function createPreviews({ document, graph, send }) {
     }
     try {
       paintBackground(context, size, size, scene.background, ratio);
-      const renderer = probe.renderer;
-      const drawn = renderer.draw(probe.entry, sceneFor(selector, size));
+      const { renderer } = program;
+      const drawn = renderer.draw(program.entry, sceneFor(selector, size, edit));
       renderer.copy(context, drawn);
       if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
       const call = selector.helper ? (selector.site >= 0 ? "Call " + (selector.site + 1) : "First call") : "";
@@ -255,6 +343,7 @@ function createPreviews({ document, graph, send }) {
   let compiling = false;
   function draw() {
     compiling = false;
+    const edit = adjusted();
     for (const holder of graph.querySelectorAll("[data-preview-node]")) {
       let canvas = holder.querySelector("canvas");
       if (!canvas) {
@@ -262,9 +351,9 @@ function createPreviews({ document, graph, send }) {
         holder.prepend(canvas);
       }
       const target = { id: holder.dataset.previewNode, final: holder.dataset.previewFinal === "true" };
-      label(holder, paint(canvas, target, THUMBNAIL));
+      label(holder, paint(canvas, target, THUMBNAIL, edit));
     }
-    if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256));
+    if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256, edit));
     if (compiling) schedule();
     // A program that just finished may drive `time`.
     else if (scene.playing && !clock) animate();
@@ -285,7 +374,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines,
+    sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
     get live() { return live; },
     get probe() { return probe; },
     get version() { return version; },
@@ -294,12 +383,14 @@ function createPreviews({ document, graph, send }) {
     capture() {
       if (!panel?.canvas) return undefined;
       const target = panel.target || { final: true };
-      const { selector } = resolve(target);
+      const edit = adjusted();
+      const program = edit?.probe || probe;
+      const { selector } = resolve(target, program);
       if (!selector) return undefined;
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       const size = Math.round((panel.size || 256) * ratio);
-      const drawn = probe.renderer.draw(probe.entry, sceneFor(selector, size));
-      const bytes = probe.renderer.pixels(drawn);
+      const drawn = program.renderer.draw(program.entry, sceneFor(selector, size, edit));
+      const bytes = program.renderer.pixels(drawn);
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return { width: drawn.width, height: drawn.height, data: btoa(binary) };

@@ -2,7 +2,8 @@
 
 const { controlGroups, filterGroups, useContext } = require("./control-groups");
 const { make } = require("./inspector");
-const { families, checked, rgb, binding, textureBinding } = require("./values");
+const { families, checked, liveNumber, rgb, recolor, binding, textureBinding } = require("./values");
+const { beginScrub, scrubbable } = require("./preview/scrub");
 
 function button(label, action, primary = false) {
   const b = make("button", label, primary ? "primary" : "");
@@ -50,7 +51,7 @@ function resize() {
   };
 }
 
-function createControls(graph, send, report, reveal, sample, followStage, selectWire) {
+function createControls(graph, send, report, reveal, sample, followStage, selectWire, live) {
   // The focused field when the panel became inert during an edit.
   let held;
   resize();
@@ -347,8 +348,11 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     const { tokens, ty, exposable } = node.control;
     const version = graph.documentVersion;
     const set = values => {
-      if (version === graph.documentVersion) edits.set(node, values);
+      if (version !== graph.documentVersion) return false;
+      edits.set(node, values);
+      return true;
     };
+    const ids = node.control.parts.map(i => graph.nodes[i].id);
     const row = make("div", undefined, "value-fields");
     if (ty === "bool") {
       const toggle = make("select");
@@ -362,7 +366,27 @@ function createControls(graph, send, report, reveal, sample, followStage, select
       const label = make("label", caption);
       const input = field(caption, token);
       input.dataset.component = node.control.node + "-" + i;
-      input.oninput = () => { input.dataset.typing = "true"; };
+      // Previews follow the field until it commits or cancels.
+      let committed = false;
+      const adjust = () => {
+        live.tune(ids, input);
+        live.adjust(ids[i], liveNumber(input.value, node.recipe));
+      };
+      input.oninput = () => {
+        input.dataset.typing = "true";
+        adjust();
+      };
+      input.onfocus = () => {
+        committed = false;
+        // A redraw restores a half-typed value before it restores focus.
+        if (input.dataset.typing) adjust();
+        else live.tune(ids, input);
+      };
+      if (scrubbable(token)) {
+        input.dataset.scrub = "true";
+        input.title = "Drag sideways or type";
+        input.onpointerdown = event => beginScrub(event, node.recipe);
+      }
       if (node.recipe?.step) {
         input.type = "number";
         Object.assign(input, { min: node.recipe.min, max: node.recipe.max, step: node.recipe.step });
@@ -375,11 +399,12 @@ function createControls(graph, send, report, reveal, sample, followStage, select
       // on blur too, since the browser may no longer emit a change event.
       input.onblur = () => {
         if (input.dataset.typing) input.onchange();
+        live.settle(committed);
       };
       input.onchange = () => {
         delete input.dataset.typing;
         if (input.value === token) return;
-        try { set(tokens.map((_, j) => i === j ? checked(input.value, node.recipe) : null)); }
+        try { committed = set(tokens.map((_, j) => i === j ? checked(input.value, node.recipe) : null)); }
         catch (error) { input.value = token; report(error.message); }
       };
       label.append(input);
@@ -390,8 +415,16 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     if (tokens.length >= 3) {
       const color = field("RGB", rgb(tokens));
       color.type = "color";
+      color.oninput = () => {
+        live.tune(ids, color);
+        recolor(tokens, color.value).forEach((value, i) => live.adjust(ids[i], value == null ? undefined : Number(value)));
+      };
+      color.onfocus = () => live.tune(ids, color);
+      color.onblur = () => live.settle(false);
       color.onchange = () => {
-        if (version === graph.documentVersion) edits.setColor(node, color.value);
+        if (version !== graph.documentVersion) return live.settle(false);
+        edits.setColor(node, color.value);
+        live.settle(true);
       };
       actions.append(color, make("span", "RGB"));
     }

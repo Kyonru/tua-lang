@@ -254,6 +254,8 @@ class PreviewRenderer {
       if (input.type === "int" || input.type === "bool") gl.uniform1i(uniform.location, values[0]);
       else gl[["uniform1fv", "uniform2fv", "uniform3fv", "uniform4fv"][values.length - 1]](uniform.location, values);
     }
+    // Literals being edited, read from uniforms instead of constants.
+    for (const [name, value] of scene.literals || []) set(name, l => gl.uniform1f(l, value));
     // While animating, the preview clock drives `time` over any test-set value.
     if (scene.time != null) set("time", l => gl.uniform1f(l, scene.time));
 

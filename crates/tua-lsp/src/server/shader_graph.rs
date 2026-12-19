@@ -318,6 +318,9 @@ impl LspServer {
                         "node": node(input.node), "name": input.name, "type": input.ty,
                         "external": input.external,
                     })).collect::<Vec<_>>(),
+                    "literals": probe.literals.iter().map(|l| json!({
+                        "node": node(l.node), "name": l.name, "value": l.value,
+                    })).collect::<Vec<_>>(),
                 }))
             })
         } else if let Some(ids) = params.get("fragment") {

@@ -56,6 +56,15 @@ function checked(text, recipe) {
   return token;
 }
 
+// The number a field would commit, or undefined while it is unfinished.
+function liveNumber(text, recipe) {
+  try {
+    return Number(checked(text, recipe));
+  } catch {
+    return undefined;
+  }
+}
+
 function rgb(tokens) {
   return "#" + tokens.slice(0, 3).map(token => {
     const value = Math.min(1, Math.max(0, parseFloat(token)));
@@ -94,4 +103,4 @@ function textureBinding(name, path) {
   return name ? 'shader:send("' + name + '", ' + load + ')' : "local sprite = " + load + "\nlove.graphics.draw(sprite)";
 }
 
-module.exports = { declarationName, derive, families, checked, rgb, recolor, binding, textureBinding };
+module.exports = { declarationName, derive, families, checked, liveNumber, rgb, recolor, binding, textureBinding };

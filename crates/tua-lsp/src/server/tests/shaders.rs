@@ -1052,6 +1052,13 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
             .extend(additional.as_object().unwrap().clone());
         json!({"jsonrpc": "2.0", "id": id, "method": "tua/shaderGraph", "params": params})
     };
+    let literals = tua_core::shader_graph::shader_graph(source, None).unwrap();
+    let amplitude = &literals
+        .nodes
+        .iter()
+        .find(|n| &source[n.bytes.clone()] == "0.01")
+        .unwrap()
+        .id;
     let output = run_shader_chunks(
         vec![(
             Duration::ZERO,
@@ -1062,6 +1069,7 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
                 request(3, 1, json!({"probe": {}})),
                 request(4, 1, json!({"probe": {"nodes": 7}})),
                 request(5, 0, json!({"probe": {}})),
+                request(6, 1, json!({"probe": {"nodes": [], "tune": [amplitude]}})),
             ],
         )],
         Arc::new(AtomicUsize::new(0)),
@@ -1109,6 +1117,16 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
         json!({"code": -32602, "message": "Expected typed preview probe options."})
     );
     assert_eq!(response_with_id(&output, 5)["error"]["code"], -32801);
+    // A literal being dragged becomes a uniform; plain probes keep constants.
+    assert_eq!(probe["literals"], json!([]));
+    let tuned = &response_with_id(&output, 6)["result"];
+    let [literal] = tuned["literals"].as_array().unwrap().as_slice() else {
+        panic!("one tuned literal");
+    };
+    assert_eq!(literal["node"], json!(amplitude));
+    assert_eq!(literal["name"], "tuaProbeK0");
+    assert!((literal["value"].as_f64().unwrap() - 0.01).abs() < 1e-6);
+    assert!(tuned["pixel"].as_str().unwrap().contains("* (tuaProbeK0);"));
     assert_eq!(
         std::fs::read_to_string(temp.path.join("wave.glsl")).unwrap(),
         source

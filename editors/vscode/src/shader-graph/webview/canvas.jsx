@@ -10,7 +10,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
-import { rgb, checked } from "./values";
+import { rgb, checked, liveNumber } from "./values";
+import { beginScrub, scrubbable } from "./preview/scrub";
 import { frameIds, isolateBranch, traceConnections } from "./trace";
 import { cardType } from "./value-types";
 import { uniformOutput } from "./shader-parameters";
@@ -26,15 +27,27 @@ function ValueField({ node, actions, version, owner = node, label }) {
     if (text !== node.label) {
       try {
         actions.replace(node.id, node.recipe ? checked(text, node.recipe) : text, version);
+        return true;
       } catch (error) { actions.report(error.message); }
     }
+    return false;
   }
+  const drags = scrubbable(node.label);
+  const adjust = field => {
+    actions.live.tune([node.id], field);
+    actions.live.adjust(node.id, liveNumber(field.value, node.recipe));
+  };
   return <input className="nodrag nopan nowheel scalar" aria-label={label || "Edit value on line " + (node.range.start.line + 1)}
     title={node.recipe ? (node.recipe.step ? "0 to 1, step 0.01 · " : "") + "Home resets to " + node.recipe.reset
-      : "Enter or click away to apply. Escape cancels."}
-    defaultValue={node.label}
+      : (drags ? "Drag sideways or type. " : "") + "Enter or click away to apply. Escape cancels."}
+    defaultValue={node.label} data-scrub={drags || undefined}
+    onPointerDown={event => beginScrub(event, node.recipe)} onInput={event => adjust(event.currentTarget)}
     autoComplete="off" spellCheck={false}
-    onFocus={event => { actions.select(owner, "inline"); event.currentTarget.select(); }}
+    onFocus={event => {
+      actions.select(owner, "inline");
+      event.currentTarget.select();
+      if (drags) actions.live.tune([node.id], event.currentTarget);
+    }}
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
     onKeyDown={event => {
       event.stopPropagation();
@@ -42,21 +55,23 @@ function ValueField({ node, actions, version, owner = node, label }) {
       if (node.recipe && event.key === "Home") {
         event.preventDefault();
         event.currentTarget.value = node.recipe.reset;
+        adjust(event.currentTarget);
       } else if (node.recipe?.step && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         const { min, max, step } = node.recipe;
         const next = Number(event.currentTarget.value) + (event.key === "ArrowUp" ? step : -step);
         event.currentTarget.value = String(Number(Math.min(max, Math.max(min, next)).toFixed(8)));
+        adjust(event.currentTarget);
       }
       if (event.key === "Escape" || event.key === "Enter") {
         event.preventDefault();
         if (event.key === "Escape") event.currentTarget.value = node.label;
-        else commit(event.currentTarget);
+        else actions.live.settle(commit(event.currentTarget));
         event.currentTarget.blur();
         event.currentTarget.closest(".node")?.focus({ preventScroll: true });
       }
     }}
-    onBlur={event => commit(event.currentTarget)} />;
+    onBlur={event => actions.live.settle(commit(event.currentTarget))} />;
 }
 
 const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {

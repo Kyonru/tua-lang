@@ -223,11 +223,17 @@ function selectStageWire(name, read) {
   requestAnimationFrame(() => canvas.center(wire.target));
 }
 
+// Number fields drive the previews while they are edited.
+const live = {
+  tune: (ids, field) => previews.tune(ids, field),
+  adjust: (id, value) => previews.adjust(id, value),
+  settle: committed => previews.settle(committed),
+};
 const parameters = require("./controls").createControls(controls, send, report, revealBinding, node => {
   const point = canvas.beside(node.id) || canvas.point();
   if (point && !pending) send("place", { ...point, operation: "sampleTexture", epoch: controls.epoch,
     attach: { from: node.id, output: "out", input: "texture" } });
-}, followStageNode, selectStageWire);
+}, followStageNode, selectStageWire, live);
 const { createSubgraphs, breadcrumbs } = require("./subgraphs");
 const subgraphs = createSubgraphs(() => ({ ...controls, selection, selectionRevision, pending }), send, report);
 const path = breadcrumbs(controls, (parent, call) => {
@@ -827,7 +833,7 @@ function renderInspector() {
     send: (type, extra) => send(type, { id: entry.node.id, documentVersion, ...extra }),
     preview: () => showCode(entry.node),
     change: (type, extra) => changeDraft(type, entry.node, extra, documentVersion),
-    parameters, report, labelFor, sockets, portMenu, subgraphs, transfers,
+    parameters, report, labelFor, sockets, portMenu, subgraphs, transfers, live,
   });
 }
 
@@ -970,7 +976,7 @@ const canvas = createCanvas(graph, {
   selected: id => selection.has(id),
   selectedWire: () => selectedEdge, bend,
   pan: () => modes.pan(),
-  withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft,
+  withPreview, wireDrops, beginWireMove, preview: showCode, changeDraft, live,
   togglePreview(node, on) {
     if (!pending) send("layout", { id: node.id, documentVersion: controls.documentVersion, preview: on });
   },

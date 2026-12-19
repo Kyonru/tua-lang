@@ -214,6 +214,14 @@ optional `.tuashader` layout file. Values that the game sends, such as
 `time`, start at zero. A preview is a design aid rather than the running
 game: check the result in stock LÖVE before you ship it.
 
+To tune a value, drag its number sideways on the card, in **Controls** or in
+a preset's controls. Open previews follow the drag, and releasing writes one
+undoable GLSL edit. Hold Shift to move faster or Alt to move slower, and press
+Escape to cancel. Typing in a number field previews the value too, before
+you press Enter. Previews wait for the edit when GLSL needs the number as a
+constant (a `const` initializer or a loop header), in vertex code, and in
+helpers of a shader with a vertex stage.
+
 The **Preview** tab beside **Inspector** and **Controls** shows a larger
 preview of the selected card, or of **Pixel Color** when nothing
 previewable is selected. Choose **Pin**, or Ctrl/Cmd+Shift-click a card,

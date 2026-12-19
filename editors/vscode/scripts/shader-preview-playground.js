@@ -183,6 +183,9 @@ and press 1 to 4 to switch shaders. Previews never edit GLSL.
 - Choose **Play** under Time. Change Speed and Pause.
 - Preview \`wave\` with **Signed** on: −1…1 maps to black…white. Pick
   Channel G on Pixel Color to see only the green component.
+- Drag the \`12.0\` field sideways on its card: the stripes change while you
+  drag, and the GLSL changes once when you release. Shift is faster, Alt is
+  slower, and Escape cancels.
 - Edit \`12.0\` in the GLSL split. Thumbnails show **Updating…** and then the
   new value. Undo restores them.
 

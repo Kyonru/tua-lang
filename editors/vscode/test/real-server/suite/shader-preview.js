@@ -124,11 +124,18 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
   await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   const [view] = await graphViews("sin(uv.x * 6.0 + time)");
-  const { run, frames, browser, screenshot } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, point } = await pointerTools(view);
   const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
     await frames();
+  };
+  // The undo command acts on the focused editor, not the graph webview.
+  const undo = async () => {
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await waitFor(() => vscode.window.activeTextEditor?.document === doc, "focus the shader editor before undo");
+    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+    await vscode.commands.executeCommand("undo");
   };
   const final = '[data-preview-final="true"]';
   const sine = '.node[data-label="sin(uv.x * 6.0 + time)"]';
@@ -192,7 +199,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const want = expected(...points[9], size, 3);
       return now.values[0].every((c, i) => Math.abs(c - want[i]) <= 2);
     }, "preview follows the unsaved edit", 20000);
-    await vscode.commands.executeCommand("undo");
+    await undo();
     await waitFor(async () => doc.getText() === SOURCE && await ready(final)
       && (await pixels(final, [points[9]])).values[0].every((c, i) => Math.abs(c - expected(...points[9], size)[i]) <= 2),
     "undo restores the preview", 20000);
@@ -475,6 +482,151 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(async () => (await status()).state === "ready" && Math.abs(await green() - wantGreen(6)) <= 2, "live updates follow edits again");
       await doc.save();
       console.log("SHADER_PREVIEW_LIVE passed pause, out-of-date label, Refresh now and resume");
+
+      // M14F · Dragging a number updates previews before the edit, without
+      // compiling during the drag. Releasing writes GLSL once.
+      const field = 'input[data-scrub][value="6.0"]';
+      await waitFor(() => has(field), "a draggable 6.0 on the canvas");
+      await run(`const links = window.tuaLinks = { count: 0 };
+        for (const type of [WebGLRenderingContext, WebGL2RenderingContext]) {
+          const link = type.prototype.linkProgram;
+          type.prototype.linkProgram = function (...args) { links.count++; return link.apply(this, args); };
+        }`);
+      const links = () => run("return window.tuaLinks.count");
+      const showsGreen = (frequency, label) => waitFor(async () => Math.abs(await green() - wantGreen(frequency)) <= 2, label);
+      // After focus moves to the text editor, the workbench can drop the next
+      // pointer events before they reach the webview. Press once it hovers.
+      const pressOn = async selector => {
+        const at = await point(selector);
+        await waitFor(async () => {
+          await mouse("mouseMoved", ...at, false);
+          await frames();
+          return run(`return document.querySelector(${JSON.stringify(selector)}).matches(":hover")`);
+        }, "hover " + selector);
+        await mouse("mousePressed", ...at, true);
+        await waitFor(() => run(`return document.activeElement === document.querySelector(${JSON.stringify(selector)})`), "press " + selector);
+        return at;
+      };
+      const press = async () => {
+        const [x, y] = await pressOn(field);
+        return async dx => {
+          await mouse("mouseMoved", x + dx, y, true);
+          await frames();
+        };
+      };
+      const before = doc.version;
+      let move = await press();
+      await move(-10);
+      await move(-60);
+      await showsGreen(3, "the preview follows the drag to 3.0");
+      const compiled = await links();
+      for (const dx of [-50, -40, -20]) await move(dx);
+      await showsGreen(5, "the preview follows the drag to 5.0");
+      assert.equal(await run(`return document.querySelector("input.scrubbing").value`), "5.0");
+      assert.equal(await links(), compiled, "dragging compiles nothing");
+      assert.equal(doc.version, before, "dragging never edits GLSL");
+      // Escape restores the authored value and leaves the document alone.
+      await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await showsGreen(6, "Escape returns to the authored value");
+      await move(-60);
+      const [upX, upY] = await point(field);
+      await mouse("mouseReleased", upX - 60, upY, false);
+      await frames();
+      assert.equal(doc.getText(), SOURCE, "a canceled drag commits nothing");
+      // Releasing commits exactly one edit, and the preview never jumps back.
+      move = await press();
+      for (const dx of [-10, -30, -60]) await move(dx);
+      await showsGreen(3, "the second drag reaches 3.0");
+      await run(`const seen = window.tuaSeen = [];
+        const canvas = document.querySelector(${JSON.stringify(panel)});
+        const sample = () => {
+          seen.push(canvas.getContext("2d").getImageData(${probePoint[0]}, ${probePoint[1]}, 1, 1).data[1]);
+          if (seen.length < 120) requestAnimationFrame(sample);
+        };
+        sample();`);
+      const [endX, endY] = await point("input.scrubbing");
+      await mouse("mouseReleased", endX - 60, endY, false);
+      const dragged = SOURCE.replace("uv.x * 6.0", "uv.x * 3.0");
+      await waitFor(() => doc.getText() === dragged, "releasing writes the literal");
+      assert.equal(doc.version, before + 1, "one drag is one edit");
+      await waitFor(() => run("return window.tuaSeen.length >= 120"), "watch the commit");
+      const jumped = (await run("return window.tuaSeen")).filter(value => Math.abs(value - wantGreen(3)) > 2);
+      assert.deepEqual(jumped, [], "the preview holds the released value until the edit lands");
+      await undo();
+      await waitFor(() => doc.getText() === SOURCE, "one undo restores the literal");
+      await showsGreen(6, "undo restores the preview");
+      // Typing previews too, and an unfinished number shows the saved value.
+      const type = value => run(`const item = document.querySelector('${field}'); item.focus();
+        item.value = ${JSON.stringify(value)}; item.dispatchEvent(new Event("input", { bubbles: true }));`);
+      await waitFor(() => has(field), "the field after undo");
+      await type("3.0");
+      await showsGreen(3, "typing previews before Enter");
+      await type("3.0 +");
+      await showsGreen(6, "an unfinished number shows the saved value");
+      await run(`const item = document.querySelector('${field}'); item.value = "6.0"; item.blur();`);
+      assert.equal(doc.getText(), SOURCE);
+      await doc.save();
+      // The Controls field drives a card thumbnail the same way.
+      // A toggle is a layout write, ignored while an edit is in flight. Click
+      // until the card shows the wanted state instead of assuming it took.
+      const showPixel = on => waitFor(async () => {
+        if (await has(final) === on) return !on || await ready(final);
+        await click('.node[data-boundary="pixel"] .preview-toggle');
+        return false;
+      }, (on ? "show" : "hide") + " the Pixel Color thumbnail");
+      await showPixel(true);
+      await click("#controls-tab");
+      const mark = () => run(`const item = [...document.querySelectorAll("#controls-body input[data-scrub]")].find(i => i.value === "6.0");
+        if (item) { item.id = "tua-drag"; item.scrollIntoView({ block: "center" }); } return !!item;`);
+      await waitFor(mark, "a draggable 6.0 in Controls");
+      const small = await run(`return document.querySelector(${JSON.stringify(final + " canvas")}).width`);
+      const spot = [Math.floor(small * 0.3), Math.floor(small / 2)];
+      const thumbnail = (frequency, label) => waitFor(async () =>
+        Math.abs((await pixels(final, [spot])).values[0][1] - expected(...spot, small, frequency)[1]) <= 2, label);
+      const [cx, cy] = await pressOn("#tua-drag");
+      for (const dx of [-10, -30, -60]) {
+        await mouse("mouseMoved", cx + dx, cy, true);
+        await frames();
+      }
+      await thumbnail(3, "the thumbnail follows a Controls drag");
+      assert.equal(doc.getText(), SOURCE, "a Controls drag edits nothing until release");
+      await mouse("mouseReleased", cx - 60, cy, false);
+      await waitFor(() => doc.getText() === dragged, "releasing in Controls writes the literal");
+      await undo();
+      await waitFor(() => doc.getText() === SOURCE, "one undo restores the Controls edit");
+      await thumbnail(6, "the thumbnail follows undo");
+      await doc.save();
+      await showPixel(false);
+      await click("#preview-tab");
+      // The RGB swatch previews while its picker is open and commits once.
+      const tinted = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    vec3 tint = vec3(0.2, 0.6, 1.0);\n    return vec4(tint, 1.0) * color;\n}\n";
+      await replace(doc, SOURCE, tinted);
+      const middle = [[Math.floor(width / 2), Math.floor(width / 2)]];
+      const paints = (rgb, label) => waitFor(async () => {
+        const [value] = (await panelPixels(middle)).values;
+        return rgb.every((c, i) => Math.abs(value[i] - c) <= 2);
+      }, label);
+      await paints([51, 153, 255], "the authored tint");
+      const pick = (event, value) => run(`const item = [...document.querySelectorAll('#controls-body input[type="color"]')][0];
+        if (!item) return false; item.value = "${value}"; item.dispatchEvent(new Event("${event}", { bubbles: true })); return true;`);
+      await showPixel(true);
+      await click("#controls-tab");
+      const tintVersion = doc.version;
+      await waitFor(() => pick("input", "#ff9900"), "the RGB swatch");
+      await waitFor(async () => {
+        const [value] = (await pixels(final, [[Math.floor(small / 2), Math.floor(small / 2)]])).values;
+        return [255, 153, 0].every((c, i) => Math.abs(value[i] - c) <= 2);
+      }, "the thumbnail follows the swatch");
+      assert.equal(doc.version, tintVersion, "an open picker edits nothing");
+      await pick("change", "#ff9900");
+      await waitFor(() => doc.getText().includes("vec3(1.0, 0.6, 0.0)"), "closing the picker writes the color");
+      assert.equal(doc.version, tintVersion + 1);
+      await showPixel(false);
+      await click("#preview-tab");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_DRAG passed dragging and typing a literal without compiling, cancel, one edit on release and undo");
 
       // M14E/M14F · Project images: a custom sprite and an Image input,
       // compared with stock LÖVE drawing the same files.
