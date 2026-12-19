@@ -70,6 +70,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   const advice = make("p", "", "preview-hint preview-advice");
   advice.setAttribute("role", "status");
   advice.hidden = true;
+  const fix = button("Fix for mobile and web…", () => send("portable"));
+  fix.hidden = true;
+  fix.title = "Write out the whole-number conversions that desktop LÖVE makes by itself. You review the change first.";
   // Stages the shader defines where previews cannot read them.
   const hiddenNote = make("p", "", "preview-hint preview-hidden");
   hiddenNote.hidden = true;
@@ -282,9 +285,23 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     sitePicker.value = String(previews.callSite(helper));
   }
 
+  // void effect() can write several canvases; a preview shows one.
+  const canvasPicker = select("Canvas", [], "", value => previews.setScene({ canvas: Number(value) }));
+  const canvasRow = row("Canvas", canvasPicker);
+  canvasRow.hidden = true;
+  function renderCanvases() {
+    const count = previews.probe?.canvases || 0;
+    if (canvasPicker.options.length !== count) {
+      canvasPicker.replaceChildren(...Array.from({ length: count }, (_, i) => new Option("love_Canvases[" + i + "]", i)));
+      if (scene.canvas >= count) previews.setScene({ canvas: 0 });
+      canvasPicker.value = String(scene.canvas);
+    }
+    canvasRow.hidden = count < 2 || target.final !== true;
+  }
+
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, stage, status, advice, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, canvasRow, stage, status, advice, fix, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -482,6 +499,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   function update() {
     renderSite();
+    renderCanvases();
     renderHidden();
     title.textContent = target.label;
     mode.textContent = pinned ? "Pinned" : "Following the selection";
@@ -491,6 +509,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     canvas.setAttribute("aria-label", "Preview of " + target.label);
     previews.setPanel({ visible, canvas, size: SIZE, target, onStatus, onSite: renderSite, onProbe: list => {
       renderInputs(list);
+      renderCanvases();
       renderHidden();
       // A new probe may add or move call sites.
       renderSite();
@@ -505,10 +524,14 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     // An error takes the place of the image.
     stage.hidden = result.state === "unavailable";
     canvas.dataset.state = result.state;
-    const facts = [result.flat && "One color everywhere. Try another sprite or change the inputs.",
+    const missing = result.attributes || [];
+    const facts = [missing.length && missing.join(", ") + (missing.length > 1 ? " read" : " reads") + " 0 here. Only a custom mesh can supply "
+      + (missing.length > 1 ? "them." : "it."),
+      result.flat && "One color everywhere. Try another sprite or change the inputs.",
       result.mobile && "Won't compile on mobile or web, " + result.mobile].filter(Boolean).join("\n");
     if (advice.textContent !== facts) advice.textContent = facts;
     advice.hidden = !facts;
+    fix.hidden = !(result.mobile && result.portable);
     // The document version this status describes.
     status.dataset.version = String(previews.version);
   }

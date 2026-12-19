@@ -3,7 +3,8 @@
 //! Desktop LÖVE compiles GLSL 3.30, which turns whole numbers into floats
 //! where a float is needed and accepts default values on externs. GLES has
 //! neither. Every change stays on its own line, so compiler messages keep
-//! pointing at the author's lines.
+//! pointing at the author's lines. The same conversions can also be applied to
+//! the author's file, so one shader works on desktop, mobile and web.
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
@@ -90,8 +91,8 @@ struct Macro {
 
 type Edit = (Range<usize>, String);
 
-/// Desktop GLSL allows loops that end at run time, so an input can make one
-/// run forever and reset the GPU. These loops stop here in a preview.
+/// GLSL 3 allows loops that end at run time, so an input can make one run
+/// forever and reset the GPU. These loops stop here in a preview.
 pub(super) const STEPS: &str =
     "highp int tuaProbe_steps = 0; bool tuaProbe_step() { return tuaProbe_steps++ < 20000; }\n";
 
@@ -104,6 +105,10 @@ struct Walk<'a> {
     /// Changes to macro bodies, from the first use that resolves them.
     bodies: BTreeMap<String, Vec<Edit>>,
     edits: Vec<Edit>,
+    /// Limits for loops that may not end, for previews only.
+    loops: Vec<Edit>,
+    /// Remove the `f` of `1.0f`, which GLSL ES 1.00 rejects.
+    suffixes: bool,
     output: Option<Ty>,
     expanding: BTreeSet<String>,
 }
@@ -227,6 +232,8 @@ impl<'a> Walk<'a> {
                 macros: self.macros,
                 bodies: BTreeMap::new(),
                 edits: Vec::new(),
+                loops: Vec::new(),
+                suffixes: self.suffixes,
                 output: None,
                 expanding: self.expanding.clone(),
             };
@@ -358,6 +365,10 @@ impl<'a> Walk<'a> {
         let (nodes, mut types) = self.arguments(node);
         if self.macros.contains_key(name) {
             return self.expand(name, &types);
+        }
+        // A preview records this value where the shader computes it.
+        if name == "tuaProbe_at" {
+            return types.pop().flatten();
         }
         if let Some(fields) = self.structs.get(name) {
             for ((&n, have), (_, want)) in nodes.iter().zip(&types).zip(fields) {
@@ -508,7 +519,15 @@ impl<'a> Walk<'a> {
     /// Adapt everything inside `node` and return its type when it is known.
     fn visit(&mut self, node: Node<'_>) -> Option<Ty> {
         match node.kind() {
-            "number_literal" => Some(literal(self.text(node))),
+            "number_literal" => {
+                let text = self.text(node);
+                let ty = literal(text);
+                if self.suffixes && ty == FLOAT && text.ends_with(['f', 'F']) {
+                    let end = node.end_byte();
+                    self.edits.push((end - 1..end, String::new()));
+                }
+                Some(ty)
+            }
             "true" | "false" | "bool_literal" => Some(BOOL),
             "identifier" => self.lookup(self.text(node)),
             "parenthesized_expression" => {
@@ -638,33 +657,71 @@ impl<'a> Walk<'a> {
 
     /// End a loop after `STEPS` unless it plainly counts to a number.
     fn limit(&mut self, node: Node<'_>) {
-        let text = self.text(node);
         match Self::field(node, "condition") {
-            Some(condition) => {
-                let number = |n: Node<'_>| {
-                    let text = self.text(n);
-                    let text = self.macros.get(text).map_or(text, |m| m.body.trim());
-                    text.parse::<f64>().is_ok()
-                };
-                let counts = node.kind() == "for_statement"
-                    && condition.kind() == "binary_expression"
-                    && Self::field(node, "update").is_some()
-                    && Self::field(condition, "right").is_some_and(number);
-                if !counts {
-                    let at = condition.start_byte();
-                    self.edits.push((at..at, "(".into()));
-                    let at = condition.end_byte();
-                    self.edits.push((at..at, ") && tuaProbe_step()".into()));
-                }
+            Some(condition) if !self.counts(node, condition) => {
+                let at = condition.start_byte();
+                self.loops.push((at..at, "(".into()));
+                let at = condition.end_byte();
+                self.loops.push((at..at, ") && tuaProbe_step()".into()));
             }
             None if node.kind() == "for_statement" => {
-                if let Some(first) = text.find(';') {
+                if let Some(first) = self.text(node).find(';') {
                     let at = node.start_byte() + first + 1;
-                    self.edits.push((at..at, "tuaProbe_step()".into()));
+                    self.loops.push((at..at, "tuaProbe_step()".into()));
                 }
             }
-            None => {}
+            _ => {}
         }
+    }
+
+    /// `for (int i = 0; i < 8; i++)`, whose body leaves `i` alone.
+    fn counts(&self, node: Node<'_>, condition: Node<'_>) -> bool {
+        let number = |n: Node<'_>| {
+            let text = self.text(n);
+            let text = self.macros.get(text).map_or(text, |m| m.body.trim());
+            text.trim_end_matches(['f', 'F']).parse::<f64>().ok()
+        };
+        let (Some(index), Some(end), Some(update), Some(body)) = (
+            Self::field(condition, "left").filter(|n| n.kind() == "identifier"),
+            Self::field(condition, "right"),
+            Self::field(node, "update"),
+            Self::field(node, "body"),
+        ) else {
+            return false;
+        };
+        let index = self.text(index);
+        let changes = |n: Node<'_>| {
+            let target = match n.kind() {
+                "assignment_expression" => Self::field(n, "left"),
+                "update_expression" => Self::field(n, "argument"),
+                // A function can write through `out` and `inout`.
+                "argument_list" => {
+                    return Self::children(n).iter().any(|&n| self.text(n) == index)
+                        && Self::field(n.parent().unwrap_or(n), "function")
+                            .is_some_and(|f| self.functions.contains_key(self.text(f)));
+                }
+                _ => None,
+            };
+            target.is_some_and(|n| self.text(n) == index)
+        };
+        let steps = changes(update)
+            && match update.kind() {
+                "assignment_expression" => {
+                    self.compound(update)
+                        && Self::field(update, "right")
+                            .and_then(number)
+                            .is_some_and(|by| by != 0.0)
+                }
+                _ => true,
+            };
+        let mut stack = vec![body];
+        while let Some(n) = stack.pop() {
+            if changes(n) {
+                return false;
+            }
+            stack.extend(Self::children(n));
+        }
+        node.kind() == "for_statement" && steps && number(end).is_some()
     }
 
     fn compound(&self, assignment: Node<'_>) -> bool {
@@ -809,8 +866,138 @@ fn uniforms(source: &str, root: Node<'_>) -> Vec<(Declared, Option<Range<usize>>
 
 /// The same shader for GLSL ES 3.00, or nothing when it cannot be parsed.
 pub(super) fn adapt(source: &str) -> Option<String> {
+    let started = start_globals(source);
+    let source = started.as_deref().unwrap_or(source);
     let tree = super::super::parse(source).ok()?;
     let root = tree.root_node();
+    let (mut edits, loops) = conversions(source, root, false);
+    for (uniform, equals) in uniforms(source, root) {
+        if let (Some(_), Some(range)) = (uniform.default, equals) {
+            edits.retain(|(at, _)| at.start < range.start || at.end > range.end);
+            edits.push((range, String::new()));
+        }
+    }
+    edits.extend(loops);
+    Some(apply(source, edits))
+}
+
+/// `source` with a limit on every loop that may not end. Nothing when every
+/// loop ends by itself.
+pub(super) fn limited(source: &str) -> Option<String> {
+    let tree = super::super::parse(source).ok()?;
+    let (_, loops) = conversions(source, tree.root_node(), false);
+    (!loops.is_empty()).then(|| apply(source, loops))
+}
+
+/// The author's shader with the conversions desktop GLSL makes by itself
+/// written out, as mobile and web need them. Nothing when it needs none.
+pub(in crate::shader_graph) fn portable(source: &str) -> Option<String> {
+    let tree = super::super::parse(source).ok()?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return None;
+    }
+    // GLSL ES 3.00 accepts `1.0f`.
+    let modern = source.trim_start().starts_with("#pragma language glsl3");
+    let (edits, _) = conversions(source, root, !modern);
+    (!edits.is_empty()).then(|| apply(source, edits))
+}
+
+/// Desktop GLSL starts globals from uniforms and other globals. GLSL ES needs
+/// constants, so entry functions set these first. The declarations keep their
+/// lines; the new function follows the shader, inside the same conditions.
+fn start_globals(source: &str) -> Option<String> {
+    let tree = super::super::parse(source).ok()?;
+    let root = tree.root_node();
+    let macros = definitions(source, root);
+    let known = constants(source, root);
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut starts = Vec::new();
+    for declaration in declarations(root, &["declaration"]) {
+        for list in Walk::children(declaration) {
+            let declarators = Walk::children(list);
+            let Some(ty) = declarators
+                .first()
+                .and_then(|n| Walk::children(*n).into_iter().find(|n| n.kind() == "type"))
+            else {
+                continue;
+            };
+            // Constants, uniforms and varyings start as they are.
+            let stored = source[ty.byte_range()]
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .any(|word| {
+                    matches!(
+                        word,
+                        "const" | "uniform" | "extern" | "varying" | "attribute" | "in" | "out"
+                    )
+                });
+            if stored {
+                continue;
+            }
+            for declarator in declarators {
+                let (Some(name), Some(value)) = (
+                    declarator.child_by_field_name("name"),
+                    declarator.child_by_field_name("value"),
+                ) else {
+                    continue;
+                };
+                // An array without a size takes it from its value.
+                let unsized_array = source[name.end_byte()..value.start_byte()]
+                    .split_whitespace()
+                    .collect::<String>()
+                    .contains("[]");
+                if unsized_array || fixed(source, value, &known, &macros) {
+                    continue;
+                }
+                let equals = source[..value.start_byte()].rfind('=')?;
+                edits.push((equals..value.end_byte(), String::new()));
+                let value = source[value.byte_range()].replace(['\r', '\n'], " ");
+                starts.push((
+                    declaration.start_byte(),
+                    format!("{} = {value};", &source[name.byte_range()]),
+                ));
+            }
+        }
+    }
+    if starts.is_empty() || starts.iter().any(|(_, start)| start.contains("//")) {
+        return None;
+    }
+    let mut at = 0;
+    for line in source.split_inclusive('\n') {
+        let directive = line.trim_start();
+        if let Some(word) = directive.strip_prefix('#') {
+            let word = word.trim_start();
+            if ["if", "el", "endif"].iter().any(|w| word.starts_with(w)) {
+                starts.push((at, directive.trim_end().to_owned()));
+            }
+        }
+        at += line.len();
+    }
+    starts.sort_by_key(|(at, _)| *at);
+    for function in declarations(root, &["function_definition"]) {
+        let children = Walk::children(function);
+        let entry = children
+            .iter()
+            .filter_map(|n| n.child_by_field_name("name"))
+            .any(|n| matches!(&source[n.byte_range()], "effect" | "position"));
+        if let Some(body) = children
+            .iter()
+            .find(|n| entry && n.kind() == "compound_statement")
+        {
+            let at = body.start_byte() + 1;
+            edits.push((at..at, " tuaProbe_start();".into()));
+        }
+    }
+    let lines: Vec<_> = starts.into_iter().map(|(_, line)| line).collect();
+    Some(format!(
+        "{}\nvoid tuaProbe_start() {{\n{}\n}}\n",
+        apply(source, edits),
+        lines.join("\n")
+    ))
+}
+
+/// The shader's own macros, from their first definitions.
+fn definitions(source: &str, root: Node<'_>) -> BTreeMap<String, Macro> {
     let mut macros = BTreeMap::new();
     for node in declarations(root, &["preproc_def", "preproc_function_def"]) {
         let (Some(name), Some(value)) = (
@@ -834,6 +1021,95 @@ pub(super) fn adapt(source: &str) -> Option<String> {
                 start: value.start_byte(),
             });
     }
+    macros
+}
+
+/// Names with the same value everywhere: `const` globals and structs. Calls to
+/// the shader's own functions are never constant.
+fn constants(source: &str, root: Node<'_>) -> BTreeMap<String, bool> {
+    let mut known = BTreeMap::new();
+    for declaration in declarations(root, &["declaration"]) {
+        let constant = source[declaration.byte_range()].starts_with("const");
+        for list in Walk::children(declaration) {
+            for declarator in Walk::children(list) {
+                if let Some(name) = declarator.child_by_field_name("name") {
+                    known.insert(source[name.byte_range()].to_owned(), constant);
+                }
+            }
+        }
+    }
+    for (kinds, constant) in [
+        (&["struct_specifier", "struct_definition"][..], true),
+        (&["function_declarator"][..], false),
+    ] {
+        for node in declarations(root, kinds) {
+            if let Some(name) = node.child_by_field_name("name") {
+                known.insert(source[name.byte_range()].to_owned(), constant);
+            }
+        }
+    }
+    for function in declarations(root, &["function_definition"]) {
+        for name in Walk::children(function)
+            .iter()
+            .filter_map(|n| n.child_by_field_name("name"))
+        {
+            known.insert(source[name.byte_range()].to_owned(), false);
+        }
+    }
+    known
+}
+
+/// Whether GLSL ES accepts `value` as a global's initial value.
+fn fixed(
+    source: &str,
+    value: Node<'_>,
+    known: &BTreeMap<String, bool>,
+    macros: &BTreeMap<String, Macro>,
+) -> bool {
+    let mut stack = vec![(value, false)];
+    while let Some((node, call)) = stack.pop() {
+        if node.kind() == "identifier"
+            && !fixed_name(&source[node.byte_range()], call, known, macros, 0)
+        {
+            return false;
+        }
+        let function = node.child_by_field_name("function");
+        stack.extend(
+            Walk::children(node)
+                .into_iter()
+                .map(|n| (n, Some(n) == function)),
+        );
+    }
+    true
+}
+
+/// A name is constant when the shader says so, and a built-in function is when
+/// its arguments are. Every word of a macro must be constant.
+fn fixed_name(
+    name: &str,
+    call: bool,
+    known: &BTreeMap<String, bool>,
+    macros: &BTreeMap<String, Macro>,
+    depth: usize,
+) -> bool {
+    let Some(definition) = macros.get(name).filter(|_| depth < 8) else {
+        return known.get(name).copied().unwrap_or(call);
+    };
+    definition
+        .body
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+        .all(|word| {
+            let parameters = definition.parameters.iter().flatten();
+            let call = definition.body.contains(&format!("{word}("));
+            parameters.into_iter().any(|p| p == word)
+                || fixed_name(word, call, known, macros, depth + 1)
+        })
+}
+
+/// Conversions to floats, and limits for loops that may not end.
+fn conversions(source: &str, root: Node<'_>, suffixes: bool) -> (Vec<Edit>, Vec<Edit>) {
+    let macros = definitions(source, root);
     let (mut functions, mut structs) = (BTreeMap::new(), BTreeMap::new());
     let reader = Walk {
         source,
@@ -843,6 +1119,8 @@ pub(super) fn adapt(source: &str) -> Option<String> {
         macros: &BTreeMap::new(),
         bodies: BTreeMap::new(),
         edits: Vec::new(),
+        loops: Vec::new(),
+        suffixes,
         output: None,
         expanding: BTreeSet::new(),
     };
@@ -920,13 +1198,7 @@ pub(super) fn adapt(source: &str) -> Option<String> {
     walk.visit(root);
     let mut edits = walk.edits;
     edits.extend(walk.bodies.into_values().flatten());
-    for (uniform, equals) in uniforms(source, root) {
-        if let (Some(_), Some(range)) = (uniform.default, equals) {
-            edits.retain(|(at, _)| at.start < range.start || at.end > range.end);
-            edits.push((range, String::new()));
-        }
-    }
-    Some(apply(source, edits))
+    (edits, walk.loops)
 }
 
 /// Apply insertions and removals. Conversions are found from the inside out,
@@ -1040,6 +1312,67 @@ mod tests {
                 row("e", "float", true, None),
                 row("off", "vec2[3]", false, None),
             ]
+        );
+    }
+
+    #[test]
+    fn loops_whose_steps_are_unknown_have_a_limit() {
+        // A zero step, a body that moves the index, and an out argument.
+        for (source, limited_loop) in [
+            (
+                "void f(float d) { for (float i = 0.0; i < 1.0; i += d) {} }",
+                true,
+            ),
+            ("void f() { for (int i = 0; i < 9; i++) { i = 0; } }", true),
+            (
+                "void g(inout int n) { n--; }\nvoid f() { for (int i = 0; i < 9; i++) g(i); }",
+                true,
+            ),
+            ("void f() { for (int i = 0; i < 9; i += 0) {} }", true),
+            ("void f() { do {} while (true); }", true),
+            (
+                "void f() { for (float i = 0.0; i < 1.0f; i += 0.5) { float j = i; } }",
+                false,
+            ),
+        ] {
+            assert_eq!(limited(source).is_some(), limited_loop, "{source}");
+        }
+    }
+
+    #[test]
+    fn globals_start_where_entry_functions_begin() {
+        check_start(
+            "extern vec2 size;\nvec2 px = 1 / size, zero = vec2(0.0);\n#ifdef WIDE\nfloat w = px.x * 2;\n#endif\nconst float K = 1.0;\nvec4 effect(vec4 c, Image t, vec2 u, vec2 s) { return vec4(px, zero); }\n",
+            "extern vec2 size;\nvec2 px , zero = vec2(0.0);\n#ifdef WIDE\nfloat w ;\n#endif\nconst float K = 1.0;\nvec4 effect(vec4 c, Image t, vec2 u, vec2 s) { tuaProbe_start(); return vec4(px, zero); }\n\nvoid tuaProbe_start() {\npx = 1.0 / size;\n#ifdef WIDE\nw = px.x * 2.0;\n#endif\n}\n",
+        );
+        // Constants already work, also through macros and structs.
+        for source in [
+            "float a = 1.0;\nvoid f() {}",
+            "#define N 2.0\n#define SQ(v) pow(v, N)\nconst float K = N;\nfloat a = SQ(K) + sin(K);",
+            "struct Light { vec3 at; };\nLight all[] = Light[](Light(vec3(1.0)));",
+        ] {
+            assert_eq!(start_globals(source), None, "{source}");
+        }
+        assert!(start_globals("#define PX (1.0 / love_ScreenSize.x)\nfloat a = PX;").is_some());
+    }
+
+    fn check_start(before: &str, after: &str) {
+        assert_eq!(adapt(before).unwrap(), after);
+    }
+
+    #[test]
+    fn the_authors_file_gets_only_conversions() {
+        let source = "extern float size = 2;\nvec4 effect(vec4 c, Image t, vec2 u, vec2 s) {\n  float a = 1.5f * 2; // keep 2\n  while (a < size) a += 1;\n  return c * a;\n}\n";
+        assert_eq!(
+            portable(source).unwrap(),
+            "extern float size = 2.0;\nvec4 effect(vec4 c, Image t, vec2 u, vec2 s) {\n  float a = 1.5 * 2.0; // keep 2\n  while (a < size) a += 1.0;\n  return c * a;\n}\n"
+        );
+        assert_eq!(portable("float f(float a) { return a * 2.0; }"), None);
+        assert_eq!(portable("float f(float a) { return a * 2"), None);
+        // GLSL ES 3.00 accepts the suffix.
+        assert_eq!(
+            portable("#pragma language glsl3\nfloat f() { return 1.5f; }"),
+            None
         );
     }
 }

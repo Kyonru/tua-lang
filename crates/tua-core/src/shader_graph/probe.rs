@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod desktop;
+pub(super) use desktop::portable;
 
 /// Upper bound on instrumented values in one program. Larger requests must
 /// name the nodes they show.
@@ -27,8 +28,14 @@ const MARKER: &str = "#line 1 1\n";
 /// unit the user's source compiles into, so helpers shared by both stages
 /// compile wherever the user's `#ifdef` blocks put them. Explicit `mediump`
 /// keeps uniform precision equal across GLES stages.
+///
+/// Values outside `vec4 effect()` are recorded by `tuaProbe_take`, and a value
+/// that calls helpers by `tuaProbe_at`, around the author's own expression.
+/// Neither branches. Copying such a value into a branch instead multiplies the
+/// shader at every level of calls, and drivers inline every call: one noise
+/// shader with 146 values took over 40 seconds to compile, and now takes two.
 const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
-uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); bool tuaProbe_seen = false; bool tuaProbe_drawn = false; int tuaProbe_site = -1; \
+uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); float tuaProbe_seen = 0.0; bool tuaProbe_drawn = false; int tuaProbe_site = -1; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
 if (tuaProbeRange > 0.5) { if (any(greaterThan(c, vec4(1.0)))) return vec4(1.0, 0.45, 0.0, 1.0); if (any(lessThan(c, vec4(0.0)))) return vec4(0.0, 0.55, 1.0, 1.0); } \
 if (tuaProbeChannel > 0) { float v = tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a; c = vec4(vec3(v), 1.0); } \
@@ -40,15 +47,18 @@ vec4 tuaProbe_raw(vec4 v) { return v; } \
 vec4 tuaProbe_raw(bool v) { return tuaProbe_raw(v ? 1.0 : 0.0); } \
 vec4 tuaProbe_raw(int v) { return tuaProbe_raw(float(v)); } \
 vec4 tuaProbe_raw(sampler2D v) { return Texel(v, VaryingTexCoord.st); } \
-vec4 tuaProbe_show(float v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(vec2 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(vec3 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(vec4 v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(bool v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(int v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
-vec4 tuaProbe_show(sampler2D v) { return tuaProbe_paint(tuaProbe_raw(v)); } \
 vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
-vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } ";
+vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } \
+vec4 tuaProbe_shown() { return tuaProbe_seen > 0.5 ? tuaProbe_paint(tuaProbe_value) : tuaProbe_none(); } \
+bool tuaProbe_here() { return tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite; } \
+void tuaProbe_take(int k, bool here, vec4 v) { float c = float(tuaProbe == k) * float(here) * (1.0 - tuaProbe_seen); \
+tuaProbe_value += c > 0.5 ? v : vec4(0.0); tuaProbe_seen += c; } \
+LOVE_HIGHP_OR_MEDIUMP float tuaProbe_at(int k, bool here, LOVE_HIGHP_OR_MEDIUMP float v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } \
+LOVE_HIGHP_OR_MEDIUMP vec2 tuaProbe_at(int k, bool here, LOVE_HIGHP_OR_MEDIUMP vec2 v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } \
+LOVE_HIGHP_OR_MEDIUMP vec3 tuaProbe_at(int k, bool here, LOVE_HIGHP_OR_MEDIUMP vec3 v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } \
+LOVE_HIGHP_OR_MEDIUMP vec4 tuaProbe_at(int k, bool here, LOVE_HIGHP_OR_MEDIUMP vec4 v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } \
+LOVE_HIGHP_OR_MEDIUMP int tuaProbe_at(int k, bool here, LOVE_HIGHP_OR_MEDIUMP int v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } \
+bool tuaProbe_at(int k, bool here, bool v) { tuaProbe_take(k, here, tuaProbe_raw(v)); return v; } ";
 /// Follows `PRELUDE` when the shader defines position(). Vertex values reach
 /// the pixel stage unpainted, so channels, ranges and NaN checks apply to what
 /// is drawn. `tuaProbeStage` is 0 for the pixel program, 1 for the captured
@@ -57,7 +67,7 @@ vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.
 /// cannot write varyings.
 const STAGE_PRELUDE: &str = "uniform mediump int tuaProbeStage; varying vec4 tuaProbe_vertex; varying float tuaProbe_vertexSeen;
 #ifdef VERTEX
-void tuaProbe_pass() { tuaProbe_vertex = tuaProbe_value; tuaProbe_vertexSeen = tuaProbe_seen ? 1.0 : 0.0; }
+void tuaProbe_pass() { tuaProbe_vertex = tuaProbe_value; tuaProbe_vertexSeen = tuaProbe_seen; }
 vec4 tuaProbe_stageColor() { return vec4(0.0); }
 #else
 void tuaProbe_pass() {}
@@ -68,12 +78,23 @@ return tuaProbe_vertexSeen > 0.999 ? tuaProbe_paint(tuaProbe_vertex) : tuaProbe_
 
 /// Follows the preludes for `void effect()`, which writes its color instead of
 /// returning it. LÖVE's main() calls this after effect().
-const FINISH: &str = "#ifdef PIXEL
-void tuaProbe_finish() { if (tuaProbe_drawn) return; \
-if (tuaProbe >= 0) love_PixelColor = tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); \
+const FINISH: &str = "void tuaProbe_finish() { if (tuaProbe_drawn) return; tuaProbe_canvas(); \
+if (tuaProbe >= 0) love_PixelColor = tuaProbe_shown(); \
 else love_PixelColor = tuaProbe_final(love_PixelColor); }
-#endif
 ";
+/// The pixel stage's part of a `void effect()` shader. A preview has one
+/// canvas, so the chosen one takes the place of the first. GLSL ES needs a
+/// constant index for each. Two or more canvases always need GLSL ES 3.00.
+fn finish(canvases: usize) -> String {
+    let choose: String = (1..canvases)
+        .map(|i| format!("if (tuaProbeCanvas == {i}) love_PixelColor = love_Canvases[{i}]; "))
+        .collect();
+    format!(
+        "#ifdef PIXEL\nuniform mediump int tuaProbeCanvas;\n#if __VERSION__ >= 300\n\
+         void tuaProbe_canvas() {{ {choose}}}\n#else\nvoid tuaProbe_canvas() {{}}\n#endif\n{FINISH}#endif\n"
+    )
+}
+
 /// What LÖVE's default pixel stage does, for shaders with only position().
 const DEFAULT_EFFECT: &str =
     "\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen) { return Texel(image, uv) * color; }\n";
@@ -122,22 +143,54 @@ pub struct Probe {
     pub vertex: String,
     /// The same program as desktop LÖVE reads it, for shaders that the units
     /// above reject. It always needs GLSL ES 3.00.
-    pub desktop: Option<DesktopUnits>,
+    pub desktop: Option<Program>,
+    /// Whether `portable_edit` has changes to offer.
+    pub portable: bool,
     pub selectors: Vec<Selector>,
     pub refusals: Vec<Refusal>,
     /// position() definitions that have no previews, and why.
     pub hidden: Vec<Refusal>,
     pub inputs: Vec<RuntimeInput>,
+    /// How many canvases `void effect()` writes, when it names them.
+    pub canvases: usize,
     /// Calls to helpers, numbered for `tuaProbeSite`.
     pub sites: Vec<Site>,
     /// Requested literals that became uniforms. Others stay constants.
     pub literals: Vec<TunedLiteral>,
 }
 
-/// LÖVE compiles older shaders as GLSL 3.30 on desktop. These units use its
-/// own header for that mode, with whole numbers converted to floats.
+/// A shader's own GLES units, without probes, to check that it compiles.
+pub fn mobile_units(source: &str) -> Option<Program> {
+    let units = shader_compile_units(source, ShaderTarget::Gles).ok()?;
+    let unit = |stage: ShaderStage, default: &str| {
+        let found = units.iter().find(|u| u.stage == stage);
+        match found {
+            Some(unit) => Some(unit.source.clone()),
+            None => {
+                let default = if modern(source) {
+                    format!("#pragma language glsl3\n{default}")
+                } else {
+                    default.to_owned()
+                };
+                let units = shader_compile_units(&default, ShaderTarget::Gles).ok()?;
+                Some(units.into_iter().next()?.source)
+            }
+        }
+    };
+    Some(Program {
+        pixel: unit(ShaderStage::Pixel, DEFAULT_EFFECT.trim_start())?,
+        vertex: unit(ShaderStage::Vertex, DEFAULT_VERTEX)?,
+    })
+}
+
+fn modern(source: &str) -> bool {
+    source.trim_start().starts_with("#pragma language glsl3")
+}
+
+/// One program. In `Probe::desktop`, LÖVE's own header for GLSL 3.30, which
+/// compiles older shaders on desktop, with whole numbers converted to floats.
 #[derive(Serialize)]
-pub struct DesktopUnits {
+pub struct Program {
     pub pixel: String,
     pub vertex: String,
 }
@@ -209,16 +262,32 @@ fn previewable(ty: &str) -> bool {
     )
 }
 
-/// `raw` values are painted later, in the pixel stage.
-fn show(value: &str, raw: bool) -> String {
-    let painter = if raw { "tuaProbe_raw" } else { "tuaProbe_show" };
-    format!("{painter}({value})")
-}
-
 pub fn probe(
     source: &str,
     graph: &ShaderGraph,
     options: &ProbeOptions,
+) -> Result<Probe, &'static str> {
+    instrument(source, graph, options, false)
+}
+
+/// How a value outside `vec4 effect()` is recorded.
+enum Capture {
+    /// Just before its statement.
+    Before,
+    /// Just before its statement, but only for the preview that shows it:
+    /// reading an image or running a helper once more costs time.
+    Chosen,
+    /// Around the expression itself.
+    Around(std::ops::Range<usize>),
+}
+
+/// `added` says that `source` ends with `DEFAULT_EFFECT`. LÖVE then compiles
+/// the author's code in the vertex stage only.
+fn instrument(
+    source: &str,
+    graph: &ShaderGraph,
+    options: &ProbeOptions,
+    added: bool,
 ) -> Result<Probe, &'static str> {
     if graph.incomplete || graph.truncated {
         return Err(INCOMPLETE);
@@ -255,7 +324,7 @@ pub fn probe(
                 // Added after the last node, so every index and id stays.
                 let complete = format!("{source}{DEFAULT_EFFECT}");
                 let graph = super::shader_graph(&complete, None)?;
-                return probe(&complete, &graph, options);
+                return instrument(&complete, &graph, options, true);
             } else {
                 NO_PIXEL
             }
@@ -492,6 +561,8 @@ pub fn probe(
     let mut refusals = Vec::new();
     let mut inserts: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut seen: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    // Text around a range of the source: where it opens and closes.
+    let mut wraps: Vec<(std::ops::Range<usize>, String, String)> = Vec::new();
     let body_start = nodes[body].bytes.start + 1;
     if position.is_some() {
         inserts
@@ -510,6 +581,7 @@ pub fn probe(
                    branch: bool,
                    in_loop: bool,
                    function: usize,
+                   capture: Capture,
                    selectors: &mut Vec<Selector>|
      -> Result<(), &'static str> {
         let vertex = per_vertex.contains(&function);
@@ -525,22 +597,27 @@ pub fn probe(
                 seen.insert(key, index);
                 // Only vec4 effect() can return the value. Elsewhere its first
                 // evaluation is captured, in helpers at the chosen call site.
-                inserts.entry(at).or_default().push(if function == effect && !writes {
-                    format!(
-                        "if (tuaProbe == {index}) return {}; ",
-                        show(&value, false)
-                    )
+                let here = if helper.is_some() {
+                    "tuaProbe_here()"
                 } else {
-                    let chosen = if helper.is_some() {
-                        " && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)"
+                    "true"
+                };
+                if function == effect && !writes {
+                    inserts.entry(at).or_default().push(format!(
+                        "if (tuaProbe == {index}) return tuaProbe_paint(tuaProbe_raw({value})); "
+                    ));
+                } else if let Capture::Around(range) = capture {
+                    wraps.push((range, format!("tuaProbe_at({index}, {here}, "), ")".into()));
+                } else {
+                    let guard = if ty == "Image" || matches!(capture, Capture::Chosen) {
+                        format!("if (tuaProbe == {index} && tuaProbe_seen < 0.5) ")
                     } else {
-                        ""
+                        String::new()
                     };
-                    format!(
-                        "if (tuaProbe == {index} && !tuaProbe_seen{chosen}) {{ tuaProbe_value = {}; tuaProbe_seen = true; }} ",
-                        show(&value, vertex)
-                    )
-                });
+                    inserts.entry(at).or_default().push(format!(
+                        "{guard}tuaProbe_take({index}, {here}, tuaProbe_raw({value})); "
+                    ));
+                }
                 index
             }
         };
@@ -592,9 +669,10 @@ pub fn probe(
                         && owner(j).is_some_and(functions)
                 })
             };
-            let vertex_only = position.is_some()
-                && !read_by(&|f| in_effect.contains(&f))
-                && read_by(&|f| per_vertex.contains(&f));
+            let vertex_only = added
+                || position.is_some()
+                    && !read_by(&|f| in_effect.contains(&f))
+                    && read_by(&|f| per_vertex.contains(&f));
             let vertex = vertex_only
                 || n.parent.is_some_and(|p| {
                     text(p)
@@ -620,6 +698,7 @@ pub fn probe(
                     false,
                     false,
                     function,
+                    Capture::Before,
                     &mut selectors,
                 )?;
             }
@@ -647,6 +726,7 @@ pub fn probe(
                     false,
                     false,
                     socket.owner,
+                    Capture::Before,
                     &mut selectors,
                 )?;
             }
@@ -705,6 +785,37 @@ pub fn probe(
         false
     };
 
+    // A value that calls helpers is recorded where it is computed, unless `?:`,
+    // `&&` or `||` may skip it.
+    let capture = |i: usize, block: usize| {
+        let range = &nodes[i].bytes;
+        let within =
+            |n: &super::GraphNode| range.start <= n.bytes.start && n.bytes.end <= range.end;
+        if nodes.iter().any(|n| within(n) && n.macro_invocation) {
+            return Capture::Chosen;
+        }
+        if !nodes
+            .iter()
+            .any(|n| within(n) && n.callee.is_some_and(is_helper))
+        {
+            return Capture::Before;
+        }
+        let mut current = i;
+        while let Some(p) = nodes[current].parent.filter(|&p| p != block) {
+            let skips = match nodes[p].kind {
+                "conditional_expression" => true,
+                "binary_expression" => {
+                    matches!(nodes[p].operator.as_deref(), Some("&&" | "||" | "^^"))
+                }
+                _ => false,
+            };
+            if skips && children[p].first() != Some(&current) {
+                return Capture::Chosen;
+            }
+            current = p;
+        }
+        Capture::Around(range.clone())
+    };
     for (i, n) in nodes.iter().enumerate() {
         if !requested(i) {
             continue;
@@ -770,6 +881,7 @@ pub fn probe(
                 block != own_body,
                 in_loop(i),
                 function,
+                Capture::Before,
                 &mut selectors,
             )?;
             continue;
@@ -837,6 +949,7 @@ pub fn probe(
             block != own_body,
             in_loop(i),
             function,
+            capture(i, block),
             &mut selectors,
         )?;
     }
@@ -863,34 +976,43 @@ pub fn probe(
     // Every return in effect() falls back to the no-value pattern while a
     // probe is selected, so branch-only values never show the final color.
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-    // `(tuaProbe_site = n, call)` around each numbered call to a helper,
-    // as two insertions so nested calls keep their offsets. Sorted by offset.
-    let mut site_marks: Vec<(usize, String)> = sites
-        .iter()
-        .flat_map(|s| {
-            let call = &nodes[s.node].bytes;
-            // GLSL ES 3.00 has no comma operator for void, so a call that is
-            // a whole statement becomes a block.
-            let statement = nodes[s.node]
-                .parent
-                .map(|p| &nodes[p])
-                .filter(|p| p.kind.ends_with("statement") && p.kind != "return_statement")
-                .filter(|p| {
-                    p.bytes.start == call.start && source[call.end..p.bytes.end].trim() == ";"
-                });
-            if let Some(statement) = statement {
-                return [
-                    (call.start, format!("{{ tuaProbe_site = {}; ", s.site)),
-                    (statement.bytes.end, " }".to_owned()),
-                ];
-            }
-            [
-                (call.start, format!("(tuaProbe_site = {}, ", s.site)),
-                (call.end, ")".to_owned()),
-            ]
-        })
-        .collect();
-    site_marks.sort_by_key(|(at, _)| *at);
+    // `(tuaProbe_site = n, call)` around each numbered call to a helper, as two
+    // insertions so nested calls keep their offsets.
+    for s in &sites {
+        let call = &nodes[s.node].bytes;
+        // GLSL ES 3.00 has no comma operator for void, so a call that is a
+        // whole statement becomes a block.
+        let statement = nodes[s.node]
+            .parent
+            .map(|p| &nodes[p])
+            .filter(|p| p.kind.ends_with("statement") && p.kind != "return_statement")
+            .filter(|p| p.bytes.start == call.start && source[call.end..p.bytes.end].trim() == ";");
+        wraps.push(match statement {
+            Some(statement) => (
+                call.start..statement.bytes.end,
+                format!("{{ tuaProbe_site = {}; ", s.site),
+                " }".into(),
+            ),
+            None => (
+                call.clone(),
+                format!("(tuaProbe_site = {}, ", s.site),
+                ")".into(),
+            ),
+        });
+    }
+    // Insertions in text order: at one offset, inner ranges close first and
+    // outer ranges open first. A call's own mark stays inside its capture.
+    let mut marks: Vec<(usize, bool, String)> = Vec::new();
+    wraps.sort_by_key(|(at, _, _)| (at.start, std::cmp::Reverse(at.end)));
+    for (at, open, _) in &wraps {
+        marks.push((at.start, true, open.clone()));
+    }
+    wraps.reverse();
+    wraps.sort_by_key(|(at, _, _)| (at.end, std::cmp::Reverse(at.start)));
+    for (at, _, close) in wraps {
+        marks.push((at.end, false, close));
+    }
+    marks.sort_by_key(|(at, open, _)| (*at, *open));
     let mut literal_edits = tuned(&(0..source.len()));
     for (i, n) in nodes.iter().enumerate() {
         let in_position = position.is_some() && owner(i) == position;
@@ -903,10 +1025,17 @@ pub fn probe(
         // Helper calls inside the return keep their call-site markers, and
         // tuned literals keep their uniforms.
         let range = n.bytes.clone();
-        let mut inner: Vec<_> = site_marks
+        let here = |at: usize, open: bool| {
+            if open {
+                range.start <= at && at < range.end
+            } else {
+                range.start < at && at <= range.end
+            }
+        };
+        let mut inner: Vec<_> = marks
             .iter()
-            .filter(|(at, _)| range.start <= *at && *at <= range.end)
-            .map(|(at, mark)| (*at..*at, mark.clone()))
+            .filter(|(at, open, _)| here(*at, *open))
+            .map(|(at, _, mark)| (*at..*at, mark.clone()))
             .chain(tuned(&range))
             .collect();
         inner.sort_by_key(|(at, _)| (at.start, at.end));
@@ -914,14 +1043,13 @@ pub fn probe(
         for (at, replacement) in inner.iter().rev() {
             marked.replace_range(at.start - range.start..at.end - range.start, replacement);
         }
-        site_marks.retain(|(at, _)| !(range.start <= *at && *at <= range.end));
+        marks.retain(|(at, open, _)| !here(*at, *open));
         literal_edits.retain(|(at, _)| !(range.start <= at.start && at.end <= range.end));
         let value = marked
             .strip_prefix("return")
             .and_then(|rest| rest.strip_suffix(';'))
             .filter(|value| !value.trim().is_empty());
-        let captured =
-            "if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none();";
+        let captured = "if (tuaProbe >= 0) return tuaProbe_shown();";
         let calls = sites.iter().any(|s| {
             range.start <= nodes[s.node].bytes.start && nodes[s.node].bytes.end <= range.end
         });
@@ -942,7 +1070,7 @@ pub fn probe(
     }
     // Pushed before the probe inserts: at one offset the first applied ends
     // up rightmost, so a statement's probes stay before its call marker.
-    for (at, mark) in site_marks {
+    for (at, _, mark) in marks.into_iter().rev() {
         edits.push((at..at, mark));
     }
     for (at, probes) in inserts {
@@ -961,76 +1089,102 @@ pub fn probe(
         instrumented.replace_range(range, &replacement);
     }
 
-    let language = if source.trim_start().starts_with("#pragma language glsl3") {
-        "glsl3"
-    } else {
-        "glsl1"
-    };
+    let language = if modern(source) { "glsl3" } else { "glsl1" };
     let stages = if position.is_some() {
         STAGE_PRELUDE
     } else {
         ""
     };
+    let canvases = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| writes && n.kind == "subscript_expression")
+        .filter_map(|(i, _)| {
+            let index = text(i).strip_prefix("love_Canvases")?.trim_start();
+            let index = index.strip_prefix('[')?.split(']').next()?;
+            index.trim().parse::<usize>().ok().filter(|&i| i < 16)
+        })
+        .max()
+        .map_or(0, |last| last + 1);
     // The pixel and vertex unit of `source`, with the probe's own uniforms.
-    let pair =
-        |source: &str, limits: &str, compile: &dyn Fn(&str) -> Option<Vec<ShaderCompileUnit>>| {
-            let units = compile(source)?;
-            let unit = |stage: ShaderStage| {
-                units.iter().find(|u| u.stage == stage).map(|u| {
-                    let mut unit = u.source.clone();
-                    unit.insert_str(
-                        unit.len() - source.len() - MARKER.len(),
-                        &format!(
-                            "{limits}{PRELUDE}\n{stages}{}",
-                            if writes { FINISH } else { "" }
-                        ),
-                    );
-                    if writes {
-                        unit = unit
-                            .replacen(
-                                "void effect();",
-                                "void effect(); void tuaProbe_finish();",
-                                1,
-                            )
-                            .replacen("\teffect();\n", "\teffect();\n\ttuaProbe_finish();\n", 1);
-                    }
-                    unit
-                })
-            };
-            let vertex = match unit(ShaderStage::Vertex) {
-                Some(vertex) => vertex,
-                None => {
-                    let default = if language == "glsl3" {
-                        format!("#pragma language glsl3\n{DEFAULT_VERTEX}")
-                    } else {
-                        DEFAULT_VERTEX.to_owned()
-                    };
-                    compile(&default)?.into_iter().next()?.source
+    let pair = |source: &str, compile: &dyn Fn(&str) -> Option<Vec<ShaderCompileUnit>>| {
+        let units = compile(source)?;
+        let mut own = String::new();
+        if source.contains("tuaProbe_step") {
+            own += desktop::STEPS;
+        }
+        if source.contains("tuaProbe_start") {
+            own += "void tuaProbe_start();\n";
+        }
+        own += PRELUDE;
+        own += "\n";
+        own += stages;
+        if writes {
+            own += &finish(canvases);
+        }
+        let unit = |stage: ShaderStage| {
+            units.iter().find(|u| u.stage == stage).map(|u| {
+                let mut unit = u.source.clone();
+                let code = unit.len() - source.len();
+                if added && stage == ShaderStage::Pixel {
+                    // Keep only the effect() that this file added.
+                    let start = source.rfind("vec4 effect(").unwrap_or(0);
+                    let effect = source[start..]
+                        .split("\nvoid tuaProbe_start()")
+                        .next()
+                        .unwrap_or_default()
+                        .replace(" tuaProbe_start();", "");
+                    unit.replace_range(code.., &effect);
                 }
-            };
-            Some((unit(ShaderStage::Pixel)?, vertex))
+                unit.insert_str(code - MARKER.len(), &own);
+                if writes {
+                    unit = unit
+                        .replacen(
+                            "void effect();",
+                            "void effect(); void tuaProbe_finish();",
+                            1,
+                        )
+                        .replacen("\teffect();\n", "\teffect();\n\ttuaProbe_finish();\n", 1);
+                }
+                unit
+            })
         };
-    let (pixel, vertex) = pair(&instrumented, "", &|source| {
+        let vertex = match unit(ShaderStage::Vertex) {
+            Some(vertex) => vertex,
+            None => {
+                let default = if language == "glsl3" {
+                    format!("#pragma language glsl3\n{DEFAULT_VERTEX}")
+                } else {
+                    DEFAULT_VERTEX.to_owned()
+                };
+                compile(&default)?.into_iter().next()?.source
+            }
+        };
+        Some((unit(ShaderStage::Pixel)?, vertex))
+    };
+    // GLSL ES 1.00 allows only loops that count to a constant.
+    let limited = (language == "glsl3")
+        .then(|| desktop::limited(&instrumented))
+        .flatten();
+    let (pixel, vertex) = pair(limited.as_deref().unwrap_or(&instrumented), &|source| {
         shader_compile_units(source, ShaderTarget::Gles).ok()
     })
     .ok_or(NO_PIXEL)?;
     let desktop = desktop::adapt(&instrumented)
-        .and_then(|source| {
-            pair(&source, desktop::STEPS, &|source| {
-                shader_desktop_units(source).ok()
-            })
-        })
-        .map(|(pixel, vertex)| DesktopUnits { pixel, vertex });
+        .and_then(|source| pair(&source, &|source| shader_desktop_units(source).ok()))
+        .map(|(pixel, vertex)| Program { pixel, vertex });
     Ok(Probe {
         language,
         source: instrumented,
         pixel,
         vertex,
         desktop,
+        portable: portable(source).is_some(),
         selectors,
         refusals,
         hidden,
         inputs,
+        canvases,
         sites,
         literals,
     })

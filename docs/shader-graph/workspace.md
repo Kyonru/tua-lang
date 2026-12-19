@@ -191,18 +191,27 @@ the preview says so instead of drawing a wrong result.
 Desktop LÖVE accepts GLSL that phones and browsers reject, such as `x * 2`
 with a `float`, `extern number strength = 2.0;` or a loop that ends at an
 input. The preview draws these shaders the way desktop LÖVE does and adds a
-note such as "Won't compile on mobile or web, line 12: …". Write `x * 2.0`,
-send the default from Lua or give the loop a fixed limit if your game targets
-those platforms.
+note such as "Won't compile on mobile or web, line 12: …".
 
-In a preview of such a shader, a loop without a fixed end stops after 20,000
-steps, so an input cannot freeze the editor. The running game has no such limit.
+If your game targets those platforms, choose **Fix for mobile and web…** below
+the note. It writes out the whole-number conversions that desktop LÖVE makes by
+itself, such as `x * 2.0`, and changes `1.5f` to `1.5`. You see each changed
+line, and whether the result then compiles, before you choose **Apply**. The
+picture on desktop stays the same, and one undo restores your text.
+
+Some problems need your own change, and the review names the first one left.
+Send an extern's default from Lua, or give a loop a fixed limit. The button is
+hidden when there are no numbers to convert.
+
+In previews of desktop-only and `#pragma language glsl3` shaders, a loop without
+a fixed end stops after 20,000 steps, so an input cannot freeze the editor. The
+running game has no such limit.
 
 ### Preview void effect() and position() alone
 
-`void effect()` previews the color it writes to `love_PixelColor`, or to
-`love_Canvases[0]` when it writes several canvases. A shader with only
-`position()` draws the sprite with LÖVE's default pixel stage.
+`void effect()` previews the color it writes to `love_PixelColor`. When it
+writes several canvases, choose one with **Canvas** above the picture. A shader
+with only `position()` draws the sprite with LÖVE's default pixel stage.
 
 ### Messages in the Preview tab
 
@@ -210,6 +219,8 @@ steps, so an input cannot freeze the editor. The running game has no such limit.
 | --- | --- |
 | One color everywhere | The shader draws, but every pixel is the same. Try another sprite or change the inputs. Shaders for 3D models or sprite atlases often need data that only the game has. |
 | Out of date | The GLSL is incomplete, or **Live update** is off. The picture shows the last complete version. |
+| VertexNormal reads 0 here | The shader reads a vertex attribute that only a custom mesh has. `love.graphics.draw` with a sprite supplies positions, texture coordinates and colors. |
+| This shader draws an ArrayImage | The shader's main texture is an `ArrayImage`, `CubeImage` or `VolumeImage`, and the preview's sprite is one picture. |
 | The GPU was reset | Drawing took too long. Edit the shader or choose **Refresh now** to try again. |
 
 ### Test runtime inputs

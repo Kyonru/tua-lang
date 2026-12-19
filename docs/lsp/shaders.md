@@ -173,8 +173,12 @@ shader gets LÖVE's default vertex stage, and a shader with only `position()`
 gets its default pixel stage. `desktop` holds a second `pixel` and `vertex`
 pair for shaders that those units reject but desktop LÖVE accepts. It needs
 GLSL ES 3.00, converts whole numbers where desktop GLSL does, leaves out extern
-defaults and stops a loop without a fixed end after 20,000 steps. Compile it
-only when the first pair fails. Each entry in `selectors` names a
+defaults and sets globals that start from uniforms when the shader runs. Compile
+it only when the first pair fails. In `glsl3` shaders and in `desktop`, a loop
+without a fixed end stops after 20,000 steps. `portable` says whether the
+`portable` edit below has changes to offer. `canvases` counts the canvases that
+`void effect()` writes by index; set `tuaProbeCanvas` to draw one of them in
+place of the first. Each entry in `selectors` names a
 node ID, the `index` to send as the `tuaProbe` uniform, its `type`, and
 whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
 1–4 for one component), `tuaProbeSigned` and `tuaProbeRange` (orange above
@@ -199,6 +203,11 @@ Literals in either stage and in helpers can be tuned. Those that GLSL needs
 as constants, and those inside macros, are omitted from `literals` and stay
 unchanged. The probe never edits the
 document and keeps the source's line numbers.
+
+The `portable` action of `tua/shaderGraphEdit` writes out the whole-number
+conversions desktop GLSL makes by itself, so the shader can also compile on
+mobile and web. It returns a regular edit and `check`, the `pixel` and `vertex`
+units of the result. Compile them to learn whether other problems remain.
 
 To seed preview inputs, `tua/shaderGraph` with `sends: true` lists each
 `Shader:send` or `Shader:sendColor` to this shader in game modules that load

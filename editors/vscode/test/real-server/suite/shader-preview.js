@@ -45,6 +45,40 @@ vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
     return vec4(mix(base.rgb, vec3(fract(sum), uv.y * 2 - 1, 1), strength), 1);
 }
 `;
+// The same picture on desktop before and after the fix for mobile and web.
+const WHOLE = `#define STEPS 4
+vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
+{
+    float shade = floor(uv.x * STEPS) / STEPS; // 4 steps
+    return vec4(shade, uv.y * 2 - 1, 0.5f, 1);
+}
+`;
+const PORTABLE = `#define STEPS 4
+vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
+{
+    float shade = floor(uv.x * float(STEPS)) / float(STEPS); // 4 steps
+    return vec4(shade, uv.y * 2.0 - 1.0, 0.5, 1);
+}
+`;
+const CANVASES = `void effect()
+{
+    vec2 uv = VaryingTexCoord.xy;
+    love_Canvases[0] = vec4(uv, 0.0, 1.0);
+    love_Canvases[1] = vec4(1.0 - uv.x, 0.25, uv.y, 1.0);
+}
+`;
+// LÖVE compiles this only as a vertex stage, so it needs no #ifdef VERTEX.
+const ATTRIBUTE = `attribute vec3 VertexNormal;
+varying vec3 normal;
+vec4 position(mat4 transform, vec4 vertex)
+{
+    normal = VertexNormal;
+    return transform * (vertex + vec4(normal, 0.0));
+}
+`;
+const ARRAY = `uniform ArrayImage MainTex;
+void effect() { love_PixelColor = Texel(MainTex, vec3(VaryingTexCoord.xy, 0.0)); }
+`;
 const FLAT = `vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
 {
     vec3 base = vec3(0.2);
@@ -510,6 +544,62 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(async () => Object.values(await shownInputs()).every(value => value === "0"), "reset to zero");
       console.log("SHADER_PREVIEW_DESKTOP passed whole numbers, defaults and a runtime loop against stock LÖVE");
       await choose("Sprite", "square");
+      // The fix writes the conversions out after a review, as one undo step.
+      const display = async source => {
+        await replace(doc, doc.getText(), source);
+        await waitFor(async () => {
+          const shown = await status();
+          return shown.version === String(doc.version) && ["ready", "unavailable"].includes(shown.state);
+        }, "preview of the new source", 20000);
+      };
+      const outcome = () => run('return document.getElementById("preview").open ? document.querySelector("#patch p")?.textContent : ""');
+      const fixButton = () => run(`const item = [...document.querySelectorAll("#preview-body button")].find(b => b.textContent.startsWith("Fix for mobile"));
+        if (item.hidden) return false; item.click(); return true;`);
+      await display(DESKTOP);
+      await waitFor(fixButton, "the fix for DESKTOP", 20000);
+      await waitFor(async () => /^Still won't compile on mobile or web after this, line 1: an extern can't have a default/.test(await outcome() || ""),
+        "what the fix cannot change", 20000);
+      await run(`document.querySelector('#preview button[value="cancel"]').click()`);
+      assert.equal(doc.getText(), DESKTOP, "a review edits nothing");
+      const matches = matched.length;
+      await compare("whole numbers", WHOLE);
+      assert(await fixButton(), "the fix for WHOLE");
+      await waitFor(async () => /^Checked: the result follows/.test(await outcome() || ""), "the checked result", 20000);
+      await screenshot("preview-mobile-fix");
+      await run(`document.querySelector('#preview button[value="apply"]').click()`);
+      await waitFor(() => doc.getText() === PORTABLE, "apply the fix");
+      await waitFor(async () => (await status()).version === String(doc.version) && !/mobile/.test(await advice())
+        && !await fixButton(), "no mobile note after the fix", 20000);
+      await undo();
+      assert.equal(doc.getText(), WHOLE, "one undo step");
+      await compare("after the fix", PORTABLE);
+      assert.equal(matched.length, matches + 2, "both match LÖVE: " + mismatched.join("; ") + refused.join("; "));
+      await choose("Sprite", "square");
+      console.log("SHADER_PREVIEW_PORTABLE passed review, compiler check, apply, undo and the same picture in stock LÖVE");
+
+      // Another canvas of void effect(), a vertex attribute that a sprite
+      // lacks, and a texture that a sprite cannot be.
+      await display(CANVASES);
+      const left = async () => (await panelPixels([[2, 2]])).values[0];
+      assert((await left())[0] < 10, "the first canvas");
+      await choose("Canvas", "1");
+      await waitFor(async () => { const c = await left(); return c[0] > 245 && Math.abs(c[1] - 64) <= 2; }, "the second canvas");
+      await display(ATTRIBUTE);
+      await waitFor(async () => /^VertexNormal reads 0 here/.test(await advice()), "the attribute note", 20000);
+      assert(await run(`return document.querySelector('[aria-label="Canvas"]').closest(".preview-row").hidden`), "one canvas needs no choice");
+      await display(ARRAY);
+      assert.match((await status()).text, /^This shader draws an ArrayImage/);
+      console.log("SHADER_PREVIEW_LIMITS passed canvas choice, missing attribute and array image");
+
+      // After a GPU reset the preview waits, and Refresh now starts again.
+      await run(`const type = WebGLRenderingContext.prototype, link = type.linkProgram;
+        type.linkProgram = function (...args) { window.tuaContext = this; type.linkProgram = link; return link.apply(this, args); };`);
+      await display(FLAT.replace("0.2", "uv.x"));
+      await run('window.tuaContext.getExtension("WEBGL_lose_context").loseContext()');
+      await waitFor(async () => /^The GPU was reset/.test((await status()).text), "the reset message", 20000);
+      await click('[aria-label="Refresh previews now"]');
+      await waitFor(async () => (await status()).state === "ready" && (await left())[2] === 128, "draw again after a reset", 20000);
+      console.log("SHADER_PREVIEW_RESET passed the message and recovery with a new context");
       // One color everywhere is explained, and clears with the next picture.
       await replace(doc, doc.getText(), FLAT);
       await waitFor(async () => /One color everywhere/.test(await advice()), "the one-color note", 20000);

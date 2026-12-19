@@ -452,12 +452,12 @@ class ShaderGraphDocument {
       state.preview = undefined;
       const { patch, params, client } = preview;
       if (this.document.version !== patch.documentVersion || client !== this.getClient()) {
-        throw new Error("The shader changed. Preview the expansion again.");
+        throw new Error("The shader changed. Review the edit again.");
       }
       const verified = await client.sendRequest("tua/shaderGraphEdit", params);
       if (!this.panels.has(panel)) return;
       if (verified.oldText !== patch.oldText || verified.newText !== patch.newText || client !== this.getClient()) {
-        throw new Error("The macro environment changed. Preview the expansion again.");
+        throw new Error("The shader or its macros changed. Review the edit again.");
       }
       await this.apply(panel, verified);
       return;
@@ -747,7 +747,7 @@ class ShaderGraphDocument {
     const preset = sample || replacing || stage || instance ? this.templates?.find(item => item.op.id === message.preset) : undefined;
     if (sample && preset?.op.stage !== "pixel" || stage && preset?.op.stage !== "vertex") return;
     if (replacing && this.document.isDirty && !message.confirmed) throw Error("Confirm replacement of unsaved text.");
-    if (replacing || stage ? !preset : !node && !["clear", "startFragment"].includes(message.type)) return;
+    if (replacing || stage ? !preset : !node && !["clear", "startFragment", "portable"].includes(message.type)) return;
     if (message.type === "source") {
       await this.showSource(node);
     } else if (message.type === "select") {
@@ -755,7 +755,7 @@ class ShaderGraphDocument {
         text: this.document.getText(vscodeRange(node.range)).slice(0, 128 * 1024) });
     } else if (message.type === "layout") {
       await this.saveLayout(node, message, panel);
-    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "transferConsumers", "replaceOperation", "swapInputs", "extract", "inlineMacro"].includes(message.type)) {
+    } else if (preset || ["chain", "clear", "startFragment", "replace", "renameResult", "reconnect", "link", "insert", "insertWire", "moveWire", "transferConsumers", "replaceOperation", "swapInputs", "extract", "inlineMacro", "portable"].includes(message.type)) {
       const client = this.getClient();
       if (!client) throw new Error("Tua language server is unavailable.");
       state.preview = undefined;
@@ -799,6 +799,13 @@ class ShaderGraphDocument {
         state.preview = { patch, params, client, token };
         this.post(panel, { type: "macroPreview", token, documentVersion: version,
           oldText: patch.oldText, newText: patch.newText });
+      } else if (message.type === "portable") {
+        const token = randomBytes(12).toString("hex");
+        state.preview = { patch, params, client, token };
+        const after = patch.newText.split("\n");
+        const changes = patch.oldText.split("\n").map((before, i) => ({ line: patch.range.start.line + i + 1, before, after: after[i] }))
+          .filter(change => change.before !== change.after);
+        this.post(panel, { type: "portablePreview", token, documentVersion: version, changes, check: patch.check });
       } else {
         // A chain can insert declarations before the destination. The
         // beginning of its patch is not the socket the user dropped on.

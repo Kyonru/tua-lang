@@ -194,7 +194,14 @@ impl LspServer {
                 _ => None,
             };
             let mut changes = None;
-            let proposal = if text("action") == Some("passVarying") {
+            let mut check = None;
+            let proposal = if text("action") == Some("portable") {
+                tua_core::shader_graph::portable_edit(source).map(|(patch, after)| {
+                    // The editor compiles the result before offering it.
+                    check = tua_core::shader_graph::mobile_units(&after);
+                    patch
+                })
+            } else if text("action") == Some("passVarying") {
                 edit_graph(source, project.as_ref()).and_then(|graph| {
                     let (patch, preview) = tua_core::shader_graph::pass_varying(
                         source,
@@ -252,6 +259,9 @@ impl LspServer {
                 if let Some(preview) = changes {
                     result["stageChanges"] = json!(preview);
                 }
+                if let Some(check) = check {
+                    result["check"] = json!(check);
+                }
                 if edit.preserve_slots {
                     result["preserveSlots"] = json!(true);
                 }
@@ -304,6 +314,8 @@ impl LspServer {
                     "pixel": probe.pixel,
                     "vertex": probe.vertex,
                     "desktop": probe.desktop,
+                    "portable": probe.portable,
+                    "canvases": probe.canvases,
                     "selectors": probe.selectors.iter().map(|s| json!({
                         "node": node(s.node), "index": s.index, "type": s.ty,
                         "branch": s.branch, "loop": s.in_loop,

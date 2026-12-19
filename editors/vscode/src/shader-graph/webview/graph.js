@@ -1252,6 +1252,20 @@ focusSelection.onclick = () => {
   if (palette.makeRoom()) requestAnimationFrame(() => requestAnimationFrame(canvas.focusSelection));
   else canvas.focusSelection();
 };
+// Show a proposed edit in the review dialog. Returns whether it is current.
+function review(data, title, question, action, ...content) {
+  if (pending || data.documentVersion !== controls.documentVersion) return false;
+  preview.dataset.token = data.token;
+  preview.querySelector("h2").textContent = title;
+  preview.querySelector("p").textContent = question;
+  preview.querySelector('button[value="apply"]').textContent = action;
+  document.getElementById("patch").replaceChildren(...content);
+  if (!preview.open) {
+    preview.returnValue = "cancel";
+    preview.showModal();
+  }
+  return true;
+}
 // A native close event is queued and can arrive after another preview
 // has opened. Resolve only the explicit action on the current dialog.
 preview.addEventListener("submit", event => {
@@ -1396,12 +1410,24 @@ window.addEventListener("message", ({ data }) => {
       }
       break;
     case "macroPreview":
-      if (pending || data.documentVersion !== controls.documentVersion) break;
-      preview.dataset.token = data.token;
-      document.getElementById("patch").replaceChildren(
+      review(data, "Inline Macro Here", "Replace this invocation with its preprocessed tokens?", "Inline",
         make("h3", "Invocation"), make("pre", data.oldText), make("h3", "Expansion"), make("pre", data.newText));
-      if (!preview.open) { preview.returnValue = "cancel"; preview.showModal(); }
       break;
+    case "portablePreview": {
+      // Compile the result before the author decides.
+      const outcome = make("p", "Checking the result…");
+      outcome.setAttribute("role", "status");
+      const changes = data.changes.flatMap(change => [make("h3", "Line " + change.line),
+        make("pre", "− " + change.before.trim() + "\n+ " + change.after.trim())]);
+      if (!review(data, "Fix for Mobile and Web", "Write out the whole-number conversions that desktop LÖVE makes by itself. The desktop result stays the same.",
+        "Apply", outcome, ...changes)) break;
+      previews.check(data.check).then(problem => {
+        outcome.textContent = problem === "" ? "Checked: the result follows the GLSL rules for mobile and web."
+          : problem === undefined ? "This editor could not check the result."
+            : "Still won't compile on mobile or web after this, " + problem;
+      });
+      break;
+    }
     case "status":
       if (data.presetError) updatePresets(data);
       subgraphs.receive(data);

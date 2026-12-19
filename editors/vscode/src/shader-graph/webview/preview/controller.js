@@ -29,7 +29,7 @@ function defaultScene() {
   return {
     sprite: "sample", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
     size: "fill", quad: undefined, mesh: "auto",
-    tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", playing: false, speed: 1, time: 0,
+    tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", canvas: 0, playing: false, speed: 1, time: 0,
   };
 }
 
@@ -48,6 +48,9 @@ const STOPPED = "The GPU was reset while this preview was open. Edit the shader 
 // The compiler's first complaint, as "line 12: …" for the author's file.
 function firstProblem(log) {
   const found = /ERROR:\s*\d+:(\d+):\s*([^\n]+)/.exec(log);
+  if (found && /cannot initialize this type of qualifier/.test(found[2])) {
+    return "line " + found[1] + ": an extern can't have a default value there. Remove it, and send the value with shader:send.";
+  }
   if (found) return "line " + found[1] + ": " + found[2].trim();
   return log.replace(/^(Vertex|Pixel) preview: /, "").split("\n")[0];
 }
@@ -88,7 +91,8 @@ function createPreviews({ document, graph, send }) {
 
   function ensureRenderer(api) {
     let renderer = renderers.get(api);
-    if (!renderer) {
+    // After a reset the browser may never restore a context. Start a new one.
+    if (!renderer || renderer.lost) {
       renderer = new PreviewRenderer(document, api);
       renderer.onChange(() => {
         // A shader that resets the GPU would do it again on the next draw.
@@ -219,7 +223,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   function refresh() {
-    if (!sent && (!probe || probe.error === STOPPED || probe.documentVersion !== version || probe.key !== wanted)) request();
+    if (!sent && (!probe || probe.error || probe.renderer?.lost || probe.documentVersion !== version || probe.key !== wanted)) request();
     schedule();
   }
 
@@ -277,6 +281,23 @@ function createPreviews({ document, graph, send }) {
       });
     } catch (error) {
       probe.error = error.message || "The preview program could not be built.";
+    }
+  }
+
+  // Compile another program, such as a proposed edit. Resolves to its first
+  // problem, "" when it compiles, or undefined when that is unknown.
+  async function check({ pixel, vertex }) {
+    const language = pixel.startsWith("#version 300 es") ? "glsl3" : "glsl1";
+    try {
+      const renderer = ensureRenderer(language === "glsl3" ? "webgl2" : "webgl");
+      const entry = renderer.program({ language, pixel, vertex });
+      while (!renderer.settle(entry)) {
+        if (renderer.lost) return undefined;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return renderer.lost ? undefined : entry.error ? firstProblem(entry.error) : "";
+    } catch {
+      return undefined;
     }
   }
 
@@ -395,6 +416,10 @@ function createPreviews({ document, graph, send }) {
       if (target.final === "vertex" && !probe.entry.uniforms.has("tuaProbeStage")) {
         return { reason: "This shader defines position() more than once. Choose one configuration in GLSL." };
       }
+      if (target.final !== "vertex" && probe.entry.texture) {
+        return { reason: "This shader draws " + (probe.entry.texture === "ArrayImage" ? "an " : "a ") + probe.entry.texture
+          + ". A preview's sprite is one picture, so the result can't be previewed." };
+      }
       return { selector: { index: -1 }, stale: stale || broken };
     }
     const selector = probe.selectors.get(target.id);
@@ -425,6 +450,7 @@ function createPreviews({ document, graph, send }) {
       stage: selector.stage === "vertex" ? 1 : 0, lines: target.final === "vertex",
       points: target.view === "points" ? Math.max(2, Math.min(longest / 8, longest / mesh * 0.65)) : 0,
       site: selector.site ?? -1,
+      canvas: scene.canvas < (edit?.probe || probe).canvases ? scene.canvas : 0,
       signed: scene.signed, range: scene.range, sprite: image, tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
       time: scene.playing ? scene.time : undefined,
@@ -467,7 +493,7 @@ function createPreviews({ document, graph, send }) {
       const call = selector.helper ? chosen || "First call" : "";
       const note = meshNote(meshCells(scene.mesh, onMesh(target, selector)));
       return {
-        state: "ready", note, mobile: program.mobile,
+        state: "ready", note, mobile: program.mobile, portable: program.portable, attributes: program.entry.attributes,
         text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
         title: [selector.helper ? "Captured inside the helper at " + (chosen ? chosen.toLowerCase() : "its first call per " + selector.stage)
           : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note,
@@ -574,7 +600,7 @@ function createPreviews({ document, graph, send }) {
   }
 
   return {
-    sync, incomplete, setWire, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
+    sync, incomplete, setWire, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, check, tune, adjust, settle,
     sitesFor, callSite, setCallSite, openCall,
     // The sprite's size in pixels, as image:getDimensions() returns it.
     get spriteSize() { const image = spriteImage(); return [image.width, image.height]; },

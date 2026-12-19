@@ -8,6 +8,7 @@ const { blendState, screenSize, orthographic, multiply, grid, translation, power
 
 const MAX_PROGRAMS = 16;
 const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "ConstantColor"];
+const SAMPLERS = { SAMPLER_2D_ARRAY: "ArrayImage", SAMPLER_CUBE: "CubeImage", SAMPLER_3D: "VolumeImage" };
 
 class PreviewError extends Error {}
 
@@ -156,6 +157,15 @@ class PreviewRenderer {
       });
     }
     entry.time = entry.uniforms.has("time");
+    // What love.graphics.draw(sprite) cannot supply: another kind of texture,
+    // and vertex attributes that only a custom mesh has.
+    const main = entry.uniforms.get("MainTex");
+    entry.texture = main && Object.entries(SAMPLERS).find(([key]) => gl[key] === main.type)?.[1];
+    entry.attributes = [];
+    for (let i = 0; i < gl.getProgramParameter(entry.program, gl.ACTIVE_ATTRIBUTES); i++) {
+      const { name } = gl.getActiveAttrib(entry.program, i);
+      if (!ATTRIBUTES.includes(name) && !name.startsWith("gl_")) entry.attributes.push(name);
+    }
     return true;
   }
 
@@ -280,6 +290,8 @@ class PreviewRenderer {
     set("tuaProbeRange", l => gl.uniform1f(l, scene.range ? 1 : 0));
     // 1 paints the value captured at each vertex.
     set("tuaProbeStage", l => gl.uniform1i(l, scene.stage || 0));
+    // Which of the canvases that void effect() writes takes the first's place.
+    set("tuaProbeCanvas", l => gl.uniform1i(l, scene.canvas || 0));
     // -1 captures a helper value at its first call.
     set("tuaProbeSite", l => gl.uniform1i(l, scene.site ?? -1));
 

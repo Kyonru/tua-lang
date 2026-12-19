@@ -20,7 +20,7 @@ mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
 mod probe;
-pub use probe::{probe, Probe, ProbeOptions};
+pub use probe::{mobile_units, probe, Probe, ProbeOptions};
 mod sockets;
 mod varyings;
 pub use varyings::{
@@ -335,6 +335,37 @@ fn project_node(
             break;
         }
     }
+}
+
+/// The whole-number conversions desktop GLSL makes by itself, written out so
+/// the shader also compiles on mobile and web. Returns the edit and the result.
+pub fn portable_edit(source: &str) -> Result<(ShaderPatch, String), &'static str> {
+    const NOTHING: &str =
+        "Tua can't fix this shader for mobile and web. Change the line in the message.";
+    let after = probe::portable(source).ok_or(NOTHING)?;
+    // Whole lines, so the review shows complete statements.
+    let old: Vec<_> = source.split_inclusive('\n').collect();
+    let new: Vec<_> = after.split_inclusive('\n').collect();
+    let same = |pair: &(&&str, &&str)| pair.0 == pair.1;
+    let start: usize = old
+        .iter()
+        .zip(&new)
+        .take_while(same)
+        .map(|(line, _)| line.len())
+        .sum();
+    let end: usize = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(same)
+        .map(|(line, _)| line.len())
+        .sum();
+    let patch = wires::checked_patch(
+        source,
+        start..source.len() - end,
+        after[start..after.len() - end].to_owned(),
+    )?;
+    Ok((patch, after))
 }
 
 pub fn shader_graph_edit(

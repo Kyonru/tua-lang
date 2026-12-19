@@ -62,18 +62,20 @@ fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
         .unwrap();
     let probe_at = line
         .find(&format!(
-            "if (tuaProbe == {}) return tuaProbe_show(sin(uv.y * 20.0 + time));",
+            "if (tuaProbe == {}) return tuaProbe_paint(tuaProbe_raw(sin(uv.y * 20.0 + time)));",
             sine.index
         ))
         .unwrap();
     assert!(probe_at < line.find("uv.x +=").unwrap(), "{line}");
     let local = selector(&graph, &probe, WAVE, "vec2 uv = texture_coords;").unwrap();
     assert!(probe.source.contains(&format!(
-        "vec2 uv = texture_coords;if (tuaProbe == {}) return tuaProbe_show(uv);",
+        "vec2 uv = texture_coords;if (tuaProbe == {}) return tuaProbe_paint(tuaProbe_raw(uv));",
         local.index
     )));
     let texture = selector(&graph, &probe, WAVE, "Image texture").unwrap();
-    assert!(probe.source.contains("return tuaProbe_show(texture);"));
+    assert!(probe
+        .source
+        .contains("return tuaProbe_paint(tuaProbe_raw(texture));"));
     assert_eq!(texture.ty, "Image");
     // The write target of `uv.x +=` is not a value to preview.
     assert!(selector(&graph, &probe, WAVE, "uv.x").is_none());
@@ -87,11 +89,13 @@ fn wave_probes_keep_lines_and_paint_each_value_where_it_runs() {
         ),
         ("time", "float", true)
     );
-    assert!(probe.source.contains("return tuaProbe_show(time);"));
+    assert!(probe
+        .source
+        .contains("return tuaProbe_paint(tuaProbe_raw(time));"));
     // Every return falls back to the no-value pattern while a probe is
     // selected, and passes the finished color through for display modes.
     assert!(probe.source.contains(
-        "if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); return tuaProbe_final( Texel(texture, uv) * color); }"
+        "if (tuaProbe >= 0) return tuaProbe_shown(); return tuaProbe_final( Texel(texture, uv) * color); }"
     ));
     assert!(probe.pixel.starts_with("#version 100\n#define PIXEL PIXEL"));
     assert!(probe.pixel.ends_with(&probe.source));
@@ -115,7 +119,7 @@ fn identical_values_in_one_statement_share_a_selector() {
         .collect();
     assert_eq!(reads.len(), 2);
     assert_eq!(reads[0].index, reads[1].index);
-    assert_eq!(probe.source.matches("tuaProbe_show(uv.x)").count(), 1);
+    assert_eq!(probe.source.matches("tuaProbe_raw(uv.x)").count(), 1);
 }
 
 #[test]
@@ -131,7 +135,7 @@ fn branches_and_loops_are_labeled_and_fall_through() {
     // The unbraced return becomes a block, so the fallback cannot escape the if.
     assert!(probe
         .source
-        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_seen ? tuaProbe_value : tuaProbe_none(); return tuaProbe_final( vec4(1.0)); }"));
+        .contains("if (a > 1.0) { if (tuaProbe >= 0) return tuaProbe_shown(); return tuaProbe_final( vec4(1.0)); }"));
     assert_eq!(probe.source.lines().count(), source.lines().count());
 }
 
@@ -177,7 +181,8 @@ fn requested_nodes_limit_instrumentation_to_their_stage() {
     let stages: Vec<_> = probe.selectors.iter().map(|s| s.stage).collect();
     assert_eq!(stages, ["vertex", "pixel"], "only the requested values");
     assert!(probe.refusals.is_empty());
-    assert_eq!(probe.source.matches("if (tuaProbe == ").count(), 2);
+    assert_eq!(probe.source.matches("tuaProbe_take(").count(), 1);
+    assert_eq!(probe.source.matches("if (tuaProbe == ").count(), 1);
     // A two-stage shader keeps its authored vertex stage.
     assert!(probe.vertex.contains("vec2 gradient = VertexTexCoord.xy"));
 }
@@ -190,7 +195,7 @@ fn vertex_values_reach_the_pixel_stage_unpainted() {
     assert_eq!((height.stage, height.helper), ("vertex", None));
     let index = height.index;
     assert!(probe.source.contains(&format!(
-        "if (tuaProbe == {index} && !tuaProbe_seen) {{ tuaProbe_value = tuaProbe_raw(height); tuaProbe_seen = true; }}"
+        "tuaProbe_take({index}, true, tuaProbe_raw(height)); "
     )));
     assert!(probe.source.contains(
         "vec4 tuaProbe_result =  transform * pos; tuaProbe_pass(); return tuaProbe_result; }"
@@ -563,7 +568,7 @@ fn helper_values_are_captured_at_numbered_call_sites() {
         .source
         .contains("float b = (tuaProbe_site = 1, shade(uv.y));"));
     let capture = format!(
-        "float lifted = x * 0.5 + 0.25;if (tuaProbe == {} && !tuaProbe_seen && (tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite)) {{ tuaProbe_value = tuaProbe_show(lifted); tuaProbe_seen = true; }} ",
+        "float lifted = x * 0.5 + 0.25;tuaProbe_take({}, tuaProbe_here(), tuaProbe_raw(lifted)); ",
         lifted.index
     );
     assert!(probe.source.contains(&capture), "{}", probe.source);
@@ -636,9 +641,122 @@ fn helpers_only_position_runs_are_captured_per_vertex() {
     let more = selector(&graph, &probe, SHARED, "float more = x + 1.0;").unwrap();
     assert_eq!(more.stage, "vertex");
     assert_eq!(probe.sites.last().unwrap().helpers, [more.helper.unwrap()]);
-    assert!(probe
+    assert!(
+        probe.source.contains("true, tuaProbe_raw(more))")
+            || probe
+                .source
+                .contains("tuaProbe_here(), tuaProbe_raw(more))")
+    );
+}
+
+/// Four levels of helpers, as noise shaders have.
+const NESTED: &str = "extern bool soft;
+float hash(float n) { return fract(sin(n) * 43.5); }
+float noise(float x) { return hash(x) + hash(x + 1.0); }
+float sum(float x) { float f = 0.5 * noise(x); f += abs(noise(2.0 * x)); return f; }
+float pick(float x) { return soft ? sum(x) : noise(x); }
+vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)
+{
+    return vec4(vec3(sum(uv.x) * pick(uv.y)), 1.0);
+}
+";
+
+#[test]
+fn helper_calls_are_recorded_in_place_instead_of_copied() {
+    let graph = shader_graph(NESTED, None).unwrap();
+    let probe = probe(NESTED, &graph, &all_nodes(&graph)).unwrap();
+    let at = |text: &str| selector(&graph, &probe, NESTED, text).unwrap().index;
+    let (whole, abs, call) = (
+        at("0.5 * noise(x)"),
+        at("abs(noise(2.0 * x))"),
+        at("noise(2.0 * x)"),
+    );
+    assert!(probe.source.contains(&format!(
+        "f += tuaProbe_at({abs}, tuaProbe_here(), abs(tuaProbe_at({call}, tuaProbe_here(), noise(2.0 * x))));"
+    )), "{}", probe.source);
+    assert!(probe.source.contains(&format!(
+        "float f = tuaProbe_at({whole}, tuaProbe_here(), 0.5 * tuaProbe_at("
+    )));
+    // Only one side of `?:` runs, so its calls keep a copy that only their own
+    // preview runs.
+    let body = probe
         .source
-        .contains("tuaProbe_value = tuaProbe_raw(more);"));
+        .lines()
+        .find(|l| l.starts_with("float pick"))
+        .unwrap();
+    assert!(
+        body.contains("if (tuaProbe == ") && body.contains("tuaProbe_seen < 0.5) tuaProbe_take(")
+    );
+    assert_eq!(probe.source.lines().count(), NESTED.lines().count());
+    // Outside effect(), no helper runs more often than the author wrote.
+    let noise = probe
+        .source
+        .lines()
+        .find(|l| l.starts_with("float sum"))
+        .unwrap();
+    assert_eq!(noise.matches("noise(").count(), 2);
+}
+
+/// As 3D libraries write them: LÖVE compiles these only as a vertex stage.
+const UNGUARDED: &str = "extern mat4 view;
+extern float size;
+attribute vec3 VertexNormal;
+varying vec3 normal;
+float lift = size * 2.0;
+vec4 position(mat4 transform, vec4 vertex)
+{
+    normal = VertexNormal;
+    vec4 moved = vertex + vec4(normal, 0.0) * lift;
+    return transform * moved;
+}
+";
+
+#[test]
+fn code_with_only_position_stays_out_of_the_pixel_stage() {
+    let graph = shader_graph(UNGUARDED, None).unwrap();
+    for options in [all_nodes(&graph), ProbeOptions::default()] {
+        let probe = probe(UNGUARDED, &graph, &options).unwrap();
+        let desktop = probe.desktop.as_ref().unwrap();
+        for pixel in [&probe.pixel, &desktop.pixel] {
+            let code = pixel.split("#line 1 1").nth(1).unwrap();
+            assert!(code.trim_start().starts_with("vec4 effect("), "{code}");
+            assert!(
+                !code.contains("VertexNormal") && !code.contains("size"),
+                "{code}"
+            );
+            assert!(!code.contains("tuaProbe_start"), "{code}");
+        }
+        assert!(probe.vertex.contains("normal = VertexNormal;"));
+        assert!(desktop.vertex.contains("lift = size * 2.0;"));
+    }
+}
+
+#[test]
+fn glsl3_loops_have_a_limit_in_both_programs() {
+    let source = "#pragma language glsl3\nextern float far;\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 s) {\n  float d = 0.0;\n  while (d < far) d += uv.x;\n  return c * d;\n}\n";
+    let (_, probe) = all(source);
+    let desktop = probe.desktop.unwrap();
+    for pixel in [&probe.pixel, &desktop.pixel] {
+        assert!(
+            pixel.contains("while ((d < far) && tuaProbe_step()) "),
+            "{pixel}"
+        );
+        assert!(pixel.contains("bool tuaProbe_step() {"));
+    }
+    // LÖVE itself rejects this loop as GLSL ES 1.00, so nothing is added.
+    let (_, old) = all(source.trim_start_matches("#pragma language glsl3\n"));
+    assert!(!old.pixel.contains("tuaProbe_step"));
+}
+
+#[test]
+fn another_canvas_can_take_the_place_of_the_first() {
+    let source = "void effect() { love_Canvases[0] = vec4(1.0); love_Canvases[2] = vec4(0.5); }\n";
+    let (_, probe) = all(source);
+    assert_eq!(probe.canvases, 3);
+    let pixel = probe.desktop.unwrap().pixel;
+    assert!(pixel.contains("if (tuaProbeCanvas == 2) love_PixelColor = love_Canvases[2];"));
+    let (_, one) = all("void effect() { love_PixelColor = vec4(1.0); }\n");
+    assert_eq!(one.canvases, 0);
 }
 
 /// The instrumented source with its prelude, as stock LÖVE can load it.
@@ -782,7 +900,7 @@ fn tuned_literals_become_uniforms_wherever_their_value_is_shown() {
         .contains("uv.x += sin(uv.y * 20.0 + time) * (tuaProbeK0);"));
     assert!(tuned
         .source
-        .contains("tuaProbe_show(sin(uv.y * 20.0 + time) * (tuaProbeK0));"));
+        .contains("tuaProbe_raw(sin(uv.y * 20.0 + time) * (tuaProbeK0)));"));
     assert!(!tuned.source.contains("0.01"));
     assert_eq!(tuned.source.lines().count(), WAVE.lines().count());
     // Without a request every literal stays the constant LÖVE compiles.

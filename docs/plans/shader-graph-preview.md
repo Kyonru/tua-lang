@@ -18,9 +18,11 @@ release it. Releasing writes the value to GLSL exactly as today.
 
 M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
-feature. M14I–M14L hold those fixes. After them, 251 of the 255 shaders that
-LÖVE compiles draw, up from 143, and 240 match LÖVE, up from 134. Their open
-items and M14H remain. The order was:
+feature. M14I–M14M hold those fixes. After them, all 255 shaders that LÖVE
+compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H remains, and
+editing connections beside directives needs a plan of its own: 104 of the 304
+shaders use directives such as `#define`, which keep their connections
+read-only. The order was:
 
 1. [M14I · Useful first picture](#m14i--useful-first-picture). Most shaders that
    draw correctly look blank with the default scene.
@@ -29,7 +31,8 @@ items and M14H remain. The order was:
 3. [M14K · Desktop LÖVE GLSL](#m14k--desktop-löve-glsl). A third of the
    shaders LÖVE accepts do not compile in the preview.
 4. [M14L · More shader forms](#m14l--more-shader-forms).
-5. [M14H · Qualify](#m14h--qualify), measured again after these changes.
+5. [M14M · Findings from the second run](#m14m--findings-from-the-second-run).
+6. [M14H · Qualify](#m14h--qualify), measured again after these changes.
 
 See [What real LÖVE shaders showed](#what-real-löve-shaders-showed) for the
 numbers behind this order.
@@ -666,9 +669,7 @@ authors, so these show the one-color message instead.
 - [x] Inner values no longer break a working shader: not with an image named
   `texture`, an input only `position()` reads, an array declared without a
   value, or a helper that returns nothing or an array under `glsl3`.
-- [ ] One noise shader took over 40 s with about 150 values requested, on its
-  first run only. A driver's first compile is the likely cause. Measure it, then
-  limit the values in one program or split them.
+- [x] One noise shader took over 40 s with about 150 values requested. See M14M.
 - [x] Sprites use LÖVE's vertex order, so `gl_VertexID` matches.
 
 **Result.** 11 drawn shaders differ from LÖVE. Their GLSL has no defined result
@@ -709,13 +710,47 @@ GLSL bytes are unchanged.
 
 - [x] `void effect()` previews what it writes to `love_PixelColor`, or to
   `love_Canvases[0]`.
-- [ ] Let the author choose another canvas.
+- [x] Let the author choose another canvas. See M14M.
 - [x] Shaders with only `position()` draw through LÖVE's default pixel stage.
-- [ ] Say when a custom vertex attribute has no data in a sprite.
-- [ ] Preview shaders that declare `attribute` or assign a `varying` outside
-  `#ifdef VERTEX`. LÖVE accepts them because its driver drops unused code. This
-  is most of the four shaders that still do not draw; the other starts global
-  variables from a uniform.
+- [x] Say when a custom vertex attribute has no data in a sprite. See M14M.
+- [x] Preview shaders that declare `attribute` or assign a `varying` outside
+  `#ifdef VERTEX`. See M14M.
+
+### M14M · Findings from the second run
+
+- [x] **Slow compile.** The noise shader passed 40 s on every uncached compile.
+  Each value that calls a helper was copied into an `if`, and drivers inline
+  every call, so the program grew several times at each level of helpers: 21
+  values took 9 s and 44 values over 40 s. `tuaProbe_at(index, here, value)` now
+  records such a value around the author's own expression, and `tuaProbe_take`
+  records the others without a branch. The same 146 values compile in 1.8 s.
+  A value that `?:`, `&&` or `||` may skip keeps its copy. 24,176 inner values
+  of the trial shaders draw the same as before, with none different. Another
+  2,266 could not be compared, including this shader's, which the old program
+  never finished compiling.
+- [x] **Loops in `glsl3` shaders.** The 20,000-step limit covers their GLES
+  program too. A loop also counts as unbounded when its step is an input or
+  zero, or its body changes the index.
+- [x] **GPU reset.** **Refresh now** and the next edit start a new context, since
+  a browser may never restore the old one. Verified by `SHADER_PREVIEW_RESET`,
+  which loses the context on purpose.
+- [x] **Only `position()`.** LÖVE compiles the author's code in the vertex stage
+  alone, and so does the preview now. This draws shaders with an unguarded
+  `attribute` or `varying` assignment, as 3D libraries write them.
+- [x] **Globals that start from a uniform** are set at the start of `effect()`
+  and `position()` in the desktop program.
+- [x] **Fix for mobile and web.** `portable_edit` writes out the conversions from
+  M14K in the author's file, after a review that compiles the result. It changes
+  59 of the 255 trial shaders. Stock LÖVE draws all 59 exactly as before, and
+  36 then compile as GLES. The rest need a change the edit should not make, such
+  as an extern default, an array or a loop limit.
+- [x] **Canvas** chooses which of `void effect()`'s canvases to draw.
+- [x] The Preview tab names vertex attributes that a sprite lacks, and says when
+  the main texture is an `ArrayImage`, `CubeImage` or `VolumeImage`.
+
+**Result.** All 255 shaders that LÖVE compiles draw, and 244 match it. The other
+11 are the ones listed under M14J. 200 show more than one color with the
+editor's defaults.
 
 ### M14H · Qualify
 

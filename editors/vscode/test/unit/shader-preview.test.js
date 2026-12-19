@@ -206,6 +206,7 @@ test("a preview reports one color and the strict compiler's first problem", () =
   assert(!oneColor([10, 20, 30, 255, 10, 20, 34, 255]));
   assert.equal(firstProblem("Pixel preview: ERROR: 1:12: '*' : wrong operand types\nERROR: 1:14: again"), "line 12: '*' : wrong operand types");
   assert.equal(firstProblem("Preview link: too many varyings"), "Preview link: too many varyings");
+  assert.match(firstProblem("ERROR: 1:3: 'uniform' :  cannot initialize this type of qualifier "), /^line 3: an extern can't have a default value there/);
 });
 
 test("Copy as Lua writes shader:send calls a game can paste", () => {

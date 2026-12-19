@@ -1111,7 +1111,7 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
     assert_eq!(selector["type"], "float");
     assert_eq!(selector["branch"], false);
     assert!(probe["pixel"].as_str().unwrap().contains(&format!(
-        "if (tuaProbe == {}) return tuaProbe_show(sin(uv.y * 20.0 + time));",
+        "if (tuaProbe == {}) return tuaProbe_paint(tuaProbe_raw(sin(uv.y * 20.0 + time)));",
         selector["index"]
     )));
     assert_eq!(
