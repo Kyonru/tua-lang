@@ -87,8 +87,13 @@ module.exports = async function organization(fixtures, { openReference, graphVie
       assert(Math.abs(moved[key].x - p.x - 36 / zoom) < 2);
       assert(Math.abs(moved[key].y - p.y - 24 / zoom) < 2);
     }
+    const frameWidth = () => run('return document.querySelector(".shader-frame")?.offsetWidth');
+    const unresized = await frameWidth();
     await dragBy(".frame-resize", 28, 18);
     await waitFor(async () => (await read()).frames?.[0]?.extraX > 0, "frame resize");
+    // The file is written first. Until the graph shows the new size, it would
+    // ask to remove the old frame, and that is refused as out of date.
+    await waitFor(async () => await frameWidth() > unresized, "the graph shows the resized frame");
     await screenshot("frame");
     savedFrame = (await read()).frames;
     await click('[aria-label="Remove frame"]');
@@ -114,9 +119,16 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     const hasBend = () => run('return !!document.querySelector(".wire-bend")');
     await waitFor(hasBend, "double-click adds a bend");
     const route = async () => Object.values((await read()).routes || {})[0];
+    // As with the frame, wait for the graph to catch up with the file.
+    const bendShown = async () => {
+      const { x, y } = (await route()).bend;
+      await waitFor(() => run(`return document.querySelector(".wire-bend")?.style.transform.includes("translate(${x}px, ${y}px)")`),
+        "the graph shows the saved bend");
+    };
     const start = await route();
     await dragBy(".wire-bend", 0, -60);
     await waitFor(async () => (await route()).bend.y < start.bend.y - 30, "drag bend");
+    await bendShown();
     await key(".wire-bend", "Delete");
     await waitFor(async () => !await hasBend(), "remove bend");
     await click(sine);
@@ -128,10 +140,13 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     const pos = await route();
     await key(".wire-bend", "ArrowUp");
     await waitFor(async () => (await route()).bend.y === pos.bend.y - 8, "keyboard move");
+    await bendShown();
     await click(sine);
     assert.equal(await run(`return document.querySelector('${bent}').dataset.id`), original);
     assert.equal(await run(`return document.querySelectorAll('${bent}').length`), 1);
     await dragBy(".wire-bend", 0, -72);
+    await waitFor(async () => (await route()).bend.y < pos.bend.y - 38, "drag bend again");
+    await bendShown();
     await screenshot("bend");
     assert.equal(doc.version, before);
     assert.equal(doc.isDirty, false);
@@ -203,6 +218,7 @@ module.exports = async function organization(fixtures, { openReference, graphVie
     await click(".rename-route");
     await submit("Phase");
     await waitFor(async () => (await route()).label === "Phase", "renamed route");
+    await waitFor(() => run('return document.querySelector(".producer .route-jump")?.textContent === "Phase"'), "the graph shows the new name");
     await click(".producer .route-uses");
     await click(".restore-route");
     await waitFor(async () => await folded() === 0, "continuous wire");

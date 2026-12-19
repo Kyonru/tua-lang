@@ -1214,8 +1214,10 @@ actionsMenu.onkeydown = event => {
 
 function focusInspector(note = false) {
   parameters.show(false);
-  const target = note ? inspector.querySelector(".inspect-notes textarea")
-    : inspector.querySelector("textarea:not(.detail-field), input:not(.detail-field)") || inspector.querySelector("#inspector-body button");
+  // The panel also holds the hidden Controls and Preview fields.
+  const body = document.getElementById("inspector-body");
+  const target = note ? body.querySelector(".inspect-notes textarea")
+    : body.querySelector("textarea:not(.detail-field), input:not(.detail-field)") || body.querySelector("button");
   const group = target?.closest("details");
   if (group) group.open = true;
   target?.focus();
@@ -1390,7 +1392,8 @@ window.addEventListener("message", ({ data }) => {
             && !document.activeElement.closest(".inspect-notes, .inspect-rename");
           draft = { original: data.text, text: data.text };
           renderInspector();
-          if (returnFocus) focusInspector();
+          // A field that survived the redraw keeps its focus.
+          if (returnFocus && !inspector.contains(document.activeElement)) focusInspector();
         }
       }
       break;

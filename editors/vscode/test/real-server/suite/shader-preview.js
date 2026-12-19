@@ -125,7 +125,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
   await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   const [view] = await graphViews("sin(uv.x * 6.0 + time)");
-  const { run, frames, browser, screenshot, mouse, press, point } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, press, still, point } = await pointerTools(view);
   const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
@@ -503,6 +503,9 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
           await frames();
         };
       };
+      // Center the card, so the pointer stays inside the graph while dragging.
+      await run(`document.querySelector('${field}').closest(".node").click(); document.getElementById("focus-selection").click();`);
+      await still();
       const before = doc.version;
       let move = await grab();
       await move(-10);
@@ -672,10 +675,44 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         if (!item) return false; item.value = "#0000ff"; item.dispatchEvent(new Event("${event}", { bubbles: true })); return true;`);
       await waitFor(() => picker("input"), "the preset color picker");
       await thumbShows([153, 153, 255], "the preset color previews");
+      // A late selection reply redraws the Inspector. It must not replace an
+      // open picker, or take focus from a field clicked in the meantime.
+      const kept = await run(`const item = document.querySelector('.preset-field input[type="color"]');
+        document.activeElement.blur();
+        window.dispatchEvent(new MessageEvent("message", { data: { type: "selection", documentVersion: ${doc.version},
+          id: document.querySelector('.node[aria-pressed="true"]').dataset.node, text: "late reply" } }));
+        return [item.isConnected, document.querySelector(".inspect-source textarea")?.value];`);
+      assert.deepEqual(kept, [true, "late reply"], "a late reply keeps the preset picker");
+      await frames();
+      await thumbShows([153, 153, 255], "the preset color still previews");
       assert.equal(doc.version, flashVersion);
       await picker("change");
       await waitFor(() => doc.getText().includes("vec4(0.0, 0.0, 1.0, 1.0), 0.4"), "closing the preset picker writes the color");
       assert.equal(doc.version, flashVersion + 1);
+      // Focus a field between selecting its card and the reply for that card.
+      const call = '.node[data-kind="function_call"][data-label^="tuaPresetHitFlash("]';
+      await waitFor(() => run(`return !!document.querySelector(${JSON.stringify(call)})
+        && !document.querySelector("#status").textContent.includes("Updating")`), "the edited preset call");
+      const focused = await run(`const node = document.querySelector(${JSON.stringify(call)});
+        document.querySelector('.node[data-label^="vec4("]').click();
+        node.click();
+        const field = document.querySelector(".preset-field input[data-scrub]");
+        field.focus();
+        const source = () => document.querySelector(".inspect-source textarea")?.value;
+        const before = source();
+        window.dispatchEvent(new MessageEvent("message", { data: { type: "selection", documentVersion: ${doc.version},
+          id: node.dataset.node, text: "late reply" } }));
+        const result = [before ?? null, source(), document.activeElement === field];
+        field.blur();
+        return result;`);
+      assert.deepEqual(focused, [null, "late reply", true], "the reply leaves focus in the preset field");
+      // Controls and Preview are drawn by now. Their hidden fields must not
+      // catch the focus meant for the Inspector.
+      await run(`const node = document.querySelector('.node[data-label="image"], .node[data-kind="parameter_declaration"]');
+        node.click();
+        node.focus();
+        node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`);
+      await waitFor(() => run('return !!document.activeElement.closest("#inspector-body")'), "Enter on a card moves into the Inspector");
       console.log("SHADER_PREVIEW_PRESET passed dragging a preset number and picking its color");
       await showPixel(false);
       await click("#preview-tab");

@@ -386,7 +386,9 @@ function presetSection(node, graph, actions) {
   const reset = button("Reset instance", () => actions.send("resetPreset", { preset: recipe.op.id }));
   reset.disabled = !resettable;
   reset.title = "Restore literal controls and the noise binding. Keep the sprite, UV and connected expressions.";
-  return section("Preset controls", ...rows, reset);
+  const group = section("Preset controls", ...rows, reset);
+  group.classList.add("inspect-preset");
+  return group;
 }
 
 function nodeNotes(entry, controls, actions) {
@@ -536,7 +538,12 @@ function drawInspector(entry, controls, draft, pending, actions) {
   // typing. Keep the fields and their caret only for the same revision.
   const active = document.activeElement;
   function mount() {
-    body.replaceChildren(...items);
+    // Moving a kept section would blur its field and close an open picker, so
+    // only take out the old sections and add the new ones around it.
+    for (const child of [...body.childNodes]) if (!items.includes(child)) child.remove();
+    items.forEach((item, i) => {
+      if (body.childNodes[i] !== item) body.insertBefore(item, body.childNodes[i] || null);
+    });
     if (active.isConnected && body.contains(active)) active.focus({ preventScroll: true });
   }
   function retain(selector, revision, create) {
@@ -565,7 +572,9 @@ function drawInspector(entry, controls, draft, pending, actions) {
     mount();
     return;
   }
-  if (canConnect && node.preset) items.push(presetSection(node, controls, actions));
+  if (canConnect && node.preset) {
+    retain(".inspect-preset", [node.preset.recipe.op.id, controls.epoch], () => presetSection(node, controls, actions));
+  }
   const owner = controls.nodes[node.callee ?? entry.helperOwner] || node;
   if (canConnect && owner.function?.helper) {
     const target = node.callee != null ? node : owner;
