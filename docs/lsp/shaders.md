@@ -184,8 +184,9 @@ return. `sites` numbers each call from `effect()` to a helper; set
 `tune` list names up to eight float literal nodes to read from uniforms while
 a user edits them. Each entry in `literals` gives the `node`, the uniform
 `name` and the authored `value`; set every listed uniform before drawing.
-Literals that GLSL needs as constants, and those outside pixel-only code, are
-omitted from `literals` and stay unchanged. The probe never edits the
+Literals in either stage and in helpers can be tuned. Those that GLSL needs
+as constants, and those inside macros, are omitted from `literals` and stay
+unchanged. The probe never edits the
 document and keeps the source's line numbers.
 
 To seed preview inputs, `tua/shaderGraph` with `sends: true` lists each

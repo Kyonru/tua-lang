@@ -40,7 +40,7 @@ function derive({ nodes, values, sourceText }) {
   }
   for (const value of values) {
     const node = nodes[value.node];
-    node.control = { ...value, tokens: value.parts.map(i => nodes[i].label) };
+    node.control = { ...value, tokens: value.parts.map(i => nodes[i].label), ids: value.parts.map(i => nodes[i].id) };
   }
 }
 
@@ -103,4 +103,10 @@ function textureBinding(name, path) {
   return name ? 'shader:send("' + name + '", ' + load + ')' : "local sprite = " + load + "\nlove.graphics.draw(sprite)";
 }
 
-module.exports = { declarationName, derive, families, checked, liveNumber, rgb, recolor, binding, textureBinding };
+// Show a color being picked. Channels the pick leaves alone keep their value.
+function liveColor(live, { ids, tokens }, field) {
+  live.tune(ids, field);
+  recolor(tokens, field.value).forEach((value, i) => live.adjust(ids[i], value == null ? undefined : Number(value)));
+}
+
+module.exports = { declarationName, derive, families, checked, liveNumber, liveColor, rgb, recolor, binding, textureBinding };

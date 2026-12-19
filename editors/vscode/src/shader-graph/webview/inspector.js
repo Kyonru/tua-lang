@@ -289,7 +289,7 @@ function draftSections(node, version, pending, canConnect, actions) {
 // declaration ID so scope and type are checked again in the current snapshot.
 function presetSection(node, graph, actions) {
   const { recipe, args } = node.preset;
-  const { checked, liveNumber, rgb } = require("./values");
+  const { checked, liveColor, liveNumber, rgb } = require("./values");
   const { beginScrub, scrubbable } = require("./preview/scrub");
   const { parameterRows } = require("./shader-parameters");
   const rows = [];
@@ -327,7 +327,7 @@ function presetSection(node, graph, actions) {
       field.value = original;
       field.title = "Default · " + port.default;
       // Previews follow the field until it commits or cancels.
-      const ids = arg.control.parts.map(i => graph.nodes[i].id);
+      const { ids } = arg.control;
       let committed = false;
       const lanes = () => {
         if (!port.components) return [liveNumber(field.value, arg.recipe)];
@@ -371,7 +371,13 @@ function presetSection(node, graph, actions) {
         picker.type = "color";
         picker.value = rgb(tokens);
         picker.setAttribute("aria-label", name + " RGB");
-        picker.onchange = () => actions.parameters.edits.setColor(arg, picker.value);
+        picker.onfocus = () => actions.live.tune(ids, picker);
+        picker.oninput = () => liveColor(actions.live, arg.control, picker);
+        picker.onblur = () => actions.live.settle(false);
+        picker.onchange = () => {
+          actions.parameters.edits.setColor(arg, picker.value);
+          actions.live.settle(true);
+        };
         row.append(picker);
       }
     } else row.append(make("code", arg.label));

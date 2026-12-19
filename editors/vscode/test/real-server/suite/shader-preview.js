@@ -10,6 +10,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const vscode = require("vscode");
 const { waitFor } = require("../../webview/cdp");
+const textHistory = require("./text-history");
 const { pointerTools } = require("./shader-wiring");
 
 const SOURCE = [
@@ -124,19 +125,14 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
   await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
   await vscode.commands.executeCommand("workbench.action.closeSidebar");
   const [view] = await graphViews("sin(uv.x * 6.0 + time)");
-  const { run, frames, browser, screenshot, mouse, point } = await pointerTools(view);
+  const { run, frames, browser, screenshot, mouse, press, point } = await pointerTools(view);
   const has = selector => run("return !!document.querySelector(" + JSON.stringify(selector) + ")");
   const click = async selector => {
     await run("document.querySelector(" + JSON.stringify(selector) + ").click()");
     await frames();
   };
   // The undo command acts on the focused editor, not the graph webview.
-  const undo = async () => {
-    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preview: false });
-    await waitFor(() => vscode.window.activeTextEditor?.document === doc, "focus the shader editor before undo");
-    await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-    await vscode.commands.executeCommand("undo");
-  };
+  const undo = () => textHistory(doc);
   const final = '[data-preview-final="true"]';
   const sine = '.node[data-label="sin(uv.x * 6.0 + time)"]';
   const ready = holder => run(`return document.querySelector(${JSON.stringify(holder)})?.dataset.state === "ready"`);
@@ -328,6 +324,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const grid = [];
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) grid.push([Math.floor((x + 0.5) * width / 8), Math.floor((y + 0.5) * width / 8)]);
       const status = () => run(`const s = document.querySelector(".preview-status"); return { state: s.dataset.state, text: s.textContent, version: s.dataset.version }`);
+      let templates;
       const matched = [];
       const refused = [];
       const mismatched = [];
@@ -374,7 +371,6 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const { LspClient, pathToFileURL } = require("../../../scripts/lsp-profile-common");
       const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-presets-"));
       const client = new LspClient(process.env.TUA_REAL_SERVER_PATH || path.resolve(__dirname, "../../../bin/tua"), root);
-      let templates;
       try {
         fs.writeFileSync(path.join(root, "tua.toml"), 'source = "."\n');
         const fixture = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return Texel(tex, uv) * color;\n}\n";
@@ -494,20 +490,13 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         }`);
       const links = () => run("return window.tuaLinks.count");
       const showsGreen = (frequency, label) => waitFor(async () => Math.abs(await green() - wantGreen(frequency)) <= 2, label);
-      // After focus moves to the text editor, the workbench can drop the next
-      // pointer events before they reach the webview. Press once it hovers.
       const pressOn = async selector => {
         const at = await point(selector);
-        await waitFor(async () => {
-          await mouse("mouseMoved", ...at, false);
-          await frames();
-          return run(`return document.querySelector(${JSON.stringify(selector)}).matches(":hover")`);
-        }, "hover " + selector);
-        await mouse("mousePressed", ...at, true);
+        await press(...at);
         await waitFor(() => run(`return document.activeElement === document.querySelector(${JSON.stringify(selector)})`), "press " + selector);
         return at;
       };
-      const press = async () => {
+      const grab = async () => {
         const [x, y] = await pressOn(field);
         return async dx => {
           await mouse("mouseMoved", x + dx, y, true);
@@ -515,7 +504,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         };
       };
       const before = doc.version;
-      let move = await press();
+      let move = await grab();
       await move(-10);
       await move(-60);
       await showsGreen(3, "the preview follows the drag to 3.0");
@@ -535,7 +524,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await frames();
       assert.equal(doc.getText(), SOURCE, "a canceled drag commits nothing");
       // Releasing commits exactly one edit, and the preview never jumps back.
-      move = await press();
+      move = await grab();
       for (const dx of [-10, -30, -60]) await move(dx);
       await showsGreen(3, "the second drag reaches 3.0");
       await run(`const seen = window.tuaSeen = [];
@@ -622,6 +611,72 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await pick("change", "#ff9900");
       await waitFor(() => doc.getText().includes("vec3(1.0, 0.6, 0.0)"), "closing the picker writes the color");
       assert.equal(doc.version, tintVersion + 1);
+      // A new source mounts a new thumbnail, which has no pixels at first.
+      const middleOf = async () => await ready(final) && (await pixels(final, [[Math.floor(small / 2), Math.floor(small / 2)]])).values[0];
+      const thumbShows = (rgb, label) => waitFor(async () => {
+        const value = await middleOf();
+        return value && rgb.every((c, i) => Math.abs(value[i] - c) <= 2);
+      }, label + " (want " + rgb + ")").catch(async error => { throw Error(error.message + ", got " + await middleOf()); });
+      await thumbShows([255, 153, 0], "the committed color");
+      // The swatch on the card behaves the same way.
+      const card = (event, value) => run(`const item = document.querySelector('.node input[type="color"][value="#ff9900"]');
+        if (!item) return false; item.value = "${value}"; item.dispatchEvent(new Event("${event}", { bubbles: true })); return true;`);
+      for (const color of ["#00ff99", "#3366ff"]) await waitFor(() => card("input", color), "the swatch on the card");
+      await thumbShows([51, 102, 255], "the thumbnail follows the card swatch");
+      assert.equal(doc.version, tintVersion + 1, "picking on a card edits nothing yet");
+      await card("change", "#3366ff");
+      await waitFor(() => doc.getText().includes("vec3(0.2, 0.4, 1.0)"), "closing the card's picker writes the color");
+      assert.equal(doc.version, tintVersion + 2, "one pick is one edit");
+      console.log("SHADER_PREVIEW_SWATCH passed picking in Controls and on a card with one edit each");
+
+      // Drag the number `from` inside `root` by `dx`, checking the preview
+      // before the release and the single edit after it.
+      const dragNumber = async (root, from, dx, rgb, to) => {
+        const text = doc.getText();
+        const version = doc.version;
+        await waitFor(() => run(`document.getElementById("tua-drag")?.removeAttribute("id");
+          const item = [...document.querySelectorAll(${JSON.stringify(root + " input[data-scrub]")})].find(i => i.value === "${from}");
+          if (item) { item.id = "tua-drag"; item.scrollIntoView({ block: "center" }); } return !!item;`), "a draggable " + from + " in " + root);
+        const [x, y] = await pressOn("#tua-drag");
+        for (const step of [Math.sign(dx) * 10, dx / 2, dx]) {
+          await mouse("mouseMoved", x + step, y, true);
+          await frames();
+        }
+        await thumbShows(rgb, from + " previews as " + to);
+        assert.equal(doc.version, version, "dragging " + from + " edits nothing");
+        await mouse("mouseReleased", x + dx, y, false);
+        await waitFor(() => doc.getText() === text.replace(from, to), "releasing writes " + to);
+        assert.equal(doc.version, version + 1);
+        await thumbShows(rgb, to + " after the edit");
+      };
+      // Literals in position(), and in a helper both stages compile.
+      const twoStage = "varying float lift;\nfloat shade(float x)\n{\n    return x * 0.5;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    lift = 0.25;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(lift, shade(1.0), 0.0, 1.0) * color;\n}\n#endif\n";
+      await replace(doc, doc.getText(), twoStage);
+      await thumbShows([64, 128, 0], "the two-stage shader");
+      await dragNumber("#controls-body", "0.25", 50, [128, 128, 0], "0.5");
+      await replace(doc, doc.getText(), twoStage);
+      await thumbShows([64, 128, 0], "the two-stage shader again");
+      await dragNumber("#controls-body", "0.5", -50, [64, 64, 0], "0.25");
+      console.log("SHADER_PREVIEW_STAGES passed dragging position() and shared helper literals");
+
+      // Preset controls in the Inspector: white flashes toward red.
+      const flash = templates.find(t => t.op.id === "sample:hit-flash").source.replace("vec4(1.0, 1.0, 1.0, 1.0)", "vec4(1.0, 0.0, 0.0, 1.0)");
+      assert(flash.includes("vec4(1.0, 0.0, 0.0, 1.0), 0.65"), flash);
+      await replace(doc, doc.getText(), flash);
+      await thumbShows([255, 89, 89], "the Hit Flash preset");
+      await run(`document.querySelector('.node[data-kind="function_call"][data-label^="tuaPresetHitFlash("]').dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await click("#inspect-tab");
+      await dragNumber(".preset-field", "0.65", -50, [255, 153, 153], "0.4");
+      const flashVersion = doc.version;
+      const picker = event => run(`const item = document.querySelector('.preset-field input[type="color"]');
+        if (!item) return false; item.value = "#0000ff"; item.dispatchEvent(new Event("${event}", { bubbles: true })); return true;`);
+      await waitFor(() => picker("input"), "the preset color picker");
+      await thumbShows([153, 153, 255], "the preset color previews");
+      assert.equal(doc.version, flashVersion);
+      await picker("change");
+      await waitFor(() => doc.getText().includes("vec4(0.0, 0.0, 1.0, 1.0), 0.4"), "closing the preset picker writes the color");
+      assert.equal(doc.version, flashVersion + 1);
+      console.log("SHADER_PREVIEW_PRESET passed dragging a preset number and picking its color");
       await showPixel(false);
       await click("#preview-tab");
       await replace(doc, doc.getText(), SOURCE);

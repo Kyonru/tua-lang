@@ -448,15 +448,23 @@ result beside each checkbox before checking it, as in the authoring plan.
   program prepared when the field gains focus. The main program keeps the
   authored constants, because compilers can fold a constant differently from
   a uniform, for example `pow(x, 2.0)` of a negative `x`. `const`
-  initializers, loop headers, vertex code and helpers of two-stage shaders
+  initializers, loop headers and macro arguments
   keep their constants and update on commit. Verified by
   `tuned_literals_become_uniforms_wherever_their_value_is_shown`,
   `literals_glsl_needs_as_constants_are_not_tuned`,
   `tuned_example_probes_compile_as_gles_units` (glslang),
   `tuned_values_match_an_edited_literal_in_love` (stock LÖVE) and
   `SHADER_PREVIEW_DRAG`.
-- [ ] Tune literals in two-stage shaders and draft cards, and preview a
-  card's color swatch before it commits. Controls' RGB swatch already does.
+- [x] Tune literals in `position()` and in helpers both stages compile. Each
+  uniform is declared beside the one function that reads it, so it exists
+  in every unit that compiles the function, including under `#ifdef VERTEX`.
+  Every RGB swatch (card, Controls, preset) previews while its picker is
+  open and commits one edit when it closes. Draft cards are not in the GLSL
+  until they are connected, so they have nothing to preview. Verified by
+  `tuned_literals_reach_both_stages_next_to_their_function`,
+  `tuned_two_stage_values_match_an_edited_literal_in_love` (stock LÖVE),
+  `SHADER_PREVIEW_SWATCH`, `SHADER_PREVIEW_STAGES` and
+  `SHADER_PREVIEW_PRESET`.
 - [ ] Never write GLSL from the preview, never send values to a game, and
   never package the layout. `SHADER_PREVIEW_SETS` checks the GLSL bytes,
   and builds already skip `.tuashader` files (`crates/tua-cli/src/source/mod.rs`).

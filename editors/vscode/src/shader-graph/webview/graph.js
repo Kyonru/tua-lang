@@ -1002,7 +1002,9 @@ const canvas = createCanvas(graph, {
   color(node, color, version) {
     if ((!pending || parameters.edits.pending) && version === controls.documentVersion) {
       parameters.edits.setColor(node, color);
+      return true;
     }
+    return false;
   },
   renameResult(id, text, version) {
     if (!pending && version === controls.documentVersion) send("renameResult", { id, text });

@@ -2,7 +2,7 @@
 
 const { controlGroups, filterGroups, useContext } = require("./control-groups");
 const { make } = require("./inspector");
-const { families, checked, liveNumber, rgb, recolor, binding, textureBinding } = require("./values");
+const { families, checked, liveNumber, liveColor, rgb, binding, textureBinding } = require("./values");
 const { beginScrub, scrubbable } = require("./preview/scrub");
 
 function button(label, action, primary = false) {
@@ -345,14 +345,13 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     section.append(make("pre", binding(name, ty, [], "Runtime")), actions);
   }
   function literals(section, node) {
-    const { tokens, ty, exposable } = node.control;
+    const { tokens, ids, ty, exposable } = node.control;
     const version = graph.documentVersion;
     const set = values => {
       if (version !== graph.documentVersion) return false;
       edits.set(node, values);
       return true;
     };
-    const ids = node.control.parts.map(i => graph.nodes[i].id);
     const row = make("div", undefined, "value-fields");
     if (ty === "bool") {
       const toggle = make("select");
@@ -415,10 +414,7 @@ function createControls(graph, send, report, reveal, sample, followStage, select
     if (tokens.length >= 3) {
       const color = field("RGB", rgb(tokens));
       color.type = "color";
-      color.oninput = () => {
-        live.tune(ids, color);
-        recolor(tokens, color.value).forEach((value, i) => live.adjust(ids[i], value == null ? undefined : Number(value)));
-      };
+      color.oninput = () => liveColor(live, node.control, color);
       color.onfocus = () => live.tune(ids, color);
       color.onblur = () => live.settle(false);
       color.onchange = () => {

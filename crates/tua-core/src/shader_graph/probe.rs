@@ -282,7 +282,14 @@ pub fn probe(
     // headers and const initializers, so those keep their authored value.
     let tunable = |i: usize| {
         let n = &nodes[i];
-        let in_function = owner(i).is_some_and(|f| f == effect || (is_helper(f) && !has_vertex));
+        let in_function = owner(i).is_some_and(|f| {
+            f == effect
+                || is_helper(f)
+                || nodes[f]
+                    .function
+                    .as_ref()
+                    .is_some_and(|func| sockets::stage(func) == "vertex")
+        });
         if !n.numeric
             || n.parent.is_some_and(|p| nodes[p].numeric)
             || wires::scalar(text(i)) != Some("float")
@@ -718,11 +725,13 @@ pub fn probe(
             .min()
             .unwrap_or(nodes[effect].bytes.start)
     };
-    let mut prelude = PRELUDE.to_owned();
+    // A tuned literal belongs to one function. Declaring its uniform there
+    // reaches every unit that compiles the function, including under #ifdef.
     for literal in &literals {
-        prelude.push_str(&format!("uniform mediump float {}; ", literal.name));
+        let at = owner(literal.node).map_or(first, |f| nodes[f].bytes.start);
+        edits.push((at..at, format!("uniform mediump float {}; ", literal.name)));
     }
-    edits.push((first..first, prelude));
+    edits.push((first..first, PRELUDE.to_owned()));
     edits.sort_by_key(|(range, _)| std::cmp::Reverse((range.start, range.end)));
     let mut instrumented = source.to_owned();
     for (range, replacement) in edits {

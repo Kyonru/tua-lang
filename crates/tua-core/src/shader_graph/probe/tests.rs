@@ -680,17 +680,27 @@ fn literals_glsl_needs_as_constants_are_not_tuned() {
     );
     let values: Vec<_> = tuned.literals.iter().map(|l| l.value).collect();
     assert_eq!(values, [0.17, 0.18, 0.19], "{}", tuned.source);
-    // Values shared with the vertex stage stay constant as well.
-    let two_stage = tune(
-        STAGE_LINK,
-        &["0.0", "1.0", "0.5", "0.05", "0.1", "4.0", "8.0"],
+}
+
+const TWO_STAGE: &str = "float shade(float x)\n{\n    return x * 0.5;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    pos.x += shade(4.0);\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(shade(uv.x) + 0.25) * color;\n}\n#endif\n";
+
+#[test]
+fn tuned_literals_reach_both_stages_next_to_their_function() {
+    let tuned = tune(TWO_STAGE, &["0.5", "4.0", "0.25"]);
+    let values: Vec<_> = tuned.literals.iter().map(|l| l.value).collect();
+    assert_eq!(values, [0.5, 4.0, 0.25]);
+    // Each uniform is declared inside the same #ifdef as its only reader.
+    let source = &tuned.source;
+    assert!(
+        source.starts_with("uniform mediump float tuaProbeK0; float shade("),
+        "{source}"
     );
-    let graph = shader_graph(STAGE_LINK, None).unwrap();
-    let effect = STAGE_LINK.find("vec4 effect").unwrap();
-    assert!(two_stage
-        .literals
-        .iter()
-        .all(|l| graph.nodes[l.node].bytes.start > effect));
+    assert!(source.contains("#ifdef VERTEX\nuniform mediump float tuaProbeK1; vec4 position("));
+    assert!(source.contains("pos.x += shade((tuaProbeK1));"));
+    let pixel = &source[source.find("#ifdef PIXEL").unwrap()..];
+    assert!(pixel.contains("uniform mediump float tuaProbeK2; "));
+    assert_eq!(source.lines().count(), TWO_STAGE.lines().count());
+    assert_eq!(source.matches("uniform mediump float tuaProbeK").count(), 3);
 }
 
 #[test]
@@ -715,7 +725,7 @@ fn tuned_example_probes_compile_as_gles_units() {
     let dir = env::temp_dir().join(format!("tua-probe-tuned-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let mut compiled = 0;
-    for (name, source) in fixtures() {
+    for (name, source) in fixtures().into_iter().chain([("two-stage", TWO_STAGE)]) {
         let graph = shader_graph(source, None).unwrap();
         let literals: Vec<String> = graph
             .nodes
@@ -734,15 +744,19 @@ fn tuned_example_probes_compile_as_gles_units() {
             if probe.literals.is_empty() {
                 continue;
             }
-            let file = dir.join("unit.frag");
-            fs::write(&file, &probe.pixel).unwrap();
-            let output = Command::new(&validator).arg(&file).output().unwrap();
-            assert!(
-                output.status.success(),
-                "{name}: {}",
-                String::from_utf8_lossy(&output.stdout)
-            );
-            compiled += 1;
+            // A literal shared by both stages or used only by position() has
+            // to compile in the vertex unit too.
+            for (file, unit) in [("unit.frag", &probe.pixel), ("unit.vert", &probe.vertex)] {
+                let file = dir.join(file);
+                fs::write(&file, unit).unwrap();
+                let output = Command::new(&validator).arg(&file).output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "{name}: {}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
+                compiled += 1;
+            }
         }
     }
     fs::remove_dir_all(&dir).ok();
@@ -755,10 +769,33 @@ fn tuned_example_probes_compile_as_gles_units() {
 #[test]
 #[ignore = "requires stock LÖVE and a graphics session"]
 fn tuned_values_match_an_edited_literal_in_love() {
-    use std::{env, fs, process::Command};
     let source = "vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen)\n{\n    float wave = sin(uv.x * 6.0);\n    return vec4(uv.x, 0.5 + 0.25 * wave, 0.0, 1.0) * color;\n}\n";
-    let tuned = tune(source, &["6.0", "0.25"]);
-    let edited = source.replace("6.0", "3.0").replace("0.25", "0.4");
+    assert_tuned_matches_edit(source, &[("6.0", "3.0"), ("0.25", "0.4")]);
+}
+
+/// The same holds for position(), and for a helper both stages call.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn tuned_two_stage_values_match_an_edited_literal_in_love() {
+    let source = "varying float lift;\nfloat shade(float x)\n{\n    return x * 0.5;\n}\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n    lift = shade(VertexTexCoord.x) + 0.125;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(uv.x, lift * shade(uv.x + 0.75), 0.0, 1.0) * color;\n}\n#endif\n";
+    assert_tuned_matches_edit(source, &[("0.5", "0.8"), ("0.125", "0.3"), ("0.75", "0.2")]);
+}
+
+/// Send each edit to a tuned probe and compare with the edited GLSL.
+fn assert_tuned_matches_edit(source: &str, edits: &[(&str, &str)]) {
+    use std::{env, fs, process::Command};
+    let labels: Vec<&str> = edits.iter().map(|(from, _)| *from).collect();
+    let tuned = tune(source, &labels);
+    assert_eq!(tuned.literals.len(), edits.len());
+    let edited = edits
+        .iter()
+        .fold(source.to_owned(), |text, (from, to)| text.replace(from, to));
+    let sends: String = tuned
+        .literals
+        .iter()
+        .zip(edits)
+        .map(|(literal, (_, to))| format!(", {} = {to}", literal.name))
+        .collect();
     let program = format!(
         r#"local function render(source, values)
     local g = love.graphics
@@ -776,7 +813,7 @@ fn tuned_values_match_an_edited_literal_in_love() {
     return canvas:newImageData()
 end
 function love.load()
-    local a = render([==[{}]==], {{ tuaProbe = -1, tuaProbeK0 = 3.0, tuaProbeK1 = 0.4 }})
+    local a = render([==[{}]==], {{ tuaProbe = -1{sends} }})
     local b = render([==[{edited}]==], {{}})
     local failed = 0
     for x = 0, 31 do
@@ -793,7 +830,11 @@ end
 "#,
         tuned.source
     );
-    let dir = env::temp_dir().join(format!("tua-probe-tune-love-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!(
+        "tua-probe-tune-love-{}-{}",
+        std::process::id(),
+        source.len()
+    ));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.lua"), program).unwrap();
     let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));

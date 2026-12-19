@@ -102,9 +102,11 @@ Open previews follow the drag and releasing applies one undoable GLSL edit.
 | Cancel the drag | Escape |
 | Preview a typed number | Type in the field, then press Enter to apply |
 
-Previews wait for the edit when GLSL requires a constant (a `const`
-initializer or loop header), in vertex code, and in helpers of a shader
-with a vertex stage.
+Picking a color previews it too. Closing the picker applies one edit.
+Numbers in `position()` and in helpers shared by both stages also preview
+live. Previews wait for the edit when GLSL requires a constant (a `const`
+initializer or loop header) and inside macros. A draft card has nothing to
+preview until you connect it.
 
 ### Preview panel
 

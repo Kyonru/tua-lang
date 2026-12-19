@@ -2,7 +2,7 @@ import { dockRoutes } from "./reroutes";
 import { FoldedWire, RoutedWire } from "./routed-wire.jsx";
 import { StageRegions, StageWire } from "./stage-regions.jsx";
 import { Frames } from "./frames.jsx";
-import React, { memo, useLayoutEffect, useState } from "react";
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ReactFlow, Background, Handle, Position, MiniMap, applyNodeChanges, useConnection,
@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
-import { rgb, checked, liveNumber } from "./values";
+import { rgb, checked, liveColor, liveNumber } from "./values";
 import { beginScrub, scrubbable } from "./preview/scrub";
 import { frameIds, isolateBranch, traceConnections } from "./trace";
 import { cardType } from "./value-types";
@@ -72,6 +72,22 @@ function ValueField({ node, actions, version, owner = node, label }) {
       }
     }}
     onBlur={event => actions.live.settle(commit(event.currentTarget))} />;
+}
+
+// Previews follow an open picker. Closing it commits once.
+function ColorField({ node, actions, version }) {
+  const field = useRef(null);
+  useEffect(() => {
+    const input = field.current;
+    // React's onChange follows every pick; only the DOM event ends one.
+    const commit = () => actions.live.settle(actions.color(node, input.value, version));
+    input.addEventListener("change", commit);
+    return () => input.removeEventListener("change", commit);
+  }, [node, actions, version]);
+  return <input ref={field} type="color" aria-label="Edit RGB" defaultValue={rgb(node.control.tokens)}
+    onFocus={() => actions.live.tune(node.control.ids, field.current)}
+    onInput={() => liveColor(actions.live, node.control, field.current)}
+    onBlur={() => actions.live.settle(false)} />;
 }
 
 const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
@@ -166,8 +182,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
       </React.Fragment>;
     })}
     {data.hasColor && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-      <input type="color" aria-label="Edit RGB" value={rgb(node.control.tokens)}
-        onChange={e => actions.color(node, e.currentTarget.value, documentVersion)} />
+      <ColorField key={documentVersion} node={node} actions={actions} version={documentVersion} />
       {node.control.ty === "vec4" ? "RGB · W = alpha" : "RGB"}
     </label>}
     {data.hasMask && <label className="color-row nodrag nopan" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
