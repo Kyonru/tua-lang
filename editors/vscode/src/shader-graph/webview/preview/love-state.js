@@ -73,6 +73,30 @@ function sprite(width, height, region = [0, 0, 1, 1]) {
   ]);
 }
 
+// The size and texture region of love.graphics.draw(image, quad, 0, 0, 0, sx, sy).
+// `quad` is newQuad's x, y, width and height in image pixels. `size` is "fill"
+// (stretch over `fill` pixels), "native" (scale 1) or the longest side.
+const MAX_SIZE = 2048;
+function placement([imageWidth, imageHeight], quad, size = "fill", fill = 128) {
+  const [x, y, w, h] = quad || [0, 0, imageWidth, imageHeight];
+  const region = [x / imageWidth, y / imageHeight, w / imageWidth, h / imageHeight];
+  if (size === "fill") return { width: fill, height: fill, region };
+  const longest = Math.max(w, h);
+  const scale = Math.min(size === "native" ? longest : Number(size), MAX_SIZE) / longest;
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)), region };
+}
+
+// newQuad arguments from text fields. Empty fields mean the rest of the image;
+// a quad may reach past its edges, where the wrap mode decides.
+function quadFrom(fields, [imageWidth, imageHeight]) {
+  if (fields.every(text => !text.trim())) return undefined;
+  const [x, y, w, h] = fields.map(text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : undefined);
+  const left = x ?? 0, top = y ?? 0;
+  return [left, top, w > 0 ? w : Math.max(1, imageWidth - left), h > 0 ? h : Math.max(1, imageHeight - top)];
+}
+
+const powerOfTwo = n => n > 0 && (n & (n - 1)) === 0;
+
 // love.graphics.setColor clamps each component before it becomes ConstantColor.
 function constantColor(color = [1, 1, 1, 1]) {
   return [0, 1, 2, 3].map(i => Math.min(1, Math.max(0, Number(color[i] ?? 1))));
@@ -94,4 +118,4 @@ function uniformValue(type, value) {
   });
 }
 
-module.exports = { BLENDS, blendState, screenSize, orthographic, multiply, IDENTITY, sprite, constantColor, CHANNELS, uniformValue };
+module.exports = { BLENDS, blendState, screenSize, orthographic, multiply, IDENTITY, sprite, placement, quadFrom, powerOfTwo, constantColor, CHANNELS, uniformValue };

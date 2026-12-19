@@ -331,8 +331,8 @@ result beside each checkbox before checking it, as in the authoring plan.
   without premultiplication or color-space conversion. Verified by
   `test/unit/shader-preview.test.js`.
 - [x] **Fidelity gate for the examples.** `SHADER_PREVIEW_CATALOG` renders
-  all 17 shaders in `examples/features/src/assets` with WebGL on a white
-  sprite to a Canvas target and compares 64 RGBA samples with stock LÖVE
+  all 17 shaders in `examples/features/src/assets` with WebGL on
+  `player.png` at `time` 1.7 to a Canvas target and compares 64 RGBA samples with stock LÖVE
   within 2/255; none are refused. It found and fixed three renderer bugs:
   the Canvas target now uses LÖVE's `ortho(0, w, 0, h)` projection; GLSL
   1.00 units run in a WebGL 1 context so `OES_standard_derivatives` works
@@ -343,6 +343,17 @@ result beside each checkbox before checking it, as in the authoring plan.
   `replace` blend modes on partly transparent output: 57 shaders match. It
   found that `replace` keeps blending on (`SRC_ALPHA, ZERO` under
   alphamultiply), now fixed.
+- [x] Compare on varied pixels. The gate first used a white sprite with
+  every input at zero, where 30 of the 53 examples and presets draw one flat
+  color, so a skipped blur or wave would have passed. It now fails when a
+  comparison is a single color, and falls back to white only when
+  `player.png` gives a flat result (`sdf-hex-badge`). `subtract` is exempt:
+  on a cleared target it leaves nothing, in LÖVE too.
+- [x] **Finding: `color-tiles.glsl` depends on the driver.** Its
+  `fract(sin(phase) * 43758.5453)` changes completely when a driver fuses
+  the multiply-add in `phase`, so 7 of 64 samples differ from LÖVE. The gate
+  requires three quarters of that shader's samples to match, and all of them
+  for every other shader.
 - [x] Extend the gate to the nearest filter on a textured sprite
   (`SHADER_PREVIEW_ASSETS`, player.png and detail.png) and to the screen
   target (`SHADER_PREVIEW_SCREEN`: `love-inputs.glsl` and
@@ -413,7 +424,13 @@ result beside each checkbox before checking it, as in the authoring plan.
 - [x] Offer **Custom asset** from the project's images, limited to the
   source folder, with a missing-asset state. Verified by
   `SHADER_PREVIEW_ASSETS` (player.png as the sprite matches stock LÖVE).
-- [ ] Add size, Quad region, Wrap and Gamma correct settings.
+- [x] Add Size, Quad and Wrap settings with the meaning of the draw's
+  scale, `newQuad` and `setWrap`. Shaders that repeat an image with sides
+  that are not powers of two use a WebGL 2 context, since WebGL 1 draws it
+  black; with derivatives, which need WebGL 1, the preview explains the
+  limit. Verified by `test/unit/shader-preview.test.js` and
+  `SHADER_PREVIEW_QUAD` against stock LÖVE.
+- [ ] Add a Gamma correct setting (with M14B's gamma-correct mode).
 - [ ] Choose each card's scene automatically (sprite, texture or grid) and
   allow per-card overrides.
 - [x] Keep the preview sprite distinct from uniform `Image` inputs: the
@@ -465,10 +482,12 @@ result beside each checkbox before checking it, as in the authoring plan.
   `tuned_two_stage_values_match_an_edited_literal_in_love` (stock LÖVE),
   `SHADER_PREVIEW_SWATCH`, `SHADER_PREVIEW_STAGES` and
   `SHADER_PREVIEW_PRESET`.
-- [ ] Never write GLSL from the preview, never send values to a game, and
-  never package the layout. `SHADER_PREVIEW_SETS` checks the GLSL bytes,
-  and builds already skip `.tuashader` files (`crates/tua-cli/src/source/mod.rs`).
-  The package hash comparison with `shader-package.py` is still to do.
+- [x] Never write GLSL from the preview, never send values to a game, and
+  never package the layout. `SHADER_PREVIEW_SETS` checks the GLSL bytes, and
+  builds skip `.tuashader` files (`crates/tua-cli/src/source/mod.rs`).
+  `shader-package.py` saves a layout with visible previews and a `time` test
+  value: the package stays byte-identical and the running game does not
+  rebuild or reload.
 
 ### M14G · Helpers, stages and defines
 

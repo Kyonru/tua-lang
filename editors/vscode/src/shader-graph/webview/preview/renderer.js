@@ -4,7 +4,7 @@
 // wrapping of the shader, so this file only supplies what LÖVE's renderer
 // would: built-in uniforms, vertex attributes, textures and blend state.
 
-const { blendState, screenSize, orthographic, multiply, IDENTITY, sprite, constantColor, uniformValue } = require("./love-state");
+const { blendState, screenSize, orthographic, multiply, IDENTITY, sprite, powerOfTwo, constantColor, uniformValue } = require("./love-state");
 
 const MAX_PROGRAMS = 16;
 const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "ConstantColor"];
@@ -164,6 +164,12 @@ class PreviewRenderer {
 
   texture(source, filter = "linear", wrap = "clamp") {
     const gl = this.gl;
+    // WebGL 1 draws such a texture as black, while desktop LÖVE repeats it.
+    // The controller picks WebGL 2 here unless the shader needs derivatives.
+    if (wrap !== "clamp" && !this.webgl2 && !(powerOfTwo(source.width) && powerOfTwo(source.height))) {
+      throw new PreviewError("This editor cannot repeat a " + source.width + " × " + source.height
+        + " image in a shader that uses dFdx, dFdy or fwidth. Use clamp, or an image with power-of-two sides.");
+    }
     const holder = source.white ? this : source;
     const key = filter + ":" + wrap;
     let byKey = this.textures.get(holder);
@@ -180,7 +186,6 @@ class PreviewRenderer {
     const mode = filter === "nearest" ? gl.NEAREST : gl.LINEAR;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mode);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mode);
-    // WebGL 1 only repeats power-of-two images, as LÖVE on GLES 2 does.
     const wrapMode = { repeat: gl.REPEAT, mirroredrepeat: gl.MIRRORED_REPEAT }[wrap] || gl.CLAMP_TO_EDGE;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapMode);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapMode);
@@ -278,6 +283,8 @@ class PreviewRenderer {
   // offscreen canvas because WebGL's origin is the bottom-left corner.
   copy(context, size, x = 0, y = 0, scale = 1) {
     const sourceY = this.canvas.height - size.height;
+    // Enlarged previews keep their pixels sharp.
+    context.imageSmoothingEnabled = scale < 1;
     if (!this.flipped) {
       context.drawImage(this.canvas, 0, sourceY, size.width, size.height, x, y, size.width * scale, size.height * scale);
       return;

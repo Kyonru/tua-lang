@@ -10,8 +10,14 @@
   scrollbar-width: thin;
 }
 #preview-body[hidden] { display: none; }
-.preview-header { display: flex; align-items: center; gap: 6px; }
-.preview-header > div { display: grid; flex: 1; min-width: 0; }
+.preview-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.preview-header > div { display: grid; flex: 1 1 120px; min-width: 0; }
+/* Labeled buttons here carry text, unlike the Inspector's icon buttons. */
+#inspector #preview-body button { flex: none; width: auto; padding: 4px 8px; white-space: nowrap; }
+#inspector #preview-body button:not(:hover) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--vscode-foreground);
+}
 .preview-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .preview-header small, .preview-hint, .preview-disclaimer { color: var(--vscode-descriptionForeground); font-size: 11px; }
 .preview-stage { display: grid; justify-items: center; max-height: 420px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }

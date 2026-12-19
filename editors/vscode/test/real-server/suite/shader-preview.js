@@ -35,8 +35,9 @@ function expected(x, y, size, frequency = 6) {
 // Draw the same shader with stock LÖVE and return the requested pixels.
 // Options: blend mode, project images (sprite and Image inputs), filter, and
 // target "canvas" (default, read back as RGBA) or "screen" (a window of
-// `size` pixels without high-DPI scaling, read with captureScreenshot).
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas" } = {}) {
+// `size` pixels without high-DPI scaling, read with captureScreenshot). A
+// `quad` is drawn over a Canvas of `width` x `height` pixels.
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, width = size, height = size } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     // Project images: a custom sprite and Image inputs, copied into the game.
@@ -47,7 +48,9 @@ function lovePixels(love, source, size, points, rgba = false, blend = "alpha", a
     };
     const sprite = assets.sprite ? copy(assets.sprite) : undefined;
     const sends = Object.entries(assets.images || {}).map(([name, file]) =>
-      `shader:send(${JSON.stringify(name)}, image(${copy(file)}))`).join("\n    ");
+      `shader:send(${JSON.stringify(name)}, image(${copy(file)}))`)
+      .concat(Object.entries(assets.values || {}).map(([name, value]) =>
+        `if shader:hasUniform(${JSON.stringify(name)}) then shader:send(${JSON.stringify(name)}, ${value}) end`)).join("\n    ");
     fs.writeFileSync(path.join(dir, "conf.lua"), `function love.conf(t)
     t.window.width = ${size}
     t.window.height = ${size}
@@ -62,6 +65,7 @@ local g = love.graphics
 local function image(file)
     local result = g.newImage(file)
     result:setFilter("${filter}", "${filter}")
+    result:setWrap("${wrap}", "${wrap}")
     return result
 end
 local function report(data)
@@ -77,7 +81,8 @@ local shader, sprite
 local function paint()
     g.setShader(shader)
     g.setBlendMode("${blend}")
-    g.draw(sprite, 0, 0, 0, ${size} / sprite:getWidth(), ${size} / sprite:getHeight())
+    ${quad ? `g.draw(sprite, g.newQuad(${quad.join(", ")}, sprite:getDimensions()), 0, 0, 0, ${width / quad[2]}, ${height / quad[3]})`
+    : `g.draw(sprite, 0, 0, 0, ${size} / sprite:getWidth(), ${size} / sprite:getHeight())`}
     g.setShader()
     g.setBlendMode("alpha")
 end
@@ -88,7 +93,7 @@ function love.load()
     ${sends}
     sprite = ${sprite ? `image(${sprite})` : "image(white)"}
     if "${target}" == "canvas" then
-        local canvas = g.newCanvas(${size}, ${size})
+        local canvas = g.newCanvas(${width}, ${height})
         g.setCanvas(canvas)
         g.clear(0, 0, 0, 0)
         paint()
@@ -304,15 +309,19 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
     assert.equal(doc.getText(), SOURCE);
     console.log("SHADER_PREVIEW_ALL passed Show all and Hide all previews for " + previewable + " cards");
 
-    // M14B · Fidelity gate: every example shader, drawn like LÖVE draws a
-    // white image to a Canvas, matches stock LÖVE at 64 RGBA samples.
+    // M14B · Fidelity gate: every example shader, drawn like LÖVE draws an
+    // image to a Canvas, matches stock LÖVE at 64 RGBA samples.
     if (love) {
       const examples = path.resolve(__dirname, "../../../../../examples/features/src/assets");
       const choose = (label, value) => run(`const item = document.querySelector('[aria-label="${label}"]');
         item.value = ${JSON.stringify(value)}; item.dispatchEvent(new Event("change")); item.dispatchEvent(new Event("input"));`);
       await click("#preview-tab");
-      // An empty test set: every input reads zero, as an unsent LÖVE uniform.
+      // A new test set: every input but time reads zero, as an unsent LÖVE
+      // uniform. Time moves the waves and shimmers away from their start.
+      const clock = 1.7;
       await click('[aria-label="New test set"]');
+      await waitFor(() => has('#preview-body [data-input="time"] input'), "the time input");
+      await run(`const field = document.querySelector('#preview-body [data-input="time"] input'); field.value = "${clock}"; field.dispatchEvent(new Event("input"));`);
       for (const [label, value] of [["Sprite", "square"], ["Background", "none"], ["Blend mode", "alpha"], ["Filter", "linear"],
         ["Target", "canvas"], ["Channel", "all"], ["Tint (love.graphics.setColor)", "#ffffff"]]) await choose(label, value);
       // Pin Pixel Color so selection changes between sources cannot move it.
@@ -326,7 +335,21 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       const status = () => run(`const s = document.querySelector(".preview-status"); return { state: s.dataset.state, text: s.textContent, version: s.dataset.version }`);
       let templates;
       const matched = [];
+      const onWhite = [];
+      const flat = [];
       const refused = [];
+      // A project sprite with varied pixels: on a white image a blur, wave or
+      // outline is white too, and the comparison would prove nothing.
+      const player = path.join(path.dirname(fixtures.shaderGraphWave), "player.png");
+      await choose("Sprite", "custom");
+      await waitFor(() => run(`return [...document.querySelector('[aria-label="Sprite image"]').options].some(o => o.value === "player.png")`),
+        "project images listed for the gate");
+      await choose("Sprite image", "player.png");
+      // color-tiles.glsl colors a tile with fract(sin(phase) * 43758.5453).
+      // Whether a driver fuses the multiply-add in `phase` changes the random
+      // value, so a few tiles legitimately differ from LÖVE's driver.
+      const differs = name => name === "color-tiles.glsl" ? grid.length / 4 : 0;
+      const varies = values => new Set(values.map(String)).size > 1;
       const mismatched = [];
       // Show `text` in the graph and compare the pinned Pixel Color preview.
       const compare = async (name, text, blend = "alpha") => {
@@ -334,7 +357,15 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         await choose("Blend mode", blend);
         let want;
         try {
-          want = lovePixels(love, text, width, grid, true, blend);
+          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values: { time: clock } });
+          const white = !varies(want);
+          if (white) {
+            onWhite.push(name);
+            want = lovePixels(love, text, width, grid, true, blend, { values: { time: clock } });
+            // Subtracting from a cleared Canvas leaves nothing, in LÖVE too.
+            if (!varies(want) && blend !== "subtract") flat.push(name);
+          }
+          await choose("Sprite", white ? "square" : "custom");
         } catch (error) {
           refused.push(name + " (stock LÖVE could not draw it)");
           return;
@@ -349,17 +380,22 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
           if (shown.state !== "ready") return false;
           const got = (await panelPixels(grid)).values;
           last = { got };
-          return got.every((value, i) => {
+          const matches = got.filter((value, i) => {
             const [r, g, b, a] = want[i];
             if (Math.abs(value[3] - a) > 2) return false;
             const tolerance = a >= 128 ? 2 : 6;
             return a < 16 || [r, g, b].every((c, k) => Math.abs(value[k] - c) <= tolerance);
           });
+          return matches.length >= got.length - differs(name);
         };
         const ok = await waitFor(same, name, 20000).then(() => true, () => false);
         if (last?.state === "unavailable") refused.push(name + " (" + last.text + ")");
         else if (ok) matched.push(name);
-        else mismatched.push(name + " webview " + JSON.stringify(last?.got?.slice(0, 3)) + " LÖVE " + JSON.stringify(want.slice(0, 3)));
+        else {
+          const far = (last?.got || []).flatMap((value, i) => value.some((c, k) => Math.abs(c - want[i][k]) > 2) ? [i] : []);
+          mismatched.push(name + " at " + far.length + " samples: " + far.slice(0, 4).map(i =>
+            grid[i] + " webview " + last.got[i] + " LÖVE " + want[i]).join("; "));
+        }
       };
       for (const name of fs.readdirSync(examples).filter(file => file.endsWith(".glsl")).sort()) {
         await compare(name, fs.readFileSync(path.join(examples, name), "utf8"));
@@ -399,12 +435,15 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         assert.equal(matched.length, before + 1, "the suggested mediump declaration links and matches LÖVE");
       }
       await choose("Blend mode", "alpha");
+      await choose("Sprite", "square");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
+      await click('[aria-label="New test set"]');
       assert.deepEqual(mismatched, [], "previews that differ from stock LÖVE");
+      assert.deepEqual(flat, [], "comparisons of a single color, which prove nothing");
       assert(matched.length >= 50, "most shaders are previewable: " + matched.join(", "));
-      console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " examples, blend modes and presets against stock LÖVE within 2/255; refused: "
-        + (refused.join("; ") || "none"));
+      console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " examples, blend modes and presets against stock LÖVE within 2/255 on player.png; on white: "
+        + (onWhite.join(", ") || "none") + "; refused: " + (refused.join("; ") || "none"));
 
       // M14D · Save image writes the exact Canvas pixels LÖVE would hold.
       await waitFor(async () => {
@@ -758,7 +797,65 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(async () => (await vscode.env.clipboard.readText()).includes('shader:send("noiseMap", love.graphics.newImage("detail.png"))'),
         "Copy as Lua loads the chosen image");
       assert.equal(doc.getText(), controlsText, "choosing images never edits GLSL");
+
+      // M14E · A quad, sprite size and wrap mode match newQuad, the draw's
+      // scale and setWrap. detail.png is 3 x 2, so it also covers repeating
+      // an image whose sides are not powers of two.
+      const tiled = "extern Image noiseMap;\nvec4 effect(vec4 color, Image sprite, vec2 uv, vec2 screen)\n{\n"
+        + "    vec4 tile = Texel(noiseMap, screen / 29.0 + vec2(0.013));\n"
+        + "    return vec4(mix(Texel(sprite, uv).rgb, tile.rgb, 0.5), 1.0);\n}\n";
+      await replace(doc, doc.getText(), tiled);
+      const setQuad = values => run(`const fields = [...document.querySelectorAll('input[aria-label^="Quad "]')];
+        ${JSON.stringify(values)}.forEach((value, i) => { fields[i].value = value; });
+        fields[0].dispatchEvent(new Event("input"));`);
+      const quadNote = () => run('return document.querySelector(\'input[aria-label="Quad x"]\').closest(".preview-row").querySelector(".preview-origin").textContent');
+      const matchQuad = async (wrap, quad, longest, drawnWidth, drawnHeight) => {
+        await choose("Wrap", wrap);
+        await choose("Sprite size", String(longest));
+        await setQuad(quad);
+        assert.match(await quadNote(), new RegExp("^" + quad[2] + " × " + quad[3] + " of 902 × 902 px, drawn at " + drawnWidth + " × " + drawnHeight));
+        const samples = [];
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) samples.push([Math.floor((x + 0.5) * drawnWidth / 8), Math.floor((y + 0.5) * drawnHeight / 8)]);
+        const want = lovePixels(love, tiled, width, samples, true, "alpha", assets, { wrap, quad, width: drawnWidth, height: drawnHeight });
+        assert(new Set(want.map(String)).size >= 8, "the reference varies");
+        // The panel centers the drawn pixels and enlarges them without smoothing.
+        const scale = Math.min(width / drawnWidth, width / drawnHeight);
+        const shownAt = samples.map(([x, y]) => [Math.floor((width - drawnWidth * scale) / 2 + (x + 0.5) * scale),
+          Math.floor((width - drawnHeight * scale) / 2 + (y + 0.5) * scale)]);
+        let last;
+        await waitFor(async () => {
+          const shown = await status();
+          if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+          last = (await panelPixels(shownAt)).values;
+          return last.every((value, i) => value.every((c, k) => Math.abs(c - want[i][k]) <= 2));
+        }, wrap + " quad").catch(error => {
+          throw Error(error.message + ": webview " + JSON.stringify(last?.slice(0, 4)) + " LÖVE " + JSON.stringify(want.slice(0, 4)));
+        });
+      };
+      await matchQuad("repeat", [300, 250, 400, 200], 128, 128, 64);
+      // Buttons keep their text on one line inside a narrow panel.
+      const cut = await run(`const body = document.querySelector("#preview-body");
+        return [...body.querySelectorAll("button")].filter(b => b.offsetParent && (b.scrollWidth > b.clientWidth + 1 || b.offsetHeight > 32
+          || b.getBoundingClientRect().right > body.getBoundingClientRect().right)).map(b => b.textContent);`);
+      assert.deepEqual(cut, [], "preview buttons fit their text");
+      await run('document.querySelector(\'[aria-label="Quad x"]\').scrollIntoView({ block: "center" })');
+      await screenshot("preview-quad");
+      await matchQuad("repeat", [-451, 0, 1804, 902], 64, 64, 32);
+      await matchQuad("mirroredrepeat", [-451, 0, 902, 1804], 128, 64, 128);
+      await matchQuad("clamp", [600, 600, 500, 500], 64, 64, 64);
+      // Derivatives need WebGL 1, which cannot repeat this image. Say so.
+      const derived = tiled.replace("vec2(0.013)", "fwidth(uv)");
+      await replace(doc, doc.getText(), derived);
+      await waitFor(async () => (await status()).state === "ready" && (await status()).version === String(doc.version), "clamp with derivatives");
+      await choose("Wrap", "repeat");
+      await waitFor(async () => /cannot repeat a 902 × 902 image/.test((await status()).text), "explain the repeat limit");
+      await choose("Wrap", "clamp");
+      await waitFor(async () => (await status()).state === "ready", "clamp recovers");
+      assert.equal(doc.getText(), derived, "scene settings never edit GLSL");
+      await choose("Sprite size", "fill");
       await choose("Sprite", "square");
+      assert.equal(await quadNote(), "Whole image, 128 × 128 px, stretched to fill", "changing the sprite clears its quad");
+      console.log("SHADER_PREVIEW_QUAD passed quads, sizes, repeat and mirrored repeat against stock LÖVE, and the derivative limit");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
       console.log("SHADER_PREVIEW_ASSETS passed custom sprite and Image input against stock LÖVE with linear and nearest filters, and Copy as Lua");

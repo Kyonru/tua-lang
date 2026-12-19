@@ -53,6 +53,21 @@ test("sprites are LÖVE draw() quads with texcoords, white vertex colors and qua
   assert.deepEqual([...region.slice(40, 42)], [1, 0.25]);
 });
 
+test("a quad and size give draw()'s scale and texture region", () => {
+  const { placement, quadFrom } = state;
+  assert.deepEqual(placement([128, 64], undefined, "fill", 256), { width: 256, height: 256, region: [0, 0, 1, 1] });
+  assert.deepEqual(placement([128, 64], undefined, "native", 256), { width: 128, height: 64, region: [0, 0, 1, 1] });
+  // A number is the longest side of the quad, so its shape is kept.
+  assert.deepEqual(placement([128, 64], [32, 16, 32, 16], "64", 256), { width: 64, height: 32, region: [0.25, 0.25, 0.25, 0.25] });
+  assert.deepEqual(placement([8192, 4096], undefined, "native", 256), { width: 2048, height: 1024, region: [0, 0, 1, 1] });
+  assert.deepEqual(placement([4096, 1], undefined, "16", 256).height, 1);
+  assert.equal(quadFrom(["", " ", "", ""], [128, 64]), undefined);
+  assert.deepEqual(quadFrom(["32", "", "", ""], [128, 64]), [32, 0, 96, 64]);
+  assert.deepEqual(quadFrom(["-8", "4", "256", "0"], [128, 64]), [-8, 4, 256, 60]);
+  assert.deepEqual(quadFrom(["200", "", "", ""], [128, 64]), [200, 0, 1, 64]);
+  assert.deepEqual([1, 2, 3, 128, 902, 0].map(state.powerOfTwo), [true, true, false, true, false, false]);
+});
+
 test("tint clamps like setColor and test-set values fall back to zero", () => {
   assert.deepEqual(state.constantColor([2, -1, 0.5]), [1, 0, 0.5, 1]);
   assert.deepEqual(state.uniformValue("vec3", [1, "2", "x"]), [1, 2, 0]);

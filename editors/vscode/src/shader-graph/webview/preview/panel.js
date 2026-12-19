@@ -9,6 +9,7 @@ const { SPRITES, LABELS } = require("./sprites");
 const { resolveInputs, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
 const { PREVIEW, userMacros } = require("./defines");
+const { placement, quadFrom } = require("./love-state");
 
 const SIZE = 256;
 
@@ -78,6 +79,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   spritePicker.setAttribute("aria-label", "Sprite image");
   spritePicker.onchange = () => {
     spritePath = spritePicker.value;
+    wholeImage();
     applySprite();
   };
   const spriteNote = make("small", "", "preview-origin");
@@ -89,6 +91,35 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const entry = custom ? images.get(spritePath) : undefined;
     spriteNote.textContent = custom ? (spritePath ? imageStatus(spritePath, entry) : "Choose a project image") : "";
     previews.setScene({ image: entry?.bitmap });
+    applyQuad();
+  }
+
+  // How the sprite is drawn: love.graphics.newQuad and the draw's scale.
+  const quadFields = ["x", "y", "width", "height"].map(name => {
+    const field = make("input");
+    field.type = "number";
+    field.placeholder = name[0];
+    field.title = "Quad " + name + " in image pixels";
+    field.setAttribute("aria-label", "Quad " + name);
+    field.oninput = () => applyQuad();
+    return field;
+  });
+  const quadGroup = make("div", undefined, "preview-fields");
+  quadGroup.append(...quadFields, button("Whole", () => wholeImage(), "Draw the whole image"));
+  const quadNote = make("small", "", "preview-origin");
+  const quadRow = row("Quad", quadGroup);
+  quadRow.append(quadNote);
+  function applyQuad() {
+    const dimensions = previews.spriteSize;
+    const quad = quadFrom(quadFields.map(field => field.value), dimensions);
+    previews.setScene({ quad });
+    const { width, height } = placement(dimensions, quad, scene.size, 0);
+    const part = quad ? quad[2] + " × " + quad[3] + " of " + dimensions.join(" × ") : "Whole image, " + dimensions.join(" × ");
+    quadNote.textContent = part + " px, " + (scene.size === "fill" ? "stretched to fill" : "drawn at " + width + " × " + height);
+  }
+  function wholeImage() {
+    for (const field of quadFields) field.value = "";
+    applyQuad();
   }
   // Fill a picker with project images, keeping `current` selected.
   async function fillPicker(picker, current, empty) {
@@ -107,9 +138,16 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       spriteAsset.hidden = sprite !== "custom";
       previews.setScene({ sprite });
       if (sprite === "custom") fillPicker(spritePicker, spritePath);
+      wholeImage();
       applySprite();
     })),
     spriteAsset,
+    row("Size", select("Sprite size", [["fill", "Fill the preview"], ["native", "Image size"],
+      ...[16, 32, 64, 128, 256, 512].map(size => [String(size), size + " px"])], scene.size, size => {
+      previews.setScene({ size });
+      applyQuad();
+    })),
+    quadRow,
     row("Background", select("Background", [["checker", "Checkerboard"], ["dark", "Dark"], ["light", "Light"], ["none", "Transparent"]], scene.background,
       background => previews.setScene({ background }))),
     row("Tint", (() => {
@@ -126,7 +164,11 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     row("Blend", select("Blend mode", [["alpha", "alpha"], ["add", "add"], ["subtract", "subtract"], ["screen", "screen"], ["replace", "replace"]],
       scene.blend, blend => previews.setScene({ blend }))),
     row("Filter", select("Filter", [["linear", "linear"], ["nearest", "nearest"]], scene.filter, filter => previews.setScene({ filter }))),
+    row("Wrap", select("Wrap", [["clamp", "clamp"], ["repeat", "repeat"], ["mirroredrepeat", "mirroredrepeat"]], scene.wrap,
+      wrap => previews.setScene({ wrap }))),
     row("Target", select("Target", [["screen", "Screen"], ["canvas", "Canvas"]], scene.target, target => previews.setScene({ target }))));
+
+  applyQuad();
 
   const display = make("section", undefined, "preview-section");
   const signed = make("input");

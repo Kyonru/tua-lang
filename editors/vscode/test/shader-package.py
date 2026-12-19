@@ -153,7 +153,16 @@ def verify(directory, source_root):
                 "frames": [{"label": "Waves", "members": [a, b], "extraX": 50, "extraY": 20}],
                 "routes": {f"{a}:{b}:{a}:x": {"bend": {"x": -20, "y": 50}, "label": "Phase"}},
             })
-            for contents in (*positions, organized, "{invalid", None):
+            # Visible previews and test sets are layout-only: a test value for
+            # `time` must never reach the package or the running game.
+            previewed = json.dumps({
+                "version": 1,
+                "positions": {},
+                "collapsed": [],
+                "previews": {a: True, b: False},
+                "testSets": {"active": "Warm", "sets": [{"name": "Warm", "values": {"time": 42.5}}]},
+            })
+            for contents in (*positions, organized, previewed, "{invalid", None):
                 if contents is None:
                     layout.unlink()
                 else:

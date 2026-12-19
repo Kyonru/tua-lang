@@ -6,7 +6,7 @@
 
 const { PreviewRenderer } = require("./renderer");
 const { builtinSprite, paintBackground } = require("./sprites");
-const { CHANNELS } = require("./love-state");
+const { CHANNELS, placement, powerOfTwo } = require("./love-state");
 const { withDefines } = require("./defines");
 
 const THUMBNAIL = 96;
@@ -27,6 +27,7 @@ function previewable(node, data, inEffect = true) {
 function defaultScene() {
   return {
     sprite: "square", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
+    size: "fill", quad: undefined,
     tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", playing: false, speed: 1, time: 0,
   };
 }
@@ -46,8 +47,18 @@ function createPreviews({ document, graph, send }) {
   // The Preview tab: its canvas, status line and target, when visible.
   let panel;
 
-  function ensureRenderer(language) {
-    const api = language === "glsl3" ? "webgl2" : "webgl";
+  const spriteImage = () => scene.image || builtinSprite(document, scene.sprite);
+
+  // WebGL 1 gives GLSL 1.00 shaders derivatives, but it repeats only images
+  // with power-of-two sides. WebGL 2 repeats any image.
+  function apiFor(probe) {
+    if (probe.language === "glsl3") return "webgl2";
+    const repeats = scene.wrap !== "clamp" && [spriteImage(), ...Object.values(scene.images || {})]
+      .some(image => image && !(powerOfTwo(image.width) && powerOfTwo(image.height)));
+    return repeats && !/\b(dFdx|dFdy|fwidth)\b/.test(probe.pixel) ? "webgl2" : "webgl";
+  }
+
+  function ensureRenderer(api) {
     let renderer = renderers.get(api);
     if (!renderer) {
       renderer = new PreviewRenderer(document, api);
@@ -204,7 +215,8 @@ function createPreviews({ document, graph, send }) {
       return;
     }
     try {
-      probe.renderer = ensureRenderer(probe.language);
+      probe.api = apiFor(probe);
+      probe.renderer = ensureRenderer(probe.api);
       probe.entry = probe.renderer.program({
         language: probe.language,
         pixel: withDefines(probe.pixel, defines),
@@ -279,10 +291,11 @@ function createPreviews({ document, graph, send }) {
   // What the renderer needs for one draw of `size` device pixels.
   function sceneFor(selector, size, edit) {
     const { inputs, literals } = edit?.probe || probe;
+    const image = spriteImage();
     return {
-      width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+      ...placement([image.width, image.height], scene.quad, scene.size, size), selector: selector.index, channel: CHANNELS[scene.channel] || 0,
       site: selector.site ?? -1,
-      signed: scene.signed, range: scene.range, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
+      signed: scene.signed, range: scene.range, sprite: image, tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
       time: scene.playing ? scene.time : undefined,
       literals: edit && literals.map(literal => [literal.name, edit.values.get(literal.node) ?? literal.value]),
@@ -307,7 +320,8 @@ function createPreviews({ document, graph, send }) {
       paintBackground(context, size, size, scene.background, ratio);
       const { renderer } = program;
       const drawn = renderer.draw(program.entry, sceneFor(selector, size, edit));
-      renderer.copy(context, drawn);
+      const scale = Math.min(size / drawn.width, size / drawn.height);
+      renderer.copy(context, drawn, (size - drawn.width * scale) / 2, (size - drawn.height * scale) / 2, scale);
       if (stale) return { state: "stale", text: "Out of date", title: "Live update is off. Refresh to show the latest edit." };
       const call = selector.helper ? (selector.site >= 0 ? "Call " + (selector.site + 1) : "First call") : "";
       return {
@@ -362,6 +376,9 @@ function createPreviews({ document, graph, send }) {
   // Scene changes redraw without a new probe; only `time` needs a clock.
   function setScene(changes) {
     Object.assign(scene, changes);
+    for (const item of [probe, tuning?.probe, held?.probe]) {
+      if (item?.renderer && item.api !== apiFor(item)) build(item);
+    }
     animate();
     schedule();
   }
@@ -375,6 +392,8 @@ function createPreviews({ document, graph, send }) {
 
   return {
     sync, receive, schedule, setScene, setPanel, scene, previewable, setLive, refresh, setDefines, tune, adjust, settle,
+    // The sprite's size in pixels, as image:getDimensions() returns it.
+    get spriteSize() { const image = spriteImage(); return [image.width, image.height]; },
     get live() { return live; },
     get probe() { return probe; },
     get version() { return version; },

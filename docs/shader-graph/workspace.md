@@ -122,13 +122,24 @@ while selecting others. **Show card** jumps back to the previewed card.
 
 | Section | Settings |
 | --- | --- |
-| **Scene** | Sprite shape or **Custom asset…**, background, tint (`love.graphics.setColor`), blend mode, filter, screen or Canvas target. Choose transparent to view Canvas pixels. |
+| **Scene** | Sprite shape or **Custom asset…**, size, quad, background, tint (`love.graphics.setColor`), blend mode, filter, wrap, screen or Canvas target. Choose transparent to view Canvas pixels. |
 | **Display** | Isolate one channel as gray, **Signed** maps −1…1 to 0…1, **Range check** colors above 1 orange and below 0 blue, **Zoom** magnifies pixels 2× or 4×. |
 | **Time** | Play, pause, speed and elapsed seconds for the `time` uniform. |
 | **Defines** | Enable macros tested by `#ifdef`. Previews always define `TUA_PREVIEW`; use it for a preview-only stand-in for game data. |
 | **Updates** | Enable or disable **Live update**. When disabled, results are marked out of date until **Refresh now**. |
 
 These settings affect the editor preview only.
+
+**Quad** takes the x, y, width and height you would pass to
+`love.graphics.newQuad`, in image pixels, to preview one frame of a sprite
+sheet. Empty fields use the rest of the image, and **Whole** clears them.
+**Size** sets the longest side the sprite is drawn at. Use it when a shader
+reads screen coordinates or `love_ScreenSize`, or to keep the shape of a
+sprite that **Fill the preview** would stretch to a square. **Wrap** decides
+what a shader reads outside an image, as `Image:setWrap` does, and applies to
+the sprite and to `Image` inputs. VS Code cannot repeat an image whose sides
+are not powers of two when the shader also uses `dFdx`, `dFdy` or `fwidth`;
+the preview says so instead of drawing a wrong result.
 
 ### Test runtime inputs
 
