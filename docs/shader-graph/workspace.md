@@ -109,14 +109,13 @@ draw Pixel Color on it too.
 
 #### Shaders with several versions of position()
 
-Vertex previews need exactly one `position()`. If `#ifdef` blocks define it
-more than once, Shader Graph cannot tell which version your game uses, so
-those cards have no eye button. In a shader with `#ifdef VERTEX` or
-`#ifdef PIXEL` guards, any other directive except `#pragma language` (such as
-`#ifdef WOBBLE` or `#define`) hides both stages from the graph, and pixel
-previews go too.
+Vertex previews need exactly one `position()`, unguarded or inside
+`#ifdef VERTEX`. If other `#ifdef` blocks define several, Shader Graph cannot
+tell which version your game uses, so those values have no eye button. The
+Preview tab lists their lines and the reason. Pixel previews keep working.
 
-To preview both versions, keep one `position()` and switch with a value the
+An `#ifdef` inside `position()` is fine: turn the macro on under **Defines** to
+preview that branch. To switch while the game runs, keep one `position()` and switch with a value the
 game sends:
 
 ```glsl

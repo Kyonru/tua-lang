@@ -122,12 +122,16 @@ fn binary(op: &str, a: &'static str, b: &'static str) -> Option<&'static str> {
 
 // Restrict source links to straight-line statements. A declaration in a
 // different branch, a shadow or a conditional side effect needs a source edit.
+// `macros` holds the types of constant macros when other directives are
+// present. A value that uses another macro then takes the type its
+// declaration or return requires, so one macro does not hide the whole result.
 pub(super) fn annotate(
     nodes: &mut [GraphNode],
     children: &[Vec<usize>],
     owners: &[Option<usize>],
     source: &str,
     varying_types: &BTreeMap<usize, &'static str>,
+    macros: Option<&BTreeMap<&str, &'static str>>,
 ) {
     let text = |n: &GraphNode| &source[n.bytes.clone()];
     let mut locals = BTreeMap::new();
@@ -201,6 +205,7 @@ pub(super) fn annotate(
         let args = &children[i];
         let inferred = match n.kind {
             _ if n.numeric || n.kind == "bool_literal" => wires::scalar(token),
+            "identifier" if n.macro_invocation => macros.and_then(|m| m.get(token).copied()),
             "identifier" if nodes[parent].kind != "function_call" => {
                 if let Some((call, port)) = n.result_source {
                     binding = Some(call);
@@ -282,7 +287,16 @@ pub(super) fn annotate(
             }
             _ => None,
         };
-        let Some(ty) = inferred else { continue };
+        let required = || match (nodes[parent].kind, children[parent].as_slice()) {
+            ("return_statement", [value]) if *value == i => f.output.as_deref().and_then(ty),
+            ("declarator", [declared, _, value]) if *value == i => {
+                ty(text(&nodes[*declared]).trim_start_matches("const ").trim())
+            }
+            _ => None,
+        };
+        let Some(ty) = inferred.or_else(|| macros.and_then(|_| required())) else {
+            continue;
+        };
         let parent_kind = nodes[parent].kind;
         let boundary = parent_kind == "return_statement" && stage(f) != "helper" && ty == "vec4";
         let input = match parent_kind {

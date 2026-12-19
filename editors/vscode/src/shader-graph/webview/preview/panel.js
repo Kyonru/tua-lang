@@ -66,6 +66,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   canvas.setAttribute("role", "img");
   const status = make("p", "", "preview-status");
   status.setAttribute("role", "status");
+  // Stages the shader defines where previews cannot read them.
+  const hiddenNote = make("p", "", "preview-hint preview-hidden");
+  hiddenNote.hidden = true;
   const disclaimer = make("small", "Preview · not the running game", "preview-disclaimer");
 
   // Project images: the custom sprite and Image inputs.
@@ -275,7 +278,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, stage, status, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, stage, status, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -455,8 +458,18 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     }
   }
 
+  function renderHidden() {
+    const hidden = previews.probe?.hidden || [];
+    const reasons = new Map();
+    for (const { node, reason } of hidden) reasons.set(reason, [...reasons.get(reason) || [], lineOf(node)]);
+    hiddenNote.textContent = [...reasons].map(([reason, lines]) =>
+      (lines.length > 1 ? "Lines " : "Line ") + lines.join(", ") + ": " + reason).join(" ");
+    hiddenNote.hidden = !hidden.length;
+  }
+
   function update() {
     renderSite();
+    renderHidden();
     title.textContent = target.label;
     mode.textContent = pinned ? "Pinned" : "Following the selection";
     pin.textContent = pinned ? "Unpin" : "Pin";
@@ -465,6 +478,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     canvas.setAttribute("aria-label", "Preview of " + target.label);
     previews.setPanel({ visible, canvas, size: SIZE, target, onStatus, onSite: renderSite, onProbe: list => {
       renderInputs(list);
+      renderHidden();
       // A new probe may add or move call sites.
       renderSite();
     },

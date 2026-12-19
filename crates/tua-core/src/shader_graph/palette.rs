@@ -71,7 +71,7 @@ fn function(signature: &str, name: &str) -> Function {
     }
 }
 
-pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
+pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool) {
     let varying_types = super::varyings::read_types(source, graph);
     let nodes = &mut graph.nodes;
     let mut children = vec![Vec::new(); nodes.len()];
@@ -85,7 +85,9 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
                 children[parent].push(i);
             }
         }
-        if node.kind == "function_definition" && (node.parent.is_none() || graph.stage_guards) {
+        if node.kind == "function_definition"
+            && node.parent.is_none_or(|p| graph.stages.contains(&p))
+        {
             owners[i] = Some(i);
         }
     }
@@ -112,10 +114,13 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
             .and_modify(|v| *v = None)
             .or_insert(Some(i));
     }
-    let safe = !graph.incomplete
-        && !graph.truncated
-        && (graph.stage_guards || wires::simple_directives(source));
-    super::ports::uniforms(nodes, &owners, source, safe);
+    let safe = !graph.incomplete && !graph.truncated && readable;
+    let macros = if graph.plain {
+        BTreeMap::new()
+    } else {
+        super::macros::constants(source)
+    };
+    super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
     for i in 0..nodes.len() {
         if let Some(def) = &mut nodes[i].function {
             def.helper = safe
@@ -126,8 +131,10 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
                     .as_deref()
                     .is_some_and(super::subgraph::value_type)
                 && def.ports.iter().all(|p| p.valid());
-            def.reusable =
-                safe && def.parameter.is_some() && definitions[def.name.as_str()] == Some(i);
+            def.reusable = safe
+                && graph.plain
+                && def.parameter.is_some()
+                && definitions[def.name.as_str()] == Some(i);
         }
         if nodes[i].kind == "function_call" && !nodes[i].macro_invocation {
             if let Some(&callee) = children[i].first() {
@@ -148,7 +155,14 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str) {
     super::recipes::identify(nodes, source);
     wires::annotate(nodes, &children, source);
     super::subgraph::results(nodes, &children, &owners, source);
-    super::sockets::annotate(nodes, &children, &owners, source, &varying_types);
+    super::sockets::annotate(
+        nodes,
+        &children,
+        &owners,
+        source,
+        &varying_types,
+        (!graph.plain).then_some(&macros),
+    );
     // Bottom-up, accept only proven scalar subtrees with at most one free
     // input. Moving a subtree must never capture a local or duplicate a call.
     for i in (0..nodes.len()).rev() {
@@ -348,7 +362,7 @@ pub(super) fn sample(
 ) -> Result<ShaderPatch, &'static str> {
     if graph.incomplete
         || graph.truncated
-        || !(graph.stage_guards || wires::simple_directives(source))
+        || !graph.plain
         || !node
             .builtin
             .as_ref()

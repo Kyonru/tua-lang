@@ -1,4 +1,5 @@
 use super::*;
+use crate::shader_graph::shader_graph;
 
 const SHADER: &str = "extern number speed;\r\nfloat signalA(float v){return sin(v) * speed;}\r\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\r\n{\r\n    float x = uv.x;\r\n    float y = uv.y;\r\n    float a = signalA(x);\r\n    // retain this note\r\n    float b = cos(y);\r\n    return vec4(a, b, 0.0, 1.0);\r\n}\r\n";
 

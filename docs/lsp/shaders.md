@@ -176,7 +176,8 @@ whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
 1, blue below 0) change the painting without recompiling, and
 `tuaProbe = -1` draws the unmodified shader unless one of them is set. `inputs`
 lists the externs and uniforms a game sends, and `refusals` explains
-requested values that cannot be previewed. Requested values inside helper
+requested values that cannot be previewed. `hidden` lists `position()`
+definitions without previews and why. Requested values inside helper
 functions get selectors with a `helper` node ID: they are captured at a call
 and shown by every `effect()` return. `sites` numbers each call from
 `effect()` to a helper, then calls from `position()` to helpers only it runs,

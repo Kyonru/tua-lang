@@ -38,7 +38,7 @@ window.addEventListener("keydown", event => {
   if (marked && event.key === "Escape") clearMark();
 }, true);
 const inspector = document.getElementById("inspector");
-const { drawInspector, make } = require("./inspector");
+const { drawInspector, make, SOURCE_WIRES } = require("./inspector");
 // The toolbar keeps the compact node count and progress. Every other message
 // is a toast at the bottom of the canvas, so reporting never moves the layout.
 const status = document.getElementById("status");
@@ -265,8 +265,12 @@ function beginWireMove({ node, title, canPosition }) {
   }
 }
 
+// Whether canvas connections can change the source. Beside directives such as
+// #define a name can mean different things, so those wires change in GLSL.
+const rewirable = () => !pending && !controls.incomplete && !controls.truncated && !controls.sourceWires;
+
 const wireDrops = wireDrop(graph, () => {
-  if (!pending && !controls.incomplete && !controls.truncated && sockets) {
+  if (rewirable() && sockets) {
     return { version: controls.documentVersion, epoch: controls.epoch, edges: displayedEdges, sockets };
   }
 }, ({ source, edge, operation, input, x, y }) => {
@@ -764,7 +768,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   selected = target;
   focusSelection.hidden = !target || canvasZoom >= 0.7;
   const previewIds = markPreviews(entries);
-  canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
+  canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending && !controls.sourceWires, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   if (!controls.incomplete && !controls.truncated) previews.sync(controls.documentVersion, previewIds);
   previewPanel.layout(controls.layout?.testSets);
@@ -828,7 +832,7 @@ function changeDraft(type, node, extra = {}, version = controls.documentVersion)
 }
 
 function validConnection(from, id, version, epoch, output) {
-  if (pending || controls.incomplete || controls.truncated || controls.documentVersion !== version
+  if (!rewirable() || controls.documentVersion !== version
       || (epoch !== undefined && epoch !== controls.epoch)) return false;
   return compatible(sockets.outputs.get(from + ":" + (output || "out")), sockets.inputs.get(id));
 }
@@ -893,7 +897,8 @@ function transfers(output) {
 }
 
 function portMenu(owner, direction, id, title, anchor) {
-  if (pending || controls.incomplete || controls.truncated) return;
+  if (controls.sourceWires) return report(SOURCE_WIRES);
+  if (!rewirable()) return;
   const { documentVersion, epoch } = controls;
   if (marked && direction === "input") {
     const { owner, port, version, epoch } = marked;

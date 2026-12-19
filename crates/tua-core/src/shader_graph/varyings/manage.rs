@@ -43,15 +43,11 @@ const EXACT: &str =
     "Enter a float literal, a constructor or a visible name of exactly the varying type.";
 
 fn owned<'a>(
-    source: &str,
     graph: &ShaderGraph,
     rows: &'a [Varying],
     name: &str,
 ) -> Result<(&'a Varying, &'static str), &'static str> {
-    if graph.incomplete
-        || graph.truncated
-        || (!graph.stage_guards && !wires::simple_directives(source))
-    {
+    if graph.incomplete || graph.truncated || !graph.plain {
         return Err(UNCERTAIN);
     }
     let row = rows
@@ -382,7 +378,7 @@ pub fn manage_varying(
     let rows = varyings(source, graph);
     match edit {
         VaryingEdit::Rename { varying, name } => {
-            let (row, ty) = owned(source, graph, &rows, varying)?;
+            let (row, ty) = owned(graph, &rows, varying)?;
             if name == varying {
                 return Err("Choose a different varying name.");
             }
@@ -401,7 +397,7 @@ pub fn manage_varying(
             Ok((apply_edits(source, edits)?, changes))
         }
         VaryingEdit::ChangeProducer { varying, from } => {
-            let (row, ty) = owned(source, graph, &rows, varying)?;
+            let (row, ty) = owned(graph, &rows, varying)?;
             if row.route.is_none() || row.writes.len() != 1 {
                 return Err(UNCERTAIN);
             }
@@ -441,7 +437,7 @@ pub fn manage_varying(
             read,
             text,
         } => {
-            let (row, ty) = owned(source, graph, &rows, varying)?;
+            let (row, ty) = owned(graph, &rows, varying)?;
             let replacement = text.trim();
             if replacement.is_empty()
                 || replacement.contains(';')
@@ -493,7 +489,7 @@ pub fn manage_varying(
             ))
         }
         VaryingEdit::Reuse { varying, input } => {
-            let (row, ty) = owned(source, graph, &rows, varying)?;
+            let (row, ty) = owned(graph, &rows, varying)?;
             if row.route.is_none() || row.writes.len() != 1 {
                 return Err(UNCERTAIN);
             }
@@ -526,7 +522,7 @@ pub fn manage_varying(
             ))
         }
         VaryingEdit::Remove { varying } => {
-            let (row, ty) = owned(source, graph, &rows, varying)?;
+            let (row, ty) = owned(graph, &rows, varying)?;
             if !row.reads.is_empty() {
                 return Err(STILL_READ);
             }

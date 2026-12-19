@@ -1,6 +1,6 @@
 //! A helper is an ordinary top-level GLSL definition. Node indices and
 //! result bindings only have meaning within the current syntax projection.
-use super::{controls, shader_graph, wires, Function, GraphNode, ShaderGraph, ShaderPatch};
+use super::{controls, edit_graph, wires, Function, GraphNode, ShaderGraph, ShaderPatch};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -440,7 +440,7 @@ pub(super) fn edit(
     };
     let mut updated = source.to_string();
     updated.replace_range(patch.bytes.clone(), &patch.new_text);
-    let after = shader_graph(&updated, None)?;
+    let after = edit_graph(&updated, None)?;
     let next = Context::new(&updated, &after)?;
     next.verify_edit(edit)?;
     if matches!(edit.kind.as_str(), "interface" | "instance") {

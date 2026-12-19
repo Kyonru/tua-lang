@@ -92,11 +92,12 @@ pub(super) fn uniforms(
     nodes: &mut [GraphNode],
     owners: &[Option<usize>],
     source: &str,
+    stages: &[usize],
     safe: bool,
 ) {
     let mut symbols = BTreeMap::new();
     for (i, node) in nodes.iter_mut().enumerate() {
-        if node.kind != "declaration" || node.parent.is_some() {
+        if node.kind != "declaration" || node.parent.is_some_and(|p| !stages.contains(&p)) {
             continue;
         }
         let declaration = &source[node.bytes.clone()];

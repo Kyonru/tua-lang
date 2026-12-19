@@ -320,7 +320,10 @@ fn example_probes_compile_as_gles_units() {
     fs::create_dir_all(&dir).unwrap();
     let mut failures = Vec::new();
     let mut captured = 0;
-    for (name, source) in fixtures().into_iter().chain([("shared", SHARED)]) {
+    for (name, source) in fixtures()
+        .into_iter()
+        .chain([("shared", SHARED), ("directives", DIRECTIVES)])
+    {
         let graph = shader_graph(source, None).unwrap();
         // Every effect() value at once, then every node, helpers included.
         let ids: Vec<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
@@ -968,5 +971,73 @@ end
         report.contains("TUNED readback passed"),
         "{report}{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+const DIRECTIVES: &str = "#define PI 3.14159\n#define HALF (0.5)\n#define BUMP(v) (v += 0.5)\n\n#ifdef VERTEX\nextern number amount;\nfloat grow(float x)\n{\n    float more = x * HALF + amount;\n    return more;\n}\n\nvec4 position(mat4 transform, vec4 pos)\n{\n    float bend = grow(VertexTexCoord.y);\n#ifdef WOBBLE\n    pos.x += bend;\n#endif\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float wave = uv.x * HALF;\n    float up = wave;\n    float bumped = BUMP(up);\n    return vec4(wave, PI * 0.1, bumped, 1.0) * color;\n}\n#endif\n";
+
+#[test]
+fn other_directives_keep_previews_in_both_stages() {
+    let graph = shader_graph(DIRECTIVES, None).unwrap();
+    let probe = probe(DIRECTIVES, &graph, &all_nodes(&graph)).unwrap();
+    assert!(probe.hidden.is_empty());
+    for (label, stage) in [
+        ("uv.x * HALF", "pixel"),
+        ("PI * 0.1", "pixel"),
+        ("x * HALF + amount", "vertex"),
+        ("float bend = grow(VertexTexCoord.y);", "vertex"),
+        // It exists only in the vertex stage, so it is read there.
+        ("extern number amount;", "vertex"),
+    ] {
+        let shown =
+            selector(&graph, &probe, DIRECTIVES, label).unwrap_or_else(|| panic!("{label}"));
+        assert_eq!(shown.stage, stage, "{label}");
+    }
+    let names: Vec<_> = probe.inputs.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["amount"]);
+    // Evaluating this macro twice would change the shader.
+    let bump = graph
+        .nodes
+        .iter()
+        .position(|n| &DIRECTIVES[n.bytes.clone()] == "BUMP(up)")
+        .unwrap();
+    let refusal = probe.refusals.iter().find(|r| r.node == bump).unwrap();
+    assert_eq!(refusal.reason, SIDE_EFFECTS);
+    assert_eq!(probe.source.lines().count(), DIRECTIVES.lines().count());
+}
+
+#[test]
+fn conditional_entry_functions_explain_why() {
+    let two = STAGE_LINK
+        .replace("vec4 position", "#ifdef WOBBLE\nvec4 position")
+        .replacen("}\n#endif", "}\n#endif\n#endif", 1);
+    let graph = shader_graph(&two, None).unwrap();
+    let probed = probe(&two, &graph, &all_nodes(&graph)).unwrap();
+    // Pixel values still preview.
+    assert!(selector(&graph, &probed, &two, "vec2 band = uv;").is_some());
+    let [hidden] = probed.hidden.as_slice() else {
+        panic!("one hidden position()");
+    };
+    assert_eq!(hidden.reason, CONDITIONAL_POSITION);
+    assert!(two[graph.nodes[hidden.node].bytes.clone()].starts_with("vec4 position"));
+    let effect = STAGE_LINK.replace("#ifdef PIXEL", "#ifdef GLOW");
+    let graph = shader_graph(&effect, None).unwrap();
+    assert_eq!(
+        probe(&effect, &graph, &ProbeOptions::default()).err(),
+        Some(CONDITIONAL_EFFECT)
+    );
+}
+
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn probes_beside_other_directives_paint_in_love() {
+    let (u, v) = (4.5_f64 / 16.0, 12.5_f64 / 16.0);
+    assert_captures_in_love(
+        DIRECTIVES,
+        &[
+            ("uv.x * HALF", -1, u * 0.5),
+            ("PI * 0.1", -1, 0.314159),
+            ("float more = x * HALF + amount;", -1, v * 0.5),
+        ],
     );
 }

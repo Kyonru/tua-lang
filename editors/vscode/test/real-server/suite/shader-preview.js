@@ -1052,6 +1052,36 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await click("#preview-tab");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
+      // Other directives beside the stage guards keep the graph and previews.
+      const directives = "#define PI 3.14159\n#define SAT(v) clamp(v, 0.0, 1.0)\n\n#ifdef VERTEX\nvec4 position(mat4 transform, vec4 pos)\n{\n"
+        + "    float lift = VertexTexCoord.y * PI;\n#ifdef WOBBLE\n    pos.x += 20.0;\n#endif\n    return transform * pos;\n}\n#endif\n\n"
+        + "#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    vec3 tint = SAT(vec3(uv.x * PI, uv.y, 0.5));\n    return vec4(tint, 1.0) * color;\n}\n#endif\n";
+      await replace(doc, doc.getText(), directives);
+      for (const card of ['[data-boundary="pixel"]', '[data-boundary="vertex"]', '[data-label="VertexTexCoord.y * PI"]', '[data-label="uv.x * PI"]']) {
+        await waitFor(() => has(".node" + card + " .preview-toggle"), card + " offers a preview beside #define");
+      }
+      await click('.node[data-boundary="pixel"] strong');
+      await matchLove("Pixel Color beside #define and #ifdef", directives, {}, false, {});
+      await screenshot("directives");
+      // Wires are shown but change only in GLSL.
+      assert(await has(".react-flow__edge"), "wires are drawn");
+      assert(!await has(".react-flow__handle.target.connectable"), "inputs accept no canvas connection");
+      await click("#inspect-tab");
+      assert.match(await run('return document.querySelector(".inspect-source-wires").textContent'), /connections in GLSL/);
+      await click("#preview-tab");
+      assert(await run('return document.querySelector(".preview-hidden").hidden'), "nothing is hidden");
+      // A second position() cannot be read. Pixel previews stay, with a reason.
+      const version = shift => "vec4 position(mat4 transform, vec4 pos)\n{\n    pos.x += " + shift + ";\n    return transform * pos;\n}\n";
+      const wobbles = "#ifdef VERTEX\n#ifdef WOBBLE\n" + version("20.0") + "#else\n" + version("0.0") + "#endif\n#endif\n\n"
+        + "#define PI 3.14159\n" + directives.slice(directives.indexOf("#define SAT"), directives.indexOf("#ifdef VERTEX"))
+        + directives.slice(directives.indexOf("#ifdef PIXEL"));
+      await replace(doc, doc.getText(), wobbles);
+      await waitFor(() => run('return /^Lines 3, 9: position\\(\\) is inside a conditional block/.test(document.querySelector(".preview-hidden").textContent)'), "the Preview tab names the unread position()");
+      await matchLove("Pixel Color beside a conditional position()", wobbles, {}, false, {});
+      assert.equal(doc.getText(), wobbles);
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_DIRECTIVES passed both stages beside #define and #ifdef, read-only wires, and the reason for an unread position()");
       console.log("SHADER_PREVIEW_VERTEX passed position() values and shapes against a LÖVE Mesh, 4 corners, and both ends of a stage wire");
       console.log("SHADER_PREVIEW_HELPERS passed helper capture at chosen calls, helpers shared by both stages, and opening a helper from a call");
     } else {

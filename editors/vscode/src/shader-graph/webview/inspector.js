@@ -523,6 +523,8 @@ function wiring(entry, actions) {
   return group;
 }
 
+const SOURCE_WIRES = "Change this shader's connections in GLSL. It uses directives such as #define or #if, which can change what a name means. Numbers and previews still work here.";
+
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
   if (!entry) {
@@ -533,7 +535,8 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (body.dataset.node !== node.id) body.scrollTop = 0;
   body.dataset.node = node.id;
   const items = [selection(entry, actions, pending)];
-  const canConnect = !pending && !controls.incomplete && !controls.truncated;
+  const canRead = !pending && !controls.incomplete && !controls.truncated;
+  const canConnect = canRead && !controls.sourceWires;
   // A selection reply or another split's layout change can arrive while
   // typing. Keep the fields and their caret only for the same revision.
   const active = document.activeElement;
@@ -608,7 +611,7 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (node.uniform && node.control) source.append(button("Open Controls", () => actions.parameters.show(true)));
   if (!pending && node.macroInvocation) source.append(button("Check Inline Macro", () => actions.send("inlineMacro")));
   items.push(source);
-  if (canConnect && node.numeric && node.expressionInput) {
+  if (canRead && node.numeric && node.expressionInput) {
     const choices = make("select");
     choices.setAttribute("aria-label", "Numeric input source");
     for (const other of controls.nodes) {
@@ -624,10 +627,12 @@ function drawInspector(entry, controls, draft, pending, actions) {
   if (canConnect) {
     const ports = connections(entry, actions);
     if (ports) items.push(ports);
+  } else if (canRead) {
+    items.push(make("p", SOURCE_WIRES, "inspect-source-wires"));
   }
   appendWiring();
   if (!pending && controls.canSaveLayout && node.key) items.push(layoutSection(node, controls, actions.send));
   mount();
 }
 
-module.exports = { drawInspector, make };
+module.exports = { drawInspector, make, SOURCE_WIRES };

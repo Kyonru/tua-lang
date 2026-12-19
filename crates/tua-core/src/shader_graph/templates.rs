@@ -2,8 +2,9 @@
 //! The picker, sample wrapper and draft planner share the same signatures.
 use super::{
     catalog::{self, Operation, Port},
+    edit_graph,
     recipes::Definitions,
-    shader_graph, wires, ShaderGraph, ShaderGraphProject, ShaderPatch,
+    wires, ShaderGraph, ShaderGraphProject, ShaderPatch,
 };
 use serde::Serialize;
 use std::{collections::BTreeSet, sync::LazyLock};
@@ -191,7 +192,8 @@ fn template(
         source: String::new(),
     };
     let graph = ShaderGraph {
-        stage_guards: false,
+        stages: Vec::new(),
+        plain: true,
         nodes: vec![],
         incomplete: false,
         truncated: false,
@@ -230,7 +232,7 @@ pub(super) fn edit(
     if mode == "replacePreset" {
         return wires::checked_patch(source, 0..source.len(), eol(&item.source));
     }
-    let graph = shader_graph(source, project)?;
+    let graph = edit_graph(source, project)?;
     if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
         return Err("Choose a complete shader without conditional directives.");
     }

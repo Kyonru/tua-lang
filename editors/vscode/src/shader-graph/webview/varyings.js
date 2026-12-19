@@ -75,7 +75,7 @@ function varyingCard(row, graph, send, { manage, follow, previewWire, highlightR
         + " (not recomputed per pixel)",
       "stage-wire-badge"));
   }
-  const owned = ownedVarying(row);
+  const owned = !graph.sourceWires && ownedVarying(row);
   for (const [key, label] of groups) {
     if (!row[key].length && (row.engine || key === "unresolved")) continue;
     const line = make("div", undefined, "varying-sites");

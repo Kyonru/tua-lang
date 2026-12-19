@@ -27,8 +27,15 @@ mesh for vertex effects that deform a sprite.
 
 A top-level `#ifdef VERTEX` around `position` or `#ifdef PIXEL` around
 `effect` exposes the same typed calculations as an unguarded entry.
+The block can also hold that stage's helpers and externs.
 Open **Syntax** to see the original directives. Nested configurations,
 alternate branches and mismatched guards stay available as source blocks.
+
+Other directives, such as `#define PI 3.14159` or an `#ifdef` inside a
+function, keep both stages, their wires and previews visible. They can change
+what a name means, so the canvas does not rewire such a shader: change its
+connections in GLSL. Number fields and color pickers still work. Shaders with
+`#include`, or that redefine a stage or type name, show source blocks instead.
 [Keep one `position()`](workspace.md#shaders-with-several-versions-of-position)
 to preview its values.
 

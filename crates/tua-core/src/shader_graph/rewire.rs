@@ -1,5 +1,5 @@
 //! Edits on a typed socket must survive a second projection before they leave core.
-use super::{catalog::Operation, operations, shader_graph, GraphNode, ShaderGraph, ShaderPatch};
+use super::{catalog::Operation, edit_graph, operations, GraphNode, ShaderGraph, ShaderPatch};
 
 /// Only single-token substitutions. Distinguish infix precedence classes
 /// so a replacement cannot absorb a neighbouring expression.
@@ -87,7 +87,7 @@ pub(super) fn replace(
     };
     let mut proposed = source.to_owned();
     proposed.replace_range(bytes.clone(), token);
-    let next = shader_graph(&proposed, None)?;
+    let next = edit_graph(&proposed, None)?;
     if next.incomplete
         || next.truncated
         || graph.nodes.len() != next.nodes.len()
@@ -170,7 +170,7 @@ pub(super) fn swap(
     );
     let mut proposed = source.to_owned();
     proposed.replace_range(bytes.clone(), &new_text);
-    let next = shader_graph(&proposed, None)?;
+    let next = edit_graph(&proposed, None)?;
     if next.incomplete
         || next.truncated
         || !next.nodes.get(index).is_some_and(|n| {
@@ -193,7 +193,7 @@ pub(super) fn swap(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::shader_graph::shader_graph;
     use crate::shader_graph::{shader_graph_edit, GraphAction};
 
     fn edit(source: &str, text: &str, action: GraphAction<'_>) -> Result<String, &'static str> {

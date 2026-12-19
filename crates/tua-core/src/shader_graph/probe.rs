@@ -65,6 +65,8 @@ pub const CUSTOM_EFFECT: &str =
     "Previews of void effect() and multiple canvases are not supported yet.";
 pub const AMBIGUOUS: &str =
     "This shader defines effect() more than once. Choose one configuration in GLSL.";
+pub const CONDITIONAL_EFFECT: &str = "effect() is inside a conditional block that previews cannot read. Keep one effect(), unguarded or inside #ifdef PIXEL.";
+pub const CONDITIONAL_POSITION: &str = "position() is inside a conditional block that previews cannot read. Keep one position(), unguarded or inside #ifdef VERTEX.";
 pub const INCOMPLETE: &str = "Finish the GLSL to preview it.";
 pub const RESERVED: &str = "Names starting with tuaProbe are reserved for previews.";
 pub const SIDE_EFFECTS: &str =
@@ -103,6 +105,8 @@ pub struct Probe {
     pub vertex: String,
     pub selectors: Vec<Selector>,
     pub refusals: Vec<Refusal>,
+    /// position() definitions that have no previews, and why.
+    pub hidden: Vec<Refusal>,
     pub inputs: Vec<RuntimeInput>,
     /// Calls to helpers, numbered for `tuaProbeSite`.
     pub sites: Vec<Site>,
@@ -214,7 +218,11 @@ pub fn probe(
         .collect();
     let [effect] = effects.as_slice() else {
         return Err(if effects.is_empty() {
-            NO_PIXEL
+            if (0..nodes.len()).any(|i| wires::entry(source, graph, i) == Some("effect")) {
+                CONDITIONAL_EFFECT
+            } else {
+                NO_PIXEL
+            }
         } else {
             AMBIGUOUS
         });
@@ -299,6 +307,19 @@ pub fn probe(
         [position] => Some(*position),
         _ => None,
     };
+    let hidden = (0..nodes.len())
+        .filter(|&i| wires::entry(source, graph, i) == Some("position"))
+        .filter_map(|node| {
+            let reason = if nodes[node].function.is_none() {
+                CONDITIONAL_POSITION
+            } else if positions.len() > 1 {
+                POSITIONS
+            } else {
+                return None;
+            };
+            Some(Refusal { node, reason })
+        })
+        .collect();
     // position() and the helpers only it runs compute values per vertex.
     // Helpers effect() also runs show their pixel calls.
     let in_effect = reached(effect);
@@ -501,21 +522,42 @@ pub fn probe(
             let Some(ty) = sockets::ty(&u.ty).filter(|t| previewable(t)) else {
                 continue;
             };
-            inputs.push(RuntimeInput {
-                node: i,
-                name: u.name.clone(),
-                ty,
-                external: u.external,
+            if !inputs
+                .iter()
+                .any(|input: &RuntimeInput| input.name == u.name)
+            {
+                inputs.push(RuntimeInput {
+                    node: i,
+                    name: u.name.clone(),
+                    ty,
+                    external: u.external,
+                });
+            }
+            // Declared inside #ifdef VERTEX, it exists only in that stage.
+            let vertex = n.parent.is_some_and(|p| {
+                text(p)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .contains("VERTEX")
             });
+            let (function, start) = match position {
+                Some(position) if vertex && others_wanted => {
+                    let body = body_of(position).unwrap();
+                    (position, nodes[body].bytes.start + 1)
+                }
+                _ if vertex => continue,
+                _ => (effect, body_start),
+            };
             if requested(i) && !parameters.contains(u.name.as_str()) {
                 add(
                     i,
-                    body_start,
+                    start,
                     ty,
                     u.name.clone(),
                     false,
                     false,
-                    effect,
+                    function,
                     &mut selectors,
                 )?;
             }
@@ -567,10 +609,17 @@ pub fn probe(
             .flat_map(|&list| children[list].iter().copied())
             .find(|&s| nodes[s].bytes.start == start)
     };
+    let mutating = if graph.plain {
+        BTreeSet::new()
+    } else {
+        super::macros::mutating(source)
+    };
     let has_side_effects = |root: usize| {
         let range = nodes[root].bytes.clone();
         nodes.iter().any(|n| {
-            matches!(n.kind, "assignment_expression" | "update_expression")
+            (matches!(n.kind, "assignment_expression" | "update_expression")
+                || n.macro_invocation
+                    && mutating.contains(super::macros::name(&source[n.bytes.clone()])))
                 && range.start <= n.bytes.start
                 && n.bytes.end <= range.end
         })
@@ -872,6 +921,7 @@ pub fn probe(
         vertex,
         selectors,
         refusals,
+        hidden,
         inputs,
         sites,
         literals,

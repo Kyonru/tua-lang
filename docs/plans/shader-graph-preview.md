@@ -520,9 +520,7 @@ result beside each checkbox before checking it, as in the authoring plan.
   unpainted and passed through a varying, and `effect()` paints it when
   `tuaProbeStage` is 1; `position()` still returns the authored value, so the
   mesh takes the shader's shape. Helpers only `position()` runs are captured
-  too. Several `position()` definitions get `POSITIONS` and no eye toggle;
-  other directives beside stage guards hide both stages from the graph
-  (`wires::stage_guards`), which is documented in the workspace guide. Vertex previews draw
+  too. Several `position()` definitions get `POSITIONS` and no eye toggle. Vertex previews draw
   16 × 16 cells with a margin; pixel values keep a sprite's 4 corners unless
   **Mesh** says otherwise. **Vertex Position** rules the mesh over the shape,
   and a selected stage wire shows dots at each vertex beside the pixel read.
@@ -532,6 +530,21 @@ result beside each checkbox before checking it, as in the authoring plan.
   `helper_probes_paint_each_call_site_in_love` (stock LÖVE) and
   `SHADER_PREVIEW_VERTEX` (against a stock LÖVE `Mesh`). Typing medians on the
   1,000-node fixture are unchanged.
+- [x] Keep stages, wires and previews beside other directives. One `#define`
+  used to remove every function from a guarded shader. `shader_graph` now
+  resolves types for display beside any directive except `#include` and
+  redefined stage or type names; `edit_graph` keeps the strict rule, so no
+  connection edit became possible. Constant macros such as `PI` have a type,
+  and a value using another macro takes the type its declaration or return
+  requires. Values whose macro assigns are refused. The Preview tab names each
+  `position()` it cannot read. Verified by
+  `other_directives_keep_stages_and_types_readable`,
+  `other_directives_never_enable_a_connection_edit`,
+  `redefined_stages_types_and_includes_stay_unread`,
+  `other_directives_keep_previews_in_both_stages`,
+  `conditional_entry_functions_explain_why`,
+  `probes_beside_other_directives_paint_in_love` (stock LÖVE) and
+  `SHADER_PREVIEW_DIRECTIVES`.
 - [x] Add a define-set picker for user `#ifdef` blocks, and add
   `TUA_PREVIEW`. Checked macros and `TUA_PREVIEW` go into LÖVE's preamble
   before the `#line 1 1` marker, so user lines and the file are unchanged;

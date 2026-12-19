@@ -171,7 +171,7 @@ impl Context<'_> {
         if code.is_empty() || code.len() > 16384 || code.contains('#') {
             return Err("Enter a single GLSL helper of at most 16 KiB.");
         }
-        let graph = shader_graph(code, None)?;
+        let graph = edit_graph(code, None)?;
         if graph.incomplete
             || graph.truncated
             || graph.nodes.first().is_none_or(|n| {

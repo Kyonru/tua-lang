@@ -79,7 +79,12 @@ const MAX_NODES: usize = 6000;
 const MAX_DEPTH: usize = 128;
 
 pub struct ShaderGraph {
-    pub(super) stage_guards: bool,
+    /// Verified `#ifdef VERTEX` and `#ifdef PIXEL` blocks, by node index.
+    pub(super) stages: Vec<usize>,
+    /// No directives besides stage guards and `#pragma language`. Other
+    /// directives can change what a name means, so `edit_graph` leaves their
+    /// connections unresolved and rewiring needs a source edit.
+    pub plain: bool,
     pub nodes: Vec<GraphNode>,
     pub incomplete: bool,
     pub truncated: bool,
@@ -192,13 +197,33 @@ fn parse(source: &str) -> Result<Tree, &'static str> {
         .ok_or("Shader analysis was interrupted.")
 }
 
+/// The graph to show and preview. Types and wires are resolved as authored,
+/// also beside `#define` and other directives.
 pub fn shader_graph(
     source: &str,
     project: Option<&ShaderGraphProject<'_>>,
 ) -> Result<ShaderGraph, &'static str> {
+    resolve(source, project, true)
+}
+
+/// The graph to plan edits with: only connections proven for every
+/// preprocessor configuration. Node ids match `shader_graph`.
+pub fn edit_graph(
+    source: &str,
+    project: Option<&ShaderGraphProject<'_>>,
+) -> Result<ShaderGraph, &'static str> {
+    resolve(source, project, false)
+}
+
+fn resolve(
+    source: &str,
+    project: Option<&ShaderGraphProject<'_>>,
+    show: bool,
+) -> Result<ShaderGraph, &'static str> {
     let tree = parse(source)?;
     let mut graph = ShaderGraph {
-        stage_guards: false,
+        stages: Vec::new(),
+        plain: false,
         nodes: Vec::new(),
         incomplete: tree.root_node().has_error(),
         truncated: false,
@@ -219,8 +244,13 @@ pub fn shader_graph(
             0,
         );
     }
-    graph.stage_guards = wires::stage_guards(source, &graph);
-    palette::annotate(&mut graph, source);
+    let guarded = wires::stage_guards(source, &graph);
+    graph.plain = guarded || wires::simple_directives(source);
+    let readable = graph.plain || show && macros::readable(source);
+    if guarded || show && readable {
+        graph.stages = wires::stages(source, &graph);
+    }
+    palette::annotate(&mut graph, source, readable);
     Ok(graph)
 }
 
@@ -338,7 +368,7 @@ pub fn shader_graph_edit(
     if let GraphAction::Template { mode, key } = action {
         return templates::edit(source, id, mode, key, project);
     }
-    let graph = shader_graph(source, project)?;
+    let graph = edit_graph(source, project)?;
     if let GraphAction::Subgraph(edit) = action {
         return subgraph::edit(source, &graph, id, edit);
     }
@@ -548,6 +578,89 @@ mod tests {
                 .eq(updated.nodes.iter().map(|n| n.parent)));
         }
         assert!(!edit("sin(gain)", GraphAction::Replace("gain")).preserve_slots);
+    }
+
+    const TUNED: &str = "#define PI 3.14159\n#define SAT(v) clamp(v, 0.0, 1.0)\n\n#ifdef VERTEX // bend\nextern number amount;\nfloat grow(float x)\n{\n    return x * amount;\n}\n\nvec4 position(mat4 transform, vec4 pos)\n{\n    pos.x += grow(pos.y);\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float wave = uv.x * PI;\n    vec3 tint = SAT(vec3(wave));\n#ifdef GLOW\n    tint += 0.1;\n#endif\n    return vec4(tint, 1.0) * color;\n}\n#endif\n";
+
+    #[test]
+    fn other_directives_keep_stages_and_types_readable() {
+        let graph = shader_graph(TUNED).unwrap();
+        assert!(!graph.plain && graph.stages.len() == 2);
+        let names: Vec<_> = graph
+            .nodes
+            .iter()
+            .filter_map(|n| n.function.as_ref().map(|f| f.name.as_str()))
+            .collect();
+        assert_eq!(names, ["grow", "position", "effect"]);
+        let ty = |label: &str| {
+            let node = graph
+                .nodes
+                .iter()
+                .find(|n| &TUNED[n.bytes.clone()] == label && n.kind != "type")
+                .unwrap_or_else(|| panic!("{label}"));
+            node.socket.map(|s| (s.ty, s.stage))
+        };
+        assert_eq!(ty("uv.x * PI"), Some(("float", "pixel")));
+        // A function macro takes the type its declaration requires.
+        assert_eq!(ty("SAT(vec3(wave))"), Some(("vec3", "pixel")));
+        assert_eq!(ty("vec4(tint, 1.0) * color"), Some(("vec4", "pixel")));
+        assert_eq!(ty("transform * pos"), Some(("vec4", "vertex")));
+        // The conditional assignment means a later read is not the initializer.
+        let read = graph
+            .nodes
+            .iter()
+            .rfind(|n| &TUNED[n.bytes.clone()] == "tint" && n.socket.is_some())
+            .unwrap();
+        assert_eq!(read.socket.unwrap().flow, None);
+    }
+
+    #[test]
+    fn redefined_stages_types_and_includes_stay_unread() {
+        for line in [
+            "#define VERTEX",
+            "#undef PIXEL",
+            "#define vec4 half4",
+            "#include \"a.glsl\"",
+        ] {
+            let source = format!("{line}\n{TUNED}");
+            let graph = shader_graph(&source).unwrap();
+            assert!(graph.stages.is_empty(), "{line}");
+            assert!(graph.nodes.iter().all(|n| n.socket.is_none()), "{line}");
+        }
+    }
+
+    #[test]
+    fn other_directives_never_enable_a_connection_edit() {
+        let shown = shader_graph(TUNED).unwrap();
+        let planned = super::edit_graph(TUNED, None).unwrap();
+        // Same nodes, so ids from the canvas address the same source.
+        assert!(shown
+            .nodes
+            .iter()
+            .map(|n| (&n.id, &n.bytes))
+            .eq(planned.nodes.iter().map(|n| (&n.id, &n.bytes))));
+        assert!(planned.nodes.iter().all(|n| n.socket.is_none()));
+        let edit = |id: &str, action| shader_graph_edit(TUNED, id, action);
+        for node in &shown.nodes {
+            for other in shown.nodes.iter().filter(|n| n.socket.is_some()).take(12) {
+                assert!(edit(&node.id, GraphAction::Link(&other.id)).is_err());
+                assert!(edit(&node.id, GraphAction::MoveWire(&other.id)).is_err());
+            }
+            let ids = [node.id.clone()];
+            assert!(shader_graph_edit(TUNED, &node.id, GraphAction::Remove(&ids)).is_err());
+            assert!(edit(&node.id, GraphAction::Disconnect).is_err());
+            assert!(edit(&node.id, GraphAction::SwapInputs).is_err());
+            assert!(edit(&node.id, GraphAction::RenameResult("other")).is_err());
+            assert!(edit(&node.id, GraphAction::Extract("part")).is_err());
+        }
+        // Editing a number still works.
+        let number = shown
+            .nodes
+            .iter()
+            .find(|n| n.numeric && &TUNED[n.bytes.clone()] == "0.1")
+            .unwrap();
+        let patch = edit(&number.id, GraphAction::Replace("0.2")).unwrap();
+        assert_eq!(apply(TUNED, patch), TUNED.replace("0.1", "0.2"));
     }
 
     #[test]

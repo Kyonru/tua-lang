@@ -404,7 +404,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   }
 
   function choices(item, id, state = getState()) {
-    if (state.pending || state.incomplete || state.truncated || item.version !== state.documentVersion
+    if (state.pending || state.incomplete || state.truncated || state.sourceWires || item.version !== state.documentVersion
         || item.epoch !== state.epoch || item.scope !== state.scope) return [];
     return inputChoices(item.source, state.sockets?.inputs.get(id));
   }

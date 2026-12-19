@@ -137,6 +137,62 @@ pub(super) fn stage_guards(source: &str, graph: &ShaderGraph) -> bool {
     found
 }
 
+/// The top-level `#ifdef VERTEX` and `#ifdef PIXEL` blocks whose functions
+/// belong to that stage. Other directives may surround or share the block, but
+/// an alternate branch or the other stage's entry makes it ambiguous.
+pub(super) fn stages(source: &str, graph: &ShaderGraph) -> Vec<usize> {
+    if graph.incomplete || graph.truncated {
+        return Vec::new();
+    }
+    let nodes = &graph.nodes;
+    let text = |i: usize| &source[nodes[i].bytes.clone()];
+    nodes
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| {
+            if n.kind != "preproc_ifdef" || n.parent.is_some() || !text(*i).ends_with("#endif") {
+                return false;
+            }
+            let head = text(*i).lines().next().unwrap_or_default();
+            let mut words = head.trim_start_matches(['#', ' ', '\t']).split_whitespace();
+            let other = match (words.next(), words.next(), words.next()) {
+                (Some("ifdef"), Some(stage), rest)
+                    if rest.is_none_or(|w| w.starts_with("//") || w.starts_with("/*")) =>
+                {
+                    match stage {
+                        "VERTEX" => "effect",
+                        "PIXEL" => "position",
+                        _ => return false,
+                    }
+                }
+                _ => return false,
+            };
+            !nodes.iter().enumerate().any(|(j, child)| {
+                child.parent == Some(*i)
+                    && (child.kind.starts_with("preproc_el")
+                        || entry(source, graph, j) == Some(other))
+            })
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The declared name of a function definition, recognized or not.
+pub(super) fn entry<'a>(source: &'a str, graph: &ShaderGraph, function: usize) -> Option<&'a str> {
+    let child = |parent: usize, kind: &str| {
+        graph.nodes[parent + 1..]
+            .iter()
+            .take_while(|n| n.bytes.start < graph.nodes[parent].bytes.end)
+            .position(|n| n.parent == Some(parent) && n.kind == kind)
+            .map(|i| parent + 1 + i)
+    };
+    if graph.nodes[function].kind != "function_definition" {
+        return None;
+    }
+    let name = child(child(function, "function_declarator")?, "identifier")?;
+    Some(&source[graph.nodes[name].bytes.clone()])
+}
+
 pub(super) fn annotate(nodes: &mut [GraphNode], children: &[Vec<usize>], source: &str) {
     let mut constants = BTreeMap::new();
     for index in 0..nodes.len() {

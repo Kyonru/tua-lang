@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 use glsl_lang_pp::processor::{
     event::Event,
@@ -25,10 +28,103 @@ fn directives(source: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-fn name(text: &str) -> &str {
+pub(super) fn name(text: &str) -> &str {
     text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .next()
         .unwrap_or_default()
+}
+
+/// Whether types can be read from the source beside its directives. An include
+/// can define anything, and redefining a stage or a type changes the syntax.
+pub(super) fn readable(source: &str) -> bool {
+    !directives(source).any(|(directive, text)| match directive {
+        "include" => true,
+        "define" | "undef" => {
+            matches!(
+                name(text),
+                "VERTEX"
+                    | "PIXEL"
+                    | "effect"
+                    | "position"
+                    | "varying"
+                    | "extern"
+                    | "uniform"
+                    | "return"
+                    | "const"
+                    | "in"
+                    | "out"
+                    | "inout"
+                    | "if"
+                    | "else"
+                    | "for"
+                    | "while"
+            ) || super::sockets::ty(name(text)).is_some()
+        }
+        _ => false,
+    })
+}
+
+/// Types of macros that always stand for one numeric literal, such as PI.
+pub(super) fn constants(source: &str) -> BTreeMap<&str, &'static str> {
+    let mut types = BTreeMap::new();
+    for (directive, text) in directives(source) {
+        if directive != "define" {
+            continue;
+        }
+        let name = name(text);
+        let body = text[name.len()..].split("//").next().unwrap_or_default();
+        let body = body.split("/*").next().unwrap_or_default().trim();
+        let value = body
+            .strip_prefix('(')
+            .and_then(|v| v.strip_suffix(')'))
+            .unwrap_or(body)
+            .trim();
+        let digits = value.strip_suffix(['f', 'F', 'u', 'U']).unwrap_or(value);
+        let ty = digits
+            .ends_with(|c: char| c.is_ascii_digit() || c == '.')
+            .then(|| digits.parse::<f64>().ok())
+            .flatten()
+            .and_then(|_| super::wires::scalar(value));
+        types
+            .entry(name)
+            .and_modify(|known| {
+                if *known != ty {
+                    *known = None;
+                }
+            })
+            .or_insert(ty);
+    }
+    types
+        .into_iter()
+        .filter_map(|(name, ty)| Some((name, ty?)))
+        .collect()
+}
+
+/// Macros whose expansion assigns a value, directly or through another macro.
+pub(super) fn mutating(source: &str) -> BTreeSet<String> {
+    let joined = source.replace("\\\r\n", " ").replace("\\\n", " ");
+    let bodies: Vec<(&str, &str)> = directives(&joined)
+        .filter(|(directive, _)| *directive == "define")
+        .map(|(_, text)| (name(text), &text[name(text).len()..]))
+        .collect();
+    let assigns = |body: &str| {
+        let plain = ["==", "<=", ">=", "!="]
+            .iter()
+            .fold(body.to_owned(), |text, op| text.replace(op, " "));
+        plain.contains('=') || plain.contains("++") || plain.contains("--")
+    };
+    let mut found = BTreeSet::new();
+    loop {
+        let before = found.len();
+        for (name, body) in &bodies {
+            if assigns(body) || words(body).any(|word| found.contains(word)) {
+                found.insert((*name).to_owned());
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
 }
 
 pub(super) fn authored_definitions(source: &str) -> BTreeSet<&str> {

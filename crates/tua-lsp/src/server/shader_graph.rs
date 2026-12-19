@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use serde_json::{json, Value};
 use tua_core::shader_graph::{
-    operations, shader_graph, shader_graph_edit, GraphAction, ShaderGraphProject,
+    edit_graph, operations, shader_graph, shader_graph_edit, GraphAction, ShaderGraphProject,
 };
 
 use super::protocol::{error_response, response};
@@ -195,7 +195,7 @@ impl LspServer {
             };
             let mut changes = None;
             let proposal = if text("action") == Some("passVarying") {
-                shader_graph(source, project.as_ref()).and_then(|graph| {
+                edit_graph(source, project.as_ref()).and_then(|graph| {
                     let (patch, preview) = tua_core::shader_graph::pass_varying(
                         source,
                         &graph,
@@ -210,14 +210,14 @@ impl LspServer {
                 let Ok(request) = serde_json::from_value(params["varying"].clone()) else {
                     return error_response(id, -32602, "Expected a typed varying edit.".into());
                 };
-                shader_graph(source, project.as_ref()).and_then(|graph| {
+                edit_graph(source, project.as_ref()).and_then(|graph| {
                     let (patch, preview) =
                         tua_core::shader_graph::manage_varying(source, &graph, &request)?;
                     changes = Some(preview);
                     Ok(patch)
                 })
             } else if text("action") == Some("addVertexStage") {
-                shader_graph(source, project.as_ref()).and_then(|graph| {
+                edit_graph(source, project.as_ref()).and_then(|graph| {
                     let (patch, preview) =
                         tua_core::shader_graph::add_vertex_stage(source, &graph)?;
                     changes = Some(preview);
@@ -315,6 +315,9 @@ impl LspServer {
                     "refusals": probe.refusals.iter().map(|r| json!({
                         "node": node(r.node), "reason": r.reason,
                     })).collect::<Vec<_>>(),
+                    "hidden": probe.hidden.iter().map(|r| json!({
+                        "node": node(r.node), "reason": r.reason,
+                    })).collect::<Vec<_>>(),
                     "inputs": probe.inputs.iter().map(|input| json!({
                         "node": node(input.node), "name": input.name, "type": input.ty,
                         "external": input.external,
@@ -378,6 +381,7 @@ impl LspServer {
                     "canAddVertex": can_add_vertex,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
+                    "sourceWires": !graph.plain,
                     "truncated": graph.truncated
                 });
                 if params.get("includeOperations") == Some(&Value::Bool(true)) {

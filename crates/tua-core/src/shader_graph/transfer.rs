@@ -1,6 +1,6 @@
 //! Plan every destination against the same source, then verify all bindings
 //! again after applying the combined patch to a private copy.
-use super::{chain, shader_graph, GraphNode, ShaderGraph, ShaderGraphProject, ShaderPatch};
+use super::{chain, edit_graph, GraphNode, ShaderGraph, ShaderGraphProject, ShaderPatch};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -32,7 +32,7 @@ pub fn transfer_consumers(
     if owner == request.from && request.output == request.channel {
         return Err("Choose a different output.".into());
     }
-    let graph = shader_graph(source, project)?;
+    let graph = edit_graph(source, project)?;
     let mut edits = vec![];
     for (index, id) in request.inputs.iter().enumerate() {
         let name = format!("Input {}", index + 1);
@@ -75,7 +75,7 @@ pub fn transfer_consumers(
     let bytes = start..end;
     let mut proposed = source.to_owned();
     proposed.replace_range(bytes.clone(), &new_text);
-    let next = shader_graph(&proposed, project)?;
+    let next = edit_graph(&proposed, project)?;
     for (input, _, name) in &edits {
         if next.incomplete
             || next.truncated
@@ -106,6 +106,7 @@ pub fn transfer_consumers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shader_graph::shader_graph;
 
     #[test]
     fn refuses_an_output_from_another_function() {
