@@ -32,7 +32,10 @@ function expected(x, y, size, frequency = 6) {
 }
 
 // Draw the same shader with stock LÖVE and return the requested pixels.
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}) {
+// Options: blend mode, project images (sprite and Image inputs), filter, and
+// target "canvas" (default, read back as RGBA) or "screen" (a window of
+// `size` pixels without high-DPI scaling, read with captureScreenshot).
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     // Project images: a custom sprite and Image inputs, copied into the game.
@@ -42,26 +45,25 @@ function lovePixels(love, source, size, points, rgba = false, blend = "alpha", a
       return JSON.stringify(name);
     };
     const sprite = assets.sprite ? copy(assets.sprite) : undefined;
-    const sends = Object.entries(assets.images || {}).map(([name, file]) => `shader:send(${JSON.stringify(name)}, g.newImage(${copy(file)}))`).join("\n    ");
+    const sends = Object.entries(assets.images || {}).map(([name, file]) =>
+      `shader:send(${JSON.stringify(name)}, image(${copy(file)}))`).join("\n    ");
+    fs.writeFileSync(path.join(dir, "conf.lua"), `function love.conf(t)
+    t.window.width = ${size}
+    t.window.height = ${size}
+    t.window.highdpi = false
+    t.window.usedpiscale = false
+end
+`);
     fs.writeFileSync(path.join(dir, "main.lua"), `
 local source = [==[${source}]==]
 local points = { ${points.map(([x, y]) => `{${x}, ${y}}`).join(", ")} }
-function love.load()
-    local g = love.graphics
-    local white = love.image.newImageData(${size}, ${size})
-    white:mapPixel(function() return 1, 1, 1, 1 end)
-    local canvas = g.newCanvas(${size}, ${size})
-    g.setCanvas(canvas)
-    g.clear(0, 0, 0, 0)
-    local shader = g.newShader(source)
-    ${sends}
-    g.setShader(shader)
-    g.setBlendMode("${blend}")
-    local image = ${sprite ? `g.newImage(${sprite})` : "g.newImage(white)"}
-    g.draw(image, 0, 0, 0, ${size} / image:getWidth(), ${size} / image:getHeight())
-    g.setShader()
-    g.setCanvas()
-    local data = canvas:newImageData()
+local g = love.graphics
+local function image(file)
+    local result = g.newImage(file)
+    result:setFilter("${filter}", "${filter}")
+    return result
+end
+local function report(data)
     local out = {}
     for _, p in ipairs(points) do
         local r, gr, b, a = data:getPixel(p[1], p[2])
@@ -69,6 +71,38 @@ function love.load()
     end
     print("PIXELS " .. table.concat(out, ";"))
     love.event.quit(0)
+end
+local shader, sprite
+local function paint()
+    g.setShader(shader)
+    g.setBlendMode("${blend}")
+    g.draw(sprite, 0, 0, 0, ${size} / sprite:getWidth(), ${size} / sprite:getHeight())
+    g.setShader()
+    g.setBlendMode("alpha")
+end
+function love.load()
+    local white = love.image.newImageData(${size}, ${size})
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    shader = g.newShader(source)
+    ${sends}
+    sprite = ${sprite ? `image(${sprite})` : "image(white)"}
+    if "${target}" == "canvas" then
+        local canvas = g.newCanvas(${size}, ${size})
+        g.setCanvas(canvas)
+        g.clear(0, 0, 0, 0)
+        paint()
+        g.setCanvas()
+        report(canvas:newImageData())
+    end
+end
+local captured = false
+function love.draw()
+    g.clear(0, 0, 0, 1)
+    paint()
+    if not captured then
+        captured = true
+        g.captureScreenshot(report)
+    end
 end
 `);
     const args = process.platform === "darwin" ? [dir, "-ApplePersistenceIgnoreState", "YES"] : [dir];
@@ -454,20 +488,28 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(() => run(`return [...document.querySelector('[aria-label="Sprite image"]').options].some(o => o.value === "player.png")`),
         "project images listed for the sprite");
       await choose("Sprite image", "player.png");
-      const wantAssets = lovePixels(love, controlsText, width, grid, true, "alpha",
-        { sprite: path.join(sourceDir, "player.png"), images: { noiseMap: path.join(sourceDir, "detail.png") } });
-      let lastAssets;
-      const matchedAssets = await waitFor(async () => {
-        const shown = await status();
-        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
-        lastAssets = (await panelPixels(grid)).values;
-        return lastAssets.every((value, i) => {
-          const [r, g, b, a] = wantAssets[i];
-          if (Math.abs(value[3] - a) > 2) return false;
-          return a < 16 || [r, g, b].every((c, k) => Math.abs(value[k] - c) <= (a >= 128 ? 2 : 6));
-        });
-      }, "custom sprite and noiseMap match stock LÖVE").then(() => true, () => false);
-      assert(matchedAssets, "webview " + JSON.stringify(lastAssets?.slice(0, 4)) + " LÖVE " + JSON.stringify(wantAssets.slice(0, 4)));
+      const assets = { sprite: path.join(sourceDir, "player.png"), images: { noiseMap: path.join(sourceDir, "detail.png") } };
+      // Compare the pinned Pixel Color with stock LÖVE; `rgb` skips alpha
+      // for an opaque screenshot.
+      const matchLove = async (label, text, options, rgbOnly = false, withAssets = assets) => {
+        const want = lovePixels(love, text, width, grid, true, "alpha", withAssets, options);
+        let last;
+        const ok = await waitFor(async () => {
+          const shown = await status();
+          if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+          last = (await panelPixels(grid)).values;
+          return last.every((value, i) => {
+            const [r, g, b, a] = want[i];
+            if (!rgbOnly && Math.abs(value[3] - a) > 2) return false;
+            return (!rgbOnly && a < 16) || [r, g, b].every((c, k) => Math.abs(value[k] - c) <= (rgbOnly || a >= 128 ? 2 : 6));
+          });
+        }, label).then(() => true, () => false);
+        assert(ok, label + ": webview " + JSON.stringify(last?.slice(0, 4)) + " LÖVE " + JSON.stringify(want.slice(0, 4)));
+      };
+      await matchLove("custom sprite and noiseMap, linear", controlsText);
+      await choose("Filter", "nearest");
+      await matchLove("custom sprite and noiseMap, nearest", controlsText, { filter: "nearest" });
+      await choose("Filter", "linear");
       await click('[aria-label="Copy as Lua shader:send calls"]');
       await waitFor(async () => (await vscode.env.clipboard.readText()).includes('shader:send("noiseMap", love.graphics.newImage("detail.png"))'),
         "Copy as Lua loads the chosen image");
@@ -475,7 +517,20 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await choose("Sprite", "square");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
-      console.log("SHADER_PREVIEW_ASSETS passed custom sprite and Image input against stock LÖVE, and Copy as Lua");
+      console.log("SHADER_PREVIEW_ASSETS passed custom sprite and Image input against stock LÖVE with linear and nearest filters, and Copy as Lua");
+
+      // Drawing to the screen flips love_PixelCoord back to the top-left,
+      // like a Canvas. Shaders that read screen coordinates must agree.
+      await choose("Target", "screen");
+      for (const name of ["love-inputs.glsl", "screen-print.glsl"]) {
+        const text = fs.readFileSync(path.join(examples, name), "utf8");
+        await replace(doc, doc.getText(), text);
+        await matchLove(name + " on the screen", text, { target: "screen" }, true, {});
+      }
+      await choose("Target", "canvas");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_SCREEN passed screen-coordinate shaders on the screen target against stock LÖVE");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }

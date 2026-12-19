@@ -343,8 +343,14 @@ result beside each checkbox before checking it, as in the authoring plan.
   `replace` blend modes on partly transparent output: 57 shaders match. It
   found that `replace` keeps blending on (`SRC_ALPHA, ZERO` under
   alphamultiply), now fixed.
-- [ ] Extend the gate to the nearest filter on a textured sprite, the screen
-  target, and gamma correct.
+- [x] Extend the gate to the nearest filter on a textured sprite
+  (`SHADER_PREVIEW_ASSETS`, player.png and detail.png) and to the screen
+  target (`SHADER_PREVIEW_SCREEN`: `love-inputs.glsl` and
+  `screen-print.glsl` against a LÖVE window read with
+  `captureScreenshot`).
+- [ ] Gamma-correct mode. The renderer does not model `t.gammacorrect`
+  (sRGB framebuffer and textures, `gammaCorrectColor` on vertex colors), so
+  the preview matches LÖVE's default only.
 - [ ] **Finding: `vertex-wave` cannot link on strict GLES drivers.** Its
   `extern number time;` is read by both stages, and LÖVE declares vertex
   floats `highp` and pixel floats `mediump` on GLES. GLSL ES requires one
