@@ -13,8 +13,21 @@ test("map preserves cycles, parallel routes, disconnected nodes and source order
   const graph = dialogueGraphLayout({ sections, routes });
   assert.deepEqual(graph.nodes.map(node => node.label), ["start", "branch", "done", "unused"]);
   assert.equal(graph.edges.length, 4);
-  assert.equal(new Set(graph.edges.map(edge => edge.x)).size, 4);
-  assert.equal(graph.edges[3].path, `M 260 140 H ${graph.edges[3].x} V 170 H 260`);
+  const endpoints = graph.edges.flatMap(edge => [edge.start, edge.end]);
+  assert.equal(new Set(endpoints).size, endpoints.length, "every incoming and outgoing port is distinct");
+  for (const edge of graph.edges) {
+    assert.ok(edge.start >= graph.nodes[edge.section].y);
+    assert.ok(edge.start < graph.nodes[edge.section].y + graph.nodes[edge.section].height);
+    assert.ok(edge.end >= graph.nodes[edge.targetIndex].y);
+    assert.ok(edge.end < graph.nodes[edge.targetIndex].y + graph.nodes[edge.targetIndex].height);
+  }
+  assert.notEqual(graph.edges[3].start, graph.edges[3].end, "self-connection has separate endpoints");
+  for (const [index, edge] of graph.edges.entries()) {
+    for (const other of graph.edges.slice(index + 1).filter(other => other.x === edge.x)) {
+      assert.ok(Math.max(edge.start, edge.end) < Math.min(other.start, other.end) ||
+        Math.max(other.start, other.end) < Math.min(edge.start, edge.end), "reused lanes have non-overlapping routes");
+    }
+  }
   assert.equal(graph.edges[2].label, "branch → start: Condition false");
   assert.equal(graph.omitted, 0);
 });

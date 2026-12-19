@@ -12,7 +12,7 @@ const ROUTE_LABELS = {
 // This is geometry over compiler facts, not a reachability analysis.
 function dialogueGraphLayout(preview) {
   const nodes = preview.sections.slice(0, 40).map((section, index) => ({
-    ...section, index, y: 20 + index * 100,
+    ...section, index, ports: [],
   }));
   const labels = new Map();
   preview.sections.forEach((section, index) => {
@@ -31,21 +31,40 @@ function dialogueGraphLayout(preview) {
     }
     const source = nodes[route.section];
     const target = nodes[targets[0]];
-    const start = source.y + 20;
-    const end = target.y + 50;
-    const low = Math.min(start, end) - 16;
-    const high = Math.max(start, end) + 16;
+    const edge = {
+      ...route, targetIndex: target.index, number: edges.length + 1,
+      label: source.label + " → " + route.target + ": " + (ROUTE_LABELS[route.kind] || route.kind),
+    };
+    source.ports.push({ edge, endpoint: "start" });
+    target.ports.push({ edge, endpoint: "end" });
+    edges.push(edge);
+  }
+
+  // Give incoming and outgoing routes their own endpoints on the right edge.
+  // Crowded sections grow vertically, keeping arrowheads independently visible.
+  let y = 20;
+  for (const node of nodes) {
+    node.y = y;
+    node.height = Math.max(70, 40 + Math.max(0, node.ports.length - 1) * 28);
+    node.ports.forEach(({ edge, endpoint }, index) => {
+      edge[endpoint] = node.y + 20 + index * 28;
+    });
+    delete node.ports;
+    y += node.height + 30;
+  }
+
+  for (const edge of edges) {
+    const low = Math.min(edge.start, edge.end) - 16;
+    const high = Math.max(edge.start, edge.end) + 16;
     let lane = lanes.findIndex(intervals => intervals.every(([a, b]) => high < a || low > b));
     if (lane < 0) lane = lanes.push([]) - 1;
     lanes[lane].push([low, high]);
-    const x = 300 + lane * 36;
-    edges.push({
-      ...route, targetIndex: target.index, number: edges.length + 1, x, y: (start + end) / 2,
-      label: `${source.label} → ${route.target}: ${ROUTE_LABELS[route.kind] || route.kind}`,
-      path: `M 260 ${start} H ${x} V ${end} H 260`,
-    });
+    edge.x = 300 + lane * 36;
+    edge.y = (edge.start + edge.end) / 2;
+    edge.path = "M 260 " + edge.start + " H " + edge.x + " V " + edge.end + " H 260";
   }
-  return { nodes, edges, omitted, width: Math.max(360, 340 + lanes.length * 36), height: nodes.length * 100 + 20 };
+  return { nodes, edges, omitted, width: Math.max(360, 340 + lanes.length * 36), height: y };
+
 }
 
 function dialogueGraph(preview, link, uri = "", registerSource) {
@@ -56,7 +75,7 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
     type: "dialogue",
     position: { x: 20, y: node.y },
     width: 240,
-    height: 70,
+    height: node.height,
     data: {
       index: node.index, label: node.label, source: registerSource(node.range),
       kind: node.index === 0 ? "Default entry" : node.action ? "Action" : node.wait != null ? "Wait" : "Section",
@@ -67,9 +86,9 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
     type: "route",
     source: String(edge.section), target: String(edge.targetIndex),
     sourceHandle: "exit", targetHandle: "entry",
-    data: { number: edge.number, label: edge.label, path: edge.path, x: edge.x, y: edge.y },
+    data: { number: edge.number, label: edge.label, path: edge.path, x: edge.x, y: edge.y, kind: edge.kind },
   }));
-  const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}">${link(edge.label, edge.range)}</li>`).join("");
+  const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
       <p class="meta">Authored routes in source order. Arrows point to destinations. Select a route number to find its source link below. Mock results do not remove routes.</p>
@@ -87,7 +106,32 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
       #dialogue-graph-scroll{height:360px;overflow:hidden;border:1px solid var(--vscode-contrastBorder,var(--vscode-panel-border));touch-action:none}
       #dialogue-graph-scroll:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
       #dialogue-graph{position:relative;width:100%;height:100%}
-      .dialogue-node{width:240px;height:70px;box-sizing:border-box;padding:8px 12px;background:var(--vscode-editor-background);border:1px solid var(--vscode-foreground)}
+      .dialogue-map {
+        --dialogue-route-choice: var(--vscode-charts-blue,#5294e2);
+        --dialogue-route-wait: var(--vscode-charts-purple,#b27fe0);
+        --dialogue-route-fallback: var(--vscode-charts-orange,#d68640);
+        --dialogue-route-branchTrue: var(--vscode-charts-green,#4b9b65);
+        --dialogue-route-branchFalse: var(--vscode-charts-yellow,#c8a832);
+        --dialogue-route-actionSuccess: var(--vscode-charts-green,#4b9b65);
+        --dialogue-route-actionFailure: var(--vscode-charts-red,#df6767);
+        --dialogue-route-other: var(--vscode-descriptionForeground);
+      }
+      .dialogue-route-list li::marker{color:var(--route-color,var(--vscode-descriptionForeground))}
+      .dialogue-map .route-choice{--route-color:var(--dialogue-route-choice)}
+      .dialogue-map .route-wait{--route-color:var(--dialogue-route-wait)}
+      .dialogue-map .route-fallback{--route-color:var(--dialogue-route-fallback)}
+      .dialogue-map .route-branchTrue{--route-color:var(--dialogue-route-branchTrue)}
+      .dialogue-map .route-branchFalse{--route-color:var(--dialogue-route-branchFalse)}
+      .dialogue-map .route-actionSuccess{--route-color:var(--dialogue-route-actionSuccess)}
+      .dialogue-map .route-actionFailure{--route-color:var(--dialogue-route-actionFailure)}
+      #dialogue-graph .dialogue-route-path{stroke:var(--route-color,var(--vscode-descriptionForeground));stroke-width:1.8}
+      #dialogue-graph .dialogue-route-path.selected{stroke:var(--route-color,var(--vscode-focusBorder));stroke-width:3}
+      #dialogue-graph .dialogue-route-path.dimmed{opacity:.35}
+      #dialogue-graph .dialogue-edge{border-color:var(--route-color,var(--vscode-panel-border))}
+      #dialogue-graph .dialogue-edge.related{outline:1px solid var(--route-color,var(--vscode-focusBorder));outline-offset:1px}
+      .dialogue-node:has([aria-current="true"]){border-color:var(--vscode-focusBorder)}
+
+      .dialogue-node{width:240px;height:100%;box-sizing:border-box;padding:8px 12px;background:var(--vscode-editor-background);border:1px solid var(--vscode-foreground)}
       .dialogue-node .source{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
       .dialogue-node small{color:var(--vscode-descriptionForeground)}
       .dialogue-edge{position:absolute;width:24px;height:24px;padding:0;font-size:11px;border-radius:50%;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-editorWidget-border,var(--vscode-panel-border))}
@@ -102,6 +146,7 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
       const graph = document.getElementById("dialogue-graph");
       const nodes = ${jsonForHtml(nodes)};
       const edges = ${jsonForHtml(edges)};
+      const routeKinds = ${jsonForHtml(Object.keys(ROUTE_LABELS))};
       let viewport;
       let loading = false;
       let current = 0;
@@ -136,15 +181,25 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
           });
         }
         viewport.update(nodes.map(node => ({ ...node, data: { ...node.data, active: node.id === String(current) } })),
-          edges.map(edge => ({ ...edge, markerEnd: viewport.arrow, data: { ...edge.data, highlighted: highlighted === null
-            ? edge.source === String(current) || edge.target === String(current)
-            : edge.data.number === highlighted } })));
-        if (graph.querySelector(".react-flow__edge-path")) {
-          for (const edge of edges) {
-            document.getElementById(edge.id)?.classList.toggle("selected", highlighted === null
-              ? edge.source === String(current) || edge.target === String(current)
-              : edge.data.number === highlighted);
-          }
+          edges.map(edge => {
+            const kind = routeKinds.includes(edge.data.kind) ? edge.data.kind : "other";
+            const color = "var(--dialogue-route-" + kind + ")";
+            return { ...edge, markerEnd: { ...viewport.arrow, color },
+              data: { ...edge.data, kind, highlighted: isHighlighted(edge) } };
+          }));
+        applyHighlights();
+      }
+      function isHighlighted(edge) {
+        return highlighted === null ? edge.source === String(current) || edge.target === String(current)
+          : edge.data.number === highlighted;
+      }
+      function applyHighlights() {
+        for (const edge of edges) {
+          const related = isHighlighted(edge);
+          const path = document.getElementById(edge.id);
+          path?.classList.toggle("selected", related);
+          path?.classList.toggle("dimmed", !related);
+          graph.querySelector('.dialogue-edge[data-route="' + edge.data.number + '"]')?.classList.toggle("related", related);
         }
       }
       document.getElementById("dialogue-zoom-in").onclick = () => viewport?.zoom(viewport.scale() * 1.2);
@@ -164,8 +219,7 @@ function dialogueGraph(preview, link, uri = "", registerSource) {
         highlighted = number;
         // These bounded routes are all mounted. Update the highlight without
         // replacing the focused React Flow edge label during a keyboard gesture.
-        graph.querySelectorAll(".react-flow__edge-path").forEach(path =>
-          path.classList.toggle("selected", path.id === "dialogue-path-" + number));
+        applyHighlights();
       }
       details.addEventListener("focusin", highlight);
       details.addEventListener("mouseover", highlight);

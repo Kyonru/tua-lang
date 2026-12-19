@@ -5,6 +5,7 @@ const { COMMANDS } = require("../constants");
 const { displayUriPath, openLocationMessage } = require("../shared/locations");
 const { createRenderGate } = require("../shared/render-gate");
 const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
+const { spreadPreviewPorts } = require("../shared/preview-graph/ports");
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 const { signalEventFocus } = require("./focus");
 
@@ -397,7 +398,7 @@ function signalGraphHtml(webview, graph, assets) {
     </header>
     <main class="layout">
       <section class="graph-band" aria-label="Signal event and file graph">
-        <div class="column-labels"><span>Events → Files</span><div class="graph-zoom" role="group" aria-label="Signal graph zoom"><button id="zoom-out" type="button" aria-label="Zoom out">−</button><output id="zoom-level">100%</output><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-fit" type="button" aria-label="Fit graph to view">Fit</button></div></div>
+        <div class="column-labels"><span>Events → Files</span><div id="role-legend" class="role-legend" aria-label="Connection role colors"></div><div class="graph-zoom" role="group" aria-label="Signal graph zoom"><button id="zoom-out" type="button" aria-label="Zoom out">−</button><output id="zoom-level">100%</output><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-fit" type="button" aria-label="Fit graph to view">Fit</button></div></div>
         <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="Signal graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom"><div id="graph" class="graph"></div><div id="graph-empty"></div></div>
       </section>
       <aside id="inspector" class="inspector" aria-live="polite"></aside>
@@ -405,6 +406,7 @@ function signalGraphHtml(webview, graph, assets) {
 
   const script = `
     const graphData = ${graphJson};
+    const spreadPreviewPorts = (${spreadPreviewPorts.toString()});
     const root = document.getElementById("graph");
     const graphScroll = document.getElementById("graph-scroll");
     const inspector = document.getElementById("inspector");
@@ -541,6 +543,8 @@ function signalGraphHtml(webview, graph, assets) {
       const callCount = events.reduce((total, event) => total + event.calls.length, 0);
       summary.textContent = events.length + " events / " + files.length + " files / " + callCount + " calls";
       graphScroll.classList.toggle("is-empty", events.length === 0);
+      const legend = document.getElementById("role-legend");
+      legend.replaceChildren();
 
       if (events.length === 0) {
         viewport.update([], [], { x: 0, y: 0, width: Math.max(1, graphScroll.clientWidth), height: 240 });
@@ -575,6 +579,7 @@ function signalGraphHtml(webview, graph, assets) {
       const eventY = new Map(events.map((event, index) => [event.id, top + index * rowHeight]));
       const fileY = new Map(files.map((file, index) => [file, top + index * rowHeight]));
 
+      const connections = [];
       for (const event of events) {
         const grouped = new Map();
         for (const call of event.calls) {
@@ -583,28 +588,48 @@ function signalGraphHtml(webview, graph, assets) {
           grouped.set(call.file, calls);
         }
         for (const [file, calls] of grouped) {
-          const y1 = eventY.get(event.id) + 22;
-          const y2 = fileY.get(file) + 22;
-          const x1 = nodeWidth + 18;
-          const x2 = fileX;
-          const bend = Math.max(50, (x2 - x1) * 0.45);
-          const roles = Array.from(new Set(calls.map((call) => call.role)));
-          const role = roles.length === 1 ? roles[0] : "mixed";
-          edges.push({
-            id: JSON.stringify([event.id, file]), type: "preview",
-            source: "event:" + event.id, target: "file:" + file,
-            data: {
-              path: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
-              className: "edge role-" + role, strokeWidth: Math.min(5, 1.5 + calls.length * 0.65),
-              title: event.name + " / " + event.bus + " / " + file + " / " + calls.length + " calls",
-              onClick: () => {
-                selectedEvent = event.id;
-                selectedFile = file;
-                render();
-              },
-            },
-          });
+          connections.push({ event, file, calls, source: "event:" + event.id, target: "file:" + file });
         }
+      }
+      const positions = new Map([
+        ...events.map(event => ["event:" + event.id, { y: eventY.get(event.id) }]),
+        ...files.map(file => ["file:" + file, { y: fileY.get(file) }]),
+      ]);
+      const offsets = spreadPreviewPorts(connections, positions, 44);
+      const visibleRoles = new Set();
+      for (const [index, { event, file, calls, source, target }] of connections.entries()) {
+        const y1 = eventY.get(event.id) + 22 + offsets[index].source;
+        const y2 = fileY.get(file) + 22 + offsets[index].target;
+        const x1 = nodeWidth + 18;
+        const x2 = fileX;
+        const bend = Math.max(50, (x2 - x1) * 0.45);
+        const roles = Array.from(new Set(calls.map(call => call.role)));
+        const role = roles.length === 1 ? roles[0] : "mixed";
+        visibleRoles.add(role);
+        const related = event.id === selectedEvent && (!selectedFile || selectedFile === file);
+        edges.push({
+          id: JSON.stringify([event.id, file]), type: "preview", source, target,
+          data: {
+            path: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
+            className: "edge role-" + role + (related ? " related" : " dimmed"),
+            strokeWidth: Math.min(5, 1.5 + calls.length * 0.65),
+            title: event.name + " / " + event.bus + " / " + file + " / " + calls.length + " calls",
+            onClick: () => {
+              selectedEvent = event.id;
+              selectedFile = file;
+              render();
+            },
+          },
+        });
+      }
+      for (const role of [...Object.keys(roleLabels), "mixed"]) {
+        if (!visibleRoles.has(role)) continue;
+        const item = document.createElement("span");
+        const swatch = document.createElement("i");
+        swatch.className = "role-" + role;
+        swatch.setAttribute("aria-hidden", "true");
+        item.append(swatch, roleLabels[role] || "mixed");
+        legend.append(item);
       }
 
       for (const event of events) {
@@ -829,6 +854,9 @@ function documentHtml(webview, title, body, script, assets) {
     .layout { min-width: 0; }
     .graph-band { min-width: 0; padding: 12px 14px 18px; border-bottom: 1px solid var(--vscode-panel-border); overflow-x: hidden; }
     .column-labels { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 0 4px 8px; color: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+    .role-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-weight: 400; text-transform: none; }
+    .role-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .role-legend i { width: 15px; height: 2px; background: var(--role-color); }
     .graph-zoom { display: flex; align-items: center; gap: 4px; }
     .graph-zoom button { min-width: 26px; height: 24px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); cursor: pointer; }
     .graph-zoom output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -837,14 +865,17 @@ function documentHtml(webview, title, body, script, assets) {
     #graph-empty { position: absolute; inset: 0; pointer-events: none; }
     .graph-scroll:focus-visible, .graph-zoom button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
     .graph { position: relative; width: 100%; height: 100%; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); overflow: hidden; }
-    .edge { fill: none; opacity: .58; pointer-events: stroke; cursor: pointer; }
+    .edge { fill: none; opacity: .65; pointer-events: stroke; cursor: pointer; }
+    .edge.dimmed { opacity: .28; }
+    .edge.related { opacity: 1; }
     .edge:hover, .edge.hovered { opacity: 1; stroke-width: 5; }
-    .role-declaration { stroke: var(--vscode-charts-yellow, #c9a227); }
-    .role-listener { stroke: var(--vscode-charts-green, #4da36c); }
-    .role-emit { stroke: var(--vscode-charts-red, #d35f72); }
-    .role-cleanup { stroke: var(--vscode-charts-orange, #c77b30); }
-    .role-query { stroke: var(--vscode-charts-blue, #4b91d1); }
-    .role-mixed { stroke: var(--vscode-descriptionForeground); }
+    .role-declaration { --role-color: var(--vscode-charts-yellow, #c9a227); }
+    .role-listener { --role-color: var(--vscode-charts-green, #4da36c); }
+    .role-emit { --role-color: var(--vscode-charts-red, #d35f72); }
+    .role-cleanup { --role-color: var(--vscode-charts-orange, #c77b30); }
+    .role-query { --role-color: var(--vscode-charts-blue, #4b91d1); }
+    .role-mixed { --role-color: var(--vscode-descriptionForeground); }
+    .edge { stroke: var(--role-color); }
     .node { position: static; z-index: 2; display: flex; flex-direction: column; align-items: stretch; justify-content: center; height: 44px; min-width: 0; padding: 0 10px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); text-align: left; gap: 2px; }
     .node:hover { border-color: var(--vscode-focusBorder); }
     .node.selected { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }

@@ -18,6 +18,11 @@ language or editor behavior, and migration notes call out those changes.
   Module and Signal Graph previews, retaining source-linked cards, route
   geometry and the selected viewport across refreshes.
 
+- Make state-machine connections easier to follow with separate ports and
+  routing lanes, source-state colors, and highlighted routes and endpoints.
+  Give dialogue routes separate ports and role colors, and emphasize selected
+  module dependencies and signal connections.
+
 - Add a dedicated Shader Graph feature guide, with runnable workflows, node and
   stage references, real VS Code screenshots and LÖVE effect renders. The
   Preview tab also keeps its rendered image visible when settings need to scroll.

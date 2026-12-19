@@ -109,13 +109,18 @@ Enable `tua.preview.enabled`, then run **Tua: Preview State Machine** from a
 Tua file, or follow **Preview `<name>` State Machine** directly from the
 machine's hover. The compiler-backed preview shows the initial state, all
 statically derived states, event routes, multi-source transitions, wildcard
-transitions, cycles, and self-transitions. Selecting a state or route opens a
-source-linked inspector; double-clicking it jumps to the declaration.
+transitions, cycles, and self-transitions. Parallel routes use separate ports
+and routing lanes. The arrow and event label use the color of their source
+state, with dashed arrows for wildcard routes.
+
+Selecting a state emphasizes its incoming and outgoing events. Selecting an
+event emphasizes the route and both endpoint states. The source-linked inspector
+shows the selected declaration, and double-clicking a state or event opens its source.
 
 Drag empty canvas space to pan; pinch or use Control/Command + wheel to zoom.
 Use `+` and `-` to zoom or `0` to reset to 100% when the canvas has focus.
-Choose **Fit** to see all states and routes. Select a route in the inspector to highlight its
-edge when transitions overlap.
+Choose **Fit** to see the graph. Dense diagrams can still contain crossings,
+so use the inspector or select an event label to follow a route.
 
 The visible preview follows edits; a hidden preview catches up when reopened. It
 can switch between multiple machines in one

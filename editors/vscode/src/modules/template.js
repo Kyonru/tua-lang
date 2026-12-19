@@ -1,6 +1,7 @@
 "use strict";
 
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
+const { spreadPreviewPorts } = require("../shared/preview-graph/ports");
 
 function moduleGraphLoadingHtml(webview) {
   return documentHtml(
@@ -57,6 +58,7 @@ function moduleGraphHtml(webview, viewModel, assets) {
 
   const script = `
     const graphData = ${graphJson};
+    const spreadPreviewPorts = (${spreadPreviewPorts.toString()});
     const graphRoot = document.getElementById("graph");
     const inspector = document.getElementById("inspector");
     const filterInput = document.getElementById("filter");
@@ -182,7 +184,15 @@ function moduleGraphHtml(webview, viewModel, assets) {
         return;
       }
 
-      const columnWidth = 250;
+      const sameColumnCounts = new Map();
+      for (const edge of visible.edges) {
+        const source = moduleByUri.get(edge.sourceUri);
+        const target = moduleByUri.get(edge.resolution.targetUri);
+        if (!source || !target || moduleDepth(source) !== moduleDepth(target)) continue;
+        const depth = moduleDepth(source);
+        sameColumnCounts.set(depth, (sameColumnCounts.get(depth) || 0) + 1);
+      }
+      const columnWidth = 282 + Math.max(0, ...sameColumnCounts.values()) * 12;
       const rowHeight = 118;
       const maxRows = Math.max(...depths.map((depth) => rowsByDepth.get(depth).length));
       const width = Math.max(620, (Math.max(...depths) + 1) * columnWidth + 100);
@@ -204,21 +214,55 @@ function moduleGraphHtml(webview, viewModel, assets) {
         }
       }
 
-      for (const edge of visible.edges) {
-        const targetId = edge.resolution.targetUri || ("unresolved:" + edge.id);
+      const connections = visible.edges.map(edge => ({
+        source: edge.sourceUri, target: edge.resolution.targetUri || ("unresolved:" + edge.id),
+      }));
+      const ports = spreadPreviewPorts(connections, positions, nodeHeight);
+      const loopLanes = new Map();
+      for (const [index, edge] of visible.edges.entries()) {
+        const targetId = connections[index].target;
         const source = positions.get(edge.sourceUri);
         const target = positions.get(targetId);
         if (!source || !target) continue;
-        const x1 = source.x + nodeWidth;
-        const y1 = source.y + nodeHeight / 2;
-        const x2 = target.x;
-        const y2 = target.y + nodeHeight / 2;
+        const direction = source.x <= target.x ? 1 : -1;
+        const sameColumn = source.x === target.x;
+        const self = edge.sourceUri === targetId;
+        const x1 = direction === 1 ? source.x + nodeWidth : source.x;
+        const maximumOffset = nodeHeight / 2 - 8;
+        const clampedPort = offset => Math.max(-maximumOffset, Math.min(maximumOffset, offset));
+        const y1 = source.y + nodeHeight / 2 + clampedPort(ports[index].source - (self ? 12 : 0));
+        const x2 = direction === 1 && !sameColumn ? target.x : target.x + nodeWidth;
+        let y2 = target.y + nodeHeight / 2 + clampedPort(ports[index].target + (self ? 12 : 0));
+        if (self && y2 === y1) y2 += y2 > target.y + nodeHeight / 2 ? -12 : 12;
         const bend = Math.max(26, Math.abs(x2 - x1) * 0.42);
+        let path = "M " + x1 + " " + y1 + " C " + (x1 + direction * bend) + " " + y1 + ", " +
+          (x2 - direction * bend) + " " + y2 + ", " + x2 + " " + y2;
+        if (sameColumn) {
+          const lane = loopLanes.get(source.x) || 0;
+          loopLanes.set(source.x, lane + 1);
+          const outer = x1 + 26 + lane * 12;
+          path = "M " + x1 + " " + y1 + " C " + outer + " " + y1 + ", " +
+            outer + " " + y2 + ", " + x2 + " " + y2;
+        }
+        const related = edge.sourceUri === selectedUri || targetId === selectedUri;
+        const status = edge.inCycle ? "cycle" : edge.resolution.status;
+        const color = ["missing", "invalid"].includes(status) ? "var(--vscode-editorError-foreground)" :
+          ["cycle", "duplicate"].includes(status) ? "var(--vscode-editorWarning-foreground)" :
+          related ? "var(--vscode-charts-blue,var(--vscode-focusBorder))" : "var(--vscode-descriptionForeground)";
         edges.push({
           id: String(edge.id), type: "preview", source: edge.sourceUri, target: targetId,
+          markerEnd: { ...viewport.arrow, color },
           data: {
-            path: "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2,
-            className: "connection " + (edge.inCycle ? "cycle" : edge.resolution.status),
+            path,
+            className: "connection " + status + (related ? " related" : " dimmed"),
+            style: { "--route-color": color },
+            title: edge.sourceFile + " → " + (edge.resolution.targetFile || edge.specifier) + " · " + edge.resolution.status,
+            onClick: () => {
+              selectedUri = edge.sourceUri;
+              selectedTab = "dependencies";
+              render();
+            },
+            onDoubleClick: () => openLocation(edge.sourceUri, edge.range),
           },
         });
       }
@@ -653,10 +697,12 @@ function documentHtml(webview, title, body, script, assets) {
     .graph-scroll:focus-visible, .graph-zoom button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
     .graph { position: relative; width: 100%; height: 100%; isolation: isolate; }
     #graph-empty { position: absolute; inset: 0; pointer-events: none; }
-    .connection { fill: none; stroke: var(--vscode-editorWidget-border); stroke-width: 1.5; opacity: .9; }
-    .connection.cycle { stroke: var(--vscode-editorWarning-foreground); stroke-dasharray: 5 4; }
-    .connection.missing, .connection.invalid { stroke: var(--vscode-editorError-foreground); stroke-dasharray: 3 4; }
-    .connection.duplicate { stroke: var(--vscode-editorWarning-foreground); }
+    .connection { fill: none; stroke: var(--route-color,var(--vscode-descriptionForeground)); stroke-width: 1.5; opacity: .85; }
+    .connection.cycle { stroke-dasharray: 5 4; }
+    .connection.missing, .connection.invalid { stroke-dasharray: 3 4; }
+    .connection.related { stroke-width: 2.2; opacity: 1; }
+    .connection.dimmed.resolved, .connection.dimmed.external { opacity: .35; }
+    .connection.hovered { stroke-width: 3; opacity: 1; }
     .depth-label { height: 18px; color: var(--vscode-descriptionForeground); font-size: 10px; text-transform: uppercase; }
     .module-node {
       width: 214px;

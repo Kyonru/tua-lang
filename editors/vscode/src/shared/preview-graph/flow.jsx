@@ -15,10 +15,12 @@ const DialogueNode = memo(function DialogueNode({ data }) {
 });
 
 const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
+  const routeClass = "route-" + data.kind;
   return <>
-    <BaseEdge id={id} path={data.path} markerEnd={markerEnd} className={data.highlighted ? "selected" : ""} />
+    <BaseEdge id={id} path={data.path} markerEnd={markerEnd}
+      className={"dialogue-route-path " + routeClass + (data.highlighted ? " selected" : " dimmed")} />
     <EdgeLabelRenderer>
-      <button type="button" className="dialogue-edge nodrag nopan" data-route={data.number}
+      <button type="button" className={"dialogue-edge nodrag nopan " + routeClass + (data.highlighted ? " related" : "")} data-route={data.number}
         aria-label={data.label} title={data.label}
         style={{ position: "absolute", transform: "translate(-50%, -50%) translate(" + data.x + "px, " + data.y + "px)", pointerEvents: "all" }}>{data.number}</button>
     </EdgeLabelRenderer>
@@ -44,7 +46,7 @@ const PreviewEdge = memo(function PreviewEdge({ id, data, markerEnd }) {
   const path = useRef(null);
   const hover = value => path.current?.classList.toggle("hovered", value);
   return <>
-    <path id={id} ref={path} className={data.className} d={data.path} markerEnd={markerEnd} strokeWidth={data.strokeWidth}
+    <path id={id} ref={path} className={data.className} d={data.path} markerEnd={markerEnd} strokeWidth={data.strokeWidth} style={data.style}
       onClick={data.onClick} onDoubleClick={data.onDoubleClick}>
       {data.title && <title>{data.title}</title>}
     </path>
@@ -52,7 +54,8 @@ const PreviewEdge = memo(function PreviewEdge({ id, data, markerEnd }) {
       onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)} onClick={data.onClick} onDoubleClick={data.onDoubleClick} />}
     {data.label && <EdgeLabelRenderer>
       <button type="button" className={data.label.className + " nodrag nopan"} aria-pressed={String(data.label.selected)}
-        title={data.label.title} style={{ transform: "translate(-50%, -50%) translate(" + data.label.x + "px, " + data.label.y + "px)", pointerEvents: "all" }}
+        title={data.label.title} aria-label={data.title}
+        style={{ ...data.style, transform: "translate(-50%, -50%) translate(" + data.label.x + "px, " + data.label.y + "px)", pointerEvents: "all" }}
         onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}
         onClick={data.onClick} onDoubleClick={data.onDoubleClick}>{data.label.text}</button>
     </EdgeLabelRenderer>}

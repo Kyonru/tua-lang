@@ -184,6 +184,7 @@ async function run() {
     await screenshot("state-machine-routes");
     await evaluate("document.querySelector('.transition-item').click()");
     assert.equal(await evaluate("document.querySelector('.edge-label.selected')?.textContent"), "start", "route list selects and highlights the matching diagram edge");
+    assert.equal(await evaluate("document.querySelectorAll('.state-node.route-endpoint').length"), 2, "selected route highlights both endpoint states");
     await evaluate("(() => { const picker = document.getElementById('machine-picker'); picker.value = '1'; picker.dispatchEvent(new Event('change')); })()");
     await panel.webview.postMessage({ command: "tua/liveStateMachine", runtime: {
       status: "connected", sessionTitle: "Player 1", state: "running", receivedAt: Date.now(),
@@ -227,6 +228,35 @@ async function run() {
     await waitFor(() => workbench.evaluate("window.innerWidth <= 640"), "narrow graph viewport");
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true, "narrow graph layout must not overflow the page");
     await screenshot("state-machine-narrow");
+    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await workbench.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
+    await waitFor(() => workbench.evaluate("window.innerWidth >= 1440"), "expanded graph viewport");
+    const crowdedStates = ["idle", "running", "paused", "complete"];
+    const crowdedTransitions = [
+      ["start", "idle", "running"], ["resume", "idle", "running"],
+      ["pause", "running", "paused"], ["finish", "running", "complete"],
+      ["continue", "paused", "running"], ["reset", "complete", "idle"],
+      ["tick", "running", "running"], ["refresh", "running", "running"],
+      ["skip", "paused", "complete"], ["retry", "complete", "running"],
+    ].map(([event, from, to], index) => ({
+      id: "crowded:" + index, event, from: [from], to, range, selectionRange: range,
+    }));
+    await load(stateMachinePreviewHtml(panel.webview, {
+      source: "file:///crowded.tua", sourceLabel: "crowded.tua",
+      machines: [{ name: "crowded", initial: "idle", range, selectionRange: range,
+        states: crowdedStates.map(name => ({ name, range })), transitions: crowdedTransitions }],
+    }), "Tua State Machine Preview");
+    await waitFor(() => evaluate("document.querySelectorAll('.edge-label').length === 10"), "crowded state graph routes");
+    await waitFor(() => evaluate("document.getElementById('graph').clientWidth > 600"), "crowded graph viewport");
+    assert.equal(await evaluate("new Set([...document.querySelectorAll('path.connection')].map(path => getComputedStyle(path).stroke)).size >= 4"), true, "outgoing routes have source-state colors");
+    assert.equal(await evaluate("(() => { const labels = [...document.querySelectorAll('.edge-label')].map(node => node.getBoundingClientRect()); return labels.every((a,i) => labels.slice(i+1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); })()"), true, "crowded event labels do not overlap");
+    await evaluate("document.getElementById('zoom-fit').click()");
+    await waitFor(() => evaluate("viewport.scale() < 1"), "fit crowded graph");
+    await screenshot("state-machine-crowded");
+    await evaluate("document.querySelector('[data-state=running]').click()");
+    await waitFor(() => evaluate("document.querySelectorAll('path.connection.related').length === 8 && document.querySelectorAll('path.connection.dimmed').length === 2"), "state selection emphasizes only its incoming and outgoing transitions");
+    await screenshot("state-machine-crowded-selected");
+    await workbench.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 900, deviceScaleFactor: 1, mobile: false });
     const behaviorNode = (kind, line, children = []) => ({ kind, range: { start: { line, character: 0 }, end: { line, character: 8 } }, children });
     const behavior = [{ name: "patrol", root: behaviorNode("selector", 1, [
       behaviorNode("sequence", 2, [behaviorNode("condition", 3), behaviorNode("action", 4)]),
@@ -556,6 +586,11 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('.module-node.selected')?.dataset.moduleUri"), importedModule.uri);
     await evaluate("document.querySelector('.module-node.selected').dispatchEvent(new MouseEvent('dblclick', { bubbles:true }))");
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === importedModule.uri), "module graph source navigation");
+    await evaluate("document.querySelector('path.connection-hit').dispatchEvent(new MouseEvent('click', {bubbles:true}))");
+    assert.equal(await evaluate("document.querySelector('.module-node.selected')?.dataset.moduleUri"), mainModule.uri);
+    assert.equal(await evaluate("document.querySelector('.tab.active')?.textContent"), "Dependencies", "wire selection opens the importing module's dependency list");
+    await evaluate("document.querySelector('path.connection-hit').dispatchEvent(new MouseEvent('dblclick', {bubbles:true}))");
+    await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === mainModule.uri && message.range?.start?.line === range.start.line), "module wire source navigation");
     await screenshot("module-graph-populated");
     const manyModules = Array.from({ length: 320 }, (_, index) => moduleNode("module" + index, true));
     await load(moduleGraphHtml(panel.webview, { analysisRevision: 5, modules: manyModules, edges: [], cycles: [] }), "Module Graph");
@@ -626,6 +661,7 @@ async function run() {
     await load(signalGraphHtml(panel.webview, signalView), "Signal Graph");
     await evaluate('(() => { const filter = document.querySelector("#event-filter"); filter.value = ""; filter.dispatchEvent(new Event("input")); document.querySelector("[data-mode=all]").click(); })()');
     assert.equal(await evaluate('document.querySelectorAll(".call-row").length'), 3, "signal detail lists declaration, listener, and emit call");
+    assert.equal(await evaluate('document.querySelectorAll(".role-legend span").length'), 3, "signal legend identifies the three visible role colors");
     assert.equal(await evaluate('(() => { const label = document.querySelector(".node.event strong"); return label.textContent === "enemy.hit" && label.getBoundingClientRect().width >= 50; })()'), true, "signal graph keeps the event name visible beside long bus metadata");
     await evaluate('document.querySelector(".call-row.role-emit").click()');
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === "file:///game/enemy.tua"), "populated signal source action");

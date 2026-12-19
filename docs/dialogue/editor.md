@@ -254,7 +254,9 @@ both remain visible. If the source is closed, it opens in a separate group.
 
 Switch to **Flow** for the conversation map alongside the selected section (stacked
 in narrow panels). Selecting a node opens its text; the selected section highlights
-its incoming and outgoing routes. Select a numbered connection to focus its source
+its incoming and outgoing routes. Separate ports distinguish choices and return
+routes on the same section. Route colors match the numbered source links below
+the map. Select a numbered connection to focus its source
 link below the map. Use the zoom buttons, **Fit**, or drag empty space to pan.
 With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus wheel also
 zooms. View choice, pan position and zoom survive same-file refresh. The map draws up to 40

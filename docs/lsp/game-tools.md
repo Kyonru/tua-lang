@@ -124,6 +124,13 @@ Drag empty space to pan, use a pinch or Control/Command with the wheel to zoom,
 or choose **Fit** to see the whole graph. With the canvas focused, `+` and `-`
 change zoom and `0` restores 100%. Graphs retain their viewport on refresh.
 
+Select a module to emphasize its dependencies and dependents. Arrows point
+from the importer to the imported module, with warning and error colors for
+cycles and unresolved imports. Select an arrow to inspect the importing
+module's dependencies or double-click to open the import in source.
+Select an event or file in the Signal Graph
+to emphasize its related calls, which retain their role colors.
+
 In standard Luau projects the Signal Graph's inserted listeners use the
 existing contextual event types without redundant parameter annotations.
 Its declaration action is offered only for an exact source-portable checked
