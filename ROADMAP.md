@@ -153,9 +153,10 @@ results.
   [dialogue authoring expansion plan](docs/plans/tdialogue.md#dialogue-authoring-expansion)
   for the next six workstreams.
 - Text authoring (A1) is implemented, including theme-aware highlighting,
-  directive completion, snippets, hover help and validated quick fixes. Next is
-  assisted setup and visual configuration, followed by persistent visual graph
-  editing, character colors, project-wide typed flow, stateful playtesting,
+  directive completion, snippets, hover help and validated quick fixes. Assisted
+  setup and visual configuration (A2) are implemented, including optional
+  multilingual spelling. Next is persistent visual graph editing, character
+  colors, project-wide typed flow, stateful playtesting,
   localization management and production exports.
 - Preserve renderer independence, imported typing, existing version-one scripts
   and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating

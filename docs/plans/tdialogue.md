@@ -12,8 +12,8 @@ file; their old “pending” and branch-status statements are not the current b
 ## Dialogue authoring expansion
 
 Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
-A1 text authoring are implemented and qualified. A2 setup and configuration is
-next. The following six workstreams are the agreed scope, informed by
+A1 text authoring and A2 setup and configuration are implemented and qualified.
+A3 visual authoring is next. The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
 remains in the [dialogue editor guide](../dialogue/editor.md).
@@ -48,11 +48,11 @@ Documentation and JSON/whitespace checks passed.
 
 ### A2 — Setup and configuration
 
-- [ ] **Dialogue Setup and visual configuration editor.** Discover the owning
+- [x] **Dialogue Setup and visual configuration editor.** Discover the owning
   `tua.toml`, configure dialogue sources, shared modules, localization, preview
   defaults, export destinations and recommended extensions. Show inherited
   settings and validate edits using the existing configuration schema.
-- [ ] **Spell checking integration.** Recommend the optional VS Code Code Spell
+- [x] **Spell checking integration.** Recommend the optional VS Code Code Spell
   Checker extension (`streetsidesoftware.code-spell-checker`) and let authors
   choose supported language dictionary extensions. Enable `tdialogue` using
   compatible CSpell settings, scope checking to authored prose and translations,
@@ -67,6 +67,13 @@ Documentation and JSON/whitespace checks passed.
 Acceptance: setup works in a fresh and adopted project, preserves existing
 configurations, and lets authors select and remove language support. Test
 workspace-scoped settings, dictionary coexistence and missing extensions.
+
+Qualification: configuration round trips and starter generation run against the
+shared TOML and dialogue parsers. The native VS Code `dialogue-setup` suite exercises
+configuration preview and apply, fresh projects, locale catalog settings, CSpell
+imports, locale removal, and vocabulary preservation. With the optional Code
+Spell Checker and Spanish dictionary installed in the isolated host, it also
+checks real spelling diagnostics for dialogue and translated prose.
 
 ### A3 — Visual authoring
 

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vscode = require("vscode");
 const { previewContext } = require("./graph-previews");
-const { waitFor } = require("../../webview/cdp");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
 
 async function verifyDialoguePreview(mainPath) {
   const file = path.join(path.dirname(mainPath), "preview.tdialogue");
@@ -15,7 +15,22 @@ async function verifyDialoguePreview(mainPath) {
   let document = await vscode.workspace.openTextDocument(file);
   const editor = await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
   assert.equal(document.languageId, "tdialogue");
-  await vscode.commands.executeCommand("tua.previewDialogue");
+  const formatting = vscode.workspace.getConfiguration("tua.dialogue");
+  const previousToolbar = formatting.inspect("formattingToolbar").workspaceValue;
+  const targets = await (await fetch(`http://127.0.0.1:${process.env.TUA_REAL_SERVER_CDP_PORT}/json/list`)).json();
+  const page = targets.find(target => target.type === "page");
+  assert(page, "native editor debugger target");
+  const workbench = await BrowserSession.connect(page.webSocketDebuggerUrl);
+  try {
+    await formatting.update("formattingToolbar", false, vscode.ConfigurationTarget.Workspace);
+    const button = `[...document.querySelectorAll('.editor-actions .action-label')]
+      .find(element => (element.getAttribute('aria-label') || '').includes('Preview Dialogue'))`;
+    await waitFor(() => workbench.evaluate(`Boolean(${button})`), "preview button with formatting toolbar disabled");
+    await workbench.evaluate(`${button}.click()`);
+  } finally {
+    workbench.dispose();
+    await formatting.update("formattingToolbar", previousToolbar, vscode.ConfigurationTarget.Workspace);
+  }
   const { browser } = await previewContext(process.env.TUA_REAL_SERVER_CDP_PORT, "Dialogue Preview");
   let context;
   async function rendered(text) {

@@ -243,6 +243,8 @@ impl LspServer {
             json!({
                 "analysisRevision": self.analysis.revision(),
                 "documentVersion": self.document_versions.get(request.uri).copied(),
+                "initialView": self.analysis.luau_workspace_for_path(&request.path)
+                    .map_or("read", |workspace| workspace.config().dialogue.preview_view.as_str()),
                 "mockError": mock_error,
                 "preview": facts.preview(&request.path, request.source).map(|preview| {
                     let evaluated = mock_context.map(|facts| preview.evaluate_conditions(facts));

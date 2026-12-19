@@ -51,6 +51,12 @@ async function main() {
       // Exercise bundled discovery, without a development server override.
       delete process.env.TUA_SERVER_PATH;
     }
+    // Reuse explicitly selected optional companion extensions in the isolated profile.
+    for (const companion of (process.env.TUA_TEST_COMPANION_EXTENSIONS || "").split(path.delimiter).filter(Boolean)) {
+      const directory = path.join(tempRoot, "extensions");
+      fs.mkdirSync(directory, { recursive: true });
+      fs.cpSync(path.resolve(companion), path.join(directory, path.basename(companion)), { recursive: true });
+    }
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
@@ -60,6 +66,7 @@ async function main() {
         TUA_REAL_SERVER_PATH: serverPath,
         TUA_REAL_SERVER_CDP_PORT: String(cdpPort),
         TUA_FORMATTING_SCREENSHOT: process.env.TUA_FORMATTING_SCREENSHOT || "",
+        TUA_DIALOGUE_SETUP_SCREENSHOT: process.env.TUA_DIALOGUE_SETUP_SCREENSHOT || "",
         TUA_DIALOGUE_AUTHORING_SCREENSHOTS: process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS || "",
         ...(vsix || installedPath ? {} : { TUA_SERVER_PATH: serverPath }),
       },

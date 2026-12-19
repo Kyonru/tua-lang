@@ -41,6 +41,7 @@ const { registerWorkspaceSidebar } = require("./workspace/sidebar");
 const { registerSignalDevex } = require("./signals");
 const { registerStateMachineDevex } = require("./state-machines");
 const { registerDialogueFormatting } = require("./dialogue/formatting");
+const { registerDialogueSetup } = require("./dialogue/setup");
 const { registerDialoguePreview } = require("./dialogue/preview");
 const { registerBehaviorTreePreview } = require("./behavior-trees/preview");
 const { registerProceduralPreview } = require("./procedural/preview");
@@ -113,6 +114,7 @@ async function activate(context) {
     }),
   );
   context.subscriptions.push(registerDialogueFormatting());
+  context.subscriptions.push(registerDialogueSetup({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));
   context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,

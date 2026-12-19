@@ -376,6 +376,9 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if request == RequestKind::DialogueSetup {
+            return super::handlers_dialogue_setup::dialogue_setup_response(id, &message["params"]);
+        }
         if matches!(
             request,
             RequestKind::ShaderGraph | RequestKind::ShaderGraphEdit
@@ -564,6 +567,7 @@ impl LspServer {
                     .unwrap_or(Value::Null),
             ),
             RequestKind::ProjectLayout => response(id, self.project_layout_response(&message)),
+            RequestKind::DialogueSetup => unreachable!("handled before document routing"),
             RequestKind::CacheStats => response(id, self.cache_stats_response()),
             RequestKind::Health => response(id, self.health_response()),
             RequestKind::ResetCompletionStats => {

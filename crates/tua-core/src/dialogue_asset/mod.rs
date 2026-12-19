@@ -179,10 +179,7 @@ pub(crate) fn character_import(
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("character module must be quoted")?;
-        if !module
-            .split('.')
-            .all(|part| identifier(part) && !part.contains('-'))
-        {
+        if !valid_module_name(module) {
             return Err("character module must be an extensionless project module name");
         }
         let prefix = raw.chars().count() - raw.trim_start().chars().count();
@@ -315,12 +312,18 @@ fn span(line: usize, column: usize, width: usize) -> SourceSpan {
     }
 }
 
-fn identifier(value: &str) -> bool {
+pub(crate) fn identifier(value: &str) -> bool {
     let mut chars = value.chars();
     chars
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+pub(crate) fn valid_module_name(value: &str) -> bool {
+    value
+        .split('.')
+        .all(|part| identifier(part) && !part.contains('-'))
 }
 
 fn take_word(value: &str) -> (&str, &str) {

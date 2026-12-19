@@ -60,6 +60,7 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | Method | Result |
 | --- | --- |
 | `tua/explainType` | Source-linked type inference explanation |
+| `tua/dialogueSetup` | Inspect dialogue authoring defaults, validate configuration proposals and generate starter source |
 | `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
 | `tua/inspect` | Structured document inspector data, including sprite sheets, static state machines, and static behavior trees |
 | `tua/assetInventory` | Project assets, metadata, references, and hints |
@@ -84,7 +85,7 @@ persistent [title-bar icon toggles](../dialogue/editor.md#format-rich-text-with-
 A `Remove …` action identifies a mark covering exactly the selected content,
 including nested styles with the same content boundaries.
 
-**Tua: Preview Dialogue** opens a source-linked conversation reader for the active `.tdialogue`
+**Tua: Preview Dialogue**, available from the editor toolbar and Command Palette, opens a source-linked conversation reader for the active `.tdialogue`
 file. It uses the experimental `tua.preview.enabled` setting. Text and outgoing
 choice, fallback, wait, branch and action routes come from the compiler. Follow
 destination buttons to navigate sections; source and line-number links open
@@ -118,8 +119,17 @@ eight, and resets when section labels/order change. No additional parsing or
 reachability analysis runs in the extension. Following a route changes only preview
 navigation; it does not mutate context or execute the game.
 
+`tua/dialogueSetup` accepts `{ "configText": "..." }` and returns
+`values` with the effective `source`, `dialogue` and `i18n` settings, and
+`explicitFields` listing the keys defined in the document. Supply the
+complete edited `values` object to receive a validated `proposedText` TOML
+document. An optional `starterId` returns `starterSource` with the current
+authoring defaults. Both outputs are null when omitted. Invalid inputs return
+JSON-RPC error `-32602`. The request has no filesystem side effects. The editor
+applies configuration changes and creates files after explicit user actions.
+
 `tua/dialoguePreview` accepts `{ "textDocument": { "uri": "file:///..." } }` and
-returns `analysisRevision`, `documentVersion`, and `preview` (null when unavailable
+returns `analysisRevision`, `documentVersion`, `initialView` (`read` or `flow`), and `preview` (null when unavailable
 or syntactically invalid). `preview.sections` carries authored text, speaker IDs,
 action names and wait durations, optional `character` literal metadata and `rich`
 presentation runs (`text`, semantic `marks`, optional timing `annotation`);

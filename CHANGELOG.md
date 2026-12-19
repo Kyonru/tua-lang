@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add a Preview Dialogue button to the dialogue editor toolbar.
+
+- Add Dialogue Setup with section navigation and a persistent save bar to configure project sources, shared starter modules, localization, preview and export defaults, and optional multilingual Code Spell Checker integration with a separate project vocabulary.
+
 - Improve dialogue syntax highlighting across editor themes, add context-aware
   directive and fixed-argument completion and help, dialogue authoring snippets,
   and opening-line excerpts and character metadata in hovers. Offer quick fixes

@@ -8,6 +8,60 @@ Author, navigate and refactor `.tdialogue` scripts in VS Code or VSCodium. Use t
 
 [Dialogue overview](index.md)
 
+## Configure dialogue authoring
+
+Run **Tua: Dialogue Setup** from the Command Palette or the Tua setup
+walkthrough. The form opens the project owning your active file. Use **Choose
+project** to select another `tua.toml`. In a fresh workspace, applying settings
+creates the configuration.
+
+| Section | Settings |
+| --- | --- |
+| Project & starter | Source root, starter folder, shared characters, character alias, context, actions, events and rich text |
+| Localization | Enable localization, choose default and fallback locales, and add or remove catalog definitions |
+| Preview and export | Opening Read or Flow view and the default JSON export destination |
+| Writing tools | Optional Code Spell Checker, language packs and project vocabulary |
+
+Switch sections without losing edits. Omitted configuration fields display
+their effective defaults beside each field. The save bar remains accessible
+while you work through sections. **Preview
+changes** shows the proposed TOML. **Apply project settings** validates and
+updates the existing configuration, retaining unrelated sections and comments.
+Open the configuration directly to edit any other setting. See the
+[configuration schema](../configuration/schema.md) for every field.
+
+After saving settings, choose **New dialogue…** to enter a unique document ID
+and create a starter under the source directory. It includes the configured
+imports, rich mode and a starting narration. **Export saved dialogue JSON…**
+runs the existing `tua dialogue-extract` command and prompts for an output file.
+The export uses saved source text and leaves translation catalogs unchanged.
+The initial preview view applies when opening a dialogue without a restored
+reader view.
+
+### Multilingual spelling
+
+Choose **Install Code Spell Checker** to install the optional
+[Code Spell Checker extension](https://marketplace.visualstudio.com/items?itemName=streetsidesoftware.code-spell-checker).
+Use **Choose language dictionaries…** to install one or more published language
+packs. **Browse all dictionaries** opens the extension catalog.
+
+Enter the active dialogue dictionary locales, for example `en,es,pt-BR`, and
+select **Configure project spelling**. Remove a locale and configure again to
+stop using that dictionary for dialogue. Each configured translation catalog
+uses its own locale. The rules target spoken and narrated lines, choices,
+disabled-choice reasons, and translation string values, ignoring IDs, flow
+syntax, placeholders and rich marks.
+
+Tua imports `.vscode/tua-dialogue.cspell.json` into the project's CSpell
+configuration. Existing JSON and JSONC configurations retain their other
+settings, comments and dictionaries. For other configuration formats that Tua
+cannot edit, it adds the fragment through the workspace's `cSpell.import`
+setting. Existing CSpell settings retain their normal precedence. The
+**Open project vocabulary** action opens
+`.vscode/tua-dialogue-words.txt`; add one custom word per line. Reconfiguring
+spelling preserves that vocabulary. Save the project's configuration before
+setting up spelling or exporting.
+
 ## Write a script in the editor
 
 Dialogue source uses theme-aware highlighting for section names, speakers, text
@@ -276,7 +330,8 @@ writing the file. Add `--check` to test the layout without emitting text.
 
 ## Preview the authored conversation
 
-Open a `.tdialogue` file and run **Tua: Preview Dialogue**. Enable experimental
+Open a `.tdialogue` file and click the discussion icon in the editor's top
+toolbar, or run **Tua: Preview Dialogue**. Enable experimental
 previews when prompted. **Read** opens a conversation reader with a searchable
 section outline. Speakers keep the same side and accent across sections, with
 portrait or initial badges, while narration and stage directions have their own

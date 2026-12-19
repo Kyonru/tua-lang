@@ -42,6 +42,7 @@
   "activationEvents": [
     "onCommand:tua.initProject",
     "onCommand:tua.setup.agentTools",
+    "onCommand:tua.setup.dialogue",
     "onCommand:tua.debugLoveProject",
     "onCommand:tua.tests.createForFunction",
     "onDebugResolve:lua-local",
@@ -55,8 +56,8 @@
     "onCustomEditor:tua.shaderGraph"
   ],
   "scripts": {
-    "build": "esbuild src/extension.js --bundle --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
-    "build:dev": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
+    "build": "esbuild src/extension.js --bundle --alias:jsonc-parser=jsonc-parser/lib/esm/main.js --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
+    "build:dev": "esbuild src/extension.js --bundle --alias:jsonc-parser=jsonc-parser/lib/esm/main.js --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
     "stage:server": "node scripts/stage-server.js",
     "clean:server": "node scripts/stage-server.js --clean",
     "check": "node ../../scripts/sync-version.js --check && node ../../scripts/generate-config-schema.js --check && node ../../scripts/generate-annotation-guide.js --check && node scripts/check-js.js && node --test test/unit/*.test.js scripts/representative-diagnostics-compare.test.js scripts/inline-editor-replay.test.js scripts/lsp-editor-profile.test.js && node scripts/syntax-grammar-check.js && node scripts/manifest-check.js && node scripts/theme-check.js && node scripts/launch-config-check.js && node scripts/ollama-completion-check.js && node scripts/activation-smoke.js",
@@ -1230,6 +1231,11 @@
         "category": "Tua"
       },
       {
+        "command": "tua.setup.dialogue",
+        "title": "Dialogue Setup",
+        "category": "Tua"
+      },
+      {
         "command": "tua.setup.agentTools",
         "title": "Set Up Agent Tools",
         "category": "Tua"
@@ -1815,6 +1821,11 @@
           "command": "tua.run.stopSelected",
           "when": "editorLangId == tua && config.tua.editor.toolbarMode == compact && tua.selectedRunActive",
           "group": "navigation@48"
+        },
+        {
+          "command": "tua.previewDialogue",
+          "when": "resourceLangId == tdialogue",
+          "group": "navigation@9"
         },
         {
           "command": "tua.dialogue.format.emphasis",
@@ -2597,6 +2608,17 @@
             ]
           },
           {
+            "id": "dialogue",
+            "title": "Configure dialogue authoring",
+            "description": "Set up dialogue sources, shared modules, localization, previews, exports and optional multilingual spell checking.\n[Open Dialogue Setup](command:tua.setup.dialogue)",
+            "media": {
+              "markdown": "assets/setup/dialogue.md"
+            },
+            "completionEvents": [
+              "onCommand:tua.setup.dialogue"
+            ]
+          },
+          {
             "id": "agents",
             "title": "Connect Tua to coding agents",
             "description": "VS Code agents can discover Tua's read-only MCP tools from this extension. For terminal agents, choose a client to register Tua and get a stable CLI path.\n[Set Up Tua Agent Tools](command:tua.setup.agentTools)",
@@ -2656,6 +2678,7 @@
     "@vscode/vsce": "4.1.1",
     "@xyflow/react": "12.10.2",
     "esbuild": "0.28.2",
+    "jsonc-parser": "3.3.1",
     "ovsx": "1.4.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",

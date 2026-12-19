@@ -65,7 +65,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri 
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
       panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri));
+        { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView);
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);

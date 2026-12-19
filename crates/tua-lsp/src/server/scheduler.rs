@@ -1505,6 +1505,7 @@ pub(super) fn request_runs_on_coordinator(method: &str) -> bool {
             | "shutdown"
             | "tua/builtinDocument"
             | "tua/projectLayout"
+            | "tua/dialogueSetup"
             | "tua/cacheStats"
             | "tua/health"
             | "tua/resetCompletionStats"

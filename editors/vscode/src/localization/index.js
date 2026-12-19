@@ -34,9 +34,9 @@ function registerLocalizationExplorer({ getClient }) {
     clearTimeout(timer);
     timer = setTimeout(refresh, 400);
   }
-  const show = vscode.commands.registerCommand(COMMANDS.showLocalizationExplorer, async () => {
+  const show = vscode.commands.registerCommand(COMMANDS.showLocalizationExplorer, async (projectUri) => {
     const active = vscode.window.activeTextEditor?.document;
-    sourceUri = active && /\.(?:tua|luau|lua|tdialogue)$/i.test(active.uri.path)
+    sourceUri = projectUri?.scheme === "file" ? projectUri.toString() : active && /\.(?:tua|luau|lua|tdialogue)$/i.test(active.uri.path)
       ? active.uri.toString()
       : undefined;
     if (!panel) {

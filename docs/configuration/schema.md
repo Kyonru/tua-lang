@@ -30,6 +30,15 @@ the behavior and tradeoffs of each option.
 | `asset_pipelines` | array | `[]` | - |
 | `package_pipelines` | array | `[]` | - |
 | `emit.annotation_mode` | string | `"off"` | - |
+| `dialogue.directory` | string | `"dialogue"` | - |
+| `dialogue.characters` | string | `""` | - |
+| `dialogue.character_alias` | string | `"Cast"` | - |
+| `dialogue.context` | string | `""` | - |
+| `dialogue.actions` | string | `""` | - |
+| `dialogue.events` | string | `""` | - |
+| `dialogue.rich_text` | boolean | `true` | - |
+| `dialogue.preview_view` | string | `"read"` | - |
+| `dialogue.export_directory` | string | `"dialogue-exports"` | - |
 | `i18n.enabled` | boolean | `false` | - |
 | `i18n.default_locale` | string | `"en"` | - |
 | `i18n.fallback_locale` | string | `"en"` | - |

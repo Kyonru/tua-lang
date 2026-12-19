@@ -83,6 +83,8 @@ fn parse_config_inner(input: &str) -> Result<ProjectConfig, ConfigParseError> {
 
     let config: ProjectConfig =
         toml::from_str(input).map_err(|error| parse_error(input, error.span(), error.message()))?;
+    super::dialogue_setup::validate_defaults(&config.dialogue)
+        .map_err(|message| parse_error(input, None, message))?;
     if config.language == crate::ProjectLanguage::Luau
         && (config.extension.is_empty()
             || matches!(config.extension.as_str(), "lua" | "tdialogue")

@@ -17,7 +17,8 @@ combinations; none of its adapters are required to start.
 
 ## Preview the scripts in the editor
 
-Open a `.tdialogue` file and run **Tua: Preview Dialogue**. The reader shows authored
+Open a `.tdialogue` file and click **Preview Dialogue** in the editor toolbar.
+The reader shows authored
 branches, common rich styles, and character expressions without starting LÖVE.
 Its styling is independent of the seven in-game presentations below.
 

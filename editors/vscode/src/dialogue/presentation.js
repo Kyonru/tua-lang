@@ -17,7 +17,7 @@ function initials(name) {
     .map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
 }
 
-function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets) {
+function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "read") {
   const ranges = [];
   const portraitSources = [];
   const portraitIndices = new Map();
@@ -154,7 +154,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets) 
       <div id="flow-pane" hidden>${graph.html}</div>
       <main id="conversation-reader">${message ? `<p role="status">${escapeHtml(message)}</p>` : content || '<p>No dialogue sections found.</p>'}${preview?.mock?.text?.truncated ? '<p>Text preview limit reached (4,096 fields or 1 MiB combined output). Remaining text stays authored.</p>' : ""}${preview?.mock?.truncated ? '<p>Only the first 4,096 conditions were tested.</p>' : ""}${sections.length > 200 ? '<p>Showing the first 200 sections. Open source for the full conversation.</p>' : ""}</main></div>`,
     script: `${graph.script}
-      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))});
+      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)});
       const portraitSources = ${jsonForHtml(portraitSources)};
       document.querySelectorAll("img.portrait").forEach(image => {
         const fallback = () => { image.hidden = true; image.nextElementSibling.hidden = false; };

@@ -6,12 +6,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::de::Error as _;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::formatter::{FormatOptions, IndentStyle, LineEnding, QuoteStyle};
 use crate::project_model::ProjectLanguage;
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
+pub mod dialogue_setup;
 mod parser;
 
 pub use parser::{
@@ -148,6 +149,7 @@ pub struct ProjectConfig {
     pub jit: JitConfig,
     pub ecs: EcsConfig,
     pub scene3d: Scene3dConfig,
+    pub dialogue: DialogueAuthoringConfig,
     pub i18n: I18nConfig,
     pub shaders: ShadersConfig,
     pub diagnostics: DiagnosticsConfig,
@@ -172,9 +174,41 @@ impl Default for ProjectConfig {
             jit: JitConfig::default(),
             ecs: EcsConfig::default(),
             scene3d: Scene3dConfig::default(),
+            dialogue: DialogueAuthoringConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
             diagnostics: DiagnosticsConfig::default(),
+        }
+    }
+}
+
+/// Project-shared defaults for dialogue authoring tools.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DialogueAuthoringConfig {
+    pub directory: PathBuf,
+    pub characters: String,
+    pub character_alias: String,
+    pub context: String,
+    pub actions: String,
+    pub events: String,
+    pub rich_text: bool,
+    pub preview_view: String,
+    pub export_directory: PathBuf,
+}
+
+impl Default for DialogueAuthoringConfig {
+    fn default() -> Self {
+        Self {
+            directory: PathBuf::from("dialogue"),
+            characters: String::new(),
+            character_alias: "Cast".into(),
+            context: String::new(),
+            actions: String::new(),
+            events: String::new(),
+            rich_text: true,
+            preview_view: "read".into(),
+            export_directory: PathBuf::from("dialogue-exports"),
         }
     }
 }
@@ -388,7 +422,7 @@ pub struct Scene3dConfig {
 
 /// Localization is opt-in because catalog paths and locale policy belong to
 /// the project, not to an editor setting.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct I18nConfig {
     pub enabled: bool,
@@ -408,7 +442,7 @@ impl Default for I18nConfig {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct I18nCatalogConfig {
     pub locale: String,

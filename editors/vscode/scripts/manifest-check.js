@@ -268,8 +268,8 @@ function assertExistingJson(relativePath, label) {
 
 // Setup must be discoverable and self-contained in the packaged extension.
 const walkthrough = manifest.contributes.walkthroughs?.find((item) => item.id === "tua.setup");
-if (!walkthrough || walkthrough.steps.length !== 7) {
-  throw new Error("Tua setup should expose seven optional steps.");
+if (!walkthrough || walkthrough.steps.length !== 8) {
+  throw new Error("Tua setup should expose eight optional steps.");
 }
 for (const step of walkthrough.steps) {
   const media = step.media?.image || step.media?.markdown;

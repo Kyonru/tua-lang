@@ -5,6 +5,7 @@ mod completion_stats;
 mod config;
 mod configuration;
 mod handlers;
+mod handlers_dialogue_setup;
 mod protocol;
 mod request_registry;
 mod scheduler;
@@ -1067,6 +1068,7 @@ fn message_interactive_priority(message: &Value) -> Option<u8> {
         | "tua/shaderGraph"
         | "tua/shaderGraphEdit"
         | "tua/projectLayout"
+        | "tua/dialogueSetup"
         | "tua/localInlineCompletion"
         | "textDocument/inlineCompletion" => Some(2),
         "textDocument/hover" | "textDocument/documentHighlight" | "textDocument/inlayHint" => {

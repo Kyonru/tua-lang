@@ -2,7 +2,7 @@
 
 // Serialized into the webview. This navigates compiler-authored sections only;
 // it never evaluates dialogue expressions or executes runtime effects.
-function installReader(uri, labels, appliedMock, hasMock) {
+function installReader(uri, labels, appliedMock, hasMock, initialView = "read") {
   const input = document.getElementById("mock-context");
   const mockStatus = document.getElementById("mock-status");
   const updateMockStatus = () => {
@@ -22,7 +22,7 @@ function installReader(uri, labels, appliedMock, hasMock) {
   const restored = saved?.uri === uri && saved.signature === signature;
   let history = restored && Array.isArray(saved.history) ? saved.history.filter(validIndex).slice(-100) : [0];
   if (!history.length) history = [0];
-  let view = restored && saved.view === "flow" ? "flow" : "read";
+  let view = restored ? (saved.view === "flow" ? "flow" : "read") : initialView === "flow" ? "flow" : "read";
   let inspectorOpen = restored && saved.inspectorOpen === true;
   const layout = document.querySelector(".reader-layout");
   const toolbar = document.querySelector(".reader-toolbar");
