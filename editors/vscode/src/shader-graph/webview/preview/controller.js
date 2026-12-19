@@ -13,10 +13,12 @@ const PREVIEWABLE = new Set(["float", "vec2", "vec3", "vec4", "bool", "int", "Im
 
 // Cards whose value a probe can show. The probe makes the final decision and
 // explains refusals; this only decides where the eye toggle appears.
-function previewable(node, data) {
+function previewable(node, data, inEffect = true) {
   if (data.boundary) return data.boundary === "pixel";
   if (data.stage === "vertex" || node.socket?.stage === "vertex" || node.socket?.stage === "helper") return false;
   if (data.uniform) return PREVIEWABLE.has(data.uniform.type === "number" ? "float" : data.uniform.type);
+  // Only values computed in the pixel effect() have a preview so far.
+  if (!inEffect) return false;
   if (node.kind === "local_declaration") return true;
   return PREVIEWABLE.has(node.socket?.type);
 }
@@ -151,8 +153,13 @@ function createPreviews({ document, graph, send }) {
     // Paused: keep showing the last probe, marked out of date.
     const stale = probe.documentVersion !== version;
     if (stale && live) return { waiting: "Updating…" };
+    // A program still compiling keeps the last image, labeled Updating.
+    if (probe.entry?.pending && !probe.renderer.settle(probe.entry)) {
+      compiling = true;
+      return { waiting: "Updating…" };
+    }
     // A probe or renderer failure explains every target, Pixel Color too.
-    const failure = probe.error || probe.renderer?.unavailable;
+    const failure = probe.error || probe.renderer?.unavailable || probe.entry?.error;
     if (failure) return { reason: failure };
     if (target.final) return { selector: { index: -1 }, stale };
     const selector = probe.selectors.get(target.id);
@@ -219,7 +226,10 @@ function createPreviews({ document, graph, send }) {
     text.textContent = status.text;
   }
 
+  // Set while a program compiles in parallel; draw polls again next frame.
+  let compiling = false;
   function draw() {
+    compiling = false;
     for (const holder of graph.querySelectorAll("[data-preview-node]")) {
       let canvas = holder.querySelector("canvas");
       if (!canvas) {
@@ -230,6 +240,9 @@ function createPreviews({ document, graph, send }) {
       label(holder, paint(canvas, target, THUMBNAIL));
     }
     if (panel?.visible && panel.canvas) panel.onStatus(paint(panel.canvas, panel.target || { final: true }, panel.size || 256));
+    if (compiling) schedule();
+    // A program that just finished may drive `time`.
+    else if (scene.playing && !clock) animate();
   }
 
   // Scene changes redraw without a new probe; only `time` needs a clock.

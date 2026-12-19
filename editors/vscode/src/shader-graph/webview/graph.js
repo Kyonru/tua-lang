@@ -627,12 +627,28 @@ document.addEventListener("tua-side-panel", () => {
 });
 
 // Pixel Color previews by default; other cards opt in. Layout-only state.
+// Node ids inside the pixel effect(), by walking each node's parents.
+function effectMembers(nodes) {
+  const effect = nodes.findIndex(n => n.function?.name === "effect");
+  const memo = new Map([[effect, true]]);
+  const inside = i => {
+    if (i == null || i < 0) return false;
+    if (memo.has(i)) return memo.get(i);
+    memo.set(i, false);
+    const result = inside(nodes[i].parent);
+    memo.set(i, result);
+    return result;
+  };
+  return new Set(effect < 0 ? [] : nodes.filter((_, i) => inside(i)).map(n => n.id));
+}
+
 function markPreviews(items) {
   const chosen = controls.layout.previews || {};
   const ids = new Set();
+  const members = effectMembers(controls.nodes || []);
   for (const entry of items) {
     const node = entry.node;
-    if (!node || entry.node.op || !previews.previewable(node, entry)) {
+    if (!node || entry.node.op || !previews.previewable(node, entry, members.has(node.id))) {
       entry.preview = undefined;
       continue;
     }

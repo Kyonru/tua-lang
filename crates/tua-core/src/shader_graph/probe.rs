@@ -432,6 +432,21 @@ pub fn probe(
         )?;
     }
 
+    // Every explicitly requested node gets an answer: a selector or a reason.
+    if let Some(wanted) = &wanted {
+        for (i, n) in nodes.iter().enumerate() {
+            if wanted.contains(n.id.as_str())
+                && !selectors.iter().any(|s: &Selector| s.node == i)
+                && !refusals.iter().any(|r: &Refusal| r.node == i)
+            {
+                refusals.push(Refusal {
+                    node: i,
+                    reason: if inside(i) { NOT_PREVIEWABLE } else { OUTSIDE },
+                });
+            }
+        }
+    }
+
     // Every return in effect() falls back to the no-value pattern while a
     // probe is selected, so branch-only values never show the final color.
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();

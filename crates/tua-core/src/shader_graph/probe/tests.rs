@@ -398,3 +398,43 @@ end
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn every_requested_node_gets_a_selector_or_a_reason() {
+    let source = "float helper(float x)\n{\n    for (int j = 0; j < 3; ++j)\n    {\n        x += 0.25;\n    }\n    return x;\n}\n\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float shade = helper(uv.x);\n    return vec4(shade) * color;\n}\n";
+    let graph = shader_graph(source, None).unwrap();
+    let ids: Vec<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
+    let probe = probe(
+        source,
+        &graph,
+        &ProbeOptions {
+            nodes: Some(ids.clone()),
+        },
+    )
+    .unwrap();
+    for (i, n) in graph.nodes.iter().enumerate() {
+        let answered = probe.selectors.iter().any(|s| s.node == i)
+            || probe.refusals.iter().any(|r| r.node == i);
+        assert!(
+            answered,
+            "{} {:?} has no answer",
+            n.kind,
+            &source[n.bytes.clone()]
+        );
+    }
+    // The helper's loop counter is explained, not silently dropped.
+    let init = graph
+        .nodes
+        .iter()
+        .position(|n| n.kind == "local_declaration" && &source[n.bytes.clone()] == "int j = 0;")
+        .unwrap();
+    assert_eq!(
+        probe
+            .refusals
+            .iter()
+            .find(|r| r.node == init)
+            .unwrap()
+            .reason,
+        OUTSIDE
+    );
+}

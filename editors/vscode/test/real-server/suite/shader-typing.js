@@ -47,6 +47,15 @@ module.exports = async function typing(fixtures, { graphViews, openReference, re
     const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
     for (const view of splits) {
       await waitFor(() => view.evaluate("Number(document.querySelector('#status').dataset.sourceNodes) >= 1000"), "large shader");
+      // Opt-in M14H check: type while every effect() value of the 1,000-node
+      // shader is previewed, so each edit builds and compiles a full probe.
+      if (process.env.TUA_TYPING_PREVIEWS === "all") {
+        await view.evaluate(`document.querySelector("#edit-selection").click();
+          document.querySelector('[data-key="show-all-previews"]').click()`);
+        await waitFor(() => view.evaluate("document.querySelectorAll('[data-preview-node][data-state=ready]').length >= 1"),
+          "previews ready", 60000);
+        console.log("SHADER_TYPING_PREVIEWS", JSON.stringify({ rendered: await view.evaluate("document.querySelectorAll('[data-preview-node]').length") }));
+      }
       await view.evaluate("(" + observe.toString() + ")()");
     }
     // A split can take focus while the large snapshot is being rendered.

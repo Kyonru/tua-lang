@@ -69,6 +69,9 @@ test("eye toggles appear on pixel values, locals, uniforms and Pixel Color only"
   assert(!previewable({ kind: "function_call", socket: { type: "vec2", stage: "vertex" } }, {}));
   assert(!previewable(value("vec2"), { stage: "vertex" }));
   assert(previewable({ kind: "local_declaration" }, {}));
+  // Helper bodies have no preview yet, so no eye toggle there.
+  assert(!previewable({ kind: "local_declaration" }, {}, false));
+  assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }, false));
   assert(previewable({ kind: "declaration" }, { uniform: { type: "number" } }));
   assert(previewable({ kind: "return_statement" }, { boundary: "pixel" }));
   assert(!previewable({ kind: "return_statement" }, { boundary: "vertex" }));

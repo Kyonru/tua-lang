@@ -59,6 +59,7 @@ class PreviewRenderer {
       gl.getExtension("OES_standard_derivatives");
       this.minmax = gl.getExtension("EXT_blend_minmax");
     }
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile");
     // Upload image bytes as LÖVE does: straight alpha, no color conversion.
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -82,7 +83,9 @@ class PreviewRenderer {
     return undefined;
   }
 
-  // Compile once per probe. Errors keep LÖVE's line numbers for user code.
+  // Start compiling once per probe. With KHR_parallel_shader_compile the
+  // driver compiles off the main thread and `settle` polls for completion,
+  // so typing never waits on a large probe. Errors keep LÖVE's user lines.
   program(probe) {
     const reason = this.unavailable;
     if (reason) throw new PreviewError(reason);
@@ -92,55 +95,71 @@ class PreviewRenderer {
     if (cached) {
       this.programs.delete(key);
       this.programs.set(key, cached);
-      if (cached.error) throw new PreviewError(cached.error);
       return cached;
     }
     const gl = this.gl;
-    const compile = (type, source) => {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader) || "Unknown compile error";
-        gl.deleteShader(shader);
-        throw new PreviewError((type === gl.VERTEX_SHADER ? "Vertex" : "Pixel") + " preview: " + log.trim());
-      }
-      return shader;
+    const shader = (type, source) => {
+      const item = gl.createShader(type);
+      gl.shaderSource(item, source);
+      gl.compileShader(item);
+      return item;
     };
-    let entry;
-    try {
-      const vertex = compile(gl.VERTEX_SHADER, probe.vertex);
-      const pixel = compile(gl.FRAGMENT_SHADER, probe.pixel);
-      const program = gl.createProgram();
-      gl.attachShader(program, vertex);
-      gl.attachShader(program, pixel);
-      ATTRIBUTES.forEach((name, i) => gl.bindAttribLocation(program, i, name));
-      gl.linkProgram(program);
-      gl.deleteShader(vertex);
-      gl.deleteShader(pixel);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        const log = gl.getProgramInfoLog(program) || "Unknown link error";
-        gl.deleteProgram(program);
-        throw new PreviewError(linkMessage(log.trim()));
-      }
-      const uniforms = new Map();
-      const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
-      for (let i = 0; i < count; i++) {
-        const info = gl.getActiveUniform(program, i);
-        uniforms.set(info.name.replace(/\[0\]$/, ""), { location: gl.getUniformLocation(program, info.name), type: info.type });
-      }
-      entry = { program, uniforms, time: uniforms.has("time") };
-    } catch (error) {
-      entry = { error: error.message };
-    }
+    const vertex = shader(gl.VERTEX_SHADER, probe.vertex);
+    const pixel = shader(gl.FRAGMENT_SHADER, probe.pixel);
+    const program = gl.createProgram();
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, pixel);
+    ATTRIBUTES.forEach((name, i) => gl.bindAttribLocation(program, i, name));
+    gl.linkProgram(program);
+    const entry = { program, vertex, pixel, pending: true };
     this.programs.set(key, entry);
     while (this.programs.size > MAX_PROGRAMS) {
       const [oldest, value] = this.programs.entries().next().value;
-      if (value.program) gl.deleteProgram(value.program);
+      this.release(value);
       this.programs.delete(oldest);
     }
-    if (entry.error) throw new PreviewError(entry.error);
+    if (!this.parallel) this.settle(entry);
     return entry;
+  }
+
+  // Finish a program once the driver is done. Returns false while it is
+  // still compiling; afterwards `entry.error` or its uniforms are set.
+  settle(entry) {
+    if (!entry.pending) return true;
+    const gl = this.gl;
+    if (this.parallel && !gl.getProgramParameter(entry.program, this.parallel.COMPLETION_STATUS_KHR)) return false;
+    entry.pending = false;
+    const failed = (item, label) => {
+      if (gl.getShaderParameter(item, gl.COMPILE_STATUS)) return undefined;
+      return label + " preview: " + (gl.getShaderInfoLog(item) || "Unknown compile error").trim();
+    };
+    entry.error = failed(entry.vertex, "Vertex") || failed(entry.pixel, "Pixel");
+    if (!entry.error && !gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
+      entry.error = linkMessage((gl.getProgramInfoLog(entry.program) || "Unknown link error").trim());
+    }
+    gl.deleteShader(entry.vertex);
+    gl.deleteShader(entry.pixel);
+    entry.vertex = entry.pixel = undefined;
+    if (entry.error) {
+      gl.deleteProgram(entry.program);
+      entry.program = undefined;
+      return true;
+    }
+    entry.uniforms = new Map();
+    const count = gl.getProgramParameter(entry.program, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) {
+      const info = gl.getActiveUniform(entry.program, i);
+      entry.uniforms.set(info.name.replace(/\[0\]$/, ""), { location: gl.getUniformLocation(entry.program, info.name), type: info.type });
+    }
+    entry.time = entry.uniforms.has("time");
+    return true;
+  }
+
+  release(entry) {
+    const gl = this.gl;
+    if (entry.vertex) gl.deleteShader(entry.vertex);
+    if (entry.pixel) gl.deleteShader(entry.pixel);
+    if (entry.program) gl.deleteProgram(entry.program);
   }
 
   texture(source, filter = "linear", wrap = "clamp") {

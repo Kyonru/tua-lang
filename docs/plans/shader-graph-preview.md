@@ -450,6 +450,22 @@ result beside each checkbox before checking it, as in the authoring plan.
   1,000-node fixture must stay within the current p95 of the `shader-typing`
   suite. An animated frame must stay under the 4 ms budget on the
   reference machine.
+  - Measured 2026-12-19 on the 1,000-node fixture, two splits, ms. No
+    previews: split 0 median 113–115, p95 119–127; split 1 median 121–127,
+    p95 129–135. Pixel Color only (the default): 114 / 121–128 and
+    130.5–131 / 137–203. Every `effect()` value previewed
+    (`TUA_TYPING_PREVIEWS=all`, 8 thumbnails per split) with synchronous
+    compiles: 116.5–118 / 121–124 and 132.5 / 139–221.
+  - The 200 ms spikes came from compiling on the main thread. Programs now
+    compile with `KHR_parallel_shader_compile` and previews poll for
+    completion, keeping their last image labeled Updating. Afterwards,
+    every value previewed: 111–116 / 123–133 and 127–129 / 137–142, within
+    noise of no previews.
+  - Still open: 40 *visible* thumbnails (the fixture's viewport shows 8)
+    and the animated-frame budget.
+- [x] Every requested node gets a selector or a reason, and helper bodies
+  have no eye toggle. The typing check found loop counters in helpers that
+  showed a toggle but got no answer from the probe.
 - [ ] **Robustness.** Test context loss, a GPU-watchdog hang, rapid undo and
   redo, reopening and multiple splits.
 - [ ] **Accessibility.** Test reduced motion, high contrast, keyboard-only use,
