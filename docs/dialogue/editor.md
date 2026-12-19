@@ -4,7 +4,7 @@ icon: lucide/panel-top
 
 # Editor tools and previews
 
-Author, navigate and refactor `.tdialogue` scripts in VS Code or VSCodium. Use the source preview to explore authored routes and the runtime inspector to observe a running player.
+Author, navigate and refactor `.tdialogue` scripts in VS Code or VSCodium. Explore authored routes in the source preview, playtest with simulated game state, or observe a running player in the runtime inspector.
 
 [Dialogue overview](index.md)
 
@@ -357,13 +357,27 @@ guesses. See [qualified targets](syntax/flow.md#connect-dialogue-files).
 Open a `.tdialogue` file and click the discussion icon in the editor's top
 toolbar, or run **Tua: Preview Dialogue**. Enable experimental
 previews when prompted. **Read** opens a conversation reader with a searchable
-section outline. Speakers keep the same side and accent across sections, with
-portrait or initial badges, while narration and stage directions have their own
-presentation. Choice cards appear beneath the line that owns them, with destination
-buttons, source links and any authored conditions.
-Your game's renderer controls its own layout.
+section outline. Portraits and initials share a consistent left gutter, with
+color-coded speaker names, serif dialogue text and distinct narration and stage
+directions. Numbered choices appear beneath their owning line. Select the choice
+text itself to follow its destination. Open **Route details** or the condition
+summary to inspect source references and conditions. **Sections** toggles the
+searchable outline, with a section picker available when it is collapsed. Wide
+and narrow panes remember their outline preferences independently.
 
-Choose a destination button to follow a branch. **Back** and the visited-section
+![Screenplay reader showing characters, rich text and numbered choices](../assets/editor/dialogue-reader.png)
+
+Your game's renderer controls its own layout. Use the **Locale** selector to read
+lines, choices and disabled reasons from configured catalogs. The project default
+locale opens automatically. Missing entries use the configured fallback or authored
+text, and fallback text is labelled. Choose **Authored text** to read the script
+itself. Literal plural entries show their `other` form in Read; use Playtest for
+actual runtime plural selection. Applying mock context substitutes placeholders in
+literal translations and retains the original source under **Authored text**.
+
+![Read view displaying French dialogue and choices alongside the source script](../assets/editor/dialogue-reader-localized.png)
+
+Choose a dialogue choice or route to follow a branch. **Back** and the visited-section
 trail return to earlier sections, including loops. **Restart** clears
 the trail and starts from the section you are reading. The section list (a dropdown
 in narrow panels) also reaches disconnected sections. History retains up to 100
@@ -372,7 +386,8 @@ the section labels and order remain unchanged. Structural edits reset the trail.
 Cross-file destinations open the target entry source. Missing, ambiguous and
 out-of-limit destinations stay visible with an explanation. The project map
 shows connections across files.
-**Source** and line-number links reuse the source file’s existing tab, including
+**Open source**, line-number links and source links inside route details reuse
+the source file’s existing tab, including
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
 
@@ -440,7 +455,8 @@ updates variables, executes actions, waits in real time, or plays audio. All aut
 routes remain inspectable regardless of mock results. Rich text uses a small editor presentation: emphasis, highlight, underline, strike,
 thought, whisper, warning, success and radio styles. Other named styles and
 speed/pronunciation marks retain hover annotations; pauses show timing labels.
-This does not reproduce game shaders, animation, reveal timing or localization.
+Read uses static rich-text presentation and literal catalog translations. Game shaders,
+animation, reveal timing and dynamic localization require the runtime.
 Plain scripts remain plain, and substituted argument values are never reparsed as
 rich markup. Older compilers or exhausted rich-preview limits fall back to plain text.
 Rich payloads are bounded to 64 KiB of text/mark data per field and 1 MiB in each
@@ -515,10 +531,63 @@ Text output is capped at 4,096 fields and 1 MiB combined, with 64 KiB per field
 and 64 KiB of retained argument text. Remaining fields stay authored with a notice.
 Numbers use deterministic decimal formatting; Lua's `tostring` may spell them
 differently. Supply a preformatted string when exact display spelling matters.
-Imported context schemas are not validated against this input. Portraits, audio,
-localization and rich styles are not resolved; rich source uses its parsed plain
-template. Game handlers never run. See the
+Imported context schemas are not validated against this input. Audio and game
+rendering effects are excluded. Literal localized templates use the same static
+argument formatter and shared rich-text parser. Game handlers never run. See the
 [editor reference](../lsp.md) for refresh behavior and display limits.
+
+## Playtest the conversation
+
+Open a `.tdialogue` script and choose **Tua: Playtest Dialogue** from its toolbar
+or the Command Palette. You can also open **Playtest** from the authored preview.
+In **Setup**, choose a starting section and locale, review the mock JSON, then
+select **Start session**. The Conversation tab opens with the active line and
+transcript. Use **Live state** to edit context and locals, and **Effects** to
+inspect simulated host events and actions. Restart is always available in the
+header.
+The editor uses the bundled dialogue player with compiler-emitted script data,
+including compatible linked documents.
+
+![VSCodium dialogue playtest showing a translated line, voice cue and transcript](../assets/editor/dialogue-playtest.png)
+
+Try the [runnable harbor playtest](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/playtest)
+with the following mock input and the French locale.
+
+```json
+{
+  "context": { "name": "Ada", "open": true },
+  "locals": { "visits": 0 },
+  "args": {}
+}
+```
+
+Advance the greeting to see the disabled choice. Apply `{"visits":1}` to the
+live locals, select the enabled choice, complete the wait, and simulate failure
+on the action. Review the translated farewell and the transcript.
+
+| Control | What it exercises |
+| --- | --- |
+| Advance, choice buttons | Authored branches, visibility, enabled conditions and fallback routes |
+| Reveal, simulated time, finish wait | Player updates, timed events and wait transitions |
+| Live context and locals | Update copied mock facts and local state during the conversation |
+| Success, failure, pending | Mock action outcomes, including asynchronous settlement and cancellation |
+| Locale | Static catalog translations, plural forms and runtime fallback |
+| Voice cue | Authored cue and locale metadata |
+| Transcript and effects | Visited dialogue and choices, delivered events and simulated action requests |
+
+Each panel holds an independent session. Restart resets the conversation and
+its accumulated effects. Source edits invalidate the session, so restart with
+the current project before continuing. The source links beside the active line
+and transcript open the corresponding authored locations.
+
+Mock JSON accepts record-shaped context and locals and scalar arguments, up to
+64 KiB. Starting field values are neutral placeholders inferred from supported
+types. Supply meaningful game-specific values yourself. The session uses the
+actual player with isolated mock contracts, with a maximum of 256 steps.
+Game code, actual host actions and audio playback are excluded from the simulation.
+Static catalog values and literal character metadata are available. Computed
+catalog or character values and character-supplied speech profiles may be
+unavailable; the playtest reports these limitations in setup.
 
 ## Inspect a running dialogue
 

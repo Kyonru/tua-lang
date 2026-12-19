@@ -155,9 +155,9 @@ results.
 - Text authoring (A1) is implemented, including theme-aware highlighting,
   directive completion, snippets, hover help and validated quick fixes. Assisted
   setup and visual configuration (A2) are implemented, including optional
-  multilingual spelling. Next is persistent visual graph editing, character
-  colors, project-wide typed flow, stateful playtesting,
-  localization management and production exports.
+  multilingual spelling. Persistent visual graph editing and character colors (A3),
+  project-wide typed flow (A4) and isolated stateful playtesting (A5) are implemented.
+  Next is localization management and production exports (A6).
 - Preserve renderer independence, imported typing, existing version-one scripts
   and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating
   localization, audio, saves or queues.

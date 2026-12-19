@@ -62,6 +62,7 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/explainType` | Source-linked type inference explanation |
 | `tua/dialogueSetup` | Inspect dialogue authoring defaults, validate configuration proposals and generate starter source |
 | `tua/dialoguePreview` | Static authored dialogue sections, text and routes with UTF-16 source ranges |
+| `tua/dialoguePlaytest` | Isolated runtime-backed dialogue simulation, mock effects and transcript |
 | `tua/dialogueProject` | Project dialogue groups, public entries, resolved routes and typed contract inspection |
 | `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
 | `tua/dialogueColors` | Authored speaker ranges and literal editor colors |
@@ -94,7 +95,8 @@ file. It uses the experimental `tua.preview.enabled` setting. Text and outgoing
 choice, fallback, wait, branch and action routes come from the compiler. Follow
 destination buttons to navigate sections; source and line-number links open
 the authored location, reusing existing source tabs and keeping the preview in
-a separate editor group. Speaker bubbles keep consistent sides and accents. Back,
+a separate editor group. The Read view uses aligned portraits, speaker accents,
+numbered choices with collapsible route details and a collapsible section outline. Back,
 the visited-section trail and Restart from section support inspecting branches. Conditions
 can be tested with explicit mock JSON; named placeholders produce preview text with
 compiler-owned rich runs. Authored
@@ -142,6 +144,29 @@ limit of 256 files, up to 512 sections and 2,048 routes per file, and at most
 it returns the native checker’s character, context, action and event facts
 and resolved import URIs instead.
 
+`tua/dialoguePlaytest` accepts `textDocument.uri` and `documentVersion`. Set
+`describe: true` to receive `description` with available entries, locales,
+neutral starting mock JSON, warnings and the step limit. To evaluate a session,
+supply `input` with optional `entry` and `locale`, a `mock` JSON string, and
+`steps` (the ordered session commands). Each command has a `kind`:
+
+| Kind | Additional fields |
+| --- | --- |
+| `advance`, `suspend`, `resume`, `cancel` | None |
+| `choose` | `id` (choice text ID) |
+| `tick` | `seconds`, `revealed` |
+| `action` | `outcome` (`success`, `failure`, `pending`, `reject`, `cancel`) |
+| `context`, `locals` | `value` (record) |
+| `locale` | `locale` |
+
+The response carries `documentVersion`, `analysisRevision`, `description`,
+`playtest` (player snapshot, transcript, copied context and locals, event and
+mock action logs), `activeSource` and `transcriptSources` with UTF-16 source
+locations. Send the returned `analysisRevision` with subsequent evaluations;
+source changes require a new session. Each request replays up to 256 commands
+in an independent, bounded VM. It uses the bundled player and static compiler
+facts, with no project code execution. Requests support LSP cancellation.
+
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
 `renameSection`, `removeSection`, `editLine`, `addChoice`, `editRoute` or
@@ -164,7 +189,7 @@ or syntactically invalid). `preview.sections` carries authored text, speaker IDs
 action names and wait durations, a stable `layoutKey`, optional `character` literal
 metadata (including `color` and `editableColor`) and `rich`
 presentation runs (`text`, semantic `marks`, optional timing `annotation`);
-choice fields also expose `rich` and `richReason`. Absent rich metadata means plain
+choice fields also expose `id`, `reasonId`, `rich` and `richReason`. Absent rich metadata means plain
 fallback. `preview.routes` carries section/line/choice
 indices, route kinds, targets and their ranges. These are authored possibilities,
 not reachability or observed execution. Semantic project diagnostics remain separate.
@@ -186,6 +211,14 @@ or game presentation effects; numbers use deterministic preview spelling. Older
 compilers without mock text support show an update message rather than implied
 success. Older responses without rich runs or character metadata retain plain
 text and speaker identifiers.
+
+For projects with configured catalogs, `preview.localization` carries `locales`,
+the selected `locale`, `fields` keyed by authored text ID, and `truncated`.
+Omit `locale` to use the project default or pass `""` for authored text. Each
+literal field exposes `value`, optional `rich` runs, its resolved `locale`, and a
+`plural` flag indicating the `other` form. Mock arguments substitute placeholders
+in literal translations. Dynamic and unavailable values use authored fallback.
+The original sections, authored text and ranges remain unchanged for graph editing.
 
 See [mock input limits](../dialogue/editor.md#preview-the-authored-conversation).
 

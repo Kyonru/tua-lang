@@ -1079,6 +1079,7 @@ fn message_interactive_priority(message: &Value) -> Option<u8> {
         "tua/explainType"
         | "tua/inspect"
         | "tua/dialoguePreview"
+        | "tua/dialoguePlaytest"
         | "tua/dialogueProject"
         | "tua/dialogueColors"
         | "tua/signalGraph" => Some(3),

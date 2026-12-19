@@ -16,6 +16,7 @@ pub mod mock;
 pub mod mock_text;
 pub mod paths;
 pub mod placeholders;
+pub mod playtest;
 pub mod preview;
 pub mod project;
 mod reachability;

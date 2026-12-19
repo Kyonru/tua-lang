@@ -65,6 +65,11 @@ unsafe extern "C" {
     fn tua_luau_scan_requires(input: *const c_char, length: usize) -> *mut c_char;
     fn tua_luau_scan_inline_scope(input: *const c_char, length: usize) -> *mut c_char;
     fn tua_luau_parse_config(input: *const c_char, length: usize) -> *mut c_char;
+    fn tua_luau_dialogue_playtest(
+        input: *const c_char,
+        length: usize,
+        cancellation: *mut c_void,
+    ) -> *mut c_char;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -162,6 +167,42 @@ impl LuauCancellation {
     pub fn is_cancelled(&self) -> bool {
         self.0.requested.load(Ordering::Acquire)
     }
+}
+
+/// Run compiler-generated dialogue data and the trusted playtest harness only.
+pub(crate) fn run_dialogue_playtest(
+    source: &str,
+    cancellation: &LuauCancellation,
+) -> Result<serde_json::Value, LuauError> {
+    if cancellation.is_cancelled() {
+        return Err(LuauError::Cancelled);
+    }
+    let ptr = unsafe {
+        tua_luau_dialogue_playtest(
+            source.as_ptr().cast(),
+            source.len(),
+            cancellation.0.native.0.as_ptr(),
+        )
+    };
+    let response = NonNull::new(ptr)
+        .map(OwnedResponse)
+        .ok_or_else(|| transport("Dialogue playtest VM returned no response"))?;
+    let bytes = unsafe { CStr::from_ptr(response.0.as_ptr()) }.to_bytes();
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(transport("Dialogue playtest response exceeds its limit"));
+    }
+    if cancellation.is_cancelled() {
+        return Err(LuauError::Cancelled);
+    }
+    let response: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| transport(error.to_string()))?;
+    if let Some(error) = response.get("error").and_then(serde_json::Value::as_str) {
+        return Err(invalid(error));
+    }
+    response
+        .get("result")
+        .cloned()
+        .ok_or_else(|| transport("Dialogue playtest VM returned an invalid response"))
 }
 
 /// Upstream positions are zero-based line and UTF-8 byte column pairs. Do not

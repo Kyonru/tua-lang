@@ -85,6 +85,7 @@
 #include "../domains/shader/shader_contract.hpp"
 #include "i18n_magic.hpp"
 #include "dialogue_editor.hpp"
+#include "dialogue_playtest.hpp"
 #include "readonly_library.hpp"
 #include "source_text_gate.hpp"
 

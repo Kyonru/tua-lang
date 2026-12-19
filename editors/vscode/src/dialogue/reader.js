@@ -26,6 +26,11 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
   let inspectorOpen = restored && saved.inspectorOpen === true;
   const layout = document.querySelector(".reader-layout");
   const toolbar = document.querySelector(".reader-toolbar");
+  const outlineToggle = document.getElementById("toggle-outline");
+  const wideReader = window.matchMedia("(min-width: 651px)");
+  let wideOutlinePreference = restored && typeof saved.outlineOpen === "boolean" ? saved.outlineOpen : undefined;
+  let narrowOutlinePreference = restored && typeof saved.narrowOutlineOpen === "boolean" ? saved.narrowOutlineOpen : undefined;
+  const outlineIsOpen = () => wideReader.matches ? wideOutlinePreference ?? true : narrowOutlinePreference ?? false;
   const picker = document.getElementById("section-picker");
   const inspector = document.getElementById("flow-reader");
   const filter = document.getElementById("section-filter");
@@ -35,7 +40,7 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
   const mockPanel = document.querySelector(".mock-controls");
   if (restored && saved.mockOpen) mockPanel.open = true;
   const save = () => vscode.setState({ ...vscode.getState(), dialogueReader: {
-    uri, signature, history, view, inspectorOpen, mockOpen: mockPanel.open, filter: filter.value,
+    uri, signature, history, view, inspectorOpen, outlineOpen: wideOutlinePreference, narrowOutlineOpen: narrowOutlinePreference, mockOpen: mockPanel.open, filter: filter.value,
   } });
   mockPanel.addEventListener("toggle", save);
   function filterSections() {
@@ -71,6 +76,11 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
     inspector.hidden = view !== "flow";
     inspector.setAttribute("aria-pressed", String(inspectorOpen));
     toolbar.classList.toggle("flow-view-active", view === "flow");
+    const outlineOpen = outlineIsOpen();
+    layout.classList.toggle("outline-closed", !outlineOpen);
+    toolbar.classList.toggle("outline-closed", !outlineOpen);
+    outlineToggle.hidden = view !== "read";
+    outlineToggle.setAttribute("aria-expanded", String(outlineOpen));
     if (map) map.open = view === "flow";
     const trail = document.getElementById("reader-history");
     trail.replaceChildren();
@@ -114,6 +124,13 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "read") 
     render();
     if (inspectorOpen) requestAnimationFrame(() => document.getElementById("dialogue-locate")?.click());
   });
+  outlineToggle.addEventListener("click", () => {
+    const next = !outlineIsOpen();
+    if (wideReader.matches) wideOutlinePreference = next;
+    else narrowOutlinePreference = next;
+    render();
+  });
+  wideReader.addEventListener("change", () => render());
   document.getElementById("reader-back").addEventListener("click", () => {
     if (history.length > 1) history.pop();
     render(true);

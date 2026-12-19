@@ -3,7 +3,7 @@
 use std::path::Path;
 
 pub mod adopted;
-mod dialogue;
+pub(crate) mod dialogue;
 pub(crate) mod lowering;
 pub mod luau;
 

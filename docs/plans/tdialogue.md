@@ -13,7 +13,8 @@ file; their old “pending” and branch-status statements are not the current b
 
 Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
 A1 text authoring, A2 setup and configuration, A3 visual authoring and A4 project
-integration are implemented and qualified. A5 stateful playtesting is next.
+integration and A5 stateful playtesting are implemented and qualified. A6
+localization and production exports are next.
 The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
@@ -125,7 +126,7 @@ the shared source templates and refuses to replace an existing file.
 
 ### A5 — Stateful playtesting
 
-- [ ] **Interactive dialogue playtest.** Add a stateful session using the real
+- [x] **Interactive dialogue playtest.** Add a stateful session using the real
   dialogue runtime semantics, configurable starting context, mock host action
   outcomes, locale and voice-cue inspection, transcript/history and restart.
   Keep the existing static walkthrough available. Use isolated, explicitly
@@ -135,6 +136,14 @@ Acceptance: playtest behavior agrees with deterministic emitted-runtime fixtures
 for choices, conditions, locals, waits, actions, failure paths and localization.
 Preview sessions are independent, bounded, cancelable and clearly identify mock
 results and unimplemented host effects.
+
+Qualification: the compiler-owned isolated VM replays bounded session commands
+using the bundled player. Core tests cover cancellation and looping branches;
+protocol tests cover typed contexts, choices, waits, localized text, mock action
+settlement, linked entries and source locations. The harbor fixture passes in
+emitted Lua and LÖVE LuaJIT. The installed VSCodium VSIX exercises the same
+workflow, transcript, source invalidation and restart. Computed source metadata
+and actual host effects remain outside the isolated simulation.
 
 ### A6 — Localization and production exports
 

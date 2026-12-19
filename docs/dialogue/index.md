@@ -7,6 +7,8 @@ icon: lucide/messages-square
 Write conversations in `.tdialogue` files and play them with the typed `Dialogue`
 builtin. Share character definitions between scenes, attach portraits, and schedule
 custom events while keeping your own renderer and input controls.
+[Playtest in the editor](editor.md#playtest-the-conversation) to exercise choices,
+local state and simulated host actions before integrating a scene into your game.
 
 **Availability:** Tua 0.12.0 and newer. Use matching compiler and extension
 versions so dialogue diagnostics, previews and emitted runtime support agree.

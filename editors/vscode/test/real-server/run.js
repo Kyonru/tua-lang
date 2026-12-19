@@ -137,6 +137,12 @@ function createProject(workspacePath) {
       if (name !== "main.tua") fs.copyFileSync(path.join(example,name),path.join(sourcePath,name));
     }
   }
+  if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-playtest") {
+    const example = path.resolve(__dirname, "../../../../examples/dialogue/playtest");
+    fs.cpSync(path.join(example,"src"),sourcePath,{recursive:true});
+    fs.copyFileSync(path.join(example,"tua.toml"),configPath);
+    return { mainPath };
+  }
   fs.mkdirSync(path.dirname(fontPath), { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"), fontPath);
   fs.writeFileSync(

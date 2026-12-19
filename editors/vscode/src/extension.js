@@ -42,6 +42,7 @@ const { registerSignalDevex } = require("./signals");
 const { registerStateMachineDevex } = require("./state-machines");
 const { registerDialogueFormatting } = require("./dialogue/formatting");
 const { registerDialogueSetup } = require("./dialogue/setup");
+const { registerDialoguePlaytest } = require("./dialogue/playtest");
 const { registerDialogueProject } = require("./dialogue/project");
 const { registerDialogueColors } = require("./dialogue/colors");
 const { registerDialoguePreview } = require("./dialogue/preview");
@@ -123,6 +124,7 @@ async function activate(context) {
   context.subscriptions.push(dialogueColors);
   dialogueProject = registerDialogueProject({ getClient: () => client, extensionUri: context.extensionUri });
   context.subscriptions.push(dialogueProject);
+  context.subscriptions.push(registerDialoguePlaytest(() => client));
   context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri, workspaceState: context.workspaceState, onPreview: (document, response) => dialogueColors?.acceptPreview(document, response) }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,

@@ -358,8 +358,8 @@ async function run() {
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", mockDialogue, undefined, { draft: '{"context":{"ready":true},"args":{"name":"Ada"}}', applied: '{"context":{"ready":true},"args":{"name":"Ada"}}' }), "Dialogue Preview");
     assert.equal(await evaluate("document.body.textContent.includes('Mock visibility: true')"), true);
     assert.equal(await evaluate("document.querySelector('.mock-value').textContent"), "Welcome, Ada.");
-    await evaluate("document.querySelector('.speech summary').focus(); document.activeElement.click()");
-    assert.equal(await evaluate("document.querySelector('.speech details').open"), true);
+    await evaluate("document.querySelector('.utterance-copy .text-details summary').focus(); document.activeElement.click()");
+    assert.equal(await evaluate("document.querySelector('.utterance-copy .text-details').open"), true);
     assert.equal(await evaluate("document.querySelector('.authored').textContent"), "Welcome, %{name}.");
     assert.equal(await evaluate("document.getElementById('mock-context').value.includes('ready')"), true);
     await evaluate("document.getElementById('clear-mock').click()");
@@ -419,11 +419,20 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('.rich-annotation').textContent"), "Pause 0.2s");
 
     assert.equal(await evaluate("document.querySelector('.mock-controls').open"), false);
-    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.bubble')).map(el => el.className)"), [
-      "bubble side-0 speaker-0", "bubble side-1 speaker-1", "bubble side-0 speaker-0", "bubble side-0 speaker-0",
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.dialogue-turn')).map(el => el.className)"), [
+      "dialogue-turn speaker-0", "dialogue-turn speaker-1", "dialogue-turn speaker-0", "dialogue-turn speaker-0",
     ]);
+    assert.equal(await evaluate("document.querySelector('.reply .route-destination .reply-text').textContent"), "Tell me about the northern route.", "choice prose is the navigation target");
+    assert.equal(await evaluate("document.querySelector('.route-details').open"), false, "route metadata is disclosed on demand");
+    await evaluate("document.getElementById('toggle-outline').click()");
+    assert.equal(await evaluate("document.querySelector('.reader-layout').classList.contains('outline-closed')"), true);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.section-picker')).display !== 'none'"), true, "collapsed outline retains section navigation");
+    await load(dialoguePreviewHtml(panel.webview, "file:///harbor.tdialogue", readingDialogue), "Dialogue Preview");
+    assert.equal(await evaluate("document.getElementById('toggle-outline').getAttribute('aria-expanded')"), "false", "outline preference survives refresh");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("notifications.clearAll");
+    await screenshot("dialogue-reader-focused");
+    await evaluate("document.getElementById('toggle-outline').click()");
     await screenshot("dialogue-reader-dark");
     await evaluate("document.querySelector('.conversation-section:not([hidden]) .replies').scrollIntoView({block:'end'})");
     await screenshot("dialogue-reader-branches");
@@ -472,7 +481,8 @@ async function run() {
     }
     await vscode.workspace.getConfiguration("workbench").update("colorTheme", "Default Dark Modern", vscode.ConfigurationTarget.Global);
     await workbench.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 1, mobile: false });
-    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "speech bubbles fit narrow pane");
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "screenplay fits narrow pane");
+    await waitFor(() => evaluate("document.getElementById('toggle-outline').getAttribute('aria-expanded') === 'false'"), "narrow outline collapses independently");
     await evaluate("document.querySelector('.conversation-section:not([hidden])').scrollIntoView()");
     await screenshot("dialogue-reader-narrow");
     await workbench.send("Emulation.clearDeviceMetricsOverride");
@@ -483,7 +493,7 @@ async function run() {
 
     const largeDialogue = { sections: Array(201).fill(dialogue.sections[0]), routes: [] };
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", largeDialogue), "Dialogue Preview");
-    assert.equal(await evaluate("document.querySelectorAll('section').length"), 200);
+    assert.equal(await evaluate("document.querySelectorAll('.conversation-section').length"), 200);
     await evaluate("document.getElementById('view-flow').click(); const picker = document.getElementById('section-picker'); picker.value = '40'; picker.dispatchEvent(new Event('change'))");
     assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true", "sections beyond the map limit remain readable");
 

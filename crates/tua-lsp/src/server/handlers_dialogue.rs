@@ -615,6 +615,84 @@ impl LspServer {
         response(id, json!({"documentVersion": version, "colors": colors}))
     }
 
+    pub(super) fn adopted_dialogue_playtest(
+        &self,
+        message: &Value,
+        tokens: &crate::server::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(request) = self.document_request(message) else {
+            return error_response(id, -32602, "Open a captured dialogue document".into());
+        };
+        if request
+            .path
+            .extension()
+            .is_none_or(|extension| extension != "tdialogue")
+        {
+            return error_response(id, -32602, "Select a .tdialogue file".into());
+        }
+        let version = self.document_versions.get(request.uri).copied();
+        let revision = self.analysis.revision();
+        if version.is_none() || request.params.get("documentVersion") != Some(&json!(version)) {
+            return error_response(id, -32602, "Dialogue changed; restart the playtest".into());
+        }
+        if request
+            .params
+            .get("analysisRevision")
+            .is_some_and(|expected| expected != &json!(revision))
+        {
+            return error_response(
+                id,
+                -32602,
+                "Project source changed; restart the playtest".into(),
+            );
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate playtest cancellation".into(),
+            );
+        };
+        let plan = match self
+            .analysis
+            .dialogue_playtest_plan(&request.path, cancellation)
+        {
+            Ok(plan) => plan,
+            Err(error) => return adopted_error(id, error),
+        };
+        if request.params.get("describe").and_then(Value::as_bool) == Some(true) {
+            return response(
+                id,
+                json!({"documentVersion":version,"analysisRevision":revision,"description":plan.description}),
+            );
+        }
+        let input = match serde_json::from_value::<tua_core::dialogue_asset::playtest::PlaytestInput>(
+            request.params.get("input").cloned().unwrap_or(Value::Null),
+        ) {
+            Ok(input) => input,
+            Err(error) => return error_response(id, -32602, error.to_string()),
+        };
+        let result = match plan.run(input, cancellation) {
+            Ok(result) => result,
+            Err(error) => return adopted_error(id, error),
+        };
+        let location = |location: &tua_core::dialogue_asset::playtest::PlaytestLocation| {
+            Some(json!({"uri":uri_from_path(&location.path),
+                "range":lsp_range_for_source(self.analysis.luau_source_text(&location.path)?,location.span)}))
+        };
+        let transcript = result
+            .transcript
+            .iter()
+            .filter_map(|(id, source)| Some((id, location(source)?)))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        response(
+            id,
+            json!({"documentVersion":version,"analysisRevision":revision,"description":plan.description,
+            "playtest":result.value,"activeSource":result.active.as_ref().and_then(location),"transcriptSources":transcript}),
+        )
+    }
+
     pub(super) fn adopted_dialogue_preview(
         &self,
         message: &Value,
@@ -668,7 +746,11 @@ impl LspServer {
                             Err(message) => Some((index,json!({"error":message}))),
                         }).collect::<Vec<_>>()).unwrap_or_default();
                     let entries = project.as_ref().map(|project| project.compatible_entries(&preview.document)).unwrap_or_default();
+                    let localized = self.analysis.luau_workspace_for_path(&request.path)
+                        .and_then(|workspace| self.analysis.adopted_i18n_catalog(workspace).ok().flatten())
+                        .map(|catalog| catalog.dialogue_reader_locale(&preview.document, request.params.get("locale").and_then(Value::as_str), mock_context));
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
+                    output["localization"] = json!(localized);
                     output["projectEntries"] = json!(entries);
                     if let Some(routes) = output["routes"].as_array_mut() {
                         for (index,location) in external { routes[index]["external"] = location; }

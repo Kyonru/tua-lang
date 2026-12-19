@@ -458,7 +458,7 @@ fn render_document(
 }
 
 // Authored labels cannot contain '@'; generated IDs cannot collide with them.
-fn node_id(section: &DialogueSection, index: usize) -> String {
+pub(crate) fn node_id(section: &DialogueSection, index: usize) -> String {
     if index == 0 {
         section.label.value.clone()
     } else {
@@ -466,7 +466,7 @@ fn node_id(section: &DialogueSection, index: usize) -> String {
     }
 }
 
-fn choice_id(line: &DialogueLine) -> String {
+pub(crate) fn choice_id(line: &DialogueLine) -> String {
     format!("@choice:{}", line.text.id.value)
 }
 

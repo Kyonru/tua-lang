@@ -1133,6 +1133,39 @@ impl AnalysisHost {
         self.core.luau_dialogue_project(workspace)
     }
 
+    pub(super) fn dialogue_playtest_plan(
+        &self,
+        path: &Path,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::dialogue_asset::playtest::PlaytestPlan,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            LuauError::InvalidInput("Open a dialogue inside its Tua project".into())
+        })?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing captured Luau workspace inputs".into())
+        })?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.luau_dialogue_playtest_plan(
+            workspace,
+            path,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            cancellation,
+        )
+    }
+
     pub(super) fn luau_dialogue_facts(
         &self,
         path: &Path,

@@ -123,6 +123,143 @@ pub struct LuauI18nCatalog {
 }
 
 impl LuauI18nCatalog {
+    /// Only literal catalog values cross into the isolated dialogue player.
+    pub(crate) fn dialogue_playtest_catalog(
+        &self,
+        keys: &BTreeSet<String>,
+    ) -> crate::dialogue_asset::playtest::PlaytestCatalog {
+        use crate::i18n::CatalogValue;
+        let mut entries = BTreeMap::<String, BTreeMap<String, serde_json::Value>>::new();
+        let mut unavailable = BTreeSet::new();
+        for key in keys {
+            if self.index.duplicate_keys.contains(key) {
+                unavailable.insert(key.clone());
+                continue;
+            }
+            if let Some(locales) = self.index.entries.get(key) {
+                for (locale, entry) in locales {
+                    let value = match &entry.value {
+                        CatalogValue::Text(text) => serde_json::json!(text),
+                        CatalogValue::Plural(forms) => serde_json::json!(forms),
+                        _ => {
+                            unavailable.insert(key.clone());
+                            continue;
+                        }
+                    };
+                    entries
+                        .entry(locale.clone())
+                        .or_default()
+                        .insert(key.clone(), value);
+                }
+            }
+        }
+        crate::dialogue_asset::playtest::PlaytestCatalog {
+            default_locale: self.config.default_locale.clone(),
+            fallback_locale: self.config.fallback_locale.clone(),
+            locales: self
+                .config
+                .catalogs
+                .iter()
+                .map(|catalog| catalog.locale.clone())
+                .collect(),
+            entries,
+            unavailable,
+        }
+    }
+
+    /// Literal localized templates for the authored reader. Source identities and
+    /// ranges remain in the original preview. Plural entries show their other
+    /// form explicitly; the runtime playtest performs actual plural selection.
+    pub fn dialogue_reader_locale(
+        &self,
+        document: &crate::dialogue_asset::DialogueSource,
+        requested: Option<&str>,
+        mock: Option<&crate::dialogue_asset::mock::DialogueMockContext>,
+    ) -> serde_json::Value {
+        use crate::dialogue_asset::{
+            mock_text::DialogueMockTextArguments,
+            preview::{rich_run_bytes, rich_runs},
+            rich_text, DialogueText,
+        };
+        use serde_json::json;
+        let locale = requested.unwrap_or(&self.config.default_locale);
+        let locales: Vec<_> = self
+            .config
+            .catalogs
+            .iter()
+            .map(|catalog| &catalog.locale)
+            .collect();
+        let args = mock.and_then(|facts| DialogueMockTextArguments::resolve(document, facts).ok());
+        let mut fields = BTreeMap::new();
+        let mut bytes = 0usize;
+        let mut truncated = false;
+        let mut add = |source: &DialogueText| {
+            if fields.len() == 4096 || bytes >= 1024 * 1024 {
+                truncated = true;
+                return;
+            }
+            let key = &source.id.value;
+            if self.index.duplicate_keys.contains(key) {
+                return;
+            }
+            let Some(entry) = self
+                .index
+                .resolved_entry(key, locale, &self.config.fallback_locale)
+            else {
+                return;
+            };
+            let (template, plural) = match &entry.value {
+                CatalogValue::Text(text) => (text, false),
+                CatalogValue::Plural(forms) => match forms.get("other") {
+                    Some(text) => (text, true),
+                    None => return,
+                },
+                _ => return,
+            };
+            if template.len() > 65536 {
+                truncated = true;
+                return;
+            }
+            let mut translated = source.clone();
+            translated.value = template.clone();
+            if let Some(rich) = &mut translated.rich {
+                let Ok(parsed) = rich_text::parse(template, rich.kind) else {
+                    return;
+                };
+                rich.source = template.clone();
+                translated.value = parsed.plain_template;
+            }
+            let formatted = args.as_ref().and_then(|args| args.format(&translated).ok());
+            let runs = rich_runs(&translated, formatted.as_ref().and(args.as_ref()));
+            let value = formatted.as_ref().unwrap_or(&translated.value);
+            let size =
+                key.len() + value.len() + runs.as_ref().map_or(0, |runs| rich_run_bytes(runs));
+            if size > (1024 * 1024usize).saturating_sub(bytes) {
+                truncated = true;
+                return;
+            }
+            bytes += size;
+            fields.insert(
+                key.clone(),
+                json!({"value":value,"rich":runs,"locale":entry.locale,"plural":plural}),
+            );
+        };
+        if !locale.is_empty() && locales.iter().any(|candidate| candidate.as_str() == locale) {
+            for section in &document.sections {
+                for line in &section.lines {
+                    add(&line.text);
+                    for choice in &line.choices {
+                        add(&choice.text);
+                        if let Some(reason) = &choice.reason {
+                            add(reason);
+                        }
+                    }
+                }
+            }
+        }
+        json!({"locale":locale,"locales":locales,"fields":fields,"truncated":truncated})
+    }
+
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         self.index.diagnostics.values().flatten().cloned().collect()
     }

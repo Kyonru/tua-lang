@@ -1108,6 +1108,12 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "tua.dialogue.playtest",
+        "title": "Playtest Dialogue",
+        "category": "Tua",
+        "icon": "$(play)"
+      },
+      {
         "command": "tua.dialogue.project",
         "title": "Show Dialogue Project",
         "category": "Tua",
@@ -1842,6 +1848,11 @@
           "command": "tua.dialogue.project",
           "when": "resourceLangId == tdialogue",
           "group": "navigation@9.1"
+        },
+        {
+          "command": "tua.dialogue.playtest",
+          "when": "resourceLangId == tdialogue",
+          "group": "navigation@9.2"
         },
         {
           "command": "tua.dialogue.format.emphasis",

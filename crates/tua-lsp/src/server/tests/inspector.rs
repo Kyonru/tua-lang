@@ -645,3 +645,240 @@ fn dialogue_project_links_resolve_overlays_and_rename_qualified_entries() {
         .unwrap()
         .contains("public entry"));
 }
+
+#[test]
+fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
+    let project = TempProject::new("dialogue-playtest");
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/dialogue/playtest");
+    project.write(
+        "tua.toml",
+        &std::fs::read_to_string(example.join("tua.toml")).unwrap(),
+    );
+    for file in [
+        "scene.tdialogue",
+        "story.tua",
+        "actions.tua",
+        "events.tua",
+        "locales/en.lua",
+        "locales/fr.lua",
+    ] {
+        project.write(
+            &format!("src/{file}"),
+            &std::fs::read_to_string(example.join("src").join(file)).unwrap(),
+        );
+    }
+    let source = std::fs::read_to_string(example.join("src/scene.tdialogue")).unwrap();
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, &source));
+    let read = |id, locale: &str, mock: Option<&str>| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialoguePreview","params":{
+            "textDocument":{"uri":uri},"locale":locale,"mockContext":mock}})
+    };
+    server.send(read(20, "fr", None));
+    let result = &response_with_id(server.output(), 20)["result"]["preview"];
+    let localized = &result["localization"]["fields"];
+    assert_eq!(
+        localized["play.hello"]["value"],
+        "Bonjour, %{name}. Visites : %{visits}."
+    );
+    assert_eq!(localized["play.buy"]["value"], "Suivre le guide.");
+    assert_eq!(
+        localized["play.reason.buy"]["value"],
+        "Visitez une première fois."
+    );
+    assert_eq!(
+        result["sections"][1]["lines"][0]["text"],
+        "Hello, %{name}. Visits: %{visits}."
+    );
+    server.send(read(
+        21,
+        "fr",
+        Some(r#"{"context":{"name":"Ada","open":true},"locals":{"visits":0}}"#),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 21)["result"]["preview"]["localization"]["fields"]
+            ["play.hello"]["value"],
+        "Bonjour, Ada. Visites : 0."
+    );
+    server.send(read(22, "", None));
+    assert_eq!(
+        response_with_id(server.output(), 22)["result"]["preview"]["localization"]["fields"],
+        json!({})
+    );
+    // An unsaved Lua catalog is authoritative in both reader and playtest.
+    let fr_path = example.join("src/locales/fr.lua");
+    let fr_source = std::fs::read_to_string(fr_path).unwrap();
+    let fr_uri = project.uri_for("src/locales/fr.lua");
+    let mut open = did_open(&fr_uri, &fr_source);
+    open["params"]["textDocument"]["languageId"] = json!("lua");
+    server.send(open);
+    server.send(did_change(
+        &fr_uri,
+        &fr_source.replace("Bonjour", "Salut"),
+        2,
+    ));
+    server.send(read(23, "fr", None));
+    assert_eq!(
+        response_with_id(server.output(), 23)["result"]["preview"]["localization"]["fields"]
+            ["play.hello"]["value"],
+        "Salut, %{name}. Visites : %{visits}."
+    );
+    server.send(did_change(
+        &fr_uri,
+        &fr_source.replace("      buy = \"Suivre le guide.\",\n", ""),
+        3,
+    ));
+    server.send(read(24, "fr", None));
+    let fallback = &response_with_id(server.output(), 24)["result"]["preview"]["localization"]
+        ["fields"]["play.buy"];
+    assert_eq!(fallback["value"], "Follow the guide.");
+    assert_eq!(fallback["locale"], "en");
+    server.send(did_change(&fr_uri, &fr_source, 4));
+    server.send(
+        json!({"jsonrpc":"2.0","id":2,"method":"tua/dialoguePlaytest","params":{
+        "textDocument":{"uri":uri},"documentVersion":1,"describe":true}}),
+    );
+    let described = response_with_id(server.output(), 2);
+    assert!(
+        described["result"]["description"]["hasContext"]
+            .as_bool()
+            .unwrap_or(false),
+        "{described}"
+    );
+    let revision = described["result"]["analysisRevision"].clone();
+    let mock = r#"{"context":{"name":"Ada","open":true},"locals":{"visits":0},"args":{}}"#;
+    let input = |steps: Value| json!({"locale":"fr","mock":mock,"steps":steps});
+    let request = |id, steps: Value| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialoguePlaytest","params":{
+        "textDocument":{"uri":uri},"documentVersion":1,"analysisRevision":revision,"input":input(steps)}})
+    };
+    server.send(request(3, json!([])));
+    let result = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["node"]["text"], "Bonjour, Ada. Visites : 0.",
+        "{result}"
+    );
+    assert_eq!(
+        result["playtest"]["snapshot"]["node"]["voice"]["cue"],
+        "harbor.greeting"
+    );
+    server.send(request(
+        4,
+        json!([{"kind":"tick","seconds":0,"revealed":false},{"kind":"advance"}]),
+    ));
+    let result = &response_with_id(server.output(), 4)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["node"]["options"][0]["enabled"], false,
+        "{result}"
+    );
+    assert_eq!(result["playtest"]["events"][0]["name"], "greeting");
+    let steps = json!([{"kind":"advance"},{"kind":"locals","value":{"visits":1}},{"kind":"choose","id":"play.buy"},
+        {"kind":"tick","seconds":0.25,"revealed":false}]);
+    server.send(request(5, steps.clone()));
+    let result = &response_with_id(server.output(), 5)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["state"], "waiting",
+        "{result}"
+    );
+    assert_eq!(
+        result["playtest"]["snapshot"]["wait"]["remaining"].as_f64(),
+        Some(0.25)
+    );
+    let mut steps = steps.as_array().unwrap().clone();
+    steps.extend([
+        json!({"kind":"tick","seconds":0.25,"revealed":false}),
+        json!({"kind":"action","outcome":"pending"}),
+        json!({"kind":"action","outcome":"failure"}),
+    ]);
+    server.send(request(6, json!(steps)));
+    let result = &response_with_id(server.output(), 6)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["node"]["text"], "Revenez plus tard.",
+        "{result}"
+    );
+    assert_eq!(result["playtest"]["actions"][0]["outcome"], "pending");
+    assert_eq!(result["playtest"]["actions"][1]["outcome"], "failure");
+    // Independent replay starts with the original context and history.
+    server.send(request(7, json!([])));
+    assert_eq!(
+        response_with_id(server.output(), 7)["result"]["playtest"]["snapshot"]["node"]["text"],
+        "Bonjour, Ada. Visites : 0."
+    );
+    server.send(did_change(
+        &uri,
+        &source.replace("Come back later.", "Return later."),
+        2,
+    ));
+    server.send(request(8, json!([])));
+    assert!(response_with_id(server.output(), 8)["error"].is_object());
+}
+
+#[test]
+fn dialogue_playtest_follows_linked_documents_and_source_locations() {
+    let project = TempProject::new("dialogue-playtest-linked");
+    project.write("tua.toml", "source = 'src'\n");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/dialogue/project/src");
+    for file in [
+        "harbor.tdialogue",
+        "lighthouse.tdialogue",
+        "story.tua",
+        "characters.tua",
+        "actions.tua",
+        "events.tua",
+    ] {
+        project.write(
+            &format!("src/{file}"),
+            &std::fs::read_to_string(example.join(file)).unwrap(),
+        );
+    }
+    let source = std::fs::read_to_string(example.join("harbor.tdialogue")).unwrap();
+    let uri = project.uri_for("src/harbor.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, &source));
+    let mock = r#"{"context":{"name":"Ada"},"locals":{"visited":true}}"#;
+    let steps = json!([{"kind":"advance"},{"kind":"choose","id":"harbor.leave"},{"kind":"tick","seconds":0.5,"revealed":false}]);
+    server.send(
+        json!({"jsonrpc":"2.0","id":2,"method":"tua/dialoguePlaytest","params":{
+        "textDocument":{"uri":uri},"documentVersion":1,"input":{"mock":mock,"steps":steps}}}),
+    );
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["documentId"], "story.lighthouse",
+        "{result}"
+    );
+    assert_eq!(
+        result["playtest"]["snapshot"]["node"]["text"],
+        "The lantern is lit, Ada."
+    );
+    assert_eq!(result["playtest"]["locals"]["visited"], true);
+    assert_eq!(
+        result["activeSource"]["uri"],
+        project.uri_for("src/lighthouse.tdialogue")
+    );
+    assert_eq!(result["playtest"]["speakerColor"], "#467da8");
+    let mut steps = steps.as_array().unwrap().clone();
+    steps.extend([
+        json!({"kind":"advance"}),
+        json!({"kind":"choose","id":"lighthouse.return"}),
+        json!({"kind":"action","outcome":"success"}),
+    ]);
+    server.send(
+        json!({"jsonrpc":"2.0","id":3,"method":"tua/dialoguePlaytest","params":{
+        "textDocument":{"uri":uri},"documentVersion":1,"input":{"mock":mock,"steps":steps}}}),
+    );
+    let result = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(
+        result["playtest"]["snapshot"]["documentId"], "story.harbor",
+        "{result}"
+    );
+    assert_eq!(result["playtest"]["snapshot"]["nodeId"], "start");
+    assert_eq!(
+        result["playtest"]["actions"][0]["documentId"],
+        "story.lighthouse"
+    );
+}

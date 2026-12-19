@@ -604,6 +604,7 @@ impl LspServer {
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "items": []}),
             ),
+            RequestKind::DialoguePlaytest => response(id, Value::Null),
             RequestKind::DialoguePreview => response(
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "preview": null}),
@@ -691,6 +692,7 @@ impl LspServer {
                 RequestKind::ExplainType => self.adopted_type_explanation_response(message, tokens),
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
+                RequestKind::DialoguePlaytest => self.adopted_dialogue_playtest(message, tokens),
                 RequestKind::DialogueColors | RequestKind::DialogueColorEdit => self
                     .adopted_dialogue_colors(
                         message,

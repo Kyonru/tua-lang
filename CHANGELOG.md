@@ -6,6 +6,16 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Redesign Dialogue Read as an interactive screenplay with aligned character
+  portraits, serif text, clickable numbered choices and a collapsible outline.
+
+- Add locale selection to the authored Dialogue reader and polish the playtest
+  layout with dedicated conversation, setup, live state and simulated effects tabs.
+
+- Add independent Dialogue Playtest panels using the bundled player with mock
+  context and locals, runtime choices, simulated time and action outcomes,
+  localized text, voice cue inspection, transcripts and source navigation.
+
 - Add a project-wide Dialogue graph with expandable file groups, section search,
   typed contract discovery and reusable module templates. Link authored assets
   with qualified `document#entry` targets, source navigation and project-wide

@@ -25,13 +25,14 @@ function richTextHtml(runs) {
   }).join("");
 }
 
-function portraitHtml(character, registerImage = () => 0) {
+function portraitHtml(character, registerImage = () => 0, fallbackInitials = "?") {
   if (!character?.portrait) return "";
   const name = character.name || "Character";
+  const fallback = (hidden, issue) => `<span class="portrait-fallback speaker-initials"${hidden ? " hidden" : ""} title="${escapeHtml(issue)}" aria-label="${escapeHtml(issue)}">${escapeHtml(fallbackInitials)}</span>`;
   if (character.portraitUri) {
-    return `<img class="portrait" data-portrait="${registerImage(character.portraitUri)}" alt="${escapeHtml(name + (character.expression ? " · " + character.expression : ""))}" width="56" height="56"><span class="portrait-fallback" hidden>Portrait unavailable</span>`;
+    return `<img class="portrait" data-portrait="${registerImage(character.portraitUri)}" alt="${escapeHtml(name + (character.expression ? " · " + character.expression : ""))}" width="56" height="56">${fallback(true, "Portrait unavailable")}`;
   }
-  return `<span class="portrait-fallback" title="${escapeHtml(character.portraitIssue || "Unresolved portrait")}">${escapeHtml(character.portrait)} · portrait unavailable</span>`;
+  return fallback(false, `${character.portrait} · portrait unavailable: ${character.portraitIssue || "Unresolved portrait"}`);
 }
 
 function within(root, candidate) {

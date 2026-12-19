@@ -78,6 +78,10 @@ impl DialogueMockContext {
         Ok(Self { facts })
     }
 
+    pub(super) fn into_facts(self) -> Value {
+        self.facts
+    }
+
     pub(super) fn lookup(&self, path: &str) -> Result<&Value, ()> {
         let mut value = &self.facts;
         for key in path.split('.') {

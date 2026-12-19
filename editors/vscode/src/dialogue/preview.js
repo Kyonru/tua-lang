@@ -35,6 +35,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let sourceDeleted = false;
   let mockDraft = DEFAULT_MOCK;
   let appliedMock;
+  let selectedLocale;
   let graphLayout = [];
   let graphProposal;
   let proposalSerial = 0;
@@ -147,6 +148,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       }
       const params = { textDocument: { uri: document.uri.toString() } };
       if (appliedMock !== undefined) params.mockContext = appliedMock;
+      if (selectedLocale !== undefined) params.locale = selectedLocale;
       let response = await client.sendRequest("tua/dialoguePreview", params);
       if (current !== sequence || client !== getClient()) return;
       if (isStaleDocumentResponse(response, requestedDocument)) {
@@ -190,6 +192,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     if (document?.uri.toString() !== active.uri.toString()) {
       mockDraft = DEFAULT_MOCK;
       appliedMock = undefined;
+      selectedLocale = undefined;
       sourceDeleted = false;
       graphLayout = normalizeLayout(workspaceState?.get("tua.dialogue.layout:" + active.uri.toString(), []));
       graphProposal = undefined;
@@ -225,6 +228,11 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       panel.webview.onDidReceiveMessage(message => {
         if (message?.command === "reload") return render();
         if (message?.uri !== document?.uri.toString()) return;
+        if (message.command === "locale" && typeof message.locale === "string" && message.locale.length <= 128) {
+          selectedLocale = message.locale;
+          return render();
+        }
+        if (message.command === "playtest") return vscode.commands.executeCommand(COMMANDS.playtestDialogue,document.uri);
         if (message.command === "dialogueExternal") {
           const target = externalRoutes[message.index];
           if (renderedVersion === document.version && target?.uri) return openLocationMessage({ command:"openLocation",uri:target.uri,range:target.range },{ besidePanel:panel });
@@ -265,6 +273,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         document = undefined;
         mockDraft = DEFAULT_MOCK;
         appliedMock = undefined;
+        selectedLocale = undefined;
         renderedVersion = undefined;
         refresh.cancel();
       });

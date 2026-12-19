@@ -308,7 +308,7 @@ test("a closed buffer is reopened and disposal rejects its pending load", async 
 });
 
 
-test("reader keeps speaker placement consistent and rejects ambiguous or missing destinations", () => {
+test("reader keeps speaker identity consistent and rejects ambiguous or missing destinations", () => {
   const f = fixture();
   const model = {
     sections: [
@@ -327,8 +327,8 @@ test("reader keeps speaker placement consistent and rejects ambiguous or missing
     ],
   };
   const html = f.dialoguePreviewHtml({ cspSource: "test" }, f.document.uri.toString(), model);
-  assert.equal((html.match(/class="bubble side-0 speaker-0"/g) || []).length, 2);
-  assert.equal((html.match(/class="bubble side-1 speaker-1"/g) || []).length, 1);
+  assert.equal((html.match(/class="dialogue-turn speaker-0"/g) || []).length, 2);
+  assert.equal((html.match(/class="dialogue-turn speaker-1"/g) || []).length, 1);
   assert.match(html, /Ambiguous destination/);
   assert.match(html, /Missing destination/);
   assert.equal((html.match(/data-follow="0"/g) || []).length, 1);

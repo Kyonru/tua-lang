@@ -1443,6 +1443,8 @@ pub(super) fn lsp_dialogue_preview_from_core(
                 "speakerRange": line.speaker.as_ref().map(|speaker| lsp_range_for_source(source, speaker.span)),
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({
+                    "id": choice.text.id.value,
+                    "reasonId": choice.reason.as_ref().map(|reason| &reason.id.value),
                     "text": choice.text.value,
                     "authored": tua_core::dialogue_asset::preview::authored_text(source, choice.text.span),
                     "rich": lsp_dialogue_rich_runs(&choice.text, &mut rich_budget),
