@@ -368,7 +368,7 @@ end
   fs.writeFileSync(shaderGraphWave, wave.replace(/\n/g, "\r\n"));
   fs.writeFileSync(shaderGraphMacro, "#define WAVE_GAIN(x) ((x) * 0.01)\n" +
     wave.replace("sin(uv.y * 20.0 + time) * 0.01", "WAVE_GAIN(sin(uv.y * 20.0 + time))"));
-  if (["all", "shader-graph"].includes(process.env.TUA_REAL_SERVER_SUITE || "all")) {
+  if (["all", "shader-graph", "shader-preview"].includes(process.env.TUA_REAL_SERVER_SUITE || "all")) {
     for (const asset of ["player.png", "detail.png", "controls.glsl", "subgraphs.glsl"]) {
       fs.copyFileSync(path.resolve(__dirname, "../../../../examples/features/src/assets", asset), path.join(sourcePath, asset));
     }

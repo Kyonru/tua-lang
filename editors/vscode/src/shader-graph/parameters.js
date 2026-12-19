@@ -26,6 +26,17 @@ async function textureChoices(controller, client, selected) {
   return choices.sort();
 }
 
+// The file for a project image path that textureChoices lists, or nothing.
+// The path is checked again so a webview cannot read outside the project.
+async function textureUri(controller, client, relative) {
+  if (typeof relative !== "string" || relative.length > 512) return undefined;
+  const [listed] = await textureChoices(controller, client, relative);
+  if (listed !== relative) return undefined;
+  const layout = await projectLayoutForUri(controller.document.uri, controller.getClient);
+  const uri = vscode.Uri.file(path.join(layout.sourceDirectory, ...relative.split("/")));
+  return isPathInside(layout.sourceDirectory, uri.fsPath) ? uri : undefined;
+}
+
 async function parameterMessage(controller, panel, state, node, message) {
   const { documentVersion, type, parameter, token } = message;
   const client = controller.getClient();
@@ -82,4 +93,4 @@ async function parameterMessage(controller, panel, state, node, message) {
     request: message.request });
 }
 
-module.exports = { parameterMessage };
+module.exports = { parameterMessage, textureChoices, textureUri };

@@ -12,7 +12,7 @@ const { cleanTestSets } = require("./preview-layout");
 const { encodePng } = require("./png");
 
 const { toolbar, palette, inspector, modes, toast } = require("./toolbar");
-const { parameterMessage } = require("./parameters");
+const { parameterMessage, textureChoices, textureUri } = require("./parameters");
 const { remove } = require("./removal");
 const { encode, paste } = require("./fragments");
 const { Drafts } = require("./drafts");
@@ -507,6 +507,23 @@ class ShaderGraphDocument {
         else delete layout.testSets;
         return true;
       }, panel);
+    }
+    if (message.type === "previewImages") {
+      // Project images for preview inputs and the sprite. Read-only, and
+      // limited to images the asset inventory lists under the source folder.
+      const reply = result => this.panels.has(panel) && this.post(panel, { type: "previewImages", request: message.request, ...result });
+      const client = this.getClient();
+      if (!client) return reply({ error: "The language server is not running." });
+      if (message.path === undefined) return reply({ choices: await textureChoices(this, client) });
+      const uri = await textureUri(this, client, message.path);
+      if (!uri) return reply({ path: message.path, missing: true });
+      const extension = path.extname(uri.fsPath).toLowerCase();
+      const mime = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp", ".tga": undefined }[extension];
+      if (!mime) return reply({ path: message.path, error: "Previews can load PNG, JPEG or BMP images." });
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      if (bytes.length > 16 * 1024 * 1024) return reply({ path: message.path, error: "The image is larger than 16 MB." });
+      // Raw bytes: the webview decodes them like LÖVE, without premultiplying.
+      return reply({ path: message.path, mime, data: Buffer.from(bytes).toString("base64") });
     }
     if (message.type === "saveImage") {
       const { width, height, data } = message;

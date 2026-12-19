@@ -63,9 +63,14 @@ function luaValue(value) {
   return number(value);
 }
 
-// shader:send calls that reproduce the current values in game code.
-function luaCalls(resolved, variable = "shader") {
-  return resolved.map(input => variable + ":send(" + JSON.stringify(input.name) + ", " + luaValue(input.value) + ")").join("\n");
+// shader:send calls that reproduce the current values in game code. Image
+// inputs with a chosen project image load it with love.graphics.newImage.
+function luaCalls(resolved, variable = "shader", images = []) {
+  const send = (name, value) => variable + ":send(" + JSON.stringify(name) + ", " + value + ")";
+  return [
+    ...resolved.map(input => send(input.name, luaValue(input.value))),
+    ...images.filter(input => input.path).map(input => send(input.name, "love.graphics.newImage(" + JSON.stringify(input.path) + ")")),
+  ].join("\n");
 }
 
 // "Set 2", "Set 3", … or "Warm copy", "Warm copy 2", …

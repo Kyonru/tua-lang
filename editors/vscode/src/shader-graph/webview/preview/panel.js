@@ -7,6 +7,7 @@
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
 const { resolveInputs, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
+const { createImages, imageStatus } = require("./images");
 
 const SIZE = 256;
 
@@ -65,9 +66,49 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   status.setAttribute("role", "status");
   const disclaimer = make("small", "Preview · not the running game", "preview-disclaimer");
 
+  // Project images: the custom sprite and Image inputs.
+  const images = createImages(send, () => {
+    applySprite();
+    if (!inputs.contains(document.activeElement)) renderInputs();
+    else apply();
+  });
+  let spritePath = "";
+  const spritePicker = make("select");
+  spritePicker.setAttribute("aria-label", "Sprite image");
+  spritePicker.onchange = () => {
+    spritePath = spritePicker.value;
+    applySprite();
+  };
+  const spriteNote = make("small", "", "preview-origin");
+  const spriteAsset = row("Asset", spritePicker);
+  spriteAsset.append(spriteNote);
+  spriteAsset.hidden = true;
+  function applySprite() {
+    const custom = scene.sprite === "custom";
+    const entry = custom ? images.get(spritePath) : undefined;
+    spriteNote.textContent = custom ? (spritePath ? imageStatus(spritePath, entry) : "Choose a project image") : "";
+    previews.setScene({ image: entry?.bitmap });
+  }
+  // Fill a picker with project images, keeping `current` selected.
+  async function fillPicker(picker, current, empty) {
+    const choices = await images.list();
+    picker.replaceChildren();
+    if (empty) picker.add(new Option(empty, ""));
+    else if (!current) picker.add(new Option("Choose an image…", ""));
+    for (const choice of choices) picker.add(new Option(choice, choice));
+    if (current && !choices.includes(current)) picker.add(new Option(current + " (missing)", current));
+    picker.value = current || "";
+  }
+
   const sceneGroup = make("section", undefined, "preview-section");
   sceneGroup.append(make("h3", "Scene"),
-    row("Sprite", select("Sprite", SPRITES.map(key => [key, LABELS[key]]), scene.sprite, sprite => previews.setScene({ sprite }))),
+    row("Sprite", select("Sprite", [...SPRITES, "custom"].map(key => [key, LABELS[key] + (key === "custom" ? "…" : "")]), scene.sprite, sprite => {
+      spriteAsset.hidden = sprite !== "custom";
+      previews.setScene({ sprite });
+      if (sprite === "custom") fillPicker(spritePicker, spritePath);
+      applySprite();
+    })),
+    spriteAsset,
     row("Background", select("Background", [["checker", "Checkerboard"], ["dark", "Dark"], ["light", "Light"], ["none", "Transparent"]], scene.background,
       background => previews.setScene({ background }))),
     row("Tint", (() => {
@@ -148,6 +189,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   let testSets = DEFAULT_SETS();
   let saving;
   let inputList = [];
+  let imageInputs = [];
   let sends = [];
   let sendsKey;
   const activeSet = () => testSets.sets.find(set => set.name === testSets.active) || testSets.sets[0];
@@ -163,8 +205,17 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   // Resolve values and hand them to every preview, visible or not.
   function apply() {
     const resolved = resolveInputs(inputList, activeSet(), sends);
-    previews.setScene({ inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])) });
+    const chosen = imageList();
+    previews.setScene({
+      inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
+      images: Object.fromEntries(chosen.map(input => [input.name, images.get(input.path)?.bitmap])),
+    });
     return resolved;
+  }
+
+  // Image inputs and the project image the active set chose for each.
+  function imageList() {
+    return imageInputs.map(input => ({ ...input, path: activeSet().values[input.name]?.image || "" }));
   }
 
   // Literal shader:send values only change with game code, so ask again
@@ -217,18 +268,21 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
       button("New", () => add("Set", {}), "New test set"),
       button("Duplicate", () => add(activeSet().name + " copy", activeSet().values), "Duplicate test set"),
       remove,
-      button("Copy as Lua", () => send("copyLua", { text: luaCalls(apply()) }), "Copy as Lua shader:send calls"));
+      button("Copy as Lua", () => send("copyLua", { text: luaCalls(apply(), "shader", imageList()) }), "Copy as Lua shader:send calls"));
     bar.append(row("Set", picker), row("Name", name), actions);
     return bar;
   }
 
   // Typed editors for values a game sends with shader:send.
   function renderInputs(list) {
-    if (list) inputList = list.filter(input => input.type !== "Image");
+    if (list) {
+      inputList = list.filter(input => input.type !== "Image");
+      imageInputs = list.filter(input => input.type === "Image");
+    }
     requestSends();
     const resolved = apply();
     inputs.replaceChildren(make("h3", "Runtime inputs"));
-    if (!resolved.length) {
+    if (!resolved.length && !imageInputs.length) {
       inputs.append(make("small", "This shader has no externs or uniforms.", "preview-hint"));
       return;
     }
@@ -287,6 +341,23 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
       }
       const line = row(input.name + " · " + input.type, fields);
       line.append(origin);
+      inputs.append(line);
+    }
+    for (const input of imageList()) {
+      const picker = make("select");
+      picker.setAttribute("aria-label", input.name + " image");
+      picker.dataset.image = input.name;
+      const note = make("small", imageStatus(input.path, images.get(input.path)), "preview-origin");
+      picker.onchange = () => {
+        if (picker.value) activeSet().values[input.name] = { image: picker.value };
+        else delete activeSet().values[input.name];
+        note.textContent = imageStatus(picker.value, images.get(picker.value));
+        apply();
+        save();
+      };
+      fillPicker(picker, input.path, "White (LÖVE default)");
+      const line = row(input.name + " · Image", picker);
+      line.append(note);
       inputs.append(line);
     }
   }
@@ -353,6 +424,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
       testSets = incoming;
       if (!inputs.contains(document.activeElement)) renderInputs();
       else apply();
+    },
+    images(data) {
+      images.receive(data);
     },
     sends(data) {
       if (data.stale) {

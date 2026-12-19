@@ -12,9 +12,16 @@ function cleanPreviews(previews) {
   return entries.length ? { previews: Object.fromEntries(entries) } : {};
 }
 
-// A runtime input value: a number, a boolean or up to four numbers.
+// A runtime input value: a number, a boolean, up to four numbers, or an
+// { image } path for an Image input.
 function cleanValue(value) {
   if (typeof value === "boolean") return value;
+  // A project image for an Image input, by path under the source folder.
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const image = value.image;
+    return typeof image === "string" && image.length <= 512 && !/[\x00-\x1f]|(^|\/)\.\.(\/|$)|^\//u.test(image)
+      ? { image } : undefined;
+  }
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
   if (Array.isArray(value) && value.length >= 1 && value.length <= 4 && value.every(Number.isFinite)) return [...value];
   return undefined;

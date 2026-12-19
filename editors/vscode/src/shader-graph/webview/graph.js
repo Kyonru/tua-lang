@@ -1300,6 +1300,9 @@ window.addEventListener("message", ({ data }) => {
     case "previewSends":
       previewPanel.sends(data);
       break;
+    case "previewImages":
+      previewPanel.images(data);
+      break;
     case "probe":
       previews.receive(data);
       break;

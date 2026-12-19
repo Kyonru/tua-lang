@@ -404,12 +404,14 @@ result beside each checkbox before checking it, as in the authoring plan.
 - [x] Offer the built-in sprites, and the Tint, Target, Blend and Filter
   settings with LÖVE's names. Tint is verified against `setColor` by
   `SHADER_PREVIEW_PANEL`.
-- [ ] Offer **Custom asset** from the project texture picker, limited to
-  the workspace, with a missing-asset state.
+- [x] Offer **Custom asset** from the project's images, limited to the
+  source folder, with a missing-asset state. Verified by
+  `SHADER_PREVIEW_ASSETS` (player.png as the sprite matches stock LÖVE).
 - [ ] Add size, Quad region, Wrap and Gamma correct settings.
 - [ ] Choose each card's scene automatically (sprite, texture or grid) and
   allow per-card overrides.
-- [ ] Keep the preview sprite distinct from uniform `Image` inputs.
+- [x] Keep the preview sprite distinct from uniform `Image` inputs: the
+  sprite is a Scene setting, inputs belong to test sets.
 
 ### M14F · Manual test sets and live literals
 
@@ -423,7 +425,12 @@ result beside each checkbox before checking it, as in the authoring plan.
 - [x] Color swatches for `vec3`/`vec4` inputs sent with `sendColor` or
   named like a color; alpha stays numeric. Verified by
   `test/unit/shader-preview.test.js`.
-- [ ] `Image` inputs from the project texture picker.
+- [x] `Image` inputs from the project's images (the same asset inventory
+  as Controls' texture picker, re-validated under the source folder on
+  every read), saved per test set as `{ image }` paths, with a missing-file
+  state and `love.graphics.newImage` in **Copy as Lua**. Images decode with
+  `createImageBitmap` without premultiplication or color conversion, like
+  LÖVE. Verified by `SHADER_PREVIEW_ASSETS` against stock LÖVE.
 - [x] Add, rename, duplicate, delete and switch named sets, saved as
   `testSets` in the layout file (at most 16 sets of 64 values). **Copy as
   Lua** writes `shader:send` calls. Verified by

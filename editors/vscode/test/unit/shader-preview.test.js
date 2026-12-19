@@ -184,3 +184,19 @@ test("color-like vec3 and vec4 inputs get a swatch", () => {
   assert.equal(toHex([1, 0.5, -1]), "#ff8000");
   assert.deepEqual(fromHex("#ff8000"), [1, 0.502, 0]);
 });
+
+test("Image inputs keep a project path in the test set and copy as newImage", () => {
+  const { cleanValue } = require("../../src/shader-graph/preview-layout");
+  const { luaCalls } = require("../../src/shader-graph/webview/preview/test-sets");
+  const { imageStatus } = require("../../src/shader-graph/webview/preview/images");
+  assert.deepEqual(cleanValue({ image: "assets/noise.png" }), { image: "assets/noise.png" });
+  for (const bad of ["../secret.png", "a/../../b.png", "/etc/passwd", "bad\u0000.png", 3]) {
+    assert.equal(cleanValue({ image: bad }), undefined, String(bad));
+  }
+  assert.equal(luaCalls([{ name: "time", value: 0 }], "fx", [{ name: "noiseMap", path: "assets/noise.png" }, { name: "mask", path: "" }]),
+    'fx:send("time", 0)\nfx:send("noiseMap", love.graphics.newImage("assets/noise.png"))');
+  assert.match(imageStatus("", undefined), /White/);
+  assert.match(imageStatus("a.png", { loading: true }), /Loading a\.png/);
+  assert.match(imageStatus("a.png", { missing: true }), /^Missing: a\.png · using white$/);
+  assert.equal(imageStatus("a.png", { bitmap: {} }), "Test set · a.png");
+});

@@ -220,7 +220,8 @@ with the exact pixels a LÖVE Canvas would hold, which is useful for docs and
 bug reports. The tab also changes how the preview is
 drawn, without editing GLSL:
 
-- **Scene**: the sprite, background (checkerboard, dark, light or
+- **Scene**: the sprite (a built-in shape, or **Custom asset…** for any
+  project image), background (checkerboard, dark, light or
   transparent, which shows exactly what a Canvas would hold), tint
   (`love.graphics.setColor`), blend mode, filter and whether the target is
   the screen or a Canvas.
@@ -236,7 +237,10 @@ drawn, without editing GLSL:
   `shader:send` in your game code when there is one, and each input says
   where its value came from. Changed values are kept in named test sets:
   choose **New** or **Duplicate**, rename a set, and switch between sets.
-  **Copy as Lua** copies the current values as `shader:send` calls. Test
+  Each `Image` input can use a project image instead of white, LÖVE's
+  default for an unsent image; a missing file says so and falls back to
+  white. **Copy as Lua** copies the current values as `shader:send` calls,
+  loading chosen images with `love.graphics.newImage`. Test
   sets are saved in the `.tuashader` layout file, never in GLSL or a
   package.
 

@@ -32,9 +32,17 @@ function expected(x, y, size, frequency = 6) {
 }
 
 // Draw the same shader with stock LÖVE and return the requested pixels.
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha") {
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
+    // Project images: a custom sprite and Image inputs, copied into the game.
+    const copy = file => {
+      const name = path.basename(file);
+      fs.copyFileSync(file, path.join(dir, name));
+      return JSON.stringify(name);
+    };
+    const sprite = assets.sprite ? copy(assets.sprite) : undefined;
+    const sends = Object.entries(assets.images || {}).map(([name, file]) => `shader:send(${JSON.stringify(name)}, g.newImage(${copy(file)}))`).join("\n    ");
     fs.writeFileSync(path.join(dir, "main.lua"), `
 local source = [==[${source}]==]
 local points = { ${points.map(([x, y]) => `{${x}, ${y}}`).join(", ")} }
@@ -45,9 +53,12 @@ function love.load()
     local canvas = g.newCanvas(${size}, ${size})
     g.setCanvas(canvas)
     g.clear(0, 0, 0, 0)
-    g.setShader(g.newShader(source))
+    local shader = g.newShader(source)
+    ${sends}
+    g.setShader(shader)
     g.setBlendMode("${blend}")
-    g.draw(g.newImage(white))
+    local image = ${sprite ? `g.newImage(${sprite})` : "g.newImage(white)"}
+    g.draw(image, 0, 0, 0, ${size} / image:getWidth(), ${size} / image:getHeight())
     g.setShader()
     g.setCanvas()
     local data = canvas:newImageData()
@@ -430,6 +441,41 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(async () => (await status()).state === "ready" && Math.abs(await green() - wantGreen(6)) <= 2, "live updates follow edits again");
       await doc.save();
       console.log("SHADER_PREVIEW_LIVE passed pause, out-of-date label, Refresh now and resume");
+
+      // M14E/M14F · Project images: a custom sprite and an Image input,
+      // compared with stock LÖVE drawing the same files.
+      const sourceDir = path.dirname(fixtures.shaderGraphWave);
+      const controlsText = fs.readFileSync(path.join(examples, "controls.glsl"), "utf8");
+      await replace(doc, doc.getText(), controlsText);
+      await waitFor(() => run(`return [...(document.querySelector('[aria-label="noiseMap image"]')?.options || [])].some(o => o.value === "detail.png")`),
+        "project images listed for noiseMap");
+      await choose("noiseMap image", "detail.png");
+      await choose("Sprite", "custom");
+      await waitFor(() => run(`return [...document.querySelector('[aria-label="Sprite image"]').options].some(o => o.value === "player.png")`),
+        "project images listed for the sprite");
+      await choose("Sprite image", "player.png");
+      const wantAssets = lovePixels(love, controlsText, width, grid, true, "alpha",
+        { sprite: path.join(sourceDir, "player.png"), images: { noiseMap: path.join(sourceDir, "detail.png") } });
+      let lastAssets;
+      const matchedAssets = await waitFor(async () => {
+        const shown = await status();
+        if (shown.state !== "ready" || shown.version !== String(doc.version)) return false;
+        lastAssets = (await panelPixels(grid)).values;
+        return lastAssets.every((value, i) => {
+          const [r, g, b, a] = wantAssets[i];
+          if (Math.abs(value[3] - a) > 2) return false;
+          return a < 16 || [r, g, b].every((c, k) => Math.abs(value[k] - c) <= (a >= 128 ? 2 : 6));
+        });
+      }, "custom sprite and noiseMap match stock LÖVE").then(() => true, () => false);
+      assert(matchedAssets, "webview " + JSON.stringify(lastAssets?.slice(0, 4)) + " LÖVE " + JSON.stringify(wantAssets.slice(0, 4)));
+      await click('[aria-label="Copy as Lua shader:send calls"]');
+      await waitFor(async () => (await vscode.env.clipboard.readText()).includes('shader:send("noiseMap", love.graphics.newImage("detail.png"))'),
+        "Copy as Lua loads the chosen image");
+      assert.equal(doc.getText(), controlsText, "choosing images never edits GLSL");
+      await choose("Sprite", "square");
+      await replace(doc, doc.getText(), SOURCE);
+      await doc.save();
+      console.log("SHADER_PREVIEW_ASSETS passed custom sprite and Image input against stock LÖVE, and Copy as Lua");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }
