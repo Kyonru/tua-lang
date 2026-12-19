@@ -7,7 +7,7 @@ const { isPathInside, projectLayoutForUri } = require("../editor/project-layout"
 
 const { cleanFrames, cleanRoutes } = require("./decorations");
 const { cleanAnnotations } = require("./node-details");
-const { cleanPreviews } = require("./preview-layout");
+const { cleanPreviews, cleanTestSets } = require("./preview-layout");
 
 const emptyLayout = () => ({ version: 1, positions: {}, collapsed: [] });
 const MAX_LAYOUT = 256 * 1024;
@@ -47,7 +47,7 @@ function cleanLayout(data) {
     && Math.abs(point.x) <= 2000 && Math.abs(point.y) <= 2000));
   const collapsed = [...new Set(data.collapsed.filter(key => typeof key === "string" && key.length <= 512))];
   return { version: 1, positions, collapsed, ...cleanAnnotations(data.annotations), ...cleanFrames(data.frames), ...cleanRoutes(data.routes),
-    ...cleanPreviews(data.previews) };
+    ...cleanPreviews(data.previews), ...cleanTestSets(data.testSets) };
 }
 
 async function readLayout(location) {

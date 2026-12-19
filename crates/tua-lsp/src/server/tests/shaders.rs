@@ -1114,3 +1114,46 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
         source
     );
 }
+
+#[test]
+fn shader_graph_sends_list_literal_values_from_game_modules() {
+    let temp = TempProject::new("shader-graph-sends");
+    temp.write("tua.toml", shader_project_config());
+    let source = include_str!("../../../../../examples/features/src/assets/wave.glsl");
+    let uri = temp.uri_for("wave.glsl");
+    temp.write("wave.glsl", source);
+    temp.write(
+        "main.luau",
+        "local wave = shader \"wave.glsl\"\nwave:send(\"time\", 0.25)\nwave:send(\"time\", os.clock())\n",
+    );
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tua/shaderGraph",
+        "params": { "textDocument": { "uri": uri }, "documentVersion": 1, "sends": true },
+    });
+    let output = run_shader_chunks(
+        vec![(
+            Duration::ZERO,
+            vec![
+                initialize_with_root(1, temp.uri()),
+                did_open(&uri, source),
+                request,
+            ],
+        )],
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let result = &response_with_id(&output, 2)["result"];
+    assert_eq!(result["documentVersion"], 1);
+    assert_eq!(
+        result["sends"],
+        json!([
+            {"name": "time", "value": 0.25, "color": false, "site": "main.luau:2"},
+            {"name": "time", "value": null, "color": false, "site": "main.luau:3"},
+        ])
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path.join("wave.glsl")).unwrap(),
+        source
+    );
+}

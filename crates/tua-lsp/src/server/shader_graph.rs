@@ -43,6 +43,50 @@ impl LspServer {
         sites
     }
 
+    // Literal `Shader:send` values that seed preview inputs. Only explicit
+    // preview requests query game analysis; values are never evaluated.
+    fn shader_send_literals(&self, path: &std::path::Path) -> Vec<Value> {
+        let mut sends = Vec::new();
+        let Ok(token) = tua_core::analysis::luau_spike::LuauCancellation::new() else {
+            return sends;
+        };
+        let Ok((inventory, _)) = self.analysis.retained_asset_inventory(Some(&token)) else {
+            return sends;
+        };
+        let modules = inventory
+            .assets
+            .iter()
+            .filter(|a| a.path == path)
+            .flat_map(|a| a.references.iter().map(|r| &r.path))
+            .collect::<std::collections::BTreeSet<_>>();
+        for module in modules.into_iter().take(32) {
+            let Ok(project) = self.analysis.luau_analysis(module, &[], &token) else {
+                continue;
+            };
+            let uri = super::uri::uri_from_path(module);
+            let source = match self.analysis.document_text(&uri) {
+                Some(text) => text.to_string(),
+                None => tua_core::input_limits::read_source(module).unwrap_or_default(),
+            };
+            let file = module.file_name().unwrap_or_default().to_string_lossy();
+            for send in &project.analysis.shader_sends {
+                let Some(name) = send.name.as_deref() else {
+                    continue;
+                };
+                if !project.shader_catalog.sends_to(send, path, name) || sends.len() >= 256 {
+                    continue;
+                }
+                sends.push(json!({
+                    "name": name,
+                    "value": send.literal(&source),
+                    "color": send.color,
+                    "site": format!("{file}:{}", send.span.start.0 + 1),
+                }));
+            }
+        }
+        sends
+    }
+
     pub(super) fn shader_graph_response(&self, id: Value, params: &Value, edit: bool) -> Value {
         let Some(uri) = params.pointer("/textDocument/uri").and_then(Value::as_str) else {
             return error_response(id, -32602, "Expected a shader document URI.".into());
@@ -67,6 +111,12 @@ impl LspServer {
             return error_response(id, -32801, "The shader document has changed.".into());
         };
         if !edit {
+            if params.get("sends").and_then(Value::as_bool) == Some(true) {
+                return response(
+                    id,
+                    json!({"documentVersion":version,"sends":self.shader_send_literals(&path)}),
+                );
+            }
             if let Some(name) = params.get("consumers").and_then(Value::as_str) {
                 return response(
                     id,

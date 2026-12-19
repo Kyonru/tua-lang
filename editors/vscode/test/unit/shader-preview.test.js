@@ -75,3 +75,66 @@ test("preview visibility is cleaned layout-only state", () => {
   assert.deepEqual(cleanPreviews([]), {});
   assert.deepEqual(cleanPreviews(undefined), {});
 });
+
+const { resolveInputs, luaCalls, uniqueName, fits } = require("../../src/shader-graph/webview/preview/test-sets");
+const { cleanTestSets } = require("../../src/shader-graph/preview-layout");
+
+test("runtime inputs come from the set, then a literal send, then zero", () => {
+  const inputs = [
+    { name: "time", type: "float" },
+    { name: "center", type: "vec2" },
+    { name: "tint", type: "vec3" },
+    { name: "on", type: "bool" },
+    { name: "image", type: "Image" },
+  ];
+  const sends = [
+    { name: "time", value: null, site: "main.luau:4" },
+    { name: "center", value: [0.25, 0.75], site: "main.luau:5" },
+    { name: "tint", value: [1, 0.5, 0, 1], color: true, site: "fx.luau:9" },
+    { name: "on", value: 3, site: "main.luau:6" },
+  ];
+  const resolved = resolveInputs(inputs, { values: { time: 2 } }, sends);
+  assert.deepEqual(resolved.map(input => [input.name, input.value, input.origin.kind]), [
+    ["time", 2, "set"],
+    ["center", [0.25, 0.75], "code"],
+    ["tint", [1, 0.5, 0], "code"],
+    ["on", false, "dynamic"],
+  ]);
+  assert.equal(resolved[1].origin.text, "From main.luau:5");
+  assert.match(resolveInputs(inputs.slice(0, 1), {}, [])[0].origin.text, /LÖVE reads 0/);
+  // A set value of the wrong shape falls back instead of breaking the draw.
+  assert.equal(resolveInputs(inputs.slice(1, 2), { values: { center: 1 } }, [])[0].origin.kind, "default");
+  assert(fits("vec3", [1, 2, 3, 4], true) && !fits("vec3", [1, 2, 3, 4]));
+});
+
+test("Copy as Lua writes shader:send calls a game can paste", () => {
+  const text = luaCalls([
+    { name: "time", value: 0.1 + 0.2 },
+    { name: "center", value: [0.5, -0] },
+    { name: "on", value: true },
+  ], "wave");
+  assert.equal(text, 'wave:send("time", 0.3)\nwave:send("center", { 0.5, 0 })\nwave:send("on", true)');
+});
+
+test("test set names stay unique and the layout keeps only valid sets", () => {
+  assert.equal(uniqueName([{ name: "Set" }, { name: "Set 2" }], "Set"), "Set 3");
+  assert.equal(uniqueName([{ name: "Default" }], "Warm"), "Warm");
+  const { testSets } = cleanTestSets({
+    active: "Missing",
+    sets: [
+      { name: " Warm ", values: { time: 1, tint: [1, 0, 0], bad: "x", "2d": 1, on: true, wide: [1, 2, 3, 4, 5] } },
+      { name: "Warm", values: {} },
+      { name: "", values: {} },
+      { name: "Cold", values: { time: Infinity } },
+    ],
+  });
+  assert.deepEqual(testSets, {
+    active: "Warm",
+    sets: [
+      { name: "Warm", values: { time: 1, tint: [1, 0, 0], on: true } },
+      { name: "Cold", values: {} },
+    ],
+  });
+  assert.deepEqual(cleanTestSets({ sets: [] }), {});
+  assert.deepEqual(cleanTestSets("nope"), {});
+});

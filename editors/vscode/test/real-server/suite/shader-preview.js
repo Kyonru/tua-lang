@@ -185,8 +185,12 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       return value.slice(0, 3).every(c => Math.abs(c - want) <= 2);
     }, "single-channel display");
     await run(`const channel = document.querySelector('[aria-label="Channel"]'); channel.value = "all"; channel.dispatchEvent(new Event("change"));`);
+    // M14F · time starts from the literal send in the reference module.
+    const origin = () => run(`return document.querySelector('#preview-body [data-input="time"]')?.closest(".preview-row")?.querySelector(".preview-origin")?.textContent`);
+    await waitFor(async () => /^From shader-graph-reference\.luau:2$/.test(await origin() || ""), "seed time from wave:send", 20000);
     // A runtime input changes the preview immediately and never edits GLSL.
-    await run(`const field = document.querySelector('[data-input="time"] input'); field.value = "1"; field.dispatchEvent(new Event("input"));`);
+    await run(`const field = document.querySelector('#preview-body [data-input="time"] input'); field.value = "1"; field.dispatchEvent(new Event("input"));`);
+    assert.equal(await origin(), "Test set");
     await waitFor(async () => {
       const value = (await panelPixels([[mid, mid]])).values[0];
       const u = (mid + 0.5) / big;
@@ -194,6 +198,23 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       return Math.abs(value[1] - want) <= 2;
     }, "time = 1 from the runtime input");
     assert.equal(doc.getText(), SOURCE, "runtime inputs never edit GLSL");
+    // The value is saved in the layout file's active test set.
+    const layoutFile = path.join(path.dirname(fixtures.configPath), "shader-graphs", "wave.glsl.tuashader");
+    const savedSets = async () => JSON.parse(fs.readFileSync(layoutFile, "utf8")).testSets;
+    await waitFor(async () => fs.existsSync(layoutFile) && (await savedSets())?.sets?.[0]?.values?.time === 1, "save the test set");
+    // Duplicate, change and switch back: each set keeps its own value.
+    await click('[aria-label="Duplicate test set"]');
+    await run(`const field = document.querySelector('#preview-body [data-input="time"] input'); field.value = "2.5"; field.dispatchEvent(new Event("input"));`);
+    await waitFor(async () => {
+      const sets = await savedSets();
+      return sets?.active === "Default copy" && sets.sets.length === 2 && sets.sets[1].values.time === 2.5;
+    }, "save the duplicated set");
+    await run(`const picker = document.querySelector('[aria-label="Test set"]'); picker.value = "Default"; picker.dispatchEvent(new Event("change"));`);
+    await waitFor(() => run(`return document.querySelector('#preview-body [data-input="time"] input').value === "1"`), "switch back to Default");
+    await click('[aria-label="Copy as Lua shader:send calls"]');
+    await waitFor(async () => await vscode.env.clipboard.readText() === 'shader:send("time", 1)', "copy the set as Lua");
+    assert.equal(doc.getText(), SOURCE, "test sets never edit GLSL");
+    console.log("SHADER_PREVIEW_SETS passed literal send seed, origin, saved sets, duplicate, switch and Copy as Lua");
     // Play advances the clock; pause stops it.
     await click('button[aria-pressed][aria-pressed="false"]:is(.preview-section button)');
     await waitFor(() => run('return Number(document.querySelector(\'[aria-label="Time in seconds"]\').value) > 0.1'), "the clock advances while playing");

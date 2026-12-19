@@ -216,6 +216,7 @@ function createPreviews({ document, graph, send }) {
   return {
     sync, receive, schedule, setScene, setPanel, scene, previewable,
     get probe() { return probe; },
+    get version() { return version; },
     pixels() {
       return panel?.canvas && probe?.entry ? panel.canvas.toDataURL("image/png") : undefined;
     },

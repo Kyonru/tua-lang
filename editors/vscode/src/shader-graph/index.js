@@ -7,6 +7,7 @@ const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
 const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
+const { cleanTestSets } = require("./preview-layout");
 
 const { toolbar, palette, inspector, modes, toast } = require("./toolbar");
 const { parameterMessage } = require("./parameters");
@@ -481,6 +482,34 @@ class ShaderGraphDocument {
       } catch (error) {
         reply({ documentVersion: version, error: error.message });
       }
+      return;
+    }
+    if (message.type === "previewSends") {
+      // Literal shader:send values in game modules seed preview inputs.
+      const version = message.documentVersion;
+      const reply = result => this.panels.has(panel) && this.post(panel, { type: "previewSends", ...result });
+      const client = this.getClient();
+      if (!client || version !== this.document.version) return reply({ documentVersion: version, stale: true });
+      try {
+        reply(await client.sendRequest("tua/shaderGraph", { ...this.params(version), sends: true }));
+      } catch (error) {
+        reply({ documentVersion: version, sends: [], error: error.message });
+      }
+      return;
+    }
+    if (message.type === "previewSets") {
+      // Manual test sets are layout-only, like preview visibility.
+      const { testSets } = cleanTestSets(message.testSets);
+      return this.updateLayout(layout => {
+        if (testSets) layout.testSets = testSets;
+        else delete layout.testSets;
+        return true;
+      }, panel);
+    }
+    if (message.type === "copyLua") {
+      if (typeof message.text !== "string" || !message.text || message.text.length > 16384) throw Error("Nothing to copy.");
+      await vscode.env.clipboard.writeText(message.text);
+      this.post(panel, { type: "status", kind: "success", text: "shader:send calls copied" });
       return;
     }
     if (message.type === "selectionChanged") {

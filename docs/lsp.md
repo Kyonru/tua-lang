@@ -1133,6 +1133,13 @@ recompiling, and `tuaProbe = -1` draws the unmodified shader. `inputs`
 lists the externs and uniforms a game sends, and `refusals` explains
 requested values that cannot be previewed. The probe never edits the
 document and keeps the source's line numbers.
+
+To seed preview inputs, `tua/shaderGraph` with `sends: true` lists each
+`Shader:send` or `Shader:sendColor` to this shader in game modules that load
+it: the uniform `name`, its `value` when the argument is a plain number,
+boolean or table of up to four numbers (otherwise `null`), whether it is a
+`color` send, and the `site` as `file:line`. Values are read from the
+source text, never evaluated, and the request only runs when asked.
 Snapshot `controls` identify literal components and binding uses by node
 index. The [Controls panel](shaders.md#edit-values-and-expose-parameters)
 groups runtime inputs, local defaults and textures. **Show uses** follows

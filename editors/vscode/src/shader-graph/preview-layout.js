@@ -12,4 +12,34 @@ function cleanPreviews(previews) {
   return entries.length ? { previews: Object.fromEntries(entries) } : {};
 }
 
-module.exports = { cleanPreviews };
+// A runtime input value: a number, a boolean or up to four numbers.
+function cleanValue(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (Array.isArray(value) && value.length >= 1 && value.length <= 4 && value.every(Number.isFinite)) return [...value];
+  return undefined;
+}
+
+// Named manual test sets for runtime inputs, like Godot's per-material
+// parameters. At most 16 sets of 64 values each.
+function cleanTestSets(testSets) {
+  if (!testSets || typeof testSets !== "object" || !Array.isArray(testSets.sets)) return {};
+  const names = new Set();
+  const sets = [];
+  for (const set of testSets.sets) {
+    const name = typeof set?.name === "string" ? set.name.trim().slice(0, 64) : "";
+    if (!name || names.has(name) || sets.length >= 16) continue;
+    names.add(name);
+    const values = {};
+    for (const [input, value] of Object.entries(set.values && typeof set.values === "object" ? set.values : {}).slice(0, 64)) {
+      const clean = cleanValue(value);
+      if (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(input) && clean !== undefined) values[input] = clean;
+    }
+    sets.push({ name, values });
+  }
+  if (!sets.length) return {};
+  const active = names.has(testSets.active) ? testSets.active : sets[0].name;
+  return { testSets: { active, sets } };
+}
+
+module.exports = { cleanPreviews, cleanTestSets, cleanValue };

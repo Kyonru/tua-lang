@@ -221,7 +221,13 @@ drawn, without editing GLSL:
 - **Display**: one channel as gray, or **Signed** to map −1…1 to 0…1.
 - **Time**: play, pause and speed for a `time` value.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would
-  send them with `shader:send`.
+  send them with `shader:send`. A value starts from a literal
+  `shader:send` in your game code when there is one, and each input says
+  where its value came from. Changed values are kept in named test sets:
+  choose **New** or **Duplicate**, rename a set, and switch between sets.
+  **Copy as Lua** copies the current values as `shader:send` calls. Test
+  sets are saved in the `.tuashader` layout file, never in GLSL or a
+  package.
 
 ### Find a node in the graph
 

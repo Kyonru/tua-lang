@@ -34,3 +34,8 @@
 @media (forced-colors: active) {
   .preview-canvas { border-color: CanvasText; }
 }
+.preview-sets { display: grid; gap: 6px; }
+.preview-set-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.preview-row:has(> .preview-origin) { grid-template-columns: 96px minmax(0, 1fr); }
+.preview-origin { grid-column: 2; margin-top: -4px; color: var(--vscode-descriptionForeground); font-size: 11px; overflow-wrap: anywhere; }
+.preview-origin[data-origin="dynamic"] { color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); }

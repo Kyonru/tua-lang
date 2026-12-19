@@ -114,6 +114,10 @@ vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
     "",
     "function love.load()",
     "  sprite = checker()",
+    "  -- Literal sends like these seed the Shader Graph Preview tab's inputs.",
+    "  local waves = love.graphics.newShader(\"assets/waves.glsl\")",
+    "  waves:send(\"center\", { 0.5, 0.5 })",
+    "  waves:send(\"tint\", { 0.2, 0.6, 1.0 })",
     "  for _, name in ipairs(names) do",
     "    local ok, message = pcall(function()",
     "      scanner:load_shader(name, \"assets/\" .. name .. \".glsl\")",
@@ -170,8 +174,12 @@ and press 1 to 4 to switch shaders. Previews never edit GLSL.
 - Open the **Preview** tab beside Inspector and Controls. Select cards and
   watch it follow; choose **Pin**, select another card, then **Unpin**.
   Ctrl/Cmd+Shift-click a card to pin it directly.
-- Under **Runtime inputs**, set \`center\` to 0.3, 0.7 and \`tint\` to 1, 0.2,
-  0.2. The ring moves and recolors; the GLSL stays the same.
+- Under **Runtime inputs**, \`center\` and \`tint\` start from the literal
+  \`waves:send\` calls in \`main.luau\` and say so. \`time\` is sent from a
+  variable, so it starts at zero. Set \`center\` to 0.3, 0.7: the ring moves,
+  the GLSL stays the same, and the value is saved in the Default test set.
+- **Duplicate** the set, change \`tint\`, then switch sets with the picker.
+  **Copy as Lua** copies \`shader:send\` calls for the current set.
 - Choose **Play** under Time. Change Speed and Pause.
 - Preview \`wave\` with **Signed** on: −1…1 maps to black…white. Pick
   Channel G on Pixel Color to see only the green component.

@@ -6,6 +6,7 @@
 
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
+const { resolveInputs, luaCalls, uniqueName } = require("./test-sets");
 
 const SIZE = 256;
 
@@ -28,7 +29,16 @@ function hex(rgb) {
   return "#" + rgb.slice(0, 3).map(c => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, "0")).join("");
 }
 
-function createPreviewPanel({ document, body, tab, previews, jump }) {
+function button(text, click, label) {
+  const element = make("button", text);
+  if (label) element.setAttribute("aria-label", label);
+  element.onclick = click;
+  return element;
+}
+
+const DEFAULT_SETS = () => ({ active: "Default", sets: [{ name: "Default", values: {} }] });
+
+function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   const scene = previews.scene;
   const FINAL = { final: true, label: "Pixel Color" };
   let target = FINAL;
@@ -105,26 +115,117 @@ function createPreviewPanel({ document, body, tab, previews, jump }) {
 
   body.append(header, canvas, status, disclaimer, sceneGroup, display, clock, inputs);
 
+  // Manual test sets live in the layout file. `saving` holds a pending
+  // write, so a snapshot from before it does not undo the user's change.
+  let testSets = DEFAULT_SETS();
+  let saving;
+  let inputList = [];
+  let sends = [];
+  let sendsKey;
+  const activeSet = () => testSets.sets.find(set => set.name === testSets.active) || testSets.sets[0];
+
+  function save() {
+    clearTimeout(saving);
+    saving = setTimeout(() => {
+      saving = undefined;
+      send("previewSets", { testSets });
+    }, 400);
+  }
+
+  // Resolve values and hand them to every preview, visible or not.
+  function apply() {
+    const resolved = resolveInputs(inputList, activeSet(), sends);
+    previews.setScene({ inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])) });
+    return resolved;
+  }
+
+  // Literal shader:send values only change with game code, so ask again
+  // only when the panel opens or the shader's inputs change.
+  function requestSends() {
+    const key = inputList.map(input => input.name).join("\n");
+    if (!visible || !inputList.length || key === sendsKey || previews.version < 0) return;
+    sendsKey = key;
+    send("previewSends", { documentVersion: previews.version });
+  }
+
+  function setBar() {
+    const bar = make("div", undefined, "preview-sets");
+    const picker = select("Test set", testSets.sets.map(set => [set.name, set.name]), testSets.active, name => {
+      testSets.active = name;
+      save();
+      renderInputs();
+    });
+    const name = make("input");
+    name.value = testSets.active;
+    name.setAttribute("aria-label", "Test set name");
+    name.onchange = () => {
+      const next = name.value.trim().slice(0, 64);
+      if (!next || next === testSets.active || testSets.sets.some(set => set.name === next)) {
+        name.value = testSets.active;
+        return;
+      }
+      activeSet().name = next;
+      testSets.active = next;
+      save();
+      renderInputs();
+    };
+    const add = (base, values) => {
+      if (testSets.sets.length >= 16) return;
+      const set = { name: uniqueName(testSets.sets, base), values: structuredClone(values) };
+      testSets.sets.push(set);
+      testSets.active = set.name;
+      save();
+      renderInputs();
+    };
+    const remove = button("Delete", () => {
+      testSets.sets = testSets.sets.filter(set => set !== activeSet());
+      testSets.active = testSets.sets[0].name;
+      save();
+      renderInputs();
+    }, "Delete test set");
+    remove.disabled = testSets.sets.length < 2;
+    const actions = make("div", undefined, "preview-set-actions");
+    actions.append(
+      button("New", () => add("Set", {}), "New test set"),
+      button("Duplicate", () => add(activeSet().name + " copy", activeSet().values), "Duplicate test set"),
+      remove,
+      button("Copy as Lua", () => send("copyLua", { text: luaCalls(apply()) }), "Copy as Lua shader:send calls"));
+    bar.append(row("Set", picker), row("Name", name), actions);
+    return bar;
+  }
+
   // Typed editors for values a game sends with shader:send.
   function renderInputs(list) {
+    if (list) inputList = list.filter(input => input.type !== "Image");
+    requestSends();
+    const resolved = apply();
     inputs.replaceChildren(make("h3", "Runtime inputs"));
-    const shown = (list || []).filter(input => input.type !== "Image");
-    if (!shown.length) {
+    if (!resolved.length) {
       inputs.append(make("small", "This shader has no externs or uniforms.", "preview-hint"));
       return;
     }
-    inputs.append(make("small", "Values a game sends with shader:send. Not written to GLSL.", "preview-hint"));
-    for (const input of shown) {
+    inputs.append(make("small", "Values a game sends with shader:send. Saved in the layout file, never in GLSL.", "preview-hint"),
+      setBar());
+    for (const input of resolved) {
       const width = { vec2: 2, vec3: 3, vec4: 4 }[input.type] || 1;
-      const current = [].concat(scene.inputs[input.name] ?? Array(width).fill(input.type === "bool" ? false : 0));
+      const current = [].concat(input.value);
       const fields = make("div", undefined, "preview-fields");
       fields.dataset.input = input.name;
+      const origin = make("small", input.origin.text, "preview-origin");
+      origin.dataset.origin = input.origin.kind;
+      const store = value => {
+        activeSet().values[input.name] = value;
+        origin.textContent = "Test set";
+        origin.dataset.origin = "set";
+        apply();
+        save();
+      };
       if (input.type === "bool") {
         const box = make("input");
         box.type = "checkbox";
         box.checked = !!current[0];
         box.setAttribute("aria-label", input.name);
-        box.onchange = () => previews.setScene({ inputs: { ...scene.inputs, [input.name]: box.checked } });
+        box.onchange = () => store(box.checked);
         fields.append(box);
       } else {
         for (let i = 0; i < width; i++) {
@@ -135,12 +236,14 @@ function createPreviewPanel({ document, body, tab, previews, jump }) {
           field.setAttribute("aria-label", input.name + (width > 1 ? " " + "xyzw"[i] : ""));
           field.oninput = () => {
             const values = [...fields.querySelectorAll("input")].map(item => Number(item.value) || 0);
-            previews.setScene({ inputs: { ...scene.inputs, [input.name]: width === 1 ? values[0] : values } });
+            store(width === 1 ? values[0] : values);
           };
           fields.append(field);
         }
       }
-      inputs.append(row(input.name + " · " + input.type, fields));
+      const line = row(input.name + " · " + input.type, fields);
+      line.append(origin);
+      inputs.append(line);
     }
   }
 
@@ -185,8 +288,26 @@ function createPreviewPanel({ document, body, tab, previews, jump }) {
       visible = open;
       body.hidden = !open;
       tab.setAttribute("aria-pressed", String(open));
-      if (open) renderInputs(previews.probe?.inputs);
       update();
+      if (open) renderInputs(previews.probe?.inputs || inputList);
+    },
+    // Test sets from the layout file, unless a local change is still saving.
+    layout(next) {
+      if (saving) return;
+      const incoming = next?.sets?.length ? structuredClone(next) : DEFAULT_SETS();
+      if (JSON.stringify(incoming) === JSON.stringify(testSets)) return;
+      testSets = incoming;
+      if (!inputs.contains(document.activeElement)) renderInputs();
+      else apply();
+    },
+    sends(data) {
+      if (data.stale) {
+        sendsKey = undefined;
+        return;
+      }
+      sends = Array.isArray(data.sends) ? data.sends : [];
+      if (!inputs.contains(document.activeElement)) renderInputs();
+      else apply();
     },
     get visible() { return visible; },
   };

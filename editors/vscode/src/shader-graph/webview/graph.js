@@ -598,7 +598,7 @@ const previews = require("./preview/controller").createPreviews({ document, grap
 
 // The Preview tab follows the selection or a pinned card.
 const previewPanel = require("./preview/panel").createPreviewPanel({
-  document, previews,
+  document, previews, send,
   body: document.getElementById("preview-body"),
   tab: document.getElementById("preview-tab"),
   jump(target) {
@@ -754,6 +754,7 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));
   if (!controls.incomplete && !controls.truncated) previews.sync(controls.documentVersion, previewIds);
+  previewPanel.layout(controls.layout?.testSets);
   restoredView = undefined;
   finder.refresh();
   if (target) {
@@ -1269,6 +1270,9 @@ window.addEventListener("message", ({ data }) => {
       else if (stale) report("The shader changed. The active field was refreshed.");
       break;
     }
+    case "previewSends":
+      previewPanel.sends(data);
+      break;
     case "probe":
       previews.receive(data);
       break;

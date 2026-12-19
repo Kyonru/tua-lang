@@ -384,17 +384,26 @@ result beside each checkbox before checking it, as in the authoring plan.
 
 ### M14F · Manual test sets and live literals
 
-- [ ] List runtime inputs with typed editors: number, vector, color, bool
-  and image. Seed values from defaults and literal `shader:send` sites, and
-  mark their origin.
-- [ ] Add, rename, duplicate, delete and switch named sets. Add **Copy as
-  Lua** (`shader:send` calls).
+- [x] List runtime inputs with typed editors for numbers, vectors and bools.
+  Seed values from literal `Shader:send` and `sendColor` sites
+  (`tua/shaderGraph` with `sends: true`, read from source and never
+  evaluated) and mark each origin: test set, code site, non-literal code
+  site, or not sent. Verified by `send_literals_seed_numbers_bools_and_small_vectors_only`,
+  `shader_graph_sends_list_literal_values_from_game_modules` and
+  `SHADER_PREVIEW_SETS`.
+- [ ] Color pickers for `vec3`/`vec4` color inputs and `Image` inputs from
+  the project texture picker.
+- [x] Add, rename, duplicate, delete and switch named sets, saved as
+  `testSets` in the layout file (at most 16 sets of 64 values). **Copy as
+  Lua** writes `shader:send` calls. Verified by
+  `test/unit/shader-preview.test.js` and `SHADER_PREVIEW_SETS`.
 - [ ] Turn editable literals into preview uniforms, so dragging a value
   updates every preview without recompiling. Commit on release through the
   existing edit path.
 - [ ] Never write GLSL from the preview, never send values to a game, and
-  never package the layout. Compare GLSL bytes and package hashes with
-  `shader-package.py` after editing sets.
+  never package the layout. `SHADER_PREVIEW_SETS` checks the GLSL bytes,
+  and builds already skip `.tuashader` files (`crates/tua-cli/src/source/mod.rs`).
+  The package hash comparison with `shader-package.py` is still to do.
 
 ### M14G · Helpers, stages and defines
 
