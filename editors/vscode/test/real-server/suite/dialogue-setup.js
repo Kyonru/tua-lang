@@ -47,7 +47,8 @@ async function verifyDialogueSetup(mainPath) {
     await field("dialogue.directory", "story");
     assert.equal(await evaluate('document.getElementById("draftState").textContent'), "Unsaved project settings");
     await selectTab("preview");
-    await field("dialogue.preview_view", "flow");
+    assert.equal(await evaluate('document.querySelector(\'[data-field="dialogue.preview_view"]\').value'), "flow");
+    await field("dialogue.preview_view", "read");
     await selectTab("localization");
     await evaluate('document.querySelector(\'[data-field="i18n.enabled"]\').checked = true');
     for (const [index, locale] of ["en", "es"].entries()) {
@@ -66,7 +67,7 @@ async function verifyDialogueSetup(mainPath) {
     const saved = fs.readFileSync(config, "utf8");
     assert.match(saved, /# preserve existing notes/);
     assert.match(saved, /main = "main.tua"/);
-    assert.match(saved, /preview_view = "flow"/);
+    assert.match(saved, /preview_view = "read"/);
     assert.equal(await evaluate('document.getElementById("draftState").textContent'), "No unapplied settings");
     await selectTab("project");
     assert.equal(await evaluate('document.querySelector(\'[data-field="dialogue.directory"]\').value'), "story");

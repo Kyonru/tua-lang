@@ -139,7 +139,7 @@
     {
       "path": "dialogue.preview_view",
       "type": "string",
-      "default": "read",
+      "default": "flow",
       "template": false,
       "description": "Initial dialogue preview view for a document without saved editor state.",
       "enum": [

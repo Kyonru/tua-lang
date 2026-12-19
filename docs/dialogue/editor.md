@@ -38,8 +38,8 @@ The extraction uses saved source text and leaves translation catalogs unchanged.
 For recording sheets, localization interchange and graph exports, use
 **Export…** in the dialogue preview or the
 [Localization Explorer](localization.md#production-exports-and-interchange).
-The initial preview view applies when opening a dialogue without a restored
-reader view.
+Flow is the initial preview view. Choose Read in Dialogue Setup to change the
+project default. A restored reader view takes precedence.
 
 ### Multilingual spelling
 
@@ -362,7 +362,7 @@ guesses. See [qualified targets](syntax/flow.md#connect-dialogue-files).
 
 Open a `.tdialogue` file and click the discussion icon in the editor's top
 toolbar, or run **Tua: Preview Dialogue**. Enable experimental
-previews when prompted. **Read** opens a conversation reader with a searchable
+previews when prompted. **Flow** opens by default. Select **Read** for a conversation reader with a searchable
 section outline. Portraits and initials share a consistent left gutter, with
 color-coded speaker names, serif dialogue text and distinct narration and stage
 directions. Numbered choices appear beneath their owning line. Select the choice
@@ -397,7 +397,7 @@ the source file’s existing tab, including
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
 
-Switch to **Flow** for a full-width conversation map. Sections branch into columns
+Select **Flow** for the full-width conversation map. Sections branch into columns
 from the first section and any disconnected roots. Cards show up to three authored dialogue excerpts, the
 drawable outgoing choices and routes, and total line and route counts.
 Choose a card's title to select it or a route row to follow its destination.
@@ -414,6 +414,45 @@ With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus whe
 zooms. View choice, reader visibility, pan position and zoom survive same-file refresh. The map draws up to 40
 sections and 80 routes. Missing, ambiguous, cross-file or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
+
+### Write dialogue in Flow
+
+Choose **New dialogue…** to create another script using the saved Dialogue
+Setup settings. In Flow, select a section and open **Edit graph**. The **Write**
+tab shows the section's authored lines in order with speaker selectors for
+declared local characters, resolved imported characters and narration.
+
+Edit a line's text or speaker, choose **Review edit**, then apply the proposed
+source change. Use **Add line** to insert a new utterance before a selected line.
+The arrow and remove buttons operate on non-final lines. The last line owns the
+section's ending or choices, so it stays in place. Existing character expressions
+and shared speech settings must be resolved in source before changing a speaker
+that uses them. Rich markup can be edited as authored text.
+
+New lines receive project-unique text IDs. Existing lines retain their IDs
+and moving a line keeps its attached metadata. The section editor preserves
+line drafts while changing selection or refreshing the preview. Review any
+source conflicts before applying the draft. Section creation, renaming and
+removal use the existing source proposals. All applied edits support normal
+editor undo and redo.
+
+### Arrange connections
+
+Drag a connection line or its numbered badge to adjust its routing. Click
+the connection to select it and reveal two bend handles. Drag the handles
+horizontally to move the outgoing and incoming segments independently.
+Dragging the number vertically moves the crossing segment when the bends
+occupy separate lanes. The connection stays attached to its original sections.
+
+With the number focused, use the arrow keys to adjust the route. Focus a
+bend handle and use the left/right arrow keys to adjust that bend. Hold
+Shift for larger steps. **Reset connector** (or Delete with a handle focused)
+restores the selected connection's automatic route. **Automatic layout**
+in the Layout tab restores card and connector positions together.
+
+Manual connector positions are saved per dialogue in workspace storage.
+They are layout changes and leave dialogue source, choice identities and
+playback unchanged. Fit includes manually routed connections.
 
 ### Edit and organize the flow map
 

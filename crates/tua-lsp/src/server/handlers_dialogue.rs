@@ -143,7 +143,12 @@ impl LspServer {
     }
 
     /// Pure source proposal based on the current captured document version.
-    pub(super) fn dialogue_graph_edit_response(&self, id: Value, message: &Value) -> Value {
+    pub(super) fn dialogue_graph_edit_response(
+        &self,
+        id: Value,
+        message: &Value,
+        tokens: &crate::server::scheduler::RequestCancellation,
+    ) -> Value {
         let result = (|| -> Result<Value, String> {
             let document = self
                 .document_request(message)
@@ -164,7 +169,7 @@ impl LspServer {
             {
                 return Err("Dialogue source changed; refresh the graph and retry".into());
             }
-            let edit = serde_json::from_value(
+            let edit: tua_core::dialogue_asset::graph_edit::GraphEdit = serde_json::from_value(
                 document
                     .params
                     .get("edit")
@@ -172,6 +177,42 @@ impl LspServer {
                     .ok_or("Expected a graph edit")?,
             )
             .map_err(|error| error.to_string())?;
+            let project = self
+                .analysis
+                .dialogue_project(&document.path)
+                .map_err(|error| error.to_string())?;
+            use tua_core::dialogue_asset::graph_edit::GraphEdit;
+            let speaker = match &edit {
+                GraphEdit::AddLine { speaker, .. } | GraphEdit::WriteLine { speaker, .. } => {
+                    speaker.as_deref()
+                }
+                _ => None,
+            };
+            let imported_speaker = speaker.filter(|value| {
+                !project.documents.get(&document.path).is_some_and(|source| {
+                    source
+                        .speakers
+                        .iter()
+                        .any(|speaker| speaker.id.value == *value)
+                })
+            });
+            if let Some((alias, name)) = imported_speaker.and_then(|value| value.split_once('.')) {
+                let cancellation = tokens
+                    .luau
+                    .as_ref()
+                    .ok_or("Could not allocate character validation")?;
+                let facts = self
+                    .analysis
+                    .luau_dialogue_facts(&document.path, None, cancellation)
+                    .map_err(|error| error.to_string())?;
+                if !facts
+                    .characters
+                    .get(alias)
+                    .is_some_and(|members| members.contains_key(name))
+                {
+                    return Err("Choose a resolved character from the imported cast".into());
+                }
+            }
             let reserved = self
                 .analysis
                 .dialogue_text_ids(&document.path, document.source)
@@ -182,15 +223,24 @@ impl LspServer {
                 edit,
                 &reserved,
             )?;
-            let project = self
-                .analysis
-                .dialogue_project(&document.path)
-                .map_err(|error| error.to_string())?;
             let prior = project.diagnostics();
             let mut documents = project.documents.clone();
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
                     .map_err(|_| "Invalid dialogue proposal")?;
+            let layout_changes = documents
+                .get(&document.path)
+                .into_iter()
+                .flat_map(|old| old.sections.iter())
+                .filter_map(|old| {
+                    let next = updated
+                        .sections
+                        .iter()
+                        .find(|section| section.label.value == old.label.value)?;
+                    let (before, after) = (old.layout_key(), next.layout_key());
+                    (before != after).then(|| json!({"before":before,"after":after}))
+                })
+                .collect::<Vec<_>>();
             documents.insert(document.path.clone(), std::sync::Arc::new(updated));
             let next = tua_core::dialogue_asset::project::DialogueProject::new(
                 documents,
@@ -212,7 +262,9 @@ impl LspServer {
                 .into_iter()
                 .map(|edit| crate::server::protocol::lsp_text_edit(edit, document.source))
                 .collect::<Vec<_>>();
-            Ok(json!({"documentVersion": version, "proposedText": proposed.text, "edits": edits}))
+            Ok(
+                json!({"documentVersion": version, "proposedText": proposed.text, "edits": edits, "layoutChanges": layout_changes}),
+            )
         })();
         match result {
             Ok(value) => response(id, value),
@@ -733,7 +785,7 @@ impl LspServer {
                 "analysisRevision": self.analysis.revision(),
                 "documentVersion": self.document_versions.get(request.uri).copied(),
                 "initialView": self.analysis.luau_workspace_for_path(&request.path)
-                    .map_or("read", |workspace| workspace.config().dialogue.preview_view.as_str()),
+                    .map_or("flow", |workspace| workspace.config().dialogue.preview_view.as_str()),
                 "mockError": mock_error,
                 "preview": facts.preview(&request.path, request.source).map(|preview| {
                     let evaluated = mock_context.map(|facts| preview.evaluate_conditions(facts));
@@ -749,7 +801,16 @@ impl LspServer {
                     let localized = self.analysis.luau_workspace_for_path(&request.path)
                         .and_then(|workspace| self.analysis.adopted_i18n_catalog(workspace).ok().flatten())
                         .map(|catalog| catalog.dialogue_reader_locale(&preview.document, request.params.get("locale").and_then(Value::as_str), mock_context));
+                    let mut speakers = preview.document.speakers.iter().map(|speaker| {
+                        json!({"id":speaker.id.value,"name":speaker.name})
+                    }).collect::<Vec<_>>();
+                    for (alias, members) in &facts.characters {
+                        for (name, character) in members {
+                            speakers.push(json!({"id":format!("{alias}.{name}"),"name":character.name,"color":character.color}));
+                        }
+                    }
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
+                    output["authoringSpeakers"] = json!(speakers);
                     output["localization"] = json!(localized);
                     output["projectEntries"] = json!(entries);
                     if let Some(routes) = output["routes"].as_array_mut() {

@@ -113,6 +113,21 @@ pub struct DialogueSection {
     pub lines: Vec<DialogueLine>,
 }
 
+impl DialogueSection {
+    /// Stable source identity for editor graph layout.
+    pub fn layout_key(&self) -> String {
+        self.lines
+            .first()
+            .map(|line| format!("line:{}", line.text.id.value))
+            .or_else(|| {
+                self.action
+                    .as_ref()
+                    .map(|action| format!("action:{}", action.id.value))
+            })
+            .unwrap_or_else(|| format!("label:{}", self.label.value))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CharacterImport {
     pub alias: DialogueName,

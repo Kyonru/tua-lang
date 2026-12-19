@@ -345,7 +345,8 @@ mod tests {
         let mut values = inspect(source).unwrap();
         assert_eq!(propose(source, &values).unwrap(), source);
         values.dialogue.characters = "cast.characters".into();
-        values.dialogue.preview_view = "flow".into();
+        assert_eq!(values.dialogue.preview_view, "flow");
+        values.dialogue.preview_view = "read".into();
         values.i18n.catalogs[0].path = PathBuf::from("text/en.lua");
         values.i18n.catalogs.push(I18nCatalogConfig {
             locale: "fr".into(),

@@ -381,7 +381,7 @@ impl LspServer {
             return self.dialogue_project_response(id, &message, tokens);
         }
         if request == RequestKind::DialogueGraphEdit {
-            return self.dialogue_graph_edit_response(id, &message);
+            return self.dialogue_graph_edit_response(id, &message, tokens);
         }
         if request == RequestKind::DialogueSetup {
             return super::handlers_dialogue_setup::dialogue_setup_response(id, &message["params"]);

@@ -33,6 +33,7 @@ grouped by root and parent with suppression reasons and stat provenance.
 | Fix diagnostics, navigate or rename code | [Editing and navigation](lsp/editing.md) |
 | Use inline suggestions or a local Ollama model | [Inline completion](lsp/inline-completion.md) |
 | Inspect assets, game declarations and generated Lua | [Game and project tools](lsp/game-tools.md) |
+| Author and inspect dialogue (Flow opens by default) | [Dialogue editor](dialogue/editor.md) |
 | Edit shaders and check uniform sends | [Shader editing and validation](lsp/shaders.md) · [Shader Graph](shader-graph/index.md) |
 | Find a VS Code command or setting | [Commands and settings](lsp/settings.md) |
 | Connect a different editor or inspect custom requests | [LSP protocol reference](lsp/protocol.md) |

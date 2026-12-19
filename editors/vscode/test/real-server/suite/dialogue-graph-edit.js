@@ -37,7 +37,10 @@ async function verifyDialogueGraphEdit(mainPath) {
       if (flow && document.getElementById("flow-pane")?.hidden) flow.click();
       return document.querySelectorAll(".dialogue-node").length >= 2 &&
         document.querySelector(".workspace-header")?.dataset.documentVersion === ${JSON.stringify(String(document.version))};
-    })()`, "dialogue graph cards");
+    })()`, "dialogue graph cards").catch(async error => {
+      const details = await evalView(`({ version: document.querySelector(".workspace-header")?.dataset.documentVersion, nodes: document.querySelectorAll(".dialogue-node").length, map: document.getElementById("dialogue-graph")?.textContent })`);
+      throw new Error(error.message + ": " + JSON.stringify(details) + "; " + JSON.stringify(webview.browser.errors));
+    });
     await evalView('if (document.getElementById("dialogue-graph-tools").hidden) document.getElementById("graph-toggle-tools").click()');
   };
   async function proposal(kind, fields) {
@@ -120,6 +123,60 @@ async function verifyDialogueGraphEdit(mainPath) {
     await vscode.commands.executeCommand("redo");
     await waitFor(() => document.getText() === added, "normal document redo");
     await openTools();
+    await click("#graph-toggle-tools");
+    await click("#dialogue-zoom-fit");
+    await wait('document.querySelector(".dialogue-edge") !== null', "connector badge");
+    const originalRoute = await evalView('document.querySelector(".dialogue-route-path").getAttribute("d")');
+    const edgeTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const edgePage = await BrowserSession.connect(edgeTargets.find(target => target.type === "page").webSocketDebuggerUrl);
+    try {
+      await edgePage.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await webview.browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const origin = await edgePage.evaluate(`(() => {
+        const frame = [...document.querySelectorAll("iframe")].find(frame => frame.src.startsWith("vscode-webview:") && frame.clientWidth);
+        const box = frame.getBoundingClientRect(); return [box.x, box.y];
+      })()`);
+      const position = await evalView(`(() => {
+        const wire = document.querySelector(".dialogue-route-hit");
+        const matrix = wire.getScreenCTM();
+        for (const fraction of [0.2, 0.4, 0.6, 0.8]) {
+          const point = wire.getPointAtLength(wire.getTotalLength() * fraction).matrixTransform(matrix);
+          if (document.elementFromPoint(point.x, point.y) === wire) return [point.x, point.y];
+        }
+        throw new Error("No visible connector segment to drag");
+      })()`);
+      const [x, y] = [origin[0] + position[0], origin[1] + position[1]];
+      const mouse = (type, dx, dy, pressed) => edgePage.send("Input.dispatchMouseEvent", {
+        type, x: x + dx, y: y + dy, button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
+      });
+      await mouse("mouseMoved", 0, 0, false);
+      await mouse("mousePressed", 0, 0, true);
+      await mouse("mouseMoved", 14, 16, true);
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      await mouse("mouseMoved", 38, 42, true);
+      await mouse("mouseReleased", 38, 42, false);
+      await wait('!document.getElementById("dialogue-reset-route").disabled', "dragged connector persisted");
+      const movedRoute = await evalView('document.querySelector(".dialogue-route-path").getAttribute("d")');
+      assert.notEqual(movedRoute, originalRoute);
+      assert.equal(document.getText(), added, "connector drag does not edit source");
+      const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith("tuaDialoguePreview"));
+      await vscode.window.tabGroups.close(tab);
+      webview.browser.dispose();
+      await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("tua.previewDialogue");
+      webview = await previewContext(port, "Dialogue Preview");
+      context = webview.context;
+      await openTools();
+      assert.equal(await evalView('document.querySelector(".dialogue-route-path").getAttribute("d")'), movedRoute, "manual connector survives reopening");
+      await click(".dialogue-edge");
+      await click("#dialogue-reset-route");
+      await wait(`document.querySelector(".dialogue-route-path")?.getAttribute("d") === ${JSON.stringify(originalRoute)}`, "connector reset restores its route");
+      assert.equal(document.getText(), added);
+    } finally {
+      edgePage.dispose();
+    }
+    await openTools();
     await click('[data-graph-tab="character"]');
     await set("#section-picker", "0");
     await wait('!document.getElementById("graph-character-tools").hidden && !document.getElementById("graph-apply-character-color").disabled && document.getElementById("graph-character").value === "Cast.Guide"', "editable character color control");
@@ -154,6 +211,34 @@ async function verifyDialogueGraphEdit(mainPath) {
     await click('[data-graph-tab="layout"]');
     await click("#graph-reset-layout");
     await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "automatic layout keeps group");
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await wait('document.querySelectorAll(".writing-line").length > 0', "visual writing rows");
+    const section = await evalView('document.getElementById("graph-selected").textContent');
+    const beforeWriting = document.getText();
+    await set("#writing-speaker", "Cast.Guide");
+    await set("#writing-text", "A new spoken line.");
+    await click("#writing-insert");
+    await wait('!document.getElementById("graph-proposal").hidden', "visual line insertion proposal");
+    assert.match(await evalView('document.getElementById("graph-after").textContent'), /Cast.Guide: A new spoken line\./);
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("Cast.Guide: A new spoken line."), "applied visual insertion");
+    await openTools();
+    await click('[data-graph-tab="write"]');
+    await wait('document.querySelector("textarea[aria-label=\'Dialogue line 1\']")?.value === "A new spoken line."', "inserted authored row");
+    assert.equal(await evalView('document.getElementById("graph-selected").textContent'), section);
+    assert.equal(await evalView('document.getElementById("writing-text").value'), "", "applied insertion clears the draft");
+    await set('.writing-line textarea', "Revised visual line.");
+    await click(".writing-save");
+    await wait('!document.getElementById("graph-proposal").hidden', "visual text proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("Cast.Guide: Revised visual line."), "applied visual text edit");
+    await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => document.getText().includes("Cast.Guide: A new spoken line."), "undo visual line edit");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => document.getText() === beforeWriting, "undo visual insertion");
+    await openTools();
     if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
       fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });
       await vscode.commands.executeCommand("notifications.clearAll");

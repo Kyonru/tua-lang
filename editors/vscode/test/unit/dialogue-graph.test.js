@@ -114,3 +114,32 @@ test("saved layout follows stable section identities through renames and reorder
   assert.deepEqual(group.position, { x: 168, y: 59 });
   assert.deepEqual(nodes[1].position, { x: 400, y: 0 });
 });
+
+test("manual route rails follow choice identities and retain attached endpoints", () => {
+  const { routeLayoutKey, normalizeLayout, routedDialogueEdge, arrangedGraph } = require("../../src/dialogue/graph-layout");
+  const section = { label: "start", lines: [{ id: "hello", choices: [{ id: "yes" }, { id: "no" }] }] };
+  const key = routeLayoutKey(section, { kind: "choice", line: 0, choice: 0 });
+  section.lines[0].choices.reverse();
+  assert.equal(routeLayoutKey(section, { kind: "choice", line: 0, choice: 1 }), key);
+  const geometry = { sx: 320, sy: 100, tx: 600, ty: 180, targetLeft: true, sourceX: 400, targetX: 400, middleY: 140 };
+  const routing = { sourceX: 430, targetX: 520, middleY: -120 };
+  const layout = normalizeLayout([{ key, routing }, { key: "route:invalid", routing: { ...routing, middleY: Infinity } }]);
+  assert.deepEqual(layout, [{ key, routing }]);
+  assert.equal(routedDialogueEdge(geometry, routing).path, "M 320 100 H 430 V -120 H 520 V 180 H 600");
+  const clamped = routedDialogueEdge(geometry, { sourceX: 0, middleY: 60, targetX: 900 });
+  assert.deepEqual(clamped.routing, { sourceX: 332, middleY: 60, targetX: 588 });
+  const nodes = [
+    { id: "0", position: { x: 0, y: 0 }, width: 320, height: 200, data: { key: "line:hello" } },
+    { id: "1", position: { x: 600, y: 0 }, width: 320, height: 200, data: { key: "label:done" } },
+  ];
+  const edges = [{ source: "0", target: "1", targetHandle: "entry-left", data: {
+    routeKey: key, geometry, routing: { sourceX: 400, targetX: 400, middleY: 140 }, number: 1, sourceOffset: 100, targetOffset: 180, path: "automatic",
+  } }];
+  const routed = arrangedGraph(nodes, edges, layout);
+  assert.equal(routed.edges[0].data.manual, true);
+  assert.equal(routed.bounds.y, -140);
+  assert.equal(arrangedGraph(nodes, edges, []).edges[0].data.path, "automatic");
+  const moved = arrangedGraph(nodes, edges, [...layout, { key: "line:hello", x: 100, y: 50 }]);
+  assert.match(moved.edges[0].data.path, /^M 420 150 H 432/);
+  assert.match(moved.edges[0].data.path, /V 180 H 600$/);
+});

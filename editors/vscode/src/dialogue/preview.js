@@ -102,9 +102,24 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         replacement.replace(document.uri, new vscode.Range(start.line, start.character, end.line, end.character), edit.newText);
       }
       if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
+      if (proposal.document !== document) return;
+      await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: proposal.edit });
+      if (Array.isArray(checked.layoutChanges) && checked.layoutChanges.length) {
+        const aliases = new Map(checked.layoutChanges.map(change => [change.before, change.after]));
+        const migrated = graphLayout.filter(row => aliases.has(row.key)).map(row => ({ ...row, key: aliases.get(row.key) }));
+        await saveLayout([...graphLayout, ...migrated]);
+      }
       if (proposal.edit.kind === "renameSection") {
-        const row = graphLayout.find(row => row.key === "label:" + proposal.edit.section);
-        if (row) await saveLayout([...graphLayout, { ...row, key: "label:" + proposal.edit.label }]);
+        const previous = "label:" + proposal.edit.section;
+        const next = "label:" + proposal.edit.label;
+        const renamed = graphLayout.flatMap(row => {
+          if (row.key === previous) return [{ ...row, key: next }];
+          if (row.routing && row.key.endsWith(":" + previous)) {
+            return [{ ...row, key: row.key.slice(0, -previous.length) + next }];
+          }
+          return [];
+        });
+        if (renamed.length) await saveLayout([...graphLayout, ...renamed]);
       }
       await render();
     } catch (error) {
@@ -251,6 +266,11 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "locale" && typeof message.locale === "string" && message.locale.length <= 128) {
           selectedLocale = message.locale;
           return render();
+        }
+        if (message.command === "newDialogue") {
+          return vscode.commands.executeCommand(COMMANDS.newDialogue, document.uri).then(created => {
+            if (created) return vscode.commands.executeCommand(COMMANDS.previewDialogue);
+          }).catch(error => vscode.window.showErrorMessage(String(error.message || error)));
         }
         if (message.command === "export") return vscode.commands.executeCommand(COMMANDS.exportDialogue, document.uri);
         if (message.command === "playtest") return vscode.commands.executeCommand(COMMANDS.playtestDialogue,document.uri);

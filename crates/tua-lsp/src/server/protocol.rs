@@ -1426,9 +1426,7 @@ pub(super) fn lsp_dialogue_preview_from_core(
         "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
         "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
             "label": section.label.value,
-            "layoutKey": section.lines.first().map(|line| format!("line:{}", line.text.id.value))
-                .or_else(|| section.action.as_ref().map(|action| format!("action:{}", action.id.value)))
-                .unwrap_or_else(|| format!("label:{}", section.label.value)),
+            "layoutKey": section.layout_key(),
             "range": lsp_range_for_source(source, section.label.span),
             "wait": section.wait.as_ref().map(|wait| &wait.duration),
             "action": section.action.as_ref().map(|action| &action.name.value),

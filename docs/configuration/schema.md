@@ -37,7 +37,7 @@ the behavior and tradeoffs of each option.
 | `dialogue.actions` | string | `""` | - |
 | `dialogue.events` | string | `""` | - |
 | `dialogue.rich_text` | boolean | `true` | - |
-| `dialogue.preview_view` | string | `"read"` | - |
+| `dialogue.preview_view` | string | `"flow"` | - |
 | `dialogue.export_directory` | string | `"dialogue-exports"` | - |
 | `i18n.enabled` | boolean | `false` | - |
 | `i18n.default_locale` | string | `"en"` | - |

@@ -1,7 +1,7 @@
 "use strict";
 
 const { jsonForHtml } = require("../shared/webview");
-const { sectionKey, normalizeLayout, arrangedGraph } = require("./graph-layout");
+const { sectionKey, routeLayoutKey, normalizeLayout, routedDialogueEdge, arrangedGraph } = require("./graph-layout");
 const { graphAuthoringHtml, AUTHORING_STYLES, installGraphAuthoring } = require("./graph-authoring");
 
 const NODE_WIDTH = 320;
@@ -145,6 +145,8 @@ function dialogueGraphLayout(preview) {
     const endX = nodes[edge.targetIndex].x + (edge.targetSide === "right" ? NODE_WIDTH : 0);
     edge.x = sourceX;
     edge.y = edge.outerY === undefined ? (edge.start + edge.end) / 2 : edge.start + 12;
+    edge.geometry = { sx: columnRight[edge.sourceColumn], sy: edge.start, tx: endX, ty: edge.end,
+      targetLeft: edge.targetSide === "left", sourceX, targetX, middleY: edge.outerY ?? (edge.start + edge.end) / 2 };
     edge.path = "M " + columnRight[edge.sourceColumn] + " " + edge.start + " H " + sourceX;
     if (edge.outerY !== undefined) edge.path += " V " + edge.outerY + " H " + targetX;
     edge.path += " V " + edge.end + " H " + endX;
@@ -186,10 +188,10 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     type: "route",
     source: String(edge.section), target: String(edge.targetIndex),
     sourceHandle: "exit", targetHandle: edge.targetSide === "left" ? "entry-left" : "entry",
-    data: { number: edge.number, label: edge.label, path: edge.path, x: edge.x, y: edge.y, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
+    data: { number: edge.number, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
   const editableSections = preview.sections.slice(0, 200).map(section => ({
-    label: section.label, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, text: line.text || "", authored: line.authored, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+    label: section.label, limited: section.lines.length > 100, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
   const editableRoutes = preview.routes.flatMap((route, index) => {
@@ -203,7 +205,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
   const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map" data-section-count="${graph.nodes.length}"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
-      <div class="map-header"><div><div class="map-title">Conversation map</div><div class="map-meta">${graph.nodes.length} sections · ${graph.edges.length} authored routes</div></div><div class="dialogue-zoom" role="group" aria-label="Conversation map zoom"><button id="dialogue-zoom-out" aria-label="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in">+</button><button id="dialogue-zoom-reset">Reset zoom</button><button id="dialogue-zoom-fit">Fit</button><button id="dialogue-locate">Locate section</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit graph</button></div></div>
+      <div class="map-header"><div><div class="map-title">Conversation map</div><div class="map-meta">${graph.nodes.length} sections · ${graph.edges.length} authored routes${graph.edges.length ? " · Drag connectors to adjust" : ""}</div></div><div class="dialogue-zoom" role="group" aria-label="Conversation map zoom"><button id="dialogue-zoom-out" aria-label="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in">+</button><button id="dialogue-zoom-reset">Reset zoom</button><button id="dialogue-zoom-fit">Fit</button><button id="dialogue-locate">Locate section</button><button id="dialogue-reset-route" disabled title="Restore the selected connector to automatic routing">Reset connector</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit graph</button></div></div>
       <div class="graph-workspace">
       <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; drag cards to arrange, drag empty space to pan, Control and wheel or plus and minus keys to zoom">
         <div id="dialogue-graph" class="dialogue-editable"></div>
@@ -228,6 +230,11 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
 
       .dialogue-node{width:100%;height:100%;box-sizing:border-box}
       .dialogue-edge{position:absolute;width:24px;height:24px;padding:0;font-size:11px;border-radius:50%;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-editorWidget-border,var(--vscode-panel-border))}
+      #dialogue-graph .dialogue-route-hit { fill:none; stroke:transparent; stroke-width:12; vector-effect:non-scaling-stroke; pointer-events:stroke; cursor:move; touch-action:none; }
+      #dialogue-graph .dialogue-edge { cursor: move; touch-action: none; }
+      #dialogue-graph .dialogue-edge[aria-pressed=true] { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
+      #dialogue-graph .dialogue-route-grip { position:absolute; width:18px; height:22px; padding:0; display:grid; place-items:center; font-size:12px; color:var(--vscode-foreground); border:1px solid var(--route-color,var(--vscode-focusBorder)); border-radius:4px; background:var(--vscode-editorWidget-background); cursor:ew-resize; touch-action:none; }
+      #dialogue-graph .dialogue-route-grip:hover, #dialogue-graph .dialogue-route-grip:focus-visible { background:var(--route-color,var(--vscode-focusBorder)); }
       .dialogue-route-list li:focus-within{outline:1px solid var(--vscode-focusBorder)}`,
     script: `{
       const saved = vscode.getState();
@@ -241,21 +248,23 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const nodes = ${jsonForHtml(nodes)};
       const edges = ${jsonForHtml(edges)};
       const routeKinds = ${jsonForHtml(Object.keys(ROUTE_LABELS))};
+      const routeShape = ${routedDialogueEdge.toString()};
       const arrange = ${arrangedGraph.toString()};
       let layout = ${jsonForHtml(normalizeLayout(savedLayout))};
       let viewport;
       let loading = false;
       let current = 0;
       let highlighted = null;
+      let selectedRoute = null;
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])},
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {
-        const arranged = arrange(nodes, edges, temporary || layout, !!temporary);
-        if (!temporary && !layout.some(row => Number.isFinite(row.x) || row.group)) {
+        const arranged = arrange(nodes, edges, temporary || layout, !!temporary, routeShape);
+        if (!temporary && !layout.some(row => Number.isFinite(row.x) || row.group || row.routing)) {
           arranged.bounds = { x: 0, y: 0, width: ${graph.width}, height: ${graph.height} };
         }
         arranged.nodes = arranged.nodes.map(node => node.type !== "dialogue" ? node : ({
@@ -265,7 +274,10 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
           const kind = routeKinds.includes(edge.data.kind) ? edge.data.kind : "other";
           const color = "var(--dialogue-route-" + kind + ")";
           return { ...edge, markerEnd: { ...viewport.arrow, color },
-            data: { ...edge.data, kind, highlighted: isHighlighted(edge) } };
+            data: { ...edge.data, kind, highlighted: isHighlighted(edge), routeSelected: selectedRoute === edge.data.number,
+              selectRoute: () => selectConnector(edge.data.number),
+              editRoute: routing => { selectConnector(edge.data.number, false); authoring.route(edge.data.routeKey, routing); },
+            } };
         });
         return arranged;
       }
@@ -310,6 +322,13 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
           viewport.fit();
         }
         applyHighlights();
+        const selected = arranged.edges.find(edge => edge.data.number === selectedRoute);
+        document.getElementById("dialogue-reset-route").disabled = !selected?.data.manual;
+      }
+      function selectConnector(number, update = true) {
+        selectedRoute = number;
+        highlighted = number;
+        if (update) render();
       }
       function isHighlighted(edge) {
         return highlighted === null ? edge.source === String(current) || edge.target === String(current)
@@ -328,8 +347,12 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       document.getElementById("dialogue-zoom-out").onclick = () => viewport?.zoom(viewport.scale() / 1.2);
       document.getElementById("dialogue-zoom-reset").onclick = () => viewport?.zoom(1);
       document.getElementById("dialogue-zoom-fit").onclick = () => viewport?.fit();
+      document.getElementById("dialogue-reset-route").onclick = () => {
+        const selected = edges.find(edge => edge.data.number === selectedRoute);
+        if (selected) authoring.route(selected.data.routeKey, null);
+      };
       document.getElementById("dialogue-locate").onclick = () => {
-        const node = arrange(nodes, edges, layout).nodes.find(node => node.id === String(current));
+        const node = arrange(nodes, edges, layout, false, routeShape).nodes.find(node => node.id === String(current));
         if (node) viewport?.center(node.position.x + node.width / 2, node.position.y + node.height / 2);
       };
       document.addEventListener("dialogue-section-selected", event => {
@@ -337,6 +360,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         authoring.select(current);
         document.getElementById("dialogue-locate").disabled = !nodes.some(node => node.id === String(current));
         highlighted = null;
+        selectedRoute = null;
         render();
       });
       function highlight(event) {

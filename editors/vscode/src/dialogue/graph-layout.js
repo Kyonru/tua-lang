@@ -4,12 +4,30 @@ function sectionKey(section) {
   return section.layoutKey || (section.lines?.[0]?.id ? "line:" + section.lines[0].id : "label:" + section.label);
 }
 
+function routeLayoutKey(section, route) {
+  const line = section.lines?.[route.line];
+  const choice = line?.choices?.[route.choice];
+  const owner = route.kind === "choice"
+    ? choice?.id || sectionKey(section) + ":" + route.line + ":" + route.choice
+    : route.kind === "fallback" ? line?.id || sectionKey(section) : sectionKey(section);
+  return "route:" + route.kind + ":" + owner;
+}
+
 function normalizeLayout(value) {
   if (!Array.isArray(value)) return [];
   const entries = new Map();
   for (const row of value.slice(-200)) {
     if (!row || typeof row.key !== "string" || row.key.length > 512 || !row.key) continue;
     const entry = { key: row.key };
+    if (row.key.startsWith("route:")) {
+      const route = row.routing;
+      if (route && [route.sourceX, route.middleY, route.targetX].every(Number.isFinite)) {
+        const bound = value => Math.max(-100000, Math.min(100000, value));
+        entry.routing = { sourceX: bound(route.sourceX), middleY: bound(route.middleY), targetX: bound(route.targetX) };
+      }
+      if (entry.routing) entries.set(entry.key, entry);
+      continue;
+    }
     if (Number.isFinite(row.x) && Number.isFinite(row.y)) {
       entry.x = Math.max(-100000, Math.min(100000, row.x));
       entry.y = Math.max(-100000, Math.min(100000, row.y));
@@ -21,9 +39,25 @@ function normalizeLayout(value) {
   return [...entries.values()];
 }
 
+// Preserve outward-facing endpoints while authors position the three
+// interior segments. The coordinates are in graph space (independent of zoom).
+function routedDialogueEdge(geometry, routing = geometry) {
+  const { sx, sy, tx, ty, targetLeft } = geometry;
+  const sourceX = Math.max(sx + 12, routing.sourceX);
+  const targetX = targetLeft ? Math.min(tx - 12, routing.targetX) : Math.max(tx + 12, routing.targetX);
+  const middleY = routing.middleY;
+  return {
+    routing: { sourceX, targetX, middleY },
+    path: "M " + sx + " " + sy + " H " + sourceX + " V " + middleY + " H " + targetX + " V " + ty + " H " + tx,
+    x: (sourceX + targetX) / 2,
+    y: middleY,
+  };
+}
+
 // Runs in the webview as well as in tests. Retain the original routed layout
-// until a section is positioned by the author.
-function arrangedGraph(nodes, originalEdges, layout, dragged = false) {
+// until a section is positioned by the author. The serialized call supplies
+// routeShape explicitly so the production bundle can rename local functions.
+function arrangedGraph(nodes, originalEdges, layout, dragged = false, routeShape = routedDialogueEdge) {
   const rows = new Map(layout.map(row => [row.key, row]));
   const positioned = nodes.map(node => {
     const row = rows.get(node.data.key);
@@ -53,22 +87,39 @@ function arrangedGraph(nodes, originalEdges, layout, dragged = false) {
   });
   const all = [...groups, ...positioned];
   const bounds = boundsFor(all);
-  const edges = !dragged && !layout.some(row => Number.isFinite(row.x)) ? originalEdges : originalEdges.map(edge => {
-    const source = byId.get(edge.source);
-    const target = byId.get(edge.target);
-    const sx = source.position.x + source.width;
-    const sy = source.position.y + edge.data.sourceOffset;
-    const forward = target.position.x > sx + 52;
-    const tx = target.position.x + (forward ? 0 : target.width);
-    const ty = target.position.y + edge.data.targetOffset;
-    const lane = 18 + (edge.data.number % 7) * 7;
-    const cx = sx + lane;
-    const endX = tx + (forward ? -lane : lane);
-    const middleY = forward ? (sy + ty) / 2 : bounds.bottom + 24 + edge.data.number * 5;
-    const path = "M " + sx + " " + sy + " H " + cx + " V " + middleY + " H " + endX + " V " + ty + " H " + tx;
-    return { ...edge, targetHandle: forward ? "entry-left" : "entry", data: { ...edge.data, path, x: cx, y: (sy + middleY) / 2 } };
+  const repositioned = dragged || layout.some(row => Number.isFinite(row.x));
+  const edges = originalEdges.map(edge => {
+    const manual = rows.get(edge.data.routeKey)?.routing;
+    if (!repositioned && !manual) return edge;
+    let geometry = edge.data.geometry;
+    let targetHandle = edge.targetHandle;
+    if (repositioned) {
+      const source = byId.get(edge.source);
+      const target = byId.get(edge.target);
+      const sx = source.position.x + source.width;
+      const sy = source.position.y + edge.data.sourceOffset;
+      const forward = target.position.x > sx + 52;
+      const tx = target.position.x + (forward ? 0 : target.width);
+      const ty = target.position.y + edge.data.targetOffset;
+      const lane = 18 + (edge.data.number % 7) * 7;
+      const cx = sx + lane;
+      const endX = tx + (forward ? -lane : lane);
+      const middleY = forward ? (sy + ty) / 2 : bounds.bottom + 24 + edge.data.number * 5;
+      geometry = { sx, sy, tx, ty, targetLeft: forward, sourceX: cx, targetX: endX, middleY };
+      targetHandle = forward ? "entry-left" : "entry";
+    }
+    const routed = routeShape(geometry, manual || geometry);
+    return { ...edge, targetHandle, data: { ...edge.data, ...routed, geometry, manual: !!manual } };
   });
-  return { nodes: all, edges, bounds: { x: bounds.x - 20, y: bounds.y - 20, width: bounds.right - bounds.x + 40, height: bounds.bottom - bounds.y + 40 + (dragged || layout.some(row => Number.isFinite(row.x)) ? edges.length * 5 + 30 : 0) } };
+  for (const edge of edges) {
+    if (!edge.data.routing) continue;
+    const { sourceX, targetX, middleY } = edge.data.routing;
+    bounds.x = Math.min(bounds.x, sourceX, targetX);
+    bounds.right = Math.max(bounds.right, sourceX, targetX);
+    bounds.y = Math.min(bounds.y, middleY);
+    bounds.bottom = Math.max(bounds.bottom, middleY);
+  }
+  return { nodes: all, edges, bounds: { x: bounds.x - 20, y: bounds.y - 20, width: bounds.right - bounds.x + 40, height: bounds.bottom - bounds.y + 40 + (repositioned ? edges.length * 5 + 30 : 0) } };
 }
 
-module.exports = { sectionKey, normalizeLayout, arrangedGraph };
+module.exports = { sectionKey, routeLayoutKey, normalizeLayout, routedDialogueEdge, arrangedGraph };

@@ -207,7 +207,7 @@ impl Default for DialogueAuthoringConfig {
             actions: String::new(),
             events: String::new(),
             rich_text: true,
-            preview_view: "read".into(),
+            preview_view: "flow".into(),
             export_directory: PathBuf::from("dialogue-exports"),
         }
     }

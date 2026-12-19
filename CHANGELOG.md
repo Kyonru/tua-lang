@@ -6,6 +6,16 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Allow dialogue Flow connectors to be dragged, with independent bend
+  adjustment, keyboard controls, per-route reset and persistent routing.
+
+- Add the Flow section writing panel with local and imported speaker selection,
+  line editing, insertion, reordering and removal through compiler-validated
+  source proposals. Create another dialogue from saved project settings.
+
+- Open dialogue previews in Flow by default, with Read still available as a
+  project preference and restored view.
+
 - Keep dialogue translation drafts during asynchronous saves, reject ambiguous
   computed catalog keys, and carry review and voice metadata through text-ID
   renames. Preserve authored playtest text and content-based session revisions,

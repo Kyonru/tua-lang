@@ -1,9 +1,10 @@
-import React, { memo, useLayoutEffect, useRef } from "react";
+import React, { memo, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, getViewportForBounds } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, getViewportForBounds, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
+import { routedDialogueEdge } from "../../dialogue/graph-layout";
 
 const DialogueNode = memo(function DialogueNode({ data }) {
   return <div className="dialogue-node" data-active={String(data.active)} title={data.label}
@@ -39,14 +40,113 @@ const DialogueGroup = memo(function DialogueGroup({ data }) {
 });
 
 const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
+  const flow = useReactFlow();
+  const [moving, setMoving] = useState();
+  const grab = useRef();
+  const suppressClick = useRef(false);
   const routeClass = "route-" + data.kind;
+  const displayed = moving ? routedDialogueEdge(data.geometry, moving) : data;
+  const routing = displayed.routing;
+  const position = (x, y) => ({ position: "absolute", transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, pointerEvents: "all" });
+  function moveBy(base, handle, dx, dy) {
+    const result = { ...base };
+    if (handle === "source" || handle === "middle") result.sourceX += dx;
+    if (handle === "target" || handle === "middle") result.targetX += dx;
+    if (handle === "middle") result.middleY += dy;
+    return result;
+  }
+  function commit(next) {
+    data.editRoute(routedDialogueEdge(data.geometry, next).routing);
+  }
+  function dragHandlers(handle) {
+    return {
+      onPointerDown(event) {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        suppressClick.current = false;
+        grab.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, zoom: flow.getZoom(), base: routing, handle };
+      },
+      onPointerMove(event) {
+        const start = grab.current;
+        if (!start || start.pointerId !== event.pointerId) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (!suppressClick.current && Math.hypot(dx, dy) < 3) return;
+        suppressClick.current = true;
+        setMoving(moveBy(start.base, start.handle, dx / start.zoom, dy / start.zoom));
+      },
+      onPointerUp(event) {
+        const start = grab.current;
+        if (!start || start.pointerId !== event.pointerId) return;
+        grab.current = undefined;
+        setMoving(undefined);
+        if (suppressClick.current) {
+          event.stopPropagation();
+          commit(moveBy(start.base, start.handle, (event.clientX - start.x) / start.zoom, (event.clientY - start.y) / start.zoom));
+        }
+      },
+      onPointerCancel() { grab.current = undefined; setMoving(undefined); suppressClick.current = false; },
+      onLostPointerCapture() { grab.current = undefined; setMoving(undefined); },
+      onKeyDown(event) {
+        const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+        if (direction && (handle === "middle" || direction[0])) {
+          const step = event.shiftKey ? 32 : 8;
+          commit(moveBy(routing, handle, direction[0] * step, direction[1] * step));
+        } else if (event.key === "Delete" || event.key === "Backspace") {
+          data.editRoute(null);
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+    };
+  }
+  function grip(handle) {
+    const source = handle === "source";
+    const rail = source ? routing.sourceX : routing.targetX;
+    const endpointX = source ? data.geometry.sx : data.geometry.tx;
+    const endpointY = source ? data.geometry.sy : data.geometry.ty;
+    let x = rail;
+    let y = endpointY + (routing.middleY - endpointY) / 4;
+    // On short lanes, move toward the adjacent horizontal segment so
+    // each grip remains on its own connector and clear of the number.
+    if (Math.hypot(x - displayed.x, y - displayed.y) < 23) {
+      y = endpointY;
+      if (Math.hypot(x - displayed.x, y - displayed.y) < 23) {
+        x += Math.sign(endpointX - rail) * Math.min(26, Math.abs(endpointX - rail));
+      }
+    }
+    const title = "Move " + (source ? "outgoing" : "incoming") + " bend";
+    return <button key={handle} type="button" className={"dialogue-route-grip nodrag nopan " + routeClass}
+      data-route={data.number} data-bend={handle} title={title + " · Drag horizontally or use arrows"}
+      aria-label={title + " for " + data.label} style={position(x, y)}
+      {...dragHandlers(handle)} onClick={event => { event.stopPropagation(); suppressClick.current = false; }}>↔</button>;
+  }
   return <>
-    <BaseEdge id={id} path={data.path} markerEnd={markerEnd}
+    <BaseEdge id={id} path={displayed.path} markerEnd={markerEnd}
       className={"dialogue-route-path " + routeClass + (data.highlighted ? " selected" : " dimmed")} />
+    <path className="dialogue-route-hit nodrag nopan" d={displayed.path} data-route={data.number}
+      {...dragHandlers("middle")} onClick={event => {
+        event.stopPropagation();
+        if (suppressClick.current) suppressClick.current = false;
+        else data.selectRoute();
+      }}>
+      <title>{data.label + " · Drag connector or select to adjust bends"}</title>
+    </path>
     <EdgeLabelRenderer>
       <button type="button" className={"dialogue-edge nodrag nopan " + routeClass + (data.highlighted ? " related" : "")} data-route={data.number}
-        aria-label={data.label} title={data.label}
-        style={{ position: "absolute", transform: "translate(-50%, -50%) translate(" + data.x + "px, " + data.y + "px)", pointerEvents: "all" }}>{data.number}</button>
+        aria-label={data.label} aria-pressed={String(data.routeSelected)} title={data.label + " · Drag to move connector; click for source"}
+        style={position(displayed.x, displayed.y)} {...dragHandlers("middle")}
+        onClick={event => {
+          if (suppressClick.current) {
+            event.stopPropagation();
+            suppressClick.current = false;
+          } else data.selectRoute();
+        }}>{data.number}</button>
+      {data.routeSelected && <>
+        {grip("source")}
+        {grip("target")}
+      </>}
     </EdgeLabelRenderer>
   </>;
 });

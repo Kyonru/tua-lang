@@ -2,7 +2,7 @@
 
 // Serialized into the webview. This navigates compiler-authored sections only;
 // it never evaluates dialogue expressions or executes runtime effects.
-function installReader(uri, labels, appliedMock, hasMock, initialView = "read") {
+function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") {
   const input = document.getElementById("mock-context");
   const mockStatus = document.getElementById("mock-status");
   const updateMockStatus = () => {

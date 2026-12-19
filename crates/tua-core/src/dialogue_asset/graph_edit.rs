@@ -31,6 +31,27 @@ pub enum GraphEdit {
         id: String,
         text: String,
     },
+    AddLine {
+        section: String,
+        before: String,
+        speaker: Option<String>,
+        text: String,
+    },
+    WriteLine {
+        section: String,
+        id: String,
+        speaker: Option<String>,
+        text: String,
+    },
+    RemoveLine {
+        section: String,
+        id: String,
+    },
+    MoveLine {
+        section: String,
+        id: String,
+        before: String,
+    },
     AddChoice {
         section: String,
         target: String,
@@ -139,6 +160,45 @@ fn section_end(
                 },
             )
         })
+}
+
+fn find_line<'a>(node: &'a DialogueSection, id: &str) -> Result<(usize, &'a DialogueLine), String> {
+    node.lines
+        .iter()
+        .enumerate()
+        .find(|(_, line)| line.text.id.value == id)
+        .ok_or_else(|| "Line identity no longer exists".into())
+}
+
+fn validate_utterance(speaker: Option<&str>, text: &str) -> Result<(), String> {
+    validate_text(text)?;
+    if speaker.is_some_and(|value| !super::identifier(value)) {
+        return Err("Choose a declared speaker".into());
+    }
+    // End markers belong to flow controls, not the authored text field.
+    if let Some(prefix) = text.trim_end().strip_suffix("(end)") {
+        if prefix.chars().rev().take_while(|ch| *ch == '\\').count() % 2 == 0 {
+            return Err("Escape a literal end marker or use the section's ending control".into());
+        }
+    }
+    Ok(())
+}
+
+fn line_start(source: &str, line: &DialogueLine) -> Result<usize, String> {
+    Ok(line_range(source, line.text.id.span.start.line)?.start)
+}
+
+fn movable_line_range(
+    source: &str,
+    node: &DialogueSection,
+    index: usize,
+) -> Result<Range<usize>, String> {
+    // The last utterance owns the section's ending or its outgoing choices.
+    let next = node
+        .lines
+        .get(index + 1)
+        .ok_or("The final line owns this section's flow. Keep it in place.")?;
+    Ok(line_start(source, &node.lines[index])?..line_start(source, next)?)
 }
 
 fn terminal_patch(source: &str, line: &DialogueLine, end: bool) -> Result<Patch, String> {
@@ -304,6 +364,91 @@ pub fn propose(
                 .ok_or("Line identity no longer exists")?;
             patches.push(replace(source, line.text.span, text)?);
         }
+        GraphEdit::AddLine {
+            section,
+            before,
+            speaker,
+            text,
+        } => {
+            validate_utterance(speaker.as_deref(), &text)?;
+            let node = find_section(document, &section)?;
+            let (_, next) = find_line(node, &before)?;
+            let id = fresh_text_id(path, document, &section, "line", reserved)
+                .ok_or("Cannot allocate text identity")?;
+            patches.push(insert(
+                line_start(source, next)?,
+                format!(
+                    "// @id {id}{newline}{}: {text}{newline}",
+                    speaker.as_deref().unwrap_or("")
+                ),
+            ));
+        }
+        GraphEdit::WriteLine {
+            section,
+            id,
+            speaker,
+            text,
+        } => {
+            validate_utterance(speaker.as_deref(), &text)?;
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let old = line.speaker.as_ref().map(|name| name.value.as_str());
+            if old != speaker.as_deref() {
+                if line.expression.is_some()
+                    || matches!(line.speech, Some(super::DialogueSpeech::Character))
+                {
+                    return Err("Change the expression or character speech setting in source before changing this speaker".into());
+                }
+                if let Some(old) = &line.speaker {
+                    patches.push(replace(source, old.span, speaker.unwrap_or_default())?);
+                } else if let Some(speaker) = speaker {
+                    let row = line_range(source, line.text.span.start.line)?;
+                    let colon = source[row.clone()]
+                        .find(':')
+                        .ok_or("Narration marker no longer exists")?;
+                    patches.push(insert(row.start + colon, speaker));
+                }
+            }
+            patches.push(replace(source, line.text.span, text)?);
+        }
+        GraphEdit::RemoveLine { section, id } => {
+            let node = find_section(document, &section)?;
+            let (index, _) = find_line(node, &id)?;
+            let range = movable_line_range(source, node, index)?;
+            let mut start = range.start;
+            for raw in source[range].split_inclusive('\n') {
+                let end = start + raw.len();
+                let trimmed = raw.trim();
+                if !trimmed.is_empty()
+                    && (!trimmed.starts_with("//")
+                        || super::assists::text_ids(trimmed).next().is_some())
+                {
+                    patches.push(Patch {
+                        range: start..end,
+                        text: String::new(),
+                    });
+                }
+                start = end;
+            }
+        }
+        GraphEdit::MoveLine {
+            section,
+            id,
+            before,
+        } => {
+            let node = find_section(document, &section)?;
+            let (index, _) = find_line(node, &id)?;
+            let (_, target) = find_line(node, &before)?;
+            let range = movable_line_range(source, node, index)?;
+            let destination = line_start(source, target)?;
+            if !range.contains(&destination) && destination != range.end {
+                patches.push(insert(destination, source[range.clone()].to_owned()));
+                patches.push(Patch {
+                    range,
+                    text: String::new(),
+                });
+            }
+        }
         GraphEdit::AddChoice {
             section,
             target,
@@ -400,6 +545,66 @@ mod tests {
         propose(Path::new("scene.tdialogue"), source, operation, &reserved)
             .unwrap()
             .text
+    }
+
+    #[test]
+    fn visual_lines_preserve_authored_metadata_and_terminal_flow() {
+        let source = "@dialogue 1\r\n@character guide \"Guide\"\r\n[start]\r\n// @id one\r\n: First 🦆\r\n@timing hold 1 fade 0\r\n// keep note\r\n// @id last\r\nguide: Bye (end)\r\n";
+        let added = edit(
+            source,
+            GraphEdit::AddLine {
+                section: "start".into(),
+                before: "last".into(),
+                speaker: Some("guide".into()),
+                text: "Second".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &added).unwrap();
+        let id = parsed.sections[0].lines[1].text.id.value.clone();
+        let revised = edit(
+            &added,
+            GraphEdit::WriteLine {
+                section: "start".into(),
+                id: "one".into(),
+                speaker: Some("guide".into()),
+                text: "Changed 🦆".into(),
+            },
+        );
+        assert!(revised.contains("guide: Changed 🦆\r\n@timing"));
+        let moved = edit(
+            &revised,
+            GraphEdit::MoveLine {
+                section: "start".into(),
+                id: id.clone(),
+                before: "one".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &moved).unwrap();
+        let lines = &parsed.sections[0].lines;
+        assert_eq!(lines[0].text.id.value, id);
+        assert!(lines[1].timing.is_some());
+        assert!(lines[2].end);
+        let removed = edit(
+            &moved,
+            GraphEdit::RemoveLine {
+                section: "start".into(),
+                id: "one".into(),
+            },
+        );
+        assert!(removed.contains("// keep note"));
+        assert!(!removed.contains("@timing"));
+        assert!(!removed.replace("\r\n", "").contains('\n'));
+        let reserved = BTreeSet::new();
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &removed,
+            GraphEdit::RemoveLine {
+                section: "start".into(),
+                id: "last".into(),
+            },
+            &reserved
+        )
+        .is_err());
     }
 
     #[test]

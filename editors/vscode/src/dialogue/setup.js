@@ -172,6 +172,40 @@ async function configureSpelling(project, values, locales) {
   return "Project spelling configured. Install missing dictionary extensions to use their languages.";
 }
 
+async function createDialogue(project, values, configText, request) {
+  const root = path.resolve(path.dirname(project.file), values.source);
+  const directory = path.join(root, values.dialogue.directory);
+  await confined(project.folder.uri.fsPath, directory);
+  const id = await vscode.window.showInputBox({ title: "Document identity", prompt: "Use a unique dialogue ID, such as harbor.welcome" });
+  if (!id) return;
+  const result = await request({ configText, starterId: id });
+  await fs.mkdir(directory, { recursive: true });
+  const selected = await vscode.window.showSaveDialog({
+    title: "Create dialogue source", defaultUri: vscode.Uri.file(path.join(directory, id.replaceAll(".", "-") + ".tdialogue")),
+    filters: { Dialogue: ["tdialogue"] },
+  });
+  if (!selected) return;
+  if (selected.scheme !== "file" || path.extname(selected.fsPath) !== ".tdialogue" || !isPathInside(root, selected.fsPath)) {
+    throw new Error("Choose a .tdialogue file inside the project source directory.");
+  }
+  await confined(project.folder.uri.fsPath, selected.fsPath);
+  await writeNew(selected.fsPath, result.starterSource);
+  await vscode.window.showTextDocument(selected);
+  return selected;
+}
+
+async function createDialogueFromUri(uri, getClient) {
+  const project = await owningConfig(uri, getClient);
+  const config = await readDocument(project.file);
+  if (!config || config.isDirty) throw new Error("Apply and save project settings in Dialogue Setup first.");
+  const client = getClient();
+  if (!client) throw new Error("Tua language server is not running.");
+  const request = params => client.sendRequest("tua/dialogueSetup", params);
+  const configText = config.getText();
+  const { values } = await request({ configText });
+  return createDialogue(project, values, configText, request);
+}
+
 function registerDialogueSetup({ getClient, getServerCommand }) {
   let panel;
   let project;
@@ -245,24 +279,7 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
   }
   async function newDialogue() {
     const values = await savedValues();
-    const root = path.resolve(path.dirname(project.file), values.source);
-    const directory = path.join(root, values.dialogue.directory);
-    await confined(project.folder.uri.fsPath, directory);
-    const id = await vscode.window.showInputBox({ title: "Document identity", prompt: "Use a unique dialogue ID, such as harbor.welcome" });
-    if (!id) return;
-    const result = await request({ configText: snapshot.text, starterId: id });
-    await fs.mkdir(directory, { recursive: true });
-    const selected = await vscode.window.showSaveDialog({
-      title: "Create dialogue source", defaultUri: vscode.Uri.file(path.join(directory, id.replaceAll(".", "-") + ".tdialogue")),
-      filters: { Dialogue: ["tdialogue"] },
-    });
-    if (!selected) return;
-    if (selected.scheme !== "file" || path.extname(selected.fsPath) !== ".tdialogue" || !isPathInside(root, selected.fsPath)) {
-      throw new Error("Choose a .tdialogue file inside the project source directory.");
-    }
-    await confined(project.folder.uri.fsPath, selected.fsPath);
-    await writeNew(selected.fsPath, result.starterSource);
-    await vscode.window.showTextDocument(selected);
+    await createDialogue(project, values, snapshot.text, request);
   }
   async function exportDialogue() {
     const values = await savedValues();
@@ -358,7 +375,8 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
     panel.onDidDispose(() => { panel = undefined; snapshot = undefined; });
     panel.webview.html = dialogueSetupHtml(panel.webview);
   });
-  return vscode.Disposable.from(command, { dispose: () => panel?.dispose() });
+  const create = vscode.commands.registerCommand(COMMANDS.newDialogue, uri => createDialogueFromUri(uri, getClient));
+  return vscode.Disposable.from(command, create, { dispose: () => panel?.dispose() });
 }
 
 module.exports = { registerDialogueSetup, confined, writeNew };

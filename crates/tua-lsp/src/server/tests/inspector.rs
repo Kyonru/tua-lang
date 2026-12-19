@@ -244,6 +244,7 @@ fn dialogue_preview_uses_current_overlay_and_utf16_navigation() {
     server.send(request(2));
     let result = &response_with_id(server.output(), 2)["result"];
     assert_eq!(result["documentVersion"], 1);
+    assert_eq!(result["initialView"], "flow");
     assert_eq!(
         result["preview"]["sections"][0]["lines"][0]["text"],
         "Hello reader"
@@ -547,6 +548,51 @@ fn dialogue_graph_proposals_use_current_overlay_and_project_ids() {
     server.send(request(3, 2));
     assert_eq!(
         response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+}
+
+#[test]
+fn dialogue_visual_writing_resolves_unused_imported_characters() {
+    let project = TempProject::new("dialogue-visual-writing");
+    project.write("tua.toml", "source = 'src'\n");
+    project.write("src/cast.tua", "return { Guide = { name = 'Mara' } }\n");
+    let source =
+        "@dialogue 1\n@characters Cast \"cast\"\n[start]\n// @id welcome\n: Welcome. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(json!({"jsonrpc":"2.0","id":2,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let preview = &response_with_id(server.output(), 2)["result"]["preview"];
+    assert_eq!(
+        preview["authoringSpeakers"][0]["id"], "Cast.Guide",
+        "{preview}"
+    );
+    let request = |id, speaker| {
+        json!({
+            "jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+                "textDocument":{"uri":uri},"documentVersion":1,
+                "edit":{"kind":"addLine","section":"start","before":"welcome","speaker":speaker,"text":"Hello!"}
+            }
+        })
+    };
+    server.send(request(3, "Cast.Guide"));
+    let result = &response_with_id(server.output(), 3)["result"];
+    assert!(
+        result["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("Cast.Guide: Hello!"),
+        "{result}"
+    );
+    assert_eq!(result["layoutChanges"][0]["before"], "line:welcome");
+    server.send(request(4, "Cast.Missing"));
+    assert_eq!(
+        response_with_id(server.output(), 4)["error"]["code"],
         -32602
     );
 }

@@ -69,7 +69,7 @@ async function verifyDialoguePreview(mainPath) {
     await rendered("Initial native dialogue");
     await waitFor(async () => {
       context = await browser.documentContext("Dialogue Preview");
-      return browser.evaluate("(() => { const flow = document.getElementById('view-flow'); if (!flow) return false; if (flow.getAttribute('aria-pressed') !== 'true') flow.click(); return document.querySelectorAll('.dialogue-node').length === 2; })()", context);
+      return browser.evaluate("(() => { const flow = document.getElementById('view-flow'); return flow?.getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.dialogue-node').length === 2; })()", context);
     }, "native dialogue graph nodes").catch(async error => {
       const status = await browser.evaluate("({ map: document.getElementById('dialogue-graph')?.textContent, flow: document.getElementById('view-flow')?.getAttribute('aria-pressed'), nodes: document.querySelectorAll('.dialogue-node').length, loaded: typeof window.tuaMountPreviewGraph })", context);
       throw new Error(error.message + "; " + JSON.stringify(status) + "; " + JSON.stringify(browser.errors));

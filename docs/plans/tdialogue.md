@@ -182,6 +182,210 @@ Each workstream updates its focused editor or feature guide and runnable example
 where behavior changes. Follow the existing shared verification gate below and
 capture native editor evidence for visible workflows.
 
+## Visual authoring expansion (A7–A12)
+
+Status: A7 in progress; A8–A12 planned. A1–A6 provide the foundation, including the section map,
+source-edit proposals, shared project contracts, playtest and localization.
+Flow is now the default opening view for a new preview. The project setting
+and restored Read preference still apply.
+
+### Design references
+
+- [Yarn Spinner Editor](https://yarnspinner.dev/editor) uses readable section
+  cards and a graph that follows the script. Retain Tua's section-level map
+  and its source navigation for the same convenient overview.
+- [articy:draft Flow](https://www.articy.com/en/adx_basics_flow2/) and
+  [dialogue editing](https://www.articy.com/help/ad3/Documents_EditingDialog.html)
+  make speaker selection and dialogue writing direct interactions. Use shared
+  character portraits, names and colors in Tua's searchable selectors, with
+  optional properties disclosed as needed.
+- [Dialogic 2](https://docs.dialogic.pro/introduction.html) presents ordered
+  events as editable blocks and supports editing the same timeline as text.
+  Apply the ordered editing pattern inside a Tua section, using the existing
+  dialect's attachment and flow rules.
+
+### Proposed workspace
+
+Use a single Flow workspace with an optional resizable section editor beside
+the canvas. On narrow panes, open the editor below or in place of the map
+with a clear return control.
+
+| Area | Interaction |
+| --- | --- |
+| Top bar | New dialogue, add section, search, fit, Read, Source, Playtest and export |
+| Flow canvas | Select a section, create a connected section from an output, connect or retarget routes, arrange and group cards |
+| Section editor | Write in ordered utterance and narration rows; add choices, reorder compatible content, set speaker and expand per-line properties |
+| Properties | Edit selected choices, conditions, waits, actions, events, media and dialogue settings with context-aware fields |
+| Project resources | Search existing casts, expressions, voice cues, configured assets, typed context fields, actions, events and compatible entries |
+
+Keep section cards compact. The selected section exposes full text, choices,
+and a terminal or outgoing-flow control. Use labelled route ports and
+different shapes or icons for wait, branch and action sections. Preserve the
+existing character color system and theme-aware contrast. Support keyboard
+creation, focus, navigation and reordering alongside pointer gestures.
+Common writing actions should require only a few interactions, with source
+diffs available and multi-file or destructive operations explicitly reviewed.
+
+### A7 — Visual writing and dialogue creation
+
+Initial implementation: the Flow **Write** tab edits authored lines and speakers,
+inserts lines, moves and removes non-final lines, retains drafts, and exposes
+section operations. New dialogue creation reuses saved Dialogue Setup settings.
+Additional duplication, rich-text toolbar and ending edits are pending.
+Manual connector routing is available in Flow, with draggable segments,
+independent bend adjustment, keyboard controls and per-connection reset.
+
+Verification of the initial implementation: 810 core library tests passed
+(9 ignored), 662 LSP library tests passed, and 472 extension unit tests
+passed. The native VS Code webview suite exercises the writing panel and
+proposal review. The native VSCodium real-server graph suite adds a spoken
+line using an imported character, changes the text, and undoes both source
+edits. Dialogue-specific protocol tests also cover unused character discovery,
+invalid imported speakers and migrated graph layout identities. Direct
+creation dialogs still need an end-to-end native replay.
+
+
+- [ ] From Flow, create a dialogue using the existing Dialogue Setup starter
+  and project defaults, choose its name and destination, and open its map.
+- [ ] Create, rename, select, duplicate and remove sections with direct canvas
+  controls. Offer a complete valid starting section on creation and a clear
+  resolution path for references when removing content.
+- [ ] Replace the source-operation dropdown as the primary writing interaction
+  with the section editor. Insert, edit, duplicate, reorder and remove spoken
+  lines and narration. Pick local speakers or already imported shared
+  characters, edit text and set an ending. Retain each line's text identity
+  and attached metadata when moving or editing it. Duplicates receive new
+  identities where required, including attached event and choice IDs.
+- [ ] Support rich-text formatting and authored placeholders without losing
+  existing markup or escapes. Keep raw source navigation available.
+
+Acceptance: create and write a short multi-character conversation from an
+empty project without typing directives. The same file remains editable in
+the text editor, and source and visual operations share undo/redo.
+
+### A8 — Choices and flow construction
+
+- [ ] Add, edit, duplicate, reorder and remove choice rows under their owning
+  utterances. Select existing destinations or create a connected section
+  atomically. Draw, reconnect and remove graph edges using validated edits.
+- [ ] Create and edit terminal, wait, conditional branch and host-action
+  sections, including both action outcomes and a branch's true/false routes.
+  Use only combinations supported by the
+  [flow dialect](../dialogue/syntax/flow.md).
+- [ ] Edit choice visibility, availability, disabled explanations and
+  fallback routes. Provide a typed condition builder with a source-expression
+  field for supported expressions that are more convenient to enter directly.
+- [ ] Connect compatible entries across files, declare external entries, and
+  surface disconnected sections, missing targets and ambiguous references.
+  Reuse project navigation and shared rename/refactoring for linked documents.
+
+Acceptance: visually construct a conversation with choices, a loop, a wait,
+a conditional path, an action with both outcomes and a cross-file transition.
+The shared parser, checker and emitted player agree with the authored map.
+Invalid or incomplete drafts display their issues and remain editable.
+
+### A9 — Shared characters, media and settings
+
+- [ ] Discover compatible character exports across the owning project's
+  indexed modules, including unsaved changes, and reuse existing cast aliases.
+  Allow import of an existing cast or creation of a local speaker/shared
+  character through the existing contract tooling. Use validated import edits.
+- [ ] Select expressions and inspect resolved portraits, display names,
+  chatter profiles and character colors. When a character changes, validate
+  dependent expression and speech settings and surface conflicts.
+- [ ] Select authored voice cue IDs, source locale, fallback policy and mix
+  settings. Show and reuse locale recording associations from Localization
+  Explorer. Offer bounded local audio audition when a cue has an explicit
+  supported asset mapping. Offer typed project audio identifiers where
+  discoverable and manual entry for host-defined identifiers.
+- [ ] Edit document identity, external entries, rich mode, shared module
+  imports, typed bindings and other supported header settings. Expose project
+  defaults through Dialogue Setup and distinguish inherited values from
+  document overrides.
+- [ ] Set utterance timing, speech mode, voice and expression from the
+  selected line. Reuse existing character and audio definitions;
+  see [characters and audio](../dialogue/characters-and-audio.md).
+
+Acceptance: author two conversations using an existing cast and audio cues,
+including locale-specific voice associations. Static metadata and actual
+runtime playback responsibilities follow the existing host contracts.
+Game-specific background music, sound effects and scene changes use declared
+typed events or actions where available.
+
+### A10 — Advanced steps, typed actions and events
+
+- [ ] Provide a searchable step menu with dialogue, narration, choice, wait,
+  branch, action, and line-attached event controls. Explain which items can be
+  inserted at the selected location and how they connect to the next step.
+- [ ] Select existing typed action/event definitions and edit supported payload
+  values using their types, including nested JSON where representable.
+  Provide validated JSON editing for advanced payloads.
+- [ ] Edit notification timing, anchors, stable event/action IDs, conditions,
+  context/locals paths and binding defaults. Preserve timing and attachment
+  semantics during reorder, duplicate, and delete.
+- [ ] Expose the currently supported rich-text presentation controls and
+  advanced metadata with progressive disclosure. Open unsupported or dynamic
+  properties at the relevant source location.
+
+Acceptance: author the supported constructs used by the showcase without
+hand-writing syntax, including asynchronous action routes and timed events.
+Host behavior remains simulated in Playtest using its existing bounded player.
+
+### A11 — Authoring workflow and production integration
+
+- [ ] Reuse project search, layout, groups and colors; add keyboard shortcuts,
+  accessible context menus, multi-selection and copy/paste of compatible
+  section or line content. Remap internal copied routes and validate references.
+- [ ] Preview the authored or localized dialogue, start Playtest at the
+  selected compatible entry, and surface current diagnostics and source
+  navigation in the editor. Preserve draft text through refresh and conflicts.
+- [ ] Connect changed text to localization review, voice association and
+  recording export through existing text identities and catalog workflows.
+  Keep translations, review and recording metadata when text is edited;
+  use explicit refactoring for identity changes.
+
+Acceptance: complete a writing, branching, playtest and localization workflow
+in one project, with no lost drafts, stale source navigation or orphaned
+metadata created by visual edits.
+
+### A12 — Qualification
+
+- [ ] Cover every supported visual operation in a shared core and protocol
+  regression matrix, including source ranges, project references, stable IDs,
+  comments, rich text, Unicode, CRLF and malformed or conflicting drafts.
+- [ ] Verify source-to-visual-to-source round trips, undo/redo, external edits
+  during pending proposals, dirty multi-file buffers, and asset/config changes.
+  Compare compiled behavior with the equivalent hand-authored scripts.
+- [ ] Exercise the complete workflow in an installed VSIX using the dialogue
+  showcase and a realistic large project. Measure editor-visible update and
+  typing latency independently of LSP request time.
+- [ ] Automate native editor screenshots for create, write, connect, resource
+  selection, advanced properties and playtest in light/dark themes,
+  narrow panes and high-contrast modes. Update the editor guide and runnable
+  examples with current capabilities and review the rendered documentation.
+
+### Implementation contract
+
+The existing `.tdialogue` source and ordinary Tua modules remain the
+authoritative game data. Extend the shared parser spans, typed queries and
+`GraphEdit` proposals in `tua-core` and the existing versioned LSP adapter.
+Use the current React Flow canvas and shared source-edit application path.
+The resolved authoring model should include stable identities, supported edit
+capabilities, source ranges and typed resource candidates. Keep layout in its
+existing workspace storage. Text edits apply through ordinary undoable editor
+transactions, with per-document versions and conflict checks for multi-file
+changes. Preserve unrelated source and metadata; revalidate against the current
+project before applying. Structural operations that temporarily need multiple
+changes should propose one valid transaction. Retain a local draft when a
+proposal cannot yet validate.
+
+Build on the current reader, localization and playtest services. Any new
+runtime syntax or semantic extension requires a separate dialect design and
+runtime qualification. Asset discovery and audition must honor project
+ownership, configured mappings, and the existing rule against executing
+game code during authoring. Start with A7's end-to-end writing workflow and
+deliver each subsequent phase with its own acceptance checks.
+
 ## Outcome
 
 Support story conversations, NPC interactions, tutorials, radio dialogue and

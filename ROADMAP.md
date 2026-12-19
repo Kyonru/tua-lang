@@ -147,6 +147,15 @@ results.
 
 ## Next
 
+### Expand Dialogue Into A Visual Authoring Workspace
+
+- Follow [A7–A12 of the dialogue plan](docs/plans/tdialogue.md#visual-authoring-expansion-a7a12)
+  to create and edit conversations, choices, and flow steps directly in Flow.
+  Reuse shared casts, audio cues, project settings and typed contracts.
+- Keep text and visual editing synchronized through shared source proposals,
+  then qualify the writing-to-playtest-to-localization workflow in native
+  editor sessions and a realistic game project.
+
 ### Add Two-Way Shader Graph Editing
 
 - Follow the [Shader Graph plan](docs/plans/shader-graph.md) to edit the same
