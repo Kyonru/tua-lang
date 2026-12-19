@@ -5,9 +5,11 @@ const { draftDetails, extractedDetails, mappedDetails, connectedDetails } = requ
 const { attachDiagnostics, rawErrors } = require("./diagnostics");
 const { updateDetails } = require("./node-details");
 const { assignKeys, migrateKeys } = require("./layout-keys");
+const path = require("node:path");
 const { randomBytes } = require("node:crypto");
 const { emptyLayout, layoutLocation, readLayout, writeLayout } = require("./layout");
 const { cleanTestSets } = require("./preview-layout");
+const { encodePng } = require("./png");
 
 const { toolbar, palette, inspector, modes, toast } = require("./toolbar");
 const { parameterMessage } = require("./parameters");
@@ -505,6 +507,23 @@ class ShaderGraphDocument {
         else delete layout.testSets;
         return true;
       }, panel);
+    }
+    if (message.type === "saveImage") {
+      const { width, height, data } = message;
+      if (typeof data !== "string" || data.length > 24 * 1024 * 1024) throw Error("The preview image is too large.");
+      const png = encodePng(width, height, Buffer.from(data, "base64"));
+      const folder = vscode.Uri.joinPath(this.document.uri, "..");
+      const base = path.basename(this.document.uri.fsPath, path.extname(this.document.uri.fsPath));
+      const target = await vscode.window.showSaveDialog({
+        title: "Save Shader Graph preview",
+        saveLabel: "Save PNG",
+        defaultUri: vscode.Uri.joinPath(folder, base + "-preview.png"),
+        filters: { "PNG images": ["png"] },
+      });
+      if (!target) return;
+      await vscode.workspace.fs.writeFile(target, png);
+      this.post(panel, { type: "status", kind: "success", text: "Preview saved to " + path.basename(target.fsPath) });
+      return;
     }
     if (message.type === "copyLua") {
       if (typeof message.text !== "string" || !message.text || message.text.length > 16384) throw Error("Nothing to copy.");

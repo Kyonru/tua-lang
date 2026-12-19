@@ -145,6 +145,17 @@ function createPreviews({ document, graph, send }) {
     return reason ? { reason } : { selector };
   }
 
+  // What the renderer needs for one draw of `size` device pixels.
+  function sceneFor(selector, size) {
+    return {
+      width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
+      signed: scene.signed, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
+      blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
+      time: scene.playing ? scene.time : undefined,
+      inputs: (probe.inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
+    };
+  }
+
   // Paint one target into a 2D canvas of `css` pixels. Returns a status.
   function paint(canvas, target, css) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -160,13 +171,7 @@ function createPreviews({ document, graph, send }) {
     try {
       paintBackground(context, size, size, scene.background, ratio);
       const renderer = probe.renderer;
-      const drawn = renderer.draw(probe.entry, {
-        width: size, height: size, selector: selector.index, channel: CHANNELS[scene.channel] || 0,
-        signed: scene.signed, sprite: scene.image || builtinSprite(document, scene.sprite), tint: scene.tint,
-        blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
-        time: scene.playing ? scene.time : undefined,
-        inputs: (probe.inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
-      });
+      const drawn = renderer.draw(probe.entry, sceneFor(selector, size));
       renderer.copy(context, drawn);
       return {
         state: "ready",
@@ -227,8 +232,20 @@ function createPreviews({ document, graph, send }) {
     sync, receive, schedule, setScene, setPanel, scene, previewable,
     get probe() { return probe; },
     get version() { return version; },
-    pixels() {
-      return panel?.canvas && probe?.entry ? panel.canvas.toDataURL("image/png") : undefined;
+    // Raw RGBA of the Preview tab's target, as a LÖVE Canvas would hold it:
+    // no background, no browser color management. Base64 for postMessage.
+    capture() {
+      if (!panel?.canvas) return undefined;
+      const target = panel.target || { final: true };
+      const { selector } = resolve(target);
+      if (!selector) return undefined;
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const size = Math.round((panel.size || 256) * ratio);
+      const drawn = probe.renderer.draw(probe.entry, sceneFor(selector, size));
+      const bytes = probe.renderer.pixels(drawn);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return { width: drawn.width, height: drawn.height, data: btoa(binary) };
     },
   };
 }

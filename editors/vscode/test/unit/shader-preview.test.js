@@ -152,3 +152,32 @@ test("cross-stage precision link errors say how to fix the shader", () => {
   assert.match(message, /extern mediump float time;/);
   assert.equal(linkMessage("error X"), "Preview link: error X");
 });
+
+test("preview images encode straight-alpha RGBA bytes exactly", () => {
+  const { encodePng, decodePng, crc32 } = require("../../src/shader-graph/png");
+  assert.equal(crc32(Buffer.from("IEND")), 0xae426082);
+  const rgba = new Uint8Array([255, 0, 0, 255, 10, 20, 30, 1, 0, 0, 0, 0, 191, 77, 153, 191, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const png = encodePng(3, 2, rgba);
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  // The IEND chunk ends with its well-known CRC.
+  assert.equal(png.readUInt32BE(png.length - 4), 0xae426082);
+  const decoded = decodePng(png);
+  assert.equal(decoded.width, 3);
+  assert.equal(decoded.height, 2);
+  assert.deepEqual([...decoded.rgba], [...rgba]);
+  assert.throws(() => encodePng(2, 2, rgba), /does not match/);
+  assert.throws(() => encodePng(0, 1, new Uint8Array()), /1 to 4096/);
+});
+
+test("color-like vec3 and vec4 inputs get a swatch", () => {
+  const { resolveInputs, toHex, fromHex } = require("../../src/shader-graph/webview/preview/test-sets");
+  const resolved = resolveInputs([
+    { name: "tint", type: "vec3" },
+    { name: "glow", type: "vec4" },
+    { name: "center", type: "vec2" },
+    { name: "offset", type: "vec3" },
+  ], {}, [{ name: "glow", value: [1, 0, 0, 1], color: true, site: "main.luau:3" }]);
+  assert.deepEqual(resolved.map(input => input.color), [true, true, false, false]);
+  assert.equal(toHex([1, 0.5, -1]), "#ff8000");
+  assert.deepEqual(fromHex("#ff8000"), [1, 0.502, 0]);
+});

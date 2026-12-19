@@ -6,7 +6,7 @@
 
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
-const { resolveInputs, luaCalls, uniqueName } = require("./test-sets");
+const { resolveInputs, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 
 const SIZE = 256;
 
@@ -52,10 +52,13 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
   const pin = make("button", "Pin");
   pin.setAttribute("aria-pressed", "false");
   const reveal = make("button", "Show card");
+  const saveImage = make("button", "Save image…");
+  saveImage.setAttribute("aria-label", "Save preview image");
+  saveImage.title = "Save the exact pixels a LÖVE Canvas would hold, as PNG";
   const header = make("div", undefined, "preview-header");
   const names = make("div");
   names.append(title, mode);
-  header.append(names, pin, reveal);
+  header.append(names, pin, reveal, saveImage);
   const canvas = make("canvas", undefined, "preview-canvas");
   canvas.setAttribute("role", "img");
   const status = make("p", "", "preview-status");
@@ -235,10 +238,26 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
           field.value = String(current[i] ?? 0);
           field.setAttribute("aria-label", input.name + (width > 1 ? " " + "xyzw"[i] : ""));
           field.oninput = () => {
-            const values = [...fields.querySelectorAll("input")].map(item => Number(item.value) || 0);
+            const values = [...fields.querySelectorAll('input[type="number"]')].map(item => Number(item.value) || 0);
             store(width === 1 ? values[0] : values);
           };
           fields.append(field);
+        }
+        if (input.color) {
+          // A swatch edits RGB; alpha stays a number field.
+          const swatch = make("input");
+          swatch.type = "color";
+          swatch.value = toHex(current);
+          swatch.setAttribute("aria-label", input.name + " color");
+          const numbers = [...fields.querySelectorAll('input[type="number"]')];
+          swatch.oninput = () => {
+            fromHex(swatch.value).forEach((c, i) => { numbers[i].value = String(c); });
+            numbers[0].dispatchEvent(new Event("input"));
+          };
+          for (const field of numbers.slice(0, 3)) field.addEventListener("input", () => {
+            swatch.value = toHex(numbers.map(item => Number(item.value) || 0));
+          });
+          fields.prepend(swatch);
         }
       }
       const line = row(input.name + " · " + input.type, fields);
@@ -271,6 +290,14 @@ function createPreviewPanel({ document, body, tab, previews, jump, send }) {
     update();
   };
   reveal.onclick = () => jump(target);
+  saveImage.onclick = () => {
+    const image = previews.capture();
+    if (!image) {
+      status.textContent = "Nothing to save until the preview is ready.";
+      return;
+    }
+    send("saveImage", { ...image, name: target.label });
+  };
 
   return {
     tab,

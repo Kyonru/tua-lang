@@ -387,7 +387,11 @@ result beside each checkbox before checking it, as in the authoring plan.
   `tuaProbe_final`, which is the identity unless a display mode is set, so
   the fidelity gate still holds. Verified by `SHADER_PREVIEW_PANEL` and
   `SHADER_PREVIEW_FIDELITY`.
-- [ ] Zoom (fit, 1×, 2×), Range check and **Copy image**.
+- [x] **Save image…** instead of Copy image, because VS Code's clipboard
+  API is text-only. It writes the raw framebuffer (the values a LÖVE Canvas
+  holds) with a small exact PNG encoder (`src/shader-graph/png.js`).
+  Verified by `SHADER_PREVIEW_IMAGE` (64 RGBA pixels equal stock LÖVE).
+- [ ] Zoom (fit, 1×, 2×) and Range check.
 - [ ] Add **Live update** options, as in Unreal: update while typing,
   animate, and refresh now.
 
@@ -412,8 +416,10 @@ result beside each checkbox before checking it, as in the authoring plan.
   site, or not sent. Verified by `send_literals_seed_numbers_bools_and_small_vectors_only`,
   `shader_graph_sends_list_literal_values_from_game_modules` and
   `SHADER_PREVIEW_SETS`.
-- [ ] Color pickers for `vec3`/`vec4` color inputs and `Image` inputs from
-  the project texture picker.
+- [x] Color swatches for `vec3`/`vec4` inputs sent with `sendColor` or
+  named like a color; alpha stays numeric. Verified by
+  `test/unit/shader-preview.test.js`.
+- [ ] `Image` inputs from the project texture picker.
 - [x] Add, rename, duplicate, delete and switch named sets, saved as
   `testSets` in the layout file (at most 16 sets of 64 values). **Copy as
   Lua** writes `shader:send` calls. Verified by

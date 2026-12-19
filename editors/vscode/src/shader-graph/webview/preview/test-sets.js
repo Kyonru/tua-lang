@@ -44,7 +44,10 @@ function resolveInputs(inputs, set, sends) {
       value = zero(input.type);
       origin = { kind: "default", text: "Not sent · LÖVE reads 0" };
     }
-    result.push({ ...input, value, origin });
+    // A swatch helps for vec3/vec4 colors: sent with sendColor, or named so.
+    const color = (input.type === "vec3" || input.type === "vec4")
+      && (sites.some(send => send.color) || /colou?r|tint|albedo|diffuse|emissive|fill|stroke/i.test(input.name));
+    result.push({ ...input, value, origin, color });
   }
   return result;
 }
@@ -72,4 +75,13 @@ function uniqueName(sets, base) {
   for (let i = 2; ; i++) if (!taken.has(base + " " + i)) return base + " " + i;
 }
 
-module.exports = { WIDTHS, fits, zero, resolveInputs, luaCalls, luaValue, uniqueName };
+// #rrggbb for <input type=color>, clamping each channel to 0…1.
+function toHex(rgb) {
+  return "#" + rgb.slice(0, 3).map(c => Math.round(Math.min(1, Math.max(0, Number(c) || 0)) * 255).toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(hex) {
+  return hex.slice(1).match(/../g).map(part => Math.round(parseInt(part, 16) / 255 * 1000) / 1000);
+}
+
+module.exports = { WIDTHS, fits, zero, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };

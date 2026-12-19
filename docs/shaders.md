@@ -215,7 +215,9 @@ The **Preview** tab beside **Inspector** and **Controls** shows a larger
 preview of the selected card, or of **Pixel Color** when nothing
 previewable is selected. Choose **Pin**, or Ctrl/Cmd+Shift-click a card,
 to keep one value in view while you select others. **Show card** selects
-and centers the previewed card. The tab also changes how the preview is
+and centers the previewed card. **Save image…** writes the preview as a PNG
+with the exact pixels a LÖVE Canvas would hold, which is useful for docs and
+bug reports. The tab also changes how the preview is
 drawn, without editing GLSL:
 
 - **Scene**: the sprite, background (checkerboard, dark, light or
@@ -225,7 +227,8 @@ drawn, without editing GLSL:
 - **Display**: one channel as gray, or **Signed** to map −1…1 to 0…1.
 - **Time**: play, pause and speed for a `time` value.
 - **Runtime inputs**: values for each `extern` or `uniform`, as a game would
-  send them with `shader:send`. A value starts from a literal
+  send them with `shader:send`. Color inputs (sent with `sendColor` or named
+  like `tint` or `color`) also get a color swatch. A value starts from a literal
   `shader:send` in your game code when there is one, and each input says
   where its value came from. Changed values are kept in named test sets:
   choose **New** or **Duplicate**, rename a set, and switch between sets.

@@ -357,6 +357,36 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       assert(matched.length >= 50, "most shaders are previewable: " + matched.join(", "));
       console.log("SHADER_PREVIEW_CATALOG passed " + matched.length + " examples, blend modes and presets against stock LÖVE within 2/255; refused: "
         + (refused.join("; ") || "none"));
+
+      // M14D · Save image writes the exact Canvas pixels LÖVE would hold.
+      await waitFor(async () => {
+        const shown = await status();
+        return shown.state === "ready" && shown.version === String(doc.version);
+      }, "Pixel Color ready for Save image");
+      const imageFile = path.join(os.tmpdir(), "tua-preview-" + process.pid + ".png");
+      fs.rmSync(imageFile, { force: true });
+      const showSaveDialog = vscode.window.showSaveDialog;
+      vscode.window.showSaveDialog = async options => {
+        assert.match(options.defaultUri.fsPath, /wave-preview\.png$/);
+        return vscode.Uri.file(imageFile);
+      };
+      try {
+        await click('[aria-label="Save preview image"]');
+        await waitFor(() => fs.existsSync(imageFile) && fs.statSync(imageFile).size > 0, "save the preview PNG");
+      } finally {
+        vscode.window.showSaveDialog = showSaveDialog;
+      }
+      const { decodePng } = require("../../../src/shader-graph/png");
+      const image = decodePng(fs.readFileSync(imageFile));
+      fs.rmSync(imageFile, { force: true });
+      assert.equal(image.width, width);
+      const want = lovePixels(love, SOURCE, width, grid, true);
+      grid.forEach(([x, y], i) => {
+        const got = [...image.rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+        assert(got.every((c, k) => Math.abs(c - want[i][k]) <= 2), "saved pixel " + x + "," + y + " " + got + " vs " + want[i]);
+      });
+      assert.equal(doc.getText(), SOURCE, "saving an image never edits GLSL");
+      console.log("SHADER_PREVIEW_IMAGE passed Save image with 64 RGBA pixels equal to stock LÖVE");
     } else {
       console.log("SHADER_PREVIEW_CATALOG skipped: set TUA_LOVE_BIN to compare with stock LÖVE");
     }
