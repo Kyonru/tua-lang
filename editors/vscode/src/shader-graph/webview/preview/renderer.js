@@ -114,7 +114,8 @@ class PreviewRenderer {
     gl.attachShader(program, pixel);
     ATTRIBUTES.forEach((name, i) => gl.bindAttribLocation(program, i, name));
     gl.linkProgram(program);
-    const entry = { program, vertex, pixel, pending: true };
+    // The prelude defines tuaProbe_index; a second mention checks an index.
+    const entry = { program, vertex, pixel, pending: true, indexes: probe.pixel.split("tuaProbe_index(").length > 2 };
     this.programs.set(key, entry);
     while (this.programs.size > MAX_PROGRAMS) {
       const [oldest, value] = this.programs.entries().next().value;

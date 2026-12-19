@@ -316,6 +316,7 @@ impl LspServer {
                     "desktop": probe.desktop,
                     "portable": probe.portable,
                     "canvases": probe.canvases,
+                    "unset": probe.unset,
                     "selectors": probe.selectors.iter().map(|s| json!({
                         "node": node(s.node), "index": s.index, "type": s.ty,
                         "branch": s.branch, "loop": s.in_loop,
@@ -334,6 +335,7 @@ impl LspServer {
                     "inputs": probe.inputs.iter().map(|input| json!({
                         "node": node(input.node), "name": input.name, "type": input.ty,
                         "external": input.external, "default": input.default,
+                        "divides": input.divides,
                     })).collect::<Vec<_>>(),
                     "literals": probe.literals.iter().map(|l| json!({
                         "node": node(l.node), "name": l.name, "value": l.value,

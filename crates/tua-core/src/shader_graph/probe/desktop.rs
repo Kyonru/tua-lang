@@ -105,7 +105,8 @@ struct Walk<'a> {
     /// Changes to macro bodies, from the first use that resolves them.
     bodies: BTreeMap<String, Vec<Edit>>,
     edits: Vec<Edit>,
-    /// Limits for loops that may not end, for previews only.
+    /// Limits for loops that may not end and checks of array indexes, for
+    /// previews only.
     loops: Vec<Edit>,
     /// Remove the `f` of `1.0f`, which GLSL ES 1.00 rejects.
     suffixes: bool,
@@ -587,7 +588,8 @@ impl<'a> Walk<'a> {
             "subscript_expression" => {
                 let of = self.visit(Self::field(node, "argument")?);
                 if let Some(index) = Self::field(node, "index") {
-                    self.visit(index);
+                    let ty = self.visit(index);
+                    self.watch(node, index, &of, &ty);
                 }
                 match of? {
                     Array(element) => Some(*element),
@@ -653,6 +655,42 @@ impl<'a> Walk<'a> {
                 None
             }
         }
+    }
+
+    /// Notice an index outside its array, which reads or writes something
+    /// different on each graphics card. Outputs, samplers and constants need a
+    /// constant index, so they stay as written.
+    fn watch(&mut self, node: Node<'_>, index: Node<'_>, of: &Option<Ty>, ty: &Option<Ty>) {
+        let Some(Array(element)) = of else { return };
+        let data = match element.as_ref() {
+            Named(name) => self.structs.contains_key(name),
+            _ => true,
+        };
+        let array = Self::field(node, "argument")
+            .filter(|n| n.kind() == "identifier")
+            .map(|n| self.text(n))
+            .filter(|name| *name != "love_Canvases" && !self.macros.contains_key(*name));
+        let mut current = node;
+        let constant = loop {
+            match current.parent() {
+                Some(p) if matches!(p.kind(), "declaration" | "local_declaration") => {
+                    break self.text(p).starts_with("const");
+                }
+                Some(p) => current = p,
+                None => break false,
+            }
+        };
+        let (Some(array), INT) = (array, ty.clone().unwrap_or(BOOL)) else {
+            return;
+        };
+        if !data || constant || !mentions_name(index) {
+            return;
+        }
+        let line = node.start_position().row + 1;
+        let (start, end) = (index.start_byte(), index.end_byte());
+        self.loops.push((start..start, "tuaProbe_index(".into()));
+        self.loops
+            .push((end..end, format!(", {array}.length(), {line})")));
     }
 
     /// End a loop after `STEPS` unless it plainly counts to a number.
@@ -750,6 +788,10 @@ impl<'a> Walk<'a> {
             })
             .collect()
     }
+}
+
+fn mentions_name(node: Node<'_>) -> bool {
+    node.kind() == "identifier" || Walk::children(node).into_iter().any(mentions_name)
 }
 
 /// Every node of a kind, outside function bodies.
@@ -881,8 +923,8 @@ pub(super) fn adapt(source: &str) -> Option<String> {
     Some(apply(source, edits))
 }
 
-/// `source` with a limit on every loop that may not end. Nothing when every
-/// loop ends by itself.
+/// `source` with a limit on every loop that may not end and a check of array
+/// indexes. Nothing when it needs neither.
 pub(super) fn limited(source: &str) -> Option<String> {
     let tree = super::super::parse(source).ok()?;
     let (_, loops) = conversions(source, tree.root_node(), false);
@@ -1337,6 +1379,14 @@ mod tests {
         ] {
             assert_eq!(limited(source).is_some(), limited_loop, "{source}");
         }
+    }
+
+    #[test]
+    fn array_indexes_are_checked_against_their_length() {
+        check(
+            "#define N 1\nextern float all[4];\nvoid f(int i) {\n  const float K[2] = float[2](1.0, 2.0);\n  float a = all[i] + all[2] + K[i + 1];\n  const float b = K[N];\n  love_Canvases[N] = vec4(a);\n}",
+            "#define N 1\nextern float all[4];\nvoid f(int i) {\n  const float K[2] = float[2](1.0, 2.0);\n  float a = all[tuaProbe_index(i, all.length(), 5)] + all[2] + K[tuaProbe_index(i + 1, K.length(), 5)];\n  const float b = K[N];\n  love_Canvases[N] = vec4(a);\n}",
+        );
     }
 
     #[test]

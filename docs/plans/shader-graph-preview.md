@@ -18,7 +18,7 @@ release it. Releasing writes the value to GLSL exactly as today.
 
 M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
-feature. M14I–M14M hold those fixes. After them, all 255 shaders that LÖVE
+feature. M14I–M14N hold those fixes. After them, all 255 shaders that LÖVE
 compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H remains, and
 editing connections beside directives needs a plan of its own: 104 of the 304
 shaders use directives such as `#define`, which keep their connections
@@ -32,7 +32,8 @@ read-only. The order was:
    shaders LÖVE accepts do not compile in the preview.
 4. [M14L · More shader forms](#m14l--more-shader-forms).
 5. [M14M · Findings from the second run](#m14m--findings-from-the-second-run).
-6. [M14H · Qualify](#m14h--qualify), measured again after these changes.
+6. [M14N · The last 11 shaders](#m14n--the-last-11-shaders-that-differ-from-löve).
+7. [M14H · Qualify](#m14h--qualify), measured again after these changes.
 
 See [What real LÖVE shaders showed](#what-real-löve-shaders-showed) for the
 numbers behind this order.
@@ -672,11 +673,7 @@ authors, so these show the one-color message instead.
 - [x] One noise shader took over 40 s with about 150 values requested. See M14M.
 - [x] Sprites use LÖVE's vertex order, so `gl_VertexID` matches.
 
-**Result.** 11 drawn shaders differ from LÖVE. Their GLSL has no defined result
-or no valid input here. Three divide by a size of zero, two read past the end of
-an array and two read a variable before setting it. Three use hash noise that
-depends on the driver, as `color-tiles.glsl` does. One needs an `ArrayImage` as
-its sprite, which LÖVE refuses to draw.
+**Result.** 11 drawn shaders differ from LÖVE. M14N finds the cause of each.
 
 ### M14K · Desktop LÖVE GLSL
 
@@ -749,8 +746,34 @@ GLSL bytes are unchanged.
   the main texture is an `ArrayImage`, `CubeImage` or `VolumeImage`.
 
 **Result.** All 255 shaders that LÖVE compiles draw, and 244 match it. The other
-11 are the ones listed under M14J. 200 show more than one color with the
-editor's defaults.
+11 are explained under M14N. 200 show more than one color with the editor's
+defaults.
+
+### M14N · The last 11 shaders that differ from LÖVE
+
+Changing only the suspected cause in each shader, then drawing it in LÖVE again,
+confirmed these. None is a wrong preview, so the pictures stay as they are.
+
+| Shaders | Cause | What the Preview tab does |
+| --- | --- | --- |
+| 2 | A variable is read before it has a value. WebGL starts it at 0; LÖVE does not. | Names the line and the declaration to write |
+| 2 | An index of 16 into an array of 16, for white | Names the line |
+| 3 | Division by an input that is 0. They match once it has a value. | Names the line and the input |
+| 1 | The main texture is an `ArrayImage` | Says so, since M14M |
+| 3 | Apple's OpenGL compiler folds `cos(0.5)` to 0.8782 instead of 0.8776, and noise magnifies it | Nothing: the preview is right |
+
+- [x] `pitfalls.rs` finds unset variables and divisions by inputs from the
+  source. Code it cannot follow counts as setting the variable.
+- [x] The `glsl3` and desktop programs check each array index as it runs. The
+  Preview tab reads the result back once drawing settles.
+- [x] Few false alarms. With the editor's default inputs, 5 of the 255 trial
+  shaders get a note: the 2 unset variables and 3 array indexes. The third index
+  shader happens to match LÖVE on the reference machine.
+
+An exact match for the last three would mean copying one driver's rounding, so
+they keep the correct value. With the numbers written out, two match LÖVE
+exactly. The third also has a fine sparkle that magnifies rounding in a matrix
+product, and matches without it.
 
 ### M14H · Qualify
 

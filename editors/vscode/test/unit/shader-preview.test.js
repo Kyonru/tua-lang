@@ -209,6 +209,24 @@ test("a preview reports one color and the strict compiler's first problem", () =
   assert.match(firstProblem("ERROR: 1:3: 'uniform' :  cannot initialize this type of qualifier "), /^line 3: an extern can't have a default value there/);
 });
 
+test("a preview names what can make the running game differ", () => {
+  const { outsideLine, zeroDivisors, pitfalls } = require("../../src/shader-graph/webview/preview/controller");
+  assert.equal(outsideLine([0, 0, 0, 255, 12, 1, 0, 255, 9, 0, 0, 0]), 268);
+  assert.equal(outsideLine([0, 0, 0, 255]), 0);
+  const size = value => ({ name: "size", divides: { line: 4, parts: "y" }, value });
+  const all = (name, value) => ({ name, divides: { line: 7, parts: "" }, value });
+  assert.deepEqual(zeroDivisors([size([0, 2]), all("count", 3), { name: "free", value: 0 }], false), []);
+  assert.deepEqual(zeroDivisors([size([2, 0]), all("count", 0), all("sides", [1, 0])], false).map(item => item.name), ["size", "count", "sides"]);
+  // The clock drives `time` while playing.
+  assert.equal(zeroDivisors([all("time", 0)], true).length, 0);
+  assert.deepEqual(pitfalls({}), []);
+  assert.deepEqual(pitfalls({ unset: [{ line: 2, name: "sum", fix: "float sum = 0.0;" }], zeros: [{ name: "size", line: 4 }], outside: 9 }), [
+    "Line 2: sum has no starting value. It is 0 here, but can be anything in LÖVE. Write float sum = 0.0;",
+    "Line 4 divides by size, which is 0. The result can differ between graphics cards.",
+    "Line 9 reads past the end of an array. The result can differ between graphics cards.",
+  ]);
+});
+
 test("Copy as Lua writes shader:send calls a game can paste", () => {
   const text = luaCalls([
     { name: "time", value: 0.1 + 0.2 },

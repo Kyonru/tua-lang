@@ -10,6 +10,7 @@ const { resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require(".
 const { createImages, imageStatus } = require("./images");
 const { PREVIEW, userMacros } = require("./defines");
 const { placement, quadFrom } = require("./love-state");
+const { pitfalls } = require("./controller");
 
 const SIZE = 256;
 
@@ -527,6 +528,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const missing = result.attributes || [];
     const facts = [missing.length && missing.join(", ") + (missing.length > 1 ? " read" : " reads") + " 0 here. Only a custom mesh can supply "
       + (missing.length > 1 ? "them." : "it."),
+      ...pitfalls(result),
       result.flat && "One color everywhere. Try another sprite or change the inputs.",
       result.mobile && "Won't compile on mobile or web, " + result.mobile].filter(Boolean).join("\n");
     if (advice.textContent !== facts) advice.textContent = facts;

@@ -178,7 +178,12 @@ it only when the first pair fails. In `glsl3` shaders and in `desktop`, a loop
 without a fixed end stops after 20,000 steps. `portable` says whether the
 `portable` edit below has changes to offer. `canvases` counts the canvases that
 `void effect()` writes by index; set `tuaProbeCanvas` to draw one of them in
-place of the first. Each entry in `selectors` names a
+place of the first. `unset` lists variables that the shader reads before it sets
+them, each with its `line`, `name` and `fix`. An input's `divides` names the
+first `line` that divides by it and the components in `parts`; an empty `parts`
+means all of them. Setting `tuaProbe` to `-2` draws the line of an array index
+outside its array as `red + green * 256`, or 0. This works in `glsl3` shaders
+and `desktop`. Each entry in `selectors` names a
 node ID, the `index` to send as the `tuaProbe` uniform, its `type`, and
 whether it sits in a `branch` or a `loop`. `tuaProbeChannel` (0 for all,
 1–4 for one component), `tuaProbeSigned` and `tuaProbeRange` (orange above

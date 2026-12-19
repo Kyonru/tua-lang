@@ -79,6 +79,19 @@ vec4 position(mat4 transform, vec4 vertex)
 const ARRAY = `uniform ArrayImage MainTex;
 void effect() { love_PixelColor = Texel(MainTex, vec3(VaryingTexCoord.xy, 0.0)); }
 `;
+const PITFALLS = `uniform float size = 0.0;
+vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
+{
+    float steps[2];
+    steps[0] = 0.25;
+    steps[1] = 0.5;
+    float sum;
+    for (int i = 0; i <= 2; i++) {
+        sum += steps[i];
+    }
+    return vec4(sum, uv.y, uv.x / size, 1.0);
+}
+`;
 const FLAT = `vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
 {
     vec3 base = vec3(0.2);
@@ -590,6 +603,14 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await display(ARRAY);
       assert.match((await status()).text, /^This shader draws an ArrayImage/);
       console.log("SHADER_PREVIEW_LIMITS passed canvas choice, missing attribute and array image");
+
+      // Code that the preview draws but that can differ in the running game.
+      await display(PITFALLS);
+      await waitFor(async () => /^Line 7: sum has no starting value.*\nLine 11 divides by size, which is 0.*\nLine 9 reads past the end of an array/.test(await advice()),
+        "what can differ in LÖVE", 20000);
+      await display(PITFALLS.replace("size = 0.0", "size = 2.0").replace("float sum;", "float sum = 0.0;").replace("i <= 2", "i < 2"));
+      await waitFor(async () => !/Line \d+[: ](?!.*mobile)/.test(await advice()), "no notes after fixing them", 20000);
+      console.log("SHADER_PREVIEW_PITFALLS passed unset variables, division by 0 and indexes past an array");
 
       // After a GPU reset the preview waits, and Refresh now starts again.
       await run(`const type = WebGLRenderingContext.prototype, link = type.linkProgram;

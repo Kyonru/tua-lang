@@ -213,6 +213,26 @@ running game has no such limit.
 writes several canvases, choose one with **Canvas** above the picture. A shader
 with only `position()` draws the sprite with LÖVE's default pixel stage.
 
+### When the game can look different
+
+Some GLSL mistakes look fine in a preview and wrong in the game, because WebGL
+starts variables at 0 and keeps array indexes in range. LÖVE does neither. The
+Preview tab names the line when:
+
+- **A variable is read before it has a value**, such as `float sum;` followed by
+  `sum += x;`. The note includes the declaration to write.
+- **The shader divides by an input that is 0.** LÖVE inputs are 0 until the game
+  sends them, so send a value before the first draw.
+- **An index is past the end of an array.** `int(color.r * 16.0)` is 16 for white,
+  and the last index of `palette[16]` is 15. This note appears for Pixel Color,
+  with the current sprite and inputs.
+
+Fine noise can also differ slightly between computers. Rounding changes with the
+graphics driver, and a noise function magnifies it. On a Mac, LÖVE's OpenGL
+driver gives `cos(0.5)` as 0.8782 when it is written as a constant; the correct
+value is 0.8776. Write the number itself, such as `0.87758256`, if a pattern must
+match everywhere.
+
 ### Messages in the Preview tab
 
 | Message | Meaning |

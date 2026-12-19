@@ -1116,7 +1116,7 @@ fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
     )));
     assert_eq!(
         probe["inputs"],
-        json!([{"node": probe["inputs"][0]["node"], "name": "time", "type": "float", "external": true, "default": null}])
+        json!([{"node": probe["inputs"][0]["node"], "name": "time", "type": "float", "external": true, "default": null, "divides": null}])
     );
     assert_eq!(
         response_with_id(&output, 4)["error"],

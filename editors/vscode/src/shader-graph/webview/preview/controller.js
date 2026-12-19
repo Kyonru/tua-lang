@@ -63,6 +63,36 @@ function oneColor(bytes) {
   return true;
 }
 
+// The first array line that a `tuaProbe = -2` draw marks, or 0.
+function outsideLine(bytes) {
+  let first = 0;
+  for (let i = 0; i < bytes.length; i += 4) {
+    const line = bytes[i + 3] === 255 ? bytes[i] + bytes[i + 1] * 256 : 0;
+    if (line && (!first || line < first)) first = line;
+  }
+  return first;
+}
+
+// Inputs that are 0 where the shader divides by them.
+function zeroDivisors(inputs, playing) {
+  return inputs.filter(({ name, divides, value }) => {
+    if (!divides || value === undefined || playing && name === "time") return false;
+    const values = [value].flat();
+    const parts = [...divides.parts].map(part => ["xyzw", "rgba", "stpq"].map(set => set.indexOf(part)).find(i => i >= 0));
+    return (parts.length ? parts.map(i => values[i]) : values).some(part => part === 0);
+  }).map(({ name, divides }) => ({ name, line: divides.line }));
+}
+
+// What can make the running game differ from this preview, in plain words.
+// WebGL starts variables at 0 and keeps indexes in range; LÖVE does neither.
+function pitfalls({ unset = [], zeros = [], outside }) {
+  return [
+    ...unset.map(item => "Line " + item.line + ": " + item.name + " has no starting value. It is 0 here, but can be anything in LÖVE. Write " + item.fix),
+    ...zeros.map(item => "Line " + item.line + " divides by " + item.name + ", which is 0. The result can differ between graphics cards."),
+    outside && "Line " + outside + " reads past the end of an array. The result can differ between graphics cards.",
+  ].filter(Boolean);
+}
+
 function createPreviews({ document, graph, send }) {
   // One renderer per GLSL language, created on first use.
   const renderers = new Map();
@@ -482,7 +512,8 @@ function createPreviews({ document, graph, send }) {
     try {
       paintBackground(context, size, size, scene.background, ratio);
       const { renderer } = program;
-      const drawn = renderer.draw(program.entry, sceneFor(target, selector, size, edit));
+      const prepared = sceneFor(target, selector, size, edit);
+      const drawn = renderer.draw(program.entry, prepared);
       const scale = Math.min(size / drawn.width, size / drawn.height);
       renderer.copy(context, drawn, (size - drawn.width * scale) / 2, (size - drawn.height * scale) / 2, scale);
       if (stale) {
@@ -494,6 +525,7 @@ function createPreviews({ document, graph, send }) {
       const note = meshNote(meshCells(scene.mesh, onMesh(target, selector)));
       return {
         state: "ready", note, mobile: program.mobile, portable: program.portable, attributes: program.entry.attributes,
+        unset: program.unset, zeros: zeroDivisors(prepared.inputs, scene.playing),
         text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
         title: [selector.helper ? "Captured inside the helper at " + (chosen ? chosen.toLowerCase() : "its first call per " + selector.stage)
           : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note,
@@ -522,28 +554,34 @@ function createPreviews({ document, graph, send }) {
     text.textContent = status.text;
   }
 
-  // Tell the author when Pixel Color has one color everywhere. Reading pixels
-  // waits for the GPU, so check once after drawing settles.
+  // Tell the author when Pixel Color has one color everywhere or reads past
+  // an array. Reading pixels waits for the GPU, so check once after drawing
+  // settles.
   let flat = false;
+  let outside = 0;
   let flatTimer;
   function checkFlat(status) {
     clearTimeout(flatTimer);
     if (status.state !== "ready" || scene.playing || tuning || !(panel.target?.final === true || !panel.target)) {
       flat = false;
+      outside = 0;
       return;
     }
     flatTimer = setTimeout(() => {
       if (!panel?.visible || scene.playing || tuning || document.visibilityState !== "visible") return;
       const drawn = drawPanel();
       const next = !!drawn && oneColor(drawn.renderer.pixels(drawn.size));
-      if (next === flat) return;
+      const checked = drawn?.entry.indexes ? drawPanel({ selector: -2, blend: "alpha" }) : undefined;
+      const line = checked ? outsideLine(checked.renderer.pixels(checked.size)) : 0;
+      if (next === flat && line === outside) return;
       flat = next;
-      panel.onStatus({ ...status, flat });
+      outside = line;
+      panel.onStatus({ ...status, flat, outside });
     }, 250);
   }
 
   // Draw the Preview tab's target offscreen, without a background.
-  function drawPanel() {
+  function drawPanel(changes) {
     const target = panel.target || { final: true };
     const edit = adjusted();
     const program = edit?.probe || probe;
@@ -551,7 +589,8 @@ function createPreviews({ document, graph, send }) {
     if (!selector) return undefined;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const size = Math.round((panel.size || 256) * ratio);
-    return { renderer: program.renderer, size: program.renderer.draw(program.entry, sceneFor(target, selector, size, edit)) };
+    const { renderer, entry } = program;
+    return { renderer, entry, size: renderer.draw(entry, { ...sceneFor(target, selector, size, edit), ...changes }) };
   }
 
   // Set while a program compiles in parallel; draw polls again next frame.
@@ -575,7 +614,7 @@ function createPreviews({ document, graph, send }) {
     if (panel?.visible && panel.canvas) {
       const status = paint(panel.canvas, panel.target || { final: true }, panel.size || 256, edit);
       checkFlat(status);
-      panel.onStatus({ ...status, flat });
+      panel.onStatus({ ...status, flat, outside });
     }
     if (compiling) schedule();
     // A program that just finished may drive `time`.
@@ -621,4 +660,4 @@ function createPreviews({ document, graph, send }) {
   };
 }
 
-module.exports = { createPreviews, previewable, defaultScene, firstProblem, oneColor, meshCells, meshNote, THUMBNAIL };
+module.exports = { createPreviews, previewable, defaultScene, firstProblem, oneColor, outsideLine, zeroDivisors, pitfalls, meshCells, meshNote, THUMBNAIL };

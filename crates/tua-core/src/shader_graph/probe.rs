@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod desktop;
+mod pitfalls;
 pub(super) use desktop::portable;
+pub use pitfalls::{Divides, Unset};
 
 /// Upper bound on instrumented values in one program. Larger requests must
 /// name the nodes they show.
@@ -34,6 +36,9 @@ const MARKER: &str = "#line 1 1\n";
 /// Neither branches. Copying such a value into a branch instead multiplies the
 /// shader at every level of calls, and drivers inline every call: one noise
 /// shader with 146 values took over 40 seconds to compile, and now takes two.
+///
+/// `tuaProbe = -2` draws the line that first read past the end of an array, as
+/// `red + green * 256`.
 const PRELUDE: &str = "uniform mediump int tuaProbe; uniform mediump int tuaProbeChannel; uniform mediump float tuaProbeSigned; uniform mediump float tuaProbeRange; \
 uniform mediump int tuaProbeSite; vec4 tuaProbe_value = vec4(0.0); float tuaProbe_seen = 0.0; bool tuaProbe_drawn = false; int tuaProbe_site = -1; \
 vec4 tuaProbe_paint(vec4 c) { if (any(notEqual(c, c)) || any(greaterThan(abs(c), vec4(65000.0)))) return vec4(1.0, 0.0, 1.0, 1.0); \
@@ -47,7 +52,11 @@ vec4 tuaProbe_raw(vec4 v) { return v; } \
 vec4 tuaProbe_raw(bool v) { return tuaProbe_raw(v ? 1.0 : 0.0); } \
 vec4 tuaProbe_raw(int v) { return tuaProbe_raw(float(v)); } \
 vec4 tuaProbe_raw(sampler2D v) { return Texel(v, VaryingTexCoord.st); } \
-vec4 tuaProbe_final(vec4 c) { return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
+int tuaProbe_outside = 0; \
+int tuaProbe_index(int i, int n, int line) { if (tuaProbe_outside == 0 && (i < 0 || i >= n)) tuaProbe_outside = line; return i; } \
+vec4 tuaProbe_final(vec4 c) { \
+if (tuaProbe == -2) return vec4(mod(float(tuaProbe_outside), 256.0) / 255.0, floor(float(tuaProbe_outside) / 256.0) / 255.0, 0.0, 1.0); \
+return (tuaProbeChannel > 0 || tuaProbeSigned > 0.5 || tuaProbeRange > 0.5) ? tuaProbe_paint(c) : c; } \
 vec4 tuaProbe_none() { float s = mod(floor((VaryingTexCoord.x + VaryingTexCoord.y) * 12.0), 2.0); return vec4(vec3(0.22 + 0.12 * s), 1.0); } \
 vec4 tuaProbe_shown() { return tuaProbe_seen > 0.5 ? tuaProbe_paint(tuaProbe_value) : tuaProbe_none(); } \
 bool tuaProbe_here() { return tuaProbeSite < 0 || tuaProbe_site == tuaProbeSite; } \
@@ -151,6 +160,8 @@ pub struct Probe {
     /// position() definitions that have no previews, and why.
     pub hidden: Vec<Refusal>,
     pub inputs: Vec<RuntimeInput>,
+    /// Variables the shader reads before it sets them.
+    pub unset: Vec<Unset>,
     /// How many canvases `void effect()` writes, when it names them.
     pub canvases: usize,
     /// Calls to helpers, numbered for `tuaProbeSite`.
@@ -253,6 +264,9 @@ pub struct RuntimeInput {
     /// The value its declaration gives it, until the game sends another.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<Vec<f32>>,
+    /// The first place that divides by it, where 0 has no defined result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub divides: Option<Divides>,
 }
 
 fn previewable(ty: &str) -> bool {
@@ -636,6 +650,7 @@ fn instrument(
     // Parameters and runtime inputs show their value on entry.
     let parameters: BTreeSet<&str> = function.inputs.iter().map(String::as_str).collect();
     let mut inputs: Vec<RuntimeInput> = Vec::new();
+    let (unset, divides) = pitfalls::find(source);
     for declared in desktop::declared(source) {
         let node = nodes
             .iter()
@@ -645,12 +660,14 @@ fn instrument(
             continue;
         };
         if !inputs.iter().any(|input| input.name == declared.name) {
+            let divides = divides.get(&declared.name).cloned();
             inputs.push(RuntimeInput {
                 node,
                 name: declared.name,
                 ty,
                 external: declared.external,
                 default: declared.default,
+                divides,
             });
         }
     }
@@ -1184,6 +1201,7 @@ fn instrument(
         refusals,
         hidden,
         inputs,
+        unset,
         canvases,
         sites,
         literals,

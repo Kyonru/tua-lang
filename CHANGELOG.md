@@ -83,6 +83,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Preview `position()` values in Shader Graph on a 16 × 16 mesh. **Vertex Position** shows the shape the shader makes, and selecting a stage wire shows its value at each vertex beside what the pixel stage reads. A **Mesh** setting in the **Preview** tab compares grids with a sprite's 4 corners.
 
+- See in Shader Graph's **Preview** tab why a shader can look different in the game. Notes name the line of a variable that is read before it has a value, an index past the end of an array, and a division by an input that is 0.
+
 - Fix shaders for mobile and web from Shader Graph's **Preview** tab. **Fix for mobile and web…** writes out the whole-number conversions that desktop LÖVE makes by itself, such as `x * 2.0`. It shows each changed line and checks the result before you apply it, and the desktop picture stays the same.
 
 - Keep Shader Graph previews fast and safe for large shaders. Showing every value of a shader with nested helpers could take over 40 seconds to compile and now takes about two. Endless loops in `glsl3` shaders stop in previews too, and **Refresh now** recovers after a GPU reset. Shaders with only `position()` draw even when they declare attributes outside `#ifdef VERTEX`, and the **Preview** tab lets you choose which canvas of `void effect()` to see and explains inputs that a sprite cannot supply.
