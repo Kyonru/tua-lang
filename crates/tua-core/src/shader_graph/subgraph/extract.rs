@@ -9,7 +9,9 @@ impl Context<'_> {
             self.pure(root)?;
             for idx in std::iter::once(root).chain(self.within(root)) {
                 let n = self.n(idx);
+                // The new function can read a number macro by its name.
                 if n.kind != "identifier"
+                    || n.constant.is_some()
                     || n.parent.is_some_and(|p| self.n(p).kind == "function_call")
                 {
                     continue;

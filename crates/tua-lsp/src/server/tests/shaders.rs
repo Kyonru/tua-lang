@@ -1058,13 +1058,33 @@ fn shader_graph_names_the_directive_that_keeps_connections_in_glsl() {
             Arc::new(AtomicUsize::new(0)),
         );
         let reply = output.iter().find(|m| m["id"] == json!(2)).unwrap();
-        reply["result"]["sourceWires"].clone()
+        reply["result"].clone()
     };
     assert_eq!(
-        snapshot(format!("// see #7\n#define PI 3.14 // pi\n{body}")),
-        json!({"line": 2, "directive": "#define PI 3.14 // pi", "reason": "can change what a name means"})
+        snapshot(format!("// see #7\n#define GLOW uv.x // glow\n{body}"))["sourceWires"],
+        json!({"line": 2, "directive": "#define GLOW uv.x // glow", "reason": "can change what a name means"})
     );
-    assert_eq!(snapshot(format!("/* see #7 */\n{body}")), Value::Null);
+    assert_eq!(
+        snapshot(format!("/* see #7 */\n{body}"))["sourceWires"],
+        Value::Null
+    );
+    // A number macro is a value: its uses name the definition that a control edits.
+    let graph = snapshot(format!(
+        "#define PI 3.14 // pi\n{}",
+        body.replace("0.5", "PI")
+    ));
+    assert_eq!(graph["sourceWires"], Value::Null);
+    let nodes = graph["nodes"].as_array().unwrap();
+    let uses: Vec<_> = (0..nodes.len())
+        .filter(|&i| nodes[i]["constant"] == json!(0))
+        .collect();
+    assert_eq!(uses.len(), 1);
+    assert_eq!(nodes[uses[0]]["socket"]["type"], json!("float"));
+    let control = &graph["controls"][0];
+    assert_eq!(control["uses"], json!(uses));
+    let value = control["node"].as_u64().unwrap() as usize;
+    assert_eq!(nodes[value]["parent"], json!(0));
+    assert_eq!(nodes[value]["range"]["end"]["character"], json!(15));
 }
 
 #[test]

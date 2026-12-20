@@ -44,6 +44,13 @@ function derive({ nodes, values, sourceText }) {
   }
 }
 
+// A whole number stays one, so a loop bound or an array length keeps its type.
+function checkedInt(text) {
+  const token = text.trim();
+  if (!/^-?(0|[1-9]\d{0,9})$/.test(token) || Number(token) !== (Number(token) | 0)) throw Error("Enter a whole number such as 8.");
+  return token;
+}
+
 function checked(text, recipe) {
   const token = floatValue(text.trim());
   if (recipe?.step) {
@@ -109,4 +116,4 @@ function liveColor(live, { ids, tokens }, field) {
   recolor(tokens, field.value).forEach((value, i) => live.adjust(ids[i], value == null ? undefined : Number(value)));
 }
 
-module.exports = { declarationName, derive, families, checked, liveNumber, liveColor, rgb, recolor, binding, textureBinding };
+module.exports = { declarationName, derive, families, checked, checkedInt, liveNumber, liveColor, rgb, recolor, binding, textureBinding };

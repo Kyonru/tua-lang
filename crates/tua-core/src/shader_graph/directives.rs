@@ -49,6 +49,17 @@ pub(super) fn uncommented(source: &str) -> String {
 type Path = Vec<(usize, usize)>;
 /// Block numbers for the two stages, above every line number.
 const VERTEX: usize = usize::MAX - 1;
+/// Names that LÖVE's own shader code reads.
+const ENGINE: [&str; 8] = [
+    "MainTex",
+    "VaryingTexCoord",
+    "VaryingColor",
+    "VertexPosition",
+    "VertexTexCoord",
+    "VertexColor",
+    "ConstantColor",
+    "Texel",
+];
 
 /// Whether no configuration compiles both branches. A unit has one stage.
 fn apart(a: &Path, b: &Path) -> bool {
@@ -135,6 +146,7 @@ impl Directives {
     /// stage blocks that start at these offsets.
     fn lock(&self, source: &str, blocks: &[usize]) -> Option<Lock> {
         let mut first = None;
+        let numbers = self.numbers(source);
         for line in &self.lines {
             let reason = match line.word.as_str() {
                 "pragma" if line.text.starts_with("#pragma language ") => continue,
@@ -148,6 +160,7 @@ impl Directives {
                     "is not a complete block with only its own entry function"
                 }
                 "endif" => continue,
+                "define" if numbers.contains(self.defined(line)) => continue,
                 "define" | "undef" => "can change what a name means",
                 "if" | "ifdef" | "ifndef" | "elif" | "else" => "can switch code on and off",
                 _ => "is not a directive Tua can follow",
@@ -223,6 +236,55 @@ impl Directives {
             .last()
             .map(|l| l.path.clone())
             .unwrap_or_default()
+    }
+
+    fn plain(&self) -> bool {
+        let language = |l: &Line| l.text.starts_with("#pragma language ");
+        self.lines.iter().all(language)
+    }
+
+    fn defined<'a>(&self, line: &'a Line) -> &'a str {
+        macros::name(line.text[1..].trim_start()[line.word.len()..].trim_start())
+    }
+
+    /// Macros that stand for one number wherever the shader uses their name.
+    fn numbers(&self, source: &str) -> BTreeSet<String> {
+        let definitions = self.definitions();
+        let mut found: BTreeSet<_> = macros::numbers(&self.code)
+            .into_keys()
+            .filter(|name| {
+                // A comment that ends in a backslash can swallow the next line.
+                let alone = |line: &Line| {
+                    !source[..line.bytes.start]
+                        .trim_end_matches(['\r', '\n', ' ', '\t'])
+                        .ends_with('\\')
+                };
+                definitions
+                    .get(name)
+                    .is_some_and(|set| set.len() == 1 && alone(set[0]))
+                    && !name.contains("__")
+                    && !["gl_", "GL_", "love_"].iter().any(|p| name.starts_with(p))
+                    && !ENGINE.contains(name)
+                    && super::catalog::supplied(name, "any").is_none()
+                    && macros::readable(&format!("#define {name}"))
+                    && (1..=4).all(|n| super::ports::signature(name, n).is_none())
+            })
+            .map(str::to_owned)
+            .collect();
+        if !found.is_empty() {
+            // `#define x 2.0` also replaces the x in uv.x.
+            match names(self, source) {
+                Ok((names, _)) => {
+                    for name in names {
+                        if name.scope.is_some() || name.field || name.call {
+                            found.remove(name.text);
+                        }
+                    }
+                }
+                Err(_) => found.clear(),
+            }
+        }
+        found
     }
 
     /// Every `#define` and `#undef` of each macro.
@@ -452,7 +514,7 @@ impl<'a> Facts<'a> {
 /// Refuse an edit that means something else in any preprocessor configuration.
 pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
     let old = Directives::read(source);
-    if old.lock(source, &[]).is_none() {
+    if old.plain() {
         return Ok(());
     }
     let mut edited = source.to_owned();
@@ -498,16 +560,29 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
                 text
             ));
         }
-        if !known.contains_key(key.0) || uses.iter().any(|n| n.call || n.scope.is_some()) {
+        if !known.contains_key(key.0) || uses.iter().any(|n| n.call || n.field || n.scope.is_some())
+        {
             return Err(format!(
                 "{text} replaces that name, so this edit would not do what the card shows. Edit this in GLSL."
             ));
         }
-        let enclosing = old.path(set[0].bytes.start);
-        if key.1 == 0 || uses.iter().any(|n| !new.path(n.at).starts_with(&enclosing)) {
-            return Err(format!(
-                "{text} does not always apply here. Edit this in GLSL."
-            ));
+        // A calculation also needs every macro it is built from.
+        for name in was.reads(key.0).into_keys().chain([key.0]) {
+            let (Some(old_lines), Some(new_lines)) =
+                (was.definitions.get(name), now.definitions.get(name))
+            else {
+                continue;
+            };
+            let enclosing = old.path(old_lines[0].bytes.start);
+            let applies = |n: &&Name<'_>| {
+                new_lines[0].bytes.start < n.at && new.path(n.at).starts_with(&enclosing)
+            };
+            if old_lines.len() > 1 || !uses.iter().all(applies) {
+                return Err(format!(
+                    "{} does not always apply here. Edit this in GLSL.",
+                    old.describe(old_lines[0].id)
+                ));
+            }
         }
     }
 

@@ -392,7 +392,9 @@ impl LspServer {
                                 "scalar": wire.scalar, "name": wire.name, "binding": wire.binding
                             })),
                             "expressionInput": node.expression_input,
-                            "macroInvocation": node.macro_invocation && !graph.incomplete
+                            "macroInvocation": node.macro_invocation && !graph.incomplete,
+                            "constant": node.constant,
+                            "number": node.number
                         })
                     })
                     .collect();

@@ -96,7 +96,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
   const output = Boolean(isConnectable && (node.socket?.input || node.socket?.local != null || data.outputSource || data.coordinate
-    || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform)
+    || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform) || node.number
     || ((node.numeric || boolean || data.builtin) && node.wire)));
   const type = cardType(data);
   const outputLabel = data.outputLabel || data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";

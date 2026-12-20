@@ -3,7 +3,7 @@
 const { matchOperation, highlight, completion, complete } = require("./operation-search");
 const { canLink } = require("./projection");
 const { operations } = require("./cards");
-const { draftConstraints, stageMatches } = require("../draft-constraints");
+const { draftConstraints, macroStage, stageMatches } = require("../draft-constraints");
 const { sourceOutputs } = require("../drafts");
 
 function recipes(a, b, stage) {
@@ -29,10 +29,13 @@ function endpoints(entries, nodes, version, stageLink) {
     const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
     const source = outputSource || node;
     const origin = draft && trace(node.id);
-    const stage = draft ? origin.stage : source.socket?.stage || "any";
-    if (draft || source.socket?.input || source.socket?.local != null || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
+    // A number macro can be read wherever its #define applies.
+    const constant = draft ? undefined : source.number ? source : source.socket?.input
+      && nodes?.[source.parent]?.kind !== "declarator" ? nodes?.[source.constant] : undefined;
+    const stage = draft ? origin.stage : constant ? macroStage(nodes, constant) : source.socket?.stage || "any";
+    if (draft || constant || source.socket?.input || source.socket?.local != null || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {
       for (const port of draft?.outputs || channels || sourceOutputs(source).slice(0, 1)) {
-        outputs.set(node.id + ":" + port.id, { node: source, owner: node.id, port, stage, upstream: origin?.upstream, unresolved: origin?.unresolved, sourceIndex, name: name + " · " + (port.label || port.type) });
+        outputs.set(node.id + ":" + port.id, { node: source, owner: node.id, port, stage, constant, upstream: origin?.upstream, unresolved: origin?.unresolved, sourceIndex, name: name + " · " + (port.label || port.type) });
       }
     }
     if (draft && !draft.constant) {
@@ -80,6 +83,7 @@ function compatible(a, b, bridge = false) {
     && (a.node.id !== b.node.id || a.port.id !== a.node.socket.love[1]);
   if (a.node.uniform) return a.sourceIndex < dst.owner && !a.node.uniform.shadowed.includes(dst.owner);
   const src = a.node.socket;
+  if (a.constant) return a.constant.end <= b.node.start && a.node.id !== b.node.id;
   if (a.node.results?.length && src?.statement >= dst.statement) return false;
   return !!((src?.input || src?.local != null && src.statement < dst.statement || a.node.kind === "parameter_declaration" && src) && src.block === dst.block && src.statement <= dst.statement
     && (a.node.end <= b.node.start || b.node.end <= a.node.start));

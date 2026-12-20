@@ -2,7 +2,7 @@
 
 const { controlGroups, filterGroups, useContext } = require("./control-groups");
 const { make } = require("./inspector");
-const { families, checked, liveNumber, liveColor, rgb, binding, textureBinding } = require("./values");
+const { families, checked, checkedInt, liveNumber, liveColor, rgb, binding, textureBinding } = require("./values");
 const { beginScrub, scrubbable } = require("./preview/scrub");
 
 function button(label, action, primary = false) {
@@ -381,7 +381,7 @@ function createControls(graph, send, report, reveal, sample, followStage, select
         if (input.dataset.typing) adjust();
         else live.tune(ids, input);
       };
-      if (scrubbable(token)) {
+      if (ty !== "int" && scrubbable(token)) {
         input.dataset.scrub = "true";
         input.title = "Drag sideways or type";
         input.onpointerdown = event => beginScrub(event, node.recipe);
@@ -403,7 +403,7 @@ function createControls(graph, send, report, reveal, sample, followStage, select
       input.onchange = () => {
         delete input.dataset.typing;
         if (input.value === token) return;
-        try { committed = set(tokens.map((_, j) => i === j ? checked(input.value, node.recipe) : null)); }
+        try { committed = set(tokens.map((_, j) => i !== j ? null : ty === "int" ? checkedInt(input.value) : checked(input.value, node.recipe))); }
         catch (error) { input.value = token; report(error.message); }
       };
       label.append(input);

@@ -34,7 +34,16 @@ or varying. To rename one, edit every declaration in GLSL.
 Open **Syntax** to see the original directives. Nested configurations,
 alternate branches and mismatched guards stay available as source blocks.
 
-Other directives, such as `#define PI 3.14159` or an `#ifdef` inside a
+A macro that always stands for one number, such as `#define PI 3.14159` or
+`#define TAU (PI * 2.0)`, is a value like any other. Its definition has a card.
+Drag that card's output, or any card that uses the macro, to an input and the
+GLSL says `PI`. This works after the `#define`, and inside a stage block only in
+that stage. Change the number in **Inspector → Controls → Number macros**. Tua
+does not check the new number against its uses, such as an array length.
+Write calculations in parentheses: the canvas cannot connect
+`#define SUM 0.2 + 0.3`, because `uv.x * SUM` does not multiply the whole sum.
+
+Other directives, such as `#define GLOW (base * 2.0)` or an `#ifdef` inside a
 function, keep both stages, their wires and previews visible. They can change
 what a name means, so the canvas does not rewire such a shader: change its
 connections in GLSL. Select a card to see which line is the reason. A `#` inside

@@ -1,7 +1,7 @@
 # Shader Graph directives plan
 
-**In progress.** M15A and M15B are done. One `#define` still makes every connection in a
-shader read-only on the canvas. This plan follows the
+**In progress.** M15A to M15C are done. Other macros and conditions still make every connection
+in a shader read-only on the canvas. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
 
@@ -122,15 +122,27 @@ Presets and the subgraph commands still need a shader without stage blocks.
 
 ### M15C · Number macros
 
-- [ ] Edit connections beside macros that always stand for one number, including
+- [x] Edit connections beside macros that always stand for one number, including
   `(2.0 * 3.14)` and a macro built from other number macros.
-- [ ] Let a number macro be a source: drag `PI` to an input and the GLSL says
-  `PI`.
-- [ ] Treat a body such as `0.2 + 0.3`, without parentheses, as a source block.
+- [x] Let a number macro be a source: drag `PI` to an input and the GLSL says
+  `PI`. Its `#define` is one card with an output, so an unused macro connects too.
+- [x] Treat a body such as `0.2 + 0.3`, without parentheses, as a source block.
   In `uv.x * SUM` it does not mean what the card would show.
-- [ ] Extend **Controls** to list number macros and edit their value.
+- [x] Extend **Controls** to list number macros and edit their value. Whole
+  numbers stay whole. Calculations are edited in GLSL.
 
-Opens 64 shaders in total. Stop here and try it before continuing.
+Verified on 2026-12-19 by `directives::tests` and `SHADER_NUMBER_MACROS`. 63
+shaders are open in total. A macro that shares its name with a field, function,
+declaration or LÖVE value still locks the shader, and so does a second
+definition. Edits in the 225 shaders that were already open are unchanged, and
+no preview was lost.
+
+The 35 new ones took 2,032 sampled edits, including macro wires and new macro
+values. Of the 1,774 in shaders that LÖVE compiles, 1,773 still compile. The
+other one set an array length below an index the shader reads. The 170 edits
+that should keep the picture did.
+
+Stop here and try it before continuing.
 
 ### M15D · Other macros
 

@@ -112,7 +112,7 @@ pub(super) fn replace(
 // out/inout parameters, assignments, increments and macro calls.
 pub(super) fn pure_operand(nodes: &[GraphNode], children: &[Vec<usize>], i: usize) -> bool {
     let node = &nodes[i];
-    if node.macro_invocation {
+    if node.macro_invocation && node.constant.is_none() {
         return false;
     }
     match node.kind {

@@ -83,6 +83,36 @@ fn function(signature: &str, name: &str) -> Function {
     }
 }
 
+/// Link each use of a number macro to its only definition.
+fn constants(nodes: &mut [GraphNode], source: &str, known: &BTreeMap<&str, &'static str>) {
+    if known.is_empty() {
+        return;
+    }
+    let mut definitions = BTreeMap::new();
+    for n in nodes.iter().filter(|n| n.kind == "identifier") {
+        let Some(define) = n.parent.filter(|&p| nodes[p].kind.starts_with("preproc_")) else {
+            continue;
+        };
+        if nodes[define].kind == "preproc_def" {
+            definitions
+                .entry(&source[n.bytes.clone()])
+                .and_modify(|only| *only = None)
+                .or_insert(Some(define));
+        }
+    }
+    for (name, define) in &definitions {
+        if let Some(define) = *define {
+            nodes[define].number = known.get(name).copied();
+        }
+    }
+    for node in nodes {
+        let name = &source[node.bytes.clone()];
+        if node.kind == "identifier" && node.macro_invocation && known.contains_key(name) {
+            node.constant = definitions.get(name).copied().flatten();
+        }
+    }
+}
+
 pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, show: bool) {
     let varying_types = super::varyings::read_types(source, graph);
     let nodes = &mut graph.nodes;
@@ -128,11 +158,8 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
     }
     let safe = !graph.incomplete && !graph.truncated && readable;
     let code = super::directives::uncommented(source);
-    let macros = if graph.lock.is_none() {
-        BTreeMap::new()
-    } else {
-        super::macros::constants(&code)
-    };
+    let macros = super::macros::constants(&code);
+    constants(nodes, source, &macros);
     super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
     for i in 0..nodes.len() {
         if nodes[i].function.is_some() {
@@ -178,7 +205,10 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
         &owners,
         source,
         &varying_types,
-        graph.lock.is_some().then_some(&macros),
+        &super::sockets::Macros {
+            types: macros,
+            locked: graph.lock.is_some(),
+        },
         show,
     );
     // Bottom-up, accept only proven scalar subtrees with at most one free
@@ -587,7 +617,7 @@ mod tests {
         let again = edit(&next, "Texel(tex, uv)", action()).unwrap();
         assert_eq!(again.matches("vec4 tuaWave(").count(), 1);
         assert_eq!(again.matches("extern number time;").count(), 1);
-        for prefix in ["#define MODE 1\n", "float time;\n", "float tuaWave;\n"] {
+        for prefix in ["#define MODE wave\n", "float time;\n", "float tuaWave;\n"] {
             assert!(edit(&format!("{prefix}{source}"), sample, action()).is_err());
         }
         assert!(edit(
@@ -665,7 +695,7 @@ mod tests {
         assert!(edit(src, "0.1", GraphAction::Insert("arbitrary()")).is_err());
         assert!(edit(src, "0.1", GraphAction::Extract("tuaBad()")).is_err());
         for s in [
-            "#define X 0\nvoid f(){x = 0.1;}",
+            "#define X y\nvoid f(){x = 0.1;}",
             "void f(){const float x = 0.1;}",
             "void f(){x = 0.1;",
         ] {

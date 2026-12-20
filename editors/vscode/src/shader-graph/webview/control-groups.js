@@ -7,6 +7,7 @@ const { declarationName } = require("./values");
 function controlGroups(nodes) {
   const runtime = { id: "runtime", title: "Runtime inputs", rows: [] };
   const defaults = { id: "defaults", title: "Local defaults", rows: [] };
+  const macros = { id: "macros", title: "Number macros", rows: [] };
   const textures = { id: "textures", title: "Textures", rows: [] };
   const parts = new Map();
   const sprites = new Map();
@@ -27,17 +28,18 @@ function controlGroups(nodes) {
     const sprite = sprites.get(index);
     if (!node.control && !sprite) continue;
     const { ty, tokens, uses } = sprite ? { ty: "Image", tokens: [], uses: sprite.uses } : node.control;
-    const group = ty === "Image" ? textures : node.uniform ? runtime : defaults;
-    const name = sprite?.name || node.uniform?.name || node.recipe?.label || node.wire?.name
+    const define = nodes[node.parent]?.kind === "preproc_def";
+    const group = ty === "Image" ? textures : define ? macros : node.uniform ? runtime : defaults;
+    const name = sprite?.name || define && nodes[node.parent + 1].label || node.uniform?.name || node.recipe?.label || node.wire?.name
       || declarationName(parts.get(node.parent), node);
     const label = name || node.label;
     const line = "L" + (node.range.start.line + 1);
-    const kind = sprite ? "sprite" : node.uniform ? (node.uniform.external ? "extern" : "uniform") : "literal GLSL";
+    const kind = sprite ? "sprite" : node.uniform ? (node.uniform.external ? "extern" : "uniform") : define ? "#define macro" : "literal GLSL";
     const search = [label, group.title, kind, ty, node.uniform?.type, line, node.label, ...tokens].join(" ").toLowerCase();
     group.rows.push({ node, label, line, ty, search, uses, sprite: !!sprite, named: !!name });
   }
   defaults.rows.sort((a, b) => Number(b.named) - Number(a.named) || Number(!!b.node.recipe) - Number(!!a.node.recipe));
-  return [runtime, defaults, textures];
+  return [runtime, macros, defaults, textures].filter(group => group !== macros || macros.rows.length);
 }
 
 function filterGroups(groups, query) {

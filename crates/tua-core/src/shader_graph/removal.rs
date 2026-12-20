@@ -12,7 +12,7 @@ fn check_effects(source: &str, graph: &ShaderGraph, node: &GraphNode) -> Result<
     // or be evaluated inside an assignment. Never drop a user call or write.
     if graph.nodes.iter().any(|n| {
         node.bytes.contains(&n.bytes.start)
-            && (n.macro_invocation
+            && (n.macro_invocation && n.constant.is_none()
                 || (n.kind == "function_call" && n.builtin.is_none())
                 || matches!(
                     n.kind,

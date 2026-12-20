@@ -178,18 +178,23 @@ fn loose(
     }
 }
 
+/// The types of constant macros. When a directive locks the shader, a value
+/// that uses another macro takes the type its declaration or return requires,
+/// so one macro does not hide the whole result.
+pub(super) struct Macros<'a> {
+    pub types: BTreeMap<&'a str, &'static str>,
+    pub locked: bool,
+}
+
 // Restrict source links to straight-line statements. A declaration in a
 // different branch, a shadow or a conditional side effect needs a source edit.
-// `macros` holds the types of constant macros when other directives are
-// present. A value that uses another macro then takes the type its
-// declaration or return requires, so one macro does not hide the whole result.
 pub(super) fn annotate(
     nodes: &mut [GraphNode],
     children: &[Vec<usize>],
     owners: &[Option<usize>],
     source: &str,
     varying_types: &BTreeMap<usize, &'static str>,
-    macros: Option<&BTreeMap<&str, &'static str>>,
+    macros: &Macros<'_>,
     show: bool,
 ) {
     let text = |n: &GraphNode| &source[n.bytes.clone()];
@@ -274,7 +279,7 @@ pub(super) fn annotate(
         let args = &children[i];
         let inferred = match n.kind {
             _ if n.numeric || n.kind == "bool_literal" => wires::scalar(token),
-            "identifier" if n.macro_invocation => macros.and_then(|m| m.get(token).copied()),
+            "identifier" if n.macro_invocation => macros.types.get(token).copied(),
             "identifier" if nodes[parent].kind != "function_call" => {
                 if let Some((call, port)) = n.result_source {
                     binding = Some(call);
@@ -389,8 +394,8 @@ pub(super) fn annotate(
         };
         // Beside macros the required type is the value's own. Elsewhere it
         // only shows what the source already promises.
-        let promised = inferred.is_none() && macros.is_none();
-        let wanted = (show || macros.is_some()).then(required).flatten();
+        let promised = inferred.is_none() && !macros.locked;
+        let wanted = (show || macros.locked).then(required).flatten();
         let Some(ty) = inferred.or(wanted) else {
             continue;
         };

@@ -330,12 +330,11 @@ fn guarded_pixel_only(source: &str, graph: &ShaderGraph) -> Option<usize> {
     if first_line != "#ifdef PIXEL" {
         return None;
     }
-    if graph.nodes.iter().any(|n| {
-        matches!(
-            n.kind,
-            "preproc_else" | "preproc_elif" | "preproc_if" | "preproc_def"
-        )
-    }) {
+    if graph
+        .nodes
+        .iter()
+        .any(|n| matches!(n.kind, "preproc_else" | "preproc_elif" | "preproc_if"))
+    {
         return None;
     }
     let guards = graph
@@ -468,7 +467,7 @@ mod tests {
             SAMPLE.replace("#ifdef VERTEX", "#ifndef VERTEX"),
             SAMPLE.replace("#endif", "#else\nfloat other;\n#endif"),
             SAMPLE.replace("float height", "#ifdef EXTRA\n#endif\nfloat height"),
-            format!("#define EXTRA 1\n{SAMPLE}"),
+            format!("#define EXTRA color\n{SAMPLE}"),
         ] {
             let g = crate::shader_graph::edit_graph(&src, None).unwrap();
             assert!(g.lock.is_some() && g.stages.is_empty());

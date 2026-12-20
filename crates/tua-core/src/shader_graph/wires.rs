@@ -480,7 +480,7 @@ mod tests {
     fn wires_respect_blocks_types_and_directives() {
         assert!(link("void f(){x *= 2.0; {y *= 3.0;}}", "2.0", "3.0").is_err());
         assert!(link("void f(){x *= 2.0; y *= 3;}", "2.0", "3").is_err());
-        assert!(link("#define X 1\nvoid f(){x *= 2.0; y *= 3.0;}", "2.0", "3.0").is_err());
+        assert!(link("#define X y\nvoid f(){x *= 2.0; y *= 3.0;}", "2.0", "3.0").is_err());
         let result = link(
             "void f(){float tuaValue1; x *= 2.0; /* keep */ y *= 3.0;}",
             "3.0",

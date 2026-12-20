@@ -7,7 +7,7 @@ impl Context<'_> {
         }
         for i in std::iter::once(root).chain(self.within(root)) {
             let n = self.n(i);
-            if n.macro_invocation
+            if n.macro_invocation && n.constant.is_none()
                 || matches!(
                     n.kind,
                     "update_expression"

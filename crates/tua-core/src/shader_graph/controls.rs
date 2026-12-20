@@ -50,6 +50,7 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
             .uniform_source
             .or_else(|| n.wire.as_ref()?.binding)
             .or_else(|| n.socket?.binding)
+            .or(n.constant)
         {
             reads[binding].push(i);
         }
@@ -90,7 +91,10 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
             if n.parent.is_some_and(|p| nodes[p].numeric) {
                 continue;
             }
-            let Some(t @ ("float" | "bool")) = wires::scalar(&source[n.bytes.clone()]) else {
+            let t = wires::scalar(&source[n.bytes.clone()]);
+            let Some(t) = t.filter(|t| {
+                matches!(*t, "float" | "bool") || *t == "int" && n.kind == "preproc_arg"
+            }) else {
                 continue;
             };
             (t, vec![i])
@@ -129,7 +133,10 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
             node: i,
             ty,
             parts,
-            uses: std::mem::take(&mut reads[i]),
+            uses: std::mem::take(match n.parent {
+                Some(define) if n.kind == "preproc_arg" => &mut reads[define],
+                _ => &mut reads[i],
+            }),
             exposable,
         });
     }
@@ -142,6 +149,9 @@ const INVALID: &str = "Provide a complete value of the declared type using finit
 fn literal(ty: &str, value: &str) -> bool {
     if ty == "bool" {
         return matches!(value, "true" | "false");
+    }
+    if ty == "int" {
+        return wires::scalar(value) == Some("int") && value.parse::<i32>().is_ok();
     }
     value.len() <= 64
         && !value.starts_with('+')

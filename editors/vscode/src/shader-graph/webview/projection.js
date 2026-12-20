@@ -27,6 +27,7 @@ function describe(node, children, compact) {
     }
     return ["Math", title];
   }
+  if (compact && node.number) return ["Macro", children[0].label];
   if (node.function) return ["Subgraph", node.function.name];
   if (node.callee != null) return ["Subgraph", children[0]?.label || node.label];
   if (node.kind === "bool_literal") return ["Input", node.wire?.name || "Boolean"];
@@ -231,7 +232,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
     const parent = byIndex.get(node.parent);
     const owner = nodes[node.parent];
     if (!stageRoot && node.parent != null && (!parent || parent.collapsed)) return;
-    if (!syntax && parent?.node.uniform) return;
+    if (!syntax && (parent?.node.uniform || parent?.node.number)) return;
     if (!syntax && node.kind === "comment" && hasCode && !node.diagnostics && !layout.positions[node.key]) return;
     if (!syntax && !node.diagnostics && !node.macroInvocation && parent) {
       if (owner.kind === "declarator" && types.has(index)) return;
@@ -257,6 +258,10 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
       parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
       sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
     };
+    if (!syntax && node.number) {
+      entry.output = node.number;
+      entry.family = "Macro · " + children.get(index)[1].label;
+    }
     if (!syntax && node.socket?.love) {
       const op = operations?.get(node.socket.love[0]);
       if (op) {

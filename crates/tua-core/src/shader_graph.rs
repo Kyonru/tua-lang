@@ -100,6 +100,10 @@ pub struct GraphNode {
     pub numeric: bool,
     pub expression_input: bool,
     pub macro_invocation: bool,
+    /// The `#define` of a macro that always stands for one number here.
+    pub constant: Option<usize>,
+    /// The type of the number, on the `#define` itself.
+    pub number: Option<&'static str>,
     pub operator: Option<String>,
     pub socket: Option<Socket>,
     pub wire: Option<Wire>,
@@ -271,12 +275,19 @@ fn project_node(
         graph.truncated = true;
         return;
     }
-    let bytes = node.byte_range();
+    let mut bytes = node.byte_range();
     if bytes.is_empty() {
         return;
     }
     let kind = node.kind();
-    let numeric = is_number(node, source) && !node.has_error();
+    let mut numeric = is_number(node, source) && !node.has_error();
+    // The number in `#define PI 3.14 // half a turn` is an editable literal.
+    if kind == "preproc_arg" && node.parent().is_some_and(|p| p.kind() == "preproc_def") {
+        if let Some(value) = macros::literal(&source[bytes.clone()]) {
+            bytes = bytes.start + value.start..bytes.start + value.end;
+            numeric = true;
+        }
+    }
     let owner = node.parent();
     let expression_input = owner.is_some_and(|owner| {
         matches!(
@@ -306,6 +317,8 @@ fn project_node(
         numeric,
         expression_input,
         macro_invocation,
+        constant: None,
+        number: None,
         operator: node
             .child_by_field_name("operator")
             .map(|op| source[op.byte_range()].to_owned()),

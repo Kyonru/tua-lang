@@ -1453,6 +1453,45 @@ test("Controls groups bindings by role and searches declaration names, types, co
   assert.deepEqual(filterGroups(controlGroups([]), ""), []);
 });
 
+test("Controls lists number macros by name and keeps whole numbers whole", () => {
+  const { controlGroups, filterGroups } = require("../../src/shader-graph/webview/control-groups");
+  const { checkedInt } = require("../../src/shader-graph/webview/values");
+  const nodes = [
+    { kind: "preproc_def", label: "#define STEPS 8" },
+    { parent: 0, kind: "identifier", label: "STEPS" },
+    { parent: 0, kind: "preproc_arg", label: "8", numeric: true, control: { ty: "int", tokens: ["8"], uses: [3] } },
+    { kind: "identifier", label: "STEPS", constant: 0 },
+  ].map((node, line) => ({ ...node, range: { start: { line } } }));
+  assert.deepEqual(filterGroups(controlGroups(nodes), "define steps").map(g => [g.id, g.rows.map(r => [r.label, r.uses])]),
+    [["macros", [["STEPS", [3]]]]]);
+  assert.deepEqual([" 12 ", "-3", "0"].map(checkedInt), ["12", "-3", "0"]);
+  for (const text of ["1.5", "08", "1e3", "", "9999999999", "a"]) assert.throws(() => checkedInt(text), /whole number/);
+});
+
+test("a number macro connects wherever its #define applies", () => {
+  const { endpoints, compatible } = require("../../src/shader-graph/webview/connections");
+  const at = (start, end) => ({ start, end, range: { start: { line: 0 } } });
+  const value = (id, stage, owner, start, extra) => ({ id, kind: "identifier", label: id, ...at(start, start + 2),
+    socket: { type: "float", input: true, stage, owner, block: owner, statement: start }, ...extra });
+  const nodes = [
+    { id: "pi", kind: "preproc_def", number: "float", ...at(50, 60) },
+    value("early", "helper", 9, 20),
+    value("PI", "vertex", 10, 70, { constant: 0 }),
+    value("same", "vertex", 10, 80),
+    value("other", "pixel", 11, 90),
+  ];
+  const block = nodes.push({ id: "block", kind: "preproc_ifdef", label: "#ifdef VERTEX", ...at(40, 89) }) - 1;
+  const match = (from, parent) => {
+    nodes[0].parent = parent;
+    const { inputs, outputs } = endpoints(nodes.slice(0, block).map((node, i) => ({ node, title: node.id, sourceIndex: i,
+      ports: i ? [{ id: node.id, input: node, label: "In", type: "float" }] : [] })), nodes, 1);
+    return nodes.filter(n => compatible(outputs.get(from + ":out"), inputs.get(n.id))).map(n => n.id);
+  };
+  assert.deepEqual(match("PI"), ["same", "other"], "never before the #define or onto itself");
+  assert.deepEqual(match("pi"), ["PI", "same", "other"], "its definition is a source too");
+  assert.deepEqual(match("PI", block), ["same"], "a stage block keeps its macro");
+});
+
 test("Show uses distinguishes repeated identifiers on one line and clips snippets at line boundaries", () => {
   const { useContext } = require("../../src/shader-graph/webview/control-groups");
   const source = "// gain\r\n  /* 🌊 */ gain + gain;\r\nnext();";

@@ -72,8 +72,8 @@ The same fallback is available for expressions that cannot safely be shared.
 
 ### Find a binding
 
-Open **Inspector → Controls**. Expand **Runtime inputs**, **Local defaults**
-or **Textures** to see the bindings in that group. Drag the divider or focus
+Open **Inspector → Controls**. Expand **Runtime inputs**, **Number macros**,
+**Local defaults** or **Textures** to see the bindings in that group. Drag the divider or focus
 it and use the arrow keys. Resizing keeps the canvas zoom, position and
 pinned Code Preview.
 

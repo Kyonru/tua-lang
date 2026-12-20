@@ -277,6 +277,10 @@ impl Planner<'_> {
             .enumerate()
             .find(|(_, n)| n.id == edge.from)
             .ok_or("The source socket has changed.")?;
+        if let Some(ty) = n.number {
+            let name = &self.graph.nodes[index + 1];
+            return Ok((ty, self.source[name.bytes.clone()].to_owned()));
+        }
         let Some((target, s)) = self.destination else {
             if let Some(u) = &n.uniform {
                 return Ok((
@@ -328,6 +332,15 @@ impl Planner<'_> {
             ));
         }
         let from = n.socket.ok_or("Choose a resolved value.")?;
+        // A number macro means the same wherever its `#define` applies, which
+        // `directives::verify` checks. A local that holds it goes by its name.
+        if n.constant.is_some()
+            && n.id != target.id
+            && n.parent
+                .is_none_or(|p| self.graph.nodes[p].kind != "declarator")
+        {
+            return Ok((from.ty, self.source[n.bytes.clone()].to_owned()));
+        }
         if from.block != s.block
             || from.owner != s.owner
             || from.statement > s.statement

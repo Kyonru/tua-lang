@@ -4,6 +4,13 @@ function stageMatches(a, b) {
   return !!a && !!b && (a === "any" || b === "any" || a === b);
 }
 
+// A number macro exists from its #define to the end of the file, or of the
+// stage block that holds it.
+function macroStage(nodes, define) {
+  if (define.parent == null) return "any";
+  return /^\s*#\s*ifdef\s+(VERTEX|PIXEL)\b/.exec(nodes[define.parent]?.label)?.[1].toLowerCase();
+}
+
 // Share reachability between the socket picker, drag checks and controller.
 // A generic operation inherits restrictions from its upstream values. An
 // input replacement must also satisfy downstream users, excluding its old edge.
@@ -26,7 +33,9 @@ function draftConstraints(cards, nodes, version) {
       if (upstream.has(key)) return;
       upstream.add(key);
       const card = drafts.get(key);
-      const stage = card?.op.stage || sources.get(key)?.socket?.stage;
+      const source = sources.get(key);
+      const define = source?.number ? source : nodes[source?.constant];
+      const stage = card?.op.stage || (define ? macroStage(nodes, define) : source?.socket?.stage);
       if (stage && stage !== "any") stages.add(stage);
       for (const [port, link] of Object.entries(card?.links || {})) {
         if (key === id && replacing === port) continue;
@@ -60,4 +69,4 @@ function insertionMatches(op, from, to, trace, movingId) {
   return stageMatches(from, to) && stageMatches(stage, from) && stageMatches(stage, to);
 }
 
-module.exports = { draftConstraints, stageMatches, insertionMatches };
+module.exports = { macroStage, draftConstraints, stageMatches, insertionMatches };

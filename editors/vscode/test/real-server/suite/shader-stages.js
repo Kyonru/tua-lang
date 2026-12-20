@@ -268,6 +268,42 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     await waitFor(() => doc.getText() === guarded, "undo the guarded connection");
     console.log("SHADER_STAGE_BLOCKS passed helpers and externs inside a stage block, kept out of the other stage, with one undo");
 
+    // A number macro is a value like any other. It reaches every stage, and
+    // Controls edits the number in its #define.
+    const eol = doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const turns = ["#define STEPS 4", "#define PI 3.14159 // half a turn", "#ifdef VERTEX",
+      "vec4 position(mat4 transform, vec4 pos)", "{", "    pos.x = pos.x + PI;", "    return transform * pos;", "}", "#endif",
+      "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)", "{", "    float steps = float(STEPS);", "    return vec4(uv, 0.375, steps);", "}", ""].join(eol);
+    await replace(doc, doc.getText(), turns);
+    const define = '.node[data-kind="preproc_def"]', pi = define + '[data-label^="#define PI"] .source', shade = '.target[data-input="0.375"]';
+    await waitFor(async () => await has(pi) && await has(shade + ".connectable"), "editable wires beside number macros");
+    assert.deepEqual(await run("return [...document.querySelectorAll(" + JSON.stringify(define + " strong") + ")].map(el => el.textContent)"), ["STEPS", "PI"]);
+    assert.equal(await run("return document.querySelectorAll('.node[data-kind=preproc_arg]').length"), 0, "one card for each macro");
+    await click("#fit");
+    await frames();
+    await screenshot("number-macros");
+    await drag(pi, shade);
+    await waitFor(() => doc.getText() === turns.replace("0.375", "PI"), "connect a number macro from its definition");
+    await history("undo");
+    await waitFor(() => doc.getText() === turns, "undo the macro connection in one step");
+    await click("#controls-tab");
+    const value = name => '[data-group="macros"] [data-parameter="' + name + '"] input';
+    const commit = (name, text) => run("const el = document.querySelector(" + JSON.stringify(value(name)) + "); el.focus(); el.value = "
+      + JSON.stringify(text) + "; el.dispatchEvent(new Event('change')); el.blur();");
+    await waitFor(async () => await has(value("PI")) && await has(value("STEPS")), "number macros in Controls");
+    await screenshot("number-macro-controls");
+    await commit("PI", "3.0");
+    const changed3 = turns.replace("3.14159", "3.0");
+    await waitFor(() => doc.getText() === changed3, "edit a number macro's value");
+    await waitFor(() => run("return document.querySelector(" + JSON.stringify(value("PI")) + ")?.value === '3.0'"), "show the new macro value");
+    await commit("STEPS", "8");
+    await waitFor(() => doc.getText() === changed3.replace("STEPS 4", "STEPS 8"), "keep a whole number whole");
+    await history("undo");
+    await history("undo");
+    await waitFor(() => doc.getText() === turns, "undo both macro values");
+    await click("#inspect-tab");
+    console.log("SHADER_NUMBER_MACROS passed one card for each macro, a wire from its definition, its value in Controls, whole numbers and undo");
+
   } finally {
     browser.dispose();
     view.browser.dispose();

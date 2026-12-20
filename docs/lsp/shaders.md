@@ -113,6 +113,10 @@ original syntax indices, including the enclosing preprocessor nodes.
 A function or `uniform` inside a stage block lists, in `outside`, the function
 indices that cannot use it. A uniform's `shadowed` list includes them.
 
+A `#define` that always stands for one number has its type in `number`. Each use
+names the index of that definition in `constant`. Its literal is a numeric
+`preproc_arg` node with a `controls` entry, which can also have the type `int`.
+
 `sourceWires` is `null` when the canvas can edit connections. Otherwise it
 names the first directive that prevents this: its one-based `line`, the
 `directive` text and a `reason`. An edit that a directive makes unsafe is
