@@ -119,11 +119,11 @@ syntax clears the previous outline and points to Problems. Large views show at m
 Use **Apply mock context** to test each condition independently with explicit
 `context` and `locals` JSON records. **Use authored view** clears evaluation. These
 probes do not simulate conversation traversal. **Test conditions** is collapsed by
-default and distinguishes unapplied drafts from applied JSON. **Flow** opens by
-default unless project configuration or restored view selects Read. **Read** and
-**Flow** share section selection; the map highlights incoming/outgoing routes and retains
+default and distinguishes unapplied drafts from applied JSON. The graph and selected dialogue panel open together by default. Project settings
+or a restored layout may open the expanded dialogue panel. Reading and visual
+writing share graph section selection; the map highlights incoming/outgoing routes and retains
 keyboard zoom and pan controls. It draws up to 40 sections and 80 routes; missing,
-ambiguous and undisplayed destinations are omitted with a notice. View choice and
+ambiguous and undisplayed destinations are omitted with a notice. Panel visibility, size and
 zoom survive same-file refresh. Reader history retains 100 visits, shows the latest
 eight, and resets when section labels/order change. No additional parsing or
 reachability analysis runs in the extension. Following a route changes only preview
@@ -201,14 +201,20 @@ facts, with no project code execution. Requests support LSP cancellation.
 
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
-`renameSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
-`moveLine`, `removeLine`, `addChoice`, `editRoute` or `removeRoute`. Section operations identify sections by their authored labels,
+`renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
+`moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`, `editRoute` or `removeRoute`. Section operations identify sections by their authored labels,
 line operations use text IDs, and route operations use zero-based indices
 in `preview.routes`. `addLine` accepts `section`, a `before` text ID,
 optional `speaker` (null for narration) and authored `text`. `writeLine` accepts
 `section`, `id`, `speaker` and `text`. `moveLine` uses `section`, `id` and
 `before`; `removeLine` uses `section` and `id`. Both keep the section's final
-flow-owning utterance in place. The reply returns `documentVersion`,
+flow-owning utterance in place. `duplicateSection` accepts `section` and a
+new `label`; it copies authored metadata and remaps self-routes.
+`duplicateLine` accepts `section` and `id` and inserts a copy before the
+original while retaining the original's flow. Copied text and event/action
+identities are regenerated. `endSection` accepts `section` and replaces
+the final utterance's choices and fallback with a terminal marker.
+The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.

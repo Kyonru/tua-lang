@@ -2,12 +2,13 @@
 
 const { jsonForHtml } = require("../shared/webview");
 const { sectionKey, routeLayoutKey, normalizeLayout, routedDialogueEdge, arrangedGraph } = require("./graph-layout");
-const { graphAuthoringHtml, AUTHORING_STYLES, installGraphAuthoring } = require("./graph-authoring");
+const { AUTHORING_STYLES, installGraphAuthoring } = require("./graph-authoring");
 
 const NODE_WIDTH = 320;
 const HEADER_HEIGHT = 42;
 const EXCERPT_HEIGHT = 36;
 const ROUTE_HEIGHT = 36;
+const INCOMING_GAP = 26;
 const FOOTER_HEIGHT = 28;
 const MAX_EXCERPTS = 3;
 const ROUTE_LABELS = {
@@ -40,7 +41,114 @@ function sectionExcerpts(section) {
     section.wait != null ? "Wait " + section.wait + " seconds" : "No dialogue lines", speaker: "" }];
 }
 
-// Lay out the authored destinations in breadth-first columns. Every section
+// Remove DFS back edges from the ranking constraint, not from the map.
+// Longest-path ranks keep converging acyclic branches advancing toward their
+// shared destination even when one branch has a shortcut to it.
+function dialogueColumns(nodes, edges) {
+  const active = new Set();
+  const visited = new Set();
+  const feedback = new Set();
+  function visit(node) {
+    visited.add(node.index);
+    active.add(node.index);
+    for (const edge of node.outgoing) {
+      if (edge.targetIndex === 0 || active.has(edge.targetIndex)) feedback.add(edge);
+      else if (!visited.has(edge.targetIndex)) visit(nodes[edge.targetIndex]);
+    }
+    active.delete(node.index);
+  }
+  for (const node of nodes) if (!visited.has(node.index)) visit(node);
+  const indegrees = nodes.map(() => 0);
+  for (const edge of edges) if (!feedback.has(edge)) indegrees[edge.targetIndex]++;
+  for (const node of nodes) node.column = 0;
+  const ready = nodes.filter(node => indegrees[node.index] === 0);
+  for (const node of ready) {
+    for (const edge of node.outgoing) {
+      if (feedback.has(edge)) continue;
+      const target = nodes[edge.targetIndex];
+      target.column = Math.max(target.column, node.column + 1);
+      if (--indegrees[target.index] === 0) ready.push(target);
+    }
+  }
+  const columns = [];
+  for (const node of ready) (columns[node.column] ||= []).push(node);
+  return columns;
+}
+
+// Keep authored choice order; only swap neighboring cards when it reduces
+// crossings between adjacent columns.
+function reduceColumnCrossings(columns, nodes, edges) {
+  const adjacent = edges.filter(edge => nodes[edge.targetIndex].column === nodes[edge.section].column + 1);
+  function crossings() {
+    const ranks = new Map(columns.flatMap(column => column.map((node, rank) => [node.index, rank])));
+    let total = 0;
+    for (let i = 0; i < adjacent.length; i++) {
+      const a = adjacent[i];
+      for (let j = i + 1; j < adjacent.length; j++) {
+        const b = adjacent[j];
+        if (nodes[a.section].column !== nodes[b.section].column || a.targetIndex === b.targetIndex) continue;
+        const sourceOrder = ranks.get(a.section) - ranks.get(b.section) || a.number - b.number;
+        const targetOrder = ranks.get(a.targetIndex) - ranks.get(b.targetIndex);
+        if (sourceOrder * targetOrder < 0) total++;
+      }
+    }
+    return total;
+  }
+  let score = crossings();
+  for (let pass = 0; pass < 4 && score; pass++) {
+    let improved = false;
+    for (const column of columns.slice(1)) {
+      for (let index = 1; index < column.length; index++) {
+        [column[index - 1], column[index]] = [column[index], column[index - 1]];
+        const next = crossings();
+        if (next < score) {
+          score = next;
+          improved = true;
+        } else {
+          [column[index - 1], column[index]] = [column[index], column[index - 1]];
+        }
+      }
+    }
+    if (!improved) break;
+  }
+}
+
+// A track represents a vertical part of a connector in the empty space
+// between columns. Reuse tracks only for disjoint vertical ranges, then
+// reduce intersections with the horizontal segments entering that corridor.
+function corridorLanes(tracks) {
+  const lanes = [];
+  for (const track of [...tracks].sort((a, b) => a.low - b.low || a.high - b.high || a.edge.number - b.edge.number)) {
+    let lane = lanes.find(items => items.every(other => track.low - 14 > other.high || track.high + 14 < other.low));
+    if (!lane) lanes.push(lane = []);
+    lane.push(track);
+  }
+  const crosses = (y, track) => y > track.low && y < track.high;
+  const crossingCost = (left, right) => {
+    let total = 0;
+    for (const a of left) for (const b of right) {
+      total += b.ports.filter(port => port.side === "left" && crosses(port.y, a)).length;
+      total += a.ports.filter(port => port.side === "right" && crosses(port.y, b)).length;
+    }
+    return total;
+  };
+  for (let pass = 0; pass < lanes.length; pass++) {
+    let changed = false;
+    for (let i = 1; i < lanes.length; i++) {
+      if (crossingCost(lanes[i], lanes[i - 1]) < crossingCost(lanes[i - 1], lanes[i])) {
+        [lanes[i - 1], lanes[i]] = [lanes[i], lanes[i - 1]];
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  lanes.forEach((lane, index) => {
+    for (const track of lane) for (const field of track.fields) track.edge[field] = index;
+  });
+  return lanes.length;
+}
+
+// Lay out authored destinations in ranked columns. Every section
 // remains visible, including disconnected roots and cycles. Routes that skip
 // columns or return to an earlier one use lanes outside the card area.
 function dialogueGraphLayout(preview) {
@@ -55,7 +163,7 @@ function dialogueGraphLayout(preview) {
   });
   const edges = [];
   let omitted = 0;
-  for (const route of preview.routes) {
+  for (const [routeIndex, route] of preview.routes.entries()) {
     const targets = labels.get(route.target);
     if (!nodes[route.section] || targets?.length !== 1 || !nodes[targets[0]] || edges.length >= 80) {
       omitted++;
@@ -66,7 +174,7 @@ function dialogueGraphLayout(preview) {
     const choice = source.lines?.[route.line]?.choices?.[route.choice];
     const text = authoredText(choice) || ROUTE_LABELS[route.kind] || route.kind;
     const edge = {
-      ...route, targetIndex: target.index, number: edges.length + 1, text,
+      ...route, routeIndex, targetIndex: target.index, number: edges.length + 1, text,
       label: source.label + " → " + route.target + ": " + text,
     };
     source.outgoing.push(edge);
@@ -74,74 +182,91 @@ function dialogueGraphLayout(preview) {
     edges.push(edge);
   }
 
-  const columns = [];
-  for (const root of nodes) {
-    if (root.column !== undefined) continue;
-    root.column = 0;
-    const queue = [root];
-    for (const node of queue) {
-      (columns[node.column] ||= []).push(node);
-      for (const edge of node.outgoing) {
-        const target = nodes[edge.targetIndex];
-        if (target.column !== undefined) continue;
-        target.column = node.column + 1;
-        queue.push(target);
-      }
-    }
-  }
-
-  const bottom = Math.max(20, ...columns.map((column, index) => {
-    // Stagger adjacent columns so their facing endpoints do not share a
-    // horizontal segment when two cards begin at the same height.
-    let y = 20 + index * 9;
-    for (const node of column) {
-      node.y = y;
-      node.bodyHeight = Math.max(node.excerpts.length * EXCERPT_HEIGHT, node.incoming.length * 18 - HEADER_HEIGHT + 16);
-      node.routeOffset = HEADER_HEIGHT + node.bodyHeight;
-      node.height = node.routeOffset + node.outgoing.length * ROUTE_HEIGHT + FOOTER_HEIGHT;
-      node.incoming.forEach((edge, i) => { edge.end = y + 18 + i * 18; });
-      node.outgoing.forEach((edge, i) => { edge.start = y + node.routeOffset + i * ROUTE_HEIGHT + ROUTE_HEIGHT / 2; });
-      y += node.height + 36;
-    }
-    return y;
-  }));
-
-  const corridors = columns.map(() => []);
-  const allocateLane = (column, a, b) => {
-    const low = Math.min(a, b) - 14;
-    const high = Math.max(a, b) + 14;
-    const lanes = corridors[column];
-    let lane = lanes.findIndex(intervals => intervals.every(([start, end]) => high < start || low > end));
-    if (lane < 0) lane = lanes.push([]) - 1;
-    lanes[lane].push([low, high]);
-    return lane;
-  };
-  let outerRoutes = 0;
+  const columns = dialogueColumns(nodes, edges);
+  reduceColumnCrossings(columns, nodes, edges);
+  const forwardSkips = [];
+  const returns = [];
   for (const edge of edges) {
     const source = nodes[edge.section];
     const target = nodes[edge.targetIndex];
     edge.targetSide = target.column > source.column ? "left" : "right";
     edge.sourceColumn = source.column;
     edge.targetColumn = edge.targetSide === "left" ? target.column - 1 : target.column;
-    if (edge.sourceColumn === edge.targetColumn) {
-      edge.sourceLane = edge.targetLane = allocateLane(edge.sourceColumn, edge.start, edge.end);
-    } else {
-      edge.outerY = bottom + 20 + outerRoutes++ * 26;
-      edge.sourceLane = allocateLane(edge.sourceColumn, edge.start, edge.outerY);
-      edge.targetLane = allocateLane(edge.targetColumn, edge.end, edge.outerY);
+    if (edge.sourceColumn !== edge.targetColumn) {
+      (edge.targetSide === "left" ? forwardSkips : returns).push(edge);
     }
   }
+  // Keep long advances above the graph and return routes below it. Put the
+  // shortest spans nearest the cards so nested routes need fewer crossings.
+  const span = edge => Math.abs(edge.sourceColumn - edge.targetColumn);
+  const bySpan = (a, b) => span(a) - span(b) || a.number - b.number;
+  forwardSkips.sort(bySpan);
+  returns.sort(bySpan);
+  const bandGap = 32;
+  const topReserve = forwardSkips.length * bandGap;
+  for (const node of nodes) {
+    node.bodyHeight = Math.max(node.excerpts.length * EXCERPT_HEIGHT, node.incoming.length * INCOMING_GAP - HEADER_HEIGHT + 16);
+    node.routeOffset = HEADER_HEIGHT + node.bodyHeight;
+    node.height = node.routeOffset + node.outgoing.length * ROUTE_HEIGHT + FOOTER_HEIGHT;
+  }
+  const rowGap = 44;
+  const columnHeight = column => column.reduce((total, node) => total + node.height, 0) + Math.max(0, column.length - 1) * rowGap;
+  const bandHeight = Math.max(0, ...columns.map(columnHeight));
+  for (const [index, column] of columns.entries()) {
+    let y = topReserve + 20 + (bandHeight - columnHeight(column)) / 2 + (index % 2) * 9;
+    for (const node of column) {
+      node.y = y;
+      node.outgoing.forEach((edge, i) => { edge.start = y + node.routeOffset + i * ROUTE_HEIGHT + ROUTE_HEIGHT / 2; });
+      y += node.height + rowGap;
+    }
+  }
+  const bottom = Math.max(20, ...nodes.map(node => node.y + node.height)) + 32;
+  // Align incoming pins with their source order, avoiding a shared
+  // horizontal segment with unrelated outputs in the same corridor.
+  const used = columns.map(() => []);
+  for (const edge of edges) used[edge.sourceColumn].push(edge.start);
+  for (const node of nodes) {
+    node.incoming.sort((a, b) => a.start - b.start || a.number - b.number);
+    const offset = (node.routeOffset - (node.incoming.length - 1) * INCOMING_GAP) / 2;
+    node.incoming.forEach((edge, index) => {
+      const ideal = node.y + offset + index * INCOMING_GAP;
+      const corridor = used[edge.targetColumn];
+      const adjusted = [0, 4, -4].find(delta =>
+        ideal + delta > node.y + 8 && ideal + delta < node.y + node.routeOffset - 8 &&
+        corridor.every(y => Math.abs(y - ideal - delta) >= 4));
+      edge.end = ideal + (adjusted ?? 0);
+      corridor.push(edge.end);
+    });
+  }
+  forwardSkips.forEach((edge, index) => { edge.outerY = 20 + (forwardSkips.length - 1 - index) * bandGap; });
+  returns.forEach((edge, index) => { edge.outerY = bottom + index * bandGap; });
+
+  const corridors = columns.map(() => []);
+  function track(edge, column, fields, a, b, ports) {
+    corridors[column].push({ edge, fields, low: Math.min(a, b), high: Math.max(a, b), ports });
+  }
+  for (const edge of edges) {
+    const fromPort = { side: "left", y: edge.start };
+    const toPort = { side: edge.targetSide === "left" ? "right" : "left", y: edge.end };
+    if (edge.outerY === undefined) {
+      track(edge, edge.sourceColumn, ["sourceLane", "targetLane"], edge.start, edge.end, [fromPort, toPort]);
+    } else {
+      track(edge, edge.sourceColumn, ["sourceLane"], edge.start, edge.outerY, [fromPort]);
+      track(edge, edge.targetColumn, ["targetLane"], edge.end, edge.outerY, [toPort]);
+    }
+  }
+  const laneCounts = corridors.map(corridorLanes);
 
   let x = 20;
   const columnRight = columns.map((column, index) => {
     for (const node of column) node.x = x;
     const right = x + NODE_WIDTH;
-    x = right + Math.max(100, 54 + corridors[index].length * 28);
+    x = right + Math.max(112, 68 + laneCounts[index] * 28);
     return right;
   });
   for (const edge of edges) {
-    const sourceX = columnRight[edge.sourceColumn] + 26 + edge.sourceLane * 28;
-    const targetX = columnRight[edge.targetColumn] + 26 + edge.targetLane * 28;
+    const sourceX = columnRight[edge.sourceColumn] + 32 + edge.sourceLane * 28;
+    const targetX = columnRight[edge.targetColumn] + 32 + edge.targetLane * 28;
     const endX = nodes[edge.targetIndex].x + (edge.targetSide === "right" ? NODE_WIDTH : 0);
     edge.x = sourceX;
     edge.y = edge.outerY === undefined ? (edge.start + edge.end) / 2 : edge.start + 12;
@@ -151,7 +276,7 @@ function dialogueGraphLayout(preview) {
     if (edge.outerY !== undefined) edge.path += " V " + edge.outerY + " H " + targetX;
     edge.path += " V " + edge.end + " H " + endX;
   }
-  return { nodes, edges, omitted, width: x, height: bottom + outerRoutes * 26 + 20 };
+  return { nodes, edges, omitted, width: x, height: bottom + returns.length * bandGap + 20 };
 }
 
 function dialogueGraph(preview, link, uri = "", registerSource, speakers = new Map(), savedLayout = []) {
@@ -169,7 +294,8 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     height: node.height,
     data: {
       index: node.index, key: sectionKey(node), label: node.label, source: registerSource(node.range),
-      kind: node.index === 0 ? "Default entry" : node.action ? "Action" : node.wait != null ? "Wait" : "",
+      kind: node.index === 0 ? "Entry" : node.action ? "Action" : node.wait != null ? "Wait" :
+        node.outgoing.some(route => route.kind === "branchTrue") ? "Branch" : node.lines?.at(-1)?.end ? "End" : "",
       excerpts: node.excerpts.map(line => {
         const index = speakers.get(line.speakerId);
         return { ...line, speakerColor: index === undefined ? undefined : index % 4 };
@@ -188,31 +314,33 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     type: "route",
     source: String(edge.section), target: String(edge.targetIndex),
     sourceHandle: "exit", targetHandle: edge.targetSide === "left" ? "entry-left" : "entry",
-    data: { number: edge.number, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
+    data: { number: edge.number, routeIndex: edge.routeIndex, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
   const editableSections = preview.sections.slice(0, 200).map(section => ({
-    label: section.label, limited: section.lines.length > 100, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+    label: section.label, limited: section.lines.length > 100, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
+  const drawableRoutes = new Set(graph.edges.map(edge => edge.routeIndex));
   const editableRoutes = preview.routes.flatMap((route, index) => {
     const count = editableCounts.get(route.section) || 0;
-    if (route.section >= editableSections.length || count >= 200) return [];
+    if (route.section >= editableSections.length || (count >= 200 && !drawableRoutes.has(index))) return [];
     editableCounts.set(route.section, count + 1);
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
-    return [{ index, section: route.section, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text }];
+    return [{ index, section: route.section, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
+      label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
   });
   const externalRoutes = preview.routes.filter(route => route.target.includes("#"));
   const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map" data-section-count="${graph.nodes.length}"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
-      <div class="map-header"><div><div class="map-title">Conversation map</div><div class="map-meta">${graph.nodes.length} sections · ${graph.edges.length} authored routes${graph.edges.length ? " · Drag connectors to adjust" : ""}</div></div><div class="dialogue-zoom" role="group" aria-label="Conversation map zoom"><button id="dialogue-zoom-out" aria-label="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in">+</button><button id="dialogue-zoom-reset">Reset zoom</button><button id="dialogue-zoom-fit">Fit</button><button id="dialogue-locate">Locate section</button><button id="dialogue-reset-route" disabled title="Restore the selected connector to automatic routing">Reset connector</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit graph</button></div></div>
+      <div class="map-header"><div class="map-title">Flow <span class="map-meta">${graph.nodes.length} ${graph.nodes.length === 1 ? "section" : "sections"}</span></div><div class="dialogue-zoom" role="group" aria-label="Conversation map controls"><div class="zoom-controls"><button id="dialogue-zoom-out" aria-label="Zoom out" title="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in" title="Zoom in">+</button></div><button id="dialogue-zoom-reset" title="Reset zoom to 100%" aria-label="Reset zoom">1:1</button><button id="dialogue-zoom-fit" title="Fit all sections">Fit</button><button id="dialogue-locate" title="Locate section" aria-label="Locate section">Locate</button><button id="dialogue-reset-route" disabled title="Restore the selected connector to automatic routing">Reset connector</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit section</button></div></div>
       <div class="graph-workspace">
       <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; drag cards to arrange, drag empty space to pan, Control and wheel or plus and minus keys to zoom">
         <div id="dialogue-graph" class="dialogue-editable"></div>
-      </div>${graphAuthoringHtml()}</div>
+      </div></div>
       ${graph.omitted || preview.sections.length > graph.nodes.length ? '<p class="meta">Map limited to 40 sections and 80 routes. Routes with missing, ambiguous, cross-file or undisplayed destinations are omitted. Open Dialogue Project for the full map.</p>' : ""}
-      ${externalRoutes.length ? `<div class="map-meta">Cross-file connections</div><ul class="dialogue-route-list">${externalRoutes.map(route => `<li>${link(route.target,route.range)} ${route.external?.uri ? `<button data-external="${preview.routes.indexOf(route)}">Open entry</button>` : ""}</li>`).join("")}</ul>` : ""}
-      ${routes ? `<div class="map-meta">Select a route number to find its source link.</div><ol class="dialogue-route-list" aria-label="Map route source links">${routes}</ol>` : '<p>No drawable routes.</p>'}
+      ${externalRoutes.length ? `<details class="map-sources"><summary>Cross-file connections <span class="meta">${externalRoutes.length}</span></summary><ul class="dialogue-route-list">${externalRoutes.map(route => `<li>${link(route.target,route.range)} ${route.external?.uri ? `<button data-external="${preview.routes.indexOf(route)}">Open entry</button>` : ""}</li>`).join("")}</ul></details>` : ""}
+      ${routes ? `<details class="map-sources" id="map-route-sources"><summary>Connection sources <span class="meta">${graph.edges.length}</span></summary><ol class="dialogue-route-list" aria-label="Map route source links">${routes}</ol></details>` : '<div class="map-sources map-empty meta">No drawable routes</div>'}
       </details>`,
     styles: AUTHORING_STYLES + `
       .dialogue-map{margin:24px 0}.dialogue-map>summary{font-weight:600;color:var(--vscode-foreground)}
@@ -221,9 +349,23 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       #dialogue-graph-scroll{height:360px;overflow:hidden;border:1px solid var(--vscode-contrastBorder,var(--vscode-panel-border));touch-action:none}
       #dialogue-graph-scroll:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
       #dialogue-graph{position:relative;width:100%;height:100%}
-      #dialogue-graph .dialogue-route-path{stroke:var(--route-color,var(--vscode-descriptionForeground));stroke-width:1.8}
+      #dialogue-graph .dialogue-route-underlay { fill:none; stroke:var(--dialogue-bg); stroke-width:6; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+      #dialogue-graph .dialogue-route-path{stroke:var(--route-color,var(--vscode-descriptionForeground));stroke-width:2.2;stroke-linejoin:round}
       #dialogue-graph .dialogue-route-path.selected{stroke:var(--route-color,var(--vscode-focusBorder));stroke-width:3}
-      #dialogue-graph .dialogue-route-path.dimmed{opacity:.35}
+      #dialogue-graph .dialogue-route-path.dimmed{opacity:.68}
+      #dialogue-graph .dialogue-route-port { fill:var(--dialogue-bg); stroke:var(--route-color,var(--vscode-descriptionForeground)); stroke-width:1.5; pointer-events:none; }
+      #dialogue-graph .dialogue-route-destination { position:absolute; width:19px; height:19px; padding:0; display:grid; place-items:center;
+        border:1px solid var(--route-color,var(--dialogue-rule)); border-radius:50%; background:var(--dialogue-bg);
+        font-size:9px; font-variant-numeric:tabular-nums; cursor:grab; touch-action:none; }
+      #dialogue-graph .dialogue-route-destination::after { content:""; position:absolute; inset-block:-2px; width:12px; }
+      #dialogue-graph .dialogue-route-destination[data-target-left=true]::after { left:100%; }
+      #dialogue-graph .dialogue-route-destination[data-target-left=false]::after { right:100%; }
+      #dialogue-graph .dialogue-route-destination:hover, #dialogue-graph .dialogue-route-destination:focus-visible {
+        outline:2px solid var(--route-color,var(--dialogue-accent)); outline-offset:1px;
+        background:var(--dialogue-raised); }
+      #dialogue-graph .dialogue-route-destination:active { cursor:grabbing; }
+      #dialogue-graph .dialogue-reconnect-preview { fill:none; stroke:var(--route-color,var(--dialogue-accent)); stroke-width:2.5; stroke-dasharray:6 4; pointer-events:none; }
+      #dialogue-graph .dialogue-reconnect-target .dialogue-node { outline:2px solid var(--dialogue-accent); outline-offset:3px; }
       #dialogue-graph .dialogue-edge{border-color:var(--route-color,var(--vscode-panel-border))}
       #dialogue-graph .dialogue-edge.related{outline:1px solid var(--route-color,var(--vscode-focusBorder));outline-offset:1px}
       .dialogue-node:has([aria-current="true"]){border-color:var(--vscode-focusBorder)}
@@ -273,10 +415,12 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         arranged.edges = arranged.edges.map(edge => {
           const kind = routeKinds.includes(edge.data.kind) ? edge.data.kind : "other";
           const color = "var(--dialogue-route-" + kind + ")";
-          return { ...edge, markerEnd: { ...viewport.arrow, color },
+          return { ...edge, markerEnd: { ...viewport.arrow, color, width: 10, height: 10 },
             data: { ...edge.data, kind, highlighted: isHighlighted(edge), routeSelected: selectedRoute === edge.data.number,
               selectRoute: () => selectConnector(edge.data.number),
               editRoute: routing => { selectConnector(edge.data.number, false); authoring.route(edge.data.routeKey, routing); },
+              targetId: edge.target,
+              reconnect: target => authoring.reconnect(edge.data.routeIndex, target),
             } };
         });
         return arranged;
@@ -299,6 +443,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
             return;
           }
           viewport = window.tuaMountPreviewGraph(graph, {
+            minZoom: 0.01, showGrid: true,
             viewport: state.viewport || { x: 0, y: 0, zoom: Number.isFinite(state.scale) ? state.scale : 1 },
             bounds: { x: 0, y: 0, width: ${graph.width}, height: ${graph.height} },
             onPositionsChange: currentNodes => {
@@ -318,8 +463,9 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         }
         const arranged = displayGraph();
         viewport.update(arranged.nodes, arranged.edges, arranged.bounds);
-        if (firstMount && !state.viewport && Math.min(graph.clientWidth / ${graph.width}, graph.clientHeight / ${graph.height}) >= .65) {
-          viewport.fit();
+        if (firstMount && !state.viewport) {
+          if (arranged.bounds.width <= graph.clientWidth * 1.75 && arranged.bounds.height <= graph.clientHeight * 1.75) viewport.fit();
+          else locate(0.75, true);
         }
         applyHighlights();
         const selected = arranged.edges.find(edge => edge.data.number === selectedRoute);
@@ -351,10 +497,16 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         const selected = edges.find(edge => edge.data.number === selectedRoute);
         if (selected) authoring.route(selected.data.routeKey, null);
       };
-      document.getElementById("dialogue-locate").onclick = () => {
+      function locate(scale, showOutgoing = false) {
         const node = arrange(nodes, edges, layout, false, routeShape).nodes.find(node => node.id === String(current));
-        if (node) viewport?.center(node.position.x + node.width / 2, node.position.y + node.height / 2);
-      };
+        if (!node || !viewport) return;
+        const offset = showOutgoing
+          ? Math.max(0, Math.min(graph.clientWidth / 4, (graph.clientWidth - node.width * scale) / 2 - 20)) / scale
+          : 0;
+        viewport.center(node.position.x + node.width / 2 + offset, node.position.y + node.height / 2, scale);
+      }
+      document.getElementById("dialogue-locate").onclick = () => locate(Math.max(0.85, viewport?.scale() || 0.85));
+      document.addEventListener("dialogue-recenter", () => locate());
       document.addEventListener("dialogue-section-selected", event => {
         current = event.detail;
         authoring.select(current);
@@ -363,6 +515,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         selectedRoute = null;
         render();
       });
+      document.addEventListener("dialogue-layout-changed", () => render());
       function highlight(event) {
         const route = event.target.closest("[data-route]");
         if (!route) return;
@@ -377,7 +530,11 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       details.addEventListener("mouseover", highlight);
       details.addEventListener("click", event => {
         const badge = event.target.closest(".dialogue-edge");
-        if (badge) document.querySelector("#dialogue-route-" + badge.dataset.route + " button")?.focus();
+        if (badge) {
+          const sources = document.getElementById("map-route-sources");
+          if (sources) sources.open = true;
+          document.querySelector("#dialogue-route-" + badge.dataset.route + " button")?.focus();
+        }
       });
     }`,
   };

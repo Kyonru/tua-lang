@@ -33,15 +33,15 @@ async function verifyDialogueGraphEdit(mainPath) {
     // A changed source can replace the webview's execution context. Select
     // Flow in the currently displayed document while waiting for its cards.
     await wait(`(() => {
-      const flow = document.getElementById("view-flow");
-      if (flow && document.getElementById("flow-pane")?.hidden) flow.click();
+      const flow = document.getElementById("flow-pane");
+      if (flow?.hidden) document.getElementById("expand-dialogue")?.click();
       return document.querySelectorAll(".dialogue-node").length >= 2 &&
         document.querySelector(".workspace-header")?.dataset.documentVersion === ${JSON.stringify(String(document.version))};
     })()`, "dialogue graph cards").catch(async error => {
       const details = await evalView(`({ version: document.querySelector(".workspace-header")?.dataset.documentVersion, nodes: document.querySelectorAll(".dialogue-node").length, map: document.getElementById("dialogue-graph")?.textContent })`);
       throw new Error(error.message + ": " + JSON.stringify(details) + "; " + JSON.stringify(webview.browser.errors));
     });
-    await evalView('if (document.getElementById("dialogue-graph-tools").hidden) document.getElementById("graph-toggle-tools").click()');
+    await evalView('if (document.getElementById("dialogue-panel").hidden) document.getElementById("graph-toggle-tools").click()');
   };
   async function proposal(kind, fields) {
     await openTools();
@@ -62,7 +62,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "named graph group");
     assert.equal(document.getText(), source);
     // Exercise a real React Flow pointer drag through the workbench.
-    await click("#graph-toggle-tools");
+    await click("#flow-reader");
     await click("#dialogue-zoom-fit");
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const page = await BrowserSession.connect(targets.find(target => target.type === "page").webSocketDebuggerUrl);
@@ -123,7 +123,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     await vscode.commands.executeCommand("redo");
     await waitFor(() => document.getText() === added, "normal document redo");
     await openTools();
-    await click("#graph-toggle-tools");
+    await click("#flow-reader");
     await click("#dialogue-zoom-fit");
     await wait('document.querySelector(".dialogue-edge") !== null', "connector badge");
     const originalRoute = await evalView('document.querySelector(".dialogue-route-path").getAttribute("d")');
@@ -173,6 +173,58 @@ async function verifyDialogueGraphEdit(mainPath) {
       await click("#dialogue-reset-route");
       await wait(`document.querySelector(".dialogue-route-path")?.getAttribute("d") === ${JSON.stringify(originalRoute)}`, "connector reset restores its route");
       assert.equal(document.getText(), added);
+      // The destination badge is a separate interaction from the numbered
+      // bend controls: it can reconnect an existing authored choice.
+      await evalView('document.querySelector(".dialogue-route-grip[data-bend=source]").dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}))');
+      await wait('!document.getElementById("dialogue-reset-route").disabled', "manual route before reconnect");
+      await evalView('if (!document.getElementById("dialogue-panel").hidden) document.getElementById("flow-reader").click()');
+      await click("#dialogue-zoom-fit");
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const frame = await edgePage.evaluate(`(() => {
+        const frame = [...document.querySelectorAll("iframe")].find(frame => frame.src.startsWith("vscode-webview:") && frame.clientWidth);
+        const box = frame.getBoundingClientRect();
+        return [box.x, box.y];
+      })()`);
+      const centers = await evalView(`(() => {
+        const point = element => {
+          const box = element.getBoundingClientRect();
+          return [box.x + box.width / 2, box.y + box.height / 2];
+        };
+        const destination = document.querySelector(".dialogue-route-destination");
+        const unused = [...document.querySelectorAll(".dialogue-node")].find(node => node.title === "unused");
+        const canvas = document.getElementById("dialogue-graph-scroll").getBoundingClientRect();
+        return [point(destination), point(unused), [canvas.left + 3, canvas.top + 3]];
+      })()`);
+      const from = centers[0].map((value, index) => value + frame[index]);
+      const to = centers[1].map((value, index) => value + frame[index]);
+      const empty = centers[2].map((value, index) => value + frame[index]);
+      const drag = (type, point, pressed) => edgePage.send("Input.dispatchMouseEvent", {
+        type, x: point[0], y: point[1], button: "left", buttons: pressed ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1,
+      });
+      await drag("mouseMoved", from, false);
+      await drag("mousePressed", from, true);
+      await drag("mouseMoved", empty, true);
+      await drag("mouseReleased", empty, false);
+      assert.equal(await evalView('document.getElementById("graph-proposal").hidden'), true, "dropping on canvas cancels reconnect");
+      assert.equal(document.getText(), added);
+      await drag("mouseMoved", from, false);
+      await drag("mousePressed", from, true);
+      await drag("mouseMoved", to, true);
+      await waitFor(() => evalView('document.querySelector(".dialogue-reconnect-target .dialogue-node")?.title === "unused"'), "reconnection drop target highlighted");
+      await drag("mouseReleased", to, false);
+      await wait('!document.getElementById("graph-proposal").hidden', "reconnect destination source proposal");
+      assert.equal(await evalView('document.getElementById("graph-target").value'), "unused");
+      assert.match(await evalView('document.getElementById("graph-after").textContent'), /unused/);
+      assert.equal(document.getText(), added, "destination drag waits for source review");
+      await click("#graph-apply");
+      const reconnected = added.replace("[target:dock]", "[target:unused]");
+      await waitFor(() => document.getText() === reconnected, "destination changed with choice identity and prose preserved");
+      await openTools();
+      await click(".dialogue-edge");
+      assert.equal(await evalView('document.getElementById("dialogue-reset-route").disabled'), true, "redirected route uses automatic routing");
+      await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+      await vscode.commands.executeCommand("undo");
+      await waitFor(() => document.getText() === added, "undo destination reconnect");
     } finally {
       edgePage.dispose();
     }
@@ -238,6 +290,34 @@ async function verifyDialogueGraphEdit(mainPath) {
     await waitFor(() => document.getText().includes("Cast.Guide: A new spoken line."), "undo visual line edit");
     await vscode.commands.executeCommand("undo");
     await waitFor(() => document.getText() === beforeWriting, "undo visual insertion");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await click("#writing-duplicate-section");
+    await set("#graph-label", "start_copy");
+    await click("#graph-propose");
+    await wait('!document.getElementById("graph-proposal").hidden', "duplicate section proposal");
+    assert.match(await evalView('document.getElementById("graph-after").textContent'), /\[start_copy\]/);
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("[start_copy]"), "duplicate section applied");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await click('.writing-line button[aria-label^="Duplicate authored line"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "duplicate line proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().split("[unused]")[0].match(/Cast\.Guide: Hello\./g)?.length === 2, "duplicate line applied");
+    await openTools();
+    await click('[data-graph-tab="write"]');
+    await click('.writing-line button[aria-label="Remove outgoing choices and end after this line"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "ending edit proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().split("[unused]")[0].includes("Hello. (end)"), "ending edit applied");
+    await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (let index = 0; index < 3; index++) {
+      await vscode.commands.executeCommand("undo");
+    }
+    await waitFor(() => document.getText() === beforeWriting, "undo section duplication, line duplication and ending");
     await openTools();
     if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
       fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });

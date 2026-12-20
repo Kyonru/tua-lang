@@ -298,20 +298,35 @@ async function run() {
       ],
     };
     mapDialogue.sections[1].lines.push({ speaker: "Guide", text: "The road forks here.", range: dialogueRange });
+    const focusDialogue = () => evaluate(`(() => {
+      if (document.getElementById("dialogue-panel").hidden) document.getElementById("flow-reader").click();
+      if (!document.getElementById("flow-pane").hidden) document.getElementById("expand-dialogue").click();
+      document.querySelector('[data-graph-tab="read"]').click();
+    })()`);
+    const graphOnly = () => evaluate(`(() => {
+      if (!document.getElementById("dialogue-panel").hidden) document.getElementById("flow-reader").click();
+      document.querySelector(".dialogue-map").scrollIntoView();
+    })()`);
     const writingDialogue = { sections: [{ label: "start", range: dialogueRange, lines: [{ id: "welcome", text: "Welcome.", end: true, range: dialogueRange }] }], routes: [], authoringSpeakers: [{ id: "Cast.Guide", name: "Mara" }] };
     await load(dialoguePreviewHtml(panel.webview, "file:///writing.tdialogue", writingDialogue), "Dialogue Preview");
-    await evaluate("document.getElementById('graph-toggle-tools').click()");
+    assert.equal(await evaluate("!document.getElementById('flow-pane').hidden && !document.getElementById('dialogue-panel').hidden"), true, "new dialogue opens with graph and dialogue together");
+    await evaluate("document.querySelector('[data-edit-line=welcome]').click()");
     assert.equal(await evaluate("document.querySelector('[data-graph-tab=write]').getAttribute('aria-pressed')"), "true");
+    assert.equal(await evaluate("document.activeElement === document.querySelector('.writing-line textarea')"), true, "edit action focuses the same line");
+    await evaluate("document.getElementById('expand-dialogue').click()");
+    assert.equal(await evaluate("document.getElementById('flow-pane').hidden"), true, "dialogue can expand");
+    await evaluate("document.getElementById('expand-dialogue').click()");
+    assert.equal(await evaluate("!document.getElementById('flow-pane').hidden"), true, "restore split keeps authoring open");
     assert.ok(await evaluate("document.querySelector('.writing-line textarea').value.length > 0"));
     await evaluate(`(() => { const input = document.querySelector(".writing-line textarea"); input.value = "New visual draft"; input.dispatchEvent(new Event("input")); document.querySelector(".writing-save").click(); })()`);
     await waitFor(() => messages.some(message => message.command === "dialogueGraphPropose" && message.edit.kind === "writeLine" && message.edit.text === "New visual draft"), "visual line edit request");
     await panel.webview.postMessage({ type: "dialogueGraphProposal", id: 123, before: "Old", after: "New visual draft" });
     await waitFor(() => evaluate("!document.getElementById('graph-proposal').hidden"), "visual writing edit review");
     await screenshot("dialogue-visual-writing");
-    await evaluate("document.getElementById('graph-cancel').click(); document.querySelector('.writing-row-actions button:nth-child(2)').click(); document.getElementById('graph-toggle-tools').click()");
+    await evaluate("document.getElementById('graph-cancel').click(); document.querySelector('.writing-row-actions button:nth-child(2)').click(); document.getElementById('flow-reader').click()");
     await load(dialoguePreviewHtml(panel.webview, "file:///map.tdialogue", mapDialogue), "Dialogue Preview");
-    assert.equal(await evaluate("document.getElementById('view-flow').getAttribute('aria-pressed')"), "true", "new dialogue opens in Flow");
-    await evaluate("document.getElementById('view-read').click()");
+    assert.equal(await evaluate("!document.getElementById('flow-pane').hidden && !document.getElementById('dialogue-panel').hidden"), true, "new dialogue opens with graph and reader");
+    await focusDialogue();
     assert.equal(await evaluate("document.querySelector('[data-section=\"0\"]').hidden"), false);
     await evaluate("document.querySelector('main [data-follow=\"1\"]').click()");
     assert.equal(await evaluate("document.querySelector('[data-section=\"1\"]').hidden"), false);
@@ -323,8 +338,10 @@ async function run() {
     await evaluate("document.getElementById('reader-restart').click()");
     assert.equal(await evaluate("document.getElementById('reader-back').disabled"), true);
 
-    await evaluate("document.getElementById('view-flow').click(); document.querySelector('.dialogue-map').scrollIntoView()");
+    await graphOnly();
     await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 4 && document.querySelectorAll('#dialogue-graph .react-flow__edge-path').length === 4"), "React Flow dialogue nodes and routes");
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.dialogue-route-destination')].map(el => el.textContent).sort()"), ["1", "2", "3", "4"], "each automatic route repeats its number at the destination");
+
     assert.equal(await evaluate("[...document.querySelectorAll('.dialogue-node .node-excerpt')].some(node => node.textContent.includes('Guide · The road forks here.'))"), true, "map cards preview authored speaker text");
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.section-picker')).display !== 'none'"), true, "flow retains direct section navigation");
     await evaluate("document.getElementById('dialogue-zoom-reset').click()");
@@ -365,9 +382,49 @@ async function run() {
     await evaluate("document.getElementById('dialogue-zoom-fit').click(); document.querySelector('.dialogue-map').scrollIntoView()");
     await screenshot("dialogue-conversation-map-narrow");
     await workbench.send("Emulation.clearDeviceMetricsOverride");
+    const organizedSections = ["arrival", "guide", "market", "dock", "collect", "listen", "wait", "departure"].map(label => ({
+      label, range: dialogueRange, lines: [{ id: label, text: label === "arrival" ? "Which way should we go?" : "Continue through " + label + ".", speaker: "Guide", range: dialogueRange, choices: [] }],
+    }));
+    const organizedRoutes = [];
+    for (const [from, target] of [[0, "guide"], [0, "market"], [0, "dock"], [1, "collect"], [1, "listen"], [1, "wait"], [2, "wait"], [3, "listen"], [4, "departure"], [5, "departure"], [6, "departure"], [0, "departure"], [7, "arrival"]]) {
+      const choices = organizedSections[from].lines[0].choices;
+      organizedRoutes.push({ section: from, line: 0, choice: choices.length, target, kind: "choice", range: dialogueRange });
+      choices.push({ id: organizedSections[from].label + "." + target, text: "Go to " + target });
+    }
+    const organizedDialogue = { sections: organizedSections, routes: organizedRoutes };
+    await load(dialoguePreviewHtml(panel.webview, "file:///organized.tdialogue", organizedDialogue), "Dialogue Preview");
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 8 && document.querySelectorAll('.dialogue-route-path').length === 13"), "ranked branching dialogue");
+    await evaluate("document.getElementById('dialogue-zoom-fit').click(); document.querySelector('.map-header').scrollIntoView({block:'start'})");
+    await screenshot("dialogue-organized-connectors");
+    await evaluate("document.getElementById('graph-toggle-tools').click()");
+    assert.equal(await evaluate("document.querySelectorAll('.writing-route').length"), 4, "writing view shows outgoing choices");
+    await evaluate("document.querySelector('.writing-route').click()");
+    assert.equal(await evaluate("document.getElementById('graph-operation').value"), "editRoute");
+    assert.equal(await evaluate("document.getElementById('graph-target').value"), "guide", "choice opens its existing route editor");
+    const longDialogue = {
+      sections: Array.from({ length: 24 }, (_, index) => ({
+        label: "section_" + index, range: dialogueRange,
+        wait: index < 23 ? 1 : undefined,
+        lines: index < 23 ? [] : [{ text: "Farewell", end: true, range: dialogueRange }],
+      })),
+      routes: Array.from({ length: 23 }, (_, index) => ({
+        section: index, target: "section_" + (index + 1), kind: "wait", range: dialogueRange,
+      })),
+    };
+    await load(dialoguePreviewHtml(panel.webview, "file:///long.tdialogue", longDialogue), "Dialogue Preview");
+    await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 24 && document.getElementById('dialogue-zoom-level').textContent === '75%'"), "large conversation opens at readable zoom");
+    await evaluate("document.getElementById('dialogue-zoom-fit').click()");
+    await waitFor(() => evaluate(`(() => {
+      const map = document.getElementById("dialogue-graph-scroll").getBoundingClientRect();
+      return [...document.querySelectorAll(".dialogue-node")].every(node => {
+        const card = node.getBoundingClientRect();
+        return card.left >= map.left - 1 && card.right <= map.right + 1 &&
+          card.top >= map.top - 1 && card.bottom <= map.bottom + 1;
+      });
+    })()`), "fit includes every section even below 25% zoom");
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", dialogue), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelector('.dialogue-map').open"), true, "another dialogue opens in Flow");
-    await evaluate("document.getElementById('view-read').click()");
+    await focusDialogue();
     assert.equal(await evaluate("document.querySelector('.speech').textContent.includes('%{name}')"), true);
     await evaluate("document.querySelector('main [data-source]').focus()");
     assert.equal(await evaluate("document.activeElement.classList.contains('source')"), true);
@@ -437,7 +494,7 @@ async function run() {
       mara: "assets/portraits/mara.png", "mara.happy": "assets/portraits/mara.happy.png",
     });
     await load(dialoguePreviewHtml(panel.webview, "file:///harbor.tdialogue", readingDialogue), "Dialogue Preview");
-    await evaluate("document.getElementById('view-read').click()");
+    await focusDialogue();
     await waitFor(() => evaluate("Array.from(document.querySelectorAll('img.portrait')).every(image => image.complete && image.naturalWidth > 0)"), "decoded dialogue portraits");
     assert.equal(await evaluate("document.querySelectorAll('img.portrait').length"), 3);
     assert.equal(await evaluate("document.querySelector('.speech strong .rich-underline').textContent"), "dawn");
@@ -477,7 +534,7 @@ async function run() {
     await evaluate("(() => { const filter = document.getElementById('section-filter'); filter.value = ''; filter.dispatchEvent(new Event('input')); })()");
     assert.equal(await evaluate("document.querySelectorAll('.section-item:not([hidden])').length"), 3);
     await evaluate("document.getElementById('reader-back').click()");
-    await evaluate("document.getElementById('view-flow').click()");
+    await graphOnly();
     await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node .node-excerpt').length === 5"), "rich dialogue map cards");
     assert.equal(await evaluate("document.querySelectorAll('.dialogue-node .node-route').length"), 3, "each drawable authored route has a card row");
     assert.match(await evaluate("document.querySelector('.dialogue-node .node-route').textContent"), /Tell me about the northern route/);
@@ -492,6 +549,29 @@ async function run() {
     await evaluate("document.getElementById('flow-reader').click()");
     assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true");
     assert.equal(await evaluate("getComputedStyle(document.getElementById('conversation-reader')).display !== 'none'"), true);
+    const initialWidth = await evaluate("vscode.getState().dialogueReader.panelWidth");
+    await evaluate("document.getElementById('dialogue-splitter').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowLeft', bubbles:true}))");
+    assert.equal(await evaluate("vscode.getState().dialogueReader.panelWidth"), initialWidth + 3, "resize changes persisted panel width");
+    if (await evaluate("!document.getElementById('dialogue-splitter').hidden")) {
+      const origin = await workbench.evaluate(`(() => {
+        const frame = [...document.querySelectorAll("iframe")].find(frame => frame.src.startsWith("vscode-webview:") && frame.clientWidth);
+        const box = frame.getBoundingClientRect();
+        return [box.x, box.y];
+      })()`);
+      const point = await evaluate(`(() => {
+        const box = document.getElementById("dialogue-splitter").getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      })()`);
+      const [x, y] = [origin[0] + point[0], origin[1] + point[1]];
+      await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await workbench.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+      await workbench.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x - 38, y, button: "left", buttons: 1 });
+      await workbench.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: x - 38, y, button: "left", buttons: 0, clickCount: 1 });
+      await waitFor(async () => await evaluate("vscode.getState().dialogueReader.panelWidth") > initialWidth + 3, "pointer drag resizes the dialogue panel");
+    }
+    const resizedWidth = await evaluate("vscode.getState().dialogueReader.panelWidth");
+
+
     await waitFor(() => evaluate("(() => { const map = document.getElementById('dialogue-graph-scroll').getBoundingClientRect(); const selected = document.querySelector('.dialogue-node[data-active=true]').getBoundingClientRect(); return Math.abs((selected.left + selected.right - map.left - map.right) / 2) < 3; })()"), "locate section after opening reader").catch(async error => {
       const geometry = await evaluate(`(() => { const map = document.getElementById("dialogue-graph-scroll"); const selected = document.querySelector(".dialogue-node[data-active=true]"); return { map: map.getBoundingClientRect().toJSON(), selected: selected.getBoundingClientRect().toJSON(), viewport: vscode.getState().dialogueMap.viewport, graphWidth: document.getElementById("dialogue-graph").clientWidth }; })()`);
       throw new Error(error.message + ": " + JSON.stringify(geometry));
@@ -500,8 +580,9 @@ async function run() {
     await load(dialoguePreviewHtml(panel.webview, "file:///harbor.tdialogue", readingDialogue), "Dialogue Preview");
     await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node').length === 3"), "flow card refresh");
     assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true", "reader visibility survives refresh");
+    assert.equal(await evaluate("vscode.getState().dialogueReader.panelWidth"), resizedWidth, "panel size survives refresh");
     await evaluate("document.getElementById('reader-back').click()");
-    await evaluate("document.getElementById('view-read').click()");
+    await focusDialogue();
     for (const [theme, className] of [["Light Modern", "vscode-light"], ["Default High Contrast", "vscode-high-contrast"], ["Default High Contrast Light", "vscode-high-contrast-light"]]) {
       await vscode.workspace.getConfiguration("workbench").update("colorTheme", theme, vscode.ConfigurationTarget.Global);
       await waitFor(() => evaluate(`document.body.classList.contains(${JSON.stringify(className)})`), "dialogue theme update");
@@ -522,7 +603,8 @@ async function run() {
     const largeDialogue = { sections: Array(201).fill(dialogue.sections[0]), routes: [] };
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", largeDialogue), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelectorAll('.conversation-section').length"), 200);
-    await evaluate("document.getElementById('view-flow').click(); const picker = document.getElementById('section-picker'); picker.value = '40'; picker.dispatchEvent(new Event('change'))");
+    await graphOnly();
+    await evaluate("const picker = document.getElementById('section-picker'); picker.value = '40'; picker.dispatchEvent(new Event('change'))");
     assert.equal(await evaluate("document.getElementById('flow-reader').getAttribute('aria-pressed')"), "true", "sections beyond the map limit remain readable");
 
     const badPortrait = { sections: [{ label: "broken-image", range: dialogueRange, lines: [{

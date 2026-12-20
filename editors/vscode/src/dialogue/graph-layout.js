@@ -101,10 +101,14 @@ function arrangedGraph(nodes, originalEdges, layout, dragged = false, routeShape
       const forward = target.position.x > sx + 52;
       const tx = target.position.x + (forward ? 0 : target.width);
       const ty = target.position.y + edge.data.targetOffset;
-      const lane = 18 + (edge.data.number % 7) * 7;
-      const cx = sx + lane;
-      const endX = tx + (forward ? -lane : lane);
-      const middleY = forward ? (sy + ty) / 2 : bounds.bottom + 24 + edge.data.number * 5;
+      const original = edge.data.geometry;
+      const sourceLane = Math.max(18, original.sourceX - original.sx);
+      const targetLane = Math.max(18, Math.abs(original.targetX - original.tx));
+      const cx = sx + sourceLane;
+      const endX = tx + (forward ? -targetLane : targetLane);
+      const topRoute = original.middleY < Math.min(original.sy, original.ty);
+      const middleY = forward ? (topRoute ? bounds.y - 24 - edge.data.number * 12 : (sy + ty) / 2)
+        : bounds.bottom + 24 + edge.data.number * 12;
       geometry = { sx, sy, tx, ty, targetLeft: forward, sourceX: cx, targetX: endX, middleY };
       targetHandle = forward ? "entry-left" : "entry";
     }

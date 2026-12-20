@@ -11,7 +11,7 @@ const { createVisiblePreviewRefresh } = require("../shared/visible-preview-refre
 const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 
 const { dialoguePreviewHtml, DEFAULT_MOCK } = require("./presentation");
-const { normalizeLayout } = require("./graph-layout");
+const { normalizeLayout, routeLayoutKey } = require("./graph-layout");
 
 function changedSource(document, edits) {
   const changes = edits.map(edit => {
@@ -30,6 +30,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let sequence = 0;
   let renderedVersion;
   let renderedModel;
+  let renderedRoutes = [];
   let externalRoutes = [];
   let projectEntriesAvailable = false;
   let watcher;
@@ -70,7 +71,9 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (serial !== proposalSerial || current !== document || current.version !== version || renderedVersion !== version) return;
       if (response?.documentVersion !== version || typeof response.proposedText !== "string" || !Array.isArray(response.edits)) throw new Error("The compiler returned an invalid graph proposal.");
       if (response.proposedText === before) return postProposal({ error: "The source is already up to date." });
-      graphProposal = { id: serial, document: current, version, before, after: response.proposedText, edits: response.edits, edit };
+      const route = edit.kind === "editRoute" ? renderedRoutes[edit.route] : undefined;
+      const resetRouteKey = route && route.target !== edit.target ? route.key : undefined;
+      graphProposal = { id: serial, document: current, version, before, after: response.proposedText, edits: response.edits, edit, resetRouteKey };
       await postProposal({ id: serial, ...changedSource(current, response.edits) });
     } catch (error) {
       if (serial === proposalSerial && current === document) await postProposal({ error: String(error.message || error) });
@@ -104,6 +107,9 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
       if (proposal.document !== document) return;
       await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: proposal.edit });
+      if (proposal.resetRouteKey && graphLayout.some(row => row.key === proposal.resetRouteKey)) {
+        await saveLayout(graphLayout.filter(row => row.key !== proposal.resetRouteKey));
+      }
       if (Array.isArray(checked.layoutChanges) && checked.layoutChanges.length) {
         const aliases = new Map(checked.layoutChanges.map(change => [change.before, change.after]));
         const migrated = graphLayout.filter(row => aliases.has(row.key)).map(row => ({ ...row, key: aliases.get(row.key) }));
@@ -191,6 +197,10 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
       }
       renderedVersion = response.documentVersion;
+      renderedRoutes = response.preview.routes.map(route => {
+        const section = response.preview.sections[route.section];
+        return { target: route.target, key: section && routeLayoutKey(section, route) };
+      });
       externalRoutes = response.preview.routes.map(route => route.external);
       projectEntriesAvailable = !!response.preview.documentId && Array.isArray(response.preview.projectEntries);
       onPreview?.(requestedDocument, response);

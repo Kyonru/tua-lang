@@ -228,10 +228,20 @@ diffs available and multi-file or destructive operations explicitly reviewed.
 
 ### A7 — Visual writing and dialogue creation
 
+The unified workspace places the graph alongside a resizable section panel
+with Read, Write and flow-edit controls. The panel can expand or collapse.
+Native verification covers pointer and keyboard resizing, layout persistence,
+line editing from the screenplay, narrow panes, graph editing, source navigation
+and the project opening-layout preference.
+
 Initial implementation: the Flow **Write** tab edits authored lines and speakers,
 inserts lines, moves and removes non-final lines, retains drafts, and exposes
 section operations. New dialogue creation reuses saved Dialogue Setup settings.
-Additional duplication, rich-text toolbar and ending edits are pending.
+Section and line duplication use fresh text and event/action identities,
+preserve authored metadata, and retain the original section's flow when
+duplicating a line. **End here…** converts a choice-ending section to a
+terminal section with reviewed source edits. The rich-text toolbar in Write
+and direct creation replay are still pending.
 Manual connector routing is available in Flow, with draggable segments,
 independent bend adjustment, keyboard controls and per-connection reset.
 
@@ -244,6 +254,12 @@ edits. Dialogue-specific protocol tests also cover unused character discovery,
 invalid imported speakers and migrated graph layout identities. Direct
 creation dialogs still need an end-to-end native replay.
 
+Duplication and ending edits were verified with 825 core library tests
+(9 ignored), 663 LSP library tests, 31 dialogue extension unit tests, and
+the native VSCodium graph suite. The native test applies section duplication,
+line duplication and the ending edit, then undoes all three to recover the
+original source. Core regressions cover CRLF, Unicode, rich markup, event and
+action identities, condition metadata and self-routes.
 
 - [ ] From Flow, create a dialogue using the existing Dialogue Setup starter
   and project defaults, choose its name and destination, and open its map.
@@ -264,6 +280,12 @@ empty project without typing directives. The same file remains editable in
 the text editor, and source and visual operations share undo/redo.
 
 ### A8 — Choices and flow construction
+
+Destination badges support dragging an existing route to another section
+card, with a temporary wire, target highlighting and a validated source
+proposal. Clicking the badge opens the existing connection editor, including
+the destination picker. Reconnection retains the authored choice identity and
+metadata and resets the changed route's manual layout.
 
 - [ ] Add, edit, duplicate, reorder and remove choice rows under their owning
   utterances. Select existing destinations or create a connected section

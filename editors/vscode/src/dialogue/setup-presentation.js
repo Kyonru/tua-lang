@@ -406,7 +406,7 @@ function dialogueSetupHtml(webview) {
             <section id="preview" class="settings-section">
               <div class="section-heading"><h2>Preview and export</h2></div>
               <div class="grid">
-                <label>${title("Initial preview view")}<select data-field="dialogue.preview_view"><option value="flow">Flow</option><option value="read">Read</option></select><small>Opening view for a new dialogue preview.</small></label>
+                <label>${title("Initial dialogue layout")}<select data-field="dialogue.preview_view"><option value="flow">Graph and dialogue</option><option value="read">Expanded dialogue</option></select><small>Opening layout for a new dialogue preview.</small></label>
                 ${field("Export directory", "dialogue.export_directory", "Relative to the project root.")}
               </div>
               <div class="actions section-actions">${button("Export saved dialogue JSON…", "export")}${button("Editor preview settings", "previewSettings")}</div>

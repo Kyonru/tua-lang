@@ -1,31 +1,36 @@
 "use strict";
 
-function graphAuthoringHtml() {
-  return `<section id="dialogue-graph-tools" class="graph-tools" hidden aria-label="Graph editing tools">
-    <div class="graph-tool-header"><strong>Section editor</strong><button id="graph-back-to-map" type="button">Back to map</button></div>
-    <div class="graph-tool-selection">Selected section <strong id="graph-selected"></strong></div>
-    <div class="graph-tool-tabs" role="group" aria-label="Graph editing section">
-      <button type="button" data-graph-tab="write" aria-pressed="true">Write</button>
-      <button type="button" data-graph-tab="source" aria-pressed="false">Source</button>
+function graphAuthoringHtml(readerHtml, outlineHtml) {
+  return `<section id="dialogue-graph-tools" class="graph-tools" aria-label="Dialogue section">
+    <div class="dialogue-panel-chrome">
+    <div class="graph-tool-header"><strong id="graph-panel-title">Dialogue</strong><strong id="graph-selected" hidden></strong><div class="dialogue-panel-actions"><button id="graph-back-to-map" type="button">Map</button><button id="expand-dialogue" type="button" aria-pressed="false">Expand</button><button id="close-dialogue" type="button" aria-label="Collapse dialogue panel" title="Collapse dialogue panel">×</button></div></div>
+    <div class="graph-tool-tabs" role="group" aria-label="Dialogue section tools">
+      <button type="button" data-graph-tab="read" aria-pressed="true">Read</button>
+      <button type="button" data-graph-tab="write" aria-pressed="false">Write</button>
+      <button type="button" data-graph-tab="source" aria-pressed="false">Flow edits</button>
       <button type="button" data-graph-tab="layout" aria-pressed="false">Layout</button>
       <button type="button" data-graph-tab="character" aria-pressed="false">Character</button>
     </div>
-    <div class="graph-tool-section" id="graph-write-panel">
-      <div class="writing-section-actions"><button id="writing-new-section" type="button">+ Section</button><button id="writing-rename-section" type="button">Rename</button><button id="writing-remove-section" type="button">Remove…</button></div>
+    </div>
+    ${outlineHtml}
+    <div id="graph-read-panel"><main id="conversation-reader">${readerHtml}</main></div>
+    <div class="graph-tool-section" id="graph-write-panel" hidden>
+      <div class="writing-section-actions"><button id="writing-new-line" type="button">+ Line</button><div><button id="writing-new-section" type="button">+ Section</button><button id="writing-rename-section" type="button">Rename</button><button id="writing-duplicate-section" type="button">Duplicate…</button><button id="writing-remove-section" type="button">Remove…</button></div></div>
       <div id="writing-lines" class="writing-lines"></div>
       <p id="writing-empty" class="meta" hidden>This section controls flow. Open its source to edit the step.</p>
       <p id="writing-limit" class="meta" hidden>Showing the first 100 lines. Open source to edit the full section.</p>
+      <div id="writing-routes-section" class="writing-routes-section" hidden><div class="writing-routes-heading"><strong id="writing-routes-title">Choices</strong><button id="writing-add-choice" type="button">+ Choice</button></div><div id="writing-routes"></div></div>
       <div id="writing-add" class="writing-add">
+        <strong>New line</strong>
         <label>Speaker <select id="writing-speaker"></select></label>
-        <label>New line <textarea id="writing-text" rows="2" placeholder="Write a line of dialogue"></textarea></label>
-        <label>Insert before <select id="writing-before"></select></label>
-        <button id="writing-insert" type="button">Add line</button>
+        <textarea id="writing-text" rows="2" aria-label="New line" placeholder="Write a line of dialogue…"></textarea>
+        <div class="writing-insert-actions"><label>Insert before <select id="writing-before"></select></label><button id="writing-insert" type="button">Add line</button></div>
       </div>
     </div>
     <div class="graph-tool-section" id="graph-source-panel" hidden>
       <label>Action <select id="graph-operation">
         <option value="addSection">New section</option><option value="renameSection">Rename section</option>
-        <option value="editLine">Edit line</option><option value="removeSection">Remove section</option>
+        <option value="duplicateSection">Duplicate section</option><option value="editLine">Edit line</option><option value="removeSection">Remove section</option>
         <option value="addChoice">Add choice connection</option><option value="editRoute">Edit connection</option>
         <option value="removeRoute">Remove connection</option>
       </select></label>
@@ -66,54 +71,109 @@ function graphAuthoringHtml() {
 }
 
 const AUTHORING_STYLES = `
-.graph-tools { border: 1px solid var(--dialogue-rule); border-radius: 8px; margin: 10px 0; padding: 10px; background: var(--dialogue-paper); }
-.graph-tool-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
-.graph-tool-header button { font-size: 11px; padding: 3px 7px; }
-.graph-tool-selection { color: var(--dialogue-muted); font-size: 12px; margin: 8px 0; }
-.graph-tool-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 12px; }
-.graph-tool-tabs button { flex: 1; padding: 4px 7px; }
-.graph-tool-tabs button[aria-pressed=true], #graph-toggle-tools[aria-expanded=true] { border-color: var(--dialogue-accent); background: var(--dialogue-raised); }
+.graph-tools { min-width: 0; padding: 0 0 16px; background: var(--dialogue-bg); }
+.dialogue-panel-chrome { position: sticky; top: 0; z-index: 2; background: var(--dialogue-bg); }
+.graph-tool-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px 8px; }
+.graph-tool-header strong { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.graph-tool-header button { font-size: 11px; padding: 4px 7px; background: transparent; }
+.dialogue-panel-actions { display: flex; gap: 2px; align-items: center; }
+#close-dialogue { font-size: 17px; line-height: 1; min-width: 26px; }
+#graph-read-panel main { padding: 18px 16px 24px; overflow: visible; }
+.graph-tools > .section-list { margin: 12px 16px 0; }
+.graph-tool-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--dialogue-rule); }
+.graph-tool-tabs button { flex: 1 0 auto; padding: 8px 6px; white-space: nowrap; background: transparent; border-color: transparent; border-radius: 4px 4px 0 0; color: var(--dialogue-muted); font-weight: 500; }
+.graph-tool-tabs button[aria-pressed=true] { color: var(--dialogue-text); font-weight: 650; box-shadow: inset 0 -2px var(--dialogue-accent); }
+.graph-tool-tabs button:hover:not(:disabled) { color: var(--dialogue-text); background: var(--dialogue-paper); border-color: transparent; }
+#graph-toggle-tools[aria-expanded=true] { color: var(--dialogue-link); background: var(--dialogue-raised); }
 .graph-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .graph-tool-actions button { flex: 1; }
-.graph-tool-section { min-width: 0; display: grid; align-content: start; gap: 8px; }
+.graph-tool-section { min-width: 0; display: grid; align-content: start; gap: 12px; padding: 14px 16px; }
 .graph-tool-section h3, #graph-proposal h3 { font-size: 13px; margin: 0; }
-#graph-selected { color: var(--dialogue-link); overflow-wrap: anywhere; }
 .graph-character-tools { display: grid; gap: 8px; }
-.graph-tool-section label { display: grid; gap: 3px; font-size: 12px; min-width: 0; }
-.graph-tool-section input, .graph-tool-section select, .graph-tool-section textarea { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border,var(--dialogue-rule)); border-radius: 4px; min-width: 0; padding: 5px; width: 100%; }
+.graph-tool-section label { display: grid; gap: 4px; font-size: 12px; min-width: 0; color: var(--dialogue-muted); }
+.graph-tool-section input, .graph-tool-section select, .graph-tool-section textarea {
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border,var(--dialogue-rule)); border-radius: 4px;
+  min-width: 0; padding: 6px 8px; width: 100%; max-width: none; margin: 0;
+}
 .graph-tool-section input[type=color] { min-height: 32px; padding: 3px; }
 .graph-tool-section p { margin: 0; }
-.writing-section-actions, .writing-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.writing-section-actions { margin-bottom: 4px; }
-.writing-lines { display: grid; gap: 8px; }
-.writing-line, .writing-add { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--dialogue-rule); border-radius: 5px; min-width: 0; }
-.writing-line-heading { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+#graph-propose, #graph-apply-character-color { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.writing-section-actions, .writing-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.writing-section-actions { justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-section-actions > div { display: flex; flex-wrap: wrap; gap: 2px; }
+.writing-section-actions button { background: transparent; padding: 4px 7px; font-size: 12px; }
+#writing-new-line:not(:disabled) { background: var(--dialogue-raised); font-weight: 600; }
+#writing-new-line:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground,var(--dialogue-raised)); }
+.writing-lines { display: grid; gap: 0; }
+.writing-line { display: grid; grid-template-columns: 28px minmax(0,1fr); gap: 6px 10px; padding: 11px 0; border-bottom: 1px solid var(--dialogue-rule); min-width: 0; }
+.writing-line:first-child { padding-top: 2px; }
+.writing-avatar {
+  grid-column: 1; grid-row: 1; align-self: center; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 6px; background: color-mix(in srgb, var(--dialogue-bg) 80%, var(--speaker-accent,var(--dialogue-muted)));
+  color: color-mix(in srgb, var(--dialogue-text) 52%, var(--speaker-accent,var(--dialogue-muted)));
+  font-size: 11px; font-weight: 650;
+}
+.narration-avatar { background: var(--dialogue-paper); color: var(--dialogue-muted); }
+.writing-line-heading { grid-column: 2; display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: 8px; }
 .writing-line-heading label { flex: 1; }
-.writing-line-heading small { color: var(--dialogue-muted); font-size: 11px; }
-.writing-line textarea, .writing-add textarea { font: inherit; line-height: 1.5; resize: vertical; min-height: 48px; }
-.writing-row-actions button { padding: 3px 7px; font-size: 11px; }
-.writing-row-actions button:first-child { margin-right: auto; }
-.writing-add { background: var(--dialogue-raised); }
-.writing-add #writing-insert, .writing-row-actions .writing-save { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.writing-conflict { font-size: 11px; color: var(--vscode-editorWarning-foreground,var(--dialogue-muted)); }
-
-.graph-organization { display: grid; grid-template-columns: 1fr 90px; gap: 6px; }
-#graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
-#graph-proposal { margin-top: 10px; border-top: 1px solid var(--dialogue-rule); padding-top: 10px; }
-.graph-proposal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.graph-proposal-grid > div { min-width: 0; }
-.graph-proposal-grid pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: 4px 0; background: var(--vscode-textCodeBlock-background); padding: 8px; }
+.writing-line-heading select {
+  background: transparent; border-color: transparent; padding: 4px 5px; font-weight: 600; font-size: 13px;
+}
+.writing-line-heading select:hover, .writing-line-heading select:focus-visible { background: var(--vscode-input-background); border-color: var(--dialogue-rule); }
+.writing-line-heading small { margin: 0; color: var(--dialogue-muted); font-size: 11px; white-space: nowrap; }
+.writing-line textarea, .writing-add textarea {
+  font: 13px/1.55 var(--vscode-font-family); field-sizing: content; resize: vertical; min-height: 54px; max-height: 260px;
+  overflow-wrap: anywhere; padding: 8px; background: var(--dialogue-paper); border-color: transparent;
+}
+.writing-line textarea { grid-column: 2; }
+.writing-line textarea:hover, .writing-line textarea:focus-visible, .writing-line.has-draft textarea { border-color: var(--dialogue-rule); background: var(--vscode-input-background); }
+.writing-line textarea:focus-visible { outline-offset: 0; outline-width: 1px; }
+.writing-row-actions { grid-column: 2; justify-content: flex-end; gap: 2px; }
+.writing-row-actions button { padding: 4px 6px; font-size: 11px; background: transparent; color: var(--dialogue-muted); }
+.writing-row-actions button:hover:not(:disabled) { color: var(--dialogue-text); }
+.writing-row-actions button:disabled { color: var(--vscode-disabledForeground); }
+.writing-row-actions .writing-save:not(:disabled), .writing-add #writing-insert {
+  background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-weight: 550;
+}
+.writing-row-actions .writing-save { margin-right: auto; }
+.writing-row-actions .writing-save:disabled, .writing-row-actions .writing-reset:disabled { display: none; }
+.writing-conflict { grid-column: 2; font-size: 11px; color: var(--vscode-editorWarning-foreground,var(--dialogue-muted)); }
+.writing-add { display: grid; gap: 8px; padding: 12px; background: var(--dialogue-paper); border-radius: 6px; min-width: 0; }
+.writing-add > strong { font-size: 12px; font-weight: 600; }
+.writing-add textarea { background: var(--vscode-input-background); border-color: var(--dialogue-rule); }
+.writing-insert-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.writing-insert-actions label { flex: 1; min-width: 100px; }
+.writing-insert-actions button { min-height: 30px; }
+.writing-routes-section { display: grid; gap: 4px; }
+.writing-routes-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; }
+.writing-routes-heading button { background: transparent; color: var(--dialogue-link); }
+#writing-routes { display:grid; }
+.writing-route {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; text-align: left; padding: 8px 10px;
+  background: transparent; border-bottom: 1px solid var(--dialogue-rule); border-radius: 0;
+}
+.writing-route-label { color: var(--dialogue-text); overflow-wrap: anywhere; }
+.writing-route-target { font-size: 11px; color: color-mix(in srgb,var(--route-color,var(--dialogue-link)) 60%,var(--dialogue-text)); overflow-wrap:anywhere; }
+.graph-organization { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 8px; }
+#graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 16px; font-size: 12px; }
+#graph-edit-status:empty { display: none; }
+#graph-proposal { position: sticky; bottom: 0; z-index: 1; padding: 12px 16px; border-top: 1px solid var(--dialogue-accent); background: var(--dialogue-paper); }
+.graph-proposal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.graph-proposal-grid > div { min-width: 0; font-size: 12px; }
+.graph-proposal-grid pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow: auto; margin: 4px 0; background: var(--vscode-textCodeBlock-background); padding: 8px; border-radius: 4px; }
 .graph-proposal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 #graph-apply { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.dialogue-node .node-header { background: color-mix(in srgb, var(--dialogue-raised) 84%, var(--node-color, var(--dialogue-raised))); }
-#graph-toggle-tools { padding: 5px 9px; }
-@media (min-width: 920px) {
-  .graph-workspace:has(.graph-tools:not([hidden])) { display: grid; grid-template-columns: minmax(0,1fr) minmax(320px, 380px); gap: 12px; align-items: start; }
-  .graph-workspace:has(.graph-tools:not([hidden])) .graph-tools { margin: 0; max-height: clamp(360px, calc(100vh - 310px), 780px); overflow: auto; }
-  .graph-workspace .graph-proposal-grid { grid-template-columns: 1fr; }
-  #graph-back-to-map { display: none; }
+.dialogue-node .node-header { background: color-mix(in srgb, var(--dialogue-paper) 80%, var(--node-color, var(--dialogue-paper))); }
+#dialogue-panel .graph-proposal-grid { grid-template-columns: 1fr; }
+.dialogue-only #dialogue-panel .graph-proposal-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+@media (min-width: 951px) { #graph-back-to-map { display: none; } }
+@media (max-width: 680px) { .dialogue-only #dialogue-panel .graph-proposal-grid { grid-template-columns: 1fr; } }
+@media (max-width: 450px) {
+  .graph-tool-tabs { padding-inline: 6px; }
+  .graph-tool-tabs button { padding-inline: 4px; font-size: 12px; }
 }
-@media (max-width: 680px) { .graph-proposal-grid { grid-template-columns: 1fr; } }
+
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
@@ -128,18 +188,20 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let fresh = true;
   let initialized = false;
   const prior = vscode.getState()?.dialogueGraphTools;
-  let toolsOpen = prior?.uri === uri && prior.open === true;
-  let activeTab = prior?.uri === uri && ["write", "source", "layout", "character"].includes(prior.tab) ? prior.tab : "write";
+  let toolsOpen = false;
+  let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character"].includes(prior.tab) ? prior.tab : "read";
   const storedDrafts = vscode.getState()?.dialogueWritingDrafts;
   const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
   function saveDrafts() {
     vscode.setState({ ...vscode.getState(), dialogueWritingDrafts: { uri, rows: [...drafts] } });
   }
   function saveTools() {
-    vscode.setState({ ...vscode.getState(), dialogueGraphTools: { uri, open: toolsOpen, tab: activeTab } });
+    vscode.setState({ ...vscode.getState(), dialogueGraphTools: { uri, workspace: true, tab: activeTab } });
   }
   function selectToolTab(tab) {
     activeTab = tab;
+    $("graph-panel-title").hidden = tab !== "read";
+    $("graph-selected").hidden = tab === "read";
     for (const button of document.querySelectorAll("[data-graph-tab]")) {
       const selected = button.dataset.graphTab === tab;
       button.setAttribute("aria-pressed", String(selected));
@@ -147,21 +209,31 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     saveTools();
     if (initialized && toolsOpen && tab === "write") renderWriting();
+    $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
   }
-  function toggleTools(open, scroll = false) {
-    toolsOpen = open;
-    $("dialogue-graph-tools").hidden = !open;
-    $("graph-toggle-tools").setAttribute("aria-expanded", String(open));
-    saveTools();
-    if (initialized && open && activeTab === "write") renderWriting();
-    if (scroll && open && innerWidth < 920) $("dialogue-graph-tools").scrollIntoView({ block: "start" });
-    if (scroll && !open) $("dialogue-graph-scroll").scrollIntoView({ block: "nearest" });
+  function openPanel(scroll = false) {
+    document.dispatchEvent(new CustomEvent("dialogue-panel-open", { detail: scroll }));
   }
-  $("graph-toggle-tools").addEventListener("click", () => toggleTools(!toolsOpen, true));
-  $("graph-back-to-map").addEventListener("click", () => $("dialogue-graph-scroll").scrollIntoView({ block: "start" }));
+  document.addEventListener("dialogue-panel-visibility", event => {
+    const changed = toolsOpen !== event.detail;
+    toolsOpen = event.detail;
+    $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
+    if (changed && initialized && toolsOpen && activeTab === "write") renderWriting();
+  });
+  $("graph-toggle-tools").addEventListener("click", () => {
+    selectToolTab("write");
+    openPanel(true);
+  });
   document.querySelectorAll("[data-graph-tab]").forEach(button => button.addEventListener("click", () => selectToolTab(button.dataset.graphTab)));
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-edit-line]");
+    if (!button) return;
+    selectToolTab("write");
+    openPanel();
+    const row = [...document.querySelectorAll(".writing-line")].find(item => item.dataset.lineId === button.dataset.editLine);
+    row?.querySelector("textarea")?.focus();
+  });
   selectToolTab(activeTab);
-  toggleTools(toolsOpen);
   const setOptions = (select, options) => {
     select.replaceChildren(...options.map(item => {
       const option = document.createElement("option");
@@ -173,8 +245,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   const currentNode = () => nodes.find(node => node.data.index === selected);
   const section = () => sections[selected];
   const speakerCandidates = new Map(authoringSpeakers.map(item => [item.id, item.name ? item.name + " · " + item.id : item.id]));
+  const speakerDetails = new Map(authoringSpeakers.map(item => [item.id, item]));
   for (const entry of sections) for (const line of entry.lines) {
     if (line.speaker && !speakerCandidates.has(line.speaker)) speakerCandidates.set(line.speaker, line.character?.name || line.speaker);
+    if (line.speaker) speakerDetails.set(line.speaker, {
+      ...speakerDetails.get(line.speaker),
+      name: line.character?.name || speakerDetails.get(line.speaker)?.name || line.speaker,
+      color: line.character?.color || speakerDetails.get(line.speaker)?.color,
+      speakerColor: line.speakerColor,
+    });
   }
   function saveLayout() {
     const layout = [...rows.values()];
@@ -215,6 +294,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     setOptions(select, [{ value: "", label: "Narration" }, ...[...candidates].map(([value, label]) => ({ value, label }))]);
     select.value = speaker || "";
   }
+  function setWritingIdentity(badge, speaker) {
+    const details = speakerDetails.get(speaker);
+    const name = details?.name || speaker;
+    badge.className = "writing-avatar" + (speaker ? " speaker-" + ((details?.speakerColor ?? 0) % 4) : " narration-avatar");
+    badge.textContent = speaker ? name.trim().split(/\s+/u).slice(0, 2).map(word => Array.from(word)[0]).join("").toUpperCase() : "—";
+    badge.title = speaker ? name : "Narration";
+    if (/^#[0-9a-f]{6}$/i.test(details?.color || "")) badge.style.setProperty("--speaker-accent", details.color);
+    else badge.style.removeProperty("--speaker-accent");
+  }
   function writingButton(label, title, handler, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -229,7 +317,17 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     selectToolTab("source");
     $("graph-operation").value = kind;
     configureOperation();
-    if (kind === "addSection" || kind === "renameSection") $("graph-label").focus();
+    if (["addSection", "renameSection", "duplicateSection"].includes(kind)) $("graph-label").focus();
+  }
+  function openRoute(route) {
+    if (selected !== route.section) {
+      document.dispatchEvent(new CustomEvent("dialogue-graph-select", { detail: route.section }));
+    }
+    openSourceOperation("editRoute");
+    $("graph-route").value = String(route.index);
+    loadRoute();
+    openPanel(true);
+    $("graph-target").focus();
   }
   function renderWriting() {
     const lines = section()?.lines || [];
@@ -238,8 +336,26 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-empty").hidden = !!lines.length;
     $("writing-limit").hidden = !section()?.limited;
     $("writing-add").hidden = !lines.length || section()?.limited;
+    $("writing-new-line").disabled = $("writing-add").hidden;
     $("writing-rename-section").disabled = !section();
+    $("writing-duplicate-section").disabled = !section();
     $("writing-remove-section").disabled = !section() || sections.length === 1;
+    const outgoing = routes.filter(route => route.section === selected);
+    $("writing-routes-section").hidden = !outgoing.length && !lines.length;
+    $("writing-routes-title").textContent = lines.length ? "Choices" : "Outgoing flow";
+    $("writing-add-choice").hidden = !lines.length || section()?.limited;
+    $("writing-routes").replaceChildren(...outgoing.map(route => {
+      const button = writingButton("", "Edit connection to " + route.target, () => openRoute(route));
+      button.className = "writing-route route-" + (["choice", "fallback", "wait", "branchTrue", "branchFalse", "actionSuccess", "actionFailure"].includes(route.kind) ? route.kind : "other");
+      const message = document.createElement("span");
+      message.className = "writing-route-label";
+      message.textContent = route.label;
+      const destination = document.createElement("span");
+      destination.className = "writing-route-target";
+      destination.textContent = "→ " + route.target;
+      button.append(message, destination);
+      return button;
+    }));
     writingOptions($("writing-speaker"), "");
     setOptions($("writing-before"), lines.map((line, index) => ({ value: line.id, label: (index + 1) + ". " + line.text.slice(0, 60) })));
     $("writing-before").value = lines.at(-1)?.id || "";
@@ -256,13 +372,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       const heading = document.createElement("div");
       heading.className = "writing-line-heading";
       const speakerLabel = document.createElement("label");
-      speakerLabel.textContent = "Speaker";
       const speaker = document.createElement("select");
+      speaker.setAttribute("aria-label", "Speaker for dialogue line " + (index + 1));
       writingOptions(speaker, line.speaker);
       speakerLabel.append(speaker);
       const role = document.createElement("small");
-      role.textContent = line.end ? "End" : line.choiceCount ? "Choices" : "";
+      role.textContent = line.end ? "End" : line.choiceCount ? line.choiceCount + " " + (line.choiceCount === 1 ? "choice" : "choices") : "";
       heading.append(speakerLabel, role);
+      const avatar = document.createElement("span");
+      avatar.setAttribute("aria-hidden", "true");
       const text = document.createElement("textarea");
       const original = line.authored ?? line.text;
       text.rows = 3;
@@ -278,6 +396,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         text.value = draft.text;
         writingOptions(speaker, draft.speaker);
       }
+      setWritingIdentity(avatar, speaker.value);
       const changed = () => text.value !== original || speaker.value !== (line.speaker || "");
       const edit = kind => ({ kind, section: section().label, id: line.id });
       const actions = document.createElement("div");
@@ -293,12 +412,17 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         speaker.value = line.speaker || "";
         update();
       }, !changed());
+      reset.className = "writing-reset";
+      const duplicate = writingButton("Duplicate", "Duplicate authored line before this line, keeping its metadata", () => proposeEdit(edit("duplicateLine")), changed());
       const update = () => {
         if (changed()) drafts.set(line.id, { text: text.value, speaker: speaker.value, original: draft?.original ?? original, originalSpeaker: draft?.originalSpeaker ?? (line.speaker || "") });
         else drafts.delete(line.id);
         saveDrafts();
         save.disabled = !changed();
         reset.disabled = !changed();
+        duplicate.disabled = changed();
+        setWritingIdentity(avatar, speaker.value);
+        row.classList.toggle("has-draft", changed());
         clearProposal();
       };
       text.oninput = update;
@@ -308,8 +432,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       actions.append(save, reset,
         writingButton("↑", "Move line up", () => proposeEdit({ ...edit("moveLine"), before: lines[index - 1].id }), final || index === 0),
         writingButton("↓", "Move line down", () => proposeEdit({ ...edit("moveLine"), before: lines[index + 2].id }), final || index >= lines.length - 2),
+        duplicate,
         writingButton("Remove", "Remove line " + (index + 1), () => proposeEdit(edit("removeLine")), final));
-      row.append(heading, text, actions);
+      if (index === lines.length - 1 && !section()?.limited && line.choiceCount) {
+        actions.append(writingButton("End here…", "Remove outgoing choices and end after this line",
+          () => proposeEdit({ kind: "endSection", section: section().label })));
+      }
+      row.classList.toggle("has-draft", changed());
+      row.append(avatar, heading, text, actions);
       if (draft && (draft.original !== original || draft.originalSpeaker !== (line.speaker || ""))) {
         const conflict = document.createElement("small");
         conflict.className = "writing-conflict";
@@ -320,8 +450,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
   }
   $("writing-new-section").onclick = () => openSourceOperation("addSection");
+  $("writing-new-line").onclick = () => {
+    $("writing-add").scrollIntoView({ block: "nearest" });
+    $("writing-text").focus();
+  };
   $("writing-rename-section").onclick = () => openSourceOperation("renameSection");
+  $("writing-duplicate-section").onclick = () => openSourceOperation("duplicateSection");
   $("writing-remove-section").onclick = () => openSourceOperation("removeSection");
+  $("writing-add-choice").onclick = () => openSourceOperation("addChoice");
   function saveNewLine() {
     drafts.set("new:" + section()?.label, { text: $("writing-text").value, speaker: $("writing-speaker").value, before: $("writing-before").value });
     saveDrafts();
@@ -334,12 +470,19 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   function configureOperation() {
     const kind = $("graph-operation").value;
     const isRoute = kind === "editRoute" || kind === "removeRoute";
-    $("graph-label-field").hidden = kind !== "addSection" && kind !== "renameSection";
+    $("graph-label-field").hidden = !["addSection", "renameSection", "duplicateSection"].includes(kind);
     $("graph-line-field").hidden = kind !== "editLine";
     $("graph-route-field").hidden = !isRoute;
     $("graph-target-field").hidden = kind !== "addChoice" && kind !== "editRoute";
     $("graph-text-field").hidden = !["addSection", "editLine", "addChoice", "editRoute"].includes(kind);
     if (kind === "renameSection") $("graph-label").value = section()?.label || "";
+    if (kind === "duplicateSection") {
+      const base = (section()?.label || "section").slice(0, 110) + ".copy";
+      let label = base;
+      let suffix = 2;
+      while (sections.some(section => section.label === label)) label = base + suffix++;
+      $("graph-label").value = label;
+    }
     if (kind === "addSection") { $("graph-label").value = ""; $("graph-text").value = "Welcome."; }
     if (kind === "addChoice") $("graph-text").value = "Continue";
     if (kind === "editLine") loadLine();
@@ -424,8 +567,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (!fresh) return;
     const kind = $("graph-operation").value;
     const edit = { kind };
-    if (["renameSection", "editLine", "removeSection", "addChoice"].includes(kind)) edit.section = section()?.label;
-    if (kind === "addSection" || kind === "renameSection") edit.label = $("graph-label").value.trim();
+    if (["renameSection", "duplicateSection", "editLine", "removeSection", "addChoice"].includes(kind)) edit.section = section()?.label;
+    if (["addSection", "renameSection", "duplicateSection"].includes(kind)) edit.label = $("graph-label").value.trim();
     if (kind === "editLine") edit.id = $("graph-line").value;
     if (kind === "editRoute" || kind === "removeRoute") edit.route = Number($("graph-route").value);
     if (kind === "addChoice" || kind === "editRoute") edit.target = $("graph-target").value;
@@ -505,6 +648,17 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       patchRow(node.data.key, node.position);
       saveLayout();
     },
+    reconnect(index, targetId) {
+      if (!fresh || pending) return;
+      const route = routes.find(route => route.index === index);
+      const target = nodes.find(node => node.id === targetId);
+      if (!route || (targetId !== undefined && (!target || target.data.label === route.target))) return;
+      openRoute(route);
+      if (target) {
+        $("graph-target").value = target.data.label;
+        proposeEdit({ kind: "editRoute", route: index, target: target.data.label });
+      }
+    },
     connect(from, to) {
       const source = nodes.find(node => node.id === from);
       const target = nodes.find(node => node.id === to);
@@ -512,7 +666,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       document.dispatchEvent(new CustomEvent("dialogue-graph-select", { detail: source.data.index }));
       select(source.data.index);
       selectToolTab("source");
-      toggleTools(true, true);
+      openPanel(true);
       $("graph-operation").value = "addChoice";
       configureOperation();
       $("graph-target").value = target.data.label;

@@ -6,9 +6,9 @@
 .react-flow__handle { visibility: hidden; pointer-events: none; }
 .dialogue-editable .react-flow__node-dialogue .react-flow__handle {
   visibility: visible; pointer-events: auto; width: 12px; height: 12px;
-  background: var(--vscode-editor-background); border: 2px solid var(--vscode-focusBorder);
+  background: var(--vscode-editor-background); border: 2px solid var(--vscode-descriptionForeground); opacity: .55;
 }
-.dialogue-editable .react-flow__node-dialogue .react-flow__handle:hover { background: var(--vscode-focusBorder); }
+.dialogue-editable .react-flow__node-dialogue .react-flow__handle:hover, .dialogue-editable .react-flow__node-dialogue .react-flow__handle:focus-visible { background: var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); opacity: 1; }
 .dialogue-editable .react-flow__node-dialogue { cursor: grab; }
 .dialogue-editable .react-flow__node-dialogue.dragging { cursor: grabbing; }
 .react-flow__node-dialogueGroup { pointer-events: none; }

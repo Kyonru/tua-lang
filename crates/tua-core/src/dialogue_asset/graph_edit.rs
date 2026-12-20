@@ -23,6 +23,10 @@ pub enum GraphEdit {
         section: String,
         label: String,
     },
+    DuplicateSection {
+        section: String,
+        label: String,
+    },
     RemoveSection {
         section: String,
     },
@@ -51,6 +55,13 @@ pub enum GraphEdit {
         section: String,
         id: String,
         before: String,
+    },
+    DuplicateLine {
+        section: String,
+        id: String,
+    },
+    EndSection {
+        section: String,
     },
     AddChoice {
         section: String,
@@ -221,6 +232,82 @@ fn remove_name_line(source: &str, name: &DialogueName) -> Result<Patch, String> 
     remove_line(source, name.span.start.line)
 }
 
+fn line_identities(line: &DialogueLine) -> Vec<(&DialogueName, &'static str)> {
+    let mut identities = vec![(&line.text.id, "line")];
+    identities.extend(
+        line.events
+            .iter()
+            .filter_map(|event| event.id.as_ref().map(|id| (id, "event"))),
+    );
+    for choice in &line.choices {
+        identities.push((&choice.text.id, "choice"));
+        if let Some(reason) = &choice.reason {
+            identities.push((&reason.id, "reason"));
+        }
+    }
+    identities
+}
+
+fn copied_identities<'a>(
+    path: &Path,
+    source: &str,
+    document: &DialogueSource,
+    label: &str,
+    reserved: &BTreeSet<String>,
+    identities: impl IntoIterator<Item = (&'a DialogueName, &'static str)>,
+) -> Result<Vec<Patch>, String> {
+    let mut used = reserved.clone();
+    for section in &document.sections {
+        used.extend(
+            section
+                .lines
+                .iter()
+                .flat_map(line_identities)
+                .map(|(id, _)| id.value.clone()),
+        );
+        if let Some(action) = &section.action {
+            used.insert(action.id.value.clone());
+        }
+    }
+    let mut patches = Vec::new();
+    for (identity, role) in identities {
+        let replacement = fresh_text_id(path, document, label, role, &used)
+            .ok_or("Cannot allocate copied identity")?;
+        used.insert(replacement.clone());
+        patches.push(replace(source, identity.span, replacement)?);
+    }
+    Ok(patches)
+}
+
+fn copy_content(
+    path: &Path,
+    source: &str,
+    range: Range<usize>,
+    mut patches: Vec<Patch>,
+) -> Result<String, String> {
+    for patch in &mut patches {
+        if patch.range.start < range.start || patch.range.end > range.end {
+            return Err("Copied source range changed".into());
+        }
+        patch.range = patch.range.start - range.start..patch.range.end - range.start;
+    }
+    Ok(apply_patches(path, &source[range], patches)?.text)
+}
+
+fn choice_lines(choice: &super::DialogueChoice) -> BTreeSet<usize> {
+    let mut lines = BTreeSet::from([choice.text.id.span.start.line, choice.text.span.start.line]);
+    if let Some(condition) = &choice.visible {
+        lines.insert(condition.span.start.line);
+    }
+    if let Some(condition) = &choice.enabled {
+        lines.insert(condition.span.start.line);
+    }
+    if let Some(reason) = &choice.reason {
+        lines.extend([reason.id.span.start.line, reason.span.start.line]);
+    }
+    lines
+}
+
 pub struct GraphProposal {
     pub text: String,
     pub edits: Vec<TextEdit>,
@@ -310,6 +397,37 @@ pub fn propose(
                     patches.push(replace(source, name.span, label.clone())?);
                 }
             }
+        }
+        GraphEdit::DuplicateSection { section, label } => {
+            let node = find_section(document, &section)?;
+            validate_label(document, &label)?;
+            let start = line_range(source, node.label.span.start.line)?.start;
+            let end = section_end(source, document, node)?;
+            let mut identities: Vec<_> = node.lines.iter().flat_map(line_identities).collect();
+            if let Some(action) = &node.action {
+                identities.push((&action.id, "action"));
+            }
+            let mut replacements =
+                copied_identities(path, source, document, &label, reserved, identities)?;
+            replacements.push(replace(source, node.label.span, label.clone())?);
+            let index = document
+                .sections
+                .iter()
+                .position(|candidate| candidate.label == node.label)
+                .ok_or("Section no longer exists")?;
+            for route in &preview.routes {
+                if route.section == index && route.target.value == section {
+                    replacements.push(replace(source, route.target.span, label.clone())?);
+                }
+            }
+            let copied = copy_content(path, source, start..end, replacements)?;
+            let separator = if source.ends_with('\n') {
+                newline.to_owned()
+            } else {
+                newline.repeat(2)
+            };
+            let suffix = if copied.ends_with('\n') { "" } else { newline };
+            patches.push(insert(source.len(), format!("{separator}{copied}{suffix}")));
         }
         GraphEdit::RemoveSection { section } => {
             let node = find_section(document, &section)?;
@@ -449,6 +567,46 @@ pub fn propose(
                 });
             }
         }
+        GraphEdit::DuplicateLine { section, id } => {
+            let node = find_section(document, &section)?;
+            let (index, line) = find_line(node, &id)?;
+            let start = line_start(source, line)?;
+            let end = if let Some(next) = node.lines.get(index + 1) {
+                line_start(source, next)?
+            } else if let Some(choice) = line.choices.first() {
+                line_range(source, choice.text.id.span.start.line)?.start
+            } else {
+                section_end(source, document, node)?
+            };
+            let identities = line_identities(line)
+                .into_iter()
+                .filter(|(_, role)| matches!(*role, "line" | "event"));
+            let mut replacements =
+                copied_identities(path, source, document, &section, reserved, identities)?;
+            if line.end {
+                replacements.push(terminal_patch(source, line, false)?);
+            }
+            let copied = copy_content(path, source, start..end, replacements)?;
+            let suffix = if copied.ends_with('\n') { "" } else { newline };
+            patches.push(insert(start, format!("{copied}{suffix}")));
+        }
+        GraphEdit::EndSection { section } => {
+            let node = find_section(document, &section)?;
+            let line = node
+                .lines
+                .last()
+                .ok_or("Only an utterance can end a conversation")?;
+            if !line.end {
+                patches.push(terminal_patch(source, line, true)?);
+                let mut lines: BTreeSet<_> = line.choices.iter().flat_map(choice_lines).collect();
+                if let Some(fallback) = &line.fallback {
+                    lines.insert(fallback.span.start.line);
+                }
+                for line in lines {
+                    patches.push(remove_line(source, line)?);
+                }
+            }
+        }
         GraphEdit::AddChoice {
             section,
             target,
@@ -509,10 +667,7 @@ pub fn propose(
                 DialogueRouteKind::Choice { line, choice } => {
                     let utterance = &node.lines[line];
                     let item = &utterance.choices[choice];
-                    let mut lines = BTreeSet::from([item.text.id.span.start.line, item.text.span.start.line]);
-                    if let Some(condition) = &item.visible { lines.insert(condition.span.start.line); }
-                    if let Some(condition) = &item.enabled { lines.insert(condition.span.start.line); }
-                    if let Some(reason) = &item.reason { lines.extend([reason.id.span.start.line, reason.span.start.line]); }
+                    let mut lines = choice_lines(item);
                     if utterance.choices.len() == 1 {
                         if let Some(fallback) = &utterance.fallback { lines.insert(fallback.span.start.line); }
                         patches.push(terminal_patch(source, utterance, true)?);
@@ -701,5 +856,92 @@ mod tests {
         assert!(!result.contains("@enabled"));
         assert!(!result.contains("@reason"));
         assert!(!result.contains("@fallback"));
+    }
+
+    #[test]
+    fn duplicating_sections_and_lines_remaps_owned_identities() {
+        let source = "@dialogue 1\r\n@text rich\r\n@document harbor\r\n@context \"context\"\r\n@events \"events\"\r\n@actions \"actions\"\r\n[start]\r\n// @id hello\r\n: [em]Hello 🦆[/em]\r\n@emit shown 0 signal [id:hello.shown] {\"phase\":\"hello.shown\"}\r\n@timing hold 1 fade 0\r\n// @id again\r\n-> Again [target:start]\r\n@enabled context.ready\r\n// @id reason\r\n@reason Try later\r\n@fallback dock\r\n[dock]\r\n// @id bye\r\n: Goodbye (end)\r\n[act]\r\n@action remember [id:act.id] [success:act] [failure:dock] {}";
+        let copied = edit(
+            source,
+            GraphEdit::DuplicateSection {
+                section: "start".into(),
+                label: "copy".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &copied).unwrap();
+        let original = &parsed.sections[0].lines[0];
+        let copy = &parsed.sections[3].lines[0];
+        assert_eq!(copy.text.rich, original.text.rich);
+        assert_ne!(copy.text.id.value, original.text.id.value);
+        assert_ne!(
+            copy.events[0].id.as_ref().unwrap().value,
+            original.events[0].id.as_ref().unwrap().value
+        );
+        assert_eq!(copy.events[0].data, original.events[0].data);
+        assert_eq!(copy.timing.as_ref().unwrap().hold, "1");
+        assert_ne!(
+            copy.choices[0].text.id.value,
+            original.choices[0].text.id.value
+        );
+        assert_ne!(
+            copy.choices[0].reason.as_ref().unwrap().id.value,
+            original.choices[0].reason.as_ref().unwrap().id.value
+        );
+        assert_eq!(copy.choices[0].target.value, "copy");
+        assert_eq!(original.choices[0].target.value, "start");
+        assert_eq!(copy.fallback.as_ref().unwrap().value, "dock");
+        let copied = edit(
+            &copied,
+            GraphEdit::DuplicateSection {
+                section: "act".into(),
+                label: "act_copy".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &copied).unwrap();
+        let action = parsed.sections[4].action.as_ref().unwrap();
+        assert_ne!(action.id.value, "act.id");
+        assert_eq!(action.success.value, "act_copy");
+        let copied = edit(
+            &copied,
+            GraphEdit::DuplicateLine {
+                section: "start".into(),
+                id: "hello".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &copied).unwrap();
+        let lines = &parsed.sections[0].lines;
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].choices.is_empty());
+        assert_ne!(lines[0].events[0].id, lines[1].events[0].id);
+        assert_eq!(lines[1].text.id.value, "hello");
+        assert_eq!(lines[1].choices[0].text.id.value, "again");
+        assert!(!copied.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn duplicating_terminal_line_and_ending_a_choice_section_preserve_flow() {
+        let source = "@dialogue 1\n@context \"context\"\n[start]\n// @id hello\n: Welcome\n// @id go\n-> Go [target:dock]\n@enabled context.open\n// keep comment\n// @id reason\n@reason Try later\n@fallback dock\n[dock]\n// @id bye\n: Bye (end)";
+        let copied = edit(
+            source,
+            GraphEdit::DuplicateLine {
+                section: "dock".into(),
+                id: "bye".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &copied).unwrap();
+        assert!(!parsed.sections[1].lines[0].end);
+        assert!(parsed.sections[1].lines[1].end);
+        assert_eq!(parsed.sections[1].lines[1].text.id.value, "bye");
+        let ended = edit(
+            &copied,
+            GraphEdit::EndSection {
+                section: "start".into(),
+            },
+        );
+        assert!(ended.contains(": Welcome (end)\n// keep comment"));
+        assert!(!ended.contains("@enabled"));
+        assert!(!ended.contains("@reason"));
+        assert!(!ended.contains("@fallback"));
+        assert!(ended.ends_with(": Bye (end)"));
     }
 }

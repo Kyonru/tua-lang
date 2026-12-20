@@ -19,7 +19,7 @@ creates the configuration.
 | --- | --- |
 | Project & starter | Source root, starter folder, shared characters, character alias, context, actions, events and rich text |
 | Localization | Enable localization, choose default and fallback locales, and add or remove catalog definitions |
-| Preview and export | Opening Read or Flow view and the default JSON export destination |
+| Preview and export | Opening graph and dialogue or expanded dialogue layout and the default JSON export destination |
 | Writing tools | Optional Code Spell Checker, language packs and project vocabulary |
 
 Switch sections without losing edits. Omitted configuration fields display
@@ -38,8 +38,9 @@ The extraction uses saved source text and leaves translation catalogs unchanged.
 For recording sheets, localization interchange and graph exports, use
 **Export…** in the dialogue preview or the
 [Localization Explorer](localization.md#production-exports-and-interchange).
-Flow is the initial preview view. Choose Read in Dialogue Setup to change the
-project default. A restored reader view takes precedence.
+The graph and dialogue panel open together by default. Choose Expanded dialogue
+in Dialogue Setup to change the opening layout. A restored workspace layout takes
+precedence.
 
 ### Multilingual spelling
 
@@ -362,8 +363,15 @@ guesses. See [qualified targets](syntax/flow.md#connect-dialogue-files).
 
 Open a `.tdialogue` file and click the discussion icon in the editor's top
 toolbar, or run **Tua: Preview Dialogue**. Enable experimental
-previews when prompted. **Flow** opens by default. Select **Read** for a conversation reader with a searchable
-section outline. Portraits and initials share a consistent left gutter, with
+previews when prompted. The graph and selected dialogue open in one workspace.
+Select a graph section to read its dialogue in the adjacent panel, or select
+**Write** to edit it. Drag the divider to resize the panel or use the arrow keys
+when the divider is focused. **Expand** gives the dialogue panel the available
+width, and **Restore split** brings back the graph. The **Dialogue** button
+collapses or reopens the panel. On narrow screens, the panel appears below
+the map.
+
+The **Read** tab uses a screenplay layout with a searchable section outline. Portraits and initials share a consistent left gutter, with
 color-coded speaker names, serif dialogue text and distinct narration and stage
 directions. Numbered choices appear beneath their owning line. Select the choice
 text itself to follow its destination. Open **Route details** or the condition
@@ -397,40 +405,62 @@ the source file’s existing tab, including
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
 
-Select **Flow** for the full-width conversation map. Sections branch into columns
+Collapse the dialogue panel for a full-width conversation map. Sections branch into columns
 from the first section and any disconnected roots. Cards show up to three authored dialogue excerpts, the
 drawable outgoing choices and routes, and total line and route counts.
 Choose a card's title to select it or a route row to follow its destination.
-Use **Reader** to open the selected section beside the map (below it in narrow
-panels). The section dropdown can jump directly to another section.
+The dialogue panel follows graph selection. The section dropdown can jump
+directly to another section.
 
-The selected section highlights its incoming and outgoing routes. Separate ports
-distinguish choices and return routes on the same section. In the automatic layout, connections that cross
-several columns or return to an earlier column run outside the card area.
-Route colors and numbers match their source links below the map. Select a numbered
-connection to focus its source link. Use **Locate section**, the zoom buttons,
-**Fit**, or drag empty space to pan.
+The automatic layout ranks converging branches by their longest forward path.
+Shortcut connections run above the cards, while returns to earlier columns
+run below them. The editor orders neighboring cards and incoming ports to
+reduce crossings, and separates overlapping connection lanes. The matching
+route number near each destination and arrowhead helps trace the connection.
+Where routes cross, the upper stroke interrupts the lower stroke visually.
+
+The selected section highlights its incoming and outgoing routes. Route colors
+and numbers match their source links under **Connection sources** below the
+map. Select a numbered connection to open and focus its source link. Larger
+maps open near the selected section at a readable scale. Use **Fit** to see
+the entire map, **Locate** to center the selected section, the zoom buttons,
+or drag empty space to pan.
 With the map focused, `+`/`-` zoom and `0` resets zoom; Control/Command plus wheel also
-zooms. View choice, reader visibility, pan position and zoom survive same-file refresh. The map draws up to 40
+zooms. Panel layout, divider width, pan position and zoom survive same-file refresh. The map draws up to 40
 sections and 80 routes. Missing, ambiguous, cross-file or undisplayed destinations are omitted
 with a notice; consult the reader and Problems for those routes.
 
 ### Write dialogue in Flow
 
 Choose **New dialogue…** to create another script using the saved Dialogue
-Setup settings. In Flow, select a section and open **Edit graph**. The **Write**
-tab shows the section's authored lines in order with speaker selectors for
+Setup settings. Select a section and open **Write** in the dialogue panel or
+choose **Edit section** above the graph. Select **Edit** beside a line in Read
+to focus that line for writing. The **Write** tab shows the section's authored lines in order with speaker selectors for
 declared local characters, resolved imported characters and narration.
 
 Edit a line's text or speaker, choose **Review edit**, then apply the proposed
-source change. Use **Add line** to insert a new utterance before a selected line.
+source change. The colored speaker initials match the conversation's character
+colors. Use **+ Line** to focus the new-line composer, then **Add line** to
+insert a new utterance before a selected line. The **Choices** list shows
+authored replies and their destinations. Select a choice to open its
+connection editor or **+ Choice** to prepare a new route.
 The arrow and remove buttons operate on non-final lines. The last line owns the
 section's ending or choices, so it stays in place. Existing character expressions
 and shared speech settings must be resolved in source before changing a speaker
 that uses them. Rich markup can be edited as authored text.
 
+Use **Duplicate** on a line to insert a copy immediately before it, including
+its authored speaker, voice, expression, timing and events. The original line
+keeps its ending or choices. To copy the entire section including conditional
+choices and routes, use **Duplicate…** above the writing rows and choose a
+new label. Routes back to the original section itself become routes back to
+the copy. Other destinations are retained. To finish a conversation at its
+last utterance, choose **End here…** and review the removal of its choices
+and fallback.
+
 New lines receive project-unique text IDs. Existing lines retain their IDs
-and moving a line keeps its attached metadata. The section editor preserves
+and moving a line keeps its attached metadata. Copies receive fresh text and
+event/action IDs. The section editor preserves
 line drafts while changing selection or refreshing the preview. Review any
 source conflicts before applying the draft. Section creation, renaming and
 removal use the existing source proposals. All applied edits support normal
@@ -454,9 +484,24 @@ Manual connector positions are saved per dialogue in workspace storage.
 They are layout changes and leave dialogue source, choice identities and
 playback unchanged. Fit includes manually routed connections.
 
+### Change a connection's destination
+
+Drag the small numbered badge at a connector's destination arrow onto
+another section card. The destination card receives an outline while dragging.
+Drop it to review a source edit, then choose **Apply source edit** to redirect
+the connection. The choice text, text ID and attached metadata are retained.
+The new connection uses automatic routing. Dropping on empty space or the
+existing destination leaves the script alone.
+
+Click the destination badge to open the connection editor. You can also
+focus the badge and press Enter, then choose another destination or change
+the choice text. A destination is an authored section label or a compatible
+external entry. Local section cards support dragging, and the destination
+picker includes compatible cross-file entries.
+
 ### Edit and organize the flow map
 
-Drag a section card to arrange the conversation. Open **Edit graph**, then use
+Drag a section card to arrange the conversation. Open the dialogue panel and use
 **Layout** to assign the selected card to a named group or choose a custom card
 color. Cards with the same group name share an outline. The editor remembers
 positions, groups and colors for each dialogue file in workspace storage.
@@ -464,7 +509,7 @@ positions, groups and colors for each dialogue file in workspace storage.
 colors. Stable text and action identities keep layouts associated with
 sections when their labels change.
 
-In the **Source** tab, choose an action and **Preview source edit** to review
+In the **Flow edits** tab, choose an action and **Preview source edit** to review
 the exact proposed changes before using **Apply source edit**. For a section
 with incoming cross-file references, use **Rename Symbol** to update all files.
 The graph editor offers compatible project entries as choice destinations.

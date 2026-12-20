@@ -1,13 +1,13 @@
 import React, { memo, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, getViewportForBounds, useReactFlow } from "@xyflow/react";
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, getViewportForBounds, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import { routedDialogueEdge } from "../../dialogue/graph-layout";
 
 const DialogueNode = memo(function DialogueNode({ data }) {
-  return <div className="dialogue-node" data-active={String(data.active)} title={data.label}
+  return <div className="dialogue-node" data-active={String(data.active)} data-kind={data.kind || "Dialogue"} title={data.label}
     style={data.color ? { "--node-color": data.color } : undefined}>
     <Handle id="entry" type="target" position={Position.Right} style={{ top: 50 }} />
     <Handle id="entry-left" type="target" position={Position.Left} style={{ top: 18 }} />
@@ -42,12 +42,82 @@ const DialogueGroup = memo(function DialogueGroup({ data }) {
 const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
   const flow = useReactFlow();
   const [moving, setMoving] = useState();
+  const [destinationDrag, setDestinationDrag] = useState();
   const grab = useRef();
   const suppressClick = useRef(false);
+  const destinationGrab = useRef();
+  const suppressDestinationClick = useRef(false);
+  const dropCard = useRef();
   const routeClass = "route-" + data.kind;
   const displayed = moving ? routedDialogueEdge(data.geometry, moving) : data;
   const routing = displayed.routing;
   const position = (x, y) => ({ position: "absolute", transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, pointerEvents: "all" });
+  function cardAt(event) {
+    return document.elementsFromPoint(event.clientX, event.clientY)
+      .map(element => element.closest(".react-flow__node-dialogue"))
+      .find(card => card && flow.getNode(card.dataset.id)?.type === "dialogue");
+  }
+  function highlightDropCard(card) {
+    if (dropCard.current === card) return;
+    dropCard.current?.classList.remove("dialogue-reconnect-target");
+    dropCard.current = card;
+    card?.classList.add("dialogue-reconnect-target");
+  }
+  function clearDestinationDrag() {
+    destinationGrab.current = undefined;
+    highlightDropCard(undefined);
+    setDestinationDrag(undefined);
+  }
+  useLayoutEffect(() => () => {
+    dropCard.current?.classList.remove("dialogue-reconnect-target");
+  }, []);
+  function destinationHandlers() {
+    return {
+      onPointerDown(event) {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        suppressDestinationClick.current = false;
+        destinationGrab.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      },
+      onPointerMove(event) {
+        const start = destinationGrab.current;
+        if (!start || start.pointerId !== event.pointerId) return;
+        if (!suppressDestinationClick.current && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 3) return;
+        suppressDestinationClick.current = true;
+        const point = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        highlightDropCard(cardAt(event));
+        setDestinationDrag(point);
+      },
+      onPointerUp(event) {
+        const start = destinationGrab.current;
+        if (!start || start.pointerId !== event.pointerId) return;
+        const dragged = suppressDestinationClick.current;
+        const target = dragged ? cardAt(event)?.dataset.id : undefined;
+        clearDestinationDrag();
+        if (dragged) {
+          event.stopPropagation();
+          if (target && target !== data.targetId) data.reconnect(target);
+        }
+      },
+      onPointerCancel: clearDestinationDrag,
+      onLostPointerCapture: clearDestinationDrag,
+      onKeyDown(event) {
+        if (event.key !== "Escape" || !destinationGrab.current) return;
+        const pointerId = destinationGrab.current.pointerId;
+        suppressDestinationClick.current = true;
+        clearDestinationDrag();
+        if (event.currentTarget.hasPointerCapture(pointerId)) event.currentTarget.releasePointerCapture(pointerId);
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      onClick(event) {
+        event.stopPropagation();
+        if (event.detail === 0 || !suppressDestinationClick.current) data.reconnect();
+        suppressDestinationClick.current = false;
+      },
+    };
+  }
   function moveBy(base, handle, dx, dy) {
     const result = { ...base };
     if (handle === "source" || handle === "middle") result.sourceX += dx;
@@ -123,6 +193,7 @@ const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
       {...dragHandlers(handle)} onClick={event => { event.stopPropagation(); suppressClick.current = false; }}>↔</button>;
   }
   return <>
+    <path className="dialogue-route-underlay" d={displayed.path} />
     <BaseEdge id={id} path={displayed.path} markerEnd={markerEnd}
       className={"dialogue-route-path " + routeClass + (data.highlighted ? " selected" : " dimmed")} />
     <path className="dialogue-route-hit nodrag nopan" d={displayed.path} data-route={data.number}
@@ -133,6 +204,9 @@ const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
       }}>
       <title>{data.label + " · Drag connector or select to adjust bends"}</title>
     </path>
+    <circle className={"dialogue-route-port " + routeClass} cx={data.geometry.sx} cy={data.geometry.sy} r={3.5} />
+    {destinationDrag && <path className={"dialogue-reconnect-preview " + routeClass}
+      d={`M ${data.geometry.sx} ${data.geometry.sy} H ${routing.sourceX} V ${destinationDrag.y} H ${destinationDrag.x}`} />}
     <EdgeLabelRenderer>
       <button type="button" className={"dialogue-edge nodrag nopan " + routeClass + (data.highlighted ? " related" : "")} data-route={data.number}
         aria-label={data.label} aria-pressed={String(data.routeSelected)} title={data.label + " · Drag to move connector; click for source"}
@@ -143,6 +217,11 @@ const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }) {
             suppressClick.current = false;
           } else data.selectRoute();
         }}>{data.number}</button>
+      <button type="button" className={"dialogue-route-destination nodrag nopan " + routeClass}
+        data-route={data.number} data-target-left={String(data.geometry.targetLeft)} aria-label={"Reconnect destination for " + data.label}
+        title={"Drag to another section to change destination, or click to choose a destination: " + data.label}
+        style={position(data.geometry.tx + (data.geometry.targetLeft ? -18 : 18), data.geometry.ty)}
+        {...destinationHandlers()}>{data.number}</button>
       {data.routeSelected && <>
         {grip("source")}
         {grip("target")}
@@ -209,11 +288,11 @@ function withHandleBounds(node) {
 
 // The host preview supplies graph facts and layout. React Flow owns the
 // rendering and camera without performing source analysis or source edits.
-function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds, onPositionsChange, onDragStop, onConnect }) {
+function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds, onPositionsChange, onDragStop, onConnect, minZoom = 0.25, showGrid = false }) {
   viewport = {
     x: Number.isFinite(viewport?.x) ? viewport.x : 0,
     y: Number.isFinite(viewport?.y) ? viewport.y : 0,
-    zoom: Number.isFinite(viewport?.zoom) ? Math.min(2.5, Math.max(0.25, viewport.zoom)) : 1,
+    zoom: Number.isFinite(viewport?.zoom) ? Math.min(2.5, Math.max(minZoom, viewport.zoom)) : 1,
   };
   const root = createRoot(element);
   let instance;
@@ -250,7 +329,7 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
   const render = () => root.render(<ReactFlow
     nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
     defaultViewport={viewport} onInit={onInit} onMove={onMove} onMoveEnd={(_event, next) => onViewportEnd?.(next)}
-    minZoom={0.25} maxZoom={2.5} nodesDraggable={!!onPositionsChange} nodesConnectable={!!onConnect}
+    minZoom={minZoom} maxZoom={2.5} nodesDraggable={!!onPositionsChange} nodesConnectable={!!onConnect}
     onNodesChange={onPositionsChange ? onNodesChange : undefined}
     onNodeDragStop={onDragStop ? (_event, node) => onDragStop(node) : undefined}
     onConnect={onConnect}
@@ -258,9 +337,9 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
     panOnDrag panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}
     zoomActivationKeyCode={["Control", "Meta"]} deleteKeyCode={null}
     onlyRenderVisibleElements={nodes.length > 250}
-  />);
+  >{showGrid && <Background gap={20} size={1.2} color="var(--dialogue-grid)" />}</ReactFlow>);
   const zoom = value => {
-    const next = Math.min(2.5, Math.max(0.25, value));
+    const next = Math.min(2.5, Math.max(minZoom, value));
     withCamera(flow => flow.zoomTo(next));
   };
   function withCamera(action) {
@@ -286,12 +365,12 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
     camera: () => camera,
     resetPosition: () => withCamera(flow => flow.setViewport({ x: 0, y: 0, zoom: camera.zoom })),
     zoom,
-    center: (x, y) => withCamera(flow => flow.setViewport({
-      x: element.clientWidth / 2 - x * camera.zoom,
-      y: element.clientHeight / 2 - y * camera.zoom,
-      zoom: camera.zoom,
+    center: (x, y, scale = camera.zoom) => withCamera(flow => flow.setViewport({
+      x: element.clientWidth / 2 - x * scale,
+      y: element.clientHeight / 2 - y * scale,
+      zoom: scale,
     })),
-    fit: () => withCamera(flow => flow.setViewport(getViewportForBounds(graphBounds, element.clientWidth, element.clientHeight, 0.25, 1, 0.1))),
+    fit: () => withCamera(flow => flow.setViewport(getViewportForBounds(graphBounds, element.clientWidth, element.clientHeight, minZoom, 1, 0.1))),
     arrow: { type: MarkerType.ArrowClosed, color: "var(--vscode-descriptionForeground)", width: 8, height: 8 },
   };
 }

@@ -80,7 +80,7 @@ and uses that color in the Flow map and Reader. Speaker text remains readable
 in the current editor theme. A missing or invalid color uses the existing
 automatic preview accents.
 
-Open the Flow preview's **Edit graph → Character** tab to choose a color
+Open the dialogue panel's **Character** tab to choose a color
 for an imported character whose initializer the compiler can locate. Apply
 it to update the actual module with an undoable editor edit. Colors are
 editor presentation metadata. The game uses its own character rendering.

@@ -6,6 +6,22 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Combine the dialogue map, screenplay reader and visual writing tools into
+  one resizable workspace with a shared selected section and expandable panel.
+
+- Refine dialogue toolbars, speaker-colored writing rows and choice editing,
+  and fit entire conversations or locate a section at a readable scale.
+
+- Duplicate dialogue sections and lines with fresh identities and retained
+  metadata, and convert a section's outgoing choices into an ending.
+
+- Drag a dialogue connector's destination badge to another section or click
+  it to edit the connection, with validated source review and undo.
+
+- Improve automatic dialogue Flow routing with converging branch layout,
+  separate shortcut and return lanes, ordered incoming ports, and matching
+  route numbers at destinations.
+
 - Allow dialogue Flow connectors to be dragged, with independent bend
   adjustment, keyboard controls, per-route reset and persistent routing.
 

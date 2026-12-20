@@ -57,7 +57,7 @@ async function verifyDialoguePreview(mainPath) {
       try {
         context = await browser.documentContext("Dialogue Preview");
         return browser.evaluate(`(() => {
-          const button = document.querySelector('main section:not([hidden]) .speaker-heading .source');
+          const button = document.querySelector('main section:not([hidden]) .speaker-heading [data-source]');
           if (!button || button.disabled) return false;
           button.click();
           return true;
@@ -69,12 +69,12 @@ async function verifyDialoguePreview(mainPath) {
     await rendered("Initial native dialogue");
     await waitFor(async () => {
       context = await browser.documentContext("Dialogue Preview");
-      return browser.evaluate("(() => { const flow = document.getElementById('view-flow'); return flow?.getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.dialogue-node').length === 2; })()", context);
+      return browser.evaluate("(() => { const flow = document.getElementById('flow-pane'); return flow && !flow.hidden && document.querySelectorAll('.dialogue-node').length === 2; })()", context);
     }, "native dialogue graph nodes").catch(async error => {
-      const status = await browser.evaluate("({ map: document.getElementById('dialogue-graph')?.textContent, flow: document.getElementById('view-flow')?.getAttribute('aria-pressed'), nodes: document.querySelectorAll('.dialogue-node').length, loaded: typeof window.tuaMountPreviewGraph })", context);
+      const status = await browser.evaluate("({ map: document.getElementById('dialogue-graph')?.textContent, flow: document.getElementById('flow-pane')?.hidden, nodes: document.querySelectorAll('.dialogue-node').length, loaded: typeof window.tuaMountPreviewGraph })", context);
       throw new Error(error.message + "; " + JSON.stringify(status) + "; " + JSON.stringify(browser.errors));
     });
-    await browser.evaluate("document.getElementById('flow-reader').click()", context);
+    await browser.evaluate("if (document.getElementById('dialogue-panel').hidden) document.getElementById('flow-reader').click()", context);
     assert.equal(await browser.evaluate("getComputedStyle(document.getElementById('conversation-reader')).display !== 'none'", context), true);
     editor.selection = new vscode.Selection(0, 0, 0, 0);
     await openSourceLine();

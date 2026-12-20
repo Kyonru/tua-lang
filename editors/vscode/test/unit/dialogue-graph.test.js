@@ -67,6 +67,7 @@ test("map bounds nodes/routes and does not invent unresolved destinations", () =
   assert.equal(graph.nodes.length, 40);
   assert.equal(graph.edges.length, 80);
   assert.equal(graph.omitted, 4);
+  assert.deepEqual(graph.edges.map(edge => edge.routeIndex), Array.from({ length: 80 }, (_, index) => index + 3), "drawable routes retain their original compiler indices");
   const duplicateBeyondLimit = [...many.slice(0, 40), many[1]];
   assert.equal(dialogueGraphLayout({ sections: duplicateBeyondLimit, routes: [route(0, "node1")] }).edges.length, 0);
   assert.equal(dialogueGraphLayout({ sections: [sections[0], sections[0]], routes: [route(0, "start")] }).edges.length, 0);
@@ -142,4 +143,29 @@ test("manual route rails follow choice identities and retain attached endpoints"
   const moved = arrangedGraph(nodes, edges, [...layout, { key: "line:hello", x: 100, y: 50 }]);
   assert.match(moved.edges[0].data.path, /^M 420 150 H 432/);
   assert.match(moved.edges[0].data.path, /V 180 H 600$/);
+});
+
+test("acyclic shortcuts advance to joins and loopbacks occupy a separate outer band", () => {
+  const labels = ["start", "A", "B", "C", "X", "Y", "Z", "end"];
+  const sections = labels.map(label => ({ label, range, lines: [] }));
+  const routes = [
+    route(0, "A"), route(0, "B"), route(0, "C"),
+    route(1, "X"), route(1, "Y"), route(1, "Z"),
+    route(2, "Z"), route(3, "Y"), route(4, "end"), route(5, "end"), route(6, "end"),
+    route(0, "end"), route(7, "start"),
+  ];
+  const graph = dialogueGraphLayout({ sections, routes });
+  assert.equal(graph.nodes[7].column, 3, "shortcut does not pull the join into an earlier layer");
+  assert.ok(graph.nodes[6].y < graph.nodes[5].y, "order converging branches to reduce crossings");
+  const shortcut = graph.edges[11];
+  const loop = graph.edges[12];
+  assert.ok(shortcut.outerY < Math.min(...graph.nodes.map(node => node.y)));
+  assert.ok(loop.outerY > Math.max(...graph.nodes.map(node => node.y + node.height)));
+  assert.equal(shortcut.targetSide, "left");
+  assert.equal(loop.targetSide, "right");
+  for (const node of graph.nodes) {
+    const ports = node.incoming.map(edge => edge.end).sort((a, b) => a - b);
+    assert.ok(ports.every((y, i) => i === 0 || y - ports[i - 1] >= 18), "numbered input pins have room");
+  }
+  assert.deepEqual(dialogueGraphLayout({ sections, routes }), graph, "automatic routing is reproducible");
 });

@@ -640,6 +640,7 @@ impl Parser<'_> {
     }
 
     fn event(&mut self, rest: &str, at: SourceSpan, typed: bool) {
+        let arguments = rest;
         let (anchor, rest) = take_word(rest);
         let (delay, rest) = take_word(rest);
         let (name, payload) = take_word(rest);
@@ -648,7 +649,19 @@ impl Parser<'_> {
                 self.error(at, "event ID needs a closing ]");
                 return;
             };
-            let Some(id) = self.name(id, at) else {
+            let offset = id.as_ptr() as usize - arguments.as_ptr() as usize;
+            let id_at = span(
+                at.start.line,
+                at.start.column
+                    + if typed {
+                        "@emit ".len()
+                    } else {
+                        "@event ".len()
+                    }
+                    + arguments[..offset].chars().count(),
+                id.chars().count(),
+            );
+            let Some(id) = self.name(id, id_at) else {
                 return;
             };
             (Some(id), payload.trim_start())

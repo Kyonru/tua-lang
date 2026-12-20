@@ -141,7 +141,7 @@
       "type": "string",
       "default": "flow",
       "template": false,
-      "description": "Initial dialogue preview view for a document without saved editor state.",
+      "description": "Initial dialogue workspace layout: flow opens graph and dialogue together; read opens expanded dialogue.",
       "enum": [
         "read",
         "flow"

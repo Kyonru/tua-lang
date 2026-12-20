@@ -14,23 +14,31 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
   };
   input.addEventListener("input", updateMockStatus);
   updateMockStatus();
-  if (!labels.length || !document.getElementById("view-read")) return;
+  if (!labels.length || !document.getElementById("dialogue-panel")) return;
 
   const saved = vscode.getState()?.dialogueReader;
   const signature = JSON.stringify(labels);
   const validIndex = value => Number.isInteger(value) && value >= 0 && value < labels.length;
-  const restored = saved?.uri === uri && saved.signature === signature;
+  const sameDocument = saved?.uri === uri;
+  const restored = sameDocument && saved.signature === signature;
   let history = restored && Array.isArray(saved.history) ? saved.history.filter(validIndex).slice(-100) : [0];
   if (!history.length) history = [0];
-  let view = restored ? (saved.view === "flow" ? "flow" : "read") : initialView === "flow" ? "flow" : "read";
-  let inspectorOpen = restored && saved.inspectorOpen === true;
+  let mode = sameDocument && ["split", "graph", "dialogue"].includes(saved.workspaceMode)
+    ? saved.workspaceMode : (sameDocument ? saved.view === "read" : initialView === "read") ? "dialogue" : "split";
+  const boundedWidth = value => Math.max(28, Math.min(70, value));
+  let panelWidth = sameDocument && Number.isFinite(saved.panelWidth) ? boundedWidth(saved.panelWidth) : 42;
   const layout = document.querySelector(".reader-layout");
   const toolbar = document.querySelector(".reader-toolbar");
+  const panel = document.getElementById("dialogue-panel");
+  const flowPane = document.getElementById("flow-pane");
+  const splitter = document.getElementById("dialogue-splitter");
+  const expand = document.getElementById("expand-dialogue");
+  const wideSplit = window.matchMedia("(min-width: 951px)");
   const outlineToggle = document.getElementById("toggle-outline");
   const wideReader = window.matchMedia("(min-width: 651px)");
-  let wideOutlinePreference = restored && typeof saved.outlineOpen === "boolean" ? saved.outlineOpen : undefined;
-  let narrowOutlinePreference = restored && typeof saved.narrowOutlineOpen === "boolean" ? saved.narrowOutlineOpen : undefined;
-  const outlineIsOpen = () => wideReader.matches ? wideOutlinePreference ?? true : narrowOutlinePreference ?? false;
+  let wideOutlinePreference = sameDocument && typeof saved.outlineOpen === "boolean" ? saved.outlineOpen : undefined;
+  let narrowOutlinePreference = sameDocument && typeof saved.narrowOutlineOpen === "boolean" ? saved.narrowOutlineOpen : undefined;
+  const outlineIsOpen = () => wideReader.matches ? wideOutlinePreference ?? (mode === "dialogue") : narrowOutlinePreference ?? false;
   const picker = document.getElementById("section-picker");
   const inspector = document.getElementById("flow-reader");
   const filter = document.getElementById("section-filter");
@@ -38,9 +46,9 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
   const map = document.querySelector(".dialogue-map");
   const mappedSectionCount = Number(map?.dataset.sectionCount || 0);
   const mockPanel = document.querySelector(".mock-controls");
-  if (restored && saved.mockOpen) mockPanel.open = true;
+  if (sameDocument && saved.mockOpen) mockPanel.open = true;
   const save = () => vscode.setState({ ...vscode.getState(), dialogueReader: {
-    uri, signature, history, view, inspectorOpen, outlineOpen: wideOutlinePreference, narrowOutlineOpen: narrowOutlinePreference, mockOpen: mockPanel.open, filter: filter.value,
+    uri, signature, history, workspaceMode: mode, panelWidth, outlineOpen: wideOutlinePreference, narrowOutlineOpen: narrowOutlinePreference, mockOpen: mockPanel.open, filter: filter.value,
   } });
   mockPanel.addEventListener("toggle", save);
   function filterSections() {
@@ -53,13 +61,91 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     document.getElementById("section-filter-count").textContent = query ? count + " / " + sectionButtons.length : String(sectionButtons.length);
     document.getElementById("section-filter-empty").hidden = count > 0;
   }
-  filter.value = restored && typeof saved.filter === "string" ? saved.filter : "";
+  filter.value = sameDocument && typeof saved.filter === "string" ? saved.filter : "";
   filterSections();
   filter.addEventListener("input", () => { filterSections(); save(); });
 
+  function updatePanelWidth(value) {
+    panelWidth = boundedWidth(value);
+    layout.style.setProperty("--dialogue-panel-width", panelWidth + "%");
+    splitter.setAttribute("aria-valuenow", String(Math.round(panelWidth)));
+  }
+  function renderLayout() {
+    const panelOpen = mode !== "graph";
+    const graphOpen = mode !== "dialogue";
+    panel.hidden = !panelOpen;
+    flowPane.hidden = !graphOpen;
+    splitter.hidden = mode !== "split" || !wideSplit.matches;
+    layout.classList.toggle("map-only", !panelOpen);
+    layout.classList.toggle("dialogue-only", !graphOpen);
+    inspector.setAttribute("aria-pressed", String(panelOpen));
+    expand.setAttribute("aria-pressed", String(!graphOpen));
+    expand.textContent = graphOpen ? "Expand" : "Restore split";
+    expand.title = graphOpen ? "Expand dialogue panel" : "Restore graph and dialogue";
+    const outlineOpen = outlineIsOpen();
+    layout.classList.toggle("outline-closed", !outlineOpen);
+    toolbar.classList.toggle("outline-closed", !outlineOpen);
+    outlineToggle.setAttribute("aria-expanded", String(outlineOpen && panelOpen));
+    if (map) map.open = graphOpen;
+    updatePanelWidth(panelWidth);
+    document.dispatchEvent(new CustomEvent("dialogue-panel-visibility", { detail: panelOpen }));
+  }
+  function locateAfterResize() {
+    if (mode === "dialogue") return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (mode !== "dialogue") document.dispatchEvent(new Event("dialogue-recenter"));
+    }));
+  }
+  function setMode(next, scroll = false) {
+    const changed = mode !== next;
+    mode = next;
+    renderLayout();
+    save();
+    if (changed) {
+      document.dispatchEvent(new Event("dialogue-layout-changed"));
+      locateAfterResize();
+    }
+    if (scroll && !wideSplit.matches && mode !== "graph") panel.scrollIntoView({ block: "start" });
+  }
+  let resize;
+  splitter.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    splitter.setPointerCapture(event.pointerId);
+    resize = { x: event.clientX, width: layout.clientWidth, initial: panelWidth };
+    layout.classList.add("resizing-dialogue");
+    event.preventDefault();
+  });
+  splitter.addEventListener("pointermove", event => {
+    if (resize && resize.width) updatePanelWidth(resize.initial - (event.clientX - resize.x) * 100 / resize.width);
+  });
+  function finishResize() {
+    if (!resize) return;
+    resize = undefined;
+    layout.classList.remove("resizing-dialogue");
+    save();
+    locateAfterResize();
+  }
+  splitter.addEventListener("pointerup", finishResize);
+  splitter.addEventListener("lostpointercapture", finishResize);
+  splitter.addEventListener("pointercancel", () => {
+    if (resize) updatePanelWidth(resize.initial);
+    finishResize();
+  });
+  splitter.addEventListener("keydown", event => {
+    let next;
+    if (event.key === "ArrowLeft") next = panelWidth + 3;
+    else if (event.key === "ArrowRight") next = panelWidth - 3;
+    else if (event.key === "Home") next = 28;
+    else if (event.key === "End") next = 70;
+    else return;
+    event.preventDefault();
+    updatePanelWidth(next);
+    save();
+    locateAfterResize();
+  });
   function render(focus = false) {
     const current = history[history.length - 1];
-    if (focus && view === "flow" && current >= mappedSectionCount) inspectorOpen = true;
+    if (focus && mode === "graph" && current >= mappedSectionCount) mode = "split";
     document.querySelectorAll("[data-section]").forEach(section => {
       section.hidden = Number(section.dataset.section) !== current;
     });
@@ -68,20 +154,7 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     });
     picker.value = String(current);
     document.getElementById("reader-back").disabled = history.length < 2;
-    document.getElementById("view-read").setAttribute("aria-pressed", String(view === "read"));
-    document.getElementById("view-flow").setAttribute("aria-pressed", String(view === "flow"));
-    document.getElementById("flow-pane").hidden = view !== "flow";
-    layout.classList.toggle("flow-view", view === "flow");
-    layout.classList.toggle("map-only", view === "flow" && !inspectorOpen);
-    inspector.hidden = view !== "flow";
-    inspector.setAttribute("aria-pressed", String(inspectorOpen));
-    toolbar.classList.toggle("flow-view-active", view === "flow");
-    const outlineOpen = outlineIsOpen();
-    layout.classList.toggle("outline-closed", !outlineOpen);
-    toolbar.classList.toggle("outline-closed", !outlineOpen);
-    outlineToggle.hidden = view !== "read";
-    outlineToggle.setAttribute("aria-expanded", String(outlineOpen));
-    if (map) map.open = view === "flow";
+    renderLayout();
     const trail = document.getElementById("reader-history");
     trail.replaceChildren();
     history.slice(-8).forEach((index, offset) => {
@@ -99,7 +172,9 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     });
     document.dispatchEvent(new CustomEvent("dialogue-section-selected", { detail: current }));
     save();
-    if (focus && (view === "read" || inspectorOpen)) document.querySelector(`[data-section="${current}"] h2`)?.focus();
+    if (focus && mode !== "graph" && !document.getElementById("graph-read-panel").hidden) {
+      document.querySelector(`[data-section="${current}"] h2`)?.focus();
+    }
   }
   function follow(index) {
     if (!validIndex(index)) return;
@@ -117,24 +192,37 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
   document.addEventListener("dialogue-graph-select", event => follow(event.detail));
   picker.addEventListener("change", () => {
     follow(Number(picker.value));
-    if (view === "flow") document.getElementById("dialogue-locate")?.click();
+    if (mode !== "dialogue") document.getElementById("dialogue-locate")?.click();
   });
-  inspector.addEventListener("click", () => {
-    inspectorOpen = !inspectorOpen;
-    render();
-    // The reader changes the map width. Wait for React Flow's resize
-    // observer before positioning the selected card in the new viewport.
-    if (inspectorOpen) requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (inspectorOpen && view === "flow") document.getElementById("dialogue-locate")?.click();
-    }));
+  inspector.addEventListener("click", () => setMode(mode === "graph" ? "split" : "graph", true));
+  document.getElementById("close-dialogue").addEventListener("click", () => setMode("graph"));
+  expand.addEventListener("click", () => setMode(mode === "dialogue" ? "split" : "dialogue", true));
+  document.getElementById("graph-back-to-map").addEventListener("click", () => {
+    if (mode === "dialogue") setMode("split");
+    flowPane.scrollIntoView({ block: "start" });
+  });
+  document.addEventListener("dialogue-panel-open", event => {
+    setMode(mode === "graph" ? "split" : mode, event.detail === true);
   });
   outlineToggle.addEventListener("click", () => {
-    const next = !outlineIsOpen();
+    const next = mode === "graph" || !outlineIsOpen();
     if (wideReader.matches) wideOutlinePreference = next;
     else narrowOutlinePreference = next;
-    render();
+    if (mode === "graph") setMode("split", true);
+    else { renderLayout(); save(); }
+    if (next) filter.focus();
   });
-  wideReader.addEventListener("change", () => render());
+  wideReader.addEventListener("change", () => renderLayout());
+  let lastWide = wideSplit.matches;
+  function syncSplitWidth() {
+    const wide = wideSplit.matches;
+    if (wide === lastWide) return;
+    lastWide = wide;
+    renderLayout();
+    locateAfterResize();
+  }
+  wideSplit.addEventListener("change", syncSplitWidth);
+  window.addEventListener("resize", syncSplitWidth);
   document.getElementById("reader-back").addEventListener("click", () => {
     if (history.length > 1) history.pop();
     render(true);
@@ -143,13 +231,6 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     history = [history[history.length - 1]];
     render(true);
   });
-  for (const mode of ["read", "flow"]) {
-    document.getElementById("view-" + mode).addEventListener("click", () => {
-      view = mode;
-      if (view === "flow" && history[history.length - 1] >= mappedSectionCount) inspectorOpen = true;
-      render();
-    });
-  }
   render();
 }
 
