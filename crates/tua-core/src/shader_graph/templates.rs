@@ -587,6 +587,68 @@ for (int i = 0; i < 24; i++) {
 }
 float alpha = max(base.a, min(max(rays.r, max(rays.g, rays.b)), 1.0));
 return vec4((base.rgb * base.a + rays) / max(alpha, 0.0001), alpha);"#),
+        template("sample:card-foil", "Card Foil", "Effect", "A shine that sweeps across the sprite, like a foil card. Move Sweep from 0 to 1 with the mouse or a timer. Rainbow 0 shows only the Gold color.",
+            "tex:Image,uv:vec2=uv,sweep:float=0.5,width:float=0.2,strength:float=0.7,rainbow:float=1.0,gold:vec4=1.0 0.8 0.35 1.0",
+            r#"vec4 base = Texel(tex, uv);
+float along = (uv.x + uv.y) * 0.5 - sweep;
+float reach = max(width, 0.0001);
+float band = 1.0 - smoothstep(0.0, reach, abs(along));
+vec3 spectrum = 0.5 + 0.5 * cos(6.2831853 * (along / reach * 0.5 + vec3(0.0, 0.333, 0.667)));
+vec3 shine = mix(gold.rgb, spectrum, clamp(rainbow, 0.0, 1.0));
+return vec4(min(base.rgb + shine * band * strength, 1.0), base.a);"#),
+        template("sample:film-grain", "Film Grain", "Effect", "Add moving grain, like old film. Size is in screen pixels.",
+            "tex:Image,uv:vec2=uv,clockTime:float=time,amount:float=0.1,size:float=1.0",
+            r#"vec4 base = Texel(tex, uv);
+vec2 cell = floor(uv / max(fwidth(uv), vec2(0.00001)) / max(size, 1.0));
+// 24 new patterns a second. Only multiplication, so every GPU agrees.
+vec3 p = fract(vec3(cell.xyx) * 0.1031 + floor(clockTime * 24.0) * 0.1307);
+p += dot(p, p.yzx + 33.33);
+float grain = fract((p.x + p.y) * p.z) - 0.5;
+return vec4(clamp(base.rgb + grain * amount, 0.0, 1.0), base.a);"#),
+        template("sample:tilt-shift", "Tilt Shift", "Effect", "Keep a band sharp and blur above and below it, so a scene looks like a small model. Radius is in screen pixels.",
+            "tex:Image,uv:vec2=uv,focus:float=0.5,band:float=0.15,fade:float=0.25,radius:float=6.0",
+            r#"float away = abs(uv.y - focus);
+float amount = smoothstep(band, band + max(fade, 0.0001), away);
+vec2 stride = fwidth(uv) * max(radius, 0.0) * amount * 0.5;
+vec4 sum = vec4(0.0);
+float total = 0.0;
+for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+        vec2 offset = vec2(float(x), float(y));
+        float weight = exp(-0.5 * dot(offset, offset));
+        vec4 color = Texel(tex, uv + offset * stride);
+        sum += vec4(color.rgb * color.a, color.a) * weight;
+        total += weight;
+    }
+}
+return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / total);"#),
+        template("sample:sharpen", "Sharpen", "Effect", "Make edges crisper. Radius is in screen pixels.",
+            "tex:Image,uv:vec2=uv,amount:float=0.8,radius:float=1.0",
+            r#"vec4 base = Texel(tex, uv);
+vec2 stride = fwidth(uv) * max(radius, 0.0);
+vec4 east = Texel(tex, uv + vec2(stride.x, 0.0));
+vec4 west = Texel(tex, uv - vec2(stride.x, 0.0));
+vec4 south = Texel(tex, uv + vec2(0.0, stride.y));
+vec4 north = Texel(tex, uv - vec2(0.0, stride.y));
+vec3 around = (east.rgb * east.a + west.rgb * west.a + south.rgb * south.a + north.rgb * north.a) * 0.25;
+vec3 own = base.rgb * base.a;
+vec3 sharp = own + (own - around) * amount;
+return vec4(clamp(sharp / max(base.a, 0.0001), 0.0, 1.0), base.a);"#),
+        template("sample:color-blind-view", "Color Blind View", "Color", "Show how a color-blind player sees the picture. Kind 0 is red-blind, 1 green-blind and 2 blue-blind. Use it to check your colors.",
+            "tex:Image,uv:vec2=uv,kind:float=1.0,strength:float=1.0",
+            r#"vec4 base = Texel(tex, uv);
+// Machado, Oliveira and Fernandes (2009), full strength, on linear light.
+vec3 c = pow(base.rgb, vec3(2.2));
+vec3 seen;
+if (kind < 0.5) {
+    seen = vec3(dot(c, vec3(0.152286, 1.052583, -0.204868)), dot(c, vec3(0.114503, 0.786281, 0.099216)), dot(c, vec3(-0.003882, -0.048116, 1.051998)));
+} else if (kind < 1.5) {
+    seen = vec3(dot(c, vec3(0.367322, 0.860646, -0.227968)), dot(c, vec3(0.280085, 0.672501, 0.047413)), dot(c, vec3(-0.011820, 0.042940, 0.968881)));
+} else {
+    seen = vec3(dot(c, vec3(1.255528, -0.076749, -0.178779)), dot(c, vec3(-0.078411, 0.930809, 0.147602)), dot(c, vec3(0.004733, 0.691367, 0.303900)));
+}
+seen = pow(clamp(seen, 0.0, 1.0), vec3(1.0 / 2.2));
+return vec4(mix(base.rgb, seen, clamp(strength, 0.0, 1.0)), base.a);"#),
     ]
 }
 

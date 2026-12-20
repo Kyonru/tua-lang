@@ -195,9 +195,9 @@ draw replacing the picture instead of adding to it.
 
 ## R4 · Later
 
-- [ ] **Card Foil**: a gold or rainbow sweep that follows an input.
-- [ ] **Film Grain**, **Tilt Shift** and **Sharpen**.
-- [ ] Filters that show what a color-blind player sees.
+- [x] **Card Foil**: a gold or rainbow sweep that follows an input.
+- [x] **Film Grain**, **Tilt Shift** and **Sharpen**.
+- [x] **Color Blind View** shows what a color-blind player sees.
 - [ ] Nodes for the reusable parts of the R1 presets: curved UV, scanlines,
   normal map light and image distortion. Nodes join the
   [authoring inventory](../../editors/vscode/test/shader-graph-inventory.csv)

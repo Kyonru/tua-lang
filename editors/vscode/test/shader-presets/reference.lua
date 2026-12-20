@@ -406,6 +406,78 @@ ref.bloom = function(u, v, t, sample, w, h, mapAt, actual, direction)
     end
     return {sum[1] / total, sum[2] / total, sum[3] / total, 1}
 end
+ref["card-foil"] = function(u, v, t, sample)
+    local c = sample(u, v)
+    local along = (u + v) / 2 - 0.5
+    local band = 1 - smooth(abs(along) / 0.2)
+    for i, phase in ipairs({0, 0.333, 0.667}) do
+        local spectrum = 0.5 + 0.5 * cos(2 * math.pi * (along / 0.2 * 0.5 + phase))
+        c[i] = math.min(1, c[i] + spectrum * band * 0.7)
+    end
+    return c
+end
+-- No CPU can repeat a GPU's grain exactly, so check its range here and its
+-- average in ref.grainChecks.
+local grain = {}
+ref["film-grain"] = function(u, v, t, sample, w, h, mapAt, actual)
+    local c = sample(u, v)
+    for i = 1, 3 do
+        if c[i] > 0.06 and c[i] < 0.94 then
+            local moved = actual[i] / ({0.8, 0.6, 0.4})[i] - c[i]
+            grain.count = (grain.count or 0) + 1
+            grain.sum = (grain.sum or 0) + moved
+            grain.spread = (grain.spread or 0) + abs(moved)
+        end
+    end
+    return c, 0.05 + 0.009
+end
+ref.grainChecks = function()
+    local mean, spread = grain.sum / grain.count, grain.spread / grain.count
+    assert(abs(mean) < 0.006, "grain is not centered: " .. mean)
+    -- Uniform grain from -0.05 to 0.05 moves a color by 0.025 on average.
+    assert(spread > 0.018 and spread < 0.032, "grain spread " .. spread)
+    grain = {}
+end
+ref["tilt-shift"] = function(u, v, t, sample, w, h)
+    local reach = 3 * smooth((abs(v - 0.5) - 0.15) / 0.25)
+    local points = {}
+    for x = -2, 2 do
+        for y = -2, 2 do
+            points[#points + 1] = {u + reach * x / w, v + reach * y / h, math.exp(-(x * x + y * y) / 2)}
+        end
+    end
+    return blurred(sample, points)
+end
+ref.sharpen = function(u, v, t, sample, w, h)
+    local c = sample(u, v)
+    local around = {0, 0, 0}
+    for _, d in ipairs({{1 / w, 0}, {-1 / w, 0}, {0, 1 / h}, {0, -1 / h}}) do
+        local n = sample(u + d[1], v + d[2])
+        for i = 1, 3 do
+            around[i] = around[i] + n[i] * n[4] / 4
+        end
+    end
+    for i = 1, 3 do
+        local own = c[i] * c[4]
+        c[i] = clamp((own + (own - around[i]) * 0.8) / math.max(c[4], 0.0001))
+    end
+    return c
+end
+-- Red-blind, green-blind and blue-blind. The preset shows green-blind.
+local blindness = {
+    [0] = {{0.152286, 1.052583, -0.204868}, {0.114503, 0.786281, 0.099216}, {-0.003882, -0.048116, 1.051998}},
+    {{0.367322, 0.860646, -0.227968}, {0.280085, 0.672501, 0.047413}, {-0.011820, 0.042940, 0.968881}},
+    {{1.255528, -0.076749, -0.178779}, {-0.078411, 0.930809, 0.147602}, {0.004733, 0.691367, 0.303900}},
+}
+ref.colorBlindKind = 1
+ref["color-blind-view"] = function(u, v, t, sample)
+    local c = sample(u, v)
+    local r, g, b = c[1] ^ 2.2, c[2] ^ 2.2, c[3] ^ 2.2
+    for i, row in ipairs(blindness[ref.colorBlindKind]) do
+        c[i] = clamp(row[1] * r + row[2] * g + row[3] * b) ^ (1 / 2.2)
+    end
+    return c
+end
 ref["crt-screen"] = function(u, v, t, sample, w, h)
     local x, y = 2 * u - 1, 2 * v - 1
     local a, b = x * (1 + 0.12 * y * y), y * (1 + 0.12 * x * x)

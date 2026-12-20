@@ -26,7 +26,7 @@ Use the palette to find typed operations and **Presets** to start with a complet
 
 *Browse and inspect a preset before inserting a draft or replacing the document. Click to see the full-size dialog.*
 
-Choose **Presets** to browse 45 LÖVE templates. Search by name, category,
+Choose **Presets** to browse 50 LÖVE templates. Search by name, category,
 or control. Try **Wave**, **Outline**, **Hit Flash**, **Water Shimmer**,
 **Voronoi Energy**, **CRT Screen**, **Normal Map Light**, or the five **SDF**
 shapes. Inspect the GLSL before
@@ -96,13 +96,25 @@ shader:send("time", love.timer.getTime())
 | **Bloom** | Makes bright parts glow | Draw it twice and add the result. See [Bloom](#bloom). |
 | **CRT Screen** | Curve, scanlines and soft edges | Use it on a Canvas that fills the screen. Lines fade out when they are too thin to draw. |
 | **Light Rays** | Streaks from the bright parts | Origin is the point the light comes from. Raise Threshold to use only the brightest parts. |
+| **Tilt Shift** | Keeps a band sharp and blurs above and below it | Focus is the height of the sharp band, from 0 at the top to 1 at the bottom. A scene looks like a small model. |
+| **Sharpen** | Makes edges crisper | A high Amount draws bright edges around shapes. |
+| **Film Grain** | Moving grain, like old film | The grain changes 24 times a second and needs `time`. Size is in screen pixels. |
+| **Card Foil** | A shine that sweeps across, like a foil card | Move **Sweep** from 0 to 1. Set **Rainbow** to 0 for gold only. |
 | **Four Colors** | Four colors by brightness | Change the four colors for your own handheld look. |
+| **Color Blind View** | How a color-blind player sees the picture | **Kind** 0 is red-blind, 1 green-blind and 2 blue-blind. See [Check colors for color-blind players](#check-colors-for-color-blind-players). |
 | **Normal Map Light** | Lights the sprite from Light Position | Needs a normal map. |
 | **Image Distort** | Moves pixels by a second image | Needs a distortion map. |
 | **Image Palette** | Picks colors by brightness | Needs a palette image, dark on the left. |
 
 A preset cannot draw outside the sprite. Leave clear space around it for
-**Blur** and **Light Rays**, or use them on a Canvas.
+**Blur** and **Light Rays**, or use them on a Canvas. **Tilt Shift** and
+**Color Blind View** are meant for the whole picture, so use them on a Canvas
+that fills the screen.
+
+To move **Sweep** on **Card Foil** from your game, for example with the mouse,
+expose it as an extern. See [Expose and manage uniforms](editing.md#expose-and-manage-uniforms).
+In the preview, choose **Loop** for it under **Runtime inputs** to watch the shine
+cross the sprite.
 
 The last three need a second image. Send it once after loading the shader:
 
@@ -181,6 +193,23 @@ to see in orange where the glow is too bright for the screen.
 **Copy as Lua** in **Runtime inputs** copies this Canvas code, after the
 `shader:send` calls for any other inputs. From `examples/features`, run
 `tua build` and `love build --bloom` to see it in a small scene.
+
+### Check colors for color-blind players
+
+About one man in twelve sees fewer colors than most people. Draw your game
+to a Canvas, then draw that Canvas with **Color Blind View**. If two things
+that should look different now look the same, change one of their colors or
+add a shape or pattern.
+
+| Kind | Who sees it this way |
+| --- | --- |
+| 0 | Red-blind (protanopia) |
+| 1 | Green-blind (deuteranopia), the most common |
+| 2 | Blue-blind (tritanopia), which is rare |
+
+**Strength** below 1 mixes in the original colors. The view is a close guess,
+based on Machado, Oliveira and Fernandes (2009). It is for checking your
+colors, not a setting for players.
 
 ## Built-in operations and extern inputs
 

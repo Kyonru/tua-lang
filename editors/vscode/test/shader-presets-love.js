@@ -82,7 +82,7 @@ async function run() {
     assert.equal(new Set(ids).size, ids.length);
     assert.equal(inventory.length, 36);
     assert.equal(ids.length, 36 + added, "every inventory preset exists");
-    assert.equal(added, 9);
+    assert.equal(added, 14);
     const reflection = fs.readFileSync(path.resolve(__dirname, "../../../examples/features/src/assets/preset-layers.glsl"), "utf8");
     const graph = await open("reflection.glsl", reflection);
     const wave = templates.find(t => t.op.id === "sample:wave");

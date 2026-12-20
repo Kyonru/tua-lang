@@ -154,6 +154,28 @@ local function check(id)
             assert(tested > 0, id)
         end
     end
+    if id == "film-grain" then
+        reference.grainChecks()
+    end
+end
+
+-- The preset shows green-blind. Check red-blind and blue-blind too.
+local function colorBlindKinds()
+    for _, kind in ipairs({0, 2}) do
+        for _, suffix in ipairs({"", "-layer"}) do
+            local source = assert(love.filesystem.read("color-blind-view" .. suffix .. ".glsl"))
+            local changed, calls = source:gsub(", 1%.0, 1%.0%)", ", " .. kind .. ".0, 1.0)")
+            assert(calls == 1, "the preset call")
+            love.filesystem.write("color-blind-view-" .. kind .. suffix .. ".glsl", changed)
+        end
+        reference["color-blind-view-" .. kind] = function(...)
+            reference.colorBlindKind = kind
+            local expected = reference["color-blind-view"](...)
+            reference.colorBlindKind = 1
+            return expected
+        end
+        check("color-blind-view-" .. kind)
+    end
 end
 
 -- The whole effect: both draws at half size, then added to the picture.
@@ -277,6 +299,11 @@ function love.load()
     if not ok then print(err) end
     local failures, count = ok and 0 or 1, 0
     ok, err = pcall(finishedBloom)
+    if not ok then
+        print(err)
+        failures = failures + 1
+    end
+    ok, err = pcall(colorBlindKinds)
     if not ok then
         print(err)
         failures = failures + 1
