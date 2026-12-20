@@ -317,6 +317,22 @@ The reply returns `documentVersion`,
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.
 
+| `kind` | Fields |
+| --- | --- |
+| `pasteSections` | `source` (captured source), `labels` (up to 40), `sameDocument` (boolean) |
+| `pasteLines` | `source` (captured source), `origin` section label, `ids` (up to 100), destination `section`, `before` text ID |
+
+Clipboard source is limited to 1 MiB. The compiler remaps copied routes, checks
+the compatible destination contracts and allocates new identities. Section
+paste replies include `pastedSections` with new labels and layout keys. Text
+identity allocation reserves existing catalog and metadata keys, and removal
+of a protected identity is rejected. Text changes may return `reviewBaselines`
+with the key, prior source and locales for existing translations, plus
+`productionRoot`; clients preserve existing review records and apply any
+missing baselines with the source edit. An open metadata buffer can be supplied
+as `dialogueMetadata` with URI, version and captured source.
+The preview includes current source-linked `diagnostics` for the dialogue.
+
 Notification proposals identify their owning utterance by `section` and text
 `id`. Existing notifications use their zero-based `index` within that line.
 

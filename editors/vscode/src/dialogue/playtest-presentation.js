@@ -24,7 +24,7 @@ function playtestHtml(webview, title, resources = []) {
         <section class="conversation pane" id="pane-play" hidden aria-label="Conversation">
           <div class="stage">
             <div class="section-bar"><div><h2 id="state">Ready</h2><div id="document-id" class="meta"></div></div><button class="subtle" id="source" hidden>Open source ↗</button></div>
-            <div class="empty" id="empty-stage"><h3>Start a conversation</h3><p>Choose the entry, locale and mock values in Setup, then start the session.</p><button data-pane="setup">Open setup</button></div>
+            <div class="empty" id="empty-stage"><h3 id="empty-stage-title">Start a conversation</h3><p id="empty-stage-description">Choose the entry, locale and mock values in Setup, then start the session.</p><button id="empty-stage-setup" data-pane="setup">Open setup</button></div>
             <div id="line" hidden><div class="speaker-heading"><span id="speaker-avatar" aria-hidden="true"></span><div id="speaker" class="speaker"></div></div><div id="text" class="line-text"></div><p id="text-id" class="meta"></p></div>
             <div id="choices" hidden aria-label="Available choices"></div>
             <div id="wait" hidden><h3>Timed wait</h3><progress id="wait-progress" max="1" value="0"></progress><p id="wait-time" class="meta"></p><button id="finish-wait" class="primary" data-step>Finish wait</button></div>
@@ -214,6 +214,8 @@ function initializePlaytest(vscode, fonts) {
   let description;
   let count = 0;
   let described = false;
+  let sessionEntry;
+  let requestedEntry;
   const status = (message, tone = "neutral") => {
     $("session-status").textContent = message;
     document.body.dataset.status = tone;
@@ -244,6 +246,9 @@ function initializePlaytest(vscode, fonts) {
     $("start").disabled = busy || !description;
     $("start").textContent = current ? "Restart" : "Start session";
     $("empty-stage").hidden = !!current;
+    $("empty-stage-title").textContent = busy ? "Preparing playtest…" : "Start a conversation";
+    $("empty-stage-description").textContent = busy ? (requestedEntry ? "Starting from " + requestedEntry : "Loading dialogue entries.") : "Choose the entry, locale and mock values in Setup, then start the session.";
+    $("empty-stage-setup").hidden = busy;
     $("progression").hidden = !active;
     $("time-panel").hidden = !["awaiting_advance", "waiting"].includes(state);
     $("advance").hidden = state !== "awaiting_advance";
@@ -284,13 +289,16 @@ function initializePlaytest(vscode, fonts) {
     $("warnings").replaceChildren(...description.warnings.map(warning => el("p",warning)));
   }
   function render(result) {
-    if (result.stepCount === 0) previousLine = undefined;
+    if (result.stepCount === 0) {
+      previousLine = undefined;
+      sessionEntry = requestedEntry;
+    }
     current = result.playtest;
     count = result.stepCount;
     const snapshot = current.snapshot;
     const node = snapshot.node;
     const state = snapshot.state;
-    $("document-id").textContent = snapshot.documentId || "Starting document";
+    $("document-id").textContent = [snapshot.documentId || "Starting document", sessionEntry && "Started at " + sessionEntry].filter(Boolean).join(" · ");
     $("state").textContent = ({ awaiting_advance:"Dialogue line", awaiting_choice:"Make a choice", awaiting_action:"Host action", waiting:"Timed wait", completed:"Conversation complete", cancelled:"Session cancelled", faulted:"Playtest stopped" })[state] || state;
     $("source").hidden = !result.activeSource;
     const previous = list(current.transcript?.entries).filter(row => row.kind !== "choice").at(-1);
@@ -386,6 +394,7 @@ function initializePlaytest(vscode, fonts) {
     if (busy || !description) return;
     busy = true;
     stale = false;
+    requestedEntry = $("entry").value;
     controls();
     selectPane("play");
     status("Starting session…");
@@ -418,19 +427,28 @@ function initializePlaytest(vscode, fonts) {
     const message=event.data;
     if(message.command==="loading"){busy=true;controls();return}
     if(message.command==="stale"){busy=false;stale=true;status(message.message,"error");controls();return}
-    if(message.command==="error"){busy=false;status(message.message,"error");controls();return}
+    if(message.command==="error"){busy=false;status(message.message,"error");if(!current)selectPane("setup");controls();return}
     if(message.command==="description"){
       busy=false;stale=false;current=undefined;
       previousLine = undefined;
+      sessionEntry = undefined;
+      requestedEntry = message.initial?.entry;
       configure(message.description);
+      if (message.initial) {
+        $("entry").value = message.initial.entry;
+        if (message.initial.locale) $("locale").value = message.initial.locale;
+        if (typeof message.initial.mock === "string") $("mock").value = message.initial.mock;
+      }
       $("state").textContent="Ready";
       for(const id of ["line","wait","choices","action","voice","fault","source"]) $(id).hidden=true;
       $("document-id").textContent="";
       $("history").replaceChildren();$("effects").replaceChildren(el("p","No effects yet.","muted"));
       $("history-count").textContent="";$("event-count").textContent="";$("effects-count").textContent="";
       $("history-empty").hidden=false;
-      selectPane("setup");
-      status("Ready to start");controls();return
+      selectPane(message.initial ? "play" : "setup");
+      if (message.initial) { busy=true; status("Starting playtest…"); }
+      else status("Ready to start");
+      controls();return
     }
     if(message.command==="state"){busy=false;stale=false;configure(message.state.description);render(message.state)}
   });

@@ -15,6 +15,7 @@ async function verifyDialogueGraphEdit(mainPath) {
   fs.writeFileSync(castPath, 'return { Guide = { name = "Mara", color = "#a874aa", font = "guide.ttf" } }\n');
   fs.copyFileSync(path.resolve(__dirname, "../../../../../examples/dialogue/showcase/src/assets/fonts/lora.ttf"), path.join(path.dirname(mainPath), "guide.ttf"));
   const document = await vscode.workspace.openTextDocument(sourcePath);
+  const cast = await vscode.workspace.openTextDocument(castPath);
   await vscode.workspace.getConfiguration("tua").update("preview.enabled", true, vscode.ConfigurationTarget.Workspace);
   await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
   await vscode.commands.executeCommand("tua.previewDialogue");
@@ -249,7 +250,6 @@ async function verifyDialogueGraphEdit(mainPath) {
     await wait('!document.getElementById("graph-character-tools").hidden && !document.getElementById("graph-apply-character-color").disabled && document.getElementById("graph-character").value === "Cast.Guide"', "editable character color control");
     await set("#graph-character-color", "#3478bc");
     await click("#graph-apply-character-color");
-    const cast = await vscode.workspace.openTextDocument(castPath);
     await waitFor(() => cast.getText().includes("#3478bc"), "character color source edit").catch(async error => {
       context = await webview.browser.documentContext("Dialogue Preview");
       throw new Error(error.message + ": " + await evalView('document.getElementById("graph-character-status")?.textContent'));

@@ -12,13 +12,13 @@ function DialogueExcerpt({ text, richHtml, fontClass }) {
 }
 
 const DialogueNode = memo(function DialogueNode({ data }) {
-  return <div className="dialogue-node" data-active={String(data.active)} data-kind={data.kind || "Dialogue"} title={data.label}
+  return <div className="dialogue-node" data-active={String(data.active)} data-selected={String(data.multiSelected)} data-section-index={data.index} data-kind={data.kind || "Dialogue"} title={data.label}
     style={data.color ? { "--node-color": data.color } : undefined}>
     <Handle id="entry" type="target" position={Position.Right} style={{ top: 50 }} />
     <Handle id="entry-left" type="target" position={Position.Left} style={{ top: 18 }} />
     <Handle id="exit" type="source" position={Position.Right} style={{ top: 20 }} />
     <header className="node-header">
-      <button type="button" className="nodrag nopan" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
+      <button type="button" className="nodrag nopan" data-select-section={data.index} aria-current={String(data.active)} aria-pressed={String(data.multiSelected)}>{data.label}</button>
       {data.unreachable && <span className="node-kind node-warning" title="Unreachable from declared entries">Unreachable</span>}
       {data.publicEntry && data.kind !== "Entry" && <span className="node-kind node-entry">Public</span>}
       {data.kind && <span className="node-kind">{data.kind}</span>}
@@ -303,7 +303,7 @@ function withHandleBounds(node) {
 
 // The host preview supplies graph facts and layout. React Flow owns the
 // rendering and camera without performing source analysis or source edits.
-function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds, onPositionsChange, onDragStop, onConnect, minZoom = 0.25, showGrid = false }) {
+function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd, bounds, onPositionsChange, onDragStart, onDragStop, onPaneClick, onConnect, minZoom = 0.25, showGrid = false }) {
   viewport = {
     x: Number.isFinite(viewport?.x) ? viewport.x : 0,
     y: Number.isFinite(viewport?.y) ? viewport.y : 0,
@@ -346,7 +346,9 @@ function mountPreviewGraph(element, { viewport, onViewportChange, onViewportEnd,
     defaultViewport={viewport} onInit={onInit} onMove={onMove} onMoveEnd={(_event, next) => onViewportEnd?.(next)}
     minZoom={minZoom} maxZoom={2.5} nodesDraggable={!!onPositionsChange} nodesConnectable={!!onConnect}
     onNodesChange={onPositionsChange ? onNodesChange : undefined}
+    onNodeDragStart={onDragStart ? (_event, node) => onDragStart(node, nodes) : undefined}
     onNodeDragStop={onDragStop ? (_event, node) => onDragStop(node) : undefined}
+    onPaneClick={onPaneClick}
     onConnect={onConnect}
     elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
     panOnDrag panOnScroll zoomOnScroll={false} zoomOnPinch zoomOnDoubleClick={false}

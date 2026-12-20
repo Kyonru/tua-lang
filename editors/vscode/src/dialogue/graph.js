@@ -53,14 +53,19 @@ function authoredExcerpt(value, fonts) {
   return runs.length ? { text, richHtml: richTextHtml(runs, fonts) } : { text };
 }
 
-function sectionExcerpts(section, sectionIndex, fonts) {
+function previewExcerpt(value, fonts, localization) {
+  const translated = value?.id && Object.hasOwn(localization?.fields || {}, value.id) ? localization.fields[value.id] : undefined;
+  return authoredExcerpt(translated ? { text: translated.value, rich: translated.rich } : value, fonts);
+}
+
+function sectionExcerpts(section, sectionIndex, fonts, localization) {
   const lines = [];
   for (const [index, line] of (section.lines || []).entries()) {
     if (line.text?.trim()) lines.push({ line, index });
     if (lines.length === MAX_EXCERPTS) break;
   }
   if (lines.length) return lines.map(({ line, index }) => ({
-    ...authoredExcerpt(line, fonts),
+    ...previewExcerpt(line, fonts, localization),
     fontClass: fonts.line(sectionIndex, index),
     speaker: line.character?.name || line.speaker || "",
     speakerId: line.speaker, color: /^#[0-9a-f]{6}$/i.test(line.character?.color || "") ? line.character.color : undefined,
@@ -182,7 +187,7 @@ function corridorLanes(tracks) {
 function dialogueGraphLayout(preview) {
   const fonts = fontPresentation(preview.typography);
   const nodes = preview.sections.slice(0, 40).map((section, index) => ({
-    ...section, index, excerpts: sectionExcerpts(section, index, fonts), incoming: [], outgoing: [], externalRoutes: [],
+    ...section, index, excerpts: sectionExcerpts(section, index, fonts, preview.localization), incoming: [], outgoing: [], externalRoutes: [],
   }));
   const labels = new Map();
   preview.sections.forEach((section, index) => {
@@ -197,7 +202,7 @@ function dialogueGraphLayout(preview) {
     if (route.target.includes("#") && nodes[route.section] && edges.length + externalCount < 80) {
       const node = nodes[route.section];
       const choice = node.lines?.[route.line]?.choices?.[route.choice];
-      const excerpt = authoredExcerpt(choice, fonts);
+      const excerpt = previewExcerpt(choice, fonts, preview.localization);
       node.externalRoutes.push({ ...excerpt, text: excerpt.text || ROUTE_LABELS[route.kind] || route.kind,
         routeIndex, target: route.target, kind: route.kind, resolved: !!route.external?.uri,
         error: route.external?.error || (!route.external?.uri ? "Unresolved destination" : undefined) });
@@ -212,7 +217,7 @@ function dialogueGraphLayout(preview) {
     const source = nodes[route.section];
     const target = nodes[targets[0]];
     const choice = source.lines?.[route.line]?.choices?.[route.choice];
-    const excerpt = authoredExcerpt(choice, fonts);
+    const excerpt = previewExcerpt(choice, fonts, preview.localization);
     const text = excerpt.text || ROUTE_LABELS[route.kind] || route.kind;
     const edge = {
       ...route, ...excerpt, fontClass: fonts.base, routeIndex, targetIndex: target.index, number: edges.length + 1, text,
@@ -372,7 +377,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     editableCounts.set(route.section, count + 1);
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
     return [{ index, section: route.section, line: route.line, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
-      id: choice?.id, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
+      id: choice?.id, reasonId: choice?.reasonId, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
       visible: choice?.visibleExpression, enabled: choice?.enabledExpression, reason: choice?.reasonAuthored, fallback: choice?.fallback, error: route.external?.error,
       richHtml: choice?.rich?.length ? richTextHtml(choice.rich, fonts) : undefined, fontClass: fonts.base,
       label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
@@ -385,9 +390,14 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
   const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map" data-section-count="${graph.nodes.length}"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
-      <div class="map-header"><div class="map-title">Flow <span class="map-meta">${graph.nodes.length} ${graph.nodes.length === 1 ? "section" : "sections"}</span></div><div class="dialogue-zoom" role="group" aria-label="Conversation map controls"><div class="zoom-controls"><button id="dialogue-zoom-out" aria-label="Zoom out" title="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in" title="Zoom in">+</button></div><button id="dialogue-zoom-reset" title="Reset zoom to 100%" aria-label="Reset zoom">1:1</button><button id="dialogue-zoom-fit" title="Fit all sections">Fit</button><button id="dialogue-locate" title="Locate section" aria-label="Locate section">Locate</button><button id="dialogue-reset-route" disabled title="Restore the selected connector to automatic routing">Reset connector</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit section</button></div></div>
+      <div class="map-header">
+        <div class="map-heading"><div class="map-title">Flow <span class="map-meta">${graph.nodes.length} ${graph.nodes.length === 1 ? "section" : "sections"}</span></div><div class="map-heading-actions"><button id="graph-project" title="Search the dialogue project">Project…</button><button id="graph-toggle-tools" aria-expanded="false" aria-controls="dialogue-graph-tools">Edit section</button></div></div>
+        <div class="map-toolbar"><div class="dialogue-zoom" role="group" aria-label="Conversation map controls"><div class="zoom-controls"><button id="dialogue-zoom-out" aria-label="Zoom out" title="Zoom out">−</button><output id="dialogue-zoom-level">100%</output><button id="dialogue-zoom-in" aria-label="Zoom in" title="Zoom in">+</button></div><button id="dialogue-zoom-reset" title="Reset zoom to 100%" aria-label="Reset zoom">1:1</button><button id="dialogue-zoom-fit" title="Fit all sections">Fit</button><button id="dialogue-locate" title="Locate section" aria-label="Locate section">Locate</button><button id="dialogue-reset-route" disabled title="Restore the selected connector to automatic routing">Reset connector</button></div>
+        <div class="map-selection-tools" role="group" aria-label="Section selection"><details class="map-selection-menu"><summary id="map-selection-label">Selection</summary><div role="group" aria-label="Selection actions"><button type="button" id="map-copy">Copy sections <kbd></kbd></button><button type="button" id="map-paste">Paste sections <kbd></kbd></button><div class="selection-menu-rule"></div><button type="button" id="map-fit-selection">Fit selection</button><button type="button" id="map-select-all">Select all visible <kbd></kbd></button><button type="button" id="map-clear-selection">Clear selection <kbd>Esc</kbd></button></div></details><button id="map-copy-quick" title="Copy selected authored sections" type="button">Copy</button><button id="map-paste-quick" title="Review paste of copied sections" type="button">Paste</button></div></div>
+        <output id="map-clipboard-status" class="map-clipboard-status" aria-live="polite" hidden></output>
+      </div>
       <div class="graph-workspace">
-      <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; drag cards to arrange, drag empty space to pan, Control and wheel or plus and minus keys to zoom">
+      <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; modifier-click to select multiple sections, Control or Command C to copy, V to paste; drag cards to arrange">
         <div id="dialogue-graph" class="dialogue-editable"></div>
       </div></div>
       ${issues.length ? `<details class="map-sources flow-issues" ${issues.some(issue => issue.severity === 1) ? "open" : ""}><summary>Flow issues <span class="meta">${issues.length}</span></summary><ul class="dialogue-route-list">${issues.slice(0, 100).map(issue => `<li class="${issue.severity === 1 ? "error" : "meta"}">${link(issue.message, issue.range)} ${issue.route !== undefined ? `<button type="button" data-edit-external-route="${issue.route}">Repair route</button>` : ""}</li>`).join("")}</ul></details>` : ""}
@@ -422,6 +432,25 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       #dialogue-graph .dialogue-edge{border-color:var(--route-color,var(--vscode-panel-border))}
       #dialogue-graph .dialogue-edge.related{outline:1px solid var(--route-color,var(--vscode-focusBorder));outline-offset:1px}
       .dialogue-node:has([aria-current="true"]){border-color:var(--vscode-focusBorder)}
+      .dialogue-node[data-selected=true]{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
+      .dialogue-map .map-header { display:grid; gap:6px; }
+      .map-heading,.map-toolbar,.map-heading-actions,.map-selection-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; min-width:0; }
+      .map-heading { justify-content:space-between; }
+      .map-heading-actions button,.map-selection-tools>button { padding:4px 7px; font-size:12px; background:transparent; white-space:nowrap; }
+      .map-toolbar { justify-content:space-between; }
+      .map-selection-tools { padding:2px; border:1px solid var(--dialogue-rule); border-radius:4px; background:var(--dialogue-bg); }
+      .map-selection-tools>button:not(:disabled):hover { background:var(--dialogue-raised); }
+      .map-selection-menu { position:relative; font-size:12px; }
+      .map-selection-menu>summary { display:flex; align-items:center; gap:6px; padding:4px 7px; border:1px solid transparent; border-radius:3px; white-space:nowrap; list-style:none; cursor:pointer; }
+      .map-selection-menu>summary::-webkit-details-marker { display:none; }
+      .map-selection-menu>summary::after { content:""; width:5px; height:5px; border-right:1px solid currentColor; border-bottom:1px solid currentColor; transform:rotate(45deg) translateY(-1px); }
+      .map-selection-menu>summary:hover,.map-selection-menu[open]>summary { background:var(--dialogue-raised); border-color:var(--dialogue-rule); }
+      .map-selection-menu>div { position:fixed; z-index:9; display:grid; width:220px; max-width:calc(100vw - 16px); padding:4px; border:1px solid var(--dialogue-rule); background:var(--dialogue-bg); box-shadow:0 4px 12px var(--vscode-widget-shadow); border-radius:5px; overflow:auto; }
+      .map-selection-menu button { display:flex; align-items:center; justify-content:space-between; gap:6px; text-align:left; background:transparent; padding:6px 7px; font-size:12px; white-space:normal; }
+      .map-selection-menu kbd { color:var(--dialogue-muted); font:11px var(--vscode-font-family); white-space:nowrap; }
+      .selection-menu-rule { border-top:1px solid var(--dialogue-rule); margin:3px 4px; }
+      .map-clipboard-status { font-size:11px; color:var(--dialogue-muted); overflow-wrap:anywhere; }
+      .map-clipboard-status[data-error=true] { color:var(--vscode-errorForeground); }
 
       .dialogue-node{width:100%;height:100%;box-sizing:border-box}
       .dialogue-edge{position:absolute;width:24px;height:24px;padding:0;font-size:11px;border-radius:50%;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-editorWidget-border,var(--vscode-panel-border))}
@@ -440,6 +469,9 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const save = () => vscode.setState({ ...vscode.getState(), dialogueMap: state });
       details.addEventListener("toggle", () => { state.open = details.open; save(); });
       const graph = document.getElementById("dialogue-graph");
+      const mapHeader = details.querySelector(".map-header");
+      const headerObserver = new ResizeObserver(() => details.style.setProperty("--map-header-height", mapHeader.offsetHeight + "px"));
+      headerObserver.observe(mapHeader);
       const nodes = ${jsonForHtml(nodes)};
       const edges = ${jsonForHtml(edges)};
       const routeKinds = ${jsonForHtml(Object.keys(ROUTE_LABELS))};
@@ -451,6 +483,14 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       let current = 0;
       let highlighted = null;
       let selectedRoute = null;
+      const savedSelection = state.selection || [];
+      let selection = new Set(nodes.filter(node => savedSelection.includes(node.data.key)).map(node => node.data.index));
+      let keepSelection = false;
+      let restoringSelection = true;
+      let clipboardKind;
+      let clipboardCount = 0;
+      let groupDrag;
+      let graphFresh = true;
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
@@ -463,7 +503,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
           arranged.bounds = { x: 0, y: 0, width: ${graph.width}, height: ${graph.height} };
         }
         arranged.nodes = arranged.nodes.map(node => node.type !== "dialogue" ? node : ({
-          ...node, data: { ...node.data, active: node.id === String(current) }
+          ...node, data: { ...node.data, active: node.id === String(current), multiSelected: selection.has(node.data.index) }
         }));
         arranged.edges = arranged.edges.map(edge => {
           const kind = routeKinds.includes(edge.data.kind) ? edge.data.kind : "other";
@@ -499,12 +539,32 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
             minZoom: 0.01, showGrid: true,
             viewport: state.viewport || { x: 0, y: 0, zoom: Number.isFinite(state.scale) ? state.scale : 1 },
             bounds: { x: 0, y: 0, width: ${graph.width}, height: ${graph.height} },
+            onDragStart: (node, currentNodes) => {
+              if (selection.has(node.data.index) && selection.size > 1) {
+                groupDrag = { primary: node.data.key, initial: new Map(currentNodes.filter(item => selection.has(item.data.index)).map(item => [item.data.key, {...item.position}])), moved: [] };
+              }
+              selectionMenu.open = false;
+            },
             onPositionsChange: currentNodes => {
               const positions = new Map(layout.map(row => [row.key, row]));
               for (const node of currentNodes) positions.set(node.data.key, { ...positions.get(node.data.key), key: node.data.key, ...node.position });
+              if (groupDrag) {
+                const start = groupDrag.initial.get(groupDrag.primary);
+                const next = positions.get(groupDrag.primary);
+                if (start && next) {
+                  groupDrag.moved = [...groupDrag.initial].map(([key, point]) => ({ key, x: point.x + next.x - start.x, y: point.y + next.y - start.y }));
+                  for (const row of groupDrag.moved) positions.set(row.key, { ...positions.get(row.key), ...row });
+                }
+              }
               return displayGraph([...positions.values()]);
             },
-            onDragStop: node => authoring.move(node),
+            onDragStop: node => {
+              const moved = groupDrag?.moved;
+              groupDrag = undefined;
+              if (moved?.length) authoring.moveCards(moved);
+              else authoring.move(node);
+            },
+            onPaneClick: () => { selection.clear(); syncSelection(); },
             onConnect: connection => authoring.connect(connection.source, connection.target),
             onViewportChange: camera => setZoom(camera.zoom),
             onViewportEnd: camera => {
@@ -524,6 +584,162 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
         const selected = arranged.edges.find(edge => edge.data.number === selectedRoute);
         document.getElementById("dialogue-reset-route").disabled = !selected?.data.manual;
       }
+      const selectionMenu = document.querySelector(".map-selection-menu");
+      let menuAnchor;
+      let menuReturnFocus;
+      const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+      for (const [id, key] of [["map-copy", "C"], ["map-paste", "V"], ["map-select-all", "A"]]) document.getElementById(id).querySelector("kbd").textContent = shortcut + key;
+      function positionSelectionMenu() {
+        if (!selectionMenu.open) return;
+        const list = selectionMenu.querySelector("div[role=group]");
+        const trigger = menuAnchor || selectionMenu.querySelector("summary").getBoundingClientRect();
+        if (!menuAnchor && (trigger.bottom <= 0 || trigger.top >= window.innerHeight || !trigger.width)) { selectionMenu.open = false; return; }
+        const below = window.innerHeight - trigger.bottom - 8;
+        const above = trigger.top - 8;
+        const placeAbove = below < list.scrollHeight && above > below;
+        list.style.left = Math.max(8, Math.min(trigger.left, window.innerWidth - list.offsetWidth - 8)) + "px";
+        list.style.top = placeAbove ? "auto" : trigger.bottom + "px";
+        list.style.bottom = placeAbove ? window.innerHeight - trigger.top + "px" : "auto";
+        list.style.maxHeight = Math.max(64, placeAbove ? above : below) + "px";
+      }
+      selectionMenu.addEventListener("toggle", () => {
+        if (selectionMenu.open) positionSelectionMenu();
+        else { menuAnchor = undefined; menuReturnFocus = undefined; }
+      });
+      window.addEventListener("resize", positionSelectionMenu);
+      document.addEventListener("scroll", positionSelectionMenu, { capture:true, passive:true });
+      selectionMenu.querySelector("summary").addEventListener("click", event => {
+        event.preventDefault();
+        if (selectionMenu.open) {
+          closeSelectionMenu();
+          return;
+        }
+        menuAnchor = undefined;
+        menuReturnFocus = undefined;
+        selectionMenu.open = true;
+        positionSelectionMenu();
+      });
+      function closeSelectionMenu(restore = false) {
+        const target = menuReturnFocus?.isConnected ? menuReturnFocus : selectionMenu.querySelector("summary");
+        selectionMenu.open = false;
+        menuAnchor = undefined;
+        menuReturnFocus = undefined;
+        if (restore) target?.focus({preventScroll:true});
+      }
+      function syncSelection(updateGraph = true) {
+        state.selection = nodes.filter(node => selection.has(node.data.index)).map(node => node.data.key);
+        save();
+        authoring.selectCards(state.selection);
+        document.getElementById("map-selection-label").textContent = selection.size ? selection.size + " selected" : "Selection";
+        for (const id of ["map-copy", "map-copy-quick"]) document.getElementById(id).disabled = !selection.size || !graphFresh;
+        for (const id of ["map-paste", "map-paste-quick"]) document.getElementById(id).disabled = clipboardKind !== "sections" || !graphFresh;
+        document.getElementById("map-clear-selection").disabled = !selection.size;
+        document.getElementById("map-fit-selection").disabled = !selection.size;
+        if (updateGraph) render();
+      }
+      function chooseCard(index, modified = false) {
+        if (!nodes.some(node => node.data.index === index)) return;
+        if (modified) {
+          if (selection.has(index)) selection.delete(index);
+          else selection.add(index);
+        } else selection = new Set([index]);
+        const primary = selection.has(index) ? index : selection.has(current) ? current : selection.values().next().value ?? current;
+        if (primary !== current) {
+          keepSelection = true;
+          document.dispatchEvent(new CustomEvent("dialogue-graph-select", { detail: primary }));
+          keepSelection = false;
+        } else syncSelection();
+      }
+      function copySections() {
+        if (graphFresh && selection.size) authoring.copySections(nodes.filter(node => selection.has(node.data.index)).map(node => node.data.label));
+      }
+      function pasteSections() { if (graphFresh && clipboardKind === "sections") authoring.pasteSections(); }
+      function selectAll() { selection = new Set(nodes.map(node => node.data.index)); syncSelection(); }
+      document.getElementById("map-copy-quick").onclick = copySections;
+      document.getElementById("map-paste-quick").onclick = pasteSections;
+      document.getElementById("map-copy").onclick = () => { closeSelectionMenu(true); copySections(); };
+      document.getElementById("map-paste").onclick = () => { closeSelectionMenu(true); pasteSections(); };
+      document.getElementById("map-fit-selection").onclick = () => {
+        closeSelectionMenu(true);
+        const chosen = arrange(nodes, edges, layout, false, routeShape).nodes.filter(node => node.type === "dialogue" && selection.has(node.data.index));
+        if (!chosen.length || !viewport) return;
+        const left = Math.min(...chosen.map(node => node.position.x));
+        const top = Math.min(...chosen.map(node => node.position.y));
+        const right = Math.max(...chosen.map(node => node.position.x + node.width));
+        const bottom = Math.max(...chosen.map(node => node.position.y + node.height));
+        const zoom = Math.max(0.01, Math.min(1, graph.clientWidth / (right - left + 64), graph.clientHeight / (bottom - top + 64)));
+        viewport.center((left + right) / 2, (top + bottom) / 2, zoom);
+      };
+      document.getElementById("map-select-all").onclick = () => { closeSelectionMenu(true); selectAll(); };
+      document.getElementById("map-clear-selection").onclick = () => { closeSelectionMenu(true); selection.clear(); syncSelection(); };
+      document.getElementById("graph-project").onclick = () => vscode.postMessage({command:"dialogueProject",uri:${jsonForHtml(uri)}});
+      graph.addEventListener("click", event => {
+        const card = event.target.closest(".dialogue-node");
+        if (!card || event.target.closest(".node-route, .source, .react-flow__handle")) return;
+        event.preventDefault(); event.stopPropagation();
+        chooseCard(Number(card.dataset.sectionIndex), event.shiftKey || event.metaKey || event.ctrlKey);
+      }, true);
+      graph.addEventListener("contextmenu", event => {
+        const card = event.target.closest(".dialogue-node");
+        if (!card) return;
+        event.preventDefault();
+        const index = Number(card.dataset.sectionIndex);
+        if (!selection.has(index)) chooseCard(index);
+        menuReturnFocus = card.querySelector(".node-header button");
+        menuAnchor = { left: event.clientX, top: event.clientY, bottom: event.clientY };
+        selectionMenu.open = true;
+        positionSelectionMenu();
+        selectionMenu.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+      });
+      document.getElementById("dialogue-graph-scroll").addEventListener("keydown", event => {
+        if (event.target.matches("input,textarea,select") || event.target.isContentEditable) return;
+        if (event.key === "Escape") { selection.clear(); syncSelection(); return; }
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          const card = event.target.closest(".dialogue-node");
+          if (!card) return;
+          event.preventDefault();
+          const index = Number(card.dataset.sectionIndex);
+          if (!selection.has(index)) chooseCard(index);
+          menuReturnFocus = card.querySelector(".node-header button");
+          menuAnchor = card.getBoundingClientRect();
+          selectionMenu.open = true;
+          positionSelectionMenu();
+          selectionMenu.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+          return;
+        }
+        if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (!["a","c","v"].includes(key)) return;
+        event.preventDefault(); event.stopPropagation();
+        if (key === "a") selectAll();
+        else if (key === "c") copySections();
+        else pasteSections();
+      });
+      document.addEventListener("pointerdown", event => { if (!selectionMenu.contains(event.target)) selectionMenu.open = false; });
+      selectionMenu.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          event.preventDefault(); closeSelectionMenu(true);
+        } else if (selectionMenu.open && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+          event.preventDefault();
+          const buttons = [...selectionMenu.querySelectorAll("button:not(:disabled)")];
+          const index = buttons.indexOf(document.activeElement);
+          const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowDown" ? (index + 1) % buttons.length : index <= 0 ? buttons.length - 1 : index - 1;
+          buttons[next]?.focus({preventScroll:true});
+        }
+      });
+
+      window.addEventListener("message", ({data}) => {
+        if (data.type !== "dialogueClipboard" || data.uri !== ${jsonForHtml(uri)}) return;
+        clipboardKind = data.kind;
+        clipboardCount = data.count || 0;
+        const status = document.getElementById("map-clipboard-status");
+        status.textContent = data.error || data.unavailable || (clipboardKind ? clipboardCount + (clipboardKind === "sections" ? " section" : " line") + (clipboardCount === 1 ? "" : "s") + " copied" + (clipboardKind === "lines" ? " · Paste in Write" : "") : "");
+        status.hidden = !status.textContent;
+        status.dataset.error = String(!!data.error);
+        syncSelection(false);
+      });
+      document.addEventListener("dialogue-preview-freshness", event => { graphFresh = event.detail; if (!graphFresh) selectionMenu.open = false; syncSelection(false); });
+      vscode.postMessage({command:"dialogueClipboardQuery",uri:${jsonForHtml(uri)}});
       function selectConnector(number, update = true) {
         selectedRoute = number;
         highlighted = number;
@@ -562,7 +778,10 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       document.addEventListener("dialogue-recenter", () => locate());
       document.addEventListener("dialogue-section-selected", event => {
         current = event.detail;
+        if (!keepSelection && !(restoringSelection && selection.has(current))) selection = new Set(nodes.some(node => node.data.index === current) ? [current] : []);
+        restoringSelection = false;
         authoring.select(current);
+        syncSelection(false);
         document.getElementById("dialogue-locate").disabled = !nodes.some(node => node.id === String(current));
         highlighted = null;
         selectedRoute = null;

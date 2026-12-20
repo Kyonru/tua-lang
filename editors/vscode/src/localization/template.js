@@ -57,6 +57,7 @@ tr[aria-selected="true"] { background: var(--vscode-list-inactiveSelectionBackgr
 .detail { border-left: 1px solid var(--rule); min-height: 100%; padding: 18px; max-height: calc(100vh - 194px); overflow-y: auto; }
 .layout.coverage-hidden { grid-template-columns: minmax(0, 1fr); }
 .layout.coverage-hidden .coverage { display: none; }
+.review-notice { padding: 8px 10px; border: 1px solid var(--vscode-editorWarning-foreground); border-radius: 4px; color: var(--vscode-editorWarning-foreground); }
 .layout.coverage-hidden .detail { border-left: 0; max-width: 840px; width: 100%; margin: 0 auto; }
 .detail-heading { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; }
 .detail-heading select { max-width: 132px; }
@@ -87,6 +88,7 @@ tr[aria-selected="true"] { background: var(--vscode-list-inactiveSelectionBackgr
 
 function initializeLocalization(vscode) {
   let page, selected, selectedRoot, timer, locale;
+  let focusedReview = false;
   const drafts = new Map();
   const pending = new Map();
   let serial = 0;
@@ -123,7 +125,7 @@ function initializeLocalization(vscode) {
     if (row.source) {
       detail.append(element("div", "Dialogue source", "source-caption"), element("p", row.source.preview, "source-text"));
       if (row.dialogue) detail.append(element("p", [row.dialogue.kind, row.dialogue.speaker, row.dialogue.section, row.dialogue.documentId].filter(Boolean).join(" · "), "meta"));
-      if (row.sourceChanged) detail.append(element("p", "Source changed — review translations against the authored text.", "error"));
+      if (row.sourceChanged) detail.append(element("p", "Source changed. Compare the translation with the authored text, then save to mark it reviewed.", "review-notice"));
       detail.append(sourceButton("Open dialogue source", row.source));
     }
     const cell = row.cells.find(item => item.locale === locale);
@@ -212,12 +214,32 @@ function initializeLocalization(vscode) {
     for (const value of values) { const option = element("option", value); option.value = value; children.push(option); }
     select.replaceChildren(...children);
   }
-  function render(data) {
+  function setCoverageVisible(visible) {
+    $("layout").classList.toggle("coverage-hidden", !visible);
+    $("toggle-coverage").setAttribute("aria-expanded", String(visible));
+    $("toggle-coverage").textContent = visible ? "Hide keys" : "Show keys";
+    $("progress").hidden = focusedReview || !page?.progress?.length;
+  }
+  function exitFocusedReview() {
+    if (!focusedReview) return;
+    focusedReview = false;
+    setCoverageVisible(true);
+  }
+  function render(data, focus) {
     page = data;
+    if (focus) {
+      $("search").value = focus.key;
+      $("filter").value = "all";
+      $("dialogue-only").checked = true;
+      selected = focus.key;
+      locale = focus.locale || locale;
+      focusedReview = data.rows.some(row => row.key === focus.key);
+      setCoverageVisible(!focusedReview);
+    }
     if (!data.enabled) { setStatus("Enable [i18n] in tua.toml to inspect catalogs."); $("table").replaceChildren(); $("details").textContent = "Localization is disabled for this project. Dialogue graph and source recording exports are still available."; $("progress").hidden = true; return; }
     if (data.associationError) notify(data.associationError, true);
     setStatus(data.total + (data.total === 1 ? " key · " : " keys · ") + data.locales.length + (data.locales.length === 1 ? " locale" : " locales"));
-    const selectedFilter = $("filter-locale").value;
+    const selectedFilter = focus ? focus.locale : $("filter-locale").value;
     options($("filter-locale"), data.locales, true); $("filter-locale").value = data.locales.includes(selectedFilter) ? selectedFilter : "";
     options($("current-locale"), data.locales, false);
     $("progress").replaceChildren(...(data.progress || []).map(progress => {
@@ -226,7 +248,7 @@ function initializeLocalization(vscode) {
       const bar = element("progress"); bar.max = Math.max(1, progress.total); bar.value = progress.translated; bar.setAttribute("aria-label", progress.locale + " exact translations");
       item.append(label, bar); if (progress.dynamic) item.append(element("span", `${progress.dynamic} dynamic`, "meta")); return item;
     }));
-    $("progress").hidden = !data.progress?.length;
+    $("progress").hidden = focusedReview || !data.progress?.length;
     const head = $("table").tHead || $("table").createTHead(); head.replaceChildren();
     const headings = element("tr"); headings.append(element("th", "Key / source"));
     const visibleLocales = data.locales.includes(selectedFilter) ? [selectedFilter] : data.locales;
@@ -258,7 +280,10 @@ function initializeLocalization(vscode) {
   }
   window.addEventListener("message", event => {
     const message = event.data;
-    if (message?.type === "page") render(message.page);
+    if (message?.type === "page") {
+      render(message.page, message.focus);
+      if (message.focus) vscode.postMessage({ type: "focused", key: message.focus.key });
+    }
     else if (message?.type === "error" || message?.type === "notice") notify(message.message, message.type === "error");
     else if (message?.type === "saved" || message?.type === "saveFailed") {
       const draftId = identity(message.key, message.locale, message.root);
@@ -281,15 +306,18 @@ function initializeLocalization(vscode) {
     else if (message?.type === "rasterize") void rasterize(message);
   });
   $("toggle-coverage").addEventListener("click", () => {
-    const closed = $("layout").classList.toggle("coverage-hidden");
-    $("toggle-coverage").setAttribute("aria-expanded", String(!closed));
-    $("toggle-coverage").textContent = closed ? "Show keys" : "Hide keys";
+    const visible = $("layout").classList.contains("coverage-hidden");
+    if (visible) focusedReview = false;
+    setCoverageVisible(visible);
   });
   $("refresh").addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
   $("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
   $("import").addEventListener("click", () => vscode.postMessage({ type: "import", root: page?.root }));
-  $("search").addEventListener("input", event => { clearTimeout(timer); const value = event.target.value; timer = setTimeout(() => vscode.postMessage({ type: 'search', value }), 180); });
-  const applyFilter = () => vscode.postMessage({ type: "filter", filter: $("filter").value, locale: $("filter-locale").value, dialogueOnly: $("dialogue-only").checked });
+  $("search").addEventListener("input", event => { exitFocusedReview(); clearTimeout(timer); const value = event.target.value; timer = setTimeout(() => vscode.postMessage({ type: 'search', value }), 180); });
+  const applyFilter = () => {
+    exitFocusedReview();
+    vscode.postMessage({ type: "filter", filter: $("filter").value, locale: $("filter-locale").value, dialogueOnly: $("dialogue-only").checked });
+  };
   for (const id of ["filter", "filter-locale", "dialogue-only"]) $(id).addEventListener("change", applyFilter);
   $("current-locale").addEventListener("change", () => { if (page && selected) select(selected, $("current-locale").value); });
   $("previous").addEventListener("click", () => vscode.postMessage({ type: "page", offset: Math.max(0, page.offset - 100) }));

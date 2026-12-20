@@ -170,6 +170,11 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       ${limited ? '<p class="meta">Large section: showing the first 100 lines and 200 routes. Open source for the full section.</p>' : ""}</section>`;
   }).join("");
   const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers, layout);
+  const diagnostics = (preview?.diagnostics || []).filter(issue => issue.range).sort((left, right) => left.severity - right.severity || left.range.start.line - right.range.start.line);
+  const errors = diagnostics.filter(issue => issue.severity === 1).length;
+  const warnings = diagnostics.filter(issue => issue.severity === 2).length;
+  const counts = [errors && quantity(errors, "error"), warnings && quantity(warnings, "warning"), diagnostics.length - errors - warnings && quantity(diagnostics.length - errors - warnings, "message")].filter(Boolean).join(" · ");
+  const problems = diagnostics.length ? `<details class="authoring-problems"><summary>Problems <span class="meta">${counts}</span></summary><ul aria-label="Dialogue diagnostics">${diagnostics.map(issue => `<li class="${issue.severity === 1 ? "error" : "meta"}">${link((issue.severity === 1 ? "Error" : issue.severity === 2 ? "Warning" : "Message") + " · L" + (issue.range.start.line + 1) + " — " + issue.message, issue.range)}</li>`).join("")}</ul><button type="button" id="dialogue-open-problems">Open Problems panel</button></details>` : "";
   const readerContent = `${message ? `<p role="status">${escapeHtml(message)}</p>${options.issues?.length ? `<ul class="dialogue-route-list flow-issues">${options.issues.map(issue => `<li class="error">${link(issue.message, issue.range)}</li>`).join("")}</ul>` : ""}` : content || '<p>No dialogue sections found.</p>'}${preview?.localization?.truncated ? '<p>Localization preview limit reached. Remaining text uses authored fallback.</p>' : ""}${preview?.mock?.text?.truncated ? '<p>Text preview limit reached (4,096 fields or 1 MiB combined output). Remaining text stays authored.</p>' : ""}${preview?.mock?.truncated ? '<p>Only the first 4,096 conditions were tested.</p>' : ""}${sections.length > 200 ? '<p>Showing the first 200 sections. Open source for the full conversation.</p>' : ""}`;
   const sectionOutline = `<aside class="section-list" id="section-outline" aria-label="Dialogue sections"><div class="outline-heading"><strong>Sections</strong><span id="section-filter-count">${shown.length}</span></div><label class="section-search"><span class="sr-only">Find section</span><input id="section-filter" type="search" placeholder="Find section" autocomplete="off"></label><div class="outline-items">${shown.map((section, index) => `<button class="section-item" type="button" data-select-section="${index}" data-label="${escapeHtml(section.label)}"><span class="section-item-name">${escapeHtml(section.label)}</span><span class="section-item-meta">${escapeHtml(sectionMeta(section, index))}</span></button>`).join("")}<p id="section-filter-empty" hidden>No matching sections.</p></div></aside>`;
   return webviewDocument(webview, {
@@ -177,13 +182,14 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
     mediaSources: "data:",
-    styles: graph.styles + STYLES + fonts.css,
+    styles: graph.styles + STYLES + fonts.css + `.authoring-problems{min-width:0;font-size:12px}.authoring-problems>summary{padding:5px 8px;color:var(--dialogue-text);font-weight:550;cursor:pointer}.authoring-problems[open]{flex-basis:100%}.authoring-problems ul{max-height:180px;overflow:auto;margin:4px 0;padding:0 10px;list-style:none}.authoring-problems li+li{border-top:1px solid var(--dialogue-rule)}.authoring-problems .source{display:block;white-space:normal;overflow-wrap:anywhere;text-align:left;width:100%;padding:7px 4px}.authoring-problems .error .source{color:var(--vscode-errorForeground)}.authoring-problems #dialogue-open-problems{margin:4px 10px 8px}`,
     fontSources: fonts.css ? webview.cspSource : "",
-    body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button>${preview?.typography ? `<button type="button" id="dialogue-fonts" title="${escapeHtml(preview.typography.base || "Inherited editor font")}">Fonts…</button>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>
+    body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button>${preview?.typography ? `<button type="button" id="dialogue-fonts" title="${escapeHtml(preview.typography.base || "Inherited editor font")}">Fonts…</button>` : ""}<button type="button" id="playtest" ${shown.length && !message ? "" : "disabled"}>Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>
       <div class="workspace-controls">
       ${shown.length && !message ? `<div class="reader-toolbar"><button id="toggle-outline" type="button" aria-expanded="true" aria-controls="section-outline" title="Show or hide sections">☷ <span>Sections</span></button><div class="history-actions"><button id="reader-back" type="button" aria-label="Back" title="Back">← <span>Back</span></button><button id="reader-restart" type="button" aria-label="Restart from section" title="Restart from section">↻ <span>Restart</span></button></div><nav id="reader-history" aria-label="Visited sections"></nav><button id="flow-reader" type="button" aria-pressed="true" aria-controls="dialogue-panel">Dialogue</button><label class="section-picker">Section <select id="section-picker">${shown.map((section, index) => `<option value="${index}">${escapeHtml(section.label)}</option>`).join("")}</select></label></div>` : ""}
       <div class="context-strip">
       ${preview?.localization?.locales?.length ? `<label class="reader-locale">Locale <select id="reader-locale"><option value="" ${!preview.localization.locale ? "selected" : ""}>Authored text</option>${preview.localization.locales.map(locale => `<option value="${escapeHtml(locale)}" ${preview.localization.locale === locale ? "selected" : ""}>${escapeHtml(locale)}</option>`).join("")}</select></label>` : ""}
+      ${problems}
       <details class="mock-controls" ${mock.error ? "open" : ""}><summary>Test conditions <span id="mock-status" class="meta">${preview?.mock ? "Applied mock context" : "Authored view"}</span></summary>
       <label for="mock-context">Mock context (JSON)</label><textarea id="mock-context" maxlength="65536" spellcheck="false" aria-describedby="mock-help">${escapeHtml(mock.draft ?? DEFAULT_MOCK)}</textarea>
       <p id="mock-help" class="meta">Use context and locals objects, plus optional scalar args. Missing fields and null mean nil. Changes apply only when you choose Apply mock context. Input stays in memory and clears when this preview closes.</p>
@@ -198,7 +204,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
         <div id="flow-pane">${graph.html}</div>
         <div id="dialogue-splitter" role="separator" tabindex="0" aria-label="Resize dialogue panel" aria-orientation="vertical" aria-valuemin="28" aria-valuemax="70" aria-valuenow="42"></div>
         <aside id="dialogue-panel" aria-label="Selected dialogue section">
-          ${graphAuthoringHtml(readerContent, sectionOutline)}
+          ${graphAuthoringHtml(readerContent, sectionOutline, Boolean(preview?.localization?.locale))}
         </aside>
       </div>` : `<div class="reader-layout empty-layout"><main id="conversation-reader">${readerContent}</main></div>`}`,
     script: `${graph.script}
@@ -221,6 +227,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
         header.dataset.documentVersion = data.version ?? "";
         header.setAttribute("aria-busy", String(data.version === undefined));
         document.querySelectorAll("[data-source], [data-external], [data-external-flow], [data-edit-external-route]").forEach(button => button.disabled = data.version === undefined);
+        document.getElementById("playtest").disabled = data.version === undefined || !document.getElementById("section-picker");
         document.dispatchEvent(new CustomEvent("dialogue-preview-freshness", { detail: data.version !== undefined }));
       });
       const input = document.getElementById("mock-context");
@@ -230,7 +237,16 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       document.getElementById("reader-locale")?.addEventListener("change", event => vscode.postMessage({command:"locale",uri,locale:event.target.value}));
       document.getElementById("dialogue-fonts")?.addEventListener("click", () => vscode.postMessage({command:"dialogueFonts",uri}));
       document.getElementById("new-dialogue").addEventListener("click", () => vscode.postMessage({command:"newDialogue",uri}));
-      document.getElementById("playtest").addEventListener("click", () => vscode.postMessage({command:"playtest",uri}));
+      const playtestButton = document.getElementById("playtest");
+      const selectedLabel = () => ${jsonForHtml(shown.map(section => section.label))}[Number(document.getElementById("section-picker")?.value)];
+      const updatePlaytestTitle = () => {
+        const label = selectedLabel();
+        playtestButton.title = label ? "Playtest from " + label : "Playtest";
+      };
+      document.addEventListener("dialogue-section-selected", updatePlaytestTitle);
+      updatePlaytestTitle();
+      playtestButton.addEventListener("click", () => vscode.postMessage({command:"playtest",uri,section: selectedLabel()}));
+      document.getElementById("dialogue-open-problems")?.addEventListener("click", () => vscode.postMessage({command:"dialogueProblems",uri}));
       document.getElementById("export-dialogue").addEventListener("click", () => vscode.postMessage({command:"export",uri}));
       document.getElementById("reload").addEventListener("click", () => vscode.postMessage({command:"reload"}));
       document.addEventListener("click", event => {

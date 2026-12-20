@@ -366,6 +366,7 @@ impl LspServer {
                     }
                 }
             }
+            let paste_sections = matches!(&edit, GraphEdit::PasteSections { .. });
             let checked_header = matches!(
                 &edit,
                 GraphEdit::SetContractModule { .. }
@@ -373,6 +374,26 @@ impl LspServer {
                     | GraphEdit::SetBinding { .. }
                     | GraphEdit::SetLocalSpeaker { .. }
                     | GraphEdit::DisableRichText
+                    | GraphEdit::PasteSections { .. }
+                    | GraphEdit::PasteLines { .. }
+            );
+            let identity_edit = matches!(
+                &edit,
+                GraphEdit::AddSection { .. }
+                    | GraphEdit::AddControlSection { .. }
+                    | GraphEdit::AddLine { .. }
+                    | GraphEdit::AddChoice { .. }
+                    | GraphEdit::AddConnectedChoice { .. }
+                    | GraphEdit::DuplicateSection { .. }
+                    | GraphEdit::DuplicateLine { .. }
+                    | GraphEdit::DuplicateChoice { .. }
+                    | GraphEdit::PasteSections { .. }
+                    | GraphEdit::PasteLines { .. }
+                    | GraphEdit::RemoveSection { .. }
+                    | GraphEdit::RemoveLine { .. }
+                    | GraphEdit::RemoveRoute { .. }
+                    | GraphEdit::EditChoice { .. }
+                    | GraphEdit::EndSection { .. }
             );
             let checked_flow = match &edit {
                 GraphEdit::AddControlSection { label, .. } => Some((label.clone(), None)),
@@ -450,10 +471,16 @@ impl LspServer {
                     }
                 }
             }
-            let reserved = self
+            let mut reserved = self
                 .analysis
                 .dialogue_text_ids(&document.path, document.source)
                 .ok_or("Could not establish project text identities")?;
+            let protected = if identity_edit {
+                self.dialogue_production_keys(&document.path, document.params)?
+            } else {
+                Default::default()
+            };
+            reserved.extend(protected.iter().cloned());
             let proposed = tua_core::dialogue_asset::graph_edit::propose(
                 &document.path,
                 document.source,
@@ -465,6 +492,71 @@ impl LspServer {
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
                     .map_err(|_| "Invalid dialogue proposal")?;
+            let workspace = self
+                .analysis
+                .luau_workspace_for_path(&document.path)
+                .ok_or("Select a dialogue project")?;
+            let mut review_baselines = Vec::new();
+            if let Some(original) = project.documents.get(&document.path) {
+                use tua_core::dialogue_asset::graph_edit::text_fields;
+                let template = |text: &tua_core::dialogue_asset::DialogueText| {
+                    text.rich
+                        .as_ref()
+                        .map_or_else(|| text.value.clone(), |rich| rich.source.clone())
+                };
+                let previous: std::collections::BTreeMap<_, _> = text_fields(original)
+                    .map(|text| (text.id.value.as_str(), template(text)))
+                    .collect();
+                let changed: Vec<_> = text_fields(&updated)
+                    .filter_map(|text| {
+                        previous
+                            .get(text.id.value.as_str())
+                            .filter(|old| **old != template(text))
+                            .map(|old| (&text.id.value, old))
+                    })
+                    .collect();
+                if !changed.is_empty() {
+                    if let Some(catalog) = self
+                        .analysis
+                        .adopted_i18n_catalog(workspace)
+                        .map_err(|error| error.to_string())?
+                    {
+                        for (key, old) in changed {
+                            let locales: Vec<_> = catalog
+                                .locales()
+                                .into_iter()
+                                .filter(|locale| {
+                                    !catalog.production_translation(key, locale)["exact"].is_null()
+                                })
+                                .collect();
+                            if !locales.is_empty() {
+                                let default = catalog.production_translation(
+                                    key,
+                                    &workspace.config().i18n.default_locale,
+                                );
+                                let baseline = default["exact"].as_str().unwrap_or(old);
+                                review_baselines
+                                    .push(json!({"key":key,"source":baseline,"locales":locales}));
+                            }
+                        }
+                    }
+                }
+            }
+            if !review_baselines.is_empty() {
+                tua_core::path_security::reject_symlink_path(
+                    workspace.root(),
+                    &workspace.root().join("dialogue-localization.json"),
+                )?;
+            }
+            if identity_edit && !protected.is_empty() {
+                use tua_core::dialogue_asset::assists::text_ids;
+                let remaining: std::collections::BTreeSet<_> = text_ids(&proposed.text).collect();
+                if let Some(id) = text_ids(document.source)
+                    .find(|id| protected.contains(*id) && !remaining.contains(*id))
+                {
+                    return Err(format!("Text '{id}' has localization or recording metadata. Remove its production references or refactor the identity before deleting it."));
+                }
+            }
             if checked_header {
                 let cancellation = tokens
                     .luau
@@ -602,6 +694,15 @@ impl LspServer {
                     (before != after).then(|| json!({"before":before,"after":after}))
                 })
                 .collect::<Vec<_>>();
+            let pasted_sections = if paste_sections {
+                let prior = documents
+                    .get(&document.path)
+                    .ok_or("Dialogue source no longer exists")?;
+                updated.sections.iter().filter(|section| !prior.sections.iter().any(|old| old.label.value == section.label.value))
+                    .map(|section| json!({"label": section.label.value, "layoutKey": section.layout_key()})).collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
             documents.insert(document.path.clone(), std::sync::Arc::new(updated));
             let next = tua_core::dialogue_asset::project::DialogueProject::new(
                 documents,
@@ -632,13 +733,70 @@ impl LspServer {
                 .map(|edit| crate::server::protocol::lsp_text_edit(edit, document.source))
                 .collect::<Vec<_>>();
             Ok(
-                json!({"documentVersion": version, "proposedText": proposed.text, "edits": edits, "layoutChanges": layout_changes}),
+                json!({"documentVersion": version, "proposedText": proposed.text, "edits": edits, "layoutChanges": layout_changes, "pastedSections": pasted_sections,"reviewBaselines":review_baselines,"productionRoot":uri_from_path(workspace.root())}),
             )
         })();
         match result {
             Ok(value) => response(id, value),
             Err(message) => error_response(id, -32602, message),
         }
+    }
+
+    fn dialogue_production_keys(
+        &self,
+        path: &Path,
+        params: &Value,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        let workspace = self
+            .analysis
+            .luau_workspace_for_path(path)
+            .ok_or("Select a dialogue project")?;
+        let mut keys = std::collections::BTreeSet::new();
+        if let Some(catalog) = self
+            .analysis
+            .adopted_i18n_catalog(workspace)
+            .map_err(|error| error.to_string())?
+        {
+            keys.extend(catalog.catalog_keys().map(str::to_owned));
+        }
+        let metadata_path = workspace.root().join("dialogue-localization.json");
+        tua_core::path_security::reject_symlink_path(workspace.root(), &metadata_path)?;
+        let source = if let Some(snapshot) = params.get("dialogueMetadata") {
+            if snapshot.get("uri").and_then(Value::as_str)
+                != Some(uri_from_path(&metadata_path).as_str())
+            {
+                return Err("Localization metadata belongs to another project".into());
+            }
+            snapshot
+                .get("source")
+                .and_then(Value::as_str)
+                .filter(|source| source.len() <= tua_core::input_limits::MAX_SOURCE_BYTES)
+                .ok_or("Invalid localization metadata snapshot")?
+                .to_owned()
+        } else if let Some(source) = self.analysis.luau_source_text(&metadata_path) {
+            source.to_owned()
+        } else {
+            match tua_core::input_limits::read_source(&metadata_path) {
+                Ok(source) => source,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(keys),
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        let metadata: Value = serde_json::from_str(&source)
+            .map_err(|error| format!("Invalid localization metadata: {error}"))?;
+        if metadata["schemaVersion"].as_u64() != Some(1) {
+            return Err("Invalid localization metadata schema".into());
+        }
+        for name in ["associations", "reviewed"] {
+            if name == "reviewed" && metadata.get(name).is_none() {
+                continue;
+            }
+            let records = metadata[name]
+                .as_object()
+                .ok_or("Invalid localization metadata records")?;
+            keys.extend(records.keys().cloned());
+        }
+        Ok(keys)
     }
 
     /// Format an unsaved visual writing draft without changing the document overlay.
@@ -1216,6 +1374,23 @@ impl LspServer {
         let mock_error = mock.as_ref().and_then(|result| result.as_ref().err());
         let mock_context = mock.as_ref().and_then(|result| result.as_ref().ok());
         let project = self.analysis.dialogue_project(&request.path).ok();
+        let diagnostics = self
+            .analysis
+            .luau_diagnostics(&request.path, cancellation)
+            .map(|diagnostics| {
+                diagnostics
+                    .into_iter()
+                    .filter(|diagnostic| diagnostic.file == request.path)
+                    .take(100)
+                    .map(|diagnostic| {
+                        crate::server::protocol::lsp_diagnostic_from_core(
+                            diagnostic,
+                            request.source,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let issues = project
             .as_ref()
             .and_then(|project| project.invalid.get(&request.path))
@@ -1303,6 +1478,7 @@ impl LspServer {
                         }
                     }
                     output["flowIssues"] = json!(unreachable.into_values().collect::<Vec<_>>());
+                    output["diagnostics"] = json!(diagnostics);
                     output["authoringCasts"] = json!(preview_imports);
                     output["authoringSpeakers"] = json!(speakers);
                     let registry = |payloads: &std::collections::BTreeMap<String, luau_dialogue_contracts::LuauDialoguePayload>| payloads.iter().map(|(name, payload)| {

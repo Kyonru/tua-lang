@@ -10,7 +10,12 @@ use crate::{
     SourcePosition, SourceSpan, TextEdit,
 };
 use serde::Deserialize;
-use std::{collections::BTreeSet, ops::Range, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+    path::Path,
+    sync::Arc,
+};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -69,6 +74,19 @@ pub enum GraphEdit {
     DuplicateSection {
         section: String,
         label: String,
+    },
+    PasteSections {
+        source: String,
+        labels: Vec<String>,
+        #[serde(rename = "sameDocument")]
+        same_document: bool,
+    },
+    PasteLines {
+        source: String,
+        origin: String,
+        ids: Vec<String>,
+        section: String,
+        before: String,
     },
     RemoveSection {
         section: String,
@@ -356,7 +374,7 @@ fn header_module(module: Option<String>, prefix: &str) -> Result<Option<String>,
         .transpose()
 }
 
-fn text_fields(document: &DialogueSource) -> impl Iterator<Item = &super::DialogueText> {
+pub fn text_fields(document: &DialogueSource) -> impl Iterator<Item = &super::DialogueText> {
     document
         .sections
         .iter()
@@ -630,14 +648,7 @@ fn copied_identities<'a>(
     identities: impl IntoIterator<Item = (&'a DialogueName, &'static str)>,
 ) -> Result<Vec<Patch>, String> {
     let mut used = used_identities(document, reserved);
-    let mut patches = Vec::new();
-    for (identity, role) in identities {
-        let replacement = fresh_text_id(path, document, label, role, &used)
-            .ok_or("Cannot allocate copied identity")?;
-        used.insert(replacement.clone());
-        patches.push(replace(source, identity.span, replacement)?);
-    }
-    Ok(patches)
+    clipboard_identities(path, source, document, label, &mut used, identities)
 }
 
 fn used_identities(document: &DialogueSource, reserved: &BTreeSet<String>) -> BTreeSet<String> {
@@ -772,6 +783,267 @@ fn copy_content(
         patch.range = patch.range.start - range.start..patch.range.end - range.start;
     }
     Ok(apply_patches(path, &source[range], patches)?.text)
+}
+
+fn clipboard_document(
+    path: &Path,
+    source: &str,
+    destination: &DialogueSource,
+) -> Result<DialogueSource, String> {
+    if source.len() > 1024 * 1024 {
+        return Err("Dialogue clipboard exceeds 1 MiB".into());
+    }
+    let copied =
+        parse_dialogue_source(path, source).map_err(|_| "Copied dialogue has invalid syntax")?;
+    if copied.rich_text != destination.rich_text {
+        return Err("Copy between dialogues with the same text mode".into());
+    }
+    Ok(copied)
+}
+
+fn module_name(import: &Option<super::CharacterImport>) -> Option<&str> {
+    import.as_ref().map(|import| import.module.value.as_str())
+}
+
+fn compatible_line(
+    source: &DialogueSource,
+    destination: &DialogueSource,
+    line: &DialogueLine,
+    choices: bool,
+) -> Result<(), String> {
+    if let Some(speaker) = &line.speaker {
+        let local = source
+            .speakers
+            .iter()
+            .any(|candidate| candidate.id.value == speaker.value);
+        if let Some((alias, _)) = speaker.value.split_once('.').filter(|_| !local) {
+            let cast = |document: &DialogueSource| {
+                document
+                    .imports
+                    .iter()
+                    .find(|import| import.alias.value == alias)
+                    .map(|import| import.module.value.clone())
+            };
+            if cast(source) != cast(destination) {
+                return Err(format!("Import the same cast as '{alias}' before pasting"));
+            }
+        } else {
+            let name = |document: &DialogueSource| {
+                document
+                    .speakers
+                    .iter()
+                    .find(|candidate| candidate.id.value == speaker.value)
+                    .map(|candidate| candidate.name.clone())
+            };
+            if name(source) != name(destination) {
+                return Err(format!(
+                    "Declare compatible speaker '{}' before pasting",
+                    speaker.value
+                ));
+            }
+        }
+    }
+    if line.events.iter().any(|event| event.data.is_some())
+        && module_name(&source.events) != module_name(&destination.events)
+    {
+        return Err("Import the same event registry before pasting typed notifications".into());
+    }
+    let fields = std::iter::once(&line.text).chain(
+        line.choices
+            .iter()
+            .filter(|_| choices)
+            .flat_map(|choice| std::iter::once(&choice.text).chain(choice.reason.iter())),
+    );
+    for text in fields {
+        for name in crate::i18n::dialogue_placeholders(&text.value).unwrap_or_default() {
+            let binding = |document: &DialogueSource| {
+                document
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.name.value == name)
+                    .map(|binding| (binding.path.value.clone(), binding.fallback.clone()))
+            };
+            let expected = binding(source);
+            if expected != binding(destination)
+                || (expected.is_some()
+                    && module_name(&source.context) != module_name(&destination.context))
+            {
+                return Err(format!(
+                    "Declare a compatible text binding '{name}' before pasting"
+                ));
+            }
+        }
+    }
+    if choices
+        && line
+            .choices
+            .iter()
+            .any(|choice| choice.visible.is_some() || choice.enabled.is_some())
+        && module_name(&source.context) != module_name(&destination.context)
+    {
+        return Err("Import the same context before pasting conditional choices".into());
+    }
+    Ok(())
+}
+
+fn clipboard_identities<'a>(
+    path: &Path,
+    source: &str,
+    destination: &DialogueSource,
+    label: &str,
+    used: &mut BTreeSet<String>,
+    identities: impl IntoIterator<Item = (&'a DialogueName, &'static str)>,
+) -> Result<Vec<Patch>, String> {
+    let mut patches = Vec::new();
+    for (identity, role) in identities {
+        let id = fresh_text_id(path, destination, label, role, used)
+            .ok_or("Cannot allocate pasted identity")?;
+        used.insert(id.clone());
+        patches.push(replace(source, identity.span, id)?);
+    }
+    Ok(patches)
+}
+
+fn paste_section_content(
+    path: &Path,
+    source: &str,
+    destination: &DialogueSource,
+    labels: &[String],
+    same_document: bool,
+    reserved: &BTreeSet<String>,
+    newline: &str,
+) -> Result<String, String> {
+    if labels.is_empty() || labels.len() > 40 {
+        return Err("Copy up to 40 sections at a time".into());
+    }
+    let copied = clipboard_document(path, source, destination)?;
+    let selection = labels.iter().collect::<BTreeSet<_>>();
+    if selection.len() != labels.len()
+        || labels
+            .iter()
+            .any(|label| find_section(&copied, label).is_err())
+    {
+        return Err("Copied sections no longer exist".into());
+    }
+    let mut names: BTreeSet<_> = destination
+        .sections
+        .iter()
+        .map(|section| section.label.value.clone())
+        .collect();
+    let mut remap = BTreeMap::new();
+    for node in copied
+        .sections
+        .iter()
+        .filter(|node| selection.contains(&node.label.value))
+    {
+        let old = &node.label.value;
+        let mut next = old.clone();
+        let mut suffix = 1;
+        while names.contains(&next) {
+            next = if suffix == 1 {
+                format!("{old}_copy")
+            } else {
+                format!("{old}_copy{suffix}")
+            };
+            suffix += 1;
+        }
+        names.insert(next.clone());
+        remap.insert(old.clone(), next);
+    }
+    let preview = DialoguePreview::new(Arc::new(copied));
+    let copied = &preview.document;
+    let mut used = used_identities(destination, reserved);
+    used.extend(used_identities(copied, &BTreeSet::new()));
+    let mut result = String::new();
+    for (index, node) in copied.sections.iter().enumerate() {
+        let Some(label) = remap.get(&node.label.value) else {
+            continue;
+        };
+        if node.branch.is_some()
+            && module_name(&copied.context) != module_name(&destination.context)
+        {
+            return Err("Import the same context before pasting a conditional branch".into());
+        }
+        if node.action.is_some()
+            && module_name(&copied.actions) != module_name(&destination.actions)
+        {
+            return Err("Import the same action registry before pasting a host action".into());
+        }
+        for line in &node.lines {
+            compatible_line(copied, destination, line, true)?;
+        }
+        let mut identities: Vec<_> = node.lines.iter().flat_map(line_identities).collect();
+        if let Some(action) = &node.action {
+            identities.push((&action.id, "action"));
+        }
+        let mut patches =
+            clipboard_identities(path, source, destination, label, &mut used, identities)?;
+        patches.push(replace(source, node.label.span, label.clone())?);
+        for route in preview.routes.iter().filter(|route| route.section == index) {
+            let target = &route.target.value;
+            let local = match target.split_once('#') {
+                Some((id, label))
+                    if copied
+                        .document_id
+                        .as_ref()
+                        .is_some_and(|document| document.value == id) =>
+                {
+                    Some(label)
+                }
+                Some(_) => None,
+                None => Some(target.as_str()),
+            };
+            let Some(local) = local else {
+                continue;
+            };
+            let replacement = if let Some(mapped) = remap.get(local) {
+                Some(mapped.clone())
+            } else if !same_document && !target.contains('#') {
+                let id = copied.document_id.as_ref().filter(|_| super::project::DialogueProject::entries(copied).any(|entry| entry.value == local))
+                    .ok_or_else(|| format!("Copy section '{local}' too, or expose it as a public entry before pasting into another dialogue"))?;
+                Some(format!("{}#{local}", id.value))
+            } else {
+                None
+            };
+            if let Some(replacement) = replacement {
+                patches.push(replace(source, route.target.span, replacement)?);
+            }
+        }
+        let start = line_range(source, node.label.span.start.line)?.start;
+        let end = section_end(source, copied, node)?;
+        let content = copy_content(path, source, start..end, patches)?;
+        if !result.is_empty() {
+            result.push_str(newline);
+        }
+        result.push_str(&content.replace("\r\n", "\n").replace('\n', newline));
+        if !result.ends_with(newline) {
+            result.push_str(newline);
+        }
+    }
+    Ok(result)
+}
+
+fn copy_line_content(
+    path: &Path,
+    source: &str,
+    document: &DialogueSource,
+    node: &DialogueSection,
+    index: usize,
+    mut replacements: Vec<Patch>,
+) -> Result<String, String> {
+    let line = &node.lines[index];
+    let start = line_start(source, line)?;
+    let end = if let Some(next) = node.lines.get(index + 1) {
+        line_start(source, next)?
+    } else if let Some(choice) = line.choices.first() {
+        line_range(source, choice.text.id.span.start.line)?.start
+    } else {
+        section_end(source, document, node)?
+    };
+    if line.end {
+        replacements.push(terminal_patch(source, line, false)?);
+    }
+    copy_content(path, source, start..end, replacements)
 }
 
 fn choice_lines(choice: &super::DialogueChoice) -> BTreeSet<usize> {
@@ -1397,6 +1669,75 @@ pub fn propose(
             let suffix = if copied.ends_with('\n') { "" } else { newline };
             patches.push(insert(source.len(), format!("{separator}{copied}{suffix}")));
         }
+        GraphEdit::PasteSections {
+            source: copied,
+            labels,
+            same_document,
+        } => {
+            let content = paste_section_content(
+                path,
+                &copied,
+                document,
+                &labels,
+                same_document,
+                reserved,
+                newline,
+            )?;
+            let separator = if source.ends_with('\n') {
+                newline.to_owned()
+            } else {
+                newline.repeat(2)
+            };
+            patches.push(insert(source.len(), format!("{separator}{content}")));
+        }
+        GraphEdit::PasteLines {
+            source: copied,
+            origin,
+            ids,
+            section,
+            before,
+        } => {
+            if ids.is_empty() || ids.len() > 100 {
+                return Err("Copy up to 100 lines at a time".into());
+            }
+            let copied_document = clipboard_document(path, &copied, document)?;
+            let origin = find_section(&copied_document, &origin)?;
+            let destination = find_section(document, &section)?;
+            let (_, before) = find_line(destination, &before)?;
+            let selection = ids.iter().collect::<BTreeSet<_>>();
+            if selection.len() != ids.len() || ids.iter().any(|id| find_line(origin, id).is_err()) {
+                return Err("Copied lines no longer exist".into());
+            }
+            let mut used = used_identities(document, reserved);
+            used.extend(used_identities(&copied_document, &BTreeSet::new()));
+            let mut content = String::new();
+            for (index, line) in origin
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| selection.contains(&line.text.id.value))
+            {
+                compatible_line(&copied_document, document, line, false)?;
+                let identities = line_identities(line)
+                    .into_iter()
+                    .filter(|(_, role)| matches!(*role, "line" | "event"));
+                let replacements =
+                    clipboard_identities(path, &copied, document, &section, &mut used, identities)?;
+                let row = copy_line_content(
+                    path,
+                    &copied,
+                    &copied_document,
+                    origin,
+                    index,
+                    replacements,
+                )?;
+                content.push_str(&row.replace("\r\n", "\n").replace('\n', newline));
+                if !content.ends_with(newline) {
+                    content.push_str(newline);
+                }
+            }
+            patches.push(insert(line_start(source, before)?, content));
+        }
         GraphEdit::RemoveSection { section } => {
             let node = find_section(document, &section)?;
             if document.sections.len() == 1 {
@@ -1647,22 +1988,12 @@ pub fn propose(
             let node = find_section(document, &section)?;
             let (index, line) = find_line(node, &id)?;
             let start = line_start(source, line)?;
-            let end = if let Some(next) = node.lines.get(index + 1) {
-                line_start(source, next)?
-            } else if let Some(choice) = line.choices.first() {
-                line_range(source, choice.text.id.span.start.line)?.start
-            } else {
-                section_end(source, document, node)?
-            };
             let identities = line_identities(line)
                 .into_iter()
                 .filter(|(_, role)| matches!(*role, "line" | "event"));
-            let mut replacements =
+            let replacements =
                 copied_identities(path, source, document, &section, reserved, identities)?;
-            if line.end {
-                replacements.push(terminal_patch(source, line, false)?);
-            }
-            let copied = copy_content(path, source, start..end, replacements)?;
+            let copied = copy_line_content(path, source, document, node, index, replacements)?;
             let suffix = if copied.ends_with('\n') { "" } else { newline };
             patches.push(insert(start, format!("{copied}{suffix}")));
         }
@@ -1987,6 +2318,72 @@ pub fn propose(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_paste_remaps_group_routes_and_allocates_fresh_owned_text() {
+        let source = "@dialogue 1\r\n@document origin\r\n[alpha]\r\n// @id origin.alpha\r\n: Hello.\r\n// @id origin.next\r\n-> Next [target:beta]\r\n[beta]\r\n// @id origin.beta\r\n: Again.\r\n// @id origin.back\r\n-> Back [target:alpha]\r\n[done]\r\n// @id origin.done\r\n: Done. (end)";
+        let path = Path::new("scene.tdialogue");
+        let reserved = BTreeSet::from(["origin.alpha_copy.line".to_owned()]);
+        let paste = propose(
+            path,
+            source,
+            GraphEdit::PasteSections {
+                source: source.into(),
+                labels: vec!["beta".into(), "alpha".into()],
+                same_document: true,
+            },
+            &reserved,
+        )
+        .unwrap();
+        assert!(paste.text.starts_with(source));
+        assert!(paste
+            .text
+            .contains("[alpha_copy]\r\n// @id origin.alpha_copy.line.2"));
+        assert!(paste.text.contains("-> Next [target:beta_copy]"));
+        assert!(paste.text.contains("-> Back [target:alpha_copy]"));
+        assert!(!paste.text.replace("\r\n", "").contains('\n'));
+        let destination = "@dialogue 1\n@document destination\n[start]\n// @id destination.start\n: Start. (end)\n";
+        let copied = propose(
+            path,
+            destination,
+            GraphEdit::PasteSections {
+                source: source.into(),
+                labels: vec!["alpha".into(), "beta".into()],
+                same_document: false,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(copied.text.contains("// @id destination.alpha.line"));
+        assert!(copied.text.contains("-> Next [target:beta]"));
+        assert!(propose(
+            path,
+            destination,
+            GraphEdit::PasteSections {
+                source: source.into(),
+                labels: vec!["alpha".into()],
+                same_document: false
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+        let lines = propose(
+            path,
+            destination,
+            GraphEdit::PasteLines {
+                source: source.into(),
+                origin: "done".into(),
+                ids: vec!["origin.done".into()],
+                section: "start".into(),
+                before: "destination.start".into(),
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(lines.text.contains(
+            "// @id destination.start.line\n: Done.\n// @id destination.start\n: Start. (end)"
+        ));
+    }
 
     fn edit(source: &str, operation: GraphEdit) -> String {
         let reserved = super::super::assists::text_ids(source)

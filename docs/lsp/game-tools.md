@@ -205,7 +205,9 @@ as described above. Range and on-type script formatting remain disabled.
 The Flow writer uses compiler-validated proposals for document imports,
 typed placeholder bindings, line timing, chatter and voice metadata. The step
 picker creates dialogue and control sections, while typed payload forms and
-JSON editing support host actions and timed notifications. See
+JSON editing support host actions and timed notifications. Multi-selection,
+compatible copy/paste, selected-entry playtest and identity-linked localization
+review share the checked source and project contracts. See
 [document settings](../dialogue/editor.md#edit-document-settings) and the
 [visual writing workflow](../dialogue/editor.md#write-dialogue-in-flow).
 

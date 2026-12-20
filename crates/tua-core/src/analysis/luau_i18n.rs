@@ -969,6 +969,16 @@ impl LuauI18nCatalog {
         self.index.dialogue_sources.contains_key(key)
     }
 
+    /// Literal and dynamic catalog entries reserve their identities even when
+    /// the original dialogue source was removed or temporarily unavailable.
+    pub fn catalog_keys(&self) -> impl Iterator<Item = &str> {
+        self.index
+            .entries
+            .iter()
+            .filter(|(_, entries)| !entries.is_empty())
+            .map(|(key, _)| key.as_str())
+    }
+
     pub fn missing_key_edit(
         &self,
         snapshot: &VfsSnapshot,

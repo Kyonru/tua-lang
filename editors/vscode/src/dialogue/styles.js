@@ -287,12 +287,12 @@ const STYLES = `
   .dialogue-map { margin: 0; }
   .dialogue-map > summary { display: none; }
   .dialogue-map .map-header {
-    display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 7px 12px;
+    display: grid; gap: 6px; padding: 7px 12px;
     background: var(--dialogue-paper); border-bottom: 1px solid var(--dialogue-rule);
   }
   .dialogue-map .map-title { font-weight: 650; display: flex; align-items: baseline; gap: 8px; }
   .dialogue-map .map-meta { font-size: .78em; font-weight: 400; color: var(--dialogue-muted); }
-  .dialogue-map .dialogue-zoom { margin: 0 0 0 auto; gap: 3px; }
+  .dialogue-map .dialogue-zoom { margin: 0; gap: 3px; }
   .dialogue-map .dialogue-zoom button { padding: 5px 7px; background: transparent; white-space: nowrap; }
   .dialogue-map .dialogue-zoom button:hover:not(:disabled) { background: var(--dialogue-raised); }
   .zoom-controls { display: flex; align-items: center; gap: 1px; background: var(--dialogue-bg); border-radius: 4px; }
@@ -300,7 +300,7 @@ const STYLES = `
   .zoom-controls button { min-width: 26px; font-size: 15px; line-height: 18px; }
   #dialogue-reset-route:disabled { display: none; }
   #dialogue-graph-scroll {
-    height: max(280px, calc(100cqh - 76px)); min-height: 280px;
+    height: max(280px, calc(100cqh - var(--map-header-height, 100px))); min-height: 280px;
     border: 0; background: var(--dialogue-canvas);
   }
   .dialogue-editable .react-flow { background: transparent; }

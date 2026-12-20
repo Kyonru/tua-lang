@@ -114,7 +114,8 @@ async function verifyDialoguePreview(mainPath) {
     assert(!fs.readFileSync(file, "utf8").includes("Unsaved"));
     await replace("@dialogue 1\n[broken");
     await rendered("Check Problems");
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-source]').length", context), 0);
+    assert.equal(await browser.evaluate("document.querySelectorAll('[data-source]:not(.flow-issues [data-source])').length", context), 0, "invalid source removes the stale conversation links");
+    assert(await browser.evaluate("document.querySelectorAll('.flow-issues [data-source]').length > 0", context), "current syntax diagnostics remain navigable");
     await replace(source("Recovered native dialogue"));
     await document.save();
     await rendered("Recovered native dialogue");

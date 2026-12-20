@@ -184,7 +184,7 @@ capture native editor evidence for visible workflows.
 
 ## Visual authoring expansion (A7–A12)
 
-Status: A7 in progress; A8–A10 implemented; A11–A12 planned. A1–A6 provide the foundation, including the section map,
+Status: A7 in progress; A8–A11 implemented; A12 planned. A1–A6 provide the foundation, including the section map,
 source-edit proposals, shared project contracts, playtest and localization.
 Flow is now the default opening view for a new preview. The project setting
 and restored Read preference still apply.
@@ -402,13 +402,13 @@ remain available in Write and Document settings.
 
 ### A11 — Authoring workflow and production integration
 
-- [ ] Reuse project search, layout, groups and colors; add keyboard shortcuts,
+- [x] Reuse project search, layout, groups and colors; add keyboard shortcuts,
   accessible context menus, multi-selection and copy/paste of compatible
   section or line content. Remap internal copied routes and validate references.
-- [ ] Preview the authored or localized dialogue, start Playtest at the
+- [x] Preview the authored or localized dialogue, start Playtest at the
   selected compatible entry, and surface current diagnostics and source
   navigation in the editor. Preserve draft text through refresh and conflicts.
-- [ ] Connect changed text to localization review, voice association and
+- [x] Connect changed text to localization review, voice association and
   recording export through existing text identities and catalog workflows.
   Keep translations, review and recording metadata when text is edited;
   use explicit refactoring for identity changes.
@@ -416,6 +416,19 @@ remain available in Write and Document settings.
 Acceptance: complete a writing, branching, playtest and localization workflow
 in one project, with no lost drafts, stale source navigation or orphaned
 metadata created by visual edits.
+
+Qualification: the native dialogue workflow replay uses the harbor playtest
+project to select, drag and color a branching section group, preserve mixed card
+colors when assigning a group, copy it with remapped
+routes and fresh IDs, paste line content in the same and another compatible
+script, preserve a draft across file changes, and start localized Playtest at
+the chosen section. It edits translated text, checks the retained review
+baseline and voice association, blocks removal of a protected translation
+identity, opens the matching localization review, and exports a recording sheet. The
+workflow also checks clipboard feedback, keyboard line selection, primary card
+selection and light and high-contrast themes.
+The shared clipboard proposal regression covers fresh identities, CRLF,
+internal route remapping and incompatible external destinations.
 
 ### A12 — Qualification
 

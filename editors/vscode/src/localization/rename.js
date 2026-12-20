@@ -3,6 +3,16 @@
 const vscode = require("vscode");
 const { projectLayoutForUri } = require("../editor/project-layout");
 
+async function localizationMetadataSnapshot(getClient, document) {
+  if (!vscode.workspace.textDocuments.some(item => item.uri.path.endsWith("/dialogue-localization.json"))) return undefined;
+  const layout = await projectLayoutForUri(document.uri, getClient);
+  if (!layout) return undefined;
+  const uri = vscode.Uri.joinPath(vscode.Uri.file(layout.configDirectory), "dialogue-localization.json");
+  const metadata = vscode.workspace.textDocuments.find(item => item.uri.toString() === uri.toString());
+  if (!metadata) return undefined;
+  return { uri: uri.toString(), version: metadata.version, source: metadata.getText() };
+}
+
 // The server reads saved metadata itself. Only an open metadata buffer needs
 // editor assistance because it is JSON and outside the language selector.
 async function renameWithLocalizationMetadata(getClient, document, position, newName, token, next) {
@@ -31,4 +41,4 @@ async function renameWithLocalizationMetadata(getClient, document, position, new
   return converted;
 }
 
-module.exports = { renameWithLocalizationMetadata };
+module.exports = { renameWithLocalizationMetadata, localizationMetadataSnapshot };

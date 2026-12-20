@@ -142,7 +142,7 @@ function createProject(workspacePath) {
       if (name !== "main.tua") fs.copyFileSync(path.join(example,name),path.join(sourcePath,name));
     }
   }
-  if (["dialogue-playtest", "dialogue-localization", "dialogue-voice-authoring"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
+  if (["dialogue-playtest", "dialogue-localization", "dialogue-voice-authoring", "dialogue-workflow"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     const example = path.resolve(__dirname, "../../../../examples/dialogue/playtest");
     fs.cpSync(path.join(example,"src"),sourcePath,{recursive:true});
     fs.copyFileSync(path.join(example,"tua.toml"),configPath);
@@ -154,7 +154,7 @@ function createProject(workspacePath) {
       fs.writeFileSync(scene, fs.readFileSync(scene, "utf8").replace('@character Guide "Guide"', '@characters Cast "cast"').replace(/^Guide:/m, 'Cast.Guide:'));
       fs.appendFileSync(configPath, '\n[dialogue]\nfont = "body.ttf"\n');
     }
-    if (["dialogue-localization", "dialogue-voice-authoring"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
+    if (["dialogue-localization", "dialogue-voice-authoring", "dialogue-workflow"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
       const catalog = path.join(sourcePath,"locales/fr.lua");
       fs.writeFileSync(catalog,fs.readFileSync(catalog,"utf8").replace('      leave = "Partir.",\n',""));
       const voice = path.join(sourcePath, "guide.wav");
@@ -468,7 +468,7 @@ end
 async function runSuites() {
   const selection = process.env.TUA_REAL_SERVER_SUITE || "all";
   const suites = selection === "all"
-    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-entry-authoring", "dialogue-cast-authoring", "dialogue-voice-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
+    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-entry-authoring", "dialogue-cast-authoring", "dialogue-voice-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization", "dialogue-workflow"]
     : [selection];
   const failures = [];
   for (const suite of suites) {

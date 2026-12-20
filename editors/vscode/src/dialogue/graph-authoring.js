@@ -1,6 +1,6 @@
 "use strict";
 
-function graphAuthoringHtml(readerHtml, outlineHtml) {
+function graphAuthoringHtml(readerHtml, outlineHtml, localized = false) {
   return `<section id="dialogue-graph-tools" class="graph-tools" aria-label="Dialogue section">
     <div class="dialogue-panel-chrome">
     <div class="graph-tool-header"><strong id="graph-panel-title">Dialogue</strong><strong id="graph-selected" hidden></strong><div class="dialogue-panel-actions"><button id="graph-document-tab" type="button" data-graph-tab="document" aria-controls="graph-document-panel" aria-pressed="false" aria-label="Document settings" title="Document settings">Document</button><button id="graph-back-to-map" type="button">Map</button><button id="expand-dialogue" type="button" aria-pressed="false">Expand</button><button id="close-dialogue" type="button" aria-label="Collapse dialogue panel" title="Collapse dialogue panel">×</button></div></div>
@@ -15,7 +15,9 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
         <details id="writing-step-menu" class="writing-step-menu"><summary aria-label="Add dialogue step">+ Step</summary><div class="writing-step-popover"><input id="writing-step-search" type="search" aria-label="Find a step" placeholder="Find a step…" autocomplete="off"><div id="writing-step-results" class="writing-step-results" role="group" aria-label="Available steps"></div><p id="writing-step-empty" class="meta" hidden>No matching steps.</p></div></details>
         <button id="writing-new-line" type="button" aria-expanded="false" aria-controls="writing-add">+ Line</button>
         <button id="writing-add-choice" type="button" aria-expanded="false" aria-controls="writing-choice-add">+ Choice</button>
-        <details class="writing-section-menu"><summary>More</summary><div><button id="writing-new-section" type="button">New section…</button><button id="writing-characters" type="button">Characters…</button><button id="writing-entry-open" type="button">Entry &amp; document…</button><button id="writing-rename-section" type="button">Rename section…</button><button id="writing-duplicate-section" type="button">Duplicate section…</button><button id="writing-remove-section" type="button">Remove section…</button><button id="writing-enable-rich" type="button">Enable rich text…</button></div></details>
+        ${localized ? '<span class="writing-authored-mode" title="Write always edits the authored source">Authored text</span>' : ""}
+        <details class="writing-section-menu"><summary>More</summary><div><button id="writing-new-section" type="button">New section…</button><button id="writing-copy-section" type="button">Copy section</button><button id="writing-paste-sections" type="button">Paste sections</button><button id="writing-playtest" type="button">Playtest from here</button><button id="writing-recording-export" type="button">Recording export…</button><button id="writing-characters" type="button">Characters…</button><button id="writing-entry-open" type="button">Entry &amp; document…</button><button id="writing-rename-section" type="button">Rename section…</button><button id="writing-duplicate-section" type="button">Duplicate section…</button><button id="writing-remove-section" type="button">Remove section…</button><button id="writing-enable-rich" type="button">Enable rich text…</button></div></details>
+        <div id="writing-clipboard" class="writing-clipboard" hidden><span id="writing-clipboard-status" role="status" aria-live="polite"></span><button id="writing-paste-quick" type="button" hidden>Paste sections</button></div>
       </div>
       <div id="graph-edit-status" role="status" aria-live="polite" class="meta"></div>
     </div>
@@ -86,6 +88,7 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
         <div class="writing-choice-actions"><button id="writing-control-review" type="button" class="writing-save">Review section</button></div>
       </div>
       <div id="writing-lines-heading" class="writing-group-heading"><h3>Dialogue</h3><span id="writing-line-count" class="meta"></span></div>
+      <div id="writing-line-selection" class="writing-line-selection" role="group" aria-label="Selected lines" hidden><span id="writing-selected-count" aria-live="polite"></span><button id="writing-copy-lines" type="button">Copy selected</button><button id="writing-clear-lines" type="button">Clear</button></div>
       <div id="writing-lines" class="writing-lines"></div>
       <p id="writing-empty" class="meta" hidden>This section controls flow.</p>
       <p id="writing-limit" class="meta" hidden>Showing the first 100 lines. Open source to edit the full section.</p>
@@ -145,9 +148,10 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       <button id="graph-propose" type="button">Preview source edit</button>
     </div>
     <div class="graph-tool-section" id="graph-layout-panel" hidden>
+      <div class="graph-layout-heading"><strong id="graph-layout-scope">Section layout</strong><span id="graph-layout-mixed" class="meta" hidden>Mixed values</span></div>
       <div class="graph-organization">
         <label>Group <input id="graph-group" maxlength="80" placeholder="Group name"></label>
-        <label>Card color <input id="graph-color" type="color" value="#5489ac"></label>
+        <label>Card color <input id="graph-color" type="color" value="#5489ac"><small id="graph-color-state" class="meta"></small></label>
       </div>
       <div class="graph-tool-actions"><button id="graph-clear-color" type="button">Default color</button><button id="graph-save-decoration" type="button">Apply layout</button></div>
       <button id="graph-reset-layout" type="button">Automatic layout</button>
@@ -392,6 +396,17 @@ const AUTHORING_STYLES = `
 .writing-line-summary { grid-column: 2; text-align: left; background: transparent; border: 1px solid transparent; color: var(--dialogue-text); padding: 4px 6px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .writing-line-summary:hover:not(:disabled) { background: var(--dialogue-paper); border-color: var(--dialogue-rule); }
 .writing-line.is-editing { padding-block: 10px; }
+.writing-line.copy-selected { background: var(--vscode-list-inactiveSelectionBackground,var(--dialogue-raised)); outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; border-radius: 4px; }
+.writing-clipboard { flex-basis:100%; display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; padding-top:4px; color:var(--dialogue-muted); font-size:11px; }
+.writing-clipboard button { padding:3px 7px; font-size:11px; color:var(--dialogue-link); background:transparent; }
+.writing-clipboard[data-error=true] { color:var(--vscode-errorForeground); }
+.writing-authored-mode { color:var(--dialogue-muted); font-size:11px; white-space:nowrap; }
+.writing-line-selection { display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:5px 8px; border:1px solid var(--dialogue-rule); border-radius:4px; background:var(--dialogue-paper); }
+.writing-line-selection > span { flex:1 1 auto; font-size:12px; font-weight:550; }
+.writing-line-selection button { font-size:11px; padding:4px 7px; }
+.writing-line-selection #writing-copy-lines:not(:disabled) { color:var(--vscode-button-foreground); background:var(--vscode-button-background); }
+.graph-layout-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:5px; }
+#graph-color-state { margin:0; font-size:11px; }
 .writing-line.is-editing textarea { background: var(--vscode-input-background); border-color: var(--dialogue-rule); }
 .writing-line-heading small { flex: none; }
 .writing-line-heading small:empty { display: none; }
@@ -592,9 +607,13 @@ const AUTHORING_STYLES = `
 function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, createPayloadEditor, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
+  let selectedCardKeys = [];
+  let clipboardKind;
+  const lineSelections = new Map();
   let rows = new Map(initialLayout.map(row => [row.key, row]));
   let proposal;
-  let colorCleared = false;
+  let layoutGroupChanged = false;
+  let layoutColorChanged = false;
   let pending = false;
   let discardResponse = false;
   let fresh = true;
@@ -602,7 +621,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let formatField;
   let formatPending;
   let formatSerial = 0;
-  const savedComposer = vscode.getState()?.dialogueWritingComposer;
+  const storedComposers = new Map(vscode.getState()?.dialogueWritingComposers || []);
+  const previousComposer = vscode.getState()?.dialogueWritingComposer;
+  if (previousComposer?.uri && !storedComposers.has(previousComposer.uri)) storedComposers.set(previousComposer.uri, previousComposer);
+  const savedComposer = storedComposers.get(uri);
   let choiceComposerSection = savedComposer?.uri === uri && savedComposer.kind === "choice" ? savedComposer.section : undefined;
   let lineComposerSection = savedComposer?.uri === uri && savedComposer.kind === "line" ? savedComposer.section : undefined;
   let activeLineEditor;
@@ -629,8 +651,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let toolsOpen = false;
   let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character", "document"].includes(prior.tab) ? prior.tab : "read";
   let proposalOrigin;
-  const storedDrafts = vscode.getState()?.dialogueWritingDrafts;
-  const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
+  const storedDocuments = new Map(vscode.getState()?.dialogueWritingDocuments || []);
+  const previousDrafts = vscode.getState()?.dialogueWritingDrafts;
+  if (previousDrafts?.uri && !storedDocuments.has(previousDrafts.uri)) storedDocuments.set(previousDrafts.uri, previousDrafts.rows);
+  const drafts = new Map(storedDocuments.get(uri) || []);
   creatingSection = drafts.has("section:new");
   const toolbar = $("writing-format-toolbar");
   const bindingSelect = $("writing-insert-binding");
@@ -830,21 +854,25 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   $("writing-effect-apply").onclick = () => applyFormat($("writing-effect-kind").value, $("writing-effect-value").value);
   $("writing-preview-replay").onclick = () => renderDraftRuns(previewRuns, true);
   $("writing-section-actions").querySelector(".writing-section-menu > div").addEventListener("click", event => {
-    if (event.target.closest("button")) $("writing-section-actions").querySelector("details").open = false;
+    if (event.target.closest("button")) $("writing-section-actions").querySelector(".writing-section-menu").open = false;
   });
   $("writing-enable-rich").onclick = () => {
     $("writing-enable-rich").closest("details").open = false;
     proposeEdit({ kind: "enableRichText" });
   };
   function saveComposer(kind, sectionLabel) {
-    vscode.setState({ ...vscode.getState(), dialogueWritingComposer: { uri, kind, section: sectionLabel } });
+    if (kind) storedComposers.set(uri, { uri, kind, section: sectionLabel });
+    else storedComposers.delete(uri);
+    vscode.setState({ ...vscode.getState(), dialogueWritingComposer: undefined, dialogueWritingComposers: [...storedComposers] });
   }
   function updateComposerLabels() {
     $("writing-new-line").textContent = $("writing-add").hidden && drafts.has("new:" + section()?.label) ? "Line draft" : "+ Line";
     $("writing-add-choice").textContent = $("writing-choice-add").hidden && drafts.has(newChoiceKey()) ? "Choice draft" : "+ Choice";
   }
   function saveDrafts() {
-    vscode.setState({ ...vscode.getState(), dialogueWritingDrafts: { uri, rows: [...drafts] } });
+    if (drafts.size) storedDocuments.set(uri, [...drafts]);
+    else storedDocuments.delete(uri);
+    vscode.setState({ ...vscode.getState(), dialogueWritingDrafts: undefined, dialogueWritingDocuments: [...storedDocuments] });
   }
   function saveTools() {
     vscode.setState({ ...vscode.getState(), dialogueGraphTools: { uri, workspace: true, tab: activeTab } });
@@ -976,6 +1004,73 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     setProposalStatus("Validating source edit…");
     vscode.postMessage({ command: "dialogueGraphPropose", uri, edit });
   }
+  function copyContent(kind, ids, label) {
+    if (!fresh || pending || !ids.length) return;
+    vscode.postMessage({ command: "dialogueCopy", uri, kind, items: ids, section: label });
+  }
+  function pasteContent(kind, before) {
+    if (!fresh || pending) return;
+    if (clipboardKind !== kind) { setProposalStatus("Copy compatible dialogue content first.", "error"); return; }
+    openPanel(true);
+    selectToolTab("write");
+    proposeEdit({ kind: "pasteClipboard", content: kind, section: section()?.label, before });
+  }
+  function openLocalization(id) {
+    if (fresh) vscode.postMessage({ command: "dialogueLocalization", uri, id });
+  }
+  $("writing-copy-section").onclick = () => { if (section()) copyContent("sections", [section().label]); };
+  $("writing-paste-sections").onclick = () => pasteContent("sections");
+  $("writing-paste-quick").onclick = () => pasteContent("sections");
+  $("writing-copy-lines").onclick = () => copyContent("lines", [...selectedLines()], section()?.label);
+  $("writing-clear-lines").onclick = () => { selectedLines().clear(); updateLineSelection(); };
+  $("writing-recording-export").onclick = () => { if (fresh) vscode.postMessage({command:"dialogueRecordingExport",uri}); };
+  $("writing-playtest").onclick = () => { if (fresh && section()) vscode.postMessage({command:"playtest",uri,section:section().label}); };
+  function selectedLines() {
+    const label = section()?.label;
+    if (!lineSelections.has(label)) lineSelections.set(label, new Set());
+    return lineSelections.get(label);
+  }
+  function updateLineSelection() {
+    const selection = selectedLines();
+    const lines = section()?.lines || [];
+    for (const id of selection) if (!lines.some(line => line.id === id)) selection.delete(id);
+    $("writing-line-count").textContent = lines.length + (lines.length === 1 ? " line" : " lines");
+    $("writing-line-selection").hidden = !selection.size;
+    $("writing-selected-count").textContent = selection.size + (selection.size === 1 ? " line selected" : " lines selected");
+    $("writing-copy-lines").disabled = !fresh || pending || !selection.size;
+    $("writing-lines").querySelectorAll("[data-line-id]").forEach(row => {
+      const chosen = selection.has(row.dataset.lineId);
+      row.classList.toggle("copy-selected", chosen);
+      row.querySelector(".writing-line-summary")?.setAttribute("aria-pressed", String(chosen));
+      const toggle = row.querySelector("[data-select-line]");
+      if (toggle) { toggle.textContent = chosen ? "Deselect line" : "Select line"; toggle.setAttribute("aria-pressed", String(chosen)); }
+      const copy = row.querySelector("[data-copy-line]");
+      if (copy) copy.textContent = chosen && selection.size > 1 ? "Copy " + selection.size + " selected lines" : "Copy line";
+      const paste = row.querySelector("[data-paste-line]");
+      if (paste) paste.disabled = clipboardKind !== "lines" || !fresh || pending;
+    });
+  }
+  function toggleLineSelection(id) {
+    const selection = selectedLines();
+    if (selection.has(id)) selection.delete(id); else selection.add(id);
+    updateLineSelection();
+  }
+  function copyLines(id) {
+    const selection = selectedLines();
+    copyContent("lines", selection.has(id) ? [...selection] : [id], section()?.label);
+  }
+  $("writing-lines").addEventListener("keydown", event => {
+    const row = event.target.closest("[data-line-id]");
+    if (!row || event.target.matches("input, textarea, select") || event.target.isContentEditable) return;
+    if (event.key === "Escape") { selectedLines().clear(); updateLineSelection(); return; }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (!["a","c","v"].includes(key)) return;
+    event.preventDefault();
+    if (key === "a") { for (const line of section()?.lines || []) selectedLines().add(line.id); updateLineSelection(); }
+    else if (key === "c") copyLines(row.dataset.lineId);
+    else pasteContent("lines", row.dataset.lineId);
+  });
   function writingOptions(select, speaker) {
     const candidates = new Map(speakerCandidates);
     if (speaker && !candidates.has(speaker)) candidates.set(speaker, speaker);
@@ -1114,7 +1209,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     refreshRecordingsButton.innerHTML = writingIcon("refresh");
     recordingHeading.append(recordingTitle, recordingCount, refreshRecordingsButton);
     const localization = writingButton("Localization…", "Open Localization Explorer to associate recordings", () => {
-      vscode.postMessage({ command: "dialogueVoiceLocalization", uri });
+      if (lineId) openLocalization(lineId);
+      else vscode.postMessage({ command: "dialogueVoiceLocalization", uri });
     });
     buttons.append(reuse, localization);
     const transport = document.createElement("div");
@@ -1764,7 +1860,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     list.append(...actions);
     menu.append(trigger, list);
     list.addEventListener("click", event => {
-      if (event.target.closest("button")) menu.open = false;
+      if (event.target.closest("button")) {
+        const returnFocus = menu.contains(document.activeElement) || document.activeElement === document.body;
+        menu.open = false;
+        if (returnFocus) trigger.focus({preventScroll:true});
+      }
     });
     return menu;
   }
@@ -2006,6 +2106,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     const limited = section()?.routeLimited;
     actions.append(review, reset);
     const menu = itemMenu("Actions for choice " + (index + 1), [
+      writingButton("Localization…", "Localize choice " + (index + 1), () => openLocalization(route.id)),
+      ...(route.reasonId ? [writingButton("Localize explanation…", "Localize disabled explanation", () => openLocalization(route.reasonId))] : []),
       writingButton("Edit choice", "Edit choice " + (index + 1), () => {
         if (editor.hidden) summary.click();
         else text.focus();
@@ -3140,6 +3242,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         text.focus();
       });
       summary.className = "writing-line-summary";
+      summary.addEventListener("click", event => {
+        if (!(event.metaKey || event.ctrlKey || event.shiftKey)) return;
+        event.preventDefault(); event.stopImmediatePropagation();
+        toggleLineSelection(line.id);
+      }, true);
       if (line.fontClass) summary.classList.add(line.fontClass);
       const actions = document.createElement("div");
       actions.className = "writing-row-actions";
@@ -3226,7 +3333,16 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       });
       close.className = "writing-close-editor";
       actions.append(save, reset, close);
+      const selectLine = writingButton("Select line", "Toggle line " + (index + 1) + " selection", () => toggleLineSelection(line.id));
+      selectLine.dataset.selectLine = "";
+      const copyLine = writingButton("Copy line", "Copy dialogue line " + (index + 1), () => copyLines(line.id));
+      copyLine.dataset.copyLine = "";
+      copyLine.title = "Copy authored source, including applied delivery and notifications";
+      const pasteLine = writingButton("Paste before…", "Paste lines before line " + (index + 1), () => pasteContent("lines", line.id));
+      pasteLine.dataset.pasteLine = "";
       const menuActions = [
+        selectLine, copyLine, pasteLine,
+        writingButton("Localization…", "Localize dialogue line " + (index + 1), () => openLocalization(line.id)),
         writingButton("Edit line", "Edit line " + (index + 1), () => {
           setEditing(true);
           text.focus();
@@ -3248,7 +3364,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         menuActions.push(writingButton("End here…", "Remove outgoing choices and end after this line",
           () => proposeEdit({ kind: "endSection", section: section().label })));
       }
-      heading.append(itemMenu("Actions for dialogue line " + (index + 1), menuActions));
+      const lineMenu = itemMenu("Actions for dialogue line " + (index + 1), menuActions);
+      heading.append(lineMenu);
+      row.addEventListener("contextmenu", event => {
+        if (event.target.closest("input, textarea, select, .writing-presentation, .writing-notifications, .writing-voice")) return;
+        event.preventDefault(); lineMenu.open = true;
+        lineMenu.querySelector("summary").focus({preventScroll:true});
+      });
       row.classList.toggle("has-draft", changed());
       row.append(avatar, heading, summary, text);
       if (presentation) {
@@ -3272,6 +3394,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         notifications.open();
       }
     }
+    updateLineSelection();
   }
   function setLineComposerVisible(visible) {
     $("writing-add").hidden = !visible;
@@ -3505,12 +3628,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     selected = index;
     const node = currentNode();
     $("graph-selected").textContent = section()?.label || "";
-    const row = rows.get(node?.data.key);
-    $("graph-group").value = row?.group || "";
-    $("graph-color").value = row?.color || "#5489ac";
-    colorCleared = !row?.color;
-    $("graph-save-decoration").disabled = !node;
-    $("graph-clear-color").disabled = !node;
+    refreshLayoutControls();
     const characters = new Map();
     for (const line of section()?.lines || []) {
       if (line.speaker && line.character?.editableColor) characters.set(line.speaker, line.character.name || line.speaker);
@@ -3540,16 +3658,46 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   $("graph-route").addEventListener("change", () => { loadRoute(); clearProposal(); });
   $("graph-line").addEventListener("change", clearProposal);
   for (const id of ["graph-label", "graph-text", "graph-target"]) $(id).addEventListener("input", clearProposal);
-  $("graph-color").addEventListener("input", () => { colorCleared = false; });
+  function layoutKeys() { return selectedCardKeys.length ? selectedCardKeys : [currentNode()?.data.key].filter(Boolean); }
+  function refreshLayoutControls() {
+    const keys = layoutKeys();
+    const groups = new Set(keys.map(key => rows.get(key)?.group || ""));
+    const colors = new Set(keys.map(key => rows.get(key)?.color || ""));
+    $("graph-layout-scope").textContent = keys.length > 1 ? keys.length + " selected sections" : "Section layout";
+    $("graph-layout-mixed").hidden = groups.size <= 1 && colors.size <= 1;
+    $("graph-group").value = groups.size === 1 ? [...groups][0] : "";
+    $("graph-group").placeholder = groups.size > 1 ? "Mixed groups" : "Group name";
+    const color = colors.size === 1 ? [...colors][0] : "";
+    $("graph-color").value = color || "#5489ac";
+    $("graph-color-state").textContent = colors.size > 1 ? "Mixed colors" : color ? color : "Default";
+    $("graph-save-decoration").textContent = keys.length > 1 ? "Apply to " + keys.length + " sections" : "Apply layout";
+    layoutGroupChanged = layoutColorChanged = false;
+    $("graph-save-decoration").disabled = true;
+    $("graph-clear-color").disabled = !keys.length || (colors.size === 1 && !color);
+  }
+  $("graph-group").addEventListener("input", () => { layoutGroupChanged = true; $("graph-save-decoration").disabled = !layoutKeys().length; });
+  function changeLayoutColor() {
+    layoutColorChanged = true;
+    $("graph-color-state").textContent = $("graph-color").value;
+    $("graph-save-decoration").disabled = !layoutKeys().length;
+  }
+  $("graph-color").addEventListener("input", changeLayoutColor);
+  $("graph-color").addEventListener("change", changeLayoutColor);
   $("graph-clear-color").addEventListener("click", () => {
-    colorCleared = true;
-    $("graph-color").value = "#5489ac";
-    patchRow(currentNode()?.data.key, { color: undefined });
+    const keys = layoutKeys();
+    for (const key of keys) patchRow(key, { color: undefined });
+    const groupDraft = layoutGroupChanged ? $("graph-group").value : undefined;
     saveLayout();
+    refreshLayoutControls();
+    if (groupDraft !== undefined) { $("graph-group").value = groupDraft; layoutGroupChanged = true; $("graph-save-decoration").disabled = false; }
   });
   $("graph-save-decoration").addEventListener("click", () => {
-    patchRow(currentNode()?.data.key, { group: $("graph-group").value.trim() || undefined, color: colorCleared ? undefined : $("graph-color").value });
+    const patch = {};
+    if (layoutGroupChanged) patch.group = $("graph-group").value.trim() || undefined;
+    if (layoutColorChanged) patch.color = $("graph-color").value;
+    for (const key of layoutKeys()) patchRow(key, patch);
     saveLayout();
+    refreshLayoutControls();
   });
   $("graph-reset-layout").addEventListener("click", () => {
     for (const [key, row] of rows) {
@@ -3605,6 +3753,17 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
   });
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "dialogueClipboard" && data.uri === uri) {
+      clipboardKind = data.kind;
+      $("writing-paste-sections").disabled = clipboardKind !== "sections";
+      $("writing-paste-quick").hidden = clipboardKind !== "sections";
+      $("writing-clipboard-status").textContent = data.error || data.unavailable || (data.count ? data.count + (data.kind === "sections" ? " section" : " line") + (data.count === 1 ? "" : "s") + " available to paste" + (data.kind === "lines" ? " before a line" : "") : "");
+      $("writing-clipboard").hidden = !$("writing-clipboard-status").textContent;
+      $("writing-clipboard").dataset.error = String(!!data.error);
+      if (data.error) setProposalStatus(data.error, "error");
+      updateLineSelection();
+      return;
+    }
     if (data.type === "dialogueVoiceLibrary" && data.uri === uri) {
       const request = pendingVoiceLibrary;
       if (request?.request !== data.request) return;
@@ -3789,7 +3948,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       setProposalStatus("Selection changed. Review the edit again.");
       return;
     }
-    setProposalStatus(data.error || "Review the source change, then apply it.", data.error ? "error" : "");
+    setProposalStatus(data.error || (data.reviewCount ? "Review the source change. Translation review will retain its previous source." : "Review the source change, then apply it."), data.error ? "error" : "");
     if (!data.id || !fresh) {
       restoreProposalFocus();
       return;
@@ -3807,6 +3966,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   select(0);
   return {
     select,
+    selectCards(keys) {
+      if (keys.length === selectedCardKeys.length && keys.every(key => selectedCardKeys.includes(key))) return;
+      selectedCardKeys = keys;
+      refreshLayoutControls();
+    },
+    copySections(labels) { copyContent("sections", labels); },
+    pasteSections() { pasteContent("sections"); },
     route(key, routing) {
       if (!key) return;
       if (routing) patchRow(key, { routing });
@@ -3815,6 +3981,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     },
     move(node) {
       patchRow(node.data.key, node.position);
+      saveLayout();
+    },
+    moveCards(positions) {
+      for (const { key, x, y } of positions) patchRow(key, { x, y });
       saveLayout();
     },
     reconnect(index, targetId) {

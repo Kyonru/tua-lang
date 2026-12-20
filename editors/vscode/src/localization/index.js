@@ -21,6 +21,7 @@ function registerLocalizationExplorer({ getClient }) {
   let dialogueOnly = false;
   let offset = 0;
   let sourceUri;
+  let focusKey;
   let latestPage;
   let raster;
   const gate = createRenderGate();
@@ -53,7 +54,7 @@ function registerLocalizationExplorer({ getClient }) {
       }
       if (!gate.isCurrent(request) || !panel?.visible) return;
       latestPage = page;
-      panel.webview.postMessage({ type: "page", page });
+      panel.webview.postMessage({ type: "page", page, focus: focusKey && { key: focusKey, locale: localeFilter } });
     } catch (error) {
       if (gate.isCurrent(request) && panel?.visible) notify(String(error.message || error), true);
     }
@@ -114,13 +115,14 @@ function registerLocalizationExplorer({ getClient }) {
       panel.webview.postMessage({ type: "rasterize", id, svg: Buffer.from(svg).toString("base64") });
     });
   }
-  async function exportDialogue() {
-    const format = await vscode.window.showQuickPick(FORMATS, { placeHolder: "Choose a dialogue production export" });
+  async function exportDialogue(options) {
+    const formats = options?.recordings ? FORMATS.filter(item => ["csv", "xlsx"].includes(item.format)) : FORMATS;
+    const format = await vscode.window.showQuickPick(formats, { placeHolder: "Choose a dialogue production export" });
     if (!format) return;
     const page = latestPage || await clientRequest("tua/localizationCatalog", sourceUri ? { uri: sourceUri } : {});
     if (!page.root) throw new Error("Select a project before exporting.");
     const scopes = [{ label: "Entire project" }, ...(sourceUri?.endsWith(".tdialogue") ? [{ label: "Current dialogue file", file: sourceUri }] : []), { label: "Choose dialogue file…", choose: true }];
-    const scope = await vscode.window.showQuickPick(scopes, { placeHolder: "Export scope" });
+    const scope = options?.recordings && sourceUri?.endsWith(".tdialogue") ? { file: sourceUri } : await vscode.window.showQuickPick(scopes, { placeHolder: "Export scope" });
     if (!scope) return;
     if (scope.choose) {
       const files = await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.parse(page.root), canSelectMany: false, filters: { Dialogue: ["tdialogue"] }, openLabel: "Export dialogue file" });
@@ -154,26 +156,35 @@ function registerLocalizationExplorer({ getClient }) {
     if (!changes.length) { notify("The interchange contains no translation changes."); return; }
     await applyChanges(changes, root);
   }
-  const exportCommand = vscode.commands.registerCommand(COMMANDS.exportDialogue, async uri => {
+  const exportCommand = vscode.commands.registerCommand(COMMANDS.exportDialogue, async (uri, options) => {
     try {
-      await vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, uri);
-      await exportDialogue();
+      await vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, uri, { viewColumn: options?.viewColumn });
+      await exportDialogue(options);
     } catch (error) {
       notify(String(error.message || error), true);
     }
   });
-  const show = vscode.commands.registerCommand(COMMANDS.showLocalizationExplorer, async projectUri => {
+  const show = vscode.commands.registerCommand(COMMANDS.showLocalizationExplorer, async (projectUri, options) => {
     const active = vscode.window.activeTextEditor?.document;
     sourceUri = projectUri?.scheme === "file" ? projectUri.toString() : active && /\.(?:tua|luau|lua|tdialogue)$/i.test(active.uri.path) ? active.uri.toString() : undefined;
     latestPage = undefined;
+    if (typeof options?.key === "string" && options.key) {
+      focusKey = search = options.key.slice(0, 512);
+      localeFilter = typeof options.locale === "string" ? options.locale : "";
+      filter = "all";
+      dialogueOnly = true;
+      offset = 0;
+    }
+    const column = Number.isInteger(options?.viewColumn) ? options.viewColumn : vscode.ViewColumn.Beside;
     if (!panel) {
-      panel = vscode.window.createWebviewPanel("tuaLocalization", "Tua Localization", vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+      panel = vscode.window.createWebviewPanel("tuaLocalization", "Tua Localization", column, { enableScripts: true, retainContextWhenHidden: true });
       panel.webview.html = localizationHtml(panel.webview, crypto.randomBytes(16).toString("base64"));
       panel.webview.onDidReceiveMessage(async message => {
         try {
           if (message?.type === "ready" || message?.type === "refresh") return refresh();
-          if (message?.type === "search") { search = String(message.value || "").slice(0, 100); offset = 0; return refresh(); }
-          if (message?.type === "filter") { filter = message.filter; localeFilter = message.locale || ""; dialogueOnly = !!message.dialogueOnly; offset = 0; return refresh(); }
+          if (message?.type === "focused" && message.key === focusKey) { focusKey = undefined; return; }
+          if (message?.type === "search") { focusKey = undefined; search = String(message.value || "").slice(0, 100); offset = 0; return refresh(); }
+          if (message?.type === "filter") { focusKey = undefined; filter = message.filter; localeFilter = message.locale || ""; dialogueOnly = !!message.dialogueOnly; offset = 0; return refresh(); }
           if (message?.type === "page") { offset = Math.max(0, Number(message.offset) || 0); return refresh(); }
           if (message?.type === "save") {
             const origin = panel;
@@ -208,7 +219,7 @@ function registerLocalizationExplorer({ getClient }) {
         gate.invalidate(); clearTimeout(timer); latestPage = undefined; panel = undefined;
         if (raster) { clearTimeout(raster.timeout); raster.reject(new Error("Localization view closed.")); raster = undefined; }
       });
-    } else { panel.reveal(vscode.ViewColumn.Beside, false); }
+    } else { panel.reveal(column, false); }
     await refresh();
   });
   const changed = vscode.workspace.onDidChangeTextDocument(event => {

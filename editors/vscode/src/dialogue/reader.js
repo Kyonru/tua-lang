@@ -185,8 +185,10 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow", 
   }
   function follow(index) {
     if (!validIndex(index)) return;
-    history.push(index);
-    history = history.slice(-100);
+    if (history.at(-1) !== index) {
+      history.push(index);
+      history = history.slice(-100);
+    }
     render(true);
   }
   document.querySelectorAll("[data-follow]").forEach(button => {

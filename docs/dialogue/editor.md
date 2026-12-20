@@ -769,6 +769,39 @@ positions, groups and colors for each dialogue file in workspace storage.
 colors. Stable text and action identities keep layouts associated with
 sections when their labels change.
 
+Hold Shift, Ctrl or Command while clicking cards to add or remove them from
+the selection. Open the **Selection** menu or right-click a card to copy,
+paste, fit the selection or select all visible cards. With several cards
+selected, drag any selected card to move the group together. **Layout** applies
+only the group or color you change, preserving other card decorations. **Copy**
+and **Paste** are also available directly on the map toolbar, with clipboard
+feedback beneath them. **Project…**
+opens project-wide search and navigation.
+
+| Shortcut (when graph or line row has focus) | Action |
+| --- | --- |
+| Ctrl/Command + A | Select all visible sections or all lines in the section |
+| Ctrl/Command + C | Copy selected sections or lines |
+| Ctrl/Command + V | Review paste of sections or paste before the focused line |
+| Escape | Clear selection |
+| Shift + F10 | Open the graph selection menu |
+
+The dialogue clipboard retains a captured source snapshot while the preview
+is in use. Paste in the same Tua project, including another compatible
+dialogue. Copied sections receive unique labels and fresh text, action and
+event IDs. Connections within the copied group follow the copied sections.
+In another file, an outgoing local destination outside the group must be a
+public entry in the original document. Otherwise, include that destination
+in the copy. The destination must have compatible text mode, speakers,
+bindings and contracts. Existing group names and colors follow section copies.
+
+For utterances, use **Copy line / selection** and **Paste before…** in the
+line action menu. Select several lines to reveal the selection controls in
+Write. The clipboard status shows whether sections or lines are available to
+paste. Lines retain their authored delivery, voice and notifications
+with fresh IDs. The receiving section retains its existing ending and choices.
+Copied identities start their own translation and recording workflow.
+
 In the **Flow edits** tab, choose an action and **Preview source edit** to review
 the exact proposed changes before using **Apply source edit**. For a section
 with incoming cross-file references, use **Rename Symbol** to update all files.
@@ -791,9 +824,21 @@ Removing the last choice adds an ending marker to its utterance. The last
 section cannot be removed.
 
 The compiler checks the current source and reserves text identities against
-captured project files. Invalid or stale proposals are rejected. Applied edits
+captured project files, catalogs and production metadata. Removing text with
+localization or recording records requires resolving those records first.
+Invalid or stale proposals are rejected. Applied edits
 enter the source editor's normal undo/redo history. Ordinary comments and
 unrelated source are retained, and the map refreshes from the edited buffer.
+
+Select a locale in the preview to see translated card excerpts and the Reader.
+Write continues to edit the authored text. The Problems disclosure links up to
+100 current compiler diagnostics to their source, including when the map is
+collapsed. Use the editor's Problems view for all diagnostics.
+Use **Localization…** in a line or choice action menu to open the corresponding
+text identity in Localization Explorer. Text changes retain the translations,
+the prior review baseline and recording associations. Use **Recording export…**
+under **More** to export a recording sheet for the current dialogue. Drafts
+remain associated with their document while switching between files.
 
 Use **Character** in the graph tools to select a source-owned shared character
 and apply an editor accent to its module. The accent appears under the speaker
@@ -889,8 +934,10 @@ argument formatter and shared rich-text parser. Game handlers never run. See the
 ## Playtest the conversation
 
 Open a `.tdialogue` script and choose **Tua: Playtest Dialogue** from its toolbar
-or the Command Palette. You can also open **Playtest** from the authored preview.
-In **Setup**, choose a starting section and locale, review the mock JSON, then
+or the Command Palette. **Playtest** in the dialogue preview starts at the
+selected section using the preview locale and applied mock context, or the
+playtest defaults. In **Setup**, choose a different starting section and locale,
+review the mock JSON, then
 select **Start session**. The Conversation tab opens with the active line and
 transcript. Use **Live state** to edit context and locals, and **Effects** to
 inspect simulated host events and actions. Restart is always available in the

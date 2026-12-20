@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Extend the dialogue authoring workflow with multi-selection, compatible
+  copy/paste, localized graph previews, selected-section playtest and direct
+  localization review with preserved recording and review metadata.
 - Add a searchable dialogue step menu, typed action and notification payload
   editors, stable event/action identity editing and timed notification controls
   with source navigation, reorder, duplication and undo.

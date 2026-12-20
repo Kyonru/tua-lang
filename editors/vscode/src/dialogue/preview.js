@@ -4,6 +4,7 @@ const vscode = require("vscode");
 const { loadPortraits } = require("./media");
 const { loadAudioSample, resolveAudio, voiceRecordings } = require("./recordings");
 const { readMetadata, applyProposals, voiceAssociationProposal } = require("../localization/metadata");
+const { localizationMetadataSnapshot } = require("../localization/rename");
 const { fontResources, fontPaths, addFontRoots } = require("./fonts");
 const { projectLayoutForUri } = require("../editor/project-layout");
 const { COMMANDS } = require("../constants");
@@ -49,6 +50,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let selectedLocale;
   let graphLayout = [];
   let graphProposal;
+  let clipboard;
+  let clipboardSerial = 0;
   let proposalSerial = 0;
   let castSerial = 0;
   let castCancellation;
@@ -64,6 +67,48 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     await workspaceState?.update(layoutKey(), graphLayout);
   };
   const postProposal = data => panel?.webview.postMessage({ type: "dialogueGraphProposal", ...data });
+  async function clipboardStatus(error, copied = false) {
+    const current = document;
+    const capture = clipboard;
+    if (!current) return;
+    let compatible = !!capture;
+    if (capture && capture.uri !== current.uri.toString()) {
+      try {
+        const layout = await projectLayoutForUri(current.uri, getClient);
+        compatible = layout?.configDirectory === capture.root;
+      } catch { compatible = false; }
+    }
+    if (current !== document || capture !== clipboard) return;
+    return panel?.webview.postMessage({ type: "dialogueClipboard", uri: current.uri.toString(), kind: compatible ? capture.kind : undefined,
+      count: compatible ? capture.items.length : 0, unavailable: capture && !compatible ? "Copied content belongs to another dialogue project." : undefined, error, copied });
+  }
+  async function copyDialogue(message) {
+    const serial = ++clipboardSerial;
+    const current = document;
+    const version = current?.version;
+    if (!current || version !== renderedVersion) return clipboardStatus("Refresh the dialogue before copying.");
+    try {
+      const source = current.getText();
+      if (Buffer.byteLength(source) > 1024 * 1024) throw new Error("Dialogue clipboard exceeds 1 MiB.");
+      if (!Array.isArray(message.items) || !message.items.length || message.items.length > 100 || !message.items.every(item => typeof item === "string")) throw new Error("Select content to copy.");
+      const kind = message.kind;
+      const origin = renderedSections.find(section => section.label === message.section);
+      const requested = new Set(message.items);
+      const items = kind === "sections" ? renderedSections.filter(section => requested.has(section.label)).map(section => section.label) :
+        kind === "lines" ? (origin?.lines || []).filter(line => requested.has(line.id)).map(line => line.id) : [];
+      if (items.length !== requested.size || items.length > (kind === "sections" ? 40 : 100)) throw new Error("Select available sections or lines to copy.");
+      const layout = await projectLayoutForUri(current.uri, getClient);
+      if (serial !== clipboardSerial) return;
+      if (!layout || current !== document || version !== current.version || version !== renderedVersion) throw new Error("Dialogue changed before copying.");
+      const decorations = kind === "sections" ? items.map(label => {
+        const section = renderedSections.find(section => section.label === label);
+        const row = graphLayout.find(row => row.key === section.layoutKey);
+        return { color: row?.color, group: row?.group };
+      }) : [];
+      clipboard = { kind, items, origin: origin?.label, uri: current.uri.toString(), root: layout.configDirectory, source, decorations };
+      return clipboardStatus(undefined, true);
+    } catch (error) { if (serial === clipboardSerial) return clipboardStatus(String(error.message || error)); }
+  }
   function markPending() {
     renderedVersion = undefined;
     graphProposal = undefined;
@@ -260,16 +305,31 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     const serial = ++proposalSerial;
     graphProposal = undefined;
     try {
+      let decorations;
+      if (edit.kind === "pasteClipboard") {
+        const copied = clipboard;
+        if (!copied || copied.kind !== edit.content) throw new Error("Copy compatible dialogue content first.");
+        const layout = await projectLayoutForUri(current.uri, getClient);
+        if (!layout || layout.configDirectory !== copied.root) throw new Error("Paste into a dialogue in the same Tua project.");
+        if (copied.kind === "sections") {
+          edit = { kind: "pasteSections", source: copied.source, labels: copied.items, sameDocument: copied.uri === current.uri.toString() };
+          decorations = copied.decorations;
+        } else {
+          edit = { kind: "pasteLines", source: copied.source, origin: copied.origin, ids: copied.items, section: edit.section, before: edit.before };
+        }
+      }
+      const dialogueMetadata = await localizationMetadataSnapshot(getClient, current);
+      if (serial !== proposalSerial || current !== document || current.version !== version) return;
       const response = await client.sendRequest("tua/dialogueGraphEdit", {
-        textDocument: { uri: current.uri.toString() }, documentVersion: version, edit,
+        textDocument: { uri: current.uri.toString() }, documentVersion: version, edit, dialogueMetadata,
       });
       if (serial !== proposalSerial || current !== document || current.version !== version || renderedVersion !== version) return;
       if (response?.documentVersion !== version || typeof response.proposedText !== "string" || !Array.isArray(response.edits)) throw new Error("The compiler returned an invalid graph proposal.");
       if (response.proposedText === before) return postProposal({ error: "The source is already up to date." });
       const route = edit.kind === "editRoute" ? renderedRoutes[edit.route] : undefined;
       const resetRouteKey = route && route.target !== edit.target ? route.key : undefined;
-      graphProposal = { id: serial, document: current, version, before, after: response.proposedText, edits: response.edits, edit, resetRouteKey };
-      await postProposal({ id: serial, ...changedSource(current, response.edits) });
+      graphProposal = { id: serial, document: current, version, before, after: response.proposedText, edits: response.edits, edit, resetRouteKey, decorations, reviewBaselines: response.reviewBaselines };
+      await postProposal({ id: serial, ...changedSource(current, response.edits), reviewCount: response.reviewBaselines?.length || 0 });
     } catch (error) {
       if (serial === proposalSerial && current === document) await postProposal({ error: String(error.message || error) });
     }
@@ -329,12 +389,14 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (!client) throw new Error("Start the Tua language server first.");
       // Recheck project identities against the latest captured overlays as a
       // different script could have claimed a generated ID during review.
+      const dialogueMetadata = await localizationMetadataSnapshot(getClient, proposal.document);
       const checked = await client.sendRequest("tua/dialogueGraphEdit", {
         textDocument: { uri: proposal.document.uri.toString() },
-        documentVersion: proposal.version, edit: proposal.edit,
+        documentVersion: proposal.version, edit: proposal.edit, dialogueMetadata,
       });
+      const currentMetadata = await localizationMetadataSnapshot(getClient, proposal.document);
       if (proposal.document !== document || document.version !== proposal.version ||
-          document.getText() !== proposal.before || checked?.proposedText !== proposal.after) {
+          document.getText() !== proposal.before || checked?.proposedText !== proposal.after || JSON.stringify(currentMetadata) !== JSON.stringify(dialogueMetadata) || JSON.stringify(checked.reviewBaselines) !== JSON.stringify(proposal.reviewBaselines)) {
         throw new Error("The project changed. Preview the source edit again.");
       }
       const replacement = new vscode.WorkspaceEdit();
@@ -342,9 +404,45 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         const { start, end } = edit.range;
         replacement.replace(document.uri, new vscode.Range(start.line, start.character, end.line, end.character), edit.newText);
       }
+      if (checked.reviewBaselines?.length) {
+        const store = await readMetadata(checked.productionRoot);
+        if (store.data && Object.hasOwn(store.data, "reviewed") && (!store.data.reviewed || typeof store.data.reviewed !== "object" || Array.isArray(store.data.reviewed))) {
+          throw new Error("Repair the localization review metadata before editing translated text.");
+        }
+        const reviewed = { ...store.reviewed };
+        let changed = false;
+        for (const baseline of checked.reviewBaselines) {
+          const previous = Object.hasOwn(reviewed, baseline.key) ? reviewed[baseline.key] : {};
+          if (!previous || typeof previous !== "object" || Array.isArray(previous)) throw new Error("Repair localization review metadata for " + baseline.key + ".");
+          const next = { ...previous };
+          for (const locale of baseline.locales) if (!Object.hasOwn(next, locale)) {
+            Object.defineProperty(next, locale, { value: baseline.source, enumerable: true, writable: true, configurable: true });
+            changed = true;
+          }
+          Object.defineProperty(reviewed, baseline.key, { value: next, enumerable: true, writable: true, configurable: true });
+        }
+        if (changed) {
+          const text = JSON.stringify({ ...store.data, schemaVersion: 1, associations: store.associations, reviewed }, null, 2) + "\n";
+          if (store.source === undefined) {
+            replacement.createFile(store.uri, { overwrite: false, ignoreIfExists: false });
+            replacement.insert(store.uri, new vscode.Position(0, 0), text);
+          } else {
+            const metadata = await vscode.workspace.openTextDocument(store.uri);
+            if (metadata.getText() !== store.source) throw new Error("Localization metadata changed. Review the source edit again.");
+            replacement.replace(store.uri, new vscode.Range(metadata.positionAt(0), metadata.positionAt(store.source.length)), text);
+          }
+        }
+      }
+      if (proposal.document !== document || document.version !== proposal.version || document.getText() !== proposal.before) throw new Error("Dialogue changed. Review the source edit again.");
       if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
       if (proposal.document !== document) return;
-      await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: proposal.edit });
+      const applied = proposal.edit.kind.startsWith("paste") ? { kind: proposal.edit.kind } : proposal.edit;
+      await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: applied });
+      if (proposal.edit.kind === "pasteSections" && checked.pastedSections?.length) {
+        const added = checked.pastedSections.map((section, index) => ({ key: section.layoutKey, ...proposal.decorations?.[index] }));
+        await saveLayout([...graphLayout, ...added]);
+        pendingEntry = checked.pastedSections[0].label;
+      }
       if (proposal.resetRouteKey && graphLayout.some(row => row.key === proposal.resetRouteKey)) {
         await saveLayout(graphLayout.filter(row => row.key !== proposal.resetRouteKey));
       }
@@ -550,7 +648,21 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
           }).catch(error => vscode.window.showErrorMessage(String(error.message || error)));
         }
         if (message.command === "export") return vscode.commands.executeCommand(COMMANDS.exportDialogue, document.uri);
-        if (message.command === "playtest") return vscode.commands.executeCommand(COMMANDS.playtestDialogue,document.uri);
+        if (message.command === "playtest") {
+          if (renderedVersion !== document.version) return;
+          const section = renderedSections.find(section => section.label === message.section);
+          return vscode.commands.executeCommand(COMMANDS.playtestDialogue, document.uri, section ? { entry: section.label, locale: selectedLocale, mock: appliedMock, viewColumn: panel.viewColumn } : undefined);
+        }
+        if (message.command === "dialogueProblems") return vscode.commands.executeCommand("workbench.actions.view.problems");
+        if (message.command === "dialogueCopy") return copyDialogue(message);
+        if (message.command === "dialogueClipboardQuery") return clipboardStatus();
+        if (message.command === "dialogueProject") return vscode.commands.executeCommand(COMMANDS.showDialogueProject, document.uri);
+        if (message.command === "dialogueLocalization") {
+          if (renderedVersion !== document.version) return;
+          const id = renderedSections.flatMap(section => section.lines).flatMap(line => [line.id, ...line.choices.flatMap(choice => [choice.id, choice.reasonId])]).find(id => id && id === message.id);
+          return vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, document.uri, { key: id, locale: selectedLocale, viewColumn: panel.viewColumn });
+        }
+        if (message.command === "dialogueRecordingExport") return vscode.commands.executeCommand(COMMANDS.exportDialogue, document.uri, { recordings: true, viewColumn: panel.viewColumn });
         if (message.command === "dialogueExternal") {
           const target = externalRoutes[message.index];
           if (renderedVersion !== document.version || !target?.uri) return;
@@ -583,7 +695,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "dialogueVoiceLibrary") return loadVoiceLibrary(message);
         if (message.command === "dialogueVoiceAudition") return voiceRecordingAction(message);
         if (message.command === "dialogueVoiceReuse") return voiceRecordingAction(message, true);
-        if (message.command === "dialogueVoiceLocalization") return vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, document.uri);
+        if (message.command === "dialogueVoiceLocalization") return vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, document.uri, { viewColumn: panel.viewColumn });
         if (message.command === "dialogueOpenSetup") return vscode.commands.executeCommand(COMMANDS.setupDialogue, document.uri);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
         if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);

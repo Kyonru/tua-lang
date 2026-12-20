@@ -87,7 +87,17 @@ function registerDialoguePlaytest(getClient) {
       session.panel.webview.html = playtestHtml(session.panel.webview, displayUriPath(session.uri.toString()), fonts);
       return;
     }
-    await session.panel.webview.postMessage({command:"description",description:result.description});
+    const initial = session.initial;
+    session.initial = undefined;
+    if (initial && !result.description.entries.includes(initial.entry)) {
+      await session.panel.webview.postMessage({ command: "description", description: result.description });
+      await session.panel.webview.postMessage({ command: "error", message: "The selected section is no longer a playable entry. Choose another entry in Setup." });
+      return;
+    }
+    await session.panel.webview.postMessage({command:"description",description:result.description, initial});
+    if (initial) {
+      await run(session, { entry: initial.entry, locale: initial.locale || result.description.defaultLocale, mock: initial.mock ?? result.description.defaultMock, steps: [] }, result.analysisRevision);
+    }
   }
 
   async function run(session, input, revision) {
@@ -123,16 +133,20 @@ function registerDialoguePlaytest(getClient) {
     }
   }
 
-  const command = vscode.commands.registerCommand(COMMANDS.playtestDialogue,async uri => {
+  const command = vscode.commands.registerCommand(COMMANDS.playtestDialogue,async (uri, options) => {
     if (!uri?.scheme) uri = vscode.window.activeTextEditor?.document.uri;
     if (!uri || !/\.tdialogue$/i.test(uri.fsPath)) {
       void vscode.window.showWarningMessage("Open a .tdialogue file to start a playtest.");
       return;
     }
-    const panel = vscode.window.createWebviewPanel("tuaDialoguePlaytest","Tua Dialogue Playtest",vscode.ViewColumn.Beside,{
+    const column = Number.isInteger(options?.viewColumn) ? options.viewColumn : vscode.ViewColumn.Beside;
+    const panel = vscode.window.createWebviewPanel("tuaDialoguePlaytest","Tua Dialogue Playtest",column,{
       enableScripts:true,retainContextWhenHidden:true,
     });
-    const session = {panel,uri,workspace:vscode.workspace.getWorkspaceFolder(uri)?.uri.toString(),serial:0,stale:false,fonts:[]};
+    const initial = typeof options?.entry === "string" ? { entry: options.entry,
+      locale: typeof options.locale === "string" ? options.locale : undefined,
+      mock: typeof options.mock === "string" ? options.mock : undefined } : undefined;
+    const session = {panel,uri,workspace:vscode.workspace.getWorkspaceFolder(uri)?.uri.toString(),serial:0,stale:false,fonts:[],initial};
     sessions.add(session);
     panel.webview.onDidReceiveMessage(async message => {
       try { await receive(session,message); }
