@@ -648,6 +648,31 @@ impl DialogueVoiceIndex {
     }
 }
 
+/// A bounded page of checked project casts. Module and member identities are
+/// the same ones used by authored @characters imports.
+#[derive(Clone, Debug, Serialize)]
+pub struct LuauDialogueCast {
+    pub module: String,
+    pub alias: Option<String>,
+    pub characters: BTreeMap<String, LuauDialogueCharacter>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauDialogueCastPage {
+    pub casts: Vec<LuauDialogueCast>,
+    pub total: usize,
+    pub scanned: usize,
+    pub next_offset: Option<usize>,
+    pub unavailable: usize,
+}
+
+pub struct LuauDialogueCastQuery<'a> {
+    pub offset: usize,
+    /// An exact authored module for import validation. None scans the project.
+    pub module: Option<&'a str>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LuauDialogueEditorFacts {
     pub contracts: LuauDialogueContracts,

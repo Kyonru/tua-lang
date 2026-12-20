@@ -333,14 +333,14 @@ async function run() {
       input.focus(); input.setSelectionRange(0, 7); input.dispatchEvent(new Event("select", { bubbles: true }));
       document.querySelector('[data-writing-format="emphasis"]').click();
     })()`);
-    const formatRequest = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && message.uri === richWritingUri), "draft formatting request");
+    const formatRequest = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && !message.preview && message.uri === richWritingUri), "draft formatting request");
     await evaluate(`(() => {
       const input = document.querySelector(".writing-line textarea");
       input.value = "New draft"; input.dispatchEvent(new Event("input", { bubbles:true }));
       input.setSelectionRange(0,3); input.dispatchEvent(new Event("select", { bubbles:true }));
       document.querySelector('[data-writing-format="emphasis"]').click();
     })()`);
-    const currentFormat = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && message.uri === richWritingUri && message.request !== formatRequest.request), "new formatting request");
+    const currentFormat = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && !message.preview && message.uri === richWritingUri && message.request !== formatRequest.request), "new formatting request");
     await panel.webview.postMessage({ type: "dialogueFormatDraft", uri: richWritingUri, request: formatRequest.request, start: 0, end: 7, text: "[em]Welcome[/em]" });
     await panel.webview.postMessage({ type: "dialogueFormatDraft", uri: richWritingUri, request: currentFormat.request, start: 0, end: 3, text: "[em]New[/em]" });
     await waitFor(() => evaluate("document.querySelector('.writing-line textarea').value === '[em]New[/em] draft'"), "stale format response ignored and latest draft formatted");

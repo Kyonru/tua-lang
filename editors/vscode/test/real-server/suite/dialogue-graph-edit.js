@@ -44,6 +44,18 @@ async function verifyDialogueGraphEdit(mainPath) {
     });
     await evalView('if (document.getElementById("dialogue-panel").hidden) document.getElementById("graph-toggle-tools").click()');
   };
+  async function capture(name) {
+    const dir = process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS;
+    if (!dir) return;
+    fs.mkdirSync(dir, { recursive: true });
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const page = await BrowserSession.connect(targets.find(target => target.type === "page").webSocketDebuggerUrl);
+    try {
+      await vscode.commands.executeCommand("notifications.clearAll");
+      const shot = await page.send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(dir, name), Buffer.from(shot.data, "base64"));
+    } finally { page.dispose(); }
+  }
   async function proposal(kind, fields) {
     await openTools();
     await click('[data-graph-tab="source"]');
@@ -271,6 +283,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     await wait('document.querySelectorAll(".writing-line").length > 0', "visual writing rows");
     const section = await evalView('document.getElementById("graph-selected").textContent');
     const beforeWriting = document.getText();
+    await click("#writing-new-line");
     await set("#writing-speaker", "Cast.Guide");
     await set("#writing-text", "A new spoken line.");
     await click("#writing-insert");
@@ -283,7 +296,16 @@ async function verifyDialogueGraphEdit(mainPath) {
     await wait('document.querySelector("textarea[aria-label=\'Dialogue line 1\']")?.value === "A new spoken line."', "inserted authored row");
     assert.equal(await evalView('document.getElementById("graph-selected").textContent'), section);
     assert.equal(await evalView('document.getElementById("writing-text").value'), "", "applied insertion clears the draft");
+    assert.equal(await evalView('document.getElementById("writing-add").hidden'), true, "new line composer closes after insertion");
+    assert.equal(await evalView('[...document.querySelectorAll(".writing-line textarea")].every(field => field.hidden)'), true, "transcript begins in compact reading state");
+    await capture("writing-transcript.png");
+    await click(".writing-line-summary");
     await set('.writing-line textarea', "Revised visual line.");
+    await click('.writing-line:nth-child(2) .writing-line-summary');
+    assert.equal(await evalView('document.querySelector(".writing-line textarea").hidden'), true, "opening another line closes the previous editor");
+    assert.equal(await evalView('document.querySelector(".writing-line-heading small").textContent'), "Draft", "collapsed edited line is marked as a draft");
+    await click('.writing-line .writing-line-summary');
+    assert.equal(await evalView('document.querySelector(".writing-line textarea").value'), "Revised visual line.", "reopening a line keeps its draft");
     await click(".writing-line .writing-save");
     await wait('!document.getElementById("graph-proposal").hidden', "visual text proposal");
     await click("#graph-apply");
@@ -324,7 +346,6 @@ async function verifyDialogueGraphEdit(mainPath) {
     await openTools();
     await set("#section-picker", "0");
     await click('[data-graph-tab="write"]');
-    await wait('!document.getElementById("writing-format-toolbar").hidden', "rich formatting toolbar");
     const selectText = (selector, text) => evalView(`(() => {
       const field = document.querySelector(${JSON.stringify(selector)});
       const start = field.value.indexOf(${JSON.stringify(text)});
@@ -333,14 +354,37 @@ async function verifyDialogueGraphEdit(mainPath) {
       field.dispatchEvent(new Event("select", { bubbles: true }));
     })()`);
     const format = name => click('[data-writing-format="' + name + '"]');
+    await click("#writing-new-line");
     await set("#writing-text", "A 🦆 %{name} new line.");
+    await click("#writing-add-choice");
+    assert.equal(await evalView('document.getElementById("writing-add").hidden'), true, "choice composer closes the line composer");
+    assert.equal(await evalView('document.getElementById("writing-new-line").textContent'), "Line draft", "closed composer exposes saved draft");
+    await click("#writing-new-line");
+    assert.equal(await evalView('document.getElementById("writing-text").value'), "A 🦆 %{name} new line.", "line composer retains text");
+    assert.equal(await evalView('document.getElementById("writing-choice-add").hidden'), true, "only one new-item composer is open");
     await selectText("#writing-text", "name");
+    await wait('!document.getElementById("writing-format-toolbar").hidden', "rich formatting toolbar");
     await format("emphasis");
     await wait('document.getElementById("writing-format-status").textContent.includes("placeholders")', "partial placeholder is rejected");
     assert.equal(await evalView('document.getElementById("writing-text").value'), "A 🦆 %{name} new line.");
     await selectText("#writing-text", "new");
     await format("emphasis");
     await wait('document.getElementById("writing-text").value === "A 🦆 %{name} [em]new[/em] line."', "format a new line draft using UTF-16");
+    await wait('document.querySelector("#writing-preview-text strong")?.textContent === "new"', "live formatted draft preview");
+    await selectText("#writing-text", "line");
+    await click("#writing-effects-toggle");
+    await format("wave");
+    await wait('document.querySelector("#writing-preview-text .draft-wave")?.textContent === "line"', "live motion style preview");
+    assert.equal(await evalView('document.getElementById("writing-preview-replay").hidden'), false);
+    await click("#writing-preview-replay");
+    await click("#writing-effects-toggle");
+    await set("#writing-effect-kind", "pause");
+    await click("#writing-effect-apply");
+    await wait('document.getElementById("writing-text").value.includes("[pause=0.25]")', "pause inserted in draft");
+    await wait('document.querySelector("#writing-preview-text .rich-annotation")?.textContent === "Pause 0.25s"', "live timing annotation");
+    await evalView('document.getElementById("writing-draft-preview").scrollIntoView({ block: "center" })');
+    await capture("writing-effects.png");
+    await set("#writing-text", "A 🦆 %{name} [em]new[/em] line.");
     assert.equal(document.getText(), beforeWriting);
     await click("#writing-insert");
     await wait('!document.getElementById("graph-proposal").hidden', "formatted insertion source proposal");
@@ -352,6 +396,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     await openTools();
     await set("#section-picker", "0");
     await click('[data-graph-tab="write"]');
+    await click(".writing-line-summary");
     await selectText(".writing-line textarea", "Hello");
     await format("emphasis");
     await wait('document.querySelector(".writing-line textarea").value === "[em]Hello[/em]."', "emphasis added to existing line draft");
@@ -371,6 +416,12 @@ async function verifyDialogueGraphEdit(mainPath) {
     await set("#section-picker", "0");
     await click('[data-graph-tab="write"]');
     await click("#writing-add-choice");
+    await set("#writing-choice-text", "Visit pier");
+    await selectText("#writing-choice-text", "Visit");
+    await click("#writing-effects-toggle");
+    assert.equal(await evalView('document.querySelector("#writing-effect-kind option[value=pause]").disabled'), true);
+    await format("shake");
+    await wait('document.querySelector("#writing-preview-text .draft-shake")?.textContent === "Visit"', "new choice motion preview");
     await set("#writing-choice-text", "Visit pier");
     await set("#writing-choice-target", "");
     await set("#writing-choice-label", "pier");
@@ -394,7 +445,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     const choiceRow = '[data-choice-id="' + addedChoice + '"]';
     await click(choiceRow + " .writing-route");
     await set(choiceRow + " textarea", "Visit the pier");
-    await set(choiceRow + " select", "unused");
+    await set(choiceRow + ' select[aria-label^="Destination for choice"]', "unused");
     await selectText(choiceRow + " textarea", "Visit");
     await format("emphasis");
     await wait(`document.querySelector(${JSON.stringify(choiceRow + " textarea")}).value === "[em]Visit[/em] the pier"`, "rich choice draft format");

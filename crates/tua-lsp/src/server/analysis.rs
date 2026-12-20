@@ -1238,6 +1238,41 @@ impl AnalysisHost {
         )
     }
 
+    pub(super) fn dialogue_character_casts(
+        &self,
+        path: &Path,
+        query: tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastQuery<'_>,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastPage,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("Open a dialogue inside its project".into()))?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing captured Luau workspace inputs".into())
+        })?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.luau_dialogue_casts(
+            workspace,
+            path,
+            query,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            Some(cancellation),
+        )
+    }
+
     pub(super) fn dialogue_proposal_diagnostics(
         &self,
         path: &Path,

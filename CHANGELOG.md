@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Browse checked project casts in the dialogue writer, reuse imported aliases,
+  create local speakers and import shared characters through validated headers.
+
 - Author public dialogue entries and document identities in Flow. Navigate
   qualified connections directly between dialogues, rename linked entries
   through shared refactoring, and repair unresolved routes with source diagnostics.
@@ -82,6 +85,11 @@ language or editor behavior, and migration notes call out those changes.
   named groups, card colors and automatic layout. Preview and apply validated
   section, line and route edits with ordinary editor undo and redo. Shared
   character modules can define editor accent colors and edit them with a picker.
+
+- Add contextual Dialogue Write formatting, live compiler-parsed draft previews,
+  replayable wave and shake samples, and controls for named styles, pronunciation
+  and utterance timing. A compact formatted transcript opens editors and new-item
+  forms on demand, with persistent creation actions and per-item operation menus.
 
 - Add a Preview Dialogue button to the dialogue editor toolbar.
 

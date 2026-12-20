@@ -727,6 +727,155 @@ fn dialogue_visual_writing_resolves_unused_imported_characters() {
 }
 
 #[test]
+fn dialogue_cast_library_discovers_typed_exports_and_reuses_aliases() {
+    let project = TempProject::new("dialogue-cast-library");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write(
+        "src/characters.tua",
+        "return { Guide = { name = 'Mara' } }\n",
+    );
+    project.write(
+        "src/story/cast.luau",
+        "return { Captain = { name = 'Captain', color = '#abc123' }, Wrong = { name = 4 } }\n",
+    );
+    project.write("src/forward.tua", "return require('story.cast')\n");
+    project.write(
+        "src/unrelated.tua",
+        "return { count = 10, config = { name = false } }\n",
+    );
+    project.write(
+        "src/lua_cast.lua",
+        "return { Courier = { name = 'Courier' } }\n",
+    );
+    project.write("src/lua_cast.d.luau", "local function interface(): { Courier: { name: string } } error('analysis-only') end\nreturn interface()\n");
+    project.write(
+        "src/types_only.d.luau",
+        "return { Ghost = { name = 'Ghost' } }\n",
+    );
+    for index in 0..24 {
+        project.write(&format!("src/zzz_module_{index:02}.tua"), "return {}\n");
+    }
+    project.write(
+        "src/zzzz_final_cast.tua",
+        "return { Late = { name = 'Late arrival' } }\n",
+    );
+    let source = "@dialogue 1\n@characters Existing \"characters\"\n[start]\n// @id welcome\n: Hello. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let cast_uri = project.uri_for("src/story/cast.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let library = |id, version| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueProject","params":{
+            "textDocument":{"uri":uri},"documentVersion":version,"characterLibrary":{"offset":0}
+        }})
+    };
+    let edit = |id, version, operation| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+            "textDocument":{"uri":uri},"documentVersion":version,"edit":operation
+        }})
+    };
+    server.send(library(2, 1));
+    let result = response_with_id(server.output(), 2);
+    let casts = result["result"]["casts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{result}"));
+    let find = |module: &str| {
+        casts
+            .iter()
+            .find(|cast| cast["module"] == module)
+            .unwrap_or_else(|| panic!("{casts:?}"))
+    };
+    assert_eq!(find("characters")["alias"], "Existing");
+    assert_eq!(find("story.cast")["characters"][0]["member"], "Captain");
+    assert_eq!(find("story.cast")["characterCount"], 1);
+    assert_eq!(find("forward")["characters"][0]["member"], "Captain");
+    assert!(!casts.iter().any(|cast| cast["module"] == "unrelated"));
+    assert_eq!(find("lua_cast")["characters"][0]["member"], "Courier");
+    assert!(!casts.iter().any(|cast| cast["module"] == "types_only"));
+    let next_offset = result["result"]["nextOffset"].as_u64().unwrap();
+    assert_eq!(next_offset, 24);
+    let mut more = library(12, 1);
+    more["params"]["characterLibrary"]["offset"] = json!(next_offset);
+    server.send(more);
+    let remainder = response_with_id(server.output(), 12);
+    assert!(remainder["result"]["casts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|cast| cast["module"] == "zzzz_final_cast"));
+    assert!(remainder["result"]["nextOffset"].is_null());
+    let changed = "return { Pilot = { name = 'Ada', color = '#ab1234' } }\n";
+    server.send(did_open(&cast_uri, changed));
+    server.send(library(3, 1));
+    let result = response_with_id(server.output(), 3);
+    let casts = result["result"]["casts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{result}"));
+    for module in ["story.cast", "forward"] {
+        let cast = casts.iter().find(|cast| cast["module"] == module).unwrap();
+        assert_eq!(cast["characters"][0]["member"], "Pilot");
+    }
+    server.send(edit(
+        4,
+        1,
+        json!({"kind":"importCast","module":"characters","alias":"Duplicate"}),
+    ));
+    assert!(response_with_id(server.output(), 4)["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Existing"));
+    server.send(edit(
+        5,
+        1,
+        json!({"kind":"importCast","module":"unrelated","alias":"Wrong"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 5)["error"]["code"],
+        -32602
+    );
+    server.send(edit(
+        6,
+        1,
+        json!({"kind":"importCast","module":"story.cast","alias":"Cast"}),
+    ));
+    let result = response_with_id(server.output(), 6);
+    let imported = result["result"]["proposedText"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{result}"))
+        .to_owned();
+    assert!(imported.contains("@characters Cast \"story.cast\""));
+    server.send(did_change(&uri, &imported, 2));
+    server.send(edit(
+        7,
+        2,
+        json!({"kind":"addLocalSpeaker","id":"Herald","name":"The Herald"}),
+    ));
+    let result = response_with_id(server.output(), 7);
+    let local = result["result"]["proposedText"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{result}"))
+        .to_owned();
+    assert!(local.contains("@character Herald \"The Herald\""));
+    server.send(did_change(&uri, &local, 3));
+    server.send(json!({"jsonrpc":"2.0","id":8,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let result = response_with_id(server.output(), 8);
+    let speakers = result["result"]["preview"]["authoringSpeakers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{result}"));
+    assert!(speakers.iter().any(|speaker| speaker["id"] == "Cast.Pilot"));
+    assert!(speakers.iter().any(|speaker| speaker["id"] == "Herald"));
+    // Confirm the authoring query and all proposals leave disk untouched.
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_format_draft_checks_overlay_version_and_uses_utf16_selection() {
     let project = TempProject::new("dialogue-format-draft");
     project.write("tua.toml", "source = 'src'\n");
@@ -772,6 +921,14 @@ fn dialogue_format_draft_checks_overlay_version_and_uses_utf16_selection() {
         response_with_id(server.output(), 6)["result"],
         json!({"documentVersion":1,"start":3,"end":7,"text":"[em]café[/em]"})
     );
+    let mut draft = request(7, 1, 0, 14);
+    draft["params"]["text"] = json!("[em]Hello[/em]");
+    draft["params"]["preview"] = json!(true);
+    server.send(draft);
+    let result = &response_with_id(server.output(), 7)["result"];
+    assert_eq!(result["activeFormats"], json!(["emphasis"]));
+    assert_eq!(result["runs"][0]["text"], "Hello");
+    assert_eq!(result["runs"][0]["marks"], json!(["em"]));
     assert_eq!(
         std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
         source

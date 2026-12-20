@@ -27,6 +27,15 @@ pub enum GraphEdit {
         section: String,
         step: ControlStep,
     },
+    EnableRichText,
+    ImportCast {
+        module: String,
+        alias: String,
+    },
+    AddLocalSpeaker {
+        id: String,
+        name: String,
+    },
     SetDocumentId {
         id: String,
     },
@@ -695,6 +704,85 @@ pub fn propose(
                 control_directive(path, document, &section, Some(node), step, reserved)?;
             patches.push(control_patch(source, node, directive)?);
         }
+        GraphEdit::EnableRichText => {
+            if !document.rich_text {
+                // Existing plain text must keep its template semantics when opting in.
+                // Its decoded value already normalizes placeholder spelling and escapes.
+                let fields = document
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.lines)
+                    .flat_map(|line| {
+                        std::iter::once((&line.text, super::rich_text::FieldKind::Line)).chain(
+                            line.choices.iter().flat_map(|choice| {
+                                std::iter::once((&choice.text, super::rich_text::FieldKind::Choice))
+                                    .chain(choice.reason.iter().map(|reason| {
+                                        (reason, super::rich_text::FieldKind::Reason)
+                                    }))
+                            }),
+                        )
+                    });
+                for (field, kind) in fields {
+                    let raw =
+                        &source[offset(source, field.span.start)?..offset(source, field.span.end)?];
+                    let parsed = super::rich_text::parse(raw, kind).map_err(|error| {
+                        format!(
+                            "Prepare existing text for rich formatting: {}",
+                            error.message
+                        )
+                    })?;
+                    if parsed.plain_template != field.value {
+                        return Err("Normalize existing placeholders and percent escapes before enabling rich text".into());
+                    }
+                }
+                let header = source
+                    .lines()
+                    .position(|line| line.trim() == "@dialogue 1")
+                    .ok_or("Missing dialogue version header")?
+                    + 1;
+                let at = line_range(source, header)?.end;
+                patches.push(insert(at, format!("@text rich{newline}")));
+            }
+        }
+        GraphEdit::ImportCast { module, alias } => {
+            if !super::valid_module_name(&module)
+                || !super::identifier(&alias)
+                || alias.contains(['.', '-'])
+            {
+                return Err("Choose a project module and a simple cast alias".into());
+            }
+            if matches!(alias.as_str(), "__context" | "__actions" | "__events") {
+                return Err("Choose an alias that is not reserved for a dialogue contract".into());
+            }
+            let first = document
+                .sections
+                .first()
+                .ok_or("Dialogue needs a section")?;
+            let at = line_range(source, first.label.span.start.line)?.start;
+            patches.push(insert(
+                at,
+                format!("@characters {alias} \"{module}\"{newline}"),
+            ));
+        }
+        GraphEdit::AddLocalSpeaker { id, name } => {
+            if !super::identifier(&id) {
+                return Err("Use a valid speaker identifier".into());
+            }
+            validate_text(&name)?;
+            let mut quoted = String::new();
+            for character in name.chars() {
+                if matches!(character, '\\' | '"' | '{' | '}' | '[' | ']') {
+                    quoted.push('\\');
+                }
+                quoted.push(character);
+            }
+            let first = document
+                .sections
+                .first()
+                .ok_or("Dialogue needs a section")?;
+            let at = line_range(source, first.label.span.start.line)?.start;
+            patches.push(insert(at, format!("@character {id} \"{quoted}\"{newline}")));
+        }
         GraphEdit::SetDocumentId { id } => {
             if document.document_id.is_some() {
                 return Err("Use Rename Symbol to change an existing document ID".into());
@@ -1270,6 +1358,16 @@ mod tests {
     }
 
     #[test]
+    fn enable_rich_text_preserves_existing_prose_and_crlf() {
+        let source = "@dialogue 1\r\n[start]\r\n// @id hello\r\n: Hello %{name} \\[hi\\] (end)\r\n";
+        let proposed = edit(source, GraphEdit::EnableRichText);
+        assert_eq!(
+            proposed,
+            source.replacen("@dialogue 1\r\n", "@dialogue 1\r\n@text rich\r\n", 1)
+        );
+    }
+
+    #[test]
     fn visual_lines_preserve_authored_metadata_and_terminal_flow() {
         let source = "@dialogue 1\r\n@character guide \"Guide\"\r\n[start]\r\n// @id one\r\n: First 🦆\r\n@timing hold 1 fade 0\r\n// keep note\r\n// @id last\r\nguide: Bye (end)\r\n";
         let added = edit(
@@ -1652,6 +1750,51 @@ mod tests {
                     duration: "NaN".into(),
                     target: "start".into()
                 }
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn cast_and_local_speaker_headers_preserve_authored_source() {
+        let source = "@dialogue 1\r\n// keep this header comment\r\n[start]\r\n// @id welcome\r\n: Hello (end)";
+        let imported = edit(
+            source,
+            GraphEdit::ImportCast {
+                module: "story.characters".into(),
+                alias: "Cast".into(),
+            },
+        );
+        let named = edit(
+            &imported,
+            GraphEdit::AddLocalSpeaker {
+                id: "Narrator".into(),
+                name: "Mara \"Guide\" [night] \t{test}".into(),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &named).unwrap();
+        assert_eq!(parsed.imports[0].module.value, "story.characters");
+        assert_eq!(parsed.speakers[0].name, "Mara \"Guide\" [night] \t{test}");
+        assert!(named
+            .contains("// keep this header comment\r\n@characters Cast \"story.characters\"\r\n"));
+        assert!(named.ends_with("// @id welcome\r\n: Hello (end)"));
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &named,
+            GraphEdit::ImportCast {
+                module: "other".into(),
+                alias: "Cast".into()
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &named,
+            GraphEdit::AddLocalSpeaker {
+                id: "Narrator".into(),
+                name: "Other".into()
             },
             &BTreeSet::new()
         )

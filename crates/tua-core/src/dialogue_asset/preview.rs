@@ -284,9 +284,27 @@ pub fn rich_runs(
     text: &super::DialogueText,
     args: Option<&super::mock_text::DialogueMockTextArguments>,
 ) -> Option<Vec<DialoguePreviewRun>> {
-    use super::rich_text::{Mark, TokenKind};
     let rich = text.rich.as_ref()?;
     let template = super::rich_text::parse(&rich.source, rich.kind).ok()?;
+    template_runs(template, args)
+}
+
+/// Render an unsaved authored field with the same parser and presentation
+/// facts used for dialogue previews. No context or host code is evaluated.
+pub fn draft_rich_runs(
+    text: &str,
+    kind: super::rich_text::FieldKind,
+) -> Result<Vec<DialoguePreviewRun>, String> {
+    let template = super::rich_text::parse(text, kind).map_err(|error| error.message.to_owned())?;
+    template_runs(template, None)
+        .ok_or_else(|| "Draft presentation exceeds its preview limit".into())
+}
+
+fn template_runs(
+    template: super::rich_text::Template,
+    args: Option<&super::mock_text::DialogueMockTextArguments>,
+) -> Option<Vec<DialoguePreviewRun>> {
+    use super::rich_text::{Mark, TokenKind};
     let mut marks = Vec::new();
     let mut runs = Vec::new();
     let mut bytes = 0usize;

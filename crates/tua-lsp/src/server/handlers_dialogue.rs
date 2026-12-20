@@ -17,6 +17,55 @@ impl LspServer {
             return error_response(id, -32602, "Select a Tua project".into());
         };
         let path = path_from_uri(uri);
+        if let Some(library) = message.pointer("/params/characterLibrary") {
+            use tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastQuery;
+            let version = self.document_versions.get(uri).copied();
+            if version.is_none()
+                || message.pointer("/params/documentVersion") != Some(&json!(version))
+            {
+                return error_response(
+                    id,
+                    -32602,
+                    "Dialogue source changed; reopen the cast library".into(),
+                );
+            }
+            let Some(cancellation) = tokens.luau.as_ref() else {
+                return error_response(
+                    id,
+                    -32603,
+                    "Could not allocate cast library cancellation".into(),
+                );
+            };
+            let offset = library
+                .get("offset")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or(0);
+            let page = match self.analysis.dialogue_character_casts(
+                &path,
+                LuauDialogueCastQuery {
+                    offset,
+                    module: None,
+                },
+                cancellation,
+            ) {
+                Ok(page) => page,
+                Err(error) => return adopted_error(id, error),
+            };
+            return response(
+                id,
+                json!({
+                    "analysisRevision":self.analysis.revision(), "documentVersion":version,
+                    "total":page.total, "scanned":page.scanned, "nextOffset":page.next_offset, "unavailable":page.unavailable,
+                    "casts":page.casts.iter().map(|cast| json!({
+                        "module":cast.module,"alias":cast.alias,"characterCount":cast.characters.len(),
+                        "characters":cast.characters.iter().map(|(member,character)| json!({
+                            "member":member,"name":character.name,"color":character.color
+                        })).collect::<Vec<_>>()
+                    })).collect::<Vec<_>>()
+                }),
+            );
+        }
         let project = match self.analysis.dialogue_project(&path) {
             Ok(project) => project,
             Err(error) => return adopted_error(id, error),
@@ -197,6 +246,31 @@ impl LspServer {
                             .is_some_and(|existing| existing.value == *id)
                 }) {
                     return Err(format!("Dialogue document ID '{id}' already exists"));
+                }
+            }
+            if let GraphEdit::ImportCast { module, .. } = &edit {
+                use tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastQuery;
+                let cancellation = tokens
+                    .luau
+                    .as_ref()
+                    .ok_or("Could not allocate cast validation")?;
+                let page = self
+                    .analysis
+                    .dialogue_character_casts(
+                        &document.path,
+                        LuauDialogueCastQuery {
+                            offset: 0,
+                            module: Some(module),
+                        },
+                        cancellation,
+                    )
+                    .map_err(|error| error.to_string())?;
+                let cast = page
+                    .casts
+                    .first()
+                    .ok_or("Choose a project module with compatible character exports")?;
+                if let Some(alias) = &cast.alias {
+                    return Err(format!("This cast is already imported as {alias}"));
                 }
             }
             let checked_flow = match &edit {
@@ -407,9 +481,6 @@ impl LspServer {
             let text = document.params["text"]
                 .as_str()
                 .ok_or("Expected dialogue draft text")?;
-            let format = document.params["format"]
-                .as_str()
-                .ok_or("Expected a formatting action")?;
             let selection = |name| {
                 document.params[name]
                     .as_u64()
@@ -424,12 +495,22 @@ impl LspServer {
                 Some("reason") => FieldKind::Reason,
                 _ => return Err("Expected a line, choice or reason draft".into()),
             };
-            let formatted = tua_core::dialogue_asset::editor::format_draft(
+            if document.params["preview"].as_bool() == Some(true) {
+                let runs = tua_core::dialogue_asset::preview::draft_rich_runs(text, kind)?;
+                let active =
+                    tua_core::dialogue_asset::editor::draft_active_formats(text, start, end, kind);
+                return Ok(json!({"documentVersion":version,"runs":runs,"activeFormats":active}));
+            }
+            let format = document.params["format"]
+                .as_str()
+                .ok_or("Expected a formatting action")?;
+            let formatted = tua_core::dialogue_asset::editor::format_draft_with_value(
                 document.source,
                 text,
                 start,
                 end,
                 format,
+                document.params.get("value").and_then(Value::as_str),
                 kind,
             )?;
             Ok(
@@ -987,11 +1068,11 @@ impl LspServer {
                         .and_then(|workspace| self.analysis.adopted_i18n_catalog(workspace).ok().flatten())
                         .map(|catalog| catalog.dialogue_reader_locale(&preview.document, request.params.get("locale").and_then(Value::as_str), mock_context));
                     let mut speakers = preview.document.speakers.iter().map(|speaker| {
-                        json!({"id":speaker.id.value,"name":speaker.name})
+                        json!({"id":speaker.id.value,"name":speaker.name,"local":true})
                     }).collect::<Vec<_>>();
                     for (alias, members) in &facts.characters {
                         for (name, character) in members {
-                            speakers.push(json!({"id":format!("{alias}.{name}"),"name":character.name,"color":character.color,"font":character.font}));
+                            speakers.push(json!({"id":format!("{alias}.{name}"),"alias":alias,"name":character.name,"color":character.color,"font":character.font}));
                         }
                     }
                     let typography = self.analysis.luau_workspace_for_path(&request.path).map(|workspace| {
@@ -1016,6 +1097,7 @@ impl LspServer {
                     let linked = project.as_ref().map(|project| project.qualified_entry_references(&request.path)).unwrap_or_default();
                     let has_context = preview.document.context.is_some();
                     let has_actions = preview.document.actions.is_some() && preview.document.document_id.is_some();
+                    let preview_imports = preview.document.imports.iter().map(|import| json!({"alias":import.alias.value,"module":import.module.value})).collect::<Vec<_>>();
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
                     if let Some(typography) = typography {
                         output["typography"] = typography;
@@ -1028,6 +1110,7 @@ impl LspServer {
                         }
                     }
                     output["flowIssues"] = json!(unreachable.into_values().collect::<Vec<_>>());
+                    output["authoringCasts"] = json!(preview_imports);
                     output["authoringSpeakers"] = json!(speakers);
                     output["authoringContracts"] = json!({
                         "hasContext": has_context,

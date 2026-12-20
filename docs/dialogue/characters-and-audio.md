@@ -63,6 +63,11 @@ exports. Hover shows their types and declaration details, including literal
 display names and portrait IDs when available; go-to-definition opens the typed
 module. These features also work with unsaved character edits.
 
+In Flow, open **Characters…** in Write to browse compatible project casts, import
+them under a script-local alias and add local speakers. The cast browser uses the
+same typed export facts as source completion, including unsaved edits and
+re-exports. See [visual character authoring](editor.md#reuse-characters-from-the-project).
+
 ### Assign a character font
 
 Set `font` to a source-relative font asset in the shared character definition.

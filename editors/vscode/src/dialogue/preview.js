@@ -47,6 +47,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let graphLayout = [];
   let graphProposal;
   let proposalSerial = 0;
+  let castSerial = 0;
+  let castCancellation;
   const layoutKey = () => "tua.dialogue.layout:" + document.uri.toString();
   const saveLayout = async value => {
     graphLayout = normalizeLayout(value);
@@ -57,8 +59,45 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     renderedVersion = undefined;
     graphProposal = undefined;
     proposalSerial += 1;
+    cancelCastLibrary();
     if (renderedModel && panel && document) {
       void panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString() });
+    }
+  }
+  function cancelCastLibrary() {
+    castSerial++;
+    castCancellation?.cancel();
+    castCancellation?.dispose();
+    castCancellation = undefined;
+  }
+  async function loadCastLibrary(message) {
+    const current = document;
+    const version = current?.version;
+    const client = getClient();
+    cancelCastLibrary();
+    const serial = castSerial;
+    if (!current) return;
+    const post = result => panel?.webview.postMessage({ type: "dialogueCastLibrary", uri: current.uri.toString(), request: message.request, ...result });
+    if (!client || renderedVersion !== version || !Number.isSafeInteger(message.offset) || message.offset < 0) {
+      return post({ error: "Refresh the dialogue and try the cast library again." });
+    }
+    const cancellation = new vscode.CancellationTokenSource();
+    castCancellation = cancellation;
+    try {
+      const result = await client.sendRequest("tua/dialogueProject", {
+        textDocument: { uri: current.uri.toString() }, documentVersion: version,
+        characterLibrary: { offset: message.offset },
+      }, cancellation.token);
+      if (serial !== castSerial || current !== document || current.version !== version || renderedVersion !== version) return;
+      if (result?.documentVersion !== version || !Array.isArray(result.casts)) throw new Error("The compiler returned an invalid cast library.");
+      await post({ page: result });
+    } catch (error) {
+      if (serial === castSerial && current === document) await post({ error: String(error.message || error) });
+    } finally {
+      if (castCancellation === cancellation) {
+        castCancellation = undefined;
+        cancellation.dispose();
+      }
     }
   }
   async function proposeGraphEdit(edit) {
@@ -89,13 +128,14 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     const current = document;
     const version = current?.version;
     const model = renderedModel;
+    const preview = message.preview === true;
     const post = result => panel?.webview.postMessage({
-      type: "dialogueFormatDraft", uri: current?.uri.toString(), request: message.request, ...result,
+      type: preview ? "dialogueDraftPreview" : "dialogueFormatDraft", uri: current?.uri.toString(), request: message.request, ...result,
     });
     if (!Number.isSafeInteger(message.request) || typeof message.text !== "string" ||
-        message.text.length > 65536 || typeof message.format !== "string" ||
+        message.text.length > 65536 || (!preview && typeof message.format !== "string") ||
         !Number.isSafeInteger(message.start) || !Number.isSafeInteger(message.end) ||
-        message.start < 0 || message.end <= message.start || message.end > message.text.length) {
+        message.start < 0 || message.end < message.start || message.end > message.text.length) {
       return post({ error: "Select a valid fragment of dialogue text." });
     }
     if (!current || renderedVersion !== version) return post({ error: "Source changed. Refresh the preview and retry." });
@@ -106,9 +146,16 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     try {
       const result = await client.sendRequest("tua/dialogueFormatDraft", {
         textDocument: { uri: current.uri.toString() }, documentVersion: version,
-        text: message.text, start: message.start, end: message.end, format: message.format, field: ["choice", "reason"].includes(message.field) ? message.field : "line",
+        text: message.text, start: message.start, end: message.end, format: message.format, value: message.value,
+        preview, field: ["choice", "reason"].includes(message.field) ? message.field : "line",
       });
       if (!isCurrent()) return;
+      if (preview) {
+        if (result?.documentVersion !== version || !Array.isArray(result.runs) || !Array.isArray(result.activeFormats)) {
+          throw new Error("The compiler returned an invalid draft preview.");
+        }
+        return post({ runs: result.runs, activeFormats: result.activeFormats });
+      }
       if (result?.documentVersion !== version || !Number.isSafeInteger(result.start) ||
           !Number.isSafeInteger(result.end) || result.start < 0 || result.end < result.start ||
           result.end > message.text.length || typeof result.text !== "string" ||
@@ -291,6 +338,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     }
     if (!(await ensureExperimentalPreviewEnabled(configurationTarget, "Tua dialogue previews"))) return;
     if (document?.uri.toString() !== active.uri.toString()) {
+      cancelCastLibrary();
       renderedModel = undefined;
       mockDraft = DEFAULT_MOCK;
       appliedMock = undefined;
@@ -363,6 +411,12 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
           return;
         }
         if (message.command === "dialogueLayout") return saveLayout(message.layout);
+        if (message.command === "dialogueCastLibrary") return loadCastLibrary(message);
+        if (message.command === "dialogueCastCancel") return cancelCastLibrary();
+        if (message.command === "dialogueCreateCast") {
+          return vscode.commands.executeCommand(COMMANDS.createDialogueContract, document.uri, "Dialogue characters")
+            .catch(error => vscode.window.showErrorMessage(String(error.message || error)));
+        }
         if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
         if (message.command === "dialogueFormatDraft") return formatWritingDraft(message);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);

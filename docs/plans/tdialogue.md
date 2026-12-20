@@ -334,10 +334,11 @@ Invalid or incomplete drafts display their issues and remain editable.
   named rich-text style. Resolve font metadata for the game runtime and preview
   the actual project font in Flow, Read and Playtest. Support code-assigned
   document, node and player fonts. The showcase caches LÖVE font objects.
-- [ ] Discover compatible character exports across the owning project's
+- [x] Discover compatible character exports across the owning project's
   indexed modules, including unsaved changes, and reuse existing cast aliases.
-  Allow import of an existing cast or creation of a local speaker/shared
-  character through the existing contract tooling. Use validated import edits.
+  Browse bounded pages of checked casts, import existing modules, declare local
+  speakers and create shared character modules using the existing contract
+  template. Import proposals recheck the resolved character registry.
 - [ ] Select expressions and inspect resolved portraits, display names,
   chatter profiles and character colors. When a character changes, validate
   dependent expression and speech settings and surface conflicts.

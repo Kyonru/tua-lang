@@ -442,17 +442,19 @@ with a notice; consult the reader and Problems for those routes.
 Choose **New dialogue…** to create another script using the saved Dialogue
 Setup settings. Select a section and open **Write** in the dialogue panel or
 choose **Edit section** above the graph. Select **Edit** beside a line in Read
-to focus that line for writing. The **Write** tab shows the section's authored lines in order with speaker selectors for
-declared local characters, resolved imported characters and narration.
+to focus that line for writing. The **Write** tab presents a compact script,
+with formatted prose, speaker selectors and a separate list of outgoing choices.
+Select a line to open its editor in place. Opening another line closes the
+previous editor and keeps its draft.
 
 Edit a line's text or speaker, choose **Review edit**, then apply the proposed
-source change. The colored speaker initials match the conversation's character
-colors. Use **+ Line** to focus the new-line composer, then **Add line** to
-insert a new utterance before a selected line. The **Choices** list shows
-authored replies and their destinations. Select a choice to edit its text
-and destination inline. Use the arrow buttons to reorder choices,
-**Duplicate** to copy a choice's text and conditions, or **Remove…**
-to review its removal. A duplicate gets fresh choice and disabled-reason
+source change. **Close** keeps unreviewed edits as a marked draft. The colored
+speaker initials match the conversation's character colors. Use **+ Line**
+to open the new-line composer at the end of the Dialogue list, then **Review
+line** to insert an utterance before a selected line. The **Choices** list
+shows formatted replies and their destinations. Select a choice to edit its
+text and destination inline. Use each choice's action menu to reorder it,
+duplicate its text and conditions, or review its removal. A duplicate gets fresh choice and disabled-reason
 identities. The fallback stays attached to its section when choices move.
 
 Choose **+ Choice** to write a new reply. Select an existing local section
@@ -464,19 +466,37 @@ section's ending or choices, so it stays in place. Existing character expression
 and shared speech settings must be resolved in source before changing a speaker
 that uses them.
 
-For a script with `@text rich`, select prose in an existing line, choice or
-new-line composer. The formatting toolbar applies emphasis, thought,
-underline, strikethrough, highlight and whisper to the draft. Select a
-formatted fragment and click the same style again to remove it. The
-selection stays active so you can combine styles. Authored placeholders
-such as `%{name}`, escapes and balanced marks are preserved. Formatting
-also leaves the draft available for further editing before you review
-and apply it to source.
+The **+ Line**, **+ Choice** and **+ Section** actions stay accessible while
+scrolling. Section operations and **Entry & document** are available under
+**More**. Select **Expand** to give the writer the full panel width.
 
-Use **Duplicate** on a line to insert a copy immediately before it, including
+For a script with `@text rich`, focus any line, choice, disabled reason or
+opening-line draft. The formatting toolbar appears beside that field and a
+live preview displays the formatted draft before any source edit.
+
+| Control | Effect |
+| --- | --- |
+| **B**, **I**, **U**, **S** | Emphasis, thought, underline, strikethrough |
+| **Effects** | Highlight, whisper, wave, shake, warning, success, radio |
+| **More effects** | Custom named style, pronunciation, reveal speed, pause |
+| **Replay motion** | Replay a short illustrative wave or shake in the draft preview |
+
+Select prose before applying a mark. Select the complete marked fragment and
+apply the same mark again to remove it. Pause inserts an annotation at the
+cursor. Speed and pause are available only for utterances. The timing and motion
+preview illustrates authored effects; the game renderer determines their
+actual appearance. The editor respects reduced-motion preferences.
+
+The compiler validates the draft's syntax and preserves placeholders such as
+`%{name}`, escapes and balanced marks. The editable field retains the authored
+markup. Review and apply the draft when ready. For a plain script,
+**More → Enable rich text…** proposes the opt-in directive after validating
+existing text.
+
+Use **Duplicate** in a line’s action menu to insert a copy immediately before it, including
 its authored speaker, voice, expression, timing and events. The original line
 keeps its ending or choices. To copy the entire section including conditional
-choices and routes, use **Duplicate…** above the writing rows and choose a
+choices and routes, use **More → Duplicate section…** and choose a
 new label. Routes back to the original section itself become routes back to
 the copy. Other destinations are retained. To finish a conversation at its
 last utterance, choose **End here…** and review the removal of its choices
@@ -523,10 +543,31 @@ the choice text. A destination is an authored section label or a compatible
 external entry. Local section cards support dragging, and the destination
 picker includes compatible cross-file entries.
 
+### Reuse characters from the project
+
+Choose **Characters…** in Write to see the dialogue's available speakers and
+imported cast aliases. **Browse project casts** checks the owning project's
+indexed modules for compatible character exports. The library includes
+re-exported characters and unsaved module edits. Search discovered casts by
+module, export or display name. For larger projects, choose **Scan more
+modules** until the library reports that all modules have been checked.
+
+Select a cast to review its import. Enter a script-local alias, such as
+`Cast`, then choose **Review import** and apply the source change. The entire
+cast becomes available in the Write speaker pickers. An already imported cast
+shows its existing alias and can be used immediately.
+
+Use **+ Local speaker** to declare a speaker ID and display name for this
+dialogue. Use **New shared cast…** to create an ordinary typed character module
+from the project's character template, edit its records in source, and import
+it through the library. See [shared characters](characters-and-audio.md#share-characters-between-scripts)
+for the supported metadata. The library checks source types and never loads
+or executes a game module.
+
 ### Connect conversations across files
 
 Open the destination dialogue in Flow, select the desired section and open
-**Entry point** in Write.
+**Entry & document** in Write.
 
 1. Give the dialogue a unique **Document ID** if it has none, then review and
    apply the header edit.

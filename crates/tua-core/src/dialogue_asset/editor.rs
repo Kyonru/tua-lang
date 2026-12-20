@@ -125,7 +125,6 @@ pub fn selection_actions(path: &Path, source: &str, range: AssistRange) -> Optio
 }
 
 struct FieldAction {
-    id: &'static str,
     title: String,
     range: std::ops::Range<usize>,
     replacement: String,
@@ -133,74 +132,127 @@ struct FieldAction {
 
 /// The source toolbar and visual writing drafts share the same token boundaries,
 /// balance checks and independent nested-style toggles.
+const SOURCE_FORMATS: &[(&str, &str, &str)] = &[
+    ("emphasis", "Emphasis", "em"),
+    ("thought", "Thought / italic", "style=thought"),
+    ("underline", "Underline", "style=underline"),
+    ("strike", "Strikethrough", "style=strike"),
+    ("highlight", "Highlight", "style=highlight"),
+    ("whisper", "Whisper", "style=whisper"),
+];
+
+fn atomic_boundaries(
+    text: &str,
+    template: &rich_text::Template,
+    selection: &std::ops::Range<usize>,
+) -> bool {
+    // Raw text can be split; escaped literals, placeholders and marks are atomic.
+    template.tokens.iter().all(|token| {
+        matches!(&token.kind, rich_text::TokenKind::Text(value) if value == &text[token.range.clone()])
+            || ![selection.start, selection.end].iter().any(|at| token.range.start < *at && *at < token.range.end)
+    })
+}
+
+fn mark_action(
+    text: &str,
+    kind: FieldKind,
+    template: &rich_text::Template,
+    selection: std::ops::Range<usize>,
+    title: &str,
+    mark: &str,
+) -> Option<FieldAction> {
+    let selected = text.get(selection.clone())?;
+    if selected.trim().is_empty() || !atomic_boundaries(text, template, &selection) {
+        return None;
+    }
+    rich_text::parse(selected, kind).ok()?;
+    let close = mark.split('=').next()?;
+    let (range, replacement, title) =
+        if let Some((open, close)) = removable_mark(text, template, selection.clone(), mark) {
+            let from = selection.start.min(open.start);
+            let to = selection.end.max(close.end);
+            let replacement = format!(
+                "{}{}{}",
+                &text[from..open.start],
+                &text[open.end..close.start],
+                &text[close.end..to]
+            );
+            (from..to, replacement, format!("Remove {title}"))
+        } else {
+            (
+                selection,
+                format!("[{mark}]{selected}[/{close}]"),
+                title.to_owned(),
+            )
+        };
+    let candidate = format!(
+        "{}{replacement}{}",
+        &text[..range.start],
+        &text[range.end..]
+    );
+    rich_text::parse(&candidate, kind).ok()?;
+    Some(FieldAction {
+        title,
+        range,
+        replacement,
+    })
+}
+
+/// The source toolbar and visual writing drafts share the same token
+/// boundaries, balance checks and nested-style toggles.
 fn field_actions(
     text: &str,
     kind: FieldKind,
     selection: std::ops::Range<usize>,
 ) -> Option<Vec<FieldAction>> {
-    let selected = text.get(selection.clone())?;
-    if selected.trim().is_empty() {
-        return None;
-    }
     let template = rich_text::parse(text, kind).ok()?;
-    // Raw text can be split; escaped literals, placeholders and marks are atomic.
-    for token in &template.tokens {
-        let literal = matches!(&token.kind, rich_text::TokenKind::Text(value) if value == &text[token.range.clone()]);
-        if !literal
-            && [selection.start, selection.end]
-                .iter()
-                .any(|at| token.range.start < *at && *at < token.range.end)
-        {
-            return None;
-        }
-    }
-    rich_text::parse(selected, kind).ok()?;
-    let styles = [
-        ("emphasis", "Emphasis", "em"),
-        ("thought", "Thought / italic", "style=thought"),
-        ("underline", "Underline", "style=underline"),
-        ("strike", "Strikethrough", "style=strike"),
-        ("highlight", "Highlight", "style=highlight"),
-        ("whisper", "Whisper", "style=whisper"),
-    ];
     Some(
-        styles
-            .into_iter()
-            .filter_map(|(id, title, mark)| {
-                let close = mark.split('=').next()?;
-                let removal = removable_mark(text, &template, selection.clone(), mark);
-                let (range, replacement, title) = if let Some((open, close)) = removal {
-                    let from = selection.start.min(open.start);
-                    let to = selection.end.max(close.end);
-                    let replacement = format!(
-                        "{}{}{}",
-                        &text[from..open.start],
-                        &text[open.end..close.start],
-                        &text[close.end..to]
-                    );
-                    (from..to, replacement, format!("Remove {title}"))
-                } else {
-                    (
-                        selection.clone(),
-                        format!("[{mark}]{selected}[/{close}]"),
-                        title.to_owned(),
-                    )
-                };
-                let candidate = format!(
-                    "{}{replacement}{}",
-                    &text[..range.start],
-                    &text[range.end..]
-                );
-                rich_text::parse(&candidate, kind).ok()?;
-                Some(FieldAction {
-                    id,
-                    title,
-                    range,
-                    replacement,
-                })
+        SOURCE_FORMATS
+            .iter()
+            .filter_map(|(_, title, mark)| {
+                mark_action(text, kind, &template, selection.clone(), title, mark)
             })
             .collect(),
     )
+}
+
+/// The formatting buttons can reflect complete marks in the active selection.
+pub fn draft_active_formats(
+    text: &str,
+    start: usize,
+    end: usize,
+    kind: FieldKind,
+) -> Vec<&'static str> {
+    if start >= end {
+        return Vec::new();
+    }
+    let Some(start) = utf16_byte(text, start) else {
+        return Vec::new();
+    };
+    let Some(end) = utf16_byte(text, end) else {
+        return Vec::new();
+    };
+    let Ok(template) = rich_text::parse(text, kind) else {
+        return Vec::new();
+    };
+    SOURCE_FORMATS
+        .iter()
+        .filter_map(|(id, _, mark)| removable_mark(text, &template, start..end, mark).map(|_| *id))
+        .collect()
+}
+
+fn utf16_byte(text: &str, offset: usize) -> Option<usize> {
+    let mut units = 0;
+    for (byte, character) in text.char_indices() {
+        if units == offset {
+            return Some(byte);
+        }
+        units += character.len_utf16();
+        if units > offset {
+            return None;
+        }
+    }
+    (units == offset).then_some(text.len())
 }
 
 /// A replacement in the visual writer's textarea, measured in UTF-16 code units.
@@ -218,6 +270,18 @@ pub fn format_draft(
     format: &str,
     kind: FieldKind,
 ) -> Result<DraftFormat, String> {
+    format_draft_with_value(source, text, start, end, format, None, kind)
+}
+
+pub fn format_draft_with_value(
+    source: &str,
+    text: &str,
+    start: usize,
+    end: usize,
+    format: &str,
+    value: Option<&str>,
+    kind: FieldKind,
+) -> Result<DraftFormat, String> {
     if !rich_text::rich_enabled(source) {
         return Err("Enable @text rich before formatting dialogue".into());
     }
@@ -225,26 +289,81 @@ pub fn format_draft(
         return Err("Select text within a single dialogue line of at most 64 KiB".into());
     }
     // Reject a selection inside a UTF-16 surrogate pair, rather than rounding it.
-    let byte_at = |offset| {
-        let mut units = 0;
-        for (byte, character) in text.char_indices() {
-            if units == offset {
-                return Some(byte);
-            }
-            units += character.len_utf16();
-            if units > offset {
-                return None;
-            }
+    let start = utf16_byte(text, start).ok_or("Invalid text selection")?;
+    let end = utf16_byte(text, end).ok_or("Invalid text selection")?;
+    if end < start {
+        return Err("Invalid text selection".into());
+    }
+    let template = rich_text::parse(text, kind).map_err(|error| error.message.to_owned())?;
+    let selection = start..end;
+    if !atomic_boundaries(text, &template, &selection) {
+        return Err("Keep placeholders, escapes and existing markup intact".into());
+    }
+    let action = if format == "pause" {
+        let value = value.ok_or("Enter a pause duration")?;
+        if !value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.')
+        {
+            return Err("Pause duration must be a decimal number".into());
         }
-        (units == offset).then_some(text.len())
-    };
-    let start = byte_at(start).ok_or("Invalid text selection")?;
-    let end = byte_at(end).ok_or("Invalid text selection")?;
-    let action = field_actions(text, kind, start..end)
-        .and_then(|actions| actions.into_iter().find(|action| action.id == format))
-        .ok_or(
+        let replacement = format!("[pause={value}]");
+        let candidate = format!("{}{replacement}{}", &text[..start], &text[start..]);
+        rich_text::parse(&candidate, kind).map_err(|error| error.message.to_owned())?;
+        FieldAction {
+            title: "Pause".into(),
+            range: start..start,
+            replacement,
+        }
+    } else {
+        let mark = match format {
+            "style" => {
+                let key = value.ok_or("Enter a style name")?;
+                if key.len() > 64
+                    || !key
+                        .bytes()
+                        .next()
+                        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+                    || !key
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                {
+                    return Err(
+                        "Use a style name containing letters, underscores and digits".into(),
+                    );
+                }
+                format!("style={key}")
+            }
+            "speed" => {
+                let value = value.ok_or("Enter a reveal speed")?;
+                if !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                {
+                    return Err("Reveal speed must be a decimal number".into());
+                }
+                format!("speed={value}")
+            }
+            "pronounce" => {
+                let value = value.ok_or("Enter a pronunciation hint")?;
+                let quoted = serde_json::to_string(value).map_err(|error| error.to_string())?;
+                format!("pronounce={quoted}")
+            }
+            _ => SOURCE_FORMATS
+                .iter()
+                .find(|(id, _, _)| *id == format)
+                .map(|(_, _, mark)| (*mark).to_owned())
+                .ok_or("Unknown formatting action")?,
+        };
+        // Validate the parameter as one complete mark using the same grammar
+        // before wrapping or toggling an existing selection.
+        let close = mark.split('=').next().ok_or("Unknown formatting action")?;
+        rich_text::parse(&format!("[{mark}]x[/{close}]"), kind)
+            .map_err(|error| error.message.to_owned())?;
+        mark_action(text, kind, &template, selection, format, &mark).ok_or(
             "Select valid prose while keeping placeholders, escapes and existing markup intact",
-        )?;
+        )?
+    };
     Ok(DraftFormat {
         start: text[..action.range.start].encode_utf16().count(),
         end: text[..action.range.end].encode_utf16().count(),
@@ -380,6 +499,77 @@ mod formatting_tests {
         assert!(actions(source, "caf")
             .iter()
             .all(|action| !action.title.starts_with("Remove")));
+    }
+
+    #[test]
+    fn draft_effects_share_the_runtime_rich_text_grammar() {
+        let source = "@dialogue 1\n@text rich\n";
+        for (format, value, expected) in [
+            ("style", "wave", "[style=wave]Hello[/style]"),
+            ("style", "shake", "[style=shake]Hello[/style]"),
+            ("speed", "30", "[speed=30]Hello[/speed]"),
+            (
+                "pronounce",
+                "hel-oh",
+                "[pronounce=\"hel-oh\"]Hello[/pronounce]",
+            ),
+        ] {
+            let result = format_draft_with_value(
+                source,
+                "Hello",
+                0,
+                5,
+                format,
+                Some(value),
+                FieldKind::Line,
+            )
+            .unwrap();
+            assert_eq!(result.text, expected);
+            let runs =
+                super::super::preview::draft_rich_runs(&result.text, FieldKind::Line).unwrap();
+            assert_eq!(runs[0].text, "Hello");
+            assert_eq!(runs[0].marks.len(), 1);
+        }
+        let pause = format_draft_with_value(
+            source,
+            "Hello",
+            2,
+            2,
+            "pause",
+            Some("0.25"),
+            FieldKind::Line,
+        )
+        .unwrap();
+        assert_eq!(
+            (pause.start, pause.end, pause.text.as_str()),
+            (2, 2, "[pause=0.25]")
+        );
+        for format in ["pause", "speed"] {
+            assert!(format_draft_with_value(
+                source,
+                "Hello",
+                0,
+                5,
+                format,
+                Some("1"),
+                FieldKind::Choice
+            )
+            .is_err());
+        }
+        assert!(format_draft_with_value(
+            source,
+            "Hello",
+            0,
+            5,
+            "style",
+            Some("bad]mark"),
+            FieldKind::Line
+        )
+        .is_err());
+        assert_eq!(
+            draft_active_formats("[em]Hello[/em]", 0, 14, FieldKind::Line),
+            vec!["emphasis"]
+        );
     }
 
     #[test]

@@ -1351,6 +1351,189 @@ impl AnalysisHost {
         .map_err(LuauError::InvalidInput)
     }
 
+    /// Query the checked registry type of an actual resolved module. Cast
+    /// discovery and authored import intelligence use this same native query.
+    fn luau_dialogue_registry(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_dialogue_contracts::LuauDialogueContracts, super::luau_spike::LuauError>
+    {
+        use super::luau_spike::{
+            LuauEditorOperation, LuauError, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        let query = LuauQuery {
+            id: "dialogue-registry".into(),
+            position: crate::SourcePosition { line: 1, column: 1 },
+            complete: false,
+            operation: Some(LuauEditorOperation::DialogueRegistry),
+            options: None,
+        };
+        let analysis = self.luau_editor_analysis(
+            workspace,
+            path,
+            &[query],
+            definitions,
+            config,
+            cancellation,
+        )?;
+        if analysis.analysis.status != LuauStatus::Checked {
+            return Err(LuauError::InvalidInput(format!(
+                "Dialogue registry {} could not be checked ({:?}){}",
+                path.display(),
+                analysis.analysis.status,
+                analysis
+                    .analysis
+                    .diagnostics
+                    .first()
+                    .map_or(String::new(), |diagnostic| format!(
+                        ": {}",
+                        diagnostic.message
+                    ))
+            )));
+        }
+        let Some(LuauQueryDetails::DialogueRegistry { facts }) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return Err(LuauError::Transport(
+                "missing checked Dialogue registry facts".into(),
+            ));
+        };
+        let mut facts = facts.clone();
+        facts
+            .characters
+            .retain(|name, _| crate::dialogue_asset::identifier(name) && !name.contains('.'));
+        Ok(facts)
+    }
+
+    /// Discover importable, typed cast exports from the owning project's
+    /// captured module index. Never execute modules or scan the filesystem.
+    pub fn luau_dialogue_casts(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        query: super::luau_dialogue_contracts::LuauDialogueCastQuery<'_>,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_dialogue_contracts::LuauDialogueCastPage, super::luau_spike::LuauError>
+    {
+        use super::luau_dialogue_contracts::{LuauDialogueCast, LuauDialogueCastPage};
+        use super::luau_spike::{LuauCancellation, LuauError};
+        use crate::project_model::ProjectSourceKind;
+        use std::collections::{BTreeMap, BTreeSet};
+        const PAGE_SIZE: usize = 24;
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let source = vfs
+            .source(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing dialogue source".into()))?;
+        let document =
+            crate::dialogue_asset::parse_dialogue_source(path, source).map_err(|_| {
+                LuauError::InvalidInput(
+                    "Repair the dialogue source before importing characters".into(),
+                )
+            })?;
+        let resolve = |name: &str| {
+            modules
+                .resolve_luau_requirement(
+                    path,
+                    name,
+                    &workspace.config().extension,
+                    workspace.require_path_separator(),
+                )
+                .ok()
+        };
+        let mut aliases = BTreeMap::new();
+        for import in &document.imports {
+            if let Some(target) = resolve(&import.module.value) {
+                aliases
+                    .entry(target.analysis_path)
+                    .or_insert_with(|| import.alias.value.clone());
+            }
+        }
+        let names = if let Some(module) = query.module {
+            BTreeSet::from([module.to_owned()])
+        } else {
+            workspace
+                .require_roots()
+                .iter()
+                .flat_map(|root| modules.paths_under(root))
+                .filter(|candidate| {
+                    !workspace.is_ignored(candidate)
+                        && modules.luau_workspace_root(candidate) == Some(workspace.root())
+                        && matches!(
+                            workspace.source_classification(candidate),
+                            ProjectSourceKind::Typed | ProjectSourceKind::Lua
+                        )
+                })
+                .filter_map(|candidate| {
+                    workspace
+                        .module_name_for_path(candidate)
+                        .map(|name| name.replace('/', "."))
+                })
+                .collect()
+        };
+        let candidates: Vec<_> = names
+            .into_iter()
+            .filter(|name| crate::dialogue_asset::valid_module_name(name))
+            .filter_map(|name| {
+                let target = resolve(&name)?;
+                let runtime = target.runtime_path.as_deref()?;
+                (modules.luau_workspace_root(runtime) == Some(workspace.root())
+                    && !workspace.is_ignored(runtime)
+                    && matches!(
+                        workspace.source_classification(runtime),
+                        ProjectSourceKind::Typed | ProjectSourceKind::Lua
+                    ))
+                .then_some((name, target))
+            })
+            .collect();
+        let total = candidates.len();
+        let mut casts = Vec::new();
+        let mut unavailable = 0;
+        let start = query.offset.min(total);
+        let end = (start + PAGE_SIZE).min(total);
+        for (name, target) in &candidates[start..end] {
+            if cancellation.is_some_and(LuauCancellation::is_cancelled) {
+                return Err(LuauError::Cancelled);
+            }
+            match self.luau_dialogue_registry(
+                workspace,
+                &target.analysis_path,
+                definitions,
+                config,
+                cancellation,
+            ) {
+                Ok(facts) if !facts.characters.is_empty() => casts.push(LuauDialogueCast {
+                    module: name.clone(),
+                    alias: aliases.get(&target.analysis_path).cloned(),
+                    characters: facts.characters,
+                }),
+                Ok(_) => {}
+                Err(
+                    LuauError::InvalidInput(_)
+                    | LuauError::DomainRejected(_)
+                    | LuauError::LuaRuntime { .. },
+                ) => unavailable += 1,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(LuauDialogueCastPage {
+            casts,
+            total,
+            scanned: end,
+            next_offset: (end < total).then_some(end),
+            unavailable,
+        })
+    }
+
     /// Resolve actual authored DSL header modules using the same cached
     /// project module index and retained upstream Frontend. Incomplete
     /// dialogue buffers use only their valid recovery imports; no synthetic
@@ -1366,9 +1549,7 @@ impl AnalysisHost {
     ) -> Result<super::luau_dialogue_contracts::LuauDialogueEditorFacts, super::luau_spike::LuauError>
     {
         use super::luau_dialogue_contracts::LuauDialogueEditorFacts;
-        use super::luau_spike::{
-            LuauEditorOperation, LuauError, LuauQuery, LuauQueryDetails, LuauStatus,
-        };
+        use super::luau_spike::LuauError;
         use crate::dialogue_asset;
         let vfs = self.vfs.snapshot();
         let text = vfs
@@ -1443,43 +1624,13 @@ impl AnalysisHost {
             if position.is_some() && selected.as_ref() != Some(alias) {
                 continue;
             }
-            let query = LuauQuery {
-                id: "dialogue-registry".into(),
-                position: crate::SourcePosition { line: 1, column: 1 },
-                complete: false,
-                operation: Some(LuauEditorOperation::DialogueRegistry),
-                options: None,
-            };
-            let analysis = self.luau_editor_analysis(
+            let mut facts = self.luau_dialogue_registry(
                 workspace,
                 &target.analysis_path,
-                &[query],
                 definitions,
                 config,
                 cancellation,
             )?;
-            if analysis.analysis.status != LuauStatus::Checked {
-                return Err(LuauError::InvalidInput(format!(
-                    "Dialogue registry {} could not be checked ({:?}){}",
-                    import.module.value,
-                    analysis.analysis.status,
-                    analysis.analysis.diagnostics.first().map_or(
-                        String::new(),
-                        |diagnostic| format!(": {}", diagnostic.message)
-                    )
-                )));
-            }
-            let Some(LuauQueryDetails::DialogueRegistry { facts }) = analysis
-                .analysis
-                .queries
-                .first()
-                .and_then(|query| query.details.as_ref())
-            else {
-                return Err(LuauError::Transport(
-                    "missing checked Dialogue registry facts".into(),
-                ));
-            };
-            let mut facts = facts.clone();
             if matches!(alias.as_str(), "__context" | "__events" | "__actions") {
                 // A wrong-kind recovery import must never publish another
                 // registry's names as if its authored directive declared them.

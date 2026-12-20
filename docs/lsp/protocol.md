@@ -149,6 +149,16 @@ limit of 256 files, up to 512 sections and 2,048 routes per file, and at most
 it returns the native checker’s character, context, action and event facts
 and resolved import URIs instead.
 
+With a captured dialogue `textDocument.uri`, `documentVersion` and
+`characterLibrary: {offset}`, `tua/dialogueProject` returns a page of checked
+cast candidates instead of the project map. Each candidate includes its
+authored module name, existing import alias (if present), character count
+and member, display-name and color summaries for the checked exports. The response
+includes `analysisRevision`, `documentVersion`, `total`, `scanned`,
+`nextOffset` (null at the end) and the count of unavailable modules in the
+page. Each request checks at most 24 resolvable runtime modules from the
+owning project using the retained native registry query.
+
 `tua/localizationCatalog` accepts project `uri`, `search`, `offset`, optional
 `filter` (`all`, `missing`, `changed`), `locale`, `dialogueOnly` and a `reviewed`
 map from text ID and locale to previously reviewed source text. Responses include
@@ -203,6 +213,7 @@ facts, with no project code execution. Requests support LSP cancellation.
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
 `addControlSection`, `editControlSection`, `setDocumentId`, `setEntry`,
+`importCast`, `addLocalSpeaker`, `enableRichText`,
 `renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
 `moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`,
 `addConnectedChoice`, `editChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
@@ -224,6 +235,17 @@ are returned in one validated proposal. `duplicateChoice` accepts a choice
 route index `route` and copies its authored conditions with fresh text and
 reason identities. `moveChoice` accepts `route` and `before`, the ID of
 another choice in the same utterance (null to move to the end).
+`importCast` takes a project `module` and simple `alias`. It rechecks the
+actual resolved module for compatible character exports and reuses an
+existing cast alias by reporting it instead of adding a redundant import.
+`addLocalSpeaker` takes `id` and display `name`. Both insert a validated
+header declaration without changing the dialogue lines or text IDs.
+The preview exposes `authoringCasts` with the declared module names and aliases
+alongside `authoringSpeakers`.
+
+`enableRichText` proposes the `@text rich` header after checking that existing
+plain prose retains its template semantics.
+
 `setDocumentId` takes an `id` and inserts a unique document identity into the
 header. Existing identities are renamed through standard LSP Rename.
 `setEntry` takes `section` and a boolean `public` to add or remove an explicit
@@ -267,8 +289,14 @@ project identities. The editor rechecks the proposal before applying it.
 authored single-line draft `text`, optional `field` (`line`, `choice` or `reason`,
 defaulting to `line`), zero-based UTF-16 selection offsets
 `start` and `end`, and a `format` of `emphasis`, `thought`, `underline`,
-`strike`, `highlight` or `whisper`. The source must declare `@text rich`.
-The result contains the current `documentVersion`, replacement offsets
+`strike`, `highlight` or `whisper`. Additional formats accept a string `value`:
+`style` (style identifier), `speed` (graphemes per second), `pause` (seconds,
+inserts at `start` even for a collapsed selection), and `pronounce` (hint).
+Timing formats are utterance-only. The source must declare `@text rich` for
+formatting. With `preview: true`, the same request returns `documentVersion`,
+compiler-parsed presentation `runs` and `activeFormats` at the selection instead
+of a replacement. It never evaluates host code.
+The formatting result contains the current `documentVersion`, replacement offsets
 `start` and `end` in the draft, and replacement `text`. The same token and
 mark validation powers the source editor's formatting code actions. The
 request only formats the draft. Source changes use `tua/dialogueGraphEdit`

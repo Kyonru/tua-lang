@@ -12,7 +12,7 @@ const { buildSync } = require("esbuild");
 test("dialogue contract creation uses project templates and preserves an existing module", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "tua-dialogue-contract-"));
   const source = path.join(root, "src");
-  const destination = path.join(source, "actions.tua");
+  let destination = path.join(source, "actions.tua");
   const file = fsPath => ({ scheme: "file", fsPath, toString: () => pathToFileURL(fsPath).href });
   const commands = new Map();
   const errors = [];
@@ -58,6 +58,12 @@ test("dialogue contract creation uses project templates and preserves an existin
     assert.deepEqual(opened, [destination]);
     await create(file(root));
     assert.equal(await fs.readFile(destination, "utf8"), authored);
+    assert.equal(errors.length, 1);
+    destination = path.join(source, "cast.tua");
+    const created = await create(file(root), "Dialogue characters");
+    assert.equal(created.fsPath, destination);
+    assert.match(await fs.readFile(destination, "utf8"), /Guide = \{/);
+    assert.deepEqual(opened, [path.join(source, "actions.tua"), destination]);
     assert.equal(errors.length, 1);
   } finally {
     provider.dispose();

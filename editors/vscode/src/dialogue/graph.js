@@ -323,6 +323,7 @@ function dialogueGraphLayout(preview) {
 function dialogueGraph(preview, link, uri = "", registerSource, speakers = new Map(), savedLayout = []) {
   if (!preview?.sections?.length) return { html: "", styles: "", script: "" };
   const graph = dialogueGraphLayout(preview);
+  const fonts = fontPresentation(preview.typography);
   const routeCounts = new Map();
   for (const route of preview.routes) {
     routeCounts.set(route.section, (routeCounts.get(route.section) || 0) + 1);
@@ -360,7 +361,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     data: { number: edge.number, routeIndex: edge.routeIndex, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
   const editableSections = preview.sections.slice(0, 200).map((section, index) => ({
-    label: section.label, entry: section.entry ?? index === 0, linked: section.linked, control: section.control, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+    label: section.label, entry: section.entry ?? index === 0, linked: section.linked, control: section.control, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map((line, lineIndex) => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, richHtml: line.rich?.length ? richTextHtml(line.rich, fonts) : undefined, fontClass: fonts.line(index, lineIndex), end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
   const drawableRoutes = new Set(graph.edges.map(edge => edge.routeIndex));
@@ -372,6 +373,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     return [{ index, section: route.section, line: route.line, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
       id: choice?.id, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
       visible: choice?.visibleExpression, enabled: choice?.enabledExpression, reason: choice?.reasonAuthored, fallback: choice?.fallback, error: route.external?.error,
+      richHtml: choice?.rich?.length ? richTextHtml(choice.rich, fonts) : undefined, fontClass: fonts.base,
       label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
   });
   const externalRoutes = preview.routes.filter(route => route.target.includes("#"));
@@ -451,7 +453,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})}, ${jsonForHtml(preview.documentId || "")},
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.authoringCasts || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})}, ${jsonForHtml(preview.documentId || "")},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {

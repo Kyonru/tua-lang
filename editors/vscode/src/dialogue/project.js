@@ -71,11 +71,11 @@ function registerDialogueProject({ getClient, extensionUri }) {
     refresh.schedule();
   }
 
-  async function createContract(project) {
+  async function createContract(project, templateName) {
     if (!project?.sourceRoot) throw new Error("Open a configured Tua project first.");
-    const choice = await vscode.window.showQuickPick(Object.entries(templates).map(([label, template]) => ({
-      label, description: template.description, template,
-    })), { title: "Create a dialogue contract" });
+    const choices = Object.entries(templates).map(([label, template]) => ({ label, description: template.description, template }));
+    const choice = templateName ? choices.find(item => item.label === templateName) :
+      await vscode.window.showQuickPick(choices, { title: "Create a dialogue contract" });
     if (!choice) return;
     const root = vscode.Uri.parse(project.sourceRoot).fsPath;
     const name = choice.template.prefix.replace("dialogue-", "") + ".tua";
@@ -91,6 +91,7 @@ function registerDialogueProject({ getClient, extensionUri }) {
     await writeNew(destination.fsPath, choice.template.body.join("\n") + "\n");
     await vscode.window.showTextDocument(destination);
     refresh.schedule();
+    return destination;
   }
   async function handle(message) {
     if (message.command === "reload") { model = undefined; return render(); }
@@ -135,10 +136,10 @@ function registerDialogueProject({ getClient, extensionUri }) {
       refresh.schedule();
     }
   });
-  const create = vscode.commands.registerCommand(COMMANDS.createDialogueContract, async uri => {
+  const create = vscode.commands.registerCommand(COMMANDS.createDialogueContract, async (uri, templateName) => {
     try {
       const source = await activeProject(uri);
-      if (source) await createContract(await request(source));
+      if (source) return await createContract(await request(source), templateName);
     } catch (error) { await vscode.window.showErrorMessage(String(error.message || error)); }
   });
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,toml}");
