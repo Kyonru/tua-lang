@@ -100,6 +100,7 @@ function binding(name, ty, tokens = [], family) {
     if (ty === "Image") value = "image";
     else if (family === "Time" || (ty === "float" && name === "time")) value = "love.timer.getTime()";
     else if (family === "Resolution" || (ty === "vec2" && name === "resolution")) value = "{ love.graphics.getDimensions() }";
+    else if (ty === "vec2" && name === "passDirection") value = "{ 1, 0 }";
     else if (family === "Runtime") value = "value";
     else if (family?.startsWith("Mask")) value = "enabled and 1 or 0";
     else if (ty === "bool") value = "true";

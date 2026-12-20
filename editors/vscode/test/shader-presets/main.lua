@@ -33,7 +33,8 @@ local function compile(name)
     return love.graphics.newShader(source)
 end
 
-local function render(shader, canvas, sprite, noise, time)
+local function render(shader, canvas, sprite, noise, time, direction)
+    if direction then shader:send("passDirection", direction) end
     if shader:hasUniform("time") then shader:send("time", time) end
     for _, name in ipairs({"noiseTexture", "normalTexture", "distortTexture", "paletteTexture"}) do
         if shader:hasUniform(name) then shader:send(name, noise) end
@@ -122,16 +123,19 @@ local function check(id)
     for _, w in ipairs(widths) do
         local h = w / 2
         local canvas = love.graphics.newCanvas(w, h)
-        for _, time in ipairs({0, 2}) do
-            local a = render(standalone, canvas, sprite, noise, time)
-            local b = render(layer, canvas, sprite, noise, time)
+        -- Bloom does not move. Check each of its two draws instead.
+        for _, step in ipairs(id == "bloom" and {{1, 0}, {0, 1}} or {0, 2}) do
+            local direction = id == "bloom" and step or nil
+            local time = direction and 0 or step
+            local a = render(standalone, canvas, sprite, noise, time, direction)
+            local b = render(layer, canvas, sprite, noise, time, direction)
             local tested = 0
             for y = 0, h - 1 do
                 for x = 0, w - 1 do
                     local u, v = (x + 0.5) / w, (y + 0.5) / h
                     local original = sample(u, v)
                     local first, second = {a:getPixel(x, y)}, {b:getPixel(x, y)}
-                    local expected, tolerance = reference[id](u, v, time, sample, w, h, noiseAt, first)
+                    local expected, tolerance = reference[id](u, v, time, sample, w, h, noiseAt, first, direction)
                     if expected then
                         tested = tested + 1
                         for i = 1, 4 do
@@ -150,6 +154,87 @@ local function check(id)
             assert(tested > 0, id)
         end
     end
+end
+
+-- The whole effect: both draws at half size, then added to the picture.
+local function finishedBloom()
+    local shader = compile("bloom")
+    local w, h = 64, 32
+    local scene = love.graphics.newCanvas(w, h)
+    local across, down = love.graphics.newCanvas(w / 2, h / 2), love.graphics.newCanvas(w / 2, h / 2)
+    local function bytes(value)
+        return math.floor(math.min(1, math.max(0, value)) * 255 + 0.5) / 255
+    end
+    -- Linear filtering of a w x h picture, clamped at its edges.
+    local function linear(at, sw, sh)
+        return function(u, v)
+            local x, y = u * sw - 0.5, v * sh - 0.5
+            local left, top = math.floor(x), math.floor(y)
+            local fx, fy = x - left, y - top
+            local color = {0, 0, 0, 0}
+            for _, p in ipairs({{0, 0, (1 - fx) * (1 - fy)}, {1, 0, fx * (1 - fy)}, {0, 1, (1 - fx) * fy}, {1, 1, fx * fy}}) do
+                local c = at(math.min(sw - 1, math.max(0, left + p[1])), math.min(sh - 1, math.max(0, top + p[2])))
+                for i = 1, 4 do color[i] = color[i] + c[i] * p[3] end
+            end
+            return color
+        end
+    end
+    local function pass(sample, direction)
+        local rows = {}
+        for y = 0, h / 2 - 1 do
+            rows[y] = {}
+            for x = 0, w / 2 - 1 do
+                local c = reference.bloom((x + 0.5) * 2 / w, (y + 0.5) * 2 / h, 0, sample, w / 2, h / 2, nil, nil, direction)
+                rows[y][x] = {bytes(c[1]), bytes(c[2]), bytes(c[3]), 1}
+            end
+        end
+        return linear(function(x, y) return rows[y][x] end, w / 2, h / 2)
+    end
+    love.graphics.push("all")
+    love.graphics.reset()
+    love.graphics.setCanvas(scene)
+    love.graphics.clear(0, 0, 0, 1)
+    love.graphics.setColor(1, 0.5, 0.1)
+    love.graphics.rectangle("fill", 24, 10, 12, 8)
+    love.graphics.setColor(0.3, 0.3, 0.4)
+    love.graphics.rectangle("fill", 48, 4, 8, 20)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.setShader(shader)
+    shader:send("passDirection", {1, 0})
+    love.graphics.setCanvas(across)
+    love.graphics.draw(scene, 0, 0, 0, 0.5)
+    shader:send("passDirection", {0, 1})
+    love.graphics.setCanvas(down)
+    love.graphics.draw(across)
+    love.graphics.setShader()
+    love.graphics.setCanvas()
+    local before = scene:newImageData()
+    love.graphics.setCanvas(scene)
+    love.graphics.setBlendMode("add")
+    love.graphics.draw(down, 0, 0, 0, 2)
+    love.graphics.pop()
+    local after = scene:newImageData()
+    local picture = linear(function(x, y) return {before:getPixel(x, y)} end, w, h)
+    local glow = pass(pass(picture, {1, 0}), {0, 1})
+    local lit = 0
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            local old, new = {before:getPixel(x, y)}, {after:getPixel(x, y)}
+            local light = glow((x + 0.5) / w, (y + 0.5) / h)
+            for i = 1, 3 do
+                local expected = math.min(1, old[i] + light[i])
+                assert(math.abs(new[i] - expected) < 0.012,
+                    ("finished bloom (%d,%d) channel %d got %.4f expected %.4f"):format(x, y, i, new[i], expected))
+            end
+            if old[1] == 0 and new[1] > 0.05 then lit = lit + 1 end
+            -- The gray box is below the threshold and far from the bright one.
+            if x >= 52 and x < 56 and y >= 4 and y < 24 then
+                assert(math.abs(new[1] - old[1]) < 0.012, "dark parts do not glow")
+            end
+        end
+    end
+    assert(lit > 40, "the glow reaches past the bright box")
+    print("Finished bloom matches CPU reference, lit pixels", lit)
 end
 
 local function reflection()
@@ -191,6 +276,11 @@ function love.load()
     local ok, err = pcall(reflection)
     if not ok then print(err) end
     local failures, count = ok and 0 or 1, 0
+    ok, err = pcall(finishedBloom)
+    if not ok then
+        print(err)
+        failures = failures + 1
+    end
     for id in love.filesystem.lines("ids.txt") do
         local ok, err = pcall(check, id)
         if not ok then

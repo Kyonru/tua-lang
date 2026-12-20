@@ -47,10 +47,10 @@ fn default_arg(p: &Port) -> String {
     }
 }
 
-/// Whether a preset input reads an extern the game sends: the clock, or an
-/// image other than the sprite.
+/// Whether a preset input reads an extern the game sends: the clock, the
+/// direction of a repeated draw, or an image other than the sprite.
 pub(super) fn binds(p: &Port) -> bool {
-    p.default == "time" || (p.ty == "Image" && p.default != "sprite")
+    matches!(p.default, "time" | "passDirection") || (p.ty == "Image" && p.default != "sprite")
 }
 
 pub(super) fn bind(
@@ -92,7 +92,7 @@ pub(super) fn bind(
         }
         return Ok(name.into());
     }
-    Err("The preset needs its time (float) or Image extern above this function, with no other use of the name.")
+    Err("The preset needs its time (float), passDirection (vec2) or Image extern above this function, with no other use of the name.")
 }
 
 impl Template {
@@ -512,6 +512,24 @@ for (int i = -4; i <= 4; i++) {
     total += weight;
 }
 return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / total);"#),
+        template("sample:bloom", "Bloom", "Effect", "Make bright parts glow. Draw twice, sending passDirection across and then down, and add the result to the picture.",
+            "tex:Image,uv:vec2=uv,direction:vec2=passDirection,threshold:float=0.6,radius:float=8.0,strength:float=2.0",
+            r#"vec2 axis = direction / max(length(direction), 0.0001);
+vec2 stride = fwidth(uv) * axis * max(radius, 0.0) / 6.0;
+// The first draw keeps the bright parts. The second sets the strength.
+float cut = threshold * abs(axis.x);
+vec3 sum = vec3(0.0);
+float total = 0.0;
+for (int i = -6; i <= 6; i++) {
+    float offset = float(i) / 3.0;
+    float weight = exp(-0.5 * offset * offset);
+    vec4 color = Texel(tex, uv + float(i) * stride);
+    vec3 light = color.rgb * color.a;
+    float bright = max(light.r, max(light.g, light.b));
+    sum += light * (cut > 0.0 ? max(bright - cut, 0.0) / max(bright, 0.0001) : 1.0) * weight;
+    total += weight;
+}
+return vec4(sum / total * mix(1.0, strength, abs(axis.y)), 1.0);"#),
         template("sample:crt-screen", "CRT Screen", "Effect", "Curve a picture and draw scanlines, like an old television. Best on a full-screen Canvas.",
             "tex:Image,uv:vec2=uv,curvature:float=0.12,lines:float=80.0,lineStrength:float=0.35,edgeSoftness:float=0.03",
             r#"vec2 p = uv * 2.0 - 1.0;

@@ -47,6 +47,8 @@ function sample(input, color, sizes) {
   const screen = screenSide(input);
   if (screen) return screen === "xy" ? [...sizes.screen] : sizes.screen[screen === "x" ? 0 : 1];
   if (quadInput(input)) return sizes.quad.map(side => Math.round(side * 1e6) / 1e6);
+  // The first of the draws that send a direction, such as Bloom's.
+  if (input.name === "passDirection" && input.type === "vec2") return [1, 0];
   switch (input.type) {
     case "bool": return true;
     case "int": return 3;

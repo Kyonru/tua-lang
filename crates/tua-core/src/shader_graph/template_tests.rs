@@ -142,6 +142,23 @@ fn noise_water_requires_an_independent_image_and_preserves_an_existing_binding()
 }
 
 #[test]
+fn bloom_declares_one_pass_direction_and_reuses_it() {
+    let sample = "Texel(t, /* keep */ uv)";
+    let key = "sample:bloom";
+    let declaration = "extern vec2 passDirection;";
+    let changed = wrap(PIXEL, key, sample).unwrap();
+    assert_eq!(changed.matches(declaration).count(), 1);
+    assert!(
+        changed.contains("uv, passDirection, 0.6, 8.0, 2.0)"),
+        "{changed}"
+    );
+    let bound = wrap(&format!("{declaration}\n{PIXEL}"), key, sample).unwrap();
+    assert_eq!(bound.matches(declaration).count(), 1);
+    let other = format!("extern number passDirection;\n{PIXEL}");
+    assert!(wrap(&other, key, sample).is_err());
+}
+
+#[test]
 fn reset_is_local_preserves_comments_and_skips_connected_controls() {
     let key = "sample:hit-flash";
     let initial="vec4 effect(vec4 c, Image t, vec2 v, vec2 sc) {return mix(Texel(t,v), Texel(t, v), 0.25);}";

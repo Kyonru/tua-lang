@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 const STAGES: &str = "extern number time;
+extern vec2 passDirection;
 extern Image noiseTexture;
 extern Image normalTexture;
 extern Image distortTexture;

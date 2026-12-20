@@ -545,7 +545,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         client.child?.kill();
         fs.rmSync(root, { recursive: true, force: true });
       }
-      assert.equal(templates.length, 44, "the preset catalog");
+      assert.equal(templates.length, 45, "the preset catalog");
       for (const template of templates) await compare("preset " + template.op.id.slice(7), template.source);
       // Without a choice, an image input draws a sample that fits its name.
       const picked = async (title, name, sample) => {
@@ -569,12 +569,12 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await picked("Normal Map Light", "normalTexture", "normal map");
       await picked("Image Distort", "distortTexture", "distortion map");
       await picked("Image Palette", "paletteTexture", "palette");
-      for (const title of ["Blur", "CRT Screen", "Four Colors", "Light Rays"]) {
+      for (const title of ["Blur", "Bloom", "CRT Screen", "Four Colors", "Light Rays"]) {
         await replace(doc, doc.getText(), templates.find(t => t.op.title === title).source);
         await waitFor(async () => (await status()).version === String(doc.version) && (await status()).state === "ready", title);
         await screenshot("preset-" + title.toLowerCase().replaceAll(" ", "-"));
       }
-      console.log("SHADER_PREVIEW_SAMPLES passed sample images, white and eight new presets");
+      console.log("SHADER_PREVIEW_SAMPLES passed sample images, white and nine new presets");
       // The advice for a cross-stage precision refusal must produce a shader
       // that links and matches stock LÖVE.
       const precision = refused.find(item => item.includes("used in both stages with different precision"));

@@ -12,7 +12,7 @@ and never name its project in committed files.
 | --- | --- | --- |
 | R1 | Done | Eight presets, and sample images for previews |
 | R2 | Done | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
-| R3 | Designed | Bloom with its Canvas code and a finished preview |
+| R3 | Preset done | Bloom with its Canvas code and a finished preview |
 | R4 | Later | Smaller presets, and nodes made from the R1 presets |
 
 ## What the review found
@@ -179,7 +179,7 @@ This is two fixed draws. Other Canvas chains stay
 
 ### Work
 
-- [ ] **R3A · Preset.** Add **Bloom** and let a preset declare `passDirection`.
+- [x] **R3A · Preset.** Add **Bloom** and let a preset declare `passDirection`.
   Compare both draws and the finished picture with CPU reference math in stock
   LÖVE.
 - [ ] **R3B · Preview.** Draw the finished glow and add the **Passes** menu.

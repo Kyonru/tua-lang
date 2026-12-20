@@ -482,3 +482,12 @@ test("an ignored drawing color is explained without calling it an error", () => 
     ["Line 1: effect() never uses the drawing color, so love.graphics.setColor does nothing. That's fine for a full-screen effect."]);
   assert.deepEqual(pitfalls({ tint: null }), []);
 });
+
+test("a pass direction starts with the draw across", () => {
+  const { resolveInputs, luaCalls } = require("../../src/shader-graph/webview/preview/test-sets");
+  const { binding } = require("../../src/shader-graph/webview/values");
+  const inputs = resolveInputs([{ name: "passDirection", type: "vec2" }], {}, []);
+  assert.deepEqual(inputs[0].value, [1, 0]);
+  assert.equal(luaCalls(inputs), 'shader:send("passDirection", { 1, 0 })');
+  assert.equal(binding("passDirection", "vec2", [], "Runtime"), 'shader:send("passDirection", { 1, 0 })');
+});

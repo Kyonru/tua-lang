@@ -391,6 +391,21 @@ ref["directional-blur"] = function(u, v, t, sample, w)
     end
     return blurred(sample, points)
 end
+-- Bloom draws twice: across keeps the bright parts, down sets the strength.
+ref.bloom = function(u, v, t, sample, w, h, mapAt, actual, direction)
+    local across = direction[1] == 1
+    local sum, total = {0, 0, 0}, 0
+    for i = -6, 6 do
+        local c = sample(u + direction[1] * i * 4 / 3 / w, v + direction[2] * i * 4 / 3 / h)
+        local r, g, b = c[1] * c[4], c[2] * c[4], c[3] * c[4]
+        local top = math.max(r, g, b)
+        local weight = math.exp(-i * i / 18)
+        local kept = weight * (across and (top > 0.6 and 1 - 0.6 / top or 0) or 2)
+        sum = {sum[1] + r * kept, sum[2] + g * kept, sum[3] + b * kept}
+        total = total + weight
+    end
+    return {sum[1] / total, sum[2] / total, sum[3] / total, 1}
+end
 ref["crt-screen"] = function(u, v, t, sample, w, h)
     local x, y = 2 * u - 1, 2 * v - 1
     local a, b = x * (1 + 0.12 * y * y), y * (1 + 0.12 * x * x)

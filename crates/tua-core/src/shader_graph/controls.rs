@@ -257,7 +257,12 @@ pub(super) fn check_result_name(graph: &ShaderGraph, name: &str) -> Result<(), &
     if name.starts_with("tua")
         || matches!(
             name,
-            "time" | "noiseTexture" | "normalTexture" | "distortTexture" | "paletteTexture"
+            "time"
+                | "passDirection"
+                | "noiseTexture"
+                | "normalTexture"
+                | "distortTexture"
+                | "paletteTexture"
         )
         || (1..=4).any(|arity| super::ports::signature(name, arity).is_some())
     {

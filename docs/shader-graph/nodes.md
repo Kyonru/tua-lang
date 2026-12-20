@@ -26,7 +26,7 @@ Use the palette to find typed operations and **Presets** to start with a complet
 
 *Browse and inspect a preset before inserting a draft or replacing the document. Click to see the full-size dialog.*
 
-Choose **Presets** to browse 44 LÖVE templates. Search by name, category,
+Choose **Presets** to browse 45 LÖVE templates. Search by name, category,
 or control. Try **Wave**, **Outline**, **Hit Flash**, **Water Shimmer**,
 **Voronoi Energy**, **CRT Screen**, **Normal Map Light**, or the five **SDF**
 shapes. Inspect the GLSL before
@@ -93,6 +93,7 @@ shader:send("time", love.timer.getTime())
 | --- | --- | --- |
 | **Blur** | Softens in both directions | Radius is in screen pixels. It looks best up to about 8. |
 | **Directional Blur** | Blurs along Direction | For a wide blur, draw across to a Canvas, then draw that Canvas down. |
+| **Bloom** | Makes bright parts glow | Draw it twice and add the result. See [Bloom](#bloom). |
 | **CRT Screen** | Curve, scanlines and soft edges | Use it on a Canvas that fills the screen. Lines fade out when they are too thin to draw. |
 | **Light Rays** | Streaks from the bright parts | Origin is the point the light comes from. Raise Threshold to use only the brightest parts. |
 | **Four Colors** | Four colors by brightness | Change the four colors for your own handheld look. |
@@ -121,6 +122,61 @@ shader:send("paletteTexture", love.graphics.newImage("palettes.png"))
 
 Previews show a sample image until you choose one. See
 [Test runtime inputs](workspace.md#test-runtime-inputs).
+
+### Bloom
+
+**Bloom** works on the whole picture, so draw your game to a Canvas first. Then
+draw with the shader twice and add the result. The first draw keeps the bright
+parts and blurs across, and the second blurs down. Tell the shader which draw
+it is with `passDirection`:
+
+```lua
+local width, height = love.graphics.getDimensions()
+local scene = love.graphics.newCanvas(width, height)
+local across = love.graphics.newCanvas(width / 2, height / 2)
+local down = love.graphics.newCanvas(width / 2, height / 2)
+
+local function drawBloom()
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas(scene)
+  love.graphics.clear(0, 0, 0, 1)
+  drawGame()
+
+  love.graphics.reset()
+  love.graphics.setShader(shader)
+  shader:send("passDirection", { 1, 0 })
+  love.graphics.setCanvas(across)
+  love.graphics.draw(scene, 0, 0, 0, 0.5)
+  shader:send("passDirection", { 0, 1 })
+  love.graphics.setCanvas(down)
+  love.graphics.draw(across)
+  love.graphics.pop()
+
+  love.graphics.draw(scene)
+  love.graphics.setBlendMode("add")
+  love.graphics.draw(down, 0, 0, 0, 2)
+  love.graphics.setBlendMode("alpha")
+end
+```
+
+Call `drawBloom` from `love.draw`. `drawGame` is your own drawing code, and
+`shader` is the loaded shader. Create the Canvases once, and again when the
+window changes size. If your game uses stencils, set the first Canvas with
+`{ scene, stencil = true }`.
+
+| Input | What it does |
+| --- | --- |
+| **Threshold** | How bright a part must be to glow. Lower it for more glow. |
+| **Radius** | The blur in Canvas pixels. At half size, 8 is 16 pixels on screen. |
+| **Strength** | How strong the glow is. |
+
+Faint lines can show around thin shapes when Radius is much above 8. For a wider
+glow, use smaller Canvases instead: divide by 4, and draw with 0.25 and 4.
+
+The preview shows the first draw, with only the bright parts. To see the second
+one, set `passDirection` to `0, 1` in **Runtime inputs**. It does not show the
+finished glow yet.
 
 ## Built-in operations and extern inputs
 
