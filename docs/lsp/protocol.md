@@ -407,6 +407,9 @@ choice fields also expose `id`, `reasonId`, `rich` and `richReason`. Absent rich
 fallback. `preview.routes` carries section/line/choice
 indices, route kinds, targets and their ranges. These are authored possibilities,
 not reachability or observed execution. Semantic project diagnostics remain separate.
+`preview.defaultMock` contains formatted JSON with checked context and local
+fields, referenced fields, and unbound authored text arguments initialized to
+null. It is a template for editing; the server does not apply it automatically.
 An optional `mockContext` parameter contains **JSON text**, not a JSON object.
 Omitting it leaves `preview.mock` null. Valid input returns `preview.mock.conditions`
 with section/line/choice indices, kind (`branch`, `visibility`, `availability`), a

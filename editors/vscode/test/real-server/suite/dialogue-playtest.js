@@ -41,6 +41,12 @@ async function verifyDialoguePlaytest(mainPath) {
       const details = await evaluate('({status:document.getElementById("session-status")?.textContent,text:document.body.textContent.slice(0,900)})');
       throw new Error(error.message + ": " + JSON.stringify(details));
     });
+    assert.deepEqual(await evaluate('JSON.parse(document.getElementById("mock").value)'), { context: { name: "", open: false }, locals: { visits: 0 }, args: {} });
+    await wait('(() => { const layer = document.querySelector("#mock").previousElementSibling; return layer.textContent === document.getElementById("mock").value && ["key", "string", "number", "keyword"].every(kind => layer.querySelector(".mock-json-" + kind)); })()', "highlighted setup JSON");
+    await set("mock", '{"context":{"name":"Edited","open":true},"locals":{"visits":1}}');
+    await click("#format-mock");
+    assert.equal(await evaluate('document.getElementById("mock").value'), JSON.stringify({ context: { name: "Edited", open: true }, locals: { visits: 1 } }, null, 2));
+    await click("#reset-mock");
     await capture("dialogue-playtest-setup.png");
     await set("mock",'{"context":{"name":"Ada","open":true},"locals":{"visits":0},"args":{}}');
     await set("locale","fr");
@@ -61,6 +67,7 @@ async function verifyDialoguePlaytest(mainPath) {
     assert(await evaluate('document.querySelector("#choices button span").style.fontFamily.includes("TuaPlaytestFont0")'));
     assert(await evaluate('document.querySelector("#choices button").disabled'));
     await click('.tabs [data-pane="live"]');
+    await wait('document.querySelector("#context").previousElementSibling.querySelector(".mock-json-string") && document.querySelector("#locals").previousElementSibling.querySelector(".mock-json-number")', "highlighted live records");
     await set("locals",'{"visits":1}');
     await click("#apply-locals");
     await wait('!document.querySelector("#choices button").disabled',"choice enabled by live locals");
@@ -99,6 +106,29 @@ async function verifyDialoguePlaytest(mainPath) {
       try { return await evaluateReader(expression); } catch { return false; }
     }, label, 15000);
     await waitReader('!!document.getElementById("reader-locale")', "reader locale selector");
+    const template = { context: { name: null, open: null }, locals: { visits: null }, args: {} };
+    assert.deepEqual(await evaluateReader('JSON.parse(document.getElementById("mock-context").value)'), template);
+    await evaluateReader('document.querySelector(".mock-controls").open = true');
+    await waitReader('(() => { const field = document.getElementById("mock-context"), layer = field.previousElementSibling; return layer.textContent === field.value && layer.querySelector(".mock-json-key")?.textContent === JSON.stringify("context") && layer.querySelector(".mock-json-keyword")?.textContent === "null"; })()', "highlighted preview template");
+    const draft = JSON.stringify({ context: { name: "<img src=x>", open: false, visits: 12 }, locals: {}, args: {} }, null, 2);
+    await evaluateReader(`(() => { const field = document.getElementById("mock-context"); field.value = ${JSON.stringify(draft)}; field.dispatchEvent(new Event("input", {bubbles:true})); })()`);
+    await waitReader('(() => { const layer = document.getElementById("mock-context").previousElementSibling; return layer.querySelector(".mock-json-string")?.textContent.includes("<img src=x>") && layer.querySelector(".mock-json-number")?.textContent === "12" && layer.querySelector(".mock-json-keyword")?.textContent === "false" && !layer.querySelector("img"); })()', "literal text and token highlighting during typing");
+    assert(await evaluateReader('(() => { const layer = document.getElementById("mock-context").previousElementSibling; return new Set(["key", "string", "number", "keyword"].map(kind => getComputedStyle(layer.querySelector(".mock-json-" + kind)).color)).size >= 3; })()'));
+    const longDraft = JSON.stringify({ context: Object.fromEntries(Array.from({ length: 35 }, (_, index) => ["item" + index, "a".repeat(150)])) }, null, 2);
+    await evaluateReader(`(() => { const field = document.getElementById("mock-context"); field.value = ${JSON.stringify(longDraft)}; field.dispatchEvent(new Event("input", {bubbles:true})); })()`);
+    await waitReader('document.getElementById("mock-context").previousElementSibling.textContent === document.getElementById("mock-context").value', "long JSON highlighted");
+    await evaluateReader('(() => { const field = document.getElementById("mock-context"); field.scrollTop = field.scrollHeight; field.scrollLeft = field.scrollWidth; })()');
+    await waitReader('(() => { const field = document.getElementById("mock-context"), layer = field.previousElementSibling; return field.scrollTop > 0 && field.scrollLeft > 0 && Math.abs(field.scrollTop - layer.scrollTop) <= 1 && Math.abs(field.scrollLeft - layer.scrollLeft) <= 1; })()', "highlight scroll remains aligned");
+    await evaluateReader('document.getElementById("reset-mock").click()');
+    await evaluateReader(`document.getElementById("mock-context").value = '{"context":{"name":"Edited","open":true},"locals":{"visits":1}}'; document.getElementById("format-mock").click()`);
+    assert.equal(await evaluateReader('document.getElementById("mock-context").value'), JSON.stringify({ context: { name: "Edited", open: true }, locals: { visits: 1 } }, null, 2));
+    await evaluateReader('document.getElementById("reset-mock").click()');
+    assert.deepEqual(await evaluateReader('JSON.parse(document.getElementById("mock-context").value)'), template);
+    await evaluateReader(`document.getElementById("mock-context").value = '{"context":{"name":"Ada","open":true},"locals":{"visits":1}}'; document.getElementById("apply-mock").click()`);
+    await waitReader('document.getElementById("mock-status").textContent === "Applied mock context" && document.querySelector(".mock-controls").open', "mock editor stays open after applying");
+    await evaluateReader('document.getElementById("clear-mock").click()');
+    await waitReader('document.getElementById("mock-status").textContent.includes("authored view")', "mock evaluation cleared");
+    await evaluateReader('document.querySelector(".mock-controls").open = false');
     await evaluateReader(`document.querySelector('.section-list [data-select-section="1"]').click()`);
     await evaluateReader('(() => { const select = document.getElementById("reader-locale"); select.value="fr"; select.dispatchEvent(new Event("change")); })()');
     await waitReader('document.querySelector(\'[data-section="1"] .speech .localized-value\')?.textContent.includes("Bonjour") && !document.querySelector(\'[data-section="1"]\').hidden', "localized reader line and retained section");
@@ -110,6 +140,22 @@ async function verifyDialoguePlaytest(mainPath) {
     assert(await evaluateReader(`document.querySelector('[data-section="1"] .route-details[open]').textContent.includes('Visit once first.')`));
     await evaluateReader(`document.querySelector('[data-section="1"] .route-details summary').click()`);
     await capture("dialogue-reader-localized.png");
+    await evaluateReader('document.getElementById("reset-mock").click(); document.querySelector(".mock-controls").open = true');
+    await evaluateReader("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await capture("dialogue-preview-mock-template.png");
+    const workbench = vscode.workspace.getConfiguration("workbench");
+    const previousTheme = workbench.inspect("colorTheme").workspaceValue;
+    try {
+      await workbench.update("colorTheme", "Light Modern", vscode.ConfigurationTarget.Workspace);
+      await waitReader('document.body.classList.contains("vscode-light") && document.querySelector(".mock-json-key")', "light highlighted JSON");
+      await capture("dialogue-preview-mock-light.png");
+      await workbench.update("colorTheme", "Default High Contrast", vscode.ConfigurationTarget.Workspace);
+      await waitReader('document.body.classList.contains("vscode-high-contrast") && document.querySelector(".mock-json-key")', "high contrast highlighted JSON");
+      await capture("dialogue-preview-mock-high-contrast.png");
+    } finally {
+      await workbench.update("colorTheme", previousTheme, vscode.ConfigurationTarget.Workspace);
+    }
+    await evaluateReader('document.querySelector(".mock-controls").open = false');
     await evaluateReader('(() => { const select = document.getElementById("reader-locale"); select.value=""; select.dispatchEvent(new Event("change")); })()');
     await waitReader('document.querySelector(\'[data-section="1"] .speech\')?.textContent.includes("Hello") && !document.querySelector(\'[data-section="1"] .speech .localized-value\')', "authored reader fallback");
   } finally { reader.browser.dispose(); }

@@ -217,41 +217,6 @@ fn import_key(module: &str) -> String {
     format!("__mock_import:{module}")
 }
 
-fn default_mock(fields: &[LuauDialogueField]) -> Value {
-    let mut root = json!({"context":{},"locals":{},"args":{}});
-    for field in fields {
-        if field.optional {
-            continue;
-        }
-        let parts = field.path.split('.').collect::<Vec<_>>();
-        if parts.len() < 2 {
-            continue;
-        }
-        let mut current = &mut root;
-        for key in &parts[..parts.len() - 1] {
-            if !current.is_object() {
-                break;
-            }
-            current = current
-                .as_object_mut()
-                .unwrap()
-                .entry(*key)
-                .or_insert_with(|| json!({}));
-        }
-        if let Some(record) = current.as_object_mut() {
-            let value = match field.type_label.as_str() {
-                "string" => json!(""),
-                "number" => json!(0),
-                "boolean" => json!(false),
-                _ if !field.scalar => json!({}),
-                _ => Value::Null,
-            };
-            record.entry(parts[parts.len() - 1]).or_insert(value);
-        }
-    }
-    root
-}
-
 fn validate_fields(facts: &Value, fields: &[LuauDialogueField], root: &str) -> Result<(), String> {
     for field in fields
         .iter()
@@ -648,8 +613,7 @@ impl PlaytestPlan {
                 .collect(),
             locales,
             default_locale: catalog.default_locale,
-            default_mock: serde_json::to_string_pretty(&default_mock(&fields))
-                .map_err(|error| error.to_string())?,
+            default_mock: super::mock::default_mock(root_document, &fields, true),
             has_context: context_module.is_some(),
             warnings: warnings.into_iter().collect(),
             fonts: fonts

@@ -1,9 +1,11 @@
 //! Bounded, explicit JSON facts for static condition previews. Never executes Lua.
-use super::{Condition, ConditionKind, DialogueLiteral};
+use super::{Condition, ConditionKind, DialogueLiteral, DialogueSource, DialogueText};
+use crate::analysis::luau_dialogue_contracts::LuauDialogueField;
 use crate::SourceSpan;
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Input is an object with optional `context`, `locals` and scalar `args` record roots. Missing
+/// Input is an object with optional `context`, `locals` and scalar-or-null `args` record roots. Missing
 /// fields and JSON null represent nil. Arrays and executable values are excluded.
 /// This does not validate facts against an imported game's context type.
 #[derive(Clone, Debug)]
@@ -24,6 +26,148 @@ enum Operand<'a> {
     Number(f64),
     String(&'a str),
     Record,
+}
+
+/// Generate an editable template from checked contracts and authored references.
+/// Static preview uses nil placeholders; Playtest must retain valid neutral
+/// primitive defaults for required contract fields.
+pub fn default_mock(
+    document: &DialogueSource,
+    fields: &[LuauDialogueField],
+    playtest: bool,
+) -> String {
+    fn condition_paths(condition: &Condition, paths: &mut BTreeMap<String, Value>) {
+        match &condition.kind {
+            ConditionKind::Path(path) => {
+                paths.entry(path.clone()).or_insert(Value::Null);
+            }
+            ConditionKind::Not(value) => condition_paths(value, paths),
+            ConditionKind::Binary(_, left, right) => {
+                condition_paths(left, paths);
+                condition_paths(right, paths);
+            }
+            _ => {}
+        }
+    }
+    fn text_args(
+        text: &DialogueText,
+        document: &DialogueSource,
+        paths: &mut BTreeMap<String, Value>,
+    ) {
+        for name in crate::i18n::dialogue_placeholders(&text.value).unwrap_or_default() {
+            if !document
+                .bindings
+                .iter()
+                .any(|binding| binding.name.value == name)
+            {
+                paths.entry(format!("args.{name}")).or_insert(Value::Null);
+            }
+        }
+    }
+    let mut paths = BTreeMap::new();
+    for field in fields {
+        let value = if !field.scalar {
+            if playtest && field.optional {
+                Value::Null
+            } else {
+                json!({})
+            }
+        } else if playtest && !field.optional {
+            match field.type_label.as_str() {
+                "string" => json!(""),
+                "number" => json!(0),
+                "boolean" => json!(false),
+                _ => Value::Null,
+            }
+        } else {
+            Value::Null
+        };
+        paths.insert(field.path.clone(), value);
+    }
+    for binding in &document.bindings {
+        paths
+            .entry(binding.path.value.clone())
+            .or_insert(Value::Null);
+    }
+    for section in &document.sections {
+        if let Some(branch) = &section.branch {
+            condition_paths(&branch.condition, &mut paths);
+        }
+        for line in &section.lines {
+            text_args(&line.text, document, &mut paths);
+            for choice in &line.choices {
+                text_args(&choice.text, document, &mut paths);
+                if let Some(reason) = &choice.reason {
+                    text_args(reason, document, &mut paths);
+                }
+                for condition in [&choice.visible, &choice.enabled].into_iter().flatten() {
+                    condition_paths(condition, &mut paths);
+                }
+            }
+        }
+    }
+    let mut root = json!({"context": {}, "locals": {}, "args": {}});
+    let optional_records = fields
+        .iter()
+        .filter(|field| field.optional && !field.scalar)
+        .map(|field| field.path.as_str())
+        .collect::<BTreeSet<_>>();
+    'paths: for (path, value) in paths {
+        if playtest
+            && value.is_null()
+            && path
+                .match_indices('.')
+                .any(|(at, _)| optional_records.contains(&path[..at]))
+        {
+            continue;
+        }
+        let Some((prefix, name)) = path.rsplit_once('.') else {
+            continue;
+        };
+        if !matches!(
+            prefix.split('.').next(),
+            Some("context" | "locals" | "args")
+        ) {
+            continue;
+        }
+        let mut current = &mut root;
+        for key in prefix.split('.') {
+            if current.is_null() {
+                *current = json!({});
+            }
+            let Some(record) = current.as_object_mut() else {
+                continue 'paths;
+            };
+            current = record.entry(key).or_insert_with(|| json!({}));
+        }
+        if let Some(record) = current.as_object_mut() {
+            record.entry(name).or_insert(value);
+        }
+    }
+    // A checked contract may be larger than the mock input's own limits.
+    // Keep the same bounded input format as user-authored mock JSON.
+    #[derive(serde::Serialize)]
+    struct Template<'a> {
+        context: &'a Value,
+        locals: &'a Value,
+        args: &'a Value,
+    }
+    let template = Template {
+        context: &root["context"],
+        locals: &root["locals"],
+        args: &root["args"],
+    };
+    let formatted = serde_json::to_string_pretty(&template).expect("JSON template");
+    if DialogueMockContext::parse(&formatted).is_ok() {
+        formatted
+    } else {
+        let compact = serde_json::to_string(&template).expect("JSON template");
+        if DialogueMockContext::parse(&compact).is_ok() {
+            compact
+        } else {
+            "{\n  \"context\": {},\n  \"locals\": {},\n  \"args\": {}\n}".into()
+        }
+    }
 }
 
 impl DialogueMockContext {
@@ -48,11 +192,14 @@ impl DialogueMockContext {
             .and_then(Value::as_object)
             .is_some_and(|args| {
                 args.values().any(|value| {
-                    !matches!(value, Value::String(_) | Value::Number(_) | Value::Bool(_))
+                    !matches!(
+                        value,
+                        Value::String(_) | Value::Number(_) | Value::Bool(_) | Value::Null
+                    )
                 })
             })
         {
-            return Err("mock args must contain finite scalar values".into());
+            return Err("mock args must contain finite scalar values or null".into());
         }
         let mut pending = vec![(&facts, 0)];
         let mut count = 0;

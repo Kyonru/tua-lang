@@ -1,5 +1,6 @@
 "use strict";
 
+const { installMockJsonEditor, MOCK_JSON_STYLES } = require("./mock-json");
 const { webviewDocument, escapeHtml, jsonForHtml } = require("../shared/webview");
 
 function playtestHtml(webview, title, resources = []) {
@@ -44,15 +45,15 @@ function playtestHtml(webview, title, resources = []) {
           <div class="section-bar"><h2>Session setup</h2></div>
           <p class="muted">Choose where to start and supply the state for this independent session.</p>
           <div class="fields"><label>Entry <select id="entry"></select></label><label>Locale <div class="input-action"><input id="locale" list="locales" maxlength="128"><datalist id="locales"></datalist><button id="apply-locale" data-step disabled>Apply</button></div></label></div>
-          <div class="section-bar field-heading"><label for="mock">Starting context, locals and arguments</label><button id="reset-mock" class="subtle">Reset defaults</button></div>
-          <textarea id="mock" maxlength="65536" spellcheck="false" rows="10"></textarea>
-          <p class="muted">Starting values use neutral defaults from the checked contract. Edit these to match the scene you want to test.</p>
+          <div class="section-bar field-heading"><label for="mock">Starting context, locals and arguments</label><div class="actions"><button id="format-mock" class="subtle">Format JSON</button><button id="reset-mock" class="subtle">Reset defaults</button></div></div>
+          <textarea id="mock" maxlength="65536" spellcheck="false" rows="10" aria-describedby="mock-json-error"></textarea><p id="mock-json-error" class="error" role="status"></p>
+          <p class="muted">Required fields use neutral typed values. Null means nil. Replace the values to match the scene you want to test.</p>
           <div id="warnings" class="muted"></div>
         </section>
         <section class="pane configuration" id="pane-live" hidden>
           <div id="live"><div class="section-bar"><h2>Live mock state</h2></div><p class="muted">Edit the current session's values to exercise conditions and bindings.</p>
-            <div class="record"><label for="context">Context</label><textarea id="context" rows="7" spellcheck="false"></textarea><button id="apply-context" data-step>Apply context</button></div>
-            <div class="record"><label for="locals">Locals</label><textarea id="locals" rows="7" spellcheck="false"></textarea><button id="apply-locals" data-step>Apply locals</button></div>
+            <div class="record"><div class="section-bar field-heading"><label for="context">Context</label><button id="format-context" class="subtle">Format JSON</button></div><textarea id="context" rows="7" spellcheck="false" aria-describedby="context-json-error"></textarea><p id="context-json-error" class="error json-error" role="status"></p><button id="apply-context" data-step>Apply context</button></div>
+            <div class="record"><div class="section-bar field-heading"><label for="locals">Locals</label><button id="format-locals" class="subtle">Format JSON</button></div><textarea id="locals" rows="7" spellcheck="false" aria-describedby="locals-json-error"></textarea><p id="locals-json-error" class="error json-error" role="status"></p><button id="apply-locals" data-step>Apply locals</button></div>
           </div>
         </section>
         <section class="pane configuration" id="pane-effects" hidden><div class="section-bar"><h2>Simulated effects</h2><span id="event-count" class="meta"></span></div><p class="muted">Events and action outcomes appear in delivery order.</p><div id="effects"><p class="muted">No effects yet.</p></div></section>
@@ -149,7 +150,9 @@ function playtestHtml(webview, title, resources = []) {
       .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
       .input-action { display: flex; align-items: center; gap: 6px; }
       .input-action input { width: 100%; }
-      .field-heading { margin-top: 8px; }
+      .field-heading { margin-top: 8px; flex-wrap: wrap; }
+      #mock-json-error:empty, .json-error:empty { display: none; }
+      textarea[aria-invalid=true] { border-color: var(--vscode-errorForeground); }
       #live { display: grid; gap: 14px; }
       .record { display: grid; gap: 8px; }
       .record button { justify-self: start; }
@@ -166,12 +169,12 @@ function playtestHtml(webview, title, resources = []) {
       .error { color: var(--vscode-errorForeground); white-space: pre-wrap; overflow-wrap: anywhere; }
       @media (min-width: 850px) { .conversation { grid-template-columns: minmax(0, 1fr) minmax(240px, .62fr); gap: 28px; } .transcript { border-top: 0; border-inline-start: 1px solid var(--rule); padding: 0 0 0 24px; } }
       @media (max-width: 420px) { .header { padding: 12px 14px; } .session-bar, .tabs { padding-inline: 14px; } .tabs { gap: 14px; } .workspace { padding: 16px 14px; } .fields { grid-template-columns: 1fr; } #line { padding: 16px; } }
-    `,
-    script: `(${initializePlaytest.toString()})(vscode, ${jsonForHtml(fonts)});`,
+    ` + MOCK_JSON_STYLES,
+    script: `(${initializePlaytest.toString()})(vscode, ${jsonForHtml(fonts)}, ${installMockJsonEditor.toString()});`,
   });
 }
 
-function initializePlaytest(vscode, fonts) {
+function initializePlaytest(vscode, fonts, installJsonEditor) {
   const $ = id => document.getElementById(id);
   const list = value => Array.isArray(value) ? value : [];
   const el = (tag, text, className) => {
@@ -208,6 +211,8 @@ function initializePlaytest(vscode, fonts) {
     if (cursor < bytes.length) fragments.push(document.createTextNode(decoder.decode(bytes.subarray(cursor))));
     element.replaceChildren(...fragments);
   }
+  const mockEditor = installJsonEditor($("mock"), $("format-mock"), $("mock-json-error"));
+  const recordEditors = Object.fromEntries(["context", "locals"].map(kind => [kind, installJsonEditor($(kind), $("format-" + kind), $(kind + "-json-error"))]));
   let busy = true;
   let stale = false;
   let current;
@@ -254,6 +259,7 @@ function initializePlaytest(vscode, fonts) {
     $("advance").hidden = state !== "awaiting_advance";
     $("reveal").hidden = state !== "awaiting_advance";
     $("reset-mock").disabled = busy || !description;
+    $("format-mock").disabled = busy || !description;
     $("advance").disabled = !live || suspended || state !== "awaiting_advance";
     $("reveal").disabled = !live || suspended || state !== "awaiting_advance";
     $("tick").disabled = !live || suspended || !["awaiting_advance","waiting"].includes(state);
@@ -271,6 +277,7 @@ function initializePlaytest(vscode, fonts) {
     $("source").disabled = busy || stale;
   }
   function configure(next) {
+    const pristine = !described || ($("mock").value === description?.defaultMock && next.defaultMock !== description?.defaultMock);
     description = next;
     const old = $("entry").value;
     $("entry").replaceChildren(...description.entries.map(entry => {
@@ -280,8 +287,8 @@ function initializePlaytest(vscode, fonts) {
     }));
     if (description.entries.includes(old)) $("entry").value = old;
     $("locales").replaceChildren(...description.locales.map(locale => { const option = el("option"); option.value = locale; return option; }));
+    if (pristine) mockEditor.reset(description.defaultMock);
     if (!described) {
-      $("mock").value = description.defaultMock;
       $("locale").value = description.defaultLocale;
       described = true;
     }
@@ -356,8 +363,8 @@ function initializePlaytest(vscode, fonts) {
         }
         return [el("h3", label), details];
       }));
-    $("context").value = JSON.stringify(current.context,null,2);
-    $("locals").value = JSON.stringify(current.locals,null,2);
+    recordEditors.context.reset(JSON.stringify(current.context,null,2));
+    recordEditors.locals.reset(JSON.stringify(current.locals,null,2));
     $("locale").value = snapshot.locale || $("locale").value;
     const history = list(current.transcript?.entries);
     $("history-empty").hidden = history.length > 0;
@@ -392,6 +399,7 @@ function initializePlaytest(vscode, fonts) {
   }
   function start() {
     if (busy || !description) return;
+    if (!mockEditor.format()) return;
     busy = true;
     stale = false;
     requestedEntry = $("entry").value;
@@ -401,12 +409,13 @@ function initializePlaytest(vscode, fonts) {
     vscode.postMessage({command:"start",entry:$("entry").value,locale:$("locale").value,mock:$("mock").value});
   }
   function applyRecord(kind) {
+    if (!recordEditors[kind].format()) return;
     try {
       const value = JSON.parse($(kind).value);
       step({kind,value});
     } catch (error) { status(error.message); }
   }
-  $("reset-mock").addEventListener("click",()=>{if(description)$("mock").value=description.defaultMock});
+  $("reset-mock").addEventListener("click",()=>{if(description)mockEditor.reset(description.defaultMock)});
   $("reload").addEventListener("click",()=>{busy=true;controls();vscode.postMessage({command:"reload"})});
   $("start").addEventListener("click",start);
   $("advance").addEventListener("click",()=>step({kind:"advance"}));
@@ -437,7 +446,7 @@ function initializePlaytest(vscode, fonts) {
       if (message.initial) {
         $("entry").value = message.initial.entry;
         if (message.initial.locale) $("locale").value = message.initial.locale;
-        if (typeof message.initial.mock === "string") $("mock").value = message.initial.mock;
+        if (typeof message.initial.mock === "string") mockEditor.reset(message.initial.mock);
       }
       $("state").textContent="Ready";
       for(const id of ["line","wait","choices","action","voice","fault","source"]) $(id).hidden=true;

@@ -885,8 +885,11 @@ files and decoding failures show a fallback instead of a broken image. Character
 without portraits have a badge with their initials. Use **Reload** after changing an image
 if the editor has not yet received its filesystem event.
 
-Expand **Test conditions**, enter explicit JSON in **Mock context**, then choose
-**Apply mock context**. The panel distinguishes applied data from unapplied drafts:
+Expand **Test conditions** to see structured JSON prefilled with known context,
+local and unbound text argument fields. Fields start at `null` (nil). Edit
+the values, then choose **Apply mock context**. The editor highlights JSON keys, strings, numbers and keywords, and formats valid JSON
+when you leave the field or choose **Format JSON**. **Reset template** restores
+the latest source-derived structure. The panel distinguishes applied data from unapplied drafts:
 
 ```json
 {
@@ -918,7 +921,8 @@ source, while hidden previews defer work until revealed. **Use authored view** s
 and keeps the draft available. Closing the preview or switching to another dialogue
 clears both draft and applied input; they are not saved to project files or settings.
 
-Input accepts `context` and `locals` record roots and optional scalar `args`, with
+Input accepts `context` and `locals` record roots and optional scalar or null
+`args`, with
 no arrays. Limits are
 64 KiB of JSON, 4,096 values, 32 nesting levels and finite numbers within ±2⁵³.
 At most 4,096 conditions are tested per request, with a notice if truncated.
@@ -937,8 +941,9 @@ Open a `.tdialogue` script and choose **Tua: Playtest Dialogue** from its toolba
 or the Command Palette. **Playtest** in the dialogue preview starts at the
 selected section using the preview locale and applied mock context, or the
 playtest defaults. In **Setup**, choose a different starting section and locale,
-review the mock JSON, then
-select **Start session**. The Conversation tab opens with the active line and
+review the prefilled mock JSON, then select **Start session**. Required
+primitive fields have neutral typed values; optional fields can remain null.
+**Format JSON** tidies the input and **Reset defaults** restores the template. The Conversation tab opens with the active line and
 transcript. Use **Live state** to edit context and locals, and **Effects** to
 inspect simulated host events and actions. Restart is always available in the
 header.
@@ -980,7 +985,7 @@ the playtest uses the authored text and the player's normal binding behavior.
 The source links beside the active line
 and transcript open the corresponding authored locations.
 
-Mock JSON accepts record-shaped context and locals and scalar arguments, up to
+Mock JSON accepts record-shaped context and locals and scalar or null arguments, up to
 64 KiB. Starting field values are neutral placeholders inferred from supported
 types. Supply meaningful game-specific values yourself. The session uses the
 actual player with isolated mock contracts, with a maximum of 256 steps.

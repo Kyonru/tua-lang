@@ -1,6 +1,7 @@
 "use strict";
 
 const { dialogueGraph } = require("./graph");
+const { installMockJsonEditor, MOCK_JSON_STYLES } = require("./mock-json");
 const { graphAuthoringHtml } = require("./graph-authoring");
 const { installReader } = require("./reader");
 const { richTextHtml, portraitHtml } = require("./media");
@@ -182,7 +183,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
     mediaSources: "data:",
-    styles: graph.styles + STYLES + fonts.css + `.authoring-problems{min-width:0;font-size:12px}.authoring-problems>summary{padding:5px 8px;color:var(--dialogue-text);font-weight:550;cursor:pointer}.authoring-problems[open]{flex-basis:100%}.authoring-problems ul{max-height:180px;overflow:auto;margin:4px 0;padding:0 10px;list-style:none}.authoring-problems li+li{border-top:1px solid var(--dialogue-rule)}.authoring-problems .source{display:block;white-space:normal;overflow-wrap:anywhere;text-align:left;width:100%;padding:7px 4px}.authoring-problems .error .source{color:var(--vscode-errorForeground)}.authoring-problems #dialogue-open-problems{margin:4px 10px 8px}`,
+    styles: graph.styles + STYLES + MOCK_JSON_STYLES + fonts.css + `.authoring-problems{min-width:0;font-size:12px}.authoring-problems>summary{padding:5px 8px;color:var(--dialogue-text);font-weight:550;cursor:pointer}.authoring-problems[open]{flex-basis:100%}.authoring-problems ul{max-height:180px;overflow:auto;margin:4px 0;padding:0 10px;list-style:none}.authoring-problems li+li{border-top:1px solid var(--dialogue-rule)}.authoring-problems .source{display:block;white-space:normal;overflow-wrap:anywhere;text-align:left;width:100%;padding:7px 4px}.authoring-problems .error .source{color:var(--vscode-errorForeground)}.authoring-problems #dialogue-open-problems{margin:4px 10px 8px}`,
     fontSources: fonts.css ? webview.cspSource : "",
     body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button>${preview?.typography ? `<button type="button" id="dialogue-fonts" title="${escapeHtml(preview.typography.base || "Inherited editor font")}">Fonts…</button>` : ""}<button type="button" id="playtest" ${shown.length && !message ? "" : "disabled"}>Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>
       <div class="workspace-controls">
@@ -191,8 +192,8 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       ${preview?.localization?.locales?.length ? `<label class="reader-locale">Locale <select id="reader-locale"><option value="" ${!preview.localization.locale ? "selected" : ""}>Authored text</option>${preview.localization.locales.map(locale => `<option value="${escapeHtml(locale)}" ${preview.localization.locale === locale ? "selected" : ""}>${escapeHtml(locale)}</option>`).join("")}</select></label>` : ""}
       ${problems}
       <details class="mock-controls" ${mock.error ? "open" : ""}><summary>Test conditions <span id="mock-status" class="meta">${preview?.mock ? "Applied mock context" : "Authored view"}</span></summary>
-      <label for="mock-context">Mock context (JSON)</label><textarea id="mock-context" maxlength="65536" spellcheck="false" aria-describedby="mock-help">${escapeHtml(mock.draft ?? DEFAULT_MOCK)}</textarea>
-      <p id="mock-help" class="meta">Use context and locals objects, plus optional scalar args. Missing fields and null mean nil. Changes apply only when you choose Apply mock context. Input stays in memory and clears when this preview closes.</p>
+      <div class="mock-editor-heading"><label for="mock-context">Mock context (JSON)</label><div class="mock-editor-actions"><button id="format-mock" type="button">Format JSON</button><button id="reset-mock" type="button">Reset template</button></div></div><textarea id="mock-context" maxlength="65536" spellcheck="false" rows="8" aria-describedby="mock-help mock-json-error">${escapeHtml(mock.draft ?? preview?.defaultMock ?? DEFAULT_MOCK)}</textarea>
+      <p id="mock-json-error" class="error" role="status"></p><p id="mock-help" class="meta">Fill in the known fields to test a scene. Null means nil. JSON is formatted when you leave the editor. Choose Apply mock context to update the preview.</p>
       <div class="mock-actions"><button id="apply-mock" type="button">Apply mock context</button><button id="clear-mock" type="button">Use authored view</button></div>
       ${mock.error ? `<p class="error" role="alert">${escapeHtml(mock.error)}</p>` : ""}</details>
       <div class="meta preview-note"><details class="preview-help"><summary>Preview limits</summary><p>Emphasis and common named styles use preview styling; other marks are annotated. Portraits show authored local images. Literal catalog text and fallback locales are shown. Plurals show the other form; use Playtest for runtime plural selection. Game shaders and animated effects are not run. Numeric spelling may differ from Lua. Conditions are tested independently against applied JSON; following a branch does not update context.</p></details></div>
@@ -208,7 +209,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
         </aside>
       </div>` : `<div class="reader-layout empty-layout"><main id="conversation-reader">${readerContent}</main></div>`}`,
     script: `${graph.script}
-      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)}, ${jsonForHtml(options.initialSection || "")});
+      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)}, ${jsonForHtml(options.initialSection || "")}, ${jsonForHtml(preview?.defaultMock ?? DEFAULT_MOCK)});
       document.querySelectorAll("[data-character-color]").forEach(element => {
         element.style.setProperty("--speaker-accent", element.dataset.characterColor);
       });
@@ -232,7 +233,12 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       });
       const input = document.getElementById("mock-context");
       input.addEventListener("input", () => vscode.postMessage({command:"mockDraft", uri, text:input.value}));
-      document.getElementById("apply-mock").addEventListener("click", () => vscode.postMessage({command:"applyMock", uri, text:input.value}));
+      const mockEditor = (${installMockJsonEditor.toString()})(input, document.getElementById("format-mock"), document.getElementById("mock-json-error"));
+      document.getElementById("reset-mock").addEventListener("click", () => mockEditor.reset(${jsonForHtml(preview?.defaultMock ?? DEFAULT_MOCK)}));
+      document.getElementById("apply-mock").addEventListener("click", () => {
+        mockEditor.format();
+        vscode.postMessage({command:"applyMock", uri, text:input.value});
+      });
       document.getElementById("clear-mock").addEventListener("click", () => vscode.postMessage({command:"clearMock", uri}));
       document.getElementById("reader-locale")?.addEventListener("change", event => vscode.postMessage({command:"locale",uri,locale:event.target.value}));
       document.getElementById("dialogue-fonts")?.addEventListener("click", () => vscode.postMessage({command:"dialogueFonts",uri}));

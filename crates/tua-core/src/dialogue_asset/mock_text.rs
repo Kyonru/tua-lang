@@ -28,7 +28,9 @@ impl DialogueMockTextArguments {
         // Explicit args were validated by DialogueMockContext::parse.
         if let Some(args) = facts.lookup("args").ok().and_then(Value::as_object) {
             for (name, value) in args {
-                let formatted = scalar(value).expect("validated scalar mock arg");
+                let Some(formatted) = scalar(value) else {
+                    continue;
+                };
                 bytes += formatted.len();
                 if bytes > MAX_BYTES {
                     let at = document

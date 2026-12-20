@@ -45,7 +45,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let projectEntriesAvailable = false;
   let watcher;
   let sourceDeleted = false;
-  let mockDraft = DEFAULT_MOCK;
+  let mockDraft;
+  let mockDefaults = DEFAULT_MOCK;
   let appliedMock;
   let selectedLocale;
   let graphLayout = [];
@@ -557,6 +558,9 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       renderedDocumentIdRange = response.preview.documentIdRange;
       projectEntriesAvailable = !!response.preview.documentId && Array.isArray(response.preview.projectEntries);
       onPreview?.(requestedDocument, response);
+      const nextDefaults = typeof response.preview.defaultMock === "string" ? response.preview.defaultMock : DEFAULT_MOCK;
+      if (mockDraft === undefined || mockDraft === mockDefaults) mockDraft = nextDefaults;
+      mockDefaults = nextDefaults;
       const unsupportedMock = params.mockContext !== undefined && !("mock" in response.preview);
       const unsupportedText = response.preview.mock && !("text" in response.preview.mock);
       const mockError = response.mockError || (unsupportedMock
@@ -592,7 +596,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     if (document?.uri.toString() !== active.uri.toString()) {
       cancelCastLibrary();
       renderedModel = undefined;
-      mockDraft = DEFAULT_MOCK;
+      mockDraft = undefined;
+      mockDefaults = DEFAULT_MOCK;
       appliedMock = undefined;
       selectedLocale = undefined;
       sourceDeleted = false;
@@ -728,7 +733,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         watcher = undefined;
         sourceDeleted = false;
         document = undefined;
-        mockDraft = DEFAULT_MOCK;
+        mockDraft = undefined;
+        mockDefaults = DEFAULT_MOCK;
         appliedMock = undefined;
         selectedLocale = undefined;
         markPending();

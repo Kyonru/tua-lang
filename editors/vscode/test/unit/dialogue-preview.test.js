@@ -148,6 +148,25 @@ test("mock input is explicit, remains a draft during refresh and can be cleared"
   f.panel().dispose();
 });
 
+test("source-derived mock template refreshes until the user edits the draft", async () => {
+  let defaultMock = JSON.stringify({ context: { coins: null }, locals: {}, args: {} }, null, 2);
+  const f = fixture(async document => ({
+    documentVersion: document.version,
+    preview: { ...preview, defaultMock },
+  }));
+  await f.show();
+  assert.match(f.panel().webview.html, /&quot;coins&quot;: null/);
+  defaultMock = JSON.stringify({ context: { coins: null, unlocked: null }, locals: {}, args: {} }, null, 2);
+  await f.panel().receive({ command: "reload" });
+  assert.match(f.panel().webview.html, /&quot;unlocked&quot;: null/);
+  const draft = '{"context":{"coins":12}}';
+  await f.panel().receive({ command: "mockDraft", uri: f.document.uri.toString(), text: draft });
+  defaultMock = JSON.stringify({ context: { coins: null, unlocked: null, score: null }, locals: {}, args: {} }, null, 2);
+  await f.panel().receive({ command: "reload" });
+  assert.match(f.panel().webview.html, /<textarea id="mock-context"[^>]*>\{&quot;context&quot;:\{&quot;coins&quot;:12\}\}<\/textarea>/);
+  f.panel().dispose();
+});
+
 test("clearing mock input discards an older in-flight result", async () => {
   let finish;
   const f = fixture(async (document, _method, params) => {

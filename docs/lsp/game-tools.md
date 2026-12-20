@@ -215,3 +215,5 @@ The [Dialogue Project](../dialogue/editor.md#explore-the-dialogue-project) view 
 file groups and their routes, supports search and opens shared typed contracts.
 [Playtest Dialogue](../dialogue/editor.md#playtest-the-conversation) runs the
 bundled player in an isolated session with mock inputs, actions and timed events.
+Preview and Playtest prefill editable JSON from the checked contract and authored
+references, with formatting and reset controls.

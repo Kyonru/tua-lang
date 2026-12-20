@@ -2,13 +2,17 @@
 
 // Serialized into the webview. This navigates compiler-authored sections only;
 // it never evaluates dialogue expressions or executes runtime effects.
-function installReader(uri, labels, appliedMock, hasMock, initialView = "flow", initialSection = "") {
+function installReader(uri, labels, appliedMock, hasMock, initialView = "flow", initialSection = "", defaultMock = "") {
   const input = document.getElementById("mock-context");
   const mockStatus = document.getElementById("mock-status");
+  const mockControls = input.closest(".mock-controls");
+  const savedMock = vscode.getState()?.dialogueMockEditor;
+  if (!mockControls.open && savedMock?.uri === uri) mockControls.open = savedMock.open;
+  mockControls.addEventListener("toggle", () => vscode.setState({ ...vscode.getState(), dialogueMockEditor: { uri, open: mockControls.open } }));
   const updateMockStatus = () => {
     mockStatus.textContent = appliedMock !== null && input.value !== appliedMock
       ? "Unapplied changes" : hasMock ? "Applied mock context" : "Authored view";
-    if (appliedMock === null && input.value.trim() !== '{\n  "context": {},\n  "locals": {},\n  "args": {}\n}') {
+    if (appliedMock === null && input.value.trim() !== defaultMock.trim()) {
       mockStatus.textContent = "Unapplied draft · authored view";
     }
   };

@@ -96,13 +96,20 @@ const STYLES = `
   .reader-locale { display: inline-flex; align-items: center; gap: 8px; font-size: .9em; font-weight: 600; }
   .reader-locale select { min-width: 100px; }
   .locale-note { display: block; font-size: .75em; color: var(--dialogue-muted); margin-top: 4px; }
-  .mock-controls[open] { flex-basis: 100%; }
+  .mock-controls[open] { flex-basis: 100%; max-height: 52vh; }
   .mock-controls > summary { font-size: .9em; font-weight: 600; padding: 5px 8px; }
   #mock-status {
     display: inline-block; margin-left: 7px; color: var(--dialogue-muted); font-weight: 400; font-size: .85em;
   }
   .mock-controls > label, .mock-controls > p, .mock-actions { margin: 8px 12px; }
-  .mock-controls label { display: block; font-size: .9em; }
+  .mock-controls label { display: block; font-size: .9em; font-weight: 600; }
+  .mock-editor-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 12px 4px; }
+  .mock-editor-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .mock-editor-actions button { padding: 4px 8px; font-size: 11px; }
+  .mock-controls .mock-json-editor { margin: 8px 12px; }
+  #mock-context { max-width: none; min-height: 130px; line-height: 1.6; tab-size: 2; }
+  #mock-json-error:empty { display: none; }
+  #mock-context[aria-invalid=true] { border-color: var(--vscode-errorForeground); }
   textarea {
     display: block; width: calc(100% - 24px); max-width: 75ch; min-height: 85px;
     margin: 8px 12px; padding: 10px; resize: vertical; color: var(--vscode-input-foreground);

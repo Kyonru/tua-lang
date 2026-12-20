@@ -289,7 +289,12 @@ fn dialogue_preview_mock_is_opt_in_and_invalid_input_clears_results() {
         json!({"jsonrpc":"2.0", "id":id, "method":"tua/dialoguePreview", "params":params})
     };
     server.send(request(2, None));
-    assert!(response_with_id(server.output(), 2)["result"]["preview"]["mock"].is_null());
+    let preview = &response_with_id(server.output(), 2)["result"]["preview"];
+    assert!(preview["mock"].is_null());
+    assert_eq!(
+        serde_json::from_str::<Value>(preview["defaultMock"].as_str().unwrap()).unwrap(),
+        json!({"context":{"coins":null},"locals":{},"args":{}})
+    );
     server.send(request(3, Some(json!(r#"{"context":{"coins":2}}"#))));
     let result = &response_with_id(server.output(), 3)["result"];
     assert_eq!(result["preview"]["mock"]["conditions"][0]["value"], true);
@@ -350,8 +355,13 @@ fn dialogue_preview_mock_text_refreshes_and_preserves_authored_source() {
         result["preview"]["mock"]["text"]["texts"][0]["value"],
         "Welcome <script>"
     );
-    server.send(request(4, "{}"));
+    server.send(request(4, r#"{"args":{"name":null}}"#));
     let result = &response_with_id(server.output(), 4)["result"];
+    assert!(result["mockError"].is_null());
+    assert_eq!(
+        serde_json::from_str::<Value>(result["preview"]["defaultMock"].as_str().unwrap()).unwrap(),
+        json!({"context":{},"locals":{},"args":{"name":null}})
+    );
     assert!(result["preview"]["mock"]["text"]["texts"][0]["value"].is_null());
     assert_eq!(
         result["preview"]["mock"]["text"]["texts"][0]["error"],
@@ -1535,6 +1545,10 @@ fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
     };
     server.send(read(20, "fr", None));
     let result = &response_with_id(server.output(), 20)["result"]["preview"];
+    assert_eq!(
+        serde_json::from_str::<Value>(result["defaultMock"].as_str().unwrap()).unwrap(),
+        json!({"context":{"name":null,"open":null},"locals":{"visits":null},"args":{}})
+    );
     let localized = &result["localization"]["fields"];
     assert_eq!(
         localized["play.hello"]["value"],
@@ -1603,6 +1617,15 @@ fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
             .as_bool()
             .unwrap_or(false),
         "{described}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(
+            described["result"]["description"]["defaultMock"]
+                .as_str()
+                .unwrap()
+        )
+        .unwrap(),
+        json!({"context":{"name":"","open":false},"locals":{"visits":0},"args":{}})
     );
     let revision = described["result"]["analysisRevision"].clone();
     let mock = r#"{"context":{"name":"Ada","open":true},"locals":{"visits":0},"args":{}}"#;

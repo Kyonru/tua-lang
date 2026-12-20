@@ -1466,7 +1466,9 @@ impl LspServer {
                     let has_actions = preview.document.actions.is_some() && preview.document.document_id.is_some();
                     let has_events = preview.document.events.is_some() && preview.document.document_id.is_some();
                     let preview_imports = preview.document.imports.iter().map(|import| json!({"alias":import.alias.value,"module":import.module.value})).collect::<Vec<_>>();
+                    let default_mock = tua_core::dialogue_asset::mock::default_mock(&preview.document, &facts.contracts.context_fields, false);
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
+                    output["defaultMock"] = json!(default_mock);
                     if let Some(typography) = typography {
                         output["typography"] = typography;
                     }
