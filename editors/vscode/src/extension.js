@@ -93,7 +93,7 @@ async function activate(context) {
   const runActivity = registerRunActivity();
   context.subscriptions.push(runActivity);
   context.subscriptions.push(registerRunConfigurations(context, runActivity.store));
-  const gameConsole = registerGameConsole(runActivity.store);
+  const gameConsole = registerGameConsole(runActivity.store, () => client);
   context.subscriptions.push(gameConsole);
   context.subscriptions.push(registerEditorAgentTools(runActivity.store, gameConsole.buffer));
   const runtimeInspector = registerRuntimeInspector(context, runActivity.store);

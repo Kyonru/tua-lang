@@ -9,7 +9,7 @@ const { ActivityStore } = require("../../src/workspace/activity-store");
 let state;
 const vscode = {
   Uri: { file: fsPath => ({ fsPath }) },
-  workspace: { getWorkspaceFolder: () => undefined },
+  workspace: { getWorkspaceFolder: () => undefined, getConfiguration: () => ({ get: (_key, fallback) => state.runtimeLevel || fallback }) },
   window: { showErrorMessage: message => state.errors.push(message) },
   debug: {
     onDidStartDebugSession: fn => { state.start = fn; return { dispose() {} }; },
@@ -90,6 +90,15 @@ test("debug players build once, retain source maps, and release their snapshot o
   state.end(client);
   assert(!fs.existsSync(result.outputDirectory));
   assert(activity.sessions.every(s => !s.active));
+});
+
+test("managed debugger launches inherit the runtime log preference and preserve explicit environment", async t => {
+  const { options } = fixture(t);
+  assert.equal(createLoveDebugConfiguration(options).env, undefined);
+  state.runtimeLevel = "debug";
+  assert.equal(createLoveDebugConfiguration(options).env.TUA_LOG_LEVEL, "debug");
+  const overridden = createLoveDebugConfiguration({ ...options, overrides: { env: { TUA_LOG_LEVEL: "warn", OTHER: "value" } } });
+  assert.deepEqual(overridden.env, { TUA_LOG_LEVEL: "warn", OTHER: "value" });
 });
 
 test("player stop is independent; group stop closes all remaining debugger sessions", async t => {

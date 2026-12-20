@@ -15,6 +15,7 @@ const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/s
 const { runtimeOutputLocation, captureSourceStamps, sourceStampFor } = require("../workspace/runtime-output-location");
 const { OutputLines } = require("../workspace/output-lines");
 const { parseStructuredLog } = require("../workspace/structured-log");
+const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
 const { formatError } = require("../shared/errors");
 const { ProfileCapture } = require("../profiler/capture");
 const { exportCpuProfile, showProfile } = require("../profiler/view");
@@ -504,7 +505,10 @@ class LoveProjectTerminal {
       return 1;
     }
     if (this.finished || this.stopped) return 1;
-    const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], { onStart: () => this.activity?.update(this.session, "running") });
+    const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], {
+      onStart: () => this.activity?.update(this.session, "running"),
+      env: { ...process.env, ...runtimeLogEnvironment(this.cwd) },
+    });
 
     if (!this.finished) {
       this.finish(loveCode);
@@ -512,7 +516,7 @@ class LoveProjectTerminal {
     return loveCode;
   }
 
-  runProcess(command, args, { onStart } = {}) {
+  runProcess(command, args, { onStart, env = process.env } = {}) {
     this.writeLine(`$ ${formatCommand(command, args)}`);
 
     return this.processCompletion = new Promise((resolve) => {
@@ -535,7 +539,7 @@ class LoveProjectTerminal {
       try {
         child = childProcess.spawn(command, args, {
           cwd: this.cwd,
-          env: process.env,
+          env,
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
           detached: process.platform !== "win32",

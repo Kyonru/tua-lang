@@ -26,15 +26,16 @@ session starts and when its first confirmed failure is reported.
 ### Find a message
 
 1. Choose a session, including an individual multiplayer instance, or **All sessions**.
-2. Filter by severity or scope, and enter text in **Search output**.
+2. Filter by severity or scope, and enter text in **Search messages or fields**.
 3. Select a row to inspect its full message. Click its source link to open the
    authored code when a location is available.
 
 The console retains recent raw records within per-session and global limits
 (up to 1,000 and 2,000 records respectively, with byte limits). **Collapse**
 groups consecutive duplicates, and **Follow** scrolls to new messages. Scroll
-back or select a message to pause following. Use the overflow menu to copy or
-export filtered output. **Clear** removes the selected session's retained
+back or select a message to pause following. Use the overflow menu to copy
+filtered output or export the filtered messages, selected session, or selected
+message. **Clear** removes the selected session's retained
 output. **Stop** targets the selected running session. Restart is available
 for managed Run and Dev configurations.
 
@@ -77,6 +78,13 @@ Log.error("asset failed", assetPath) -- logs; does not throw
 
 Levels are `trace`, `debug`, `info`, `warn`, and `error`. The default minimum is
 `info`; call `Log.setLevel("debug")` during development to see debug messages.
+Set **Tua › Console: Runtime Level** (`tua.console.runtimeLevel`) in VS Code
+to choose the logger's initial default for the next managed Run, Dev or Debug
+launch. The `project` setting preserves the inherited environment and project
+default. For direct shell launches, set the optional `TUA_LOG_LEVEL`
+environment variable. Calls to `Log.setLevel` and per-scope overrides still
+take precedence. The console's visible severity filters control inspection
+of captured messages independently of the runtime minimum.
 Arguments are converted to text and separated by tabs. Newlines are escaped
 so each call stays one console entry. When Lua's debug library is available,
 each message includes its generated Lua call site; the Game Console maps that
@@ -164,11 +172,14 @@ occur. Fields are captured from raw table entries without calling
 `__tostring`, `__pairs` or other application metamethods. Ordinary log calls
 retain their positional argument formatting. Structured events use a
 `[tua-log:v1]` JSON record in raw stdout, carrying the level, scope, event,
-sequence, fields and available caller information. Each runtime has its own
-sequence.
+sequence, capture time, fields and available caller information. Each runtime
+has its own sequence. JSON records include Unix time in milliseconds, with
+whole-second precision. Older records may have no timestamp.
 
 The feature project includes a runnable logging module in
-`examples/features/src/logging.tua`.
+`examples/features/src/logging.tua`. ShaderScan supports an optional scoped
+logger, such as `ShaderScan.new(Log.scope("shaders"))`, for shader diagnostics.
+See [ShaderScan](../shaders.md#split-shader-source-across-files).
 
 ### Write logs to a file {#write-logs-to-a-file}
 
@@ -207,8 +218,66 @@ message does not force a disk write on every call. `Log.error(...)` flushes
 immediately. Call `Log.flush()` at checkpoints if you need recent info or warn
 messages on disk before the buffer fills; `Log.close()` flushes and closes the
 file. File output is disabled until configured and does no work in the game
-loop on its own. Tua does not rotate log files; choose a path and retention
-policy appropriate for your game.
+loop on its own.
+
+### Retain a bounded set of log files
+
+Add a size limit to enable rotation. For example, keep at most three files
+of up to 1 MiB each while preserving JSON Lines records.
+
+```lua
+Log.configure({
+  file = {
+    path = "logs/game.jsonl",
+    format = "jsonl",
+    maxBytes = 1024 * 1024,
+    maxFiles = 3,
+  },
+})
+```
+
+| Option | Behavior |
+| --- | --- |
+| `maxBytes` | Enable rotation with a segment size from 16 KiB to 1 GiB |
+| `maxFiles` | Keep 1–50 files, including the active segment; defaults to 3 with rotation |
+| `bufferBytes` | Configure the write buffer independently of retention |
+| `format` | Choose `text` (default) or `jsonl` |
+
+Without `maxBytes`, the original append-only workflow remains available.
+Rotation starts at the configured path, then opens new numbered segments
+such as `game.tua-00000001.jsonl`. The logger resumes the newest retained
+segment on its next launch, removes the oldest segments to enforce the count
+limit, and starts a new segment before a record would overflow the current
+one. Segment names with the `.tua-########` suffix are reserved for rotation.
+A previously oversized file is retained until the count limit removes it;
+new writes respect the configured size.
+
+The logger uses LÖVE's save-directory filesystem for all segment operations.
+Oversized text records are shortened at a UTF-8 boundary. Versioned JSON
+records remain complete. When resuming an incomplete JSON Lines or rotating
+file, a missing final newline is repaired where the segment has room. If
+rotation or retention fails, file output stops with an error message and
+the existing records remain available.
+
+Use a distinct file path for each simultaneous game instance writing to the
+same save directory. Each path has its own retention history.
+
+### Inspect saved logs in Game Console
+
+1. In Tua Console, choose **Open log…**, or run **Tua: Open Log File**.
+2. Select a text or JSON Lines file from the game's save directory. Rotated
+   segments can be opened individually.
+3. Search, filter and select entries just as you would during a live run.
+   **Open original** opens the file in the editor, and the overflow menu
+   exports the selected message, session or filtered records.
+
+Each opened file is a separate saved session with no live execution controls.
+The console reads a bounded recent tail, recovering complete earlier records
+if the last JSON line is incomplete. A malformed record is retained as a raw
+warning. Unknown timestamps are shown as a dash. Where the project is open,
+source links use its current build maps and identify the revision uncertainty
+in the details panel. Opening the same file again replaces its saved session
+with a fresh snapshot.
 
 ### Show recent logs on screen {#show-recent-logs-on-screen}
 
@@ -217,7 +286,10 @@ messages without opening the editor:
 
 ```lua
 function love.load()
-  Log.configure({ console = false, screen = { lines = 8, maxBytes = 512 } })
+  Log.configure({
+    console = false,
+    screen = { lines = 8, maxBytes = 512, colors = true, timestamps = true },
+  })
 end
 
 function love.draw()
@@ -227,7 +299,10 @@ end
 ```
 
 `lines` is limited to 1–50 and `maxBytes` to 64–2048 per message. The default
-is eight lines of up to 512 bytes each. `Log.clearScreen()` clears retained
+is eight lines of up to 512 bytes each, including the level, scope and timestamp.
+Level colors and local `HH:MM:SS` timestamps are enabled by default; set
+`colors = false` or `timestamps = false` for a simpler overlay.
+`Log.clearScreen()` clears retained
 messages. The overlay creates one LÖVE Text object on its first draw and
 updates that object only after messages change. It draws only where you call
 `Log.draw`; Tua adds no frame callback. Screen output can be combined with

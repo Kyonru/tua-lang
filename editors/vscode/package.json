@@ -212,6 +212,13 @@
           "default": true,
           "description": "Use a temporary development launcher for line-buffered game output during managed Run and Dev sessions."
         },
+        "tua.console.runtimeLevel": {
+          "type": "string",
+          "enum": ["project", "trace", "debug", "info", "warn", "error"],
+          "default": "project",
+          "scope": "resource",
+          "description": "Default Log level for new managed game launches. Project code and explicit scope levels can override it."
+        },
         "tua.console.reveal": {
           "type": "string",
           "enum": ["launch", "error", "manual"],
@@ -1408,6 +1415,27 @@
         "icon": "$(output)"
       },
       {
+        "command": "tua.console.openLog",
+        "title": "Open Log File",
+        "category": "Tua",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "tua.console.export",
+        "title": "Export Filtered Game Console Log",
+        "category": "Tua"
+      },
+      {
+        "command": "tua.console.exportSession",
+        "title": "Export Selected Game Session",
+        "category": "Tua"
+      },
+      {
+        "command": "tua.console.exportSelected",
+        "title": "Export Selected Game Console Message",
+        "category": "Tua"
+      },
+      {
         "command": "tua.console.clear",
         "title": "Clear Game Console",
         "category": "Tua",
@@ -1777,7 +1805,7 @@
           "name": "Game Console",
           "type": "webview",
           "icon": "assets/logo.svg",
-          "when": "tua.hasProject"
+          "when": "tua.hasProject || tua.hasSavedLog"
         }
       ]
     },

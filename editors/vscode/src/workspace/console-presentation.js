@@ -10,6 +10,7 @@ function consoleHtml(webview) {
         <label class="session-control"><span class="sr-only">Session</span><select id="session"><option value="">All sessions</option></select></label>
         <label class="scope-control"><span class="sr-only">Scope</span><select id="scope"><option value="">All scopes</option></select></label>
         <input id="search" type="search" placeholder="Search messages or fields" aria-label="Search messages or fields">
+        <button id="open-log" type="button" title="Open a saved log in Game Console">Open log…</button>
         <button id="restart" type="button" title="Restart selected run" hidden>Restart</button>
         <button id="stop" type="button" disabled>Stop</button>
       </header>
@@ -20,8 +21,13 @@ function consoleHtml(webview) {
           <button id="clear" title="Clear displayed session">Clear</button>
           <details class="more"><summary aria-label="More console actions">⋯</summary><div>
             <button id="copy-all">Copy filtered output</button><button id="export">Export filtered log…</button>
+            <button id="export-session" disabled>Export selected session…</button>
+            <button id="export-selected" disabled>Export selected message…</button>
           </div></details>
         </div>
+      </div>
+      <div id="saved-log-banner" class="saved-log-banner" hidden>
+        <span id="saved-log-description"></span><button id="open-original">Open original</button>
       </div>
       <div id="statusline" class="statusline" hidden><span id="status" role="status"></span><button id="new-messages" hidden>New messages ↓</button></div>
       <main id="layout" class="layout">
@@ -69,6 +75,10 @@ function consoleHtml(webview) {
       .scope-control { flex:0 1 126px; min-width:90px; }
       #search { flex:2 1 140px; width:auto; }
       #stop { color:var(--vscode-errorForeground); }
+      #open-log { color:var(--vscode-textLink-foreground); }
+      .saved-log-banner { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 10px; border-bottom:1px solid var(--rule); color:var(--muted); font-size:11px; }
+      #saved-log-description { min-width:0; overflow-wrap:anywhere; line-height:1.4; }
+      #open-original { color:var(--vscode-textLink-foreground); }
       #levels,.tools,.detail-actions { display:flex; align-items:center; gap:3px; flex-wrap:wrap; }
       .tools { margin-left:auto; }
       #levels button { font-size:11px; border:1px solid transparent; color:var(--muted); }
@@ -203,6 +213,7 @@ function initializeConsole(vscode) {
   function select(id, scroll = false) {
     if (!records.has(id)) return;
     selected = id;
+    $("export-selected").disabled = false;
     $("detail").hidden = false;
     $("split").hidden = false;
     $("layout").classList.add("details");
@@ -234,9 +245,9 @@ function initializeConsole(vscode) {
         item.setAttribute("aria-selected", String(row.id === selected));
         item.setAttribute("aria-label", [row.severity, row.session, row.module, row.text, row.source].filter(Boolean).join(" · "));
         item.title = row.text;
-        const timestamp = new Date(row.time);
-        const time = element("span", timestamp.toLocaleTimeString([], { hour12: false }), "time");
-        time.title = timestamp.toLocaleString() + "." + String(row.time % 1000).padStart(3, "0");
+        const timestamp = row.time == null ? undefined : new Date(row.time);
+        const time = element("span", timestamp ? timestamp.toLocaleTimeString([], { hour12: false }) : "—", "time");
+        time.title = timestamp ? timestamp.toLocaleString() + "." + String(row.time % 1000).padStart(3, "0") : "Timestamp unavailable";
         const level = element("span", row.severity.toUpperCase(), "level " + row.severity);
         const scope = element("span", row.module, "scope");
         const message = element("span", null, "message");
@@ -284,13 +295,18 @@ function initializeConsole(vscode) {
   $("follow").addEventListener("click", () => setFollow(!follow));
   $("new-messages").addEventListener("click", () => setFollow(true));
   $("clear").addEventListener("click", () => send("clear"));
-  for (const id of ["copy-all", "export"]) $(id).addEventListener("click", () => { document.querySelector(".more").open = false; send(id === "copy-all" ? "copyAll" : "export"); });
+  for (const [id, type] of [["copy-all", "copyAll"], ["export", "export"], ["export-session", "exportSession"], ["export-selected", "exportSelected"]]) {
+    $(id).addEventListener("click", () => { document.querySelector(".more").open = false; send(type); });
+  }
+  $("open-log").addEventListener("click", () => send("openLog"));
+  $("open-original").addEventListener("click", () => send("openOriginal"));
   for (const id of ["stop", "restart"]) $(id).addEventListener("click", () => send(id, { session: target?.id }));
   for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["copy-fields", "copyFields"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"]]) {
     $(id).addEventListener("click", () => { if (selected) send(type, { id: selected }); });
   }
   function closeDetail() {
     selected = undefined;
+    $("export-selected").disabled = true;
     $("detail").hidden = true;
     $("split").hidden = true;
     $("layout").classList.remove("details");
@@ -333,7 +349,7 @@ function initializeConsole(vscode) {
       return row;
     }));
     $("open-source").disabled = !data.canOpen;
-    $("open-source").textContent = data.source?.stale ? "Open current source" : "Open source";
+    $("open-source").textContent = data.source?.stale || data.imported ? "Open current source" : "Open source";
     $("debug").hidden = !data.debug;
     $("source-context").hidden = !data.source;
     $("source-note").textContent = data.source?.note || data.source?.label || "";
@@ -354,7 +370,7 @@ function initializeConsole(vscode) {
     $("explanation").hidden = !data.explanation;
     $("cause").textContent = data.explanation?.summary || "";
     $("action").textContent = data.explanation?.action || "";
-    $("fix").disabled = !data.canOpen || !data.diagnostics.length || !!data.source?.stale;
+    $("fix").disabled = !data.canOpen || !data.diagnostics.length || !!data.source?.stale || data.imported;
     $("diagnostics").replaceChildren(...data.diagnostics.map(text => element("li", text)));
     $("raw-details").hidden = false;
     $("raw").textContent = data.raw;
@@ -369,10 +385,16 @@ function initializeConsole(vscode) {
     rows = [...records.values()].sort((left, right) => Number(left.id) - Number(right.id));
     filters = data.filters;
     target = data.target;
+    $("saved-log-banner").hidden = !data.savedLog;
+    $("saved-log-description").textContent = data.savedLog ? ["Saved log", data.savedLog.notice].filter(Boolean).join(" · ") : "";
+    $("saved-log-description").title = data.savedLog?.title || "";
+    $("export-session").disabled = !data.filters.session;
+    $("export-selected").disabled = !data.selected;
     options($("session"), [{ id: "", label: "All sessions" }, ...data.sessions.map(session => ({ id: session.id, label: session.title + " · " + session.label }))], filters.session);
     options($("scope"), [{ id: "", label: "All scopes" }, ...data.scopes.map(scope => ({ id: scope, label: scope }))], filters.module);
     if (document.activeElement !== $("search")) $("search").value = filters.search || "";
     $("collapse").setAttribute("aria-pressed", String(filters.collapse !== false));
+    $("stop").hidden = !!data.savedLog;
     $("stop").disabled = !target?.canStop;
     $("stop").title = target ? "Stop " + target.title : "Select a running session to stop";
     $("restart").hidden = !target?.canRestart;
@@ -401,7 +423,7 @@ function initializeConsole(vscode) {
     $("statusline").hidden = !data.dropped && !unread;
     $("status").textContent = rows.length + (rows.length === 1 ? " message" : " messages") + (data.dropped ? " · " + data.dropped + " older messages evicted" : "");
     $("empty").hidden = rows.length !== 0;
-    $("empty").textContent = data.sessions.length ? "No messages match these filters." : "Run a Tua project to see its output.";
+    $("empty").textContent = data.sessions.length ? "No messages match these filters." : "Run a Tua project or open a saved log.";
     $("space").style.height = rows.length * height + "px";
     if (data.selected && records.has(data.selected) && data.selected !== oldSelection) {
       setFollow(false); select(data.selected, true);

@@ -45,8 +45,9 @@ print("ordinary output")
     assert!(project.path().join("build/main.lua.map.json").is_file());
 
     if let Some(lua) = support::lua_executable() {
-        let run = Command::new(lua)
+        let run = Command::new(&lua)
             .arg("main.lua")
+            .env_remove("TUA_LOG_LEVEL")
             .current_dir(project.path().join("build"))
             .output()
             .unwrap();
@@ -67,6 +68,7 @@ print("ordinary output")
         let record: serde_json::Value = serde_json::from_str(record).unwrap();
         assert_eq!(record["v"], 1);
         assert_eq!(record["sequence"], 1);
+        assert!(record["time"].as_u64().unwrap() > 0);
         assert_eq!(record["level"], "debug");
         assert_eq!(record["scope"], "combat");
         assert_eq!(record["event"], "enemy.spawned");
@@ -77,6 +79,16 @@ print("ordinary output")
         assert!(record["line"].as_u64().unwrap() > 0);
         assert!(!output.contains("filtered"), "{output}");
         assert!(output.contains("ordinary output"), "{output}");
+
+        let run = Command::new(&lua)
+            .arg("main.lua")
+            .env("TUA_LOG_LEVEL", "debug")
+            .current_dir(project.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        let output = String::from_utf8_lossy(&run.stdout);
+        assert!(output.contains("\"event\":\"filtered\""), "{output}");
     }
 }
 

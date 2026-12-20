@@ -185,6 +185,13 @@ assert(not ShaderScan.safe_send(shader, "optimized_out", 1))
 assert(not ShaderScan.safe_send(shader, "optimized_out", 2))
 assert(#sent == 1)
 assert(sent[1][1] == "active" and sent[1][2] == 2 and sent[1][3] == 3)
+
+local Log = require("tualog")
+local scanner = ShaderScan.new(Log.scope("shaders"))
+scanner.s.example = shader
+Log.setScopeLevel("shaders", "warn")
+assert(not scanner:safe_send("example", "another_missing", 1))
+assert(not scanner:safe_send("example", "another_missing", 2))
 "#,
     )
     .expect("write safe send source");
@@ -192,6 +199,10 @@ assert(sent[1][1] == "active" and sent[1][2] == 2 and sent[1][3] == 3)
     let (main, output) = build_and_run(&temp, lua);
     assert!(main.contains("require(\"tuashaderscan\")"));
     assert!(temp.path().join("build/tuashaderscan.lua").is_file());
+    assert!(
+        output.contains("[warn] [shaders] shader has no active uniform \"another_missing\""),
+        "{output}"
+    );
     assert_eq!(
         output
             .matches("has no active uniform \"optimized_out\"")

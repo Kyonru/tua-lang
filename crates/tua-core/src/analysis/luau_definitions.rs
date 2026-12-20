@@ -1885,6 +1885,8 @@ if logger.isEnabled("debug") then
 end
 Log.event("info", "game.ready")
 Log.setScopeLevel("game")
+local scan = ShaderScan.new(Log.scope("shaders"))
+scan:update(0)
 Log.configure({ screen = { lines = 6 } })
 local raster = PGM.decode("P2")
 local cue = AudioDesign.render({ waveform = "noise", duration = 0.1 })

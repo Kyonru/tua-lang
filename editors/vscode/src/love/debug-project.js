@@ -14,6 +14,7 @@ const { loadSourceMapsFromDirectory, sourceMapPathForGeneratedPath } = require("
 const { captureSourceStamps } = require("../workspace/runtime-output-location");
 const { captureDebugOutput } = require("../workspace/debug-output");
 const { OutputLines } = require("../workspace/output-lines");
+const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
 const { CONSOLE_BOOTSTRAP } = require("../inspector/launcher");
 const { formatError } = require("../shared/errors");
 const { DEBUGGER_EXTENSION_ID, DEBUGGER_EXTENSION_IDS } = require("./debugger-extensions");
@@ -395,9 +396,11 @@ function createLoveDebugConfiguration({ layout, loveCommand, overrides = {} }) {
   const extraScriptRoots = Array.isArray(overrides.scriptRoots)
     ? overrides.scriptRoots.filter((root) => root !== layout.outputDirectory)
     : [];
+  const runtimeEnv = runtimeLogEnvironment(layout.configDirectory);
   const configuration = {
     ...defaults,
     ...overrides,
+    ...(Object.keys(runtimeEnv).length ? { env: { ...runtimeEnv, ...overrides.env } } : {}),
     type: DEBUGGER_TYPE,
     request: "launch",
     program: {

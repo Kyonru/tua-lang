@@ -56,6 +56,18 @@ Tua also reports
 configured source root but the literal path will disappear after build. The
 diagnostic names the path to use. Dynamic paths cannot be checked this way.
 
+For scoped logging, pass an optional logger when creating the scanner.
+
+```tua
+local shaders = ShaderScan.new(Log.scope("shaders"))
+```
+
+The scanner sends automatic reload successes, reload or preload errors,
+callback errors and missing-uniform warnings to that logger. It uses the
+configured log levels and destinations. The no-argument constructor and
+the standalone `ShaderScan.safe_send` retain their standard console
+messages. See [game logs](debugging/logs.md).
+
 ### Share code with includes
 
 With the project layout below, the loader uses `"shaders/water.glsl"`.

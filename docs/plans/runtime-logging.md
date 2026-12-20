@@ -4,7 +4,7 @@ icon: lucide/terminal
 
 # Runtime logging and Game Console plan
 
-**Status: L1–L4 implemented, with remaining qualification noted below. L5–L6 planned.** Make it easy to run a Tua game, find its output, understand
+**Status: L1–L5 implemented, with remaining qualification noted below. L6 planned.** Make it easy to run a Tua game, find its output, understand
 a failure and navigate to the exact authored code responsible. The first
 deliverable is a better debugging workflow for ordinary Lua and LÖVE programs,
 including projects that never import a logging helper.
@@ -312,21 +312,59 @@ in L6.
 
 ### L5 — Files and on-screen logs
 
-- [ ] Extend the existing buffered file sink with optional size and retained
+- [x] Extend the existing buffered file sink with optional size and retained
   file limits, text/JSON Lines output and safe rotation inside the LÖVE save
   directory. Preserve append mode with the current default configuration.
-- [ ] Add Open log file and Export selected/filtered session commands.
+- [x] Add Open log file and Export selected/filtered session commands.
   Recover usable records from a truncated final line.
-- [ ] Improve the optional game overlay's level colors, compact timestamps
+- [x] Improve the optional game overlay's level colors, compact timestamps
   and retained-message settings. Keep explicit `Log.draw` calls, bounded
   data and cached LÖVE Text updates.
-- [ ] Qualify run-level filters and local development preferences against
+- [x] Qualify run-level filters and local development preferences against
   launch and runtime semantics. Add optional scoped diagnostics from Tua
   helpers through the existing logger where explicitly enabled.
 
-**Acceptance:** A tester records a game with file and overlay output, stops
-it, reads its log, finds the same failure in the console and exports selected
-evidence. Retention limits and file failures are exercised.
+**Implementation:** Optional maximum segment size and file count keep log
+rotation in the LÖVE save directory. Numbered append-only segments avoid
+synchronous copying and renaming. Existing default append mode is preserved.
+Use separate paths for concurrent game writers. The saved-log console reader
+opens a bounded tail as a separate session, retains incomplete records as
+raw warnings, shows recorded time when available, and supports exporting
+filtered output, the selected session, or one message. Source links use the
+current project's maps with an explicit revision notice.
+
+The console's runtime-level setting applies to new managed launches as an
+initial default, while code can override the global and scope minimums.
+ShaderScan can receive an explicitly configured scoped logger. Hot reload
+control messages retain their existing output protocol.
+
+**Acceptance:** Runtime tests exercise segment size, retained count,
+append recovery, retention failure and cached colored overlay updates.
+The native saved-log suite exercises JSON Lines import, partial record
+recovery, nested-field filtering, current source navigation, reopening and
+opening the original log file. Selected, filtered and full session export
+are covered by the extension unit tests. The runtime suite passed against
+stock Lua 5.4 and the LuaJIT library shipped with the installed LÖVE 11.5.
+The native LÖVE executable still stalls before game initialization, including
+an independent minimal project with no Tua code. Native game/overlay
+qualification remains in L6.
+
+In the local LuaJIT formatting-only microbenchmark (five measured samples,
+stubbed print destination), accepted legacy text had a median of
+0.65 µs before L5 and 0.67 µs after L5. Structured events measured 11.64 µs
+before and 11.91 µs after adding recorded time. Screen-only messages
+without timestamps measured 0.36 µs in both versions. Formatting a local
+timestamp on every message took about 187 µs per call on this host; reusing
+the formatted timestamp within the same second reduced the measured cost
+to 0.42 µs. Overlay Text layout remains cached until its retained entries
+change. These are synthetic runtime measurements with no disk I/O or GPU
+paint cost.
+
+The layout follows the file access pattern of the
+[Unity Console](https://docs.unity.com/en-us/engine/6000.7/manual/unity-editor/editor-windows-views-reference/console-window/console),
+the configurable retention in [Godot logging](https://docs.godotengine.org/en/latest/tutorials/scripting/logging.html)
+and [Unreal's on-screen diagnostics](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UKismetSystemLibrary/PrintString).
+
 
 ### L6 — Qualification and documentation
 

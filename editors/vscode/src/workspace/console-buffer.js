@@ -65,7 +65,7 @@ class ConsoleBuffer {
     if (!text.trim()) return;
     const key = session.id + ":" + (options.stream || "output");
     const record = options.record !== undefined ? options.record : parseStructuredLog(clean);
-    const location = options.location || (record === undefined ? sourceLocation(text, session.cwd) : undefined);
+    const location = options.location || (record === undefined && session.cwd ? sourceLocation(text, session.cwd) : undefined);
     const pending = this.traces.get(key);
     const header = /^\s*(?:stack traceback:|Traceback:)\s*$/i.test(text);
     const frame = /^\s*(?:.+:\d+:\s*(?:in function|in main chunk|in local|in upvalue)|\[C\]:\s*in |\(tail call|\.\.\.)/.test(text);
@@ -95,7 +95,7 @@ class ConsoleBuffer {
       ...(record ? { record, duplicateKey: duplicateKey(text),
         fieldSearch: record.event ? fieldRows(record.fields).map(field => field.name + " " + field.value).join("\n").slice(0, MAX_TEXT) : "" } : {}),
       stream: options.stream, location, sourceStamp: options.sourceStamp,
-      count: 1, time: Date.now(), version: 1, frames: [], failure: options.failure, correlation: options.correlation,
+      count: 1, time: options.time === undefined ? Date.now() : options.time, version: 1, frames: [], failure: options.failure, correlation: options.correlation,
       truncated: clean.length > text.length,
     };
     if (runtimeError || header) this.traces.set(key, { entry, runtimeError, inTrace: header });

@@ -17,6 +17,9 @@ _G.love = {
         assert(kind == "full" and bytes == 4096)
         return true
       end
+      function file:getSize()
+        return 0
+      end
       function file:write(line)
         self.writes[#self.writes + 1] = line
         return true
@@ -59,7 +62,7 @@ local ok, err = pcall(function()
   assert(#files[2].writes == 2)
   assert(
     files[2].writes[1]:match(
-      '^{"v":1,"sequence":%d+,"level":"info","scope":"game","message":"loaded'
+      '^{"v":1,"sequence":%d+,"time":%d+,"level":"info","scope":"game","message":"loaded'
     )
   )
   assert(files[2].writes[2]:find('"event":"asset.failed"', 1, true))

@@ -9,10 +9,16 @@ const MAX_BYTES = 16000;
 function parseStructuredLog(line) {
   if (!line.startsWith("[tua-log:v")) return undefined;
   if (!line.startsWith(PREFIX) || Buffer.byteLength(line) > MAX_BYTES) return null;
+  return parseJsonLogRecord(line.slice(PREFIX.length));
+}
+
+function parseJsonLogRecord(line) {
+  if (Buffer.byteLength(line) > MAX_BYTES) return null;
   try {
-    const record = JSON.parse(line.slice(PREFIX.length));
+    const record = JSON.parse(line);
     if (!record || record.v !== 1 || !Number.isSafeInteger(record.sequence) || record.sequence < 1 ||
         !LEVELS.has(record.level) || typeof record.scope !== "string" || !record.scope || record.scope.length > 384) return null;
+    if (record.time !== undefined && (!Number.isSafeInteger(record.time) || record.time < 0 || record.time > 8640000000000000)) return null;
     const event = typeof record.event === "string" && record.event.length > 0 && record.event.length <= 384;
     if (event) {
       if (!record.fields || typeof record.fields !== "object" || Array.isArray(record.fields) ||
@@ -77,7 +83,7 @@ function eventSummary(record) {
 // Sequence identifies a captured occurrence. Identical consecutive events can
 // share one visible row while their original records remain in the buffer.
 function duplicateKey(line) {
-  return line.replace(/^(\[tua-log:v1\] \{"v":1,"sequence":)\d+/, "$1");
+  return line.replace(/^((?:\[tua-log:v1\] )?\{"v":1,"sequence":)\d+(?:,"time":\d+)?/, "$1");
 }
 
-module.exports = { parseStructuredLog, eventSummary, duplicateKey, fieldRows };
+module.exports = { parseStructuredLog, parseJsonLogRecord, eventSummary, duplicateKey, fieldRows };

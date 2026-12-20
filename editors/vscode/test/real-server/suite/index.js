@@ -23,6 +23,7 @@ async function run() {
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
   if (selectedSuite === "game-console") return require("./game-console").verifyGameConsole(fixtures.mainPath);
+  if (selectedSuite === "game-console-files") return require("./game-console-files").verifySavedConsole(fixtures.mainPath);
   if (selectedSuite === "dialogue-workflow") return require("./dialogue-workflow").verifyDialogueWorkflow(fixtures.mainPath);
   if (selectedSuite === "dialogue-localization") return require("./dialogue-localization").verifyDialogueLocalization(fixtures.mainPath);
   if (selectedSuite === "dialogue-playtest") return require("./dialogue-playtest").verifyDialoguePlaytest(fixtures.mainPath);

@@ -136,7 +136,7 @@ function createProject(workspacePath) {
   const configPath = path.join(workspacePath, "tua.toml");
 
   fs.mkdirSync(sourcePath, { recursive: true });
-  if (process.env.TUA_REAL_SERVER_SUITE === "game-console") {
+  if (["game-console", "game-console-files"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
     fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
   t.window.width = 320

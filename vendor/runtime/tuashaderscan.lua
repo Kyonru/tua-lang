@@ -25,6 +25,7 @@ local warned = setmetatable({}, { __mode = "k" })
 ---@field cancel fun(self: ShaderScanPreloadJob)
 ---@class ShaderScanInstance
 ---@field s table<string, Shader>
+---@field logger? TuaLogScope Optional scoped diagnostics destination.
 ---@field load_shader fun(self: ShaderScanInstance, name: string, path: string): Shader
 ---@field update fun(self: ShaderScanInstance, dt: number)
 ---@field safe_send fun(self: ShaderScanInstance, name: string, uniform: string, ...: any): boolean
@@ -212,11 +213,19 @@ local function activate(self, name, loaded)
   return loaded.shader
 end
 
+local function report(logger, level, message)
+  if logger then
+    logger[level](message)
+  else
+    print("[ShaderScan] " .. message)
+  end
+end
+
 local function notify(callback, job, kind)
   if not callback then return end
   local ok, message = pcall(callback, job)
   if not ok then
-    print(("[ShaderScan] preload %s callback failed: %s"):format(kind, tostring(message)))
+    report(job.scanner.logger, "error", ("preload %s callback failed: %s"):format(kind, tostring(message)))
   end
 end
 
@@ -286,6 +295,7 @@ local function process_preload(self)
   else
     job.failed = job.failed + 1
     job.errors[#job.errors + 1] = { name = entry.name, path = entry.path, message = tostring(result) }
+    if self.logger then self.logger.error("shader preload failed", entry.name, entry.path, result) end
   end
   notify(job.on_progress, job, "progress")
   if not job.done and (job.cancel_requested or job.completed == job.total) then
@@ -293,9 +303,10 @@ local function process_preload(self)
   end
 end
 
+---@param logger? TuaLogScope
 ---@return ShaderScanInstance
-function M.new()
-  return setmetatable({ s = {}, loaded = {}, elapsed = 0 }, Scanner)
+function M.new(logger)
+  return setmetatable({ s = {}, loaded = {}, elapsed = 0, logger = logger }, Scanner)
 end
 
 ---@param name string
@@ -335,13 +346,13 @@ function Scanner:update(dt)
         local shader
         shader, message, failed = activate(self, name, replacement)
         if shader then
-          print(("[ShaderScan] reloaded %s (%s)"):format(name, previous.path))
+          report(self.logger, "info", ("reloaded %s (%s)"):format(name, previous.path))
         end
       end
       if message then
         previous.failed = failed or observed
         if previous.last_error ~= message then
-          print(("[ShaderScan] %s"):format(message))
+          report(self.logger, "error", message)
           previous.last_error = message
         end
       end
@@ -349,19 +360,7 @@ function Scanner:update(dt)
   end
 end
 
----@param name string
----@param uniform string
----@vararg any
----@return boolean
-function Scanner:safe_send(name, uniform, ...)
-  return M.safe_send(self.s[name], uniform, ...)
-end
-
----@param shader Shader
----@param name string
----@vararg any
----@return boolean
-function M.safe_send(shader, name, ...)
+local function safe_send(shader, name, logger, ...)
   if shader:hasUniform(name) then
     shader:send(name, ...)
     return true
@@ -374,9 +373,25 @@ function M.safe_send(shader, name, ...)
   end
   if not names[name] then
     names[name] = true
-    print(("[ShaderScan] shader has no active uniform %q; skipping send"):format(name))
+    report(logger, "warn", ("shader has no active uniform %q; skipping send"):format(name))
   end
   return false
+end
+
+---@param name string
+---@param uniform string
+---@vararg any
+---@return boolean
+function Scanner:safe_send(name, uniform, ...)
+  return safe_send(self.s[name], uniform, self.logger, ...)
+end
+
+---@param shader Shader
+---@param name string
+---@vararg any
+---@return boolean
+function M.safe_send(shader, name, ...)
+  return safe_send(shader, name, nil, ...)
 end
 
 return M
