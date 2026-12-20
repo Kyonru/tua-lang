@@ -290,7 +290,7 @@ function draftSections(node, version, pending, canConnect, actions) {
 // declaration ID so scope and type are checked again in the current snapshot.
 function presetSection(node, graph, actions) {
   const { recipe, args } = node.preset;
-  const { checked, liveColor, liveNumber, rgb } = require("./values");
+  const { checked, laneKey, liveColor, liveNumber, rgb } = require("./values");
   const { beginScrub, scrubbable } = require("./preview/scrub");
   const { parameterRows } = require("./shader-parameters");
   const rows = [];
@@ -320,7 +320,7 @@ function presetSection(node, graph, actions) {
         resettable ||= arg.label !== port.default;
         row.append(make("code", 'shader:send("' + arg.label + '", noiseImage)'));
       }
-    } else if (arg.control?.parts.length && arg.control.ty === port.type) {
+    } else if (arg.control?.parts.length && arg.control.parts.length === (port.components || 1) && arg.control.ty === port.type) {
       const { tokens } = arg.control;
       const field = make("input");
       field.setAttribute("aria-label", name);
@@ -341,7 +341,7 @@ function presetSection(node, graph, actions) {
       field.oninput = () => {
         actions.live.tune(ids, field);
         const values = lanes();
-        ids.forEach((id, i) => actions.live.adjust(id, values[i]));
+        ids.forEach((_, i) => actions.live.adjust(laneKey(ids, i), values[i]));
       };
       field.onblur = () => actions.live.settle(committed);
       if (!port.components && scrubbable(original)) {

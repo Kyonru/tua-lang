@@ -59,7 +59,7 @@ function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen:
     const own = set?.values?.[input.name];
     const sites = (sends || []).filter(send => send.name === input.name);
     const literal = sites.find(send => send.value != null && fits(input.type, send.value, send.color));
-    // A swatch helps for vec3/vec4 colors: sent with sendColor, or named so.
+    // A name or sendColor tells a color from a position, for its sample value.
     const color = (input.type === "vec3" || input.type === "vec4") && (sites.some(send => send.color) || COLOR.test(input.name));
     const initial = input.default && (input.type === "bool" ? !!input.default[0] : input.default.length > 1 ? [...input.default] : input.default[0]);
     let value;
@@ -83,7 +83,7 @@ function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen:
       screen = screenSide(input);
       origin = { kind: "sample", text: "Sample · LÖVE reads 0 until sent" };
     }
-    result.push({ ...input, value, origin, color, screen });
+    result.push({ ...input, value, origin, color, swatch: input.type === "vec3" || input.type === "vec4", screen });
   }
   return result;
 }

@@ -8,6 +8,7 @@ const { PreviewRenderer } = require("./renderer");
 const { builtinSprite, paintBackground } = require("./sprites");
 const { CHANNELS, placement, powerOfTwo } = require("./love-state");
 const { withDefines } = require("./defines");
+const { laneKey } = require("../values");
 
 const THUMBNAIL = 96;
 // Each end of a stage wire in the Inspector.
@@ -261,7 +262,8 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
   }
 
   function parse(data, key) {
-    return { ...data, serverError: data.error, key, literals: data.literals || [],
+    const tuned = (data.literals || []).map(literal => literal.node);
+    return { ...data, serverError: data.error, key, literals: tuned.map((_, i) => ({ ...data.literals[i], node: laneKey(tuned, i) })),
       selectors: new Map((data.selectors || []).map(s => [s.node, s])),
       refusals: new Map((data.refusals || []).map(r => [r.node, r.reason])) };
   }

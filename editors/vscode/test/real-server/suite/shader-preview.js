@@ -887,6 +887,33 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await card("change", "#3366ff");
       await waitFor(() => doc.getText().includes("vec3(0.2, 0.4, 1.0)"), "closing the card's picker writes the color");
       assert.equal(doc.version, tintVersion + 2, "one pick is one edit");
+      // One shared number, whole numbers and a calculated alpha get one too.
+      for (const [before, shown, after] of [
+        ["vec3(1.0), 1.0", "#ffffff", "vec3(0.2, 0.4, 1.0), 1.0"],
+        ["vec3(1, 0, 0), 1.0", "#ff0000", "vec3(0.2, 0.4, 1.0), 1.0"],
+        ["0.0, 0.0, 0.0, 0.5 + 0.5 * step(0.0, uv.x)", "#000000", "0.2, 0.4, 1.0, 0.5 + 0.5 * step(0.0, uv.x)"],
+      ]) {
+        const source = `vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(${before});\n}\n`;
+        await replace(doc, doc.getText(), source);
+        const picker = (event, value) => run(`const item = document.querySelector('.node input[type="color"][value="${shown}"]');
+          if (!item) return false; item.value = "${value}"; item.dispatchEvent(new Event("${event}", { bubbles: true })); return true;`);
+        const opened = doc.version;
+        await waitFor(() => picker("input", "#3366ff"), "a swatch for " + before);
+        await thumbShows([51, 102, 255], "the thumbnail follows the swatch of " + before);
+        assert.equal(doc.version, opened, "an open picker edits nothing");
+        await picker("change", "#3366ff");
+        await waitFor(() => doc.getText() === source.replace(before, after), "the picked color in " + before);
+        assert.equal(doc.version, opened + 1, "one pick is one edit");
+      }
+      // A runtime input gets a swatch whatever its name is.
+      await replace(doc, doc.getText(), "extern vec3 glowAmount;\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(glowAmount, 1.0);\n}\n");
+      await click("#preview-tab");
+      await waitFor(() => run(`const item = document.querySelector('.preview-fields[data-input="glowAmount"] input[type="color"]');
+        if (!item) return false; item.value = "#3366ff"; item.dispatchEvent(new Event("input", { bubbles: true })); return true;`), "a swatch for a vec3 input");
+      await thumbShows([51, 102, 255], "the thumbnail follows an input's swatch");
+      await click("#controls-tab");
+      await replace(doc, doc.getText(), tinted.replace("0.2, 0.6, 1.0", "0.2, 0.4, 1.0"));
+      await thumbShows([51, 102, 255], "the thumbnail of the tint again");
       console.log("SHADER_PREVIEW_SWATCH passed picking in Controls and on a card with one edit each");
 
       // Drag the number `from` inside `root` by `dx`, checking the preview

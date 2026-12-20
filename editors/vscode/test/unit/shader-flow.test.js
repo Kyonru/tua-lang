@@ -1046,6 +1046,44 @@ test("queued RGB picks resolve against confirmed tokens and preserve numeric pre
   assert.match(warnings[0], /shader changed/);
 });
 
+test("a color splits one shared number and keeps a calculated alpha", () => {
+  const { controlEdits } = require("../../src/shader-graph/webview/control-edits");
+  const { laneKey, liveColor } = require("../../src/shader-graph/webview/values");
+  const { controlGroups } = require("../../src/shader-graph/webview/control-groups");
+  const sent = [];
+  const start = (source, tokens, parts, nodes) => {
+    const graph = { documentVersion: 1, sourceText: source, nodes: [{ id: "v", control: { node: 0, ty: "vec3", parts, tokens } }, ...nodes] };
+    return { graph, edits: controlEdits(graph, (_, message) => sent.push(message), message => assert.fail(message)) };
+  };
+  const land = ({ graph, edits }, source) => {
+    Object.assign(graph, { documentVersion: 2, sourceText: source });
+    assert.equal(edits.refresh(), true);
+  };
+  const shared = start("vec3(1.0)", ["1.0", "1.0", "1.0"], [1, 1, 1], [{ start: 5, end: 8 }]);
+  shared.edits.setColor(shared.graph.nodes[0], "#ff9900");
+  assert.deepEqual(sent.at(-1).parameter.values, [null, "0.6", "0.0"]);
+  land(shared, "vec3(1.0, 0.6, 0.0)");
+  const gray = start("vec3(1.0)", ["1.0", "1.0", "1.0"], [1, 1, 1], [{ start: 5, end: 8 }]);
+  gray.edits.setColor(gray.graph.nodes[0], "#666666");
+  land(gray, "vec3(0.4)");
+  const ink = start("vec4(0, 0, 0, shade)", ["0", "0", "0"], [1, 2, 3], [{ start: 5, end: 6 }, { start: 8, end: 9 }, { start: 11, end: 12 }]);
+  ink.edits.setColor(ink.graph.nodes[0], "#ff0000");
+  land(ink, "vec4(1.0, 0, 0, shade)");
+
+  // A live pick reaches each channel of the shared number.
+  assert.deepEqual([0, 1, 2].map(i => laneKey(["a", "a", "a"], i)), ["a", "a#1", "a#2"]);
+  const live = new Map();
+  liveColor({ tune() {}, adjust: (id, value) => live.set(id, value) }, { ids: ["a", "a", "a"], tokens: ["1.0", "1.0", "1.0"] }, { value: "#ff9900" });
+  assert.deepEqual([...live], [["a", undefined], ["a#1", 0.6], ["a#2", 0]]);
+  // The number already has a row in Controls, so the color adds none.
+  const numbers = { range: { start: { line: 0 } }, label: "1.0" };
+  const rows = controlGroups([
+    { ...numbers, kind: "function_call", control: { ty: "vec3", tokens: ["1.0", "1.0", "1.0"], uses: [], color_only: true } },
+    { ...numbers, kind: "number_literal", control: { ty: "float", tokens: ["1.0"], uses: [] } },
+  ]).flatMap(group => group.rows);
+  assert.deepEqual(rows.map(row => row.ty), ["float"]);
+});
+
 test("copy, duplicate and paste normalize one GLSL float suffix without mutating the source", () => {
   const { Drafts } = require("../../src/shader-graph/drafts");
   const { encode, paste } = require("../../src/shader-graph/fragments");

@@ -284,7 +284,7 @@ test("preview images encode straight-alpha RGBA bytes exactly", () => {
   assert.throws(() => encodePng(0, 1, new Uint8Array()), /1 to 4096/);
 });
 
-test("color-like vec3 and vec4 inputs get a swatch", () => {
+test("every vec3 and vec4 input gets a swatch, and only colors get a color sample", () => {
   const { resolveInputs, toHex, fromHex } = require("../../src/shader-graph/webview/preview/test-sets");
   const resolved = resolveInputs([
     { name: "tint", type: "vec3" },
@@ -292,6 +292,7 @@ test("color-like vec3 and vec4 inputs get a swatch", () => {
     { name: "center", type: "vec2" },
     { name: "offset", type: "vec3" },
   ], {}, [{ name: "glow", value: [1, 0, 0, 1], color: true, site: "main.luau:3" }]);
+  assert.deepEqual(resolved.map(input => input.swatch), [true, true, false, true]);
   assert.deepEqual(resolved.map(input => input.color), [true, true, false, false]);
   assert.equal(toHex([1, 0.5, -1]), "#ff8000");
   assert.deepEqual(fromHex("#ff8000"), [1, 0.502, 0]);

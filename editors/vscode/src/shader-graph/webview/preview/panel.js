@@ -458,7 +458,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
           };
           fields.append(field);
         }
-        if (input.color) {
+        if (input.swatch) {
           // A swatch edits RGB; alpha stays a number field.
           const swatch = make("input");
           swatch.type = "color";

@@ -138,6 +138,7 @@ pub struct ProbeOptions {
     /// Float literals to read from uniforms, so a preview can follow a value
     /// being dragged without compiling. Empty keeps the authored constants,
     /// which compilers may fold differently (`pow(x, 2.0)` of a negative x).
+    /// Name the number of `vec3(1.0)` three times to change its channels apart.
     #[serde(default)]
     pub tune: Vec<String>,
 }
@@ -211,7 +212,8 @@ pub struct Program {
 #[derive(Serialize)]
 pub struct TunedLiteral {
     pub node: usize,
-    /// The uniform that replaces the literal.
+    /// The uniform that replaces the literal. One number that fills a whole
+    /// vector has a uniform for each channel, in order.
     pub name: String,
     /// The authored value.
     pub value: f32,
@@ -501,6 +503,41 @@ fn instrument(
 
     // Requested float literals become uniforms. GLSL needs constants in loop
     // headers and const initializers, so those keep their authored value.
+    // `vec3(1, 0, 0)` converts whole numbers, so a float uniform fits there.
+    let in_vector = |i: usize| {
+        let Some(list) = nodes[i]
+            .parent
+            .filter(|&p| nodes[p].kind == "argument_list")
+        else {
+            return false;
+        };
+        wires::scalar(text(i)) == Some("int")
+            && nodes[list].parent.is_some_and(|call| {
+                children[call]
+                    .first()
+                    .is_some_and(|&name| matches!(text(name), "vec2" | "vec3" | "vec4"))
+            })
+    };
+    // How many channels the number alone in `vec3(1.0)` fills.
+    let lanes = |i: usize| {
+        let Some(list) = nodes[i]
+            .parent
+            .filter(|&p| nodes[p].kind == "argument_list")
+        else {
+            return 1;
+        };
+        let alone = children[list]
+            .iter()
+            .filter(|&&c| nodes[c].kind != "comment")
+            .count()
+            == 1;
+        let name = nodes[list].parent.and_then(|call| children[call].first());
+        match name.map(|&name| text(name)) {
+            Some("vec3") if alone => 3,
+            Some("vec4") if alone => 4,
+            _ => 1,
+        }
+    };
     let tunable = |i: usize| {
         let n = &nodes[i];
         let in_function = owner(i).is_some_and(|f| {
@@ -513,7 +550,7 @@ fn instrument(
         });
         if !n.numeric
             || n.parent.is_some_and(|p| nodes[p].numeric)
-            || wires::scalar(text(i)) != Some("float")
+            || !(wires::scalar(text(i)) == Some("float") || in_vector(i))
             || !in_function
         {
             return None;
@@ -554,6 +591,11 @@ fn instrument(
         .enumerate()
         .filter(|(_, n)| options.tune.contains(&n.id))
         .filter_map(|(i, _)| Some((i, tunable(i)?)))
+        // `vec3(1.0)` asks for its number once per channel.
+        .flat_map(|(i, value)| {
+            let asked = options.tune.iter().filter(|id| **id == nodes[i].id).count();
+            std::iter::repeat_n((i, value), if lanes(i) == asked { asked } else { 1 })
+        })
         .take(MAX_LITERALS)
         .enumerate()
         .map(|(k, (node, value))| TunedLiteral {
@@ -566,8 +608,11 @@ fn instrument(
     // source order. Parentheses keep the name apart from adjacent tokens.
     let tuned = |range: &std::ops::Range<usize>| {
         literals
-            .iter()
-            .map(|l| (nodes[l.node].bytes.clone(), format!("({})", l.name)))
+            .chunk_by(|a, b| a.node == b.node)
+            .map(|same| {
+                let names: Vec<_> = same.iter().map(|l| format!("({})", l.name)).collect();
+                (nodes[same[0].node].bytes.clone(), names.join(", "))
+            })
             .filter(|(at, _)| range.start <= at.start && at.end <= range.end)
             .collect::<Vec<_>>()
     };

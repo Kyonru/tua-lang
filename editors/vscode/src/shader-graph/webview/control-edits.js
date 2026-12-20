@@ -8,6 +8,13 @@ function withLiteral(source, { start, end }, value) {
   return source.slice(0, start) + gap + value + source.slice(end);
 }
 
+// One number can fill a whole vector, as in `vec3(1.0)`. It splits into
+// channels once they differ, as tua-core writes it.
+function splat(source, part, values) {
+  const all = values.map(value => value ?? source.slice(part.start, part.end));
+  return source.slice(0, part.start) + (all.every(value => value === all[0]) ? all[0] : all.join(", ")) + source.slice(part.end);
+}
+
 // Only one set may be outstanding per view. A second component can be
 // committed before the first response, while the user is already typing
 // in the next field. Rebind queued changes only after the exact edit lands.
@@ -54,10 +61,11 @@ function controlEdits(graph, send, report) {
       // only after earlier edits have landed, including channels now reset.
       const values = edit.values ?? recolor(node.control.tokens, edit.color);
       let expected = graph.sourceText;
-      for (let i = values.length - 1; i >= 0; i--) {
+      const { parts } = node.control;
+      if (parts.length > 1 && parts[0] === parts[1]) expected = splat(expected, graph.nodes[parts[0]], values);
+      else for (let i = values.length - 1; i >= 0; i--) {
         if (values[i] == null) continue;
-        const part = graph.nodes[node.control.parts[i]];
-        expected = withLiteral(expected, part, values[i]);
+        expected = withLiteral(expected, graph.nodes[parts[i]], values[i]);
       }
       if (expected === graph.sourceText) continue;
       const request = "set-" + ++sequence;

@@ -119,6 +119,19 @@ connecting the result. Custom helpers keep their authored arguments.
 
 </div>
 
+Every `vec3` and `vec4` with a written color has a color picker on its card:
+
+| GLSL | After picking orange |
+| --- | --- |
+| `vec4(1.0, 1.0, 1.0, 0.5)` | `vec4(1.0, 0.6, 0.0, 0.5)` |
+| `vec3(1, 1, 1)` | `vec3(1, 0.6, 0.0)` |
+| `vec3(1.0)` | `vec3(1.0, 0.6, 0.0)` |
+| `vec4(1.0, 1.0, 1.0, shade)` | `vec4(1.0, 0.6, 0.0, shade)` |
+
+GLSL does not say whether a `vec3` is a color, so positions and directions get
+a picker too. A color that is calculated, such as `vec3(shade, 0.0, 0.0)`, has
+none.
+
 ### Expose and manage uniforms
 
 Choose **Expose as extern** on the shared `gain` value. Name it `amount`

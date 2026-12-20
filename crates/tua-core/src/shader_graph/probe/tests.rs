@@ -887,6 +887,31 @@ fn tune(source: &str, labels: &[&str]) -> Probe {
 }
 
 #[test]
+fn a_number_that_fills_a_vector_tunes_each_channel() {
+    let source = "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    vec3 tint = vec3(0.5);\n    vec3 warm = vec3(1, 0, 2);\n    return vec4(tint * warm, 1.0);\n}\n";
+    let names = |probe: &Probe| {
+        probe
+            .literals
+            .iter()
+            .map(|l| (l.name.clone(), l.value))
+            .collect::<Vec<_>>()
+    };
+    let split = tune(source, &["0.5", "0.5", "0.5"]);
+    assert!(split
+        .source
+        .contains("vec3 tint = vec3((tuaProbeK0), (tuaProbeK1), (tuaProbeK2));"));
+    assert_eq!(names(&split).len(), 3);
+    assert!(names(&split).iter().all(|(_, value)| *value == 0.5));
+    // Asked once, it stays one number.
+    let one = tune(source, &["0.5"]);
+    assert!(one.source.contains("vec3 tint = vec3((tuaProbeK0));"));
+    let whole = tune(source, &["1", "0", "2"]);
+    assert!(whole
+        .source
+        .contains("vec3((tuaProbeK0), (tuaProbeK1), (tuaProbeK2));"));
+}
+
+#[test]
 fn tuned_literals_become_uniforms_wherever_their_value_is_shown() {
     let tuned = tune(WAVE, &["0.01"]);
     let [literal] = tuned.literals.as_slice() else {

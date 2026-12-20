@@ -8,9 +8,20 @@ use std::ops::Range;
 pub struct Control {
     pub node: usize,
     pub ty: &'static str,
+    /// The numbers behind each component. `vec3(1.0)` repeats its one number.
+    /// `vec4(0.0, 0.0, 0.0, shade)` lists only the written color.
     pub parts: Vec<usize>,
     pub uses: Vec<usize>,
     pub exposable: bool,
+    /// Offers a color for numbers that keep their own controls.
+    pub color_only: bool,
+}
+
+impl Control {
+    /// Whether one written number stands for every component.
+    fn splat(&self) -> bool {
+        matches!(self.parts.as_slice(), [a, b, ..] if a == b)
+    }
 }
 
 #[derive(Deserialize)]
@@ -60,6 +71,7 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
         if grouped[i] {
             continue;
         }
+        let mut color_only = false;
         let (ty, parts) = if let Some(u) = &n.uniform {
             let Some(t) = sockets::ty(&u.ty).filter(|t| width(t).is_some()) else {
                 continue;
@@ -74,19 +86,31 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
             else {
                 continue;
             };
+            // A constructor converts whole numbers, so `vec3(1, 0, 0)` counts.
+            let written = |a: usize| {
+                let text = &source[nodes[a].bytes.clone()];
+                nodes[a].numeric
+                    && (wires::scalar(text) == Some("float")
+                        || wires::scalar(text) == Some("int") && text.parse::<i32>().is_ok())
+            };
             let args = &children[*list];
-            if Some(args.len()) != width(t)
-                || !args.iter().all(|&a| {
-                    nodes[a].numeric
-                        && wires::scalar(&source[nodes[a].bytes.clone()]) == Some("float")
-                })
-            {
-                continue;
+            match args.as_slice() {
+                _ if Some(args.len()) == width(t) && args.iter().all(|&a| written(a)) => {
+                    for &a in args {
+                        grouped[a] = true;
+                    }
+                    (t, args.clone())
+                }
+                &[all] if t != "vec2" && written(all) => {
+                    color_only = true;
+                    (t, vec![all; width(t).unwrap_or(0)])
+                }
+                &[r, g, b, _] if t == "vec4" && [r, g, b].into_iter().all(written) => {
+                    color_only = true;
+                    (t, vec![r, g, b])
+                }
+                _ => continue,
             }
-            for &a in args {
-                grouped[a] = true;
-            }
-            (t, args.clone())
         } else if n.numeric || n.kind == "bool_literal" {
             if n.parent.is_some_and(|p| nodes[p].numeric) {
                 continue;
@@ -123,7 +147,7 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
                     .is_some_and(|s| !source[s.statement..].starts_with("const "))
         });
         let exposable = safe
-            && !parts.is_empty()
+            && (!parts.is_empty() && (parts.len() == 1 || Some(parts.len()) == width(ty)))
             && !source[n.bytes.clone()].contains("/*")
             && !source[n.bytes.clone()].contains("//")
             && (helper_input
@@ -138,6 +162,7 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
                 _ => &mut reads[i],
             }),
             exposable,
+            color_only,
         });
     }
     result
@@ -345,6 +370,25 @@ pub(super) fn edit(
         .find(|c| nodes[c.node].id == id)
         .ok_or(UNSAFE)?;
     let node = &nodes[c.node];
+    if edit.kind == "set" && c.splat() && edit.values.len() == c.parts.len() {
+        // `vec3(1.0)` becomes `vec3(1.0, 0.5, 0.2)` once its channels differ.
+        let bytes = nodes[c.parts[0]].bytes.clone();
+        let values: Vec<_> = edit
+            .values
+            .iter()
+            .map(|v| v.as_deref().unwrap_or(&source[bytes.clone()]))
+            .collect();
+        if edit.values.iter().flatten().any(|v| !literal(c.ty, v)) {
+            return Err(INVALID);
+        }
+        let text = if values.iter().all(|v| *v == values[0]) {
+            values[0].to_owned()
+        } else {
+            values.join(", ")
+        };
+        edits.push((bytes, text));
+        return apply(source, edits);
+    }
     if edit.kind == "set" && !c.parts.is_empty() && edit.values.len() == c.parts.len() {
         for (&part, value) in c.parts.iter().zip(&edit.values) {
             if let Some(value) = value {
@@ -568,6 +612,73 @@ mod tests {
             assert!(change(&src, token, "set", "", &[value, "", "", ""]).is_err());
         }
     }
+    #[test]
+    fn written_colors_offer_rgb_and_keep_the_rest() {
+        let body = |token: &str| {
+            format!("vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){{float shade = uv.x; return vec4({token});}}")
+        };
+        for (token, values, after) in [
+            // Whole numbers become floats only where the color changes.
+            (
+                "vec3(1, 0, 0), 1.0",
+                &["", "0.5", ""][..],
+                "vec3(1, 0.5, 0), 1.0",
+            ),
+            // One number splits into channels, and stays one while they agree.
+            (
+                "vec3(1.0), 1.0",
+                &["", "0.5", "0.2"],
+                "vec3(1.0, 0.5, 0.2), 1.0",
+            ),
+            (
+                "vec3( /*k*/ 1.0 ), 1.0",
+                &["0.5", "0.5", "0.5"],
+                "vec3( /*k*/ 0.5 ), 1.0",
+            ),
+            ("vec3(1), 1.0", &["", "", "0.0"], "vec3(1, 1, 0.0), 1.0"),
+            // A calculated alpha stays as written.
+            (
+                "vec4(0.0, 0.0, 0.0, shade * 0.5)",
+                &["1.0", "", "0.2"],
+                "vec4(1.0, 0.0, 0.2, shade * 0.5)",
+            ),
+        ] {
+            let call = if token.starts_with("vec4") {
+                token
+            } else {
+                token.rsplit_once(", ").unwrap().0
+            };
+            let src = body(token);
+            assert_eq!(
+                change(&src, call, "set", "", values).unwrap(),
+                body(after),
+                "{token}"
+            );
+        }
+        let src = body("vec4(0.0, 0.0, 0.0, shade)");
+        let call = "vec4(0.0, 0.0, 0.0, shade)";
+        assert!(change(&src, call, "expose", "ink", &[]).is_err());
+        for (token, count) in [
+            ("vec4(0.0, 0.0, 0.0, shade)", 1),
+            ("vec3(shade, 0.0, 0.0), 1.0", 0),
+            ("vec2(1.0), 0.0, 1.0", 0),
+            ("vec3(1u, 0, 0), 1.0", 0),
+        ] {
+            let src = body(token);
+            let graph = super::super::shader_graph(&src, None).unwrap();
+            let found = controls(&src, &graph);
+            assert_eq!(
+                found.iter().filter(|c| c.color_only).count(),
+                count,
+                "{token}"
+            );
+        }
+        // The single number keeps its own control.
+        let src = body("vec3(0.5), 1.0");
+        let exposed = change(&src, "0.5", "expose", "level", &[]).unwrap();
+        assert!(exposed.contains("vec3(level)"));
+    }
+
     #[test]
     fn graph_names_respect_the_active_love_stage() {
         let pixel = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc){return vec4(0.5);}";

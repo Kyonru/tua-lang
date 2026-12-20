@@ -110,10 +110,16 @@ function textureBinding(name, path) {
   return name ? 'shader:send("' + name + '", ' + load + ')' : "local sprite = " + load + "\nlove.graphics.draw(sprite)";
 }
 
+// One number that fills a vector appears once per channel. Tell them apart.
+function laneKey(ids, i) {
+  const lane = ids.slice(0, i).filter(id => id === ids[i]).length;
+  return lane ? ids[i] + "#" + lane : ids[i];
+}
+
 // Show a color being picked. Channels the pick leaves alone keep their value.
 function liveColor(live, { ids, tokens }, field) {
   live.tune(ids, field);
-  recolor(tokens, field.value).forEach((value, i) => live.adjust(ids[i], value == null ? undefined : Number(value)));
+  recolor(tokens, field.value).forEach((value, i) => live.adjust(laneKey(ids, i), value == null ? undefined : Number(value)));
 }
 
-module.exports = { declarationName, derive, families, checked, checkedInt, liveNumber, liveColor, rgb, recolor, binding, textureBinding };
+module.exports = { declarationName, derive, families, checked, checkedInt, liveNumber, liveColor, laneKey, rgb, recolor, binding, textureBinding };

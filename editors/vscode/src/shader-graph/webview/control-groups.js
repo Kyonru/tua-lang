@@ -26,7 +26,8 @@ function controlGroups(nodes) {
     const source = node.socket?.flow?.[0];
     if (node.kind === "identifier") sprites.get(source)?.uses.push(index);
     const sprite = sprites.get(index);
-    if (!node.control && !sprite) continue;
+    // A card's color can join numbers that already have rows of their own.
+    if ((!node.control || node.control.color_only) && !sprite) continue;
     const { ty, tokens, uses } = sprite ? { ty: "Image", tokens: [], uses: sprite.uses } : node.control;
     const define = nodes[node.parent]?.kind === "preproc_def";
     const group = ty === "Image" ? textures : define ? macros : node.uniform ? runtime : defaults;

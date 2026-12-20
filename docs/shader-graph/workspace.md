@@ -259,8 +259,8 @@ shows which one it used:
 LÖVE reads 0 for an input until your game sends it, so a sample can look
 different from the running game. Choose **Reset to zero** to see what LÖVE
 draws before any `shader:send`. An unsent Image is white, as in LÖVE.
-Color inputs sent through `sendColor` or named like tint or color also
-get a swatch.
+Every `vec3` and `vec4` input has a color swatch beside its numbers. Alpha
+stays a number.
 
 1. Choose **New** or **Duplicate** to make a named test set.
 2. Change numbers, colors or Image bindings. Choose a project image for
