@@ -19,6 +19,8 @@ const DialogueNode = memo(function DialogueNode({ data }) {
     <Handle id="exit" type="source" position={Position.Right} style={{ top: 20 }} />
     <header className="node-header">
       <button type="button" className="nodrag nopan" data-select-section={data.index} aria-current={String(data.active)}>{data.label}</button>
+      {data.unreachable && <span className="node-kind node-warning" title="Unreachable from declared entries">Unreachable</span>}
+      {data.publicEntry && data.kind !== "Entry" && <span className="node-kind node-entry">Public</span>}
       {data.kind && <span className="node-kind">{data.kind}</span>}
     </header>
     <div className="node-excerpts" style={{ height: data.bodyHeight }}>
@@ -26,13 +28,21 @@ const DialogueNode = memo(function DialogueNode({ data }) {
         {line.speaker && <strong className={"speaker-" + line.speakerColor + (line.color ? " character-colored" : "")} style={line.color ? { "--speaker-accent": line.color } : undefined}>{line.speaker} · </strong>}<DialogueExcerpt {...line} />
       </div>)}
     </div>
-    {data.choices.map(choice => <button key={choice.number} type="button"
-      className={"node-route nodrag nopan route-" + choice.kind} data-route={choice.number} data-select-section={choice.targetIndex}
-      title={choice.text + " → " + choice.target} aria-label={choice.text + ", go to " + choice.target}>
-      <span className="node-route-number">{choice.number}</span>
-      <span className="node-route-text"><DialogueExcerpt {...choice} /><small>{choice.target}</small></span>
-      <span aria-hidden="true">→</span>
-    </button>)}
+    {[...data.choices, ...(data.externalRoutes || [])].sort((left, right) => left.routeIndex - right.routeIndex).map(choice => {
+      const external = choice.targetIndex === undefined;
+      const arrow = external ? choice.resolved ? "↗" : "!" : "→";
+      return <button key={choice.routeIndex ?? choice.number} type="button"
+        className={"node-route nodrag nopan route-" + choice.kind + (external && !choice.resolved ? " unresolved-route" : "")}
+        data-route={choice.number} data-select-section={choice.targetIndex}
+        data-external-flow={external && choice.resolved ? choice.routeIndex : undefined}
+        data-edit-external-route={external && !choice.resolved ? choice.routeIndex : undefined}
+        title={choice.error || choice.text + " → " + choice.target}
+        aria-label={choice.error || choice.text + ", go to " + choice.target}>
+        <span className="node-route-number" aria-hidden={external || undefined}>{external ? arrow : choice.number}</span>
+        <span className="node-route-text"><DialogueExcerpt {...choice} /><small>{choice.target}</small></span>
+        <span aria-hidden="true">{arrow}</span>
+      </button>;
+    })}
     <div className="node-footer">
       <span>{data.lines} {data.lines === 1 ? "line" : "lines"} · {data.routes} {data.routes === 1 ? "route" : "routes"}</span>
       <button type="button" className="source nodrag nopan" data-source={data.source}>Source</button>

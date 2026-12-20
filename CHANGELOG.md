@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Author public dialogue entries and document identities in Flow. Navigate
+  qualified connections directly between dialogues, rename linked entries
+  through shared refactoring, and repair unresolved routes with source diagnostics.
+
 - Edit choice visibility, availability, localized disabled explanations and
   shared fallback routes in Write, with a typed condition builder and checked
   source proposals.

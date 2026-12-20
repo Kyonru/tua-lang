@@ -874,6 +874,152 @@ fn dialogue_project_links_resolve_overlays_and_rename_qualified_entries() {
 }
 
 #[test]
+fn dialogue_visual_entries_and_repair_use_project_identities_and_current_overlays() {
+    let project = TempProject::new("dialogue-visual-entries");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = "@dialogue 1\n@document harbor\n[start]\n// @id question\n: Choose\n// @id first\n-> Go [target:tower#arrival]\n// @id second\n-> Other [target:missing#entry]\n";
+    let target = "@dialogue 1\n[start]\n// @id closed\n: Closed (end)\n[arrival]\n// @id arrived\n: Arrived (end)\n";
+    project.write("src/harbor.tdialogue", source);
+    project.write("src/tower.tdialogue", target);
+    let source_uri = project.uri_for("src/harbor.tdialogue");
+    let target_uri = project.uri_for("src/tower.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    for (uri, text) in [(&source_uri, source), (&target_uri, target)] {
+        let mut open = did_open(uri, text);
+        open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+        server.send(open);
+    }
+    let edit = |id, uri: &str, version, operation| json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{"textDocument":{"uri":uri},"documentVersion":version,"edit":operation}});
+    let preview = |id, uri: &str| json!({"jsonrpc":"2.0","id":id,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}});
+    server.send(preview(2, &target_uri));
+    let result = response_with_id(server.output(), 2);
+    assert_eq!(
+        result["result"]["preview"]["sections"][1]["unreachable"],
+        true
+    );
+    server.send(edit(
+        3,
+        &target_uri,
+        1,
+        json!({"kind":"setDocumentId","id":"harbor"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    // The unresolved incoming link already exists. Adding the identity and then
+    // declaring the entry is allowed to repair it, even with unrelated issues.
+    server.send(edit(
+        4,
+        &target_uri,
+        1,
+        json!({"kind":"setDocumentId","id":"tower"}),
+    ));
+    let result = response_with_id(server.output(), 4);
+    let named = result["result"]["proposedText"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{result}"))
+        .to_owned();
+    server.send(did_change(&target_uri, &named, 2));
+    server.send(edit(
+        5,
+        &target_uri,
+        2,
+        json!({"kind":"setEntry","section":"arrival","public":true}),
+    ));
+    let result = response_with_id(server.output(), 5);
+    let published = result["result"]["proposedText"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{result}"))
+        .to_owned();
+    server.send(did_change(&target_uri, &published, 3));
+    server.send(preview(6, &target_uri));
+    let result = response_with_id(server.output(), 6);
+    assert_eq!(result["result"]["preview"]["sections"][1]["entry"], true);
+    assert_eq!(
+        result["result"]["preview"]["sections"][1]["unreachable"],
+        false
+    );
+    assert_eq!(result["result"]["preview"]["sections"][1]["linked"], true);
+    server.send(preview(7, &source_uri));
+    let result = response_with_id(server.output(), 7);
+    assert_eq!(
+        result["result"]["preview"]["routes"][0]["external"]["uri"],
+        target_uri
+    );
+    assert_eq!(
+        result["result"]["preview"]["routes"][0]["external"]["label"],
+        "arrival"
+    );
+    assert!(
+        result["result"]["preview"]["routes"][1]["external"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown dialogue")
+    );
+    server.send(edit(
+        8,
+        &target_uri,
+        3,
+        json!({"kind":"setEntry","section":"arrival","public":false}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 8)["error"]["code"],
+        -32602
+    );
+    server.send(edit(
+        9,
+        &source_uri,
+        1,
+        json!({"kind":"editRoute","route":1,"target":"tower#start"}),
+    ));
+    let result = response_with_id(server.output(), 9);
+    assert!(result["result"]["proposedText"]
+        .as_str()
+        .unwrap()
+        .contains("tower#start"));
+    // A syntactically valid local choice with a missing label must report its
+    // actual compiler diagnostic even when there is no renderable preview.
+    let invalid = source.replace("tower#arrival", "absent");
+    server.send(did_change(&source_uri, &invalid, 2));
+    server.send(preview(10, &source_uri));
+    let result = response_with_id(server.output(), 10);
+    assert!(result["result"]["preview"].is_null());
+    assert!(result["result"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("absent"))));
+    // Duplicate document identities are visible as ambiguous references and
+    // are excluded from the destination picker, including unsaved overlays.
+    let duplicate_uri = project.uri_for("src/duplicate.tdialogue");
+    let duplicate = "@dialogue 1\n@document tower\n[start]\n// @id duplicate\n: Duplicate (end)\n";
+    project.write("src/duplicate.tdialogue", duplicate);
+    let mut open = did_open(&duplicate_uri, duplicate);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(did_change(&source_uri, source, 3));
+    server.send(preview(11, &source_uri));
+    let result = response_with_id(server.output(), 11);
+    assert!(
+        result["result"]["preview"]["routes"][0]["external"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Ambiguous dialogue")
+    );
+    assert!(!result["result"]["preview"]["projectEntries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry
+            .as_str()
+            .is_some_and(|entry| entry.starts_with("tower#"))));
+}
+
+#[test]
 fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
     let project = TempProject::new("dialogue-playtest");
     let example =

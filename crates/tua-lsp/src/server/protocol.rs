@@ -1424,9 +1424,11 @@ pub(super) fn lsp_dialogue_preview_from_core(
         .collect::<Vec<_>>();
     json!({
         "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
+        "documentIdRange": preview.document.document_id.as_ref().map(|id| lsp_range_for_source(source, id.span)),
         "richText": preview.document.rich_text,
         "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
             "label": section.label.value,
+            "entry": section_index == 0 || preview.document.external_entries.iter().any(|entry| entry.value == section.label.value),
             "layoutKey": section.layout_key(),
             "range": lsp_range_for_source(source, section.label.span),
             "wait": section.wait.as_ref().map(|wait| &wait.duration),

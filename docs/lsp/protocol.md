@@ -202,7 +202,7 @@ facts, with no project code execution. Requests support LSP cancellation.
 
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
-`addControlSection`, `editControlSection`,
+`addControlSection`, `editControlSection`, `setDocumentId`, `setEntry`,
 `renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
 `moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`,
 `addConnectedChoice`, `editChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
@@ -224,6 +224,16 @@ are returned in one validated proposal. `duplicateChoice` accepts a choice
 route index `route` and copies its authored conditions with fresh text and
 reason identities. `moveChoice` accepts `route` and `before`, the ID of
 another choice in the same utterance (null to move to the end).
+`setDocumentId` takes an `id` and inserts a unique document identity into the
+header. Existing identities are renamed through standard LSP Rename.
+`setEntry` takes `section` and a boolean `public` to add or remove an explicit
+entry declaration. The first section remains public. Proposals preserve
+pre-existing unresolved routes while rejecting newly broken destinations.
+The preview exposes `documentIdRange`, section `entry`, `linked` and
+`unreachable` facts, and `flowIssues` containing conservative reachability
+diagnostics. Qualified routes include the resolved external URI, label and
+range or a resolution error. If the source cannot be parsed, the response
+includes its source diagnostics in `issues` and a null `preview`.
 `editChoice` identifies a choice by `section` and stable text `id`. Supply
 authored `text`, `target`, and nullable `visible`, `enabled`, `reason` and
 `fallback` fields. Null removes the corresponding directive. Fallback is

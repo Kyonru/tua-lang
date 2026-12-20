@@ -324,6 +324,10 @@ const STYLES = `
     font-size: 14px;
   }
   .node-header [aria-current="true"] { color: var(--dialogue-link); }
+  .flow-issues .error .source { color: var(--vscode-errorForeground); }
+  .node-kind.node-warning { color: var(--vscode-editorWarning-foreground, var(--dialogue-muted)); }
+  .node-kind.node-entry { color: var(--dialogue-link); }
+  .node-route.unresolved-route { color: var(--vscode-errorForeground); }
   .node-kind { font-size: 10px; font-weight: 600; color: var(--node-type-color,var(--dialogue-muted)); white-space: nowrap; }
   .dialogue-node[data-kind="Branch"] { --node-type-color: var(--dialogue-route-branchTrue); }
   .dialogue-node[data-kind="Wait"] { --node-type-color: var(--dialogue-route-wait); }

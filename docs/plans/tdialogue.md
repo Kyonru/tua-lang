@@ -317,9 +317,11 @@ fallback ownership, and a combined insertion at the end of a file.
   fallback routes. Build typed field comparisons, combine expressions and edit
   the authored expression directly. Validate the proposed source against the
   context, and keep disabled explanation identities stable for localization.
-- [ ] Connect compatible entries across files, declare external entries, and
+- [x] Connect compatible entries across files, declare external entries, and
   surface disconnected sections, missing targets and ambiguous references.
-  Reuse project navigation and shared rename/refactoring for linked documents.
+  Write can create document identities and public entries, qualified card
+  routes open the destination in Flow, and linked renames reuse LSP Rename.
+  Compiler flow diagnostics identify repairable destinations and invalid source.
 
 Acceptance: visually construct a conversation with choices, a loop, a wait,
 a conditional path, an action with both outcomes and a cross-file transition.

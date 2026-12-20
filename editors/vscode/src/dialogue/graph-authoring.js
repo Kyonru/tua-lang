@@ -26,6 +26,18 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
     <div id="graph-read-panel"><main id="conversation-reader">${readerHtml}</main></div>
     <div class="graph-tool-section" id="graph-write-panel" hidden>
       <div class="writing-section-actions"><button id="writing-new-line" type="button">+ Line</button><div><button id="writing-new-section" type="button">+ Section</button><button id="writing-rename-section" type="button">Rename</button><button id="writing-duplicate-section" type="button">Duplicate…</button><button id="writing-remove-section" type="button">Remove…</button></div></div>
+      <details class="writing-entry-settings" id="writing-entry-settings">
+        <summary>Entry point <span id="writing-entry-status" class="meta"></span></summary>
+        <div class="writing-control-fields">
+          <div id="writing-document-create" class="writing-control-fields">
+            <label>Document ID <input id="writing-document-id" maxlength="128" placeholder="story.harbor"></label>
+            <button type="button" id="writing-document-review">Review document ID</button>
+          </div>
+          <div id="writing-document-existing" class="writing-routes-heading" hidden><span id="writing-document-name"></span><button type="button" id="writing-document-rename">Rename ID…</button></div>
+          <div class="writing-routes-heading"><strong id="writing-entry-name"></strong><button type="button" id="writing-entry-toggle"></button></div>
+          <p class="meta" id="writing-entry-hint"></p>
+        </div>
+      </details>
       <div id="writing-control-editor" class="writing-choice-editor writing-control-editor" hidden>
         <div class="writing-routes-heading"><strong id="writing-control-title">New section</strong><button id="writing-control-cancel" type="button">Cancel</button></div>
         <label id="writing-control-label-field">Section label <input id="writing-control-label" maxlength="128" placeholder="next_section"></label>
@@ -218,6 +230,11 @@ const AUTHORING_STYLES = `
 .writing-choice-meta { margin: 0; font-size: 11px; color: var(--dialogue-muted); }
 .writing-choice-editor, .writing-choice-new-section { display: grid; min-width: 0; gap: 8px; padding: 10px; background: var(--dialogue-paper); border-radius: 4px; }
 .writing-choice-new-section { padding: 0; }
+.writing-entry-settings { padding: 8px 0; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-entry-settings > summary { cursor: pointer; font-size: 12px; }
+.writing-entry-settings > summary .meta { margin-left: 6px; }
+.writing-entry-settings > .writing-control-fields { margin-top: 8px; }
+.writing-entry-settings button { justify-self: start; }
 .writing-choice-rules { border-top: 1px solid var(--dialogue-rule); padding-top: 8px; }
 .writing-choice-rules > summary, .writing-condition-builder > summary { cursor: pointer; font-size: 12px; color: var(--vscode-foreground); }
 .writing-choice-rule-fields, .writing-condition-builder-fields { display: grid; min-width: 0; gap: 8px; margin-top: 8px; }
@@ -252,7 +269,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, richText, contracts, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, richText, contracts, documentId, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -726,6 +743,12 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     destination.addEventListener("change", update);
     review.hidden = reset.hidden = !changed();
     row.append(summary, editor, actions);
+    if (route.error) {
+      const issue = document.createElement("small");
+      issue.className = "error";
+      issue.textContent = route.error;
+      row.append(issue);
+    }
     if (route.conditional || route.hasReason) {
       const meta = document.createElement("small");
       meta.className = "writing-choice-meta";
@@ -921,6 +944,43 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (!step) return;
     proposeEdit(creatingSection ? { kind: "addControlSection", label: values.label.trim(), step } : { kind: "editControlSection", section: section().label, step });
   };
+  function renderEntrySettings() {
+    const current = section();
+    if (!current) return;
+    $("writing-entry-status").textContent = selected === 0 ? "Default" : current.entry ? "Public" : "Private";
+    $("writing-document-create").hidden = !!documentId;
+    $("writing-document-existing").hidden = !documentId;
+    $("writing-document-name").textContent = documentId || "";
+    $("writing-document-id").value = drafts.get("document:id") || "";
+    $("writing-document-review").disabled = !$("writing-document-id").value.trim();
+    $("writing-entry-name").textContent = current.label;
+    $("writing-entry-toggle").textContent = current.entry ? "Make private" : "Make public";
+    $("writing-entry-toggle").hidden = selected === 0;
+    $("writing-entry-toggle").disabled = selected === 0;
+    $("writing-entry-hint").textContent = current.linked ? "Referenced by a qualified route. Redirect incoming connections before making this entry private." :
+      !documentId ? "Assign a document ID to connect from other dialogue files." :
+      selected === 0 ? "The first section is always a public entry." : current.entry ? documentId + "#" + current.label : "Only public entries can be selected from other dialogues.";
+  }
+  const entrySettings = $("writing-entry-settings");
+  entrySettings.open = vscode.getState()?.dialogueEntrySettings?.uri === uri && vscode.getState()?.dialogueEntrySettings?.open === true;
+  entrySettings.addEventListener("toggle", () => vscode.setState({ ...vscode.getState(), dialogueEntrySettings: { uri, open: entrySettings.open } }));
+  $("writing-document-id").oninput = () => {
+    drafts.set("document:id", $("writing-document-id").value);
+    saveDrafts();
+    $("writing-document-review").disabled = !$("writing-document-id").value.trim();
+    clearProposal();
+  };
+  $("writing-document-review").onclick = () => proposeEdit({ kind: "setDocumentId", id: $("writing-document-id").value.trim() });
+  $("writing-entry-toggle").onclick = () => proposeEdit({ kind: "setEntry", section: section().label, public: !section().entry });
+  $("writing-document-rename").onclick = () => {
+    if (fresh) vscode.postMessage({ command: "dialogueRename", uri, documentId: true });
+  };
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-edit-external-route]");
+    if (!button || !fresh) return;
+    const route = routes.find(route => route.index === Number(button.dataset.editExternalRoute));
+    if (route) openRoute(route);
+  });
   function renderWriting() {
     resetFormatSelection();
     const lines = section()?.lines || [];
@@ -928,6 +988,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     container.replaceChildren();
     $("writing-empty").hidden = !!lines.length || !!section()?.control;
     renderControlEditor();
+    renderEntrySettings();
     $("writing-limit").hidden = !section()?.limited;
     $("writing-add").hidden = !lines.length || section()?.limited;
     $("writing-new-line").disabled = $("writing-add").hidden;
@@ -1041,7 +1102,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-add").scrollIntoView({ block: "nearest" });
     $("writing-text").focus();
   };
-  $("writing-rename-section").onclick = () => openSourceOperation("renameSection");
+  $("writing-rename-section").onclick = () => {
+    if (section()?.linked && fresh) {
+      vscode.postMessage({ command: "dialogueRename", uri, section: section().label });
+    } else openSourceOperation("renameSection");
+  };
   $("writing-duplicate-section").onclick = () => openSourceOperation("duplicateSection");
   $("writing-remove-section").onclick = () => openSourceOperation("removeSection");
   $("writing-add-choice").onclick = () => {
@@ -1110,7 +1175,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   function loadRoute() {
     const route = routes.find(route => route.index === Number($("graph-route").value));
     if (!route) return;
-    $("graph-target").value = route.target;
+    choiceTargets($("graph-target"), route.target);
     if ($("graph-operation").value === "editRoute") {
       $("graph-text-field").hidden = route.kind !== "choice";
       $("graph-text").value = route.text ?? "";
@@ -1243,6 +1308,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     if (data.type === "dialogueGraphApplied") {
       const edit = data.edit;
+      if (edit?.kind === "setDocumentId" && drafts.delete("document:id")) saveDrafts();
       if (edit?.kind === "addControlSection" || (edit?.kind === "addSection" && creatingSection)) {
         drafts.delete("section:new");
         saveDrafts();

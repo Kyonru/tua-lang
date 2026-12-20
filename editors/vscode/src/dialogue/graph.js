@@ -181,7 +181,7 @@ function corridorLanes(tracks) {
 function dialogueGraphLayout(preview) {
   const fonts = fontPresentation(preview.typography);
   const nodes = preview.sections.slice(0, 40).map((section, index) => ({
-    ...section, index, excerpts: sectionExcerpts(section, index, fonts), incoming: [], outgoing: [],
+    ...section, index, excerpts: sectionExcerpts(section, index, fonts), incoming: [], outgoing: [], externalRoutes: [],
   }));
   const labels = new Map();
   preview.sections.forEach((section, index) => {
@@ -191,9 +191,20 @@ function dialogueGraphLayout(preview) {
   });
   const edges = [];
   let omitted = 0;
+  let externalCount = 0;
   for (const [routeIndex, route] of preview.routes.entries()) {
+    if (route.target.includes("#") && nodes[route.section] && edges.length + externalCount < 80) {
+      const node = nodes[route.section];
+      const choice = node.lines?.[route.line]?.choices?.[route.choice];
+      const excerpt = authoredExcerpt(choice, fonts);
+      node.externalRoutes.push({ ...excerpt, text: excerpt.text || ROUTE_LABELS[route.kind] || route.kind,
+        routeIndex, target: route.target, kind: route.kind, resolved: !!route.external?.uri,
+        error: route.external?.error || (!route.external?.uri ? "Unresolved destination" : undefined) });
+      externalCount++;
+      continue;
+    }
     const targets = labels.get(route.target);
-    if (!nodes[route.section] || targets?.length !== 1 || !nodes[targets[0]] || edges.length >= 80) {
+    if (!nodes[route.section] || targets?.length !== 1 || !nodes[targets[0]] || edges.length + externalCount >= 80) {
       omitted++;
       continue;
     }
@@ -236,7 +247,8 @@ function dialogueGraphLayout(preview) {
   for (const node of nodes) {
     node.bodyHeight = Math.max(node.excerpts.length * EXCERPT_HEIGHT, node.incoming.length * INCOMING_GAP - HEADER_HEIGHT + 16);
     node.routeOffset = HEADER_HEIGHT + node.bodyHeight;
-    node.height = node.routeOffset + node.outgoing.length * ROUTE_HEIGHT + FOOTER_HEIGHT;
+    node.routeRows = [...node.outgoing, ...node.externalRoutes].sort((left, right) => left.routeIndex - right.routeIndex);
+    node.height = node.routeOffset + node.routeRows.length * ROUTE_HEIGHT + FOOTER_HEIGHT;
   }
   const rowGap = 44;
   const columnHeight = column => column.reduce((total, node) => total + node.height, 0) + Math.max(0, column.length - 1) * rowGap;
@@ -245,7 +257,7 @@ function dialogueGraphLayout(preview) {
     let y = topReserve + 20 + (bandHeight - columnHeight(column)) / 2 + (index % 2) * 9;
     for (const node of column) {
       node.y = y;
-      node.outgoing.forEach((edge, i) => { edge.start = y + node.routeOffset + i * ROUTE_HEIGHT + ROUTE_HEIGHT / 2; });
+      node.routeRows.forEach((edge, i) => { if (edge.number) edge.start = y + node.routeOffset + i * ROUTE_HEIGHT + ROUTE_HEIGHT / 2; });
       y += node.height + rowGap;
     }
   }
@@ -323,6 +335,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     height: node.height,
     data: {
       index: node.index, key: sectionKey(node), label: node.label, source: registerSource(node.range),
+      unreachable: node.unreachable, publicEntry: node.entry,
       kind: node.index === 0 ? "Entry" : node.action ? "Action" : node.wait != null ? "Wait" :
         node.outgoing.some(route => route.kind === "branchTrue") ? "Branch" : node.lines?.at(-1)?.end ? "End" : "",
       excerpts: node.excerpts.map(line => {
@@ -332,8 +345,9 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       bodyHeight: node.bodyHeight,
       lines: node.lines?.length || 0,
       routes: routeCounts.get(node.index) || 0,
+      externalRoutes: node.externalRoutes,
       choices: node.outgoing.map(edge => ({
-        number: edge.number, text: edge.text, richHtml: edge.richHtml, fontClass: edge.fontClass, target: edge.target, targetIndex: edge.targetIndex,
+        number: edge.number, routeIndex: edge.routeIndex, text: edge.text, richHtml: edge.richHtml, fontClass: edge.fontClass, target: edge.target, targetIndex: edge.targetIndex,
         kind: Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other",
       })),
     },
@@ -346,7 +360,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     data: { number: edge.number, routeIndex: edge.routeIndex, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
   const editableSections = preview.sections.slice(0, 200).map((section, index) => ({
-    label: section.label, control: section.control, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+    label: section.label, entry: section.entry ?? index === 0, linked: section.linked, control: section.control, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
   const drawableRoutes = new Set(graph.edges.map(edge => edge.routeIndex));
@@ -357,10 +371,14 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
     return [{ index, section: route.section, line: route.line, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
       id: choice?.id, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
-      visible: choice?.visibleExpression, enabled: choice?.enabledExpression, reason: choice?.reasonAuthored, fallback: choice?.fallback,
+      visible: choice?.visibleExpression, enabled: choice?.enabledExpression, reason: choice?.reasonAuthored, fallback: choice?.fallback, error: route.external?.error,
       label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
   });
   const externalRoutes = preview.routes.filter(route => route.target.includes("#"));
+  const issues = [
+    ...(preview.flowIssues || []),
+    ...externalRoutes.filter(route => route.external?.error).map(route => ({ message: route.external.error, range: route.range, severity: 1, route: preview.routes.indexOf(route) })),
+  ];
   const routes = graph.edges.map(edge => `<li id="dialogue-route-${edge.number}" data-route="${edge.number}" class="route-${Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other"}">${link(edge.label, edge.range)}</li>`).join("");
   return {
     html: `<details class="dialogue-map" data-section-count="${graph.nodes.length}"><summary>Conversation map · ${graph.nodes.length} sections · ${graph.edges.length} routes</summary>
@@ -369,9 +387,10 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       <div id="dialogue-graph-scroll" tabindex="0" role="region" aria-label="Conversation map; drag cards to arrange, drag empty space to pan, Control and wheel or plus and minus keys to zoom">
         <div id="dialogue-graph" class="dialogue-editable"></div>
       </div></div>
-      ${graph.omitted || preview.sections.length > graph.nodes.length ? '<p class="meta">Map limited to 40 sections and 80 routes. Routes with missing, ambiguous, cross-file or undisplayed destinations are omitted. Open Dialogue Project for the full map.</p>' : ""}
-      ${externalRoutes.length ? `<details class="map-sources"><summary>Cross-file connections <span class="meta">${externalRoutes.length}</span></summary><ul class="dialogue-route-list">${externalRoutes.map(route => `<li>${link(route.target,route.range)} ${route.external?.uri ? `<button data-external="${preview.routes.indexOf(route)}">Open entry</button>` : ""}</li>`).join("")}</ul></details>` : ""}
-      ${routes ? `<details class="map-sources" id="map-route-sources"><summary>Connection sources <span class="meta">${graph.edges.length}</span></summary><ol class="dialogue-route-list" aria-label="Map route source links">${routes}</ol></details>` : '<div class="map-sources map-empty meta">No drawable routes</div>'}
+      ${issues.length ? `<details class="map-sources flow-issues" ${issues.some(issue => issue.severity === 1) ? "open" : ""}><summary>Flow issues <span class="meta">${issues.length}</span></summary><ul class="dialogue-route-list">${issues.slice(0, 100).map(issue => `<li class="${issue.severity === 1 ? "error" : "meta"}">${link(issue.message, issue.range)} ${issue.route !== undefined ? `<button type="button" data-edit-external-route="${issue.route}">Repair route</button>` : ""}</li>`).join("")}</ul></details>` : ""}
+      ${graph.omitted || preview.sections.length > graph.nodes.length ? '<p class="meta">Map limited to 40 sections and 80 routes. Routes beyond these limits or with undisplayed local destinations are omitted. Open Dialogue Project for the full map.</p>' : ""}
+      ${externalRoutes.length ? `<details class="map-sources"><summary>Cross-file connections <span class="meta">${externalRoutes.length}</span></summary><ul class="dialogue-route-list">${externalRoutes.map(route => `<li>${link(route.target,route.range)} ${route.external?.uri ? `<button data-external-flow="${preview.routes.indexOf(route)}">Open Flow</button> <button data-external="${preview.routes.indexOf(route)}">Source</button>` : `<button data-edit-external-route="${preview.routes.indexOf(route)}">Repair route</button>`}</li>`).join("")}</ul></details>` : ""}
+      ${routes ? `<details class="map-sources" id="map-route-sources"><summary>Connection sources <span class="meta">${graph.edges.length}</span></summary><ol class="dialogue-route-list" aria-label="Map route source links">${routes}</ol></details>` : externalRoutes.length ? "" : '<div class="map-sources map-empty meta">No connections</div>'}
       </details>`,
     styles: AUTHORING_STYLES + `
       .dialogue-map{margin:24px 0}.dialogue-map>summary{font-weight:600;color:var(--vscode-foreground)}
@@ -432,7 +451,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})},
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})}, ${jsonForHtml(preview.documentId || "")},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {

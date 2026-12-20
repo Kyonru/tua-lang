@@ -2,7 +2,7 @@
 
 // Serialized into the webview. This navigates compiler-authored sections only;
 // it never evaluates dialogue expressions or executes runtime effects.
-function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") {
+function installReader(uri, labels, appliedMock, hasMock, initialView = "flow", initialSection = "") {
   const input = document.getElementById("mock-context");
   const mockStatus = document.getElementById("mock-status");
   const updateMockStatus = () => {
@@ -29,7 +29,11 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     if (validIndex(index)) history = [index];
     vscode.setState({ ...vscode.getState(), dialoguePendingSection: undefined });
   }
-  let mode = sameDocument && ["split", "graph", "dialogue"].includes(saved.workspaceMode)
+  if (initialSection) {
+    const entry = labels.indexOf(initialSection);
+    if (validIndex(entry)) history = [entry];
+  }
+  let mode = initialSection ? "split" : sameDocument && ["split", "graph", "dialogue"].includes(saved.workspaceMode)
     ? saved.workspaceMode : (sameDocument ? saved.view === "read" : initialView === "read") ? "dialogue" : "split";
   const boundedWidth = value => Math.max(28, Math.min(70, value));
   let panelWidth = sameDocument && Number.isFinite(saved.panelWidth) ? boundedWidth(saved.panelWidth) : 42;

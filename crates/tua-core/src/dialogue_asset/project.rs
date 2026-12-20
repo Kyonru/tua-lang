@@ -110,12 +110,24 @@ impl DialogueProject {
     }
 
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.unresolved_routes()
+            .into_iter()
+            .map(|(_, diagnostic)| diagnostic)
+            .collect()
+    }
+
+    /// Keep the authored destination with each diagnostic so source proposals
+    /// can distinguish pre-existing broken links from newly invalid targets.
+    pub fn unresolved_routes(&self) -> Vec<(String, Diagnostic)> {
         let mut diagnostics = Vec::new();
         for (path, document) in &self.documents {
             for route in DialoguePreview::new(document.clone()).routes {
                 if route.target.value.contains('#') {
                     if let Err(message) = self.resolve(path, &route.target.value) {
-                        diagnostics.push(diagnostic(path, route.target.span, message));
+                        diagnostics.push((
+                            route.target.value,
+                            diagnostic(path, route.target.span, message),
+                        ));
                     }
                 }
             }
@@ -261,6 +273,32 @@ impl DialogueProject {
                 })
                 .collect(),
         )
+    }
+
+    /// Section labels referenced by a qualified route, including self-qualified routes.
+    pub fn qualified_entry_references(&self, path: &Path) -> std::collections::BTreeSet<String> {
+        let Some(id) = self
+            .documents
+            .get(path)
+            .and_then(|document| document.document_id.as_ref())
+        else {
+            return Default::default();
+        };
+        if !self
+            .identities
+            .get(&id.value)
+            .is_some_and(|paths| paths.as_slice() == [path])
+        {
+            return Default::default();
+        }
+        self.documents
+            .values()
+            .flat_map(|document| DialoguePreview::new(document.clone()).routes)
+            .filter_map(|route| {
+                let (target_id, label) = route.target.value.split_once('#')?;
+                (target_id == id.value).then(|| label.to_owned())
+            })
+            .collect()
     }
 
     pub fn compatible_entries(&self, document: &DialogueSource) -> Vec<String> {

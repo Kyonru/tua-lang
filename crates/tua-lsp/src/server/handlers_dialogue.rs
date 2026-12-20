@@ -77,10 +77,16 @@ impl LspServer {
                 continue;
             };
             let preview = project.preview(path).expect("indexed document");
+            let unreachable = document
+                .reachability_diagnostics(path)
+                .into_iter()
+                .map(|warning| warning.line)
+                .collect::<std::collections::BTreeSet<_>>();
             let sections = document.sections.iter().take(sections_remaining.min(512)).map(|section| json!({
                 "label":section.label.value,
                 "range":lsp_range_for_source(source, section.label.span),
                 "entry":tua_core::dialogue_asset::project::DialogueProject::entries(document).any(|entry| entry.value == section.label.value),
+                "unreachable":unreachable.contains(&section.label.span.start.line),
                 "excerpt": section.lines.first().map(|line| line.text.value.chars().take(180).collect::<String>()),
                 "kind":if section.wait.is_some() {"wait"} else if section.branch.is_some() {"branch"} else if section.action.is_some() {"action"} else {"dialogue"},
             })).collect::<Vec<_>>();
@@ -182,6 +188,17 @@ impl LspServer {
                 .dialogue_project(&document.path)
                 .map_err(|error| error.to_string())?;
             use tua_core::dialogue_asset::graph_edit::GraphEdit;
+            if let GraphEdit::SetDocumentId { id } = &edit {
+                if project.documents.iter().any(|(path, source)| {
+                    path != &document.path
+                        && source
+                            .document_id
+                            .as_ref()
+                            .is_some_and(|existing| existing.value == *id)
+                }) {
+                    return Err(format!("Dialogue document ID '{id}' already exists"));
+                }
+            }
             let checked_flow = match &edit {
                 GraphEdit::AddControlSection { label, .. } => Some((label.clone(), None)),
                 GraphEdit::EditControlSection { section, .. } => Some((section.clone(), None)),
@@ -231,7 +248,7 @@ impl LspServer {
                 edit,
                 &reserved,
             )?;
-            let prior = project.diagnostics();
+            let mut prior = project.unresolved_routes();
             let mut documents = project.documents.clone();
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
@@ -331,12 +348,20 @@ impl LspServer {
                 documents,
                 project.invalid.clone(),
             );
-            if let Some(error) = next.diagnostics().into_iter().find(|error| {
-                error.file == document.path
-                    || !prior
-                        .iter()
-                        .any(|old| old.file == error.file && old.message == error.message)
-            }) {
+            if let Some((_, error)) =
+                next.unresolved_routes()
+                    .into_iter()
+                    .find(|(target, error)| {
+                        if let Some(index) = prior.iter().position(|(old_target, old)| {
+                            old.file == error.file && old_target == target
+                        }) {
+                            prior.swap_remove(index);
+                            false
+                        } else {
+                            true
+                        }
+                    })
+            {
                 return Err(format!(
                     "{}; use project navigation or Rename Symbol to update incoming routes",
                     error.message
@@ -924,6 +949,21 @@ impl LspServer {
         });
         let mock_error = mock.as_ref().and_then(|result| result.as_ref().err());
         let mock_context = mock.as_ref().and_then(|result| result.as_ref().ok());
+        let project = self.analysis.dialogue_project(&request.path).ok();
+        let issues = project
+            .as_ref()
+            .and_then(|project| project.invalid.get(&request.path))
+            .map(|errors| {
+                errors
+                    .iter()
+                    .take(100)
+                    .cloned()
+                    .map(|error| {
+                        crate::server::protocol::lsp_diagnostic_from_core(error, request.source)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         response(
             id,
             json!({
@@ -932,14 +972,14 @@ impl LspServer {
                 "initialView": self.analysis.luau_workspace_for_path(&request.path)
                     .map_or("flow", |workspace| workspace.config().dialogue.preview_view.as_str()),
                 "mockError": mock_error,
+                "issues": issues,
                 "preview": facts.preview(&request.path, request.source).map(|preview| {
                     let evaluated = mock_context.map(|facts| preview.evaluate_conditions(facts));
                     let text = mock_context.map(|facts| preview.format_texts(facts));
-                    let project = self.analysis.dialogue_project(&request.path).ok();
                     let external = project.as_ref().map(|project| preview.routes.iter().enumerate()
                         .filter(|(_,route)| route.target.value.contains('#'))
                         .filter_map(|(index,route)| match project.resolve(&request.path,&route.target.value) {
-                            Ok((path,label)) => Some((index,json!({"uri":uri_from_path(path),"range":lsp_range_for_source(self.analysis.luau_source_text(path)?,label.span)}))),
+                            Ok((path,label)) => Some((index,json!({"uri":uri_from_path(path),"label":label.value,"range":lsp_range_for_source(self.analysis.luau_source_text(path)?,label.span)}))),
                             Err(message) => Some((index,json!({"error":message}))),
                         }).collect::<Vec<_>>()).unwrap_or_default();
                     let entries = project.as_ref().map(|project| project.compatible_entries(&preview.document)).unwrap_or_default();
@@ -970,12 +1010,24 @@ impl LspServer {
                         ).collect::<Vec<_>>()).collect::<Vec<_>>();
                         json!({"documentKey": key, "base": base, "styleFonts": config.style_fonts, "lines": lines})
                     });
+                    let unreachable = preview.document.reachability_diagnostics(&request.path).into_iter()
+                        .map(|warning| (warning.line, crate::server::protocol::lsp_diagnostic_from_core(warning, request.source)))
+                        .collect::<std::collections::BTreeMap<_,_>>();
+                    let linked = project.as_ref().map(|project| project.qualified_entry_references(&request.path)).unwrap_or_default();
                     let has_context = preview.document.context.is_some();
                     let has_actions = preview.document.actions.is_some() && preview.document.document_id.is_some();
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
                     if let Some(typography) = typography {
                         output["typography"] = typography;
                     }
+                    if let Some(sections) = output["sections"].as_array_mut() {
+                        for section in sections {
+                            let line = section["range"]["start"]["line"].as_u64().unwrap_or(0) as usize + 1;
+                            section["unreachable"] = json!(unreachable.contains_key(&line));
+                            section["linked"] = json!(section["label"].as_str().is_some_and(|label| linked.contains(label)));
+                        }
+                    }
+                    output["flowIssues"] = json!(unreachable.into_values().collect::<Vec<_>>());
                     output["authoringSpeakers"] = json!(speakers);
                     output["authoringContracts"] = json!({
                         "hasContext": has_context,

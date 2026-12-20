@@ -19,7 +19,7 @@ function initials(name) {
     .map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
 }
 
-function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "flow", layout = [], documentVersion) {
+function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "flow", layout = [], documentVersion, options = {}) {
   const fonts = fontPresentation(preview?.typography);
   const ranges = [];
   const portraitSources = [];
@@ -141,7 +141,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
             ${choice ? resultsHtml(index, route.line, route.choice) : ""}
             ${label.detailsContent ? `<div class="route-text-details"><strong>Choice text</strong>${label.detailsContent}</div>` : ""}
             ${reason?.detailsContent ? `<div class="route-text-details"><strong>Disabled reason</strong>${reason.detailsContent}</div>` : ""}
-            ${external ? `<small>Cross-file entry · open source</small>` : ""}${link("Source", route.range)}
+            ${external ? `<button type="button" data-external-flow="${preview.routes.indexOf(route)}">Open Flow</button>` : ""}${link("Source", route.range)}
           </details></div></li>`;
     };
     const routeList = entries => entries.length ? `<div class="route-group"><h3 class="route-heading">${entries.some(route => route.kind === "choice") ? "Choices" : "Routes"}</h3><ol class="replies" aria-label="Outgoing routes">${entries.map(renderRoute).join("")}</ol></div>` : "";
@@ -162,7 +162,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     const remaining = shownRoutes.filter(route => !Number.isInteger(route.line) || route.line < 0 || route.line >= Math.min(section.lines.length, 100));
     const limited = section.lines.length > 100 || outgoing.length > 200;
     return `<section class="conversation-section" data-section="${index}" ${index ? "hidden" : ""}>
-      <div class="section-heading"><div class="section-title"><h2 tabindex="-1">${escapeHtml(section.label)}</h2><div class="section-metadata">${index === 0 ? "Entry · " : ""}${escapeHtml(sectionMeta(section, index))}</div></div>${link("Open source ↗", section.range)}</div>
+      <div class="section-heading"><div class="section-title"><h2 tabindex="-1">${escapeHtml(section.label)}</h2><div class="section-metadata">${index === 0 ? "Entry · " : section.entry ? "Public entry · " : ""}${section.unreachable ? "Unreachable · " : ""}${escapeHtml(sectionMeta(section, index))}</div></div>${link("Open source ↗", section.range)}</div>
       ${resultsHtml(index)}${section.action ? `<p class="stage-direction"><span>Action</span> <code>${escapeHtml(section.action)}</code></p>` : ""}
       ${section.wait != null ? `<p class="stage-direction"><span>Wait</span> ${escapeHtml(section.wait)} seconds</p>` : ""}
       ${lines}${routeList(remaining)}
@@ -170,7 +170,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       ${limited ? '<p class="meta">Large section: showing the first 100 lines and 200 routes. Open source for the full section.</p>' : ""}</section>`;
   }).join("");
   const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers, layout);
-  const readerContent = `${message ? `<p role="status">${escapeHtml(message)}</p>` : content || '<p>No dialogue sections found.</p>'}${preview?.localization?.truncated ? '<p>Localization preview limit reached. Remaining text uses authored fallback.</p>' : ""}${preview?.mock?.text?.truncated ? '<p>Text preview limit reached (4,096 fields or 1 MiB combined output). Remaining text stays authored.</p>' : ""}${preview?.mock?.truncated ? '<p>Only the first 4,096 conditions were tested.</p>' : ""}${sections.length > 200 ? '<p>Showing the first 200 sections. Open source for the full conversation.</p>' : ""}`;
+  const readerContent = `${message ? `<p role="status">${escapeHtml(message)}</p>${options.issues?.length ? `<ul class="dialogue-route-list flow-issues">${options.issues.map(issue => `<li class="error">${link(issue.message, issue.range)}</li>`).join("")}</ul>` : ""}` : content || '<p>No dialogue sections found.</p>'}${preview?.localization?.truncated ? '<p>Localization preview limit reached. Remaining text uses authored fallback.</p>' : ""}${preview?.mock?.text?.truncated ? '<p>Text preview limit reached (4,096 fields or 1 MiB combined output). Remaining text stays authored.</p>' : ""}${preview?.mock?.truncated ? '<p>Only the first 4,096 conditions were tested.</p>' : ""}${sections.length > 200 ? '<p>Showing the first 200 sections. Open source for the full conversation.</p>' : ""}`;
   const sectionOutline = `<aside class="section-list" id="section-outline" aria-label="Dialogue sections"><div class="outline-heading"><strong>Sections</strong><span id="section-filter-count">${shown.length}</span></div><label class="section-search"><span class="sr-only">Find section</span><input id="section-filter" type="search" placeholder="Find section" autocomplete="off"></label><div class="outline-items">${shown.map((section, index) => `<button class="section-item" type="button" data-select-section="${index}" data-label="${escapeHtml(section.label)}"><span class="section-item-name">${escapeHtml(section.label)}</span><span class="section-item-meta">${escapeHtml(sectionMeta(section, index))}</span></button>`).join("")}<p id="section-filter-empty" hidden>No matching sections.</p></div></aside>`;
   return webviewDocument(webview, {
     title: "Dialogue Preview",
@@ -201,7 +201,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
         </aside>
       </div>` : `<div class="reader-layout empty-layout"><main id="conversation-reader">${readerContent}</main></div>`}`,
     script: `${graph.script}
-      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)});
+      (${installReader.toString()})(${jsonForHtml(uri)}, ${jsonForHtml(shown.map(section => section.label))}, ${jsonForHtml(mock.applied ?? null)}, ${jsonForHtml(Boolean(preview?.mock))}, ${jsonForHtml(initialView)}, ${jsonForHtml(options.initialSection || "")});
       document.querySelectorAll("[data-character-color]").forEach(element => {
         element.style.setProperty("--speaker-accent", element.dataset.characterColor);
       });
@@ -219,7 +219,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
         const header = document.querySelector(".workspace-header");
         header.dataset.documentVersion = data.version ?? "";
         header.setAttribute("aria-busy", String(data.version === undefined));
-        document.querySelectorAll("[data-source], [data-external]").forEach(button => button.disabled = data.version === undefined);
+        document.querySelectorAll("[data-source], [data-external], [data-external-flow], [data-edit-external-route]").forEach(button => button.disabled = data.version === undefined);
         document.dispatchEvent(new CustomEvent("dialogue-preview-freshness", { detail: data.version !== undefined }));
       });
       const input = document.getElementById("mock-context");
@@ -233,6 +233,8 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       document.getElementById("export-dialogue").addEventListener("click", () => vscode.postMessage({command:"export",uri}));
       document.getElementById("reload").addEventListener("click", () => vscode.postMessage({command:"reload"}));
       document.addEventListener("click", event => {
+        const flow = event.target.closest("[data-external-flow]");
+        if (flow) return vscode.postMessage({command:"dialogueExternal",uri,index:Number(flow.dataset.externalFlow),flow:true});
         const external = event.target.closest("[data-external]");
         if (external) return vscode.postMessage({command:"dialogueExternal",uri,index:Number(external.dataset.external)});
         const button = event.target.closest("[data-source]");

@@ -523,6 +523,35 @@ the choice text. A destination is an authored section label or a compatible
 external entry. Local section cards support dragging, and the destination
 picker includes compatible cross-file entries.
 
+### Connect conversations across files
+
+Open the destination dialogue in Flow, select the desired section and open
+**Entry point** in Write.
+
+1. Give the dialogue a unique **Document ID** if it has none, then review and
+   apply the header edit.
+2. For any section other than the first, choose **Make public** to declare an
+   `@entry`. The first section is always public.
+3. Open the source dialogue, assign its document ID if needed, and choose the
+   destination from a choice, wait, branch, action or fallback picker.
+
+The picker includes the public entries of dialogues with matching context,
+bindings, event and action contracts. A qualified destination uses
+`document#entry`, such as `story.tower#arrival`. Cross-file routes appear as
+rows on their source cards with an arrow to open the destination entry in Flow.
+The Cross-file connections list also opens the destination source.
+
+Flow marks sections that are unreachable under the declared entry roots.
+The **Flow issues** list identifies unresolved project routes and links their
+source. Choose **Repair route** to select a valid destination. When local syntax
+or a missing local target prevents a preview, select the compiler's diagnostic
+to repair the source. Unreachable warnings use the same [conservative flow analysis](#diagnose-unreachable-sections)
+as the checker.
+
+To rename a linked section or document ID, use **Rename** or **Rename ID…** in
+Write. The shared Rename Symbol operation updates qualified references across
+the project. Redirect incoming routes before making an entry private.
+
 ### Control when choices appear or are enabled
 
 Expand a choice in **Write**, then open **Conditions and fallback**. These

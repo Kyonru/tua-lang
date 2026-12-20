@@ -35,6 +35,9 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let typographySpeakers = [];
   let renderedRoutes = [];
   let externalRoutes = [];
+  let renderedSections = [];
+  let renderedDocumentIdRange;
+  let pendingEntry;
   let projectEntriesAvailable = false;
   let watcher;
   let sourceDeleted = false;
@@ -193,12 +196,12 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       await render();
     } catch (error) { await status(String(error.message || error)); }
   }
-  const showMessage = (message) => {
-    renderedVersion = undefined;
+  const showMessage = (message, issues = [], version) => {
+    renderedVersion = version;
     renderedModel = undefined;
     graphProposal = undefined;
     proposalSerial += 1;
-    if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft });
+    if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft }, undefined, "flow", [], version, { issues });
   };
   const render = async () => {
     const client = getClient();
@@ -227,7 +230,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (isStaleDocumentResponse(response, requestedDocument)) {
         return showMessage("Source changed during analysis. Reload after synchronization.");
       }
-      if (!response?.preview) return showMessage("No valid dialogue preview. Check Problems for syntax errors, then reload.");
+      if (!response?.preview) return showMessage("Repair the dialogue source to restore Flow. Check Problems for all diagnostics.", response?.issues || [], response?.documentVersion);
       const paths = fontPaths(response.preview.typography).filter(Boolean);
       const hasPortraits = response.preview.sections.some(section => section.lines.some(line => line.character?.portrait));
       if (paths.length || hasPortraits) {
@@ -254,6 +257,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         return { target: route.target, key: section && routeLayoutKey(section, route) };
       });
       externalRoutes = response.preview.routes.map(route => route.external);
+      renderedSections = response.preview.sections;
+      renderedDocumentIdRange = response.preview.documentIdRange;
       projectEntriesAvailable = !!response.preview.documentId && Array.isArray(response.preview.projectEntries);
       onPreview?.(requestedDocument, response);
       const unsupportedMock = params.mockContext !== undefined && !("mock" in response.preview);
@@ -262,12 +267,13 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
       const model = JSON.stringify([document.uri.toString(), response.preview, response.initialView, mockDraft, appliedMock, mockError]);
-      if (renderedModel !== model) {
+      if (renderedModel !== model || pendingEntry) {
         renderedModel = model;
         graphProposal = undefined;
         proposalSerial += 1;
         panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion);
+          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion, { initialSection: pendingEntry });
+        pendingEntry = undefined;
       } else {
         await panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString(), version: renderedVersion });
       }
@@ -277,7 +283,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     }
   };
   const refresh = createVisiblePreviewRefresh(() => panel, render, 180);
-  const command = vscode.commands.registerCommand(COMMANDS.previewDialogue, async () => {
+  const command = vscode.commands.registerCommand(COMMANDS.previewDialogue, async (options) => {
     const active = vscode.window.activeTextEditor?.document;
     if (!active || active.languageId !== "tdialogue") {
       vscode.window.showWarningMessage("Open a .tdialogue file to preview its conversation.");
@@ -295,6 +301,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       projectEntriesAvailable = false;
     }
     document = active;
+    pendingEntry = typeof options?.section === "string" ? options.section : undefined;
     refresh.cancel();
     if (!panel) {
       panel = vscode.window.createWebviewPanel("tuaDialoguePreview", "Tua Dialogue Preview", vscode.ViewColumn.Beside, {
@@ -344,7 +351,15 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "playtest") return vscode.commands.executeCommand(COMMANDS.playtestDialogue,document.uri);
         if (message.command === "dialogueExternal") {
           const target = externalRoutes[message.index];
-          if (renderedVersion === document.version && target?.uri) return openLocationMessage({ command:"openLocation",uri:target.uri,range:target.range },{ besidePanel:panel });
+          if (renderedVersion !== document.version || !target?.uri) return;
+          const open = openLocationMessage({ command: "openLocation", uri: target.uri, range: target.range }, { besidePanel: panel });
+          return message.flow ? open.then(() => vscode.commands.executeCommand(COMMANDS.previewDialogue, { section: target.label })) : open;
+        }
+        if (message.command === "dialogueRename") {
+          if (renderedVersion !== document.version) return;
+          const range = message.documentId ? renderedDocumentIdRange : renderedSections.find(section => section.label === message.section)?.range;
+          if (range) return openLocationMessage({ command: "openLocation", uri: document.uri.toString(), range }, { besidePanel: panel })
+            .then(() => vscode.commands.executeCommand("editor.action.rename"));
           return;
         }
         if (message.command === "dialogueLayout") return saveLayout(message.layout);

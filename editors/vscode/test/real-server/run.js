@@ -458,7 +458,7 @@ end
 async function runSuites() {
   const selection = process.env.TUA_REAL_SERVER_SUITE || "all";
   const suites = selection === "all"
-    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
+    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-entry-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
     : [selection];
   const failures = [];
   for (const suite of suites) {

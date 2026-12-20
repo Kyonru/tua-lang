@@ -27,6 +27,13 @@ pub enum GraphEdit {
         section: String,
         step: ControlStep,
     },
+    SetDocumentId {
+        id: String,
+    },
+    SetEntry {
+        section: String,
+        public: bool,
+    },
     RenameSection {
         section: String,
         label: String,
@@ -687,6 +694,47 @@ pub fn propose(
             let directive =
                 control_directive(path, document, &section, Some(node), step, reserved)?;
             patches.push(control_patch(source, node, directive)?);
+        }
+        GraphEdit::SetDocumentId { id } => {
+            if document.document_id.is_some() {
+                return Err("Use Rename Symbol to change an existing document ID".into());
+            }
+            if !flow::valid_label(&id) {
+                return Err("Use a valid document ID".into());
+            }
+            let first = document
+                .sections
+                .first()
+                .ok_or("Dialogue needs a section")?;
+            let at = line_range(source, first.label.span.start.line)?.start;
+            patches.push(insert(at, format!("@document {id}{newline}")));
+        }
+        GraphEdit::SetEntry { section, public } => {
+            let node = find_section(document, &section)?;
+            let first = document
+                .sections
+                .first()
+                .ok_or("Dialogue needs a section")?;
+            if node.label == first.label {
+                if !public {
+                    return Err("The first section is always a public entry".into());
+                }
+            } else {
+                let existing = document
+                    .external_entries
+                    .iter()
+                    .find(|entry| entry.value == section);
+                match (public, existing) {
+                    (true, None) => {
+                        let at = line_range(source, first.label.span.start.line)?.start;
+                        patches.push(insert(at, format!("@entry {section}{newline}")));
+                    }
+                    (false, Some(entry)) => {
+                        patches.push(remove_line(source, entry.span.start.line)?)
+                    }
+                    _ => {}
+                }
+            }
         }
         GraphEdit::RenameSection { section, label } => {
             find_section(document, &section)?;
@@ -1604,6 +1652,50 @@ mod tests {
                     duration: "NaN".into(),
                     target: "start".into()
                 }
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn visual_entry_declarations_preserve_headers_and_default_entry() {
+        let source = "@dialogue 1\r\n// header note\r\n[start]\r\n// @id hello\r\n: Hello (end)\r\n[arrival]\r\n// @id arrive\r\n: Arrived (end)";
+        let identified = edit(
+            source,
+            GraphEdit::SetDocumentId {
+                id: "story.tower".into(),
+            },
+        );
+        let published = edit(
+            &identified,
+            GraphEdit::SetEntry {
+                section: "arrival".into(),
+                public: true,
+            },
+        );
+        assert!(published
+            .contains("// header note\r\n@document story.tower\r\n@entry arrival\r\n[start]"));
+        assert!(published.ends_with(": Arrived (end)"));
+        let parsed = parse_dialogue_source("scene.tdialogue", &published).unwrap();
+        assert_eq!(parsed.external_entries[0].value, "arrival");
+        assert_eq!(parsed.document_id.as_ref().unwrap().value, "story.tower");
+        assert_eq!(
+            edit(
+                &published,
+                GraphEdit::SetEntry {
+                    section: "arrival".into(),
+                    public: false
+                }
+            ),
+            identified
+        );
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &published,
+            GraphEdit::SetEntry {
+                section: "start".into(),
+                public: false
             },
             &BTreeSet::new()
         )

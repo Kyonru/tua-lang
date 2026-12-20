@@ -30,7 +30,7 @@ function projectGraphHtml(webview, project, assets) {
       .file-card strong,.section-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card-meta{font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.section-card p{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card-actions{display:flex;gap:5px}.card-actions button{font-size:11px;padding:3px 7px}
       .project-route{fill:none;stroke:var(--vscode-charts-blue,var(--vscode-textLink-foreground));stroke-width:2px}.project-route.local{stroke:var(--vscode-descriptionForeground);stroke-width:1.4px}
       .route-label{position:absolute;border-radius:9px;font-size:10px;padding:2px 5px;background:var(--vscode-editorWidget-background);border-color:var(--vscode-charts-blue,var(--vscode-focusBorder))}
-      .error{color:var(--vscode-errorForeground)}@media(max-width:840px){main{grid-template-columns:minmax(0,1fr)}#canvas{height:clamp(340px,56vh,650px)}aside{max-height:none}}
+      .error{color:var(--vscode-errorForeground)}.warning{color:var(--vscode-editorWarning-foreground,var(--vscode-descriptionForeground))}@media(max-width:840px){main{grid-template-columns:minmax(0,1fr)}#canvas{height:clamp(340px,56vh,650px)}aside{max-height:none}}
     `,
     script: `const project = ${jsonForHtml(project)}; (${initializeProjectGraph.toString()})(project,vscode);`,
   });
@@ -93,7 +93,7 @@ function initializeProjectGraph(project, vscode) {
   function card(file, section) {
     const root=element("div",undefined,section?"section-card":"file-card");
     root.append(element("strong",section?section.label:file.documentId||file.path));
-    root.append(element("span",section?(section.entry?"Public entry · ":"")+section.kind:file.path,"card-meta"));
+    root.append(element("span",section?(section.entry?"Public entry · ":"")+(section.unreachable?"Unreachable · ":"")+section.kind:file.path,section?.unreachable?"card-meta warning":"card-meta"));
     if (section) root.append(element("p",section.excerpt || ""));
     else root.append(element("span",file.error?"Source needs attention":(file.sectionCount||0)+" sections · "+(file.routeCount||0)+" routes",file.error?"error":"card-meta"));
     const actions=element("div",undefined,"card-actions");
@@ -151,10 +151,11 @@ function initializeProjectGraph(project, vscode) {
     const top=edges.some(edge=>!edge.data.className.includes("local"))?-255:-28;
     graph.update(nodes,edges,{x:-100,y:top-10,width:right+200,height:bottom-top+34});
     const invalid=shown.filter(file=>file.error).length,unresolved=shown.flatMap(file=>file.routes).filter(route=>route.error).length;
+    const unreachable=shown.flatMap(file=>file.sections).filter(section=>section.unreachable).length;
     const omittedSections=shown.reduce((sum,file)=>sum+Math.max(0,(file.sectionCount||0)-file.sections.length),0);
     const omittedRoutes=shown.reduce((sum,file)=>sum+Math.max(0,(file.routeCount||0)-file.routes.length),0);
     $("summary").textContent=files.length+" files · "+files.reduce((sum,file)=>sum+(file.sectionCount||0),0)+" sections";
-    $("map-status").textContent=shown.length+" files shown · "+edges.length+" connections"+(invalid?" · "+invalid+" invalid files":"")+(unresolved?" · "+unresolved+" unresolved routes":"")+(project.omitted?" · "+project.omitted+" additional files omitted":"")+(omittedSections||omittedRoutes?" · "+omittedSections+" sections and "+omittedRoutes+" routes omitted":"")+(grouped.size>edges.length?" · additional connections omitted":"");
+    $("map-status").textContent=shown.length+" files shown · "+edges.length+" connections"+(invalid?" · "+invalid+" invalid files":"")+(unresolved?" · "+unresolved+" unresolved routes":"")+(unreachable?" · "+unreachable+" unreachable sections":"")+(project.omitted?" · "+project.omitted+" additional files omitted":"")+(omittedSections||omittedRoutes?" · "+omittedSections+" sections and "+omittedRoutes+" routes omitted":"")+(grouped.size>edges.length?" · additional connections omitted":"");
     renderList();
   }
   function showContracts(message) {
