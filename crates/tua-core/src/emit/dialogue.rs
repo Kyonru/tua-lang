@@ -52,19 +52,36 @@ pub(crate) fn emit_dialogue_document_with_reader(
     module_key: impl Fn(&str) -> String,
     character_field: impl Fn(&str, &str) -> String,
 ) -> LuaEmission {
-    render_document(document, module_key, character_field, &BTreeMap::new())
+    render_document(
+        document,
+        module_key,
+        character_field,
+        &BTreeMap::new(),
+        None,
+    )
 }
 
+#[cfg(test)]
 pub(crate) fn emit_linked_dialogue_document(
     document: &DialogueSource,
     module_key: impl Fn(&str) -> String,
     links: &BTreeMap<String, String>,
+) -> LuaEmission {
+    emit_dialogue_with_typography(document, module_key, links, None)
+}
+
+pub(crate) fn emit_dialogue_with_typography(
+    document: &DialogueSource,
+    module_key: impl Fn(&str) -> String,
+    links: &BTreeMap<String, String>,
+    typography: Option<(&crate::config::DialogueAuthoringConfig, &str)>,
 ) -> LuaEmission {
     render_document(
         document,
         module_key,
         |receiver, field| format!("{receiver}.{field}"),
         links,
+        typography,
     )
 }
 
@@ -73,7 +90,24 @@ fn render_document(
     module_key: impl Fn(&str) -> String,
     character_field: impl Fn(&str, &str) -> String,
     links: &BTreeMap<String, String>,
+    typography: Option<(&crate::config::DialogueAuthoringConfig, &str)>,
 ) -> LuaEmission {
+    let font_for = |speaker| {
+        typography.and_then(|(config, key)| {
+            crate::dialogue_asset::typography::font_for(config, document, key, speaker, None)
+        })
+    };
+    let default_font = font_for(None);
+    let style_fonts = typography
+        .map(|(config, _)| &config.style_fonts)
+        .filter(|styles| document.rich_text && !styles.is_empty());
+    let has_fonts = default_font.is_some()
+        || style_fonts.is_some()
+        || document
+            .sections
+            .iter()
+            .flat_map(|section| &section.lines)
+            .any(|line| font_for(line.speaker.as_ref()).is_some());
     let entry = &document.sections[0].label;
     let speakers: BTreeMap<_, _> = document
         .speakers
@@ -123,7 +157,9 @@ fn render_document(
     }
     output.line("return {", entry.span);
     output.line(
-        if !links.is_empty() {
+        if has_fonts {
+            "  schemaVersion = 12,"
+        } else if !links.is_empty() {
             "  schemaVersion = 11,"
         } else if document
             .sections
@@ -221,6 +257,23 @@ fn render_document(
         }
         output.line("  },", entry.span);
     }
+    if let Some(font) = default_font {
+        output.field("  font", font, entry.span);
+    }
+    if let Some(styles) = style_fonts {
+        output.line("  styleFonts = {", entry.span);
+        for (style, font) in styles {
+            output.line(
+                &format!(
+                    "    [{}] = {},",
+                    lua_string_literal(style),
+                    lua_string_literal(font)
+                ),
+                entry.span,
+            );
+        }
+        output.line("  },", entry.span);
+    }
     output.field("  entry", &entry.value, entry.span);
     output.line("  nodes = {", entry.span);
     for section in &document.sections {
@@ -288,6 +341,17 @@ fn render_document(
             output.line(&format!("    [{}] = {{", lua_string_literal(&id)), origin);
             output.field("      kind", "line", origin);
             output.field("      text", &line.text.value, origin);
+            let explicit_font = typography.and_then(|(config, key)| {
+                crate::dialogue_asset::typography::character_font(
+                    config,
+                    document,
+                    key,
+                    line.speaker.as_ref(),
+                )
+            });
+            if let Some(font) = explicit_font {
+                output.field("      font", font, origin);
+            }
             if let Some(rich) = &line.text.rich {
                 output.field("      richText", &rich.source, origin);
             }
@@ -333,6 +397,12 @@ fn render_document(
                         index + 1,
                         lua_string_literal(member)
                     );
+                    if explicit_font.is_none() {
+                        output.line(
+                            &format!("      font = {},", character_field(&receiver, "font")),
+                            speaker.span,
+                        );
+                    }
                     for (output_field, source_field) in [
                         ("speaker", "name"),
                         ("speakerKey", "nameKey"),

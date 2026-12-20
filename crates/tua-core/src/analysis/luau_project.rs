@@ -73,6 +73,8 @@ pub struct LuauProjectAnalysis {
         Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
     dialogue_links: Arc<BTreeMap<PathBuf, BTreeMap<String, String>>>,
+    dialogue_config: crate::config::DialogueAuthoringConfig,
+    project_root: PathBuf,
     pub(super) stock_only_sources: Arc<BTreeSet<PathBuf>>,
     pub shader_catalog: Arc<LuauShaderCatalog>,
     pub i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
@@ -116,7 +118,13 @@ impl LuauProjectAnalysis {
             })
             .collect();
         let empty = BTreeMap::new();
-        projection.runtime_emission(path, &keys, self.dialogue_links.get(path).unwrap_or(&empty))
+        projection.runtime_emission(
+            path,
+            &keys,
+            self.dialogue_links.get(path).unwrap_or(&empty),
+            &self.dialogue_config,
+            &self.project_root,
+        )
     }
 
     /// Exact links from the already-resolved authored require facts.
@@ -1924,6 +1932,8 @@ impl ProjectSession {
             dialogue_projections: Arc::clone(&resolved.dialogue_projections),
             dialogue_diagnostics: Arc::clone(&resolved.dialogue_diagnostics),
             dialogue_links: Arc::clone(&resolved.dialogue_links),
+            dialogue_config: request.workspace.config().dialogue.clone(),
+            project_root: request.workspace.root().to_path_buf(),
             stock_only_sources: Arc::clone(&resolved.stock_only_sources),
             shader_catalog: Arc::clone(&resolved.shader_catalog),
             i18n_catalog: resolved.i18n_catalog.clone(),

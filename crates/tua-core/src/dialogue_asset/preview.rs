@@ -337,6 +337,7 @@ pub fn rich_runs(
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct DialoguePreviewCharacter {
     pub name: Option<String>,
+    pub font: Option<String>,
     pub color: Option<String>,
     #[serde(rename = "editableColor")]
     pub editable_color: bool,

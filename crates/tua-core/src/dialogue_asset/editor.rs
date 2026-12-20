@@ -216,6 +216,7 @@ pub fn format_draft(
     start: usize,
     end: usize,
     format: &str,
+    kind: FieldKind,
 ) -> Result<DraftFormat, String> {
     if !rich_text::rich_enabled(source) {
         return Err("Enable @text rich before formatting dialogue".into());
@@ -239,7 +240,7 @@ pub fn format_draft(
     };
     let start = byte_at(start).ok_or("Invalid text selection")?;
     let end = byte_at(end).ok_or("Invalid text selection")?;
-    let action = field_actions(text, FieldKind::Line, start..end)
+    let action = field_actions(text, kind, start..end)
         .and_then(|actions| actions.into_iter().find(|action| action.id == format))
         .ok_or(
             "Select valid prose while keeping placeholders, escapes and existing markup intact",
@@ -385,16 +386,34 @@ mod formatting_tests {
     fn draft_formatting_uses_utf16_and_preserves_complete_markup_tokens() {
         let source = "@dialogue 1\r\n// note\r\n@text rich\r\n";
         let text = "🦆 café %{name} \\[";
-        let formatted = format_draft(source, text, 3, 7, "emphasis").unwrap();
+        let formatted = format_draft(source, text, 3, 7, "emphasis", FieldKind::Line).unwrap();
         assert_eq!((formatted.start, formatted.end), (3, 7));
         assert_eq!(formatted.text, "[em]café[/em]");
-        assert!(format_draft(source, text, 1, 2, "emphasis").is_err());
-        assert!(format_draft(source, text, 10, 14, "thought").is_err());
+        assert!(format_draft(source, text, 1, 2, "emphasis", FieldKind::Line).is_err());
+        assert!(format_draft(source, text, 10, 14, "thought", FieldKind::Line).is_err());
         let nested = "[em][style=thought]café[/style][/em]";
-        let removed =
-            format_draft(source, nested, 0, nested.encode_utf16().count(), "emphasis").unwrap();
+        let removed = format_draft(
+            source,
+            nested,
+            0,
+            nested.encode_utf16().count(),
+            "emphasis",
+            FieldKind::Line,
+        )
+        .unwrap();
         assert_eq!(removed.text, "[style=thought]café[/style]");
-        assert!(format_draft("@dialogue 1\n", text, 3, 7, "emphasis").is_err());
-        assert!(format_draft(source, "Bad [em]markup", 0, 3, "emphasis").is_err());
+        assert!(format_draft("@dialogue 1\n", text, 3, 7, "emphasis", FieldKind::Line).is_err());
+        assert!(format_draft(source, "Bad [em]markup", 0, 3, "emphasis", FieldKind::Line).is_err());
+        let choice = format_draft(source, "Go now", 0, 2, "emphasis", FieldKind::Choice).unwrap();
+        assert_eq!(choice.text, "[em]Go[/em]");
+        assert!(format_draft(
+            source,
+            "[pause=0.2]Go",
+            11,
+            13,
+            "emphasis",
+            FieldKind::Choice
+        )
+        .is_err());
     }
 }

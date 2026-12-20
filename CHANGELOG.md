@@ -6,6 +6,14 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Assign dialogue fonts by project, document, character and rich-text style,
+  with editor previews and renderer-independent font metadata.
+
+- Display authored rich-text styles in Flow dialogue excerpts and choices.
+
+- Edit, format, reorder and duplicate choices in the visual writer, and
+  create a new connected dialogue section in the same source edit.
+
 - Format selected rich dialogue text in the visual writing panel, including
   new-line drafts and independent nested-style toggles.
 

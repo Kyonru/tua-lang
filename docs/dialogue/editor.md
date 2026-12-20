@@ -405,9 +405,16 @@ the source file’s existing tab, including
 a hidden tab. If source and preview share a group, the preview moves aside so
 both remain visible. If the source is closed, it opens in a separate group.
 
+Use **Fonts…** to assign source-relative font assets to the project, current
+dialogue, character, or a named rich-text style. Select **Inherit font** to remove
+an override. The same assignments are available to game code through the
+[typography metadata](presentation.md#assign-fonts).
+
 Collapse the dialogue panel for a full-width conversation map. Sections branch into columns
 from the first section and any disconnected roots. Cards show up to three authored dialogue excerpts, the
 drawable outgoing choices and routes, and total line and route counts.
+Excerpts and choice text display the authored rich-text styles inside their
+compact rows. Open Read to see full text and timing annotations.
 Choose a card's title to select it or a route row to follow its destination.
 The dialogue panel follows graph selection. The section dropdown can jump
 directly to another section.
@@ -442,14 +449,22 @@ Edit a line's text or speaker, choose **Review edit**, then apply the proposed
 source change. The colored speaker initials match the conversation's character
 colors. Use **+ Line** to focus the new-line composer, then **Add line** to
 insert a new utterance before a selected line. The **Choices** list shows
-authored replies and their destinations. Select a choice to open its
-connection editor or **+ Choice** to prepare a new route.
-The arrow and remove buttons operate on non-final lines. The last line owns the
+authored replies and their destinations. Select a choice to edit its text
+and destination inline. Use the arrow buttons to reorder choices,
+**Duplicate** to copy a choice's text and conditions, or **Remove…**
+to review its removal. A duplicate gets fresh choice and disabled-reason
+identities. The fallback stays attached to its section when choices move.
+
+Choose **+ Choice** to write a new reply. Select an existing local section
+or compatible external entry, or choose **New section…** and enter a
+label and opening line. **Review choice** proposes the reply and new
+section together, so neither is created before you apply the source edit.
+The line reorder and remove buttons operate on non-final lines. The last line owns the
 section's ending or choices, so it stays in place. Existing character expressions
 and shared speech settings must be resolved in source before changing a speaker
 that uses them.
 
-For a script with `@text rich`, select prose in an existing line or the
+For a script with `@text rich`, select prose in an existing line, choice or
 new-line composer. The formatting toolbar applies emphasis, thought,
 underline, strikethrough, highlight and whisper to the draft. Select a
 formatted fragment and click the same style again to remove it. The

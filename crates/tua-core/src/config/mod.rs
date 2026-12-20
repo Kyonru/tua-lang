@@ -194,6 +194,10 @@ pub struct DialogueAuthoringConfig {
     pub events: String,
     pub rich_text: bool,
     pub preview_view: String,
+    pub font: String,
+    pub document_fonts: BTreeMap<String, String>,
+    pub character_fonts: BTreeMap<String, String>,
+    pub style_fonts: BTreeMap<String, String>,
     pub export_directory: PathBuf,
 }
 
@@ -208,6 +212,10 @@ impl Default for DialogueAuthoringConfig {
             events: String::new(),
             rich_text: true,
             preview_view: "flow".into(),
+            font: String::new(),
+            document_fonts: BTreeMap::new(),
+            character_fonts: BTreeMap::new(),
+            style_fonts: BTreeMap::new(),
             export_directory: PathBuf::from("dialogue-exports"),
         }
     }

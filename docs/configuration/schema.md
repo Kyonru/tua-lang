@@ -37,6 +37,10 @@ the behavior and tradeoffs of each option.
 | `dialogue.actions` | string | `""` | - |
 | `dialogue.events` | string | `""` | - |
 | `dialogue.rich_text` | boolean | `true` | - |
+| `dialogue.font` | string | `""` | - |
+| `dialogue.document_fonts` | string-map | `{}` | - |
+| `dialogue.character_fonts` | string-map | `{}` | - |
+| `dialogue.style_fonts` | string-map | `{}` | - |
 | `dialogue.preview_view` | string | `"flow"` | - |
 | `dialogue.export_directory` | string | `"dialogue-exports"` | - |
 | `i18n.enabled` | boolean | `false` | - |

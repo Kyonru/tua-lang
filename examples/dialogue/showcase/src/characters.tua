@@ -37,6 +37,7 @@ return {
   },
   Robot = {
     name = "Beacon",
+    font = "assets/fonts/spacemono.ttf",
     color = "#a49ac9",
     nameKey = "cast.beacon.name",
     portrait = "beacon",

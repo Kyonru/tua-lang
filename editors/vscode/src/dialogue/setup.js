@@ -206,6 +206,72 @@ async function createDialogueFromUri(uri, getClient) {
   return createDialogue(project, values, configText, request);
 }
 
+async function editDialogueFonts(uri, typography, speakers, getClient) {
+  const project = await owningConfig(uri, getClient);
+  const document = await readDocument(project.file);
+  if (!document || document.isDirty) throw new Error("Save tua.toml in Dialogue Setup before selecting fonts.");
+  const client = getClient();
+  if (!client) throw new Error("Tua language server is not running.");
+  const text = document.getText();
+  const { values } = await client.sendRequest("tua/dialogueSetup", { configText: text });
+  const config = values.dialogue;
+  const scopes = [
+    { label: "Project default", field: "font", description: config.font || "Editor/game default" },
+    { label: "This dialogue", field: "document_fonts", key: typography.documentKey, description: config.document_fonts[typography.documentKey] || "Inherit project" },
+    { label: "Character…", field: "character_fonts", description: "Shared cast or local speaker" },
+    { label: "Rich-text style…", field: "style_fonts", description: "Font for a named style" },
+  ];
+  const scope = await vscode.window.showQuickPick(scopes, { title: "Dialogue fonts", placeHolder: "Choose where to assign a font" });
+  if (!scope) return false;
+  if (scope.field === "character_fonts") {
+    const characters = speakers.filter(speaker => speaker.fontKey).map(speaker => ({
+      label: speaker.name || speaker.id, detail: speaker.id, key: speaker.fontKey,
+      description: config.character_fonts[speaker.fontKey] || speaker.font || "Inherit dialogue",
+    }));
+    const speaker = await vscode.window.showQuickPick(characters, { title: "Character font" });
+    if (!speaker) return false;
+    scope.key = speaker.key;
+  } else if (scope.field === "style_fonts") {
+    const styles = [...new Set(["highlight", "underline", "strike", "thought", "whisper", "warning", "success", "radio", ...Object.keys(config.style_fonts)])];
+    const selected = await vscode.window.showQuickPick([...styles.map(key => ({ label: key, key, description: config.style_fonts[key] || "Inherit" })), { label: "Other named style…", custom: true }], { title: "Rich-text style font" });
+    if (!selected) return false;
+    scope.key = selected.custom ? await vscode.window.showInputBox({ prompt: "Enter the authored rich-text style name", validateInput: key => /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(key) ? undefined : "Enter a style identifier" }) : selected.key;
+    if (!scope.key) return false;
+  }
+  const source = path.resolve(path.dirname(project.file), values.source);
+  const root = await fs.realpath(source);
+  const current = scope.key ? config[scope.field][scope.key] : config.font;
+  const files = await vscode.workspace.findFiles(new vscode.RelativePattern(source, "**/*.{ttf,otf,TTF,OTF}"), "**/{node_modules,.git,.tua}/**", 300);
+  const choices = [{ label: "Inherit font", font: "" }, { label: "Browse for a font…", browse: true }, ...files.map(file => {
+    const font = path.relative(source, file.fsPath).replaceAll("\\", "/");
+    return { label: path.basename(font), description: font === current ? font + " · Current" : font, font, file };
+  }).sort((a, b) => a.label.localeCompare(b.label))];
+  const selected = await vscode.window.showQuickPick(choices, { title: "Choose dialogue font", matchOnDescription: true });
+  if (!selected) return false;
+  let file = selected.file;
+  if (selected.browse) {
+    const result = await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.file(source), filters: { "Font files": ["ttf", "otf"] }, canSelectMany: false });
+    if (!result?.length) return false;
+    file = result[0];
+  }
+  let font = "";
+  if (file) {
+    const resolved = await fs.realpath(file.fsPath);
+    if (!isPathInside(root, resolved) || !/\.(ttf|otf)$/i.test(resolved)) throw new Error("Choose a font inside the project's source directory.");
+    font = path.relative(root, resolved).replaceAll("\\", "/");
+  }
+  if (scope.key) {
+    if (font) Object.defineProperty(config[scope.field], scope.key, { value: font, enumerable: true, configurable: true, writable: true });
+    else delete config[scope.field][scope.key];
+  } else config.font = font;
+  const result = await client.sendRequest("tua/dialogueSetup", { configText: text, values });
+  await replaceDocument(document, text, result.proposedText);
+  // Synchronize the saved configuration before requesting a preview. File
+  // watchers may deliver the change after the visual edit completes.
+  if (!document.isDirty) await client.sendNotification("workspace/didChangeWatchedFiles", { changes: [{ uri: document.uri.toString(), type: 2 }] });
+  return true;
+}
+
 function registerDialogueSetup({ getClient, getServerCommand }) {
   let panel;
   let project;
@@ -379,4 +445,4 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
   return vscode.Disposable.from(command, create, { dispose: () => panel?.dispose() });
 }
 
-module.exports = { registerDialogueSetup, confined, writeNew };
+module.exports = { registerDialogueSetup, confined, writeNew, editDialogueFonts };

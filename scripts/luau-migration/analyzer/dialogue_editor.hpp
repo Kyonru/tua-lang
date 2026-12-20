@@ -171,7 +171,7 @@ class RegistryFacts
     bool isCharacter(TypeId type)
     {
         const auto record = get<TableType>(follow(type));
-        return record && requiredString(type, "name") && optionalString(type, "nameKey") && optionalString(type, "portrait");
+        return record && requiredString(type, "name") && optionalString(type, "nameKey") && optionalString(type, "portrait") && optionalString(type, "font");
     }
 
     bool isExpression(TypeId type)
@@ -191,7 +191,7 @@ class RegistryFacts
         else if (auto record = get<TableType>(follow(type)); record)
             if (auto at = declaration(*record))
                 result["origin"] = origin(*at);
-        for (const auto key : {"name", "nameKey", "portrait", "color"})
+        for (const auto key : {"name", "nameKey", "portrait", "color", "font"})
             if (auto value = literalField(type, key))
                 result[key] = *value;
         if (auto record = get<TableType>(follow(type)))

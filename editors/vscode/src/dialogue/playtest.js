@@ -4,6 +4,8 @@ const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { displayUriPath, openLocationMessage } = require("../shared/locations");
 const { playtestHtml } = require("./playtest-presentation");
+const { projectLayoutForUri } = require("../editor/project-layout");
+const { fontResources, addFontRoots } = require("./fonts");
 
 function registerDialoguePlaytest(getClient) {
   const sessions = new Set();
@@ -74,7 +76,18 @@ function registerDialoguePlaytest(getClient) {
     session.stale = false;
     session.input = undefined; session.result = undefined; session.revision = undefined;
     const result = await request(session,{describe:true});
-    if (result) await session.panel.webview.postMessage({command:"description",description:result.description});
+    if (!result || !sessions.has(session)) return;
+    const paths = result.description.fonts || [];
+    const layout = paths.length ? await projectLayoutForUri(session.uri, getClient) : undefined;
+    const fonts = await fontResources(session.panel.webview, layout?.sourceDirectory, paths);
+    if (!sessions.has(session) || session.stale) return;
+    if (JSON.stringify(fonts) !== JSON.stringify(session.fonts)) {
+      session.fonts = fonts;
+      addFontRoots(session.panel.webview, fonts);
+      session.panel.webview.html = playtestHtml(session.panel.webview, displayUriPath(session.uri.toString()), fonts);
+      return;
+    }
+    await session.panel.webview.postMessage({command:"description",description:result.description});
   }
 
   async function run(session, input, revision) {
@@ -119,7 +132,7 @@ function registerDialoguePlaytest(getClient) {
     const panel = vscode.window.createWebviewPanel("tuaDialoguePlaytest","Tua Dialogue Playtest",vscode.ViewColumn.Beside,{
       enableScripts:true,retainContextWhenHidden:true,
     });
-    const session = {panel,uri,workspace:vscode.workspace.getWorkspaceFolder(uri)?.uri.toString(),serial:0,stale:false};
+    const session = {panel,uri,workspace:vscode.workspace.getWorkspaceFolder(uri)?.uri.toString(),serial:0,stale:false,fonts:[]};
     sessions.add(session);
     panel.webview.onDidReceiveMessage(async message => {
       try { await receive(session,message); }

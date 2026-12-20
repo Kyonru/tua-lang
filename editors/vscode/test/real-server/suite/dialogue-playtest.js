@@ -46,6 +46,11 @@ async function verifyDialoguePlaytest(mainPath) {
     await set("locale","fr");
     await click("#start");
     await wait('document.getElementById("text").textContent==="Bonjour, Ada. Visites : 0."',"localized first line");
+    await wait('document.getElementById("text").style.fontFamily.includes("TuaPlaytestFont1")', "playtest assigned font");
+    await wait('document.fonts.load("17px TuaPlaytestFont1").then(fonts => fonts.length > 0 && fonts.every(font => font.status === "loaded"))', "playtest font loaded").catch(async error => {
+      const detail = await evaluate('({ fonts: [...document.fonts].map(font => ({ family:font.family,status:font.status })), style:document.getElementById("text").style.fontFamily, csp:document.querySelector("meta[http-equiv]").content })');
+      throw new Error(error.message + ": " + JSON.stringify(detail) + " " + JSON.stringify(webview.browser.errors));
+    });
     await wait('document.getElementById("voice-cue").textContent.includes("harbor.greeting")',"voice cue inspection");
     await evaluate('document.getElementById("voice").open=true');
     await click("#reveal");
@@ -53,6 +58,7 @@ async function verifyDialoguePlaytest(mainPath) {
     await capture("dialogue-playtest-reader.png");
     await click("#advance");
     await wait('document.querySelectorAll("#choices button").length===2',"choice presentation");
+    assert(await evaluate('document.querySelector("#choices button span").style.fontFamily.includes("TuaPlaytestFont0")'));
     assert(await evaluate('document.querySelector("#choices button").disabled'));
     await click('.tabs [data-pane="live"]');
     await set("locals",'{"visits":1}');
@@ -97,6 +103,7 @@ async function verifyDialoguePlaytest(mainPath) {
     await evaluateReader('(() => { const select = document.getElementById("reader-locale"); select.value="fr"; select.dispatchEvent(new Event("change")); })()');
     await waitReader('document.querySelector(\'[data-section="1"] .speech .localized-value\')?.textContent.includes("Bonjour") && !document.querySelector(\'[data-section="1"]\').hidden', "localized reader line and retained section");
     assert(await evaluateReader('document.querySelector(\'[data-section="1"]\').textContent.includes("Suivre le guide.")'));
+    assert(await evaluateReader(`!!document.querySelector('[data-section="1"] .speech .dialogue-font-1')`));
     assert(await evaluateReader('document.querySelector(\'[data-section="1"]\').textContent.includes("Visitez une première fois.")'));
     assert.equal(await evaluateReader(`document.querySelector('[data-section="1"] .reply').querySelectorAll('details').length`), 1);
     await evaluateReader(`document.querySelector('[data-section="1"] .route-details summary').click()`);

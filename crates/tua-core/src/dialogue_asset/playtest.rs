@@ -6,7 +6,7 @@ use crate::analysis::{
     luau_i18n::LuauI18nCatalog,
     luau_spike::{run_dialogue_playtest, LuauCancellation, LuauError},
 };
-use crate::emit::dialogue::{choice_id, emit_linked_dialogue_document, node_id};
+use crate::emit::dialogue::{choice_id, emit_dialogue_with_typography, node_id};
 use crate::SourceSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -51,6 +51,7 @@ pub struct PlaytestDescription {
     pub default_mock: String,
     pub has_context: bool,
     pub warnings: Vec<String>,
+    pub fonts: Vec<String>,
     pub step_limit: usize,
 }
 
@@ -303,6 +304,16 @@ impl PlaytestPlan {
         facts: &BTreeMap<PathBuf, LuauDialogueEditorFacts>,
         localization: Option<&LuauI18nCatalog>,
     ) -> Result<Self, String> {
+        Self::prepare_with_typography(project, root, facts, localization, None)
+    }
+
+    pub fn prepare_with_typography(
+        project: &DialogueProject,
+        root: &Path,
+        facts: &BTreeMap<PathBuf, LuauDialogueEditorFacts>,
+        localization: Option<&LuauI18nCatalog>,
+        typography: Option<(&crate::config::DialogueAuthoringConfig, &Path)>,
+    ) -> Result<Self, String> {
         let paths = reachable_documents(project, root)?;
         let keys = paths
             .iter()
@@ -337,6 +348,10 @@ impl PlaytestPlan {
         }
         let mut characters = BTreeMap::<String, BTreeMap<String, Value>>::new();
         let mut warnings = BTreeSet::new();
+        let mut fonts = BTreeSet::new();
+        if let Some((config, _)) = typography {
+            fonts.extend(config.style_fonts.values().cloned());
+        }
         let mut translation_keys = BTreeSet::new();
         let mut nodes = BTreeMap::new();
         let mut texts = BTreeMap::new();
@@ -344,7 +359,21 @@ impl PlaytestPlan {
         let mut used_actions = BTreeSet::new();
         let mut used_events = BTreeSet::new();
         for path in &paths {
-            let mut document = (*project.documents[path]).clone();
+            let source_document = &project.documents[path];
+            let mut document = (**source_document).clone();
+            let font_config = typography.map(|(config, root)| {
+                (
+                    config,
+                    super::typography::document_key(source_document, path, root),
+                )
+            });
+            if let Some((config, key)) = &font_config {
+                if let Some(font) =
+                    super::typography::font_for(config, source_document, key, None, None)
+                {
+                    fonts.insert(font.to_owned());
+                }
+            }
             let file_facts = facts
                 .get(path)
                 .ok_or("Missing linked dialogue contract facts")?;
@@ -460,6 +489,9 @@ impl PlaytestPlan {
                             if let Some(portrait) = &character.portrait {
                                 data["portrait"] = json!(portrait);
                             }
+                            if let Some(font) = &character.font {
+                                data["font"] = json!(font);
+                            }
                             let expressions = character
                                 .expressions
                                 .iter()
@@ -482,6 +514,22 @@ impl PlaytestPlan {
                             warnings.insert(format!("Character metadata for {alias}.{member} is unavailable; using the authored identifier."));
                             line.expression = None;
                         }
+                        let authored_font =
+                            character.and_then(|character| character.font.as_deref());
+                        let font = if let Some((config, key)) = &font_config {
+                            super::typography::font_for(
+                                config,
+                                source_document,
+                                key,
+                                line.speaker.as_ref(),
+                                authored_font,
+                            )
+                        } else {
+                            authored_font
+                        };
+                        if let Some(font) = font {
+                            fonts.insert(font.to_owned());
+                        }
                         if character.is_some_and(|character| character.name.is_none()) {
                             warnings.insert(format!(
                                 "Computed name for {alias}.{member} uses the authored identifier."
@@ -498,6 +546,22 @@ impl PlaytestPlan {
                     }
                 }
             }
+            if let Some((config, key)) = &font_config {
+                for line in source_document
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.lines)
+                {
+                    if let Some(font) = super::typography::character_font(
+                        config,
+                        source_document,
+                        key,
+                        line.speaker.as_ref(),
+                    ) {
+                        fonts.insert(font.to_owned());
+                    }
+                }
+            }
             // Preserve empty imported casts as data modules too.
             for import in &document.imports {
                 characters
@@ -510,7 +574,12 @@ impl PlaytestPlan {
                 .into_iter()
                 .map(|(id, path)| (id, keys[&path].clone()))
                 .collect();
-            let emission = emit_linked_dialogue_document(&document, import_key, &links);
+            let key =
+                typography.map(|(_, root)| super::typography::document_key(&document, path, root));
+            let config = typography
+                .zip(key.as_deref())
+                .map(|((config, _), key)| (config, key));
+            let emission = emit_dialogue_with_typography(&document, import_key, &links, config);
             add_module(&mut prelude, &keys[path], &emission.code);
         }
         let catalog = localization
@@ -583,6 +652,10 @@ impl PlaytestPlan {
                 .map_err(|error| error.to_string())?,
             has_context: context_module.is_some(),
             warnings: warnings.into_iter().collect(),
+            fonts: fonts
+                .into_iter()
+                .filter(|font| super::typography::valid_font(font))
+                .collect(),
             step_limit: MAX_STEPS,
         };
         Ok(Self {

@@ -420,8 +420,8 @@ async function run() {
     await evaluate("document.getElementById('graph-toggle-tools').click()");
     assert.equal(await evaluate("document.querySelectorAll('.writing-route').length"), 4, "writing view shows outgoing choices");
     await evaluate("document.querySelector('.writing-route').click()");
-    assert.equal(await evaluate("document.getElementById('graph-operation').value"), "editRoute");
-    assert.equal(await evaluate("document.getElementById('graph-target').value"), "guide", "choice opens its existing route editor");
+    assert.equal(await evaluate("document.querySelector('.writing-choice-editor:not([hidden]) select').value"), "guide", "choice opens its inline destination editor");
+    assert.equal(await evaluate("document.activeElement === document.querySelector('.writing-choice-editor:not([hidden]) textarea')"), true, "choice editor focuses the text");
     const longDialogue = {
       sections: Array.from({ length: 24 }, (_, index) => ({
         label: "section_" + index, range: dialogueRange,
@@ -559,6 +559,10 @@ async function run() {
     await waitFor(() => evaluate("document.querySelectorAll('.dialogue-node .node-excerpt').length === 5"), "rich dialogue map cards");
     assert.equal(await evaluate("document.querySelectorAll('.dialogue-node .node-route').length"), 3, "each drawable authored route has a card row");
     assert.match(await evaluate("document.querySelector('.dialogue-node .node-route').textContent"), /Tell me about the northern route/);
+    assert.equal(await evaluate("document.querySelector('.node-excerpt strong .rich-underline').textContent"), "dawn", "card excerpts preserve nested rich styles");
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.node-route .rich-thought')).fontStyle"), "italic", "choice rows display rich styles");
+    assert.equal(await evaluate("document.querySelector('.node-route .rich-thought').textContent"), "Tell me about the northern route.");
+    assert.equal(await evaluate("document.querySelector('.node-excerpt .rich-annotation')"), null, "timing annotations remain in the reader");
     assert.equal(await evaluate("document.querySelector('.reader-layout').classList.contains('map-only')"), true, "map is the primary Flow surface");
     await evaluate("document.getElementById('dialogue-zoom-fit').click()");
     await waitFor(() => evaluate("Number.isFinite(vscode.getState().dialogueMap.viewport?.zoom)"), "fit conversation map");

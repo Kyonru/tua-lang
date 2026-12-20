@@ -59,6 +59,26 @@ pub(super) fn validate_defaults(config: &DialogueAuthoringConfig) -> Result<(), 
     if !matches!(config.preview_view.as_str(), "read" | "flow") {
         return Err("dialogue.preview_view must be 'read' or 'flow'".into());
     }
+    if !config.font.is_empty() && !crate::dialogue_asset::typography::valid_font(&config.font) {
+        return Err("dialogue.font must be a source-relative .ttf or .otf file".into());
+    }
+    for (name, fonts) in [
+        ("document_fonts", &config.document_fonts),
+        ("character_fonts", &config.character_fonts),
+        ("style_fonts", &config.style_fonts),
+    ] {
+        for (key, font) in fonts {
+            if key.is_empty()
+                || key.len() > 512
+                || key.chars().any(char::is_control)
+                || !crate::dialogue_asset::typography::valid_font(font)
+            {
+                return Err(format!(
+                    "dialogue.{name} needs nonempty keys and source-relative .ttf or .otf files"
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -213,6 +233,10 @@ pub fn propose(source: &str, values: &DialogueSetupValues) -> Result<String, Str
         );
     }
     if current.dialogue != values.dialogue {
+        let inline = document
+            .get("dialogue")
+            .and_then(Item::as_inline_table)
+            .is_some();
         let table = section(&mut document, "dialogue")?;
         let before = &current.dialogue;
         let after = &values.dialogue;
@@ -235,6 +259,7 @@ pub fn propose(source: &str, values: &DialogueSetupValues) -> Result<String, Str
             ("context", before.context.as_str(), after.context.as_str()),
             ("actions", before.actions.as_str(), after.actions.as_str()),
             ("events", before.events.as_str(), after.events.as_str()),
+            ("font", before.font.as_str(), after.font.as_str()),
             (
                 "preview_view",
                 before.preview_view.as_str(),
@@ -248,6 +273,42 @@ pub fn propose(source: &str, values: &DialogueSetupValues) -> Result<String, Str
         ] {
             if old != new {
                 set(table, key, Value::from(new));
+            }
+        }
+        for (key, old, new) in [
+            (
+                "document_fonts",
+                &before.document_fonts,
+                &after.document_fonts,
+            ),
+            (
+                "character_fonts",
+                &before.character_fonts,
+                &after.character_fonts,
+            ),
+            ("style_fonts", &before.style_fonts, &after.style_fonts),
+        ] {
+            if old == new {
+                continue;
+            }
+            if table.get(key).is_none() {
+                if inline {
+                    table.insert(key, Item::Value(Value::InlineTable(InlineTable::new())));
+                } else {
+                    table.insert(key, Item::Table(Table::new()));
+                }
+            }
+            let fonts = table
+                .get_mut(key)
+                .and_then(Item::as_table_like_mut)
+                .ok_or_else(|| format!("Expected a table for dialogue.{key}"))?;
+            for name in old.keys().filter(|name| !new.contains_key(*name)) {
+                fonts.remove(name);
+            }
+            for (name, value) in new {
+                if old.get(name) != Some(value) {
+                    set(fonts, name, Value::from(value.as_str()));
+                }
             }
         }
         if before.rich_text != after.rich_text {
@@ -377,6 +438,10 @@ mod tests {
         let source = "source = 'src'\ni18n = { enabled = true, catalogs = [{ locale = 'en', path = 'en.lua' }] } # keep\ndialogue = { directory = 'scenes', rich_text = false }\n";
         let mut values = inspect(source).unwrap();
         values.dialogue.context = "story".into();
+        values
+            .dialogue
+            .style_fonts
+            .insert("thought".into(), "fonts/thought.ttf".into());
         values.i18n.catalogs[0].path = "text/en.lua".into();
         let changed = propose(source, &values).unwrap();
         assert!(changed.contains("# keep"));

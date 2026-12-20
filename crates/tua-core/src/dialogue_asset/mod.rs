@@ -30,6 +30,7 @@ mod conditions;
 mod context;
 mod events;
 pub mod rich_text;
+pub mod typography;
 pub use conditions::{Branch, Condition, ConditionKind};
 pub use context::{DialogueBinding, DialogueLiteral};
 #[cfg(test)]

@@ -2,6 +2,7 @@
 
 const vscode = require("vscode");
 const { loadPortraits } = require("./media");
+const { fontResources, fontPaths, addFontRoots } = require("./fonts");
 const { projectLayoutForUri } = require("../editor/project-layout");
 const { COMMANDS } = require("../constants");
 const { isStaleDocumentResponse } = require("../shared/documents");
@@ -24,12 +25,14 @@ function changedSource(document, edits) {
   return { before: changes.map(change => change.before).join("\n\n"), after: changes.map(change => change.after).join("\n\n") };
 }
 
-function registerDialoguePreview({ configurationTarget, getClient, extensionUri, workspaceState, onPreview }) {
+function registerDialoguePreview({ configurationTarget, getClient, extensionUri, workspaceState, onPreview, editFonts }) {
   let panel;
   let document;
   let sequence = 0;
   let renderedVersion;
   let renderedModel;
+  let typographyModel;
+  let typographySpeakers = [];
   let renderedRoutes = [];
   let externalRoutes = [];
   let projectEntriesAvailable = false;
@@ -100,7 +103,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     try {
       const result = await client.sendRequest("tua/dialogueFormatDraft", {
         textDocument: { uri: current.uri.toString() }, documentVersion: version,
-        text: message.text, start: message.start, end: message.end, format: message.format,
+        text: message.text, start: message.start, end: message.end, format: message.format, field: message.field === "choice" ? "choice" : "line",
       });
       if (!isCurrent()) return;
       if (result?.documentVersion !== version || !Number.isSafeInteger(result.start) ||
@@ -225,12 +228,26 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         return showMessage("Source changed during analysis. Reload after synchronization.");
       }
       if (!response?.preview) return showMessage("No valid dialogue preview. Check Problems for syntax errors, then reload.");
-      if (response.preview.sections.some(section => section.lines.some(line => line.character?.portrait))) {
+      const paths = fontPaths(response.preview.typography).filter(Boolean);
+      const hasPortraits = response.preview.sections.some(section => section.lines.some(line => line.character?.portrait));
+      if (paths.length || hasPortraits) {
         const layout = await projectLayoutForUri(document.uri, getClient);
-        const mapping = vscode.workspace.getConfiguration("tua", document.uri).get("dialogue.preview.portraits", {});
-        await loadPortraits(response.preview, layout?.sourceDirectory, mapping);
-        if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
+        if (paths.length) {
+          const resources = await fontResources(panel.webview, layout?.sourceDirectory, paths);
+          if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
+          response.preview.typography.resources = resources;
+          addFontRoots(panel.webview, resources, extensionUri ? [previewGraphRoot(extensionUri)] : []);
+        }
+        if (hasPortraits) {
+          const mapping = vscode.workspace.getConfiguration("tua", document.uri).get("dialogue.preview.portraits", {});
+          await loadPortraits(response.preview, layout?.sourceDirectory, mapping);
+          if (current !== sequence || client !== getClient() || isStaleDocumentResponse(response, requestedDocument)) return;
+        }
+      } else if (typographyModel?.resources?.length) {
+        addFontRoots(panel.webview, [], extensionUri ? [previewGraphRoot(extensionUri)] : []);
       }
+      typographyModel = response.preview.typography;
+      typographySpeakers = response.preview.authoringSpeakers || [];
       renderedVersion = response.documentVersion;
       renderedRoutes = response.preview.routes.map(route => {
         const section = response.preview.sections[route.section];
@@ -283,10 +300,10 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       panel = vscode.window.createWebviewPanel("tuaDialoguePreview", "Tua Dialogue Preview", vscode.ViewColumn.Beside, {
         enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extensionUri ? [previewGraphRoot(extensionUri)] : [],
       });
-      watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,png,jpg,jpeg,webp}");
+      watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,png,jpg,jpeg,webp,ttf,otf,TTF,OTF,toml}");
       const onDiskChange = (uri, deleted) => {
         if (uri.toString() !== document?.uri.toString()) {
-          if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString()) && !(projectEntriesAvailable && /\.tdialogue$/i.test(uri.toString()))) return;
+          if (!/\.(tua|luau|lua|png|jpe?g|webp|ttf|otf|toml)$/i.test(uri.toString()) && !(projectEntriesAvailable && /\.tdialogue$/i.test(uri.toString()))) return;
           sequence += 1;
           markPending();
           refresh.schedule();
@@ -311,6 +328,12 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "locale" && typeof message.locale === "string" && message.locale.length <= 128) {
           selectedLocale = message.locale;
           return render();
+        }
+        if (message.command === "dialogueFonts" && editFonts && typographyModel && renderedVersion === document.version) {
+          const uri = document.uri;
+          return editFonts(uri, typographyModel, typographySpeakers).then(changed => {
+            if (changed && document?.uri.toString() === uri.toString()) return render();
+          }).catch(error => vscode.window.showErrorMessage(String(error.message || error)));
         }
         if (message.command === "newDialogue") {
           return vscode.commands.executeCommand(COMMANDS.newDialogue, document.uri).then(created => {

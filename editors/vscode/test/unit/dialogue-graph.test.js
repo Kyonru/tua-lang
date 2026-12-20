@@ -38,6 +38,34 @@ test("map preserves cycles, parallel routes, disconnected nodes and source order
   assert.equal(graph.omitted, 0);
 });
 
+test("map excerpts preserve rich styles, escape literal markup and stay bounded", () => {
+  const richSections = [
+    { label: "start", range, lines: [{ text: "Hello <world>", rich: [
+      { text: "Hello ", marks: [] },
+      { text: "<world>", marks: ["em", "style:underline"] },
+      { text: "", marks: [], annotation: "Pause 1s" },
+    ], choices: [{ text: "Stay", rich: [{ text: "Stay", marks: ["style:thought"] }] }] }] },
+    { label: "end", range, lines: [
+      { text: "A".repeat(180), rich: [{ text: "A".repeat(180), marks: ["em"] }] },
+      { text: "[em]literal[/em]" },
+    ] },
+  ];
+  const typography = { base: "body.ttf", lines: [["character.ttf"]], styleFonts: { underline: "style.ttf" }, resources: ["body.ttf", "character.ttf", "style.ttf"].map(font => ({ font, uri: "resource:" + font })) };
+  const graph = dialogueGraphLayout({ sections: richSections, typography, routes: [{ ...route(0, "end"), line: 0, choice: 0 }] });
+  const excerpt = graph.nodes[0].excerpts[0];
+  assert.equal(excerpt.text, "Hello <world>");
+  assert.equal(excerpt.fontClass, "dialogue-font-1");
+  assert.equal(graph.edges[0].fontClass, "dialogue-font-0");
+  assert.match(excerpt.richHtml, /dialogue-font-2/);
+  assert.match(excerpt.richHtml, /<strong><span class="rich-style rich-underline dialogue-font-2"[^>]*>&lt;world&gt;<\/span><\/strong>/);
+  assert.doesNotMatch(excerpt.richHtml, /Pause|<world>/);
+  assert.match(graph.edges[0].richHtml, /class="rich-style rich-thought"/);
+  assert.equal(graph.edges[0].label, "start → end: Stay");
+  assert.equal(graph.nodes[1].excerpts[0].richHtml, "<strong>" + "A".repeat(160) + "</strong>…");
+  assert.equal(graph.nodes[1].excerpts[1].text, "[em]literal[/em]");
+  assert.equal(graph.nodes[1].excerpts[1].richHtml, undefined);
+});
+
 test("branching columns keep connection segments outside every card", () => {
   const routes = [route(0, "branch"), route(0, "done"), route(1, "unused"), route(2, "unused"),
     route(3, "start"), route(0, "unused"), route(2, "done")];

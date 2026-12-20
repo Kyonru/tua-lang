@@ -137,6 +137,34 @@
       "description": "Enable rich text in newly created dialogue scripts."
     },
     {
+      "path": "dialogue.font",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Default dialogue font asset relative to the project source directory."
+    },
+    {
+      "path": "dialogue.document_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by document identity or project-relative dialogue path."
+    },
+    {
+      "path": "dialogue.character_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by shared or document-local character identity."
+    },
+    {
+      "path": "dialogue.style_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by rich-text style name."
+    },
+    {
       "path": "dialogue.preview_view",
       "type": "string",
       "default": "flow",

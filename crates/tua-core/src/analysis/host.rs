@@ -1311,9 +1311,15 @@ impl AnalysisHost {
             .map(|facts| serde_json::to_string(&facts.contracts))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| LuauError::InvalidInput(error.to_string()))?;
-        PlaytestPlan::prepare(&project, path, &facts, catalog.as_deref())
-            .map(|plan| plan.with_input_revision((sources, contracts)))
-            .map_err(LuauError::InvalidInput)
+        PlaytestPlan::prepare_with_typography(
+            &project,
+            path,
+            &facts,
+            catalog.as_deref(),
+            Some((&workspace.config().dialogue, workspace.root())),
+        )
+        .map(|plan| plan.with_input_revision((sources, contracts)))
+        .map_err(LuauError::InvalidInput)
     }
 
     /// Resolve actual authored DSL header modules using the same cached

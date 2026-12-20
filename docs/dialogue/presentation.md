@@ -8,6 +8,71 @@ Reveal a line progressively and render rich presentation metadata with your own 
 
 [Dialogue overview](index.md)
 
+## Assign fonts
+
+Choose **Fonts…** in Flow to select a `.ttf` or `.otf` file from the project's
+source directory. Assign it to the project, the current dialogue, a character,
+or a named rich-text style. The editor previews the same assignments in Read,
+Flow and Playtest. Assignments are stored in `tua.toml` so they are shared by
+all authors and included in the compiled dialogue data.
+
+```toml
+[dialogue]
+font = "assets/fonts/body.ttf"
+
+[dialogue.document_fonts]
+"harbor.arrival" = "assets/fonts/story.ttf"
+
+[dialogue.character_fonts]
+"module:characters#Guide" = "assets/fonts/guide.ttf"
+
+[dialogue.style_fonts]
+radio = "assets/fonts/mono.ttf"
+```
+
+Document keys use `@document` identities, or project-relative script paths for
+scripts without an identity. Shared character keys use `module:module.name#Member`
+(the import alias can vary). Local speaker keys use `document:document-key#speaker`.
+All font paths are relative to the source directory. A configured character
+override takes precedence over the [character definition’s `font` field](characters-and-audio.md#assign-a-character-font).
+The character font overrides its dialogue, which overrides the project default. The innermost mapped rich-text
+style overrides that base font. Choices and disabled reasons inherit the dialogue
+font because they have no authored speaker.
+
+### Set fonts in code
+
+A typed dialogue document can specify `font`, `styleFonts`, and a `font` on any
+line, choice node or reply. To supply a default per player, pass font metadata
+in the player options. The same options work with typed context and action
+constructors.
+
+```tua
+local player = Dialogue.new(require("scene"), {
+  font = "assets/fonts/body.ttf",
+  styleFonts = { radio = "assets/fonts/mono.ttf" },
+})
+```
+
+The option `font` fills in unassigned fonts. Option `styleFonts` overrides
+matching named style mappings. The compiled asset uses schema **12** when
+project typography is present. The runtime resolves font IDs into `node.font`,
+`option.font` and `presentation.runs[i].font` at presentation time. Runs with an
+assigned font also expose inclusive one-based UTF-8 `startByte` and `endByte`.
+Existing plain and rich dialogue without assignments retains its original
+presentation behavior.
+
+### Cache font objects in the game
+
+The dialogue player does not load graphical resources. In LÖVE, own a cache by
+asset path and pixel size, load each `Font` once and release the cache with the
+presenter. Use the resolved run font for text measurement and drawing, and keep
+the same layout while reveal advances. The [showcase](showcase.md) includes
+`font_cache.tua` and a presenter that consumes base fonts and line-run overrides.
+Choice and disabled-reason runs expose the same font metadata for custom choice
+renderers. Preload fonts during game initialization when first-use latency matters.
+Font objects remain local to the renderer, and the headless player carries only
+strings. No font loading occurs during dialogue updates or snapshots.
+
 ## Reveal text by grapheme cluster
 
 `Dialogue.reveal(options?)` is an optional, renderer-independent presentation

@@ -68,6 +68,7 @@ pub struct LuauDialogueCharacter {
     pub name: Option<String>,
     pub name_key: Option<String>,
     pub portrait: Option<String>,
+    pub font: Option<String>,
     pub color: Option<String>,
     pub color_origin: Option<LuauDialogueOrigin>,
     pub color_table_origin: Option<LuauDialogueOrigin>,
@@ -214,6 +215,7 @@ impl LuauDialogueContracts {
                     && valid_value(&character.name)
                     && valid_value(&character.name_key)
                     && valid_value(&character.portrait)
+                    && valid_value(&character.font)
                     && valid_value(&character.color)
                     && character.color_origin.as_ref().is_none_or(&valid_origin)
                     && character
@@ -802,6 +804,7 @@ impl LuauDialogueEditorFacts {
         let details = [
             ("Display name", character.name.as_deref()),
             ("Localization key", character.name_key.as_deref()),
+            ("Font", character.font.as_deref()),
             ("Portrait", character.portrait.as_deref()),
             (
                 "Editor color",
@@ -973,6 +976,7 @@ impl LuauDialogueEditorFacts {
                         .and_then(|name| value.expressions.get(&name.value));
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: value.name.clone(),
+                        font: value.font.clone(),
                         color: value
                             .color
                             .clone()
@@ -999,6 +1003,7 @@ impl LuauDialogueEditorFacts {
                     };
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: Some(value.name.clone()),
+                        font: None,
                         color: None,
                         editable_color: false,
                         portrait: None,

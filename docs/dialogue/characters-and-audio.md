@@ -63,6 +63,22 @@ exports. Hover shows their types and declaration details, including literal
 display names and portrait IDs when available; go-to-definition opens the typed
 module. These features also work with unsaved character edits.
 
+### Assign a character font
+
+Set `font` to a source-relative font asset in the shared character definition.
+Every dialogue line spoken by that character inherits the font.
+
+```tua
+return {
+  Guide = { name = "Mara", font = "assets/fonts/lora.ttf" },
+  Robot = { name = "Beacon", font = "assets/fonts/spacemono.ttf" },
+}
+```
+
+Use **Flow → Fonts… → Character** to set a project-level override for a shared
+character, or choose **Inherit font** to use its authored font again. A character
+font overrides the dialogue and project defaults. Named rich styles can override
+it for a span of text. See [font assignment and caching](presentation.md#assign-fonts).
 ### Choose editor character colors
 
 Add an optional literal `color` string using the `#RRGGBB` format in a shared

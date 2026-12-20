@@ -35,6 +35,7 @@ function History.capture(player, node, choice)
     textId = choice and choice.id or node.textId,
     choiceId = choice and choice.id or nil,
     text = choice and choice.text or node.text,
+    font = choice and choice.font or node.font,
     speaker = node.speaker,
     speakerKey = node.speakerKey,
     locale = player.locale,

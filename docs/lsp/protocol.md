@@ -203,7 +203,9 @@ facts, with no project code execution. Requests support LSP cancellation.
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
 `renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
-`moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`, `editRoute` or `removeRoute`. Section operations identify sections by their authored labels,
+`moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`,
+`addConnectedChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
+`removeRoute`. Section operations identify sections by their authored labels,
 line operations use text IDs, and route operations use zero-based indices
 in `preview.routes`. `addLine` accepts `section`, a `before` text ID,
 optional `speaker` (null for narration) and authored `text`. `writeLine` accepts
@@ -215,13 +217,20 @@ new `label`; it copies authored metadata and remaps self-routes.
 original while retaining the original's flow. Copied text and event/action
 identities are regenerated. `endSection` accepts `section` and replaces
 the final utterance's choices and fallback with a terminal marker.
+`addConnectedChoice` accepts `section`, a new section `label`, choice
+`text` and `sectionText` for the new terminal narration. Both additions
+are returned in one validated proposal. `duplicateChoice` accepts a choice
+route index `route` and copies its authored conditions with fresh text and
+reason identities. `moveChoice` accepts `route` and `before`, the ID of
+another choice in the same utterance (null to move to the end).
 The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.
 
 `tua/dialogueFormatDraft` accepts `textDocument.uri`, `documentVersion`, an
-authored single-line draft `text`, zero-based UTF-16 selection offsets
+authored single-line draft `text`, optional `field` (`line` or `choice`,
+defaulting to `line`), zero-based UTF-16 selection offsets
 `start` and `end`, and a `format` of `emphasis`, `thought`, `underline`,
 `strike`, `highlight` or `whisper`. The source must declare `@text rich`.
 The result contains the current `documentVersion`, replacement offsets

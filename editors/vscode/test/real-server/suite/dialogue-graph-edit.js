@@ -12,7 +12,8 @@ async function verifyDialogueGraphEdit(mainPath) {
   const castPath = path.join(path.dirname(mainPath), "graph_cast.tua");
   const source = '@dialogue 1\n@text rich\n@document graph.test\n@characters Cast "graph_cast"\n[start]\n// @id graph.hello\nCast.Guide: Hello. (end)\n[unused]\n// @id graph.bye\n: Goodbye. (end)\n';
   fs.writeFileSync(sourcePath, source);
-  fs.writeFileSync(castPath, 'return { Guide = { name = "Mara", color = "#a874aa" } }\n');
+  fs.writeFileSync(castPath, 'return { Guide = { name = "Mara", color = "#a874aa", font = "guide.ttf" } }\n');
+  fs.copyFileSync(path.resolve(__dirname, "../../../../../examples/dialogue/showcase/src/assets/fonts/lora.ttf"), path.join(path.dirname(mainPath), "guide.ttf"));
   const document = await vscode.workspace.openTextDocument(sourcePath);
   await vscode.workspace.getConfiguration("tua").update("preview.enabled", true, vscode.ConfigurationTarget.Workspace);
   await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
@@ -55,6 +56,8 @@ async function verifyDialogueGraphEdit(mainPath) {
   try {
     await openTools();
     assert.equal(await evalView('document.querySelector(".node-excerpt strong").style.getPropertyValue("--speaker-accent")'), "#a874aa");
+    await wait('!!document.querySelector(".node-excerpt .dialogue-font-0")', "shared character font visible without project config");
+    await wait('document.fonts.load("12px dialogue-font-0").then(fonts => fonts.length > 0 && fonts.every(font => font.status === "loaded"))', "shared character font loaded");
     await click('[data-graph-tab="layout"]');
     await set("#graph-group", "Harbor");
     await set("#graph-color", "#467da8");
@@ -365,6 +368,72 @@ async function verifyDialogueGraphEdit(mainPath) {
     await vscode.commands.executeCommand("undo");
     await waitFor(() => document.getText() === beforeWriting, "undo formatted existing line");
     await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await click("#writing-add-choice");
+    await set("#writing-choice-text", "Visit pier");
+    await set("#writing-choice-target", "");
+    await set("#writing-choice-label", "pier");
+    await set("#writing-choice-opening", "At the pier.");
+    await click("#writing-choice-insert");
+    await wait('!document.getElementById("graph-proposal").hidden', "connected section and choice proposal");
+    const connectedProposal = await evalView('document.getElementById("graph-after").textContent');
+    assert.match(connectedProposal, /\[target:pier\]/);
+    assert.match(connectedProposal, /\[pier\]/);
+    assert.equal(document.getText(), beforeWriting);
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("-> Visit pier [target:pier]") &&
+      document.getText().includes("[pier]"), "choice and section created atomically");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    const choiceIds = () => evalView('[...document.querySelectorAll(".writing-choice")].map(row => row.dataset.choiceId)');
+    const ids = await choiceIds();
+    assert.equal(ids.length, 2);
+    const addedChoice = ids[1];
+    const choiceRow = '[data-choice-id="' + addedChoice + '"]';
+    await click(choiceRow + " .writing-route");
+    await set(choiceRow + " textarea", "Visit the pier");
+    await set(choiceRow + " select", "unused");
+    await selectText(choiceRow + " textarea", "Visit");
+    await format("emphasis");
+    await wait(`document.querySelector(${JSON.stringify(choiceRow + " textarea")}).value === "[em]Visit[/em] the pier"`, "rich choice draft format");
+    await click(choiceRow + ' [aria-label^="Review choice"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "inline choice edit proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().includes("-> [em]Visit[/em] the pier [target:unused]"), "choice text and destination updated");
+    await openTools();
+    await wait('[...document.querySelectorAll(".node-route strong")].some(node => node.textContent === "Visit")', "formatted choice appears on the map after source edit");
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await click(choiceRow + ' [aria-label^="Duplicate choice"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "choice duplication proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().split("-> [em]Visit[/em] the pier [target:unused]").length === 3, "choice duplicated");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    const copies = await choiceIds();
+    assert.equal(copies.length, 3);
+    assert.equal(copies[2], addedChoice);
+    const duplicateChoice = copies[1];
+    assert.notEqual(duplicateChoice, addedChoice);
+    await click(choiceRow + ' [aria-label="Move choice up"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "choice reorder proposal");
+    await click("#graph-apply");
+    await waitFor(() => document.getText().indexOf("// @id " + addedChoice + "\n") <
+      document.getText().indexOf("// @id " + duplicateChoice + "\n"), "choice order changed");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    await click('[data-choice-id="' + duplicateChoice + '"] [aria-label^="Remove choice"]');
+    await wait('!document.getElementById("graph-proposal").hidden', "choice removal proposal");
+    await click("#graph-apply");
+    await waitFor(() => !document.getText().includes("// @id " + duplicateChoice + "\n"), "choice removed");
+    await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (let index = 0; index < 5; index++) await vscode.commands.executeCommand("undo");
+    await waitFor(() => document.getText() === beforeWriting, "undo all visual choice operations");
+    await openTools();
     if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
       fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });
       await vscode.commands.executeCommand("notifications.clearAll");
@@ -383,6 +452,55 @@ async function verifyDialogueGraphEdit(mainPath) {
         fs.writeFileSync(path.join(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, "dialogue-graph-authoring.png"), Buffer.from(shot.data, "base64"));
       } finally { page.dispose(); }
     }
+    // Replay the complete Flow creation action against saved project defaults.
+    const root = path.dirname(path.dirname(mainPath));
+    fs.appendFileSync(path.join(root, "tua.toml"), '\n[dialogue]\ndirectory = "story"\ncharacters = "graph_cast"\nrich_text = true\n');
+    const font = path.join(root, "src", "manrope.ttf");
+    fs.copyFileSync(path.resolve(__dirname, "../../../../../examples/dialogue/showcase/src/assets/fonts/manrope.ttf"), font);
+    await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Global);
+    await openTools();
+    const workbenchTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const workbench = await BrowserSession.connect(workbenchTargets.find(target => target.type === "page").webSocketDebuggerUrl);
+    try {
+      await workbench.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const quickInput = title => workbench.evaluate(`(() => {
+        const widget = document.querySelector(".quick-input-widget");
+        const input = widget?.querySelector("input");
+        if (!widget?.getClientRects().length || !input || !widget.textContent.includes(${JSON.stringify(title)})) return null;
+        return { value: input.value };
+      })()`);
+      const enter = async () => {
+        await workbench.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        await workbench.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+      };
+      await wait('!!document.getElementById("dialogue-fonts")', "font selector available");
+      await click("#dialogue-fonts");
+      await waitFor(() => quickInput("Dialogue fonts"), "font scope selector");
+      await enter();
+      await waitFor(() => quickInput("Choose dialogue font"), "font asset selector");
+      await workbench.send("Input.insertText", { text: "manrope.ttf" });
+      await enter();
+      await waitFor(() => /font = "manrope.ttf"/.test(fs.readFileSync(path.join(root, "tua.toml"), "utf8")), "font assignment saved");
+      await wait('!!document.querySelector(".node-excerpt .dialogue-font-1")', "font assignment visible on Flow").catch(async error => {
+        const state = await evalView(`({ title: document.getElementById("dialogue-fonts")?.title, excerpt: document.querySelector(".node-excerpt")?.outerHTML, fonts: [...document.fonts].map(font => font.family), body: document.body.innerText.slice(0, 500) })`);
+        throw new Error(error.message + ": " + JSON.stringify(state));
+      });
+      await wait('document.fonts.load("12px dialogue-font-1").then(fonts => fonts.length > 0 && fonts.every(font => font.status === "loaded"))', "project font loads in webview");
+      await click("#new-dialogue");
+      await waitFor(() => quickInput("Document identity"), "new dialogue identity dialog");
+      await workbench.send("Input.insertText", { text: "flow.created" });
+      await waitFor(async () => (await quickInput("Document identity"))?.value === "flow.created", "dialogue identity entered");
+      await enter();
+      await waitFor(async () => (await quickInput("Create dialogue source"))?.value.endsWith("story/flow-created.tdialogue"), "configured starter destination");
+      await enter();
+      const createdPath = path.join(root, "src", "story", "flow-created.tdialogue");
+      await waitFor(() => fs.existsSync(createdPath), "new dialogue written to configured folder");
+      const created = fs.readFileSync(createdPath, "utf8");
+      assert.match(created, /@document flow\.created/);
+      assert.match(created, /@text rich/);
+      assert.match(created, /@characters Cast "graph_cast"/);
+      await wait('document.querySelector(".workspace-title h1")?.textContent === "flow-created.tdialogue" && document.querySelector(".dialogue-node")?.title === "start"', "new dialogue map opened");
+    } finally { workbench.dispose(); }
   } finally {
     webview.browser.dispose();
   }

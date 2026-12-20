@@ -407,6 +407,7 @@ function dialogueSetupHtml(webview) {
               <div class="section-heading"><h2>Preview and export</h2></div>
               <div class="grid">
                 <label>${title("Initial dialogue layout")}<select data-field="dialogue.preview_view"><option value="flow">Graph and dialogue</option><option value="read">Expanded dialogue</option></select><small>Opening layout for a new dialogue preview.</small></label>
+                ${field("Default font", "dialogue.font", "Font asset relative to the project source directory. Use Fonts in Flow for document, character and style overrides.")}
                 ${field("Export directory", "dialogue.export_directory", "Relative to the project root.")}
               </div>
               <div class="actions section-actions">${button("Export saved dialogue JSON…", "export")}${button("Editor preview settings", "previewSettings")}</div>

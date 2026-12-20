@@ -270,3 +270,5 @@ the source replay and frame selected for each checked-in screenshot.
 See [DESIGN.md](DESIGN.md) for visual decisions and reference interpretation.
 Font licenses and provenance live in [src/assets/fonts/README.md](src/assets/fonts/README.md).
 Portraits use Lisa Wischofsky’s CC0 Lorelei style via DiceBear, with the original slate-and-sage backgrounds preserved. See [portrait provenance](src/assets/portraits/README.md). No reference-game artwork is redistributed.
+
+Typography uses `font_cache.tua` to reuse LÖVE fonts by path and size. The project maps the `radio` rich-text style to Space Mono. The presenter uses resolved font metadata for line runs and base choice fonts.

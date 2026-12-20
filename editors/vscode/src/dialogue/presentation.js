@@ -5,6 +5,7 @@ const { graphAuthoringHtml } = require("./graph-authoring");
 const { installReader } = require("./reader");
 const { richTextHtml, portraitHtml } = require("./media");
 const { STYLES } = require("./styles");
+const { fontPresentation } = require("./font-presentation");
 const { displayUriPath } = require("../shared/locations");
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 const DEFAULT_MOCK = '{\n  "context": {},\n  "locals": {},\n  "args": {}\n}';
@@ -19,6 +20,7 @@ function initials(name) {
 }
 
 function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, initialView = "flow", layout = [], documentVersion) {
+  const fonts = fontPresentation(preview?.typography);
   const ranges = [];
   const portraitSources = [];
   const portraitIndices = new Map();
@@ -56,7 +58,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     const utterance = preview?.sections[section]?.lines[line];
     const option = utterance?.choices?.[choice];
     const authoredRuns = kind === "line" ? utterance?.rich : kind === "choice" ? option?.rich : option?.richReason;
-    const authoredHtml = authoredRuns ? richTextHtml(authoredRuns) : escapeHtml(authored);
+    const authoredHtml = authoredRuns ? richTextHtml(authoredRuns, fonts) : escapeHtml(authored);
     const id = kind === "line" ? utterance?.id : kind === "choice" ? option?.id : option?.reasonId;
     const localization = preview?.localization;
     const translated = id && Object.hasOwn(localization?.fields || {}, id) ? localization.fields[id] : undefined;
@@ -67,7 +69,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     let original = false;
     if (id) metadata.push(`<span class="text-identity">${escapeHtml(id)}</span>`);
     if (translated) {
-      body = `<span class="localized-value">${translated.rich ? richTextHtml(translated.rich) : escapeHtml(translated.value)}</span>`;
+      body = `<span class="localized-value">${translated.rich ? richTextHtml(translated.rich, fonts) : escapeHtml(translated.value)}</span>`;
       original = translated.value !== authored;
       metadata.push(`<span>Locale ${escapeHtml(translated.locale)}</span>`);
       if (translated.locale !== localization.locale) notes.push(`Fallback · ${translated.locale}`);
@@ -75,15 +77,17 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     } else {
       if (localization?.locale) notes.push("Authored fallback");
       if (typeof text?.value === "string") {
-        body = `<span class="mock-value">${text.rich ? richTextHtml(text.rich) : escapeHtml(text.value)}</span>`;
+        body = `<span class="mock-value">${text.rich ? richTextHtml(text.rich, fonts) : escapeHtml(text.value)}</span>`;
         original = text.value !== authored;
       } else if (!text && preview?.mock?.text?.truncated) notes.push("Authored text (preview limit)");
     }
     const error = text?.error ? `<small class="error">Mock text: ${escapeHtml(text.error)} · ${link("Open source", text.range)}</small>` : "";
     const noteHtml = notes.map(note => `<small class="locale-note">${escapeHtml(note)}</small>`).join("");
-    const detailsContent = (original ? `<div class="authored">${authoredHtml}</div>` : "") + (metadata.length ? `<div class="text-meta">${metadata.join("")}</div>` : "");
+    const font = kind === "line" ? fonts.line(section, line) : fonts.base;
+    const withFont = html => font ? `<span class="${font}">${html}</span>` : html;
+    const detailsContent = (original ? `<div class="authored">${withFont(authoredHtml)}</div>` : "") + (metadata.length ? `<div class="text-meta">${metadata.join("")}</div>` : "");
     const disclosure = detailsContent ? `<details class="text-details"><summary>${original ? "Authored text" : "Text details"}</summary>${detailsContent}</details>` : "";
-    return { body, note: noteHtml + error, detailsContent, extra: noteHtml + error + disclosure };
+    return { body: withFont(body), note: noteHtml + error, detailsContent, extra: noteHtml + error + disclosure };
   };
   const sections = preview?.sections || [];
   const shown = sections.slice(0, 200);
@@ -172,8 +176,9 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     title: "Dialogue Preview",
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
-    styles: graph.styles + STYLES,
-    body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button><button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>
+    styles: graph.styles + STYLES + fonts.css,
+    fontSources: fonts.css ? webview.cspSource : "",
+    body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button>${preview?.typography ? `<button type="button" id="dialogue-fonts" title="${escapeHtml(preview.typography.base || "Inherited editor font")}">Fonts…</button>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>
       <div class="workspace-controls">
       ${shown.length && !message ? `<div class="reader-toolbar"><button id="toggle-outline" type="button" aria-expanded="true" aria-controls="section-outline" title="Show or hide sections">☷ <span>Sections</span></button><div class="history-actions"><button id="reader-back" type="button" aria-label="Back" title="Back">← <span>Back</span></button><button id="reader-restart" type="button" aria-label="Restart from section" title="Restart from section">↻ <span>Restart</span></button></div><nav id="reader-history" aria-label="Visited sections"></nav><button id="flow-reader" type="button" aria-pressed="true" aria-controls="dialogue-panel">Dialogue</button><label class="section-picker">Section <select id="section-picker">${shown.map((section, index) => `<option value="${index}">${escapeHtml(section.label)}</option>`).join("")}</select></label></div>` : ""}
       <div class="context-strip">
@@ -222,6 +227,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       document.getElementById("apply-mock").addEventListener("click", () => vscode.postMessage({command:"applyMock", uri, text:input.value}));
       document.getElementById("clear-mock").addEventListener("click", () => vscode.postMessage({command:"clearMock", uri}));
       document.getElementById("reader-locale")?.addEventListener("change", event => vscode.postMessage({command:"locale",uri,locale:event.target.value}));
+      document.getElementById("dialogue-fonts")?.addEventListener("click", () => vscode.postMessage({command:"dialogueFonts",uri}));
       document.getElementById("new-dialogue").addEventListener("click", () => vscode.postMessage({command:"newDialogue",uri}));
       document.getElementById("playtest").addEventListener("click", () => vscode.postMessage({command:"playtest",uri}));
       document.getElementById("export-dialogue").addEventListener("click", () => vscode.postMessage({command:"export",uri}));

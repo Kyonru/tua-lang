@@ -68,6 +68,20 @@ pub enum GraphEdit {
         target: String,
         text: String,
     },
+    AddConnectedChoice {
+        section: String,
+        label: String,
+        text: String,
+        #[serde(rename = "sectionText")]
+        section_text: String,
+    },
+    DuplicateChoice {
+        route: usize,
+    },
+    MoveChoice {
+        route: usize,
+        before: Option<String>,
+    },
     EditRoute {
         route: usize,
         target: String,
@@ -308,6 +322,129 @@ fn choice_lines(choice: &super::DialogueChoice) -> BTreeSet<usize> {
     lines
 }
 
+/// Copy only the choice's owned rows. A fallback or free-standing comment may
+/// occur between directives, and must stay with the original section.
+fn choice_content(
+    path: &Path,
+    source: &str,
+    choice: &super::DialogueChoice,
+    mut replacements: Vec<Patch>,
+) -> Result<String, String> {
+    let lines = choice_lines(choice);
+    let first = *lines.first().ok_or("Choice has no source rows")?;
+    let last = *lines.last().ok_or("Choice has no source rows")?;
+    for line in first..=last {
+        if !lines.contains(&line) {
+            replacements.push(remove_line(source, line)?);
+        }
+    }
+    copy_content(
+        path,
+        source,
+        line_range(source, first)?.start..line_range(source, last)?.end,
+        replacements,
+    )
+}
+
+fn insert_choice_content(source: &str, at: usize, copied: &str, newline: &str) -> Patch {
+    let prefix = if source[..at].ends_with('\n') {
+        ""
+    } else {
+        newline
+    };
+    let preserve_eof = at == source.len() && !source.ends_with('\n');
+    let copied = if preserve_eof {
+        copied.strip_suffix(newline).unwrap_or(copied)
+    } else {
+        copied
+    };
+    let suffix = if preserve_eof || copied.ends_with('\n') {
+        ""
+    } else {
+        newline
+    };
+    insert(at, format!("{prefix}{copied}{suffix}"))
+}
+
+/// A fallback may be authored between choices. If the first choice moves or
+/// is removed, keep the fallback after the remaining choices where it parses.
+fn relocate_early_fallback(
+    source: &str,
+    utterance: &DialogueLine,
+    choice: usize,
+    newline: &str,
+    patches: &mut Vec<Patch>,
+) -> Result<(), String> {
+    let Some(fallback) = &utterance.fallback else {
+        return Ok(());
+    };
+    if choice != 0
+        || utterance.choices.len() < 2
+        || fallback.span.start.line >= utterance.choices[1].text.id.span.start.line
+    {
+        return Ok(());
+    }
+    let range = line_range(source, fallback.span.start.line)?;
+    let last = utterance.choices.last().ok_or("Choice no longer exists")?;
+    let last_row = *choice_lines(last)
+        .last()
+        .ok_or("Choice has no source rows")?;
+    let at = line_range(source, last_row)?.end;
+    let moved = insert_choice_content(source, at, &source[range.clone()], newline);
+    if let Some(existing) = patches.iter_mut().find(|patch| patch.range == moved.range) {
+        existing.text.push_str(&moved.text);
+    } else {
+        patches.push(moved);
+    }
+    patches.push(Patch {
+        range,
+        text: String::new(),
+    });
+    Ok(())
+}
+
+fn append_section(source: &str, label: &str, text: &str, id: &str, newline: &str) -> Patch {
+    let separator = if source.ends_with('\n') {
+        newline.to_owned()
+    } else {
+        newline.repeat(2)
+    };
+    insert(
+        source.len(),
+        format!("{separator}[{label}]{newline}// @id {id}{newline}: {text} (end){newline}"),
+    )
+}
+
+fn add_choice_patches(
+    source: &str,
+    document: &DialogueSource,
+    node: &DialogueSection,
+    target: &str,
+    text: &str,
+    id: &str,
+    newline: &str,
+) -> Result<Vec<Patch>, String> {
+    let line = node
+        .lines
+        .last()
+        .ok_or("Only a dialogue utterance can own a new choice")?;
+    let mut patches = Vec::new();
+    if line.end {
+        patches.push(terminal_patch(source, line, false)?);
+    }
+    let end = section_end(source, document, node)?;
+    let separator = if source[..end].ends_with('\n') {
+        ""
+    } else {
+        newline
+    };
+    patches.push(insert(
+        end,
+        format!("{separator}// @id {id}{newline}-> {text} [target:{target}]{newline}"),
+    ));
+    Ok(patches)
+}
+
 pub struct GraphProposal {
     pub text: String,
     pub edits: Vec<TextEdit>,
@@ -371,15 +508,7 @@ pub fn propose(
             validate_text(&text)?;
             let id = fresh_text_id(path, document, &label, "line", reserved)
                 .ok_or("Cannot allocate text identity")?;
-            let separator = if source.ends_with('\n') {
-                newline.to_owned()
-            } else {
-                newline.repeat(2)
-            };
-            patches.push(insert(
-                source.len(),
-                format!("{separator}[{label}]{newline}// @id {id}{newline}: {text} (end){newline}"),
-            ));
+            patches.push(append_section(source, &label, &text, &id, newline));
         }
         GraphEdit::RenameSection { section, label } => {
             find_section(document, &section)?;
@@ -619,25 +748,102 @@ pub fn propose(
                 return Err("Use a valid document#entry destination".into());
             }
             let node = find_section(document, &section)?;
-            let line = node
-                .lines
-                .last()
-                .ok_or("Only a dialogue utterance can own a new choice")?;
             let id = fresh_text_id(path, document, &section, "choice", reserved)
                 .ok_or("Cannot allocate text identity")?;
-            if line.end {
-                patches.push(terminal_patch(source, line, false)?);
-            }
-            let end = section_end(source, document, node)?;
-            let separator = if source[..end].ends_with('\n') {
-                ""
+            patches.extend(add_choice_patches(
+                source, document, node, &target, &text, &id, newline,
+            )?);
+        }
+        GraphEdit::AddConnectedChoice {
+            section,
+            label,
+            text,
+            section_text,
+        } => {
+            let node = find_section(document, &section)?;
+            validate_label(document, &label)?;
+            validate_text(&text)?;
+            validate_utterance(None, &section_text)?;
+            let choice_id = fresh_text_id(path, document, &section, "choice", reserved)
+                .ok_or("Cannot allocate choice identity")?;
+            let line_id = fresh_text_id(path, document, &label, "line", reserved)
+                .ok_or("Cannot allocate section identity")?;
+            patches.extend(add_choice_patches(
+                source, document, node, &label, &text, &choice_id, newline,
+            )?);
+            let section = append_section(source, &label, &section_text, &line_id, newline);
+            // When both insertions occur at EOF, submit one ordered source edit.
+            if let Some(choice) = patches
+                .last_mut()
+                .filter(|patch| patch.range == section.range)
+            {
+                choice.text.push_str(&section.text);
             } else {
-                newline
+                patches.push(section);
+            }
+        }
+        GraphEdit::DuplicateChoice { route } => {
+            let edge = preview.routes.get(route).ok_or("Route no longer exists")?;
+            let DialogueRouteKind::Choice { line, choice } = edge.kind else {
+                return Err("Only choices can be duplicated".into());
             };
-            patches.push(insert(
-                end,
-                format!("{separator}// @id {id}{newline}-> {text} [target:{target}]{newline}"),
-            ));
+            let node = &document.sections[edge.section];
+            let item = &node.lines[line].choices[choice];
+            let mut identities = vec![(&item.text.id, "choice")];
+            if let Some(reason) = &item.reason {
+                identities.push((&reason.id, "reason"));
+            }
+            let replacements = copied_identities(
+                path,
+                source,
+                document,
+                &node.label.value,
+                reserved,
+                identities,
+            )?;
+            let copied = choice_content(path, source, item, replacements)?;
+            let at = line_range(source, item.text.id.span.start.line)?.start;
+            patches.push(insert_choice_content(source, at, &copied, newline));
+        }
+        GraphEdit::MoveChoice { route, before } => {
+            let edge = preview.routes.get(route).ok_or("Route no longer exists")?;
+            let DialogueRouteKind::Choice { line, choice } = edge.kind else {
+                return Err("Only choices can be reordered".into());
+            };
+            let node = &document.sections[edge.section];
+            let utterance = &node.lines[line];
+            let choices = &utterance.choices;
+            let target = before
+                .as_ref()
+                .map(|id| {
+                    choices
+                        .iter()
+                        .position(|candidate| candidate.text.id.value == *id)
+                        .ok_or("Choose a destination within the same utterance")
+                })
+                .transpose()?
+                .unwrap_or(choices.len());
+            if target != choice && target != choice + 1 {
+                let item = &choices[choice];
+                let at = if let Some(next) = choices.get(target) {
+                    line_range(source, next.text.id.span.start.line)?.start
+                } else {
+                    let last = choices.last().ok_or("Choice no longer exists")?;
+                    line_range(
+                        source,
+                        *choice_lines(last)
+                            .last()
+                            .ok_or("Choice has no source rows")?,
+                    )?
+                    .end
+                };
+                let copied = choice_content(path, source, item, Vec::new())?;
+                patches.push(insert_choice_content(source, at, &copied, newline));
+                for line in choice_lines(item) {
+                    patches.push(remove_line(source, line)?);
+                }
+                relocate_early_fallback(source, utterance, choice, newline, &mut patches)?;
+            }
         }
         GraphEdit::EditRoute {
             route,
@@ -671,6 +877,8 @@ pub fn propose(
                     if utterance.choices.len() == 1 {
                         if let Some(fallback) = &utterance.fallback { lines.insert(fallback.span.start.line); }
                         patches.push(terminal_patch(source, utterance, true)?);
+                    } else {
+                        relocate_early_fallback(source, utterance, choice, newline, &mut patches)?;
                     }
                     for line in lines { patches.push(remove_line(source, line)?); }
                 }
@@ -943,5 +1151,99 @@ mod tests {
         assert!(!ended.contains("@reason"));
         assert!(!ended.contains("@fallback"));
         assert!(ended.ends_with(": Bye (end)"));
+    }
+
+    #[test]
+    fn choice_duplicates_and_ordering_preserve_conditions_reasons_and_fallback() {
+        let source = "@dialogue 1\r\n@text rich\r\n@document harbor\r\n@context \"context\"\r\n[start]\r\n// @id hello\r\n: Choose\r\n// @id first\r\n-> [em]Go[/em] [target:dock]\r\n@enabled context.open\r\n// keep this comment\r\n// @id reason\r\n@reason Try later\r\n@fallback dock\r\n// @id second\r\n-> Stay [target:start]\r\n[dock]\r\n// @id bye\r\n: Bye (end)\r\n";
+        let moved_first = edit(
+            source,
+            GraphEdit::MoveChoice {
+                route: 0,
+                before: None,
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &moved_first).unwrap();
+        let line = &parsed.sections[0].lines[0];
+        assert_eq!(line.choices[0].text.id.value, "second");
+        assert_eq!(line.choices[1].text.id.value, "first");
+        assert_eq!(line.fallback.as_ref().unwrap().value, "dock");
+        assert_eq!(moved_first.matches("// keep this comment").count(), 1);
+        let removed_first = edit(source, GraphEdit::RemoveRoute { route: 0 });
+        let parsed = parse_dialogue_source("scene.tdialogue", &removed_first).unwrap();
+        let line = &parsed.sections[0].lines[0];
+        assert_eq!(line.choices.len(), 1);
+        assert_eq!(line.choices[0].text.id.value, "second");
+        assert_eq!(line.fallback.as_ref().unwrap().value, "dock");
+        assert_eq!(removed_first.matches("// keep this comment").count(), 1);
+        let copied = edit(source, GraphEdit::DuplicateChoice { route: 0 });
+        let parsed = parse_dialogue_source("scene.tdialogue", &copied).unwrap();
+        let first = &parsed.sections[0].lines[0];
+        let copy = &first.choices[0];
+        let original = &first.choices[1];
+        assert_eq!(copy.text.rich, original.text.rich);
+        assert_eq!(
+            copy.enabled.as_ref().unwrap().kind,
+            original.enabled.as_ref().unwrap().kind
+        );
+        assert_ne!(copy.text.id.value, original.text.id.value);
+        assert_ne!(
+            copy.reason.as_ref().unwrap().id.value,
+            original.reason.as_ref().unwrap().id.value
+        );
+        let copy_id = copy.text.id.value.clone();
+        assert_eq!(first.fallback.as_ref().unwrap().value, "dock");
+        let moved = edit(
+            &copied,
+            GraphEdit::MoveChoice {
+                route: 1,
+                before: None,
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &moved).unwrap();
+        let line = &parsed.sections[0].lines[0];
+        assert_eq!(
+            line.choices
+                .iter()
+                .map(|choice| choice.text.id.value.as_str())
+                .collect::<Vec<_>>(),
+            [copy_id.as_str(), "second", "first"]
+        );
+        assert_eq!(line.choices[2].reason.as_ref().unwrap().id.value, "reason");
+        assert_eq!(line.fallback.as_ref().unwrap().value, "dock");
+        assert_eq!(moved.matches("@fallback").count(), 1);
+        assert_eq!(moved.matches("// keep this comment").count(), 1);
+        assert!(!moved.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn connected_choice_creates_a_valid_section_in_one_proposal_at_eof() {
+        let source = "@dialogue 1\n@document harbor\n[start]\n// @id hello\n: Welcome (end)";
+        let proposal = propose(
+            Path::new("scene.tdialogue"),
+            source,
+            GraphEdit::AddConnectedChoice {
+                section: "start".into(),
+                label: "dock".into(),
+                text: "Go to the dock".into(),
+                section_text: "You arrived.".into(),
+            },
+            &BTreeSet::from(["harbor.dock.line".into()]),
+        )
+        .unwrap();
+        let parsed = parse_dialogue_source("scene.tdialogue", &proposal.text).unwrap();
+        assert_eq!(parsed.sections.len(), 2);
+        assert!(!parsed.sections[0].lines[0].end);
+        assert_eq!(parsed.sections[0].lines[0].choices[0].target.value, "dock");
+        assert_eq!(
+            parsed.sections[1].lines[0].text.id.value,
+            "harbor.dock.line.2"
+        );
+        assert!(parsed.sections[1].lines[0].end);
+        assert_eq!(
+            proposal.edits.len(),
+            2,
+            "terminal marker and combined EOF insertion"
+        );
     }
 }

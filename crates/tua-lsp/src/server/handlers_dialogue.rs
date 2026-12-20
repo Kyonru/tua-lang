@@ -307,12 +307,19 @@ impl LspServer {
             };
             let start = selection("start").ok_or("Expected a selection start")?;
             let end = selection("end").ok_or("Expected a selection end")?;
+            use tua_core::dialogue_asset::rich_text::FieldKind;
+            let kind = match document.params.get("field").and_then(Value::as_str) {
+                None | Some("line") => FieldKind::Line,
+                Some("choice") => FieldKind::Choice,
+                _ => return Err("Expected a line or choice draft".into()),
+            };
             let formatted = tua_core::dialogue_asset::editor::format_draft(
                 document.source,
                 text,
                 start,
                 end,
                 format,
+                kind,
             )?;
             Ok(
                 json!({"documentVersion":version,"start":formatted.start,"end":formatted.end,"text":formatted.text}),
@@ -858,10 +865,29 @@ impl LspServer {
                     }).collect::<Vec<_>>();
                     for (alias, members) in &facts.characters {
                         for (name, character) in members {
-                            speakers.push(json!({"id":format!("{alias}.{name}"),"name":character.name,"color":character.color}));
+                            speakers.push(json!({"id":format!("{alias}.{name}"),"name":character.name,"color":character.color,"font":character.font}));
                         }
                     }
+                    let typography = self.analysis.luau_workspace_for_path(&request.path).map(|workspace| {
+                        use tua_core::dialogue_asset::typography;
+                        let config = &workspace.config().dialogue;
+                        let key = typography::document_key(&preview.document, &request.path, workspace.root());
+                        let base = typography::font_for(config, &preview.document, &key, None, None);
+                        for speaker in &mut speakers {
+                            if let Some(id) = speaker["id"].as_str() {
+                                let character_key = typography::character_key(&preview.document, &key, id);
+                                speaker["fontKey"] = json!(character_key);
+                            }
+                        }
+                        let lines = preview.document.sections.iter().take(200).enumerate().map(|(section_index, section)| section.lines.iter().take(100).enumerate().map(|(line_index, line)|
+                            typography::font_for(config, &preview.document, &key, line.speaker.as_ref(), preview.characters.get(&(section_index, line_index)).and_then(|character| character.font.as_deref()))
+                        ).collect::<Vec<_>>()).collect::<Vec<_>>();
+                        json!({"documentKey": key, "base": base, "styleFonts": config.style_fonts, "lines": lines})
+                    });
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
+                    if let Some(typography) = typography {
+                        output["typography"] = typography;
+                    }
                     output["authoringSpeakers"] = json!(speakers);
                     output["localization"] = json!(localized);
                     output["projectEntries"] = json!(entries);

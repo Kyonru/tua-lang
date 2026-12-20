@@ -6,6 +6,11 @@ import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import { routedDialogueEdge } from "../../dialogue/graph-layout";
 
+// Only the host's escaped richTextHtml output reaches this element.
+function DialogueExcerpt({ text, richHtml, fontClass }) {
+  return richHtml ? <span className={fontClass} dangerouslySetInnerHTML={{ __html: richHtml }} /> : <span className={fontClass}>{text}</span>;
+}
+
 const DialogueNode = memo(function DialogueNode({ data }) {
   return <div className="dialogue-node" data-active={String(data.active)} data-kind={data.kind || "Dialogue"} title={data.label}
     style={data.color ? { "--node-color": data.color } : undefined}>
@@ -18,14 +23,14 @@ const DialogueNode = memo(function DialogueNode({ data }) {
     </header>
     <div className="node-excerpts" style={{ height: data.bodyHeight }}>
       {data.excerpts.map((line, index) => <div key={index} className="node-excerpt" title={line.text}>
-        {line.speaker && <strong className={"speaker-" + line.speakerColor + (line.color ? " character-colored" : "")} style={line.color ? { "--speaker-accent": line.color } : undefined}>{line.speaker} · </strong>}{line.text}
+        {line.speaker && <strong className={"speaker-" + line.speakerColor + (line.color ? " character-colored" : "")} style={line.color ? { "--speaker-accent": line.color } : undefined}>{line.speaker} · </strong>}<DialogueExcerpt {...line} />
       </div>)}
     </div>
     {data.choices.map(choice => <button key={choice.number} type="button"
       className={"node-route nodrag nopan route-" + choice.kind} data-route={choice.number} data-select-section={choice.targetIndex}
       title={choice.text + " → " + choice.target} aria-label={choice.text + ", go to " + choice.target}>
       <span className="node-route-number">{choice.number}</span>
-      <span className="node-route-text"><span>{choice.text}</span><small>{choice.target}</small></span>
+      <span className="node-route-text"><DialogueExcerpt {...choice} /><small>{choice.target}</small></span>
       <span aria-hidden="true">→</span>
     </button>)}
     <div className="node-footer">

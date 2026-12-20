@@ -4,10 +4,17 @@ local Frames = require("frames")
 local RichStyles = require("rich_styles")
 type Effects = RichStyles.Effects
 local Portraits = require("portraits")
-export type Run =
-  { firstCluster: number, lastCluster: number, emphasis: boolean, styles: { string } }
+local FontCache = require("font_cache")
+export type Run = {
+  firstCluster: number,
+  lastCluster: number,
+  emphasis: boolean,
+  styles: { string },
+  font: string?,
+}
 export type Cluster = { index: number, text: string }
 export type Node = {
+  font: string?,
   text: string,
   speaker: string?,
   speakerKey: string?,
@@ -15,7 +22,7 @@ export type Node = {
   portrait: string?,
   expression: string?,
   presentation: { runs: { Run } }?,
-  options: { { text: string, enabled: boolean?, reason: string? } },
+  options: { { text: string, enabled: boolean?, reason: string?, font: string? } },
 }
 export type Placement = {
   x: number,
@@ -27,13 +34,14 @@ export type Placement = {
 }
 local function new()
   local portraits = Portraits.new()
-  local pixel = love.graphics.newFont("assets/fonts/pixelifysans.ttf", 24)
-  local mono = love.graphics.newFont("assets/fonts/spacemono.ttf", 18)
-  local body = love.graphics.newFont("assets/fonts/manrope.ttf", 21)
-  local compact = love.graphics.newFont("assets/fonts/manrope.ttf", 18)
-  local literary = love.graphics.newFont("assets/fonts/lora.ttf", 22)
-  local nameFont = love.graphics.newFont("assets/fonts/manrope.ttf", 16)
-  local label = love.graphics.newFont("assets/fonts/manrope.ttf", 12)
+  local fonts = FontCache.new()
+  local pixel = fonts.get("assets/fonts/pixelifysans.ttf", 24)
+  local mono = fonts.get("assets/fonts/spacemono.ttf", 18)
+  local body = fonts.get("assets/fonts/manrope.ttf", 21)
+  local compact = fonts.get("assets/fonts/manrope.ttf", 18)
+  local literary = fonts.get("assets/fonts/lora.ttf", 22)
+  local nameFont = fonts.get("assets/fonts/manrope.ttf", 16)
+  local label = fonts.get("assets/fonts/manrope.ttf", 12)
   local disposed = false
   local clock = 0
   local lastFocus = -1
@@ -101,17 +109,25 @@ local function new()
       tw -= 28
     end
     local font = mode == "bubble" and literary or body
+    local fontSize = mode == "bubble" and 22 or 21
     if mode == "tactics" then
       font = pixel
+      fontSize = 24
     end
     if mode == "terminal" then
       font = mono
+      fontSize = 18
     end
     if announcement then
       font = label
+      fontSize = 12
     end
     if placement and width < 800 then
       font = compact
+      fontSize = 18
+    end
+    if node.font then
+      font = fonts.get(node.font, fontSize, font)
     end
     local _, textLines = font:getWrap(node.text, tw)
     if placement == nil and not announcement and #node.options == 0 then
@@ -216,10 +232,29 @@ local function new()
     if node.presentation then
       runs = node.presentation.runs
     end
+    -- Resolve each run's cached font once, then walk cluster ranges in order.
+    local clusterFonts: { Font } = {}
+    local widths: { number } = {}
+    local runIndex = 1
+    local run = runs[runIndex]
+    local runFont = font
+    for index, cluster in ipairs(clusters) do
+      while run and index > run.lastCluster do
+        runIndex += 1
+        run = runs[runIndex]
+        runFont = font
+      end
+      if run and index == run.firstCluster and run.font then
+        runFont = fonts.get(run.font, fontSize, font)
+        lineHeight = math.max(lineHeight, runFont:getHeight() + 4)
+      end
+      clusterFonts[index] = runFont
+      widths[index] = runFont:getWidth(cluster.text)
+    end
     -- Measure complete text so reveal never changes wrapping or choice positions.
     local cx = 0
     local cy = 0
-    local glyphs: { { text: string, x: number, y: number, effects: Effects } } = {}
+    local glyphs: { { text: string, x: number, y: number, effects: Effects, font: Font } } = {}
     for index, cluster in ipairs(clusters) do
       local effects = RichStyles.resolve(runs, index)
       local previous: Readonly<Cluster> | nil = clusters[index - 1]
@@ -230,14 +265,14 @@ local function new()
           if nextCluster.text == " " or nextCluster.text == "\n" then
             break
           end
-          wordWidth += font:getWidth(nextCluster.text)
+          wordWidth += widths[nextIndex]
         end
         if cx > 0 and cx + wordWidth > tw then
           cx = 0
           cy += lineHeight
         end
       end
-      local cw = font:getWidth(cluster.text)
+      local cw = widths[index]
       if cx + cw > tw or cluster.text == "\n" then
         cx = 0
         cy += lineHeight
@@ -247,6 +282,7 @@ local function new()
         x = cx,
         y = cy,
         effects = effects,
+        font = clusterFonts[index],
       }
       if cluster.text ~= "\n" and not (cx == 0 and cluster.text == " ") then
         cx += cw
@@ -259,11 +295,12 @@ local function new()
     if placement and width < 800 then
       choiceFont = compact
     end
-    local rows: { { y: number, height: number, text: string, reason: string } } = {}
+    local rows: { { y: number, height: number, text: string, reason: string, font: Font } } = {}
     local focusTop = 0
     local focusBottom = 0
     for index, option in ipairs(node.options) do
-      local _, lines = choiceFont:getWrap(option.text, tw - 48)
+      local optionFont = option.font and fonts.get(option.font, fontSize, choiceFont) or choiceFont
+      local _, lines = optionFont:getWrap(option.text, tw - 48)
       local rowHeight = #lines * 29 + 20
       local reason = ""
       local disabledReason = option.reason
@@ -272,7 +309,8 @@ local function new()
         local _, reasonLines = label:getWrap(reason, tw - 48)
         rowHeight += #reasonLines * 18 + 6
       end
-      rows[#rows + 1] = { y = cy, height = rowHeight, text = option.text, reason = reason }
+      rows[#rows + 1] =
+        { y = cy, height = rowHeight, text = option.text, reason = reason, font = optionFont }
       if index == selected then
         focusTop = cy
         focusBottom = cy + rowHeight
@@ -296,11 +334,16 @@ local function new()
     end
     love.graphics.intersectScissor(tx - 4, ty - 4, tw + 8, viewport + 4)
     love.graphics.setFont(font)
+    local activeFont = font
     for index, glyph in ipairs(glyphs) do
       if index <= visible and subtitles and glyph.text ~= "\n" then
+        if glyph.font ~= activeFont then
+          love.graphics.setFont(glyph.font)
+          activeFont = glyph.font
+        end
         RichStyles.draw(
           glyph.text,
-          font,
+          glyph.font,
           glyph.effects,
           theme,
           tx + glyph.x,
@@ -329,11 +372,11 @@ local function new()
       love.graphics.setFont(label)
       love.graphics.setColor(theme.muted)
       love.graphics.print(string.format("%02d", index), tx + 12, ry + 15)
-      love.graphics.setFont(choiceFont)
+      love.graphics.setFont(row.font)
       love.graphics.setColor(option.enabled == false and theme.muted or theme.text)
       love.graphics.printf(row.text, tx + 40, ry + 8, tw - 48)
       if row.reason ~= "" then
-        local _, lines = choiceFont:getWrap(row.text, tw - 48)
+        local _, lines = row.font:getWrap(row.text, tw - 48)
         love.graphics.setFont(label)
         love.graphics.printf(row.reason, tx + 40, ry + 13 + #lines * 29, tw - 48)
       end
@@ -363,13 +406,7 @@ local function new()
     end
     disposed = true
     portraits.dispose()
-    pixel:release()
-    mono:release()
-    body:release()
-    literary:release()
-    compact:release()
-    label:release()
-    nameFont:release()
+    fonts.dispose()
   end
   local function portrait(id: string, x: number, y: number, size: number, active: boolean)
     if disposed then

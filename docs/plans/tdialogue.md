@@ -184,7 +184,7 @@ capture native editor evidence for visible workflows.
 
 ## Visual authoring expansion (A7–A12)
 
-Status: A7 in progress; A8–A12 planned. A1–A6 provide the foundation, including the section map,
+Status: A7–A9 in progress; A10–A12 planned. A1–A6 provide the foundation, including the section map,
 source-edit proposals, shared project contracts, playtest and localization.
 Flow is now the default opening view for a new preview. The project setting
 and restored Read preference still apply.
@@ -243,8 +243,9 @@ duplicating a line. **End here…** converts a choice-ending section to a
 terminal section with reviewed source edits. The rich-text toolbar in Write
 uses the same compiler formatting logic as the text editor. It formats
 existing-line and new-line drafts, preserves placeholders and escapes,
-and supports independently toggling nested styles. Direct creation replay
-is still pending.
+and supports independently toggling nested styles. A native Flow creation
+replay confirms the saved starter folder, shared cast and rich-text defaults,
+and opens the newly created conversation map.
 Manual connector routing is available in Flow, with draggable segments,
 independent bend adjustment, keyboard controls and per-connection reset.
 
@@ -254,8 +255,7 @@ passed. The native VS Code webview suite exercises the writing panel and
 proposal review. The native VSCodium real-server graph suite adds a spoken
 line using an imported character, changes the text, and undoes both source
 edits. Dialogue-specific protocol tests also cover unused character discovery,
-invalid imported speakers and migrated graph layout identities. Direct
-creation dialogs still need an end-to-end native replay.
+invalid imported speakers and migrated graph layout identities.
 
 Duplication and ending edits were verified with 825 core library tests
 (9 ignored), 663 LSP library tests, 31 dialogue extension unit tests, and
@@ -270,12 +270,12 @@ and real-server graph suites. The regressions cover partial placeholders,
 UTF-16 selections, nested style toggles, stale formatting responses,
 inserting formatted drafts, source review and undo.
 
-- [ ] From Flow, create a dialogue using the existing Dialogue Setup starter
+- [x] From Flow, create a dialogue using the existing Dialogue Setup starter
   and project defaults, choose its name and destination, and open its map.
 - [ ] Create, rename, select, duplicate and remove sections with direct canvas
   controls. Offer a complete valid starting section on creation and a clear
   resolution path for references when removing content.
-- [ ] Replace the source-operation dropdown as the primary writing interaction
+- [x] Replace the source-operation dropdown as the primary writing interaction
   with the section editor. Insert, edit, duplicate, reorder and remove spoken
   lines and narration. Pick local speakers or already imported shared
   characters, edit text and set an ending. Retain each line's text identity
@@ -296,7 +296,15 @@ proposal. Clicking the badge opens the existing connection editor, including
 the destination picker. Reconnection retains the authored choice identity and
 metadata and resets the changed route's manual layout.
 
-- [ ] Add, edit, duplicate, reorder and remove choice rows under their owning
+The Write panel supports inline choice editing, duplicate and reorder
+operations with condition metadata intact, and atomic creation of a new
+connected terminal section. Choice formatting shares the rich-text toolbar.
+Native VSCodium replay covers all of these operations, including reverting
+the five source transactions to the original conversation. Core regressions
+cover CRLF, stable choice and disabled-reason identities, conditions,
+fallback ownership, and a combined insertion at the end of a file.
+
+- [x] Add, edit, duplicate, reorder and remove choice rows under their owning
   utterances. Select existing destinations or create a connected section
   atomically. Draw, reconnect and remove graph edges using validated edits.
 - [ ] Create and edit terminal, wait, conditional branch and host-action
@@ -317,6 +325,10 @@ Invalid or incomplete drafts display their issues and remain editable.
 
 ### A9 — Shared characters, media and settings
 
+- [x] Assign fonts in Flow by project, dialogue, shared or local character, and
+  named rich-text style. Resolve font metadata for the game runtime and preview
+  the actual project font in Flow, Read and Playtest. Support code-assigned
+  document, node and player fonts. The showcase caches LÖVE font objects.
 - [ ] Discover compatible character exports across the owning project's
   indexed modules, including unsaved changes, and reuse existing cast aliases.
   Allow import of an existing cast or creation of a local speaker/shared

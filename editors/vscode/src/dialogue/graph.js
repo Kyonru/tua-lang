@@ -1,6 +1,8 @@
 "use strict";
 
 const { jsonForHtml } = require("../shared/webview");
+const { richTextHtml } = require("./media");
+const { fontPresentation } = require("./font-presentation");
 const { sectionKey, routeLayoutKey, normalizeLayout, routedDialogueEdge, arrangedGraph } = require("./graph-layout");
 const { AUTHORING_STYLES, installGraphAuthoring } = require("./graph-authoring");
 
@@ -11,13 +13,14 @@ const ROUTE_HEIGHT = 36;
 const INCOMING_GAP = 26;
 const FOOTER_HEIGHT = 28;
 const MAX_EXCERPTS = 3;
+const MAX_EXCERPT_LENGTH = 160;
 const ROUTE_LABELS = {
   choice: "Choice", fallback: "No available choices", wait: "After wait",
   branchTrue: "Condition true", branchFalse: "Condition false",
   actionSuccess: "Action succeeds", actionFailure: "Action fails",
 };
 
-function shortText(text, limit = 160) {
+function shortText(text, limit = MAX_EXCERPT_LENGTH) {
   const value = (text || "").trim().replace(/\s+/gu, " ");
   return value.length > limit ? value.slice(0, limit) + "…" : value;
 }
@@ -26,14 +29,38 @@ function authoredText(value) {
   return shortText(value?.rich?.map(run => run.text).join("") || value?.text);
 }
 
-function sectionExcerpts(section) {
+// Keep card excerpts bounded, retaining styles on the visible prose. Timing
+// annotations are available in the reader; they do not occupy card space.
+function authoredExcerpt(value, fonts) {
+  const text = authoredText(value);
+  if (!value?.rich?.length) return { text };
+  let remaining = MAX_EXCERPT_LENGTH;
+  const runs = [];
+  for (const run of value.rich) {
+    if (run.annotation || !run.text) continue;
+    let content = run.text.replace(/\s+/gu, " ");
+    if (!runs.length || runs.at(-1).text.endsWith(" ")) content = content.trimStart();
+    if (!content) continue;
+    const clipped = content.slice(0, remaining);
+    if (clipped) runs.push({ ...run, text: clipped });
+    if (content.length > remaining) {
+      runs.push({ text: "…" });
+      break;
+    }
+    remaining -= clipped.length;
+  }
+  return runs.length ? { text, richHtml: richTextHtml(runs, fonts) } : { text };
+}
+
+function sectionExcerpts(section, sectionIndex, fonts) {
   const lines = [];
-  for (const line of section.lines || []) {
-    if (line.text?.trim()) lines.push(line);
+  for (const [index, line] of (section.lines || []).entries()) {
+    if (line.text?.trim()) lines.push({ line, index });
     if (lines.length === MAX_EXCERPTS) break;
   }
-  if (lines.length) return lines.map(line => ({
-    text: authoredText(line),
+  if (lines.length) return lines.map(({ line, index }) => ({
+    ...authoredExcerpt(line, fonts),
+    fontClass: fonts.line(sectionIndex, index),
     speaker: line.character?.name || line.speaker || "",
     speakerId: line.speaker, color: /^#[0-9a-f]{6}$/i.test(line.character?.color || "") ? line.character.color : undefined,
   }));
@@ -152,8 +179,9 @@ function corridorLanes(tracks) {
 // remains visible, including disconnected roots and cycles. Routes that skip
 // columns or return to an earlier one use lanes outside the card area.
 function dialogueGraphLayout(preview) {
+  const fonts = fontPresentation(preview.typography);
   const nodes = preview.sections.slice(0, 40).map((section, index) => ({
-    ...section, index, excerpts: sectionExcerpts(section), incoming: [], outgoing: [],
+    ...section, index, excerpts: sectionExcerpts(section, index, fonts), incoming: [], outgoing: [],
   }));
   const labels = new Map();
   preview.sections.forEach((section, index) => {
@@ -172,9 +200,10 @@ function dialogueGraphLayout(preview) {
     const source = nodes[route.section];
     const target = nodes[targets[0]];
     const choice = source.lines?.[route.line]?.choices?.[route.choice];
-    const text = authoredText(choice) || ROUTE_LABELS[route.kind] || route.kind;
+    const excerpt = authoredExcerpt(choice, fonts);
+    const text = excerpt.text || ROUTE_LABELS[route.kind] || route.kind;
     const edge = {
-      ...route, routeIndex, targetIndex: target.index, number: edges.length + 1, text,
+      ...route, ...excerpt, fontClass: fonts.base, routeIndex, targetIndex: target.index, number: edges.length + 1, text,
       label: source.label + " → " + route.target + ": " + text,
     };
     source.outgoing.push(edge);
@@ -304,7 +333,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       lines: node.lines?.length || 0,
       routes: routeCounts.get(node.index) || 0,
       choices: node.outgoing.map(edge => ({
-        number: edge.number, text: edge.text, target: edge.target, targetIndex: edge.targetIndex,
+        number: edge.number, text: edge.text, richHtml: edge.richHtml, fontClass: edge.fontClass, target: edge.target, targetIndex: edge.targetIndex,
         kind: Object.hasOwn(ROUTE_LABELS, edge.kind) ? edge.kind : "other",
       })),
     },
@@ -316,8 +345,8 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     sourceHandle: "exit", targetHandle: edge.targetSide === "left" ? "entry-left" : "entry",
     data: { number: edge.number, routeIndex: edge.routeIndex, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
-  const editableSections = preview.sections.slice(0, 200).map(section => ({
-    label: section.label, limited: section.lines.length > 100, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+  const editableSections = preview.sections.slice(0, 200).map((section, index) => ({
+    label: section.label, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
   const drawableRoutes = new Set(graph.edges.map(edge => edge.routeIndex));
@@ -326,7 +355,8 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     if (route.section >= editableSections.length || (count >= 200 && !drawableRoutes.has(index))) return [];
     editableCounts.set(route.section, count + 1);
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
-    return [{ index, section: route.section, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
+    return [{ index, section: route.section, line: route.line, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
+      id: choice?.id, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
       label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
   });
   const externalRoutes = preview.routes.filter(route => route.target.includes("#"));

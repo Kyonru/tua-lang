@@ -41,7 +41,7 @@ const { registerWorkspaceSidebar } = require("./workspace/sidebar");
 const { registerSignalDevex } = require("./signals");
 const { registerStateMachineDevex } = require("./state-machines");
 const { registerDialogueFormatting } = require("./dialogue/formatting");
-const { registerDialogueSetup } = require("./dialogue/setup");
+const { registerDialogueSetup, editDialogueFonts } = require("./dialogue/setup");
 const { registerDialoguePlaytest } = require("./dialogue/playtest");
 const { registerDialogueProject } = require("./dialogue/project");
 const { registerDialogueColors } = require("./dialogue/colors");
@@ -125,7 +125,7 @@ async function activate(context) {
   dialogueProject = registerDialogueProject({ getClient: () => client, extensionUri: context.extensionUri });
   context.subscriptions.push(dialogueProject);
   context.subscriptions.push(registerDialoguePlaytest(() => client));
-  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client, extensionUri: context.extensionUri, workspaceState: context.workspaceState, onPreview: (document, response) => dialogueColors?.acceptPreview(document, response) }));
+  context.subscriptions.push(registerDialoguePreview({ configurationTarget, editFonts: (uri, typography, speakers) => editDialogueFonts(uri, typography, speakers, () => client), getClient: () => client, extensionUri: context.extensionUri, workspaceState: context.workspaceState, onPreview: (document, response) => dialogueColors?.acceptPreview(document, response) }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,
     getClient: () => client,

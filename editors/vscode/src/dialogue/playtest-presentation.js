@@ -1,10 +1,13 @@
 "use strict";
 
-const { webviewDocument, escapeHtml } = require("../shared/webview");
+const { webviewDocument, escapeHtml, jsonForHtml } = require("../shared/webview");
 
-function playtestHtml(webview, title) {
+function playtestHtml(webview, title, resources = []) {
+  const fonts = resources.map((resource, index) => ({ ...resource, name: "TuaPlaytestFont" + index }));
+  const fontStyles = fonts.map(font => `@font-face { font-family: ${font.name}; src: url(${JSON.stringify(font.uri).replace(/</g, "\\3c ")}); font-display: swap; }`).join("\n");
   return webviewDocument(webview, {
     title: "Dialogue Playtest",
+    fontSources: webview.cspSource,
     body: `
       <div class="chrome"><header class="header">
         <div class="heading"><h1>Dialogue playtest</h1><p class="muted file-path">${escapeHtml(title)}</p></div>
@@ -54,7 +57,7 @@ function playtestHtml(webview, title) {
         </section>
         <section class="pane configuration" id="pane-effects" hidden><div class="section-bar"><h2>Simulated effects</h2><span id="event-count" class="meta"></span></div><p class="muted">Events and action outcomes appear in delivery order.</p><div id="effects"><p class="muted">No effects yet.</p></div></section>
       </main>`,
-    styles: `
+    styles: fontStyles + `
       :root {
         color-scheme: light dark;
         --surface: var(--vscode-editor-background);
@@ -164,11 +167,11 @@ function playtestHtml(webview, title) {
       @media (min-width: 850px) { .conversation { grid-template-columns: minmax(0, 1fr) minmax(240px, .62fr); gap: 28px; } .transcript { border-top: 0; border-inline-start: 1px solid var(--rule); padding: 0 0 0 24px; } }
       @media (max-width: 420px) { .header { padding: 12px 14px; } .session-bar, .tabs { padding-inline: 14px; } .tabs { gap: 14px; } .workspace { padding: 16px 14px; } .fields { grid-template-columns: 1fr; } #line { padding: 16px; } }
     `,
-    script: `(${initializePlaytest.toString()})(vscode);`,
+    script: `(${initializePlaytest.toString()})(vscode, ${jsonForHtml(fonts)});`,
   });
 }
 
-function initializePlaytest(vscode) {
+function initializePlaytest(vscode, fonts) {
   const $ = id => document.getElementById(id);
   const list = value => Array.isArray(value) ? value : [];
   const el = (tag, text, className) => {
@@ -177,6 +180,34 @@ function initializePlaytest(vscode) {
     if (className) node.className = className;
     return node;
   };
+  const loadedFonts = new Map(fonts.map(font => [font.font, font.name]));
+  let previousLine;
+  function fontText(element, text, font, presentation) {
+    element.style.fontFamily = loadedFonts.has(font) ? loadedFonts.get(font) + ", Georgia, serif" : "";
+    const runs = list(presentation?.runs).filter(run => run.font && Number.isInteger(run.startByte) && Number.isInteger(run.endByte));
+    if (!runs.length || presentation.text !== text) {
+      element.textContent = text;
+      return;
+    }
+    const bytes = new TextEncoder().encode(text);
+    const decoder = new TextDecoder();
+    let cursor = 0;
+    const fragments = [];
+    for (const run of runs) {
+      const start = run.startByte - 1;
+      const end = run.endByte;
+      if (start < cursor || end <= start || end > bytes.length) continue;
+      if (start > cursor) fragments.push(document.createTextNode(decoder.decode(bytes.subarray(cursor, start))));
+      const span = el("span", decoder.decode(bytes.subarray(start, end)));
+      if (loadedFonts.has(run.font)) span.style.fontFamily = loadedFonts.get(run.font) + ", Georgia, serif";
+      if (run.emphasis) span.style.fontWeight = "bold";
+      if (list(run.styles).includes("thought")) span.style.fontStyle = "italic";
+      fragments.push(span);
+      cursor = end;
+    }
+    if (cursor < bytes.length) fragments.push(document.createTextNode(decoder.decode(bytes.subarray(cursor))));
+    element.replaceChildren(...fragments);
+  }
   let busy = true;
   let stale = false;
   let current;
@@ -253,6 +284,7 @@ function initializePlaytest(vscode) {
     $("warnings").replaceChildren(...description.warnings.map(warning => el("p",warning)));
   }
   function render(result) {
+    if (result.stepCount === 0) previousLine = undefined;
     current = result.playtest;
     count = result.stepCount;
     const snapshot = current.snapshot;
@@ -262,13 +294,14 @@ function initializePlaytest(vscode) {
     $("state").textContent = ({ awaiting_advance:"Dialogue line", awaiting_choice:"Make a choice", awaiting_action:"Host action", waiting:"Timed wait", completed:"Conversation complete", cancelled:"Session cancelled", faulted:"Playtest stopped" })[state] || state;
     $("source").hidden = !result.activeSource;
     const previous = list(current.transcript?.entries).filter(row => row.kind !== "choice").at(-1);
-    const displayed = state === "awaiting_choice" ? previous : node;
+    if (state === "awaiting_advance") previousLine = node;
+    const displayed = state === "awaiting_choice" ? (previousLine?.textId === previous?.textId ? previousLine : previous) : node;
     $("line").hidden = !displayed || !["awaiting_advance", "awaiting_choice"].includes(state);
     const speaker = displayed?.speaker || "Narration";
     $("speaker").textContent = speaker;
     $("speaker-avatar").textContent = speaker.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0] || "").join("").toUpperCase();
     $("line").style.setProperty("--speaker-color",/^#[0-9a-f]{6}$/i.test(current.speakerColor || "") ? current.speakerColor : "var(--vscode-textLink-foreground)");
-    $("text").textContent = displayed?.text || "";
+    fontText($("text"), displayed?.text || "", displayed?.font, displayed?.presentation);
     $("text-id").textContent = displayed?.textId || "";
     $("wait").hidden = state !== "waiting";
     if (snapshot.wait) {
@@ -280,8 +313,14 @@ function initializePlaytest(vscode) {
     $("choices").replaceChildren(...list(node?.options).map(option => {
       const button = el("button",undefined,"choice");
       button.dataset.enabled = String(option.enabled !== false);
-      button.append(el("span",option.text));
-      if (option.reason) button.append(el("small",option.reason));
+      const text = el("span");
+      fontText(text, option.text, option.font, option.presentation);
+      button.append(text);
+      if (option.reason) {
+        const reason = el("small");
+        fontText(reason, option.reason, option.font, option.reasonPresentation);
+        button.append(reason);
+      }
       button.addEventListener("click",()=>step({kind:"choose",id:option.id}));
       return button;
     }));
@@ -382,6 +421,7 @@ function initializePlaytest(vscode) {
     if(message.command==="error"){busy=false;status(message.message,"error");controls();return}
     if(message.command==="description"){
       busy=false;stale=false;current=undefined;
+      previousLine = undefined;
       configure(message.description);
       $("state").textContent="Ready";
       for(const id of ["line","wait","choices","action","voice","fault","source"]) $(id).hidden=true;

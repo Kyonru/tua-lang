@@ -334,7 +334,7 @@ const STYLES = `
     height: 36px; padding: 3px 0; color: var(--dialogue-text); overflow: hidden;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
   }
-  .dialogue-node .node-excerpt strong { color: color-mix(in srgb, var(--speaker-accent,var(--dialogue-muted)) 60%, var(--dialogue-text)); font-weight: 600; }
+  .dialogue-node .node-excerpt > strong { color: color-mix(in srgb, var(--speaker-accent,var(--dialogue-muted)) 60%, var(--dialogue-text)); font-weight: 600; }
   .dialogue-node .node-route {
     display: flex; flex: none; height: 36px; width: 100%; align-items: center; gap: 8px;
     border: 0; border-top: 1px solid var(--dialogue-rule); border-radius: 0;
@@ -349,7 +349,7 @@ const STYLES = `
     color: var(--dialogue-text); border: 1px solid var(--route-color); border-radius: 50%; font-size: 10px;
   }
   .node-route-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 15px; }
-  .node-route-text span, .node-route-text small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .node-route-text > span, .node-route-text > small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .node-route-text small { margin: 0; font-size: 10px; }
   .dialogue-node .node-footer {
     display: flex; justify-content: space-between; gap: 6px; align-items: center;

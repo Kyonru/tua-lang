@@ -113,7 +113,7 @@ pub(crate) fn project_dialogue_source(
             };
             if let Some(import) = document.imports.first() {
                 let span = import.module.span;
-                append("type __TuaCharacterView = { read name: string, read nameKey: string?, read portrait: string? }", span)?;
+                append("type __TuaCharacterView = { read name: string, read nameKey: string?, read portrait: string?, read font: string? }", span)?;
                 append("local function __tuaCharacterView(character: __TuaCharacterView): __TuaCharacterView", span)?;
                 append("  return character", span)?;
                 append("end", span)?;
@@ -185,6 +185,8 @@ impl DialogueProjection {
         path: &Path,
         keys: &BTreeMap<String, String>,
         links: &BTreeMap<String, String>,
+        config: &crate::config::DialogueAuthoringConfig,
+        project_root: &Path,
     ) -> Result<LuaEmission, Vec<Diagnostic>> {
         for import in self
             .document
@@ -227,10 +229,13 @@ impl DialogueProjection {
                 }
             }
         }
-        Ok(crate::emit::emit_linked_dialogue_document(
+        let document_key =
+            dialogue_asset::typography::document_key(&self.document, path, project_root);
+        Ok(crate::emit::dialogue::emit_dialogue_with_typography(
             &self.document,
             |literal| keys[literal].clone(),
             links,
+            Some((config, &document_key)),
         ))
     }
 }

@@ -146,6 +146,14 @@ function createProject(workspacePath) {
     const example = path.resolve(__dirname, "../../../../examples/dialogue/playtest");
     fs.cpSync(path.join(example,"src"),sourcePath,{recursive:true});
     fs.copyFileSync(path.join(example,"tua.toml"),configPath);
+    if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-playtest") {
+      fs.copyFileSync(path.resolve(__dirname, "../../../../examples/dialogue/showcase/src/assets/fonts/manrope.ttf"), path.join(sourcePath, "body.ttf"));
+      fs.copyFileSync(path.resolve(__dirname, "../../../../examples/dialogue/showcase/src/assets/fonts/lora.ttf"), path.join(sourcePath, "dialogue-font.ttf"));
+      fs.writeFileSync(path.join(sourcePath, "cast.tua"), 'return { Guide = { name = "Guide", font = "dialogue-font.ttf" } }\n');
+      const scene = path.join(sourcePath, "scene.tdialogue");
+      fs.writeFileSync(scene, fs.readFileSync(scene, "utf8").replace('@character Guide "Guide"', '@characters Cast "cast"').replace(/^Guide:/m, 'Cast.Guide:'));
+      fs.appendFileSync(configPath, '\n[dialogue]\nfont = "body.ttf"\n');
+    }
     if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-localization") {
       const catalog = path.join(sourcePath,"locales/fr.lua");
       fs.writeFileSync(catalog,fs.readFileSync(catalog,"utf8").replace('      leave = "Partir.",\n',""));

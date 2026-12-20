@@ -7,7 +7,7 @@ const { escapeHtml } = require("../shared/webview");
 
 const STYLE_CLASSES = new Set(["highlight", "underline", "strike", "thought", "whisper", "warning", "success", "radio"]);
 
-function richTextHtml(runs) {
+function richTextHtml(runs, fonts) {
   return runs.map(run => {
     if (run.annotation) return `<span class="rich-annotation">${escapeHtml(run.annotation)}</span>`;
     let text = escapeHtml(run.text);
@@ -16,7 +16,8 @@ function richTextHtml(runs) {
       else if (mark.startsWith("style:")) {
         const name = mark.slice(6);
         const css = STYLE_CLASSES.has(name) ? " rich-" + name : "";
-        text = `<span class="rich-style${css}" title="${escapeHtml("Style: " + name)}">${text}</span>`;
+        const font = fonts?.style(name);
+        text = `<span class="rich-style${css}${font ? " " + font : ""}" title="${escapeHtml("Style: " + name)}">${text}</span>`;
       } else {
         text = `<span class="rich-metadata" title="${escapeHtml(mark)}">${text}</span>`;
       }

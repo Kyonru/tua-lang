@@ -53,3 +53,38 @@ for _, invalid in ipairs({
   assert(not pcall(Dialogue.new, invalid))
 end
 print("Dialogue: isolated sessions, owned snapshots, explicit progression and lifecycle passed")
+
+-- Typography is resolved once per presentation; nested styles take precedence.
+local typography = {
+  schemaVersion = 12,
+  font = "document.ttf",
+  styleFonts = { thought = "thought.ttf", radio = "radio.ttf" },
+  entry = "line",
+  nodes = {
+    line = { kind = "line", font = "speaker.ttf", text = "Hello à!", richText = "Hello [style=thought][style=radio]à[/style]![/style]", next = "reply" },
+    reply = { kind = "choice", options = {
+      { id = "yes", text = "Yes", richText = "[style=thought]Yes[/style]", target = "done", font = "choice.ttf" },
+    } },
+    done = { kind = "end" },
+  },
+}
+local fonts = Dialogue.new(typography, { font = "fallback.ttf", styleFonts = { radio = "override.ttf" } })
+fonts:start()
+local fontNode = fonts:snapshot().node
+assert(fontNode.font == "speaker.ttf")
+assert(fontNode.presentation.runs[1].font == "speaker.ttf")
+assert(fontNode.presentation.runs[2].font == "override.ttf")
+assert(fontNode.presentation.runs[2].startByte == 7 and fontNode.presentation.runs[2].endByte == 8)
+assert(fontNode.presentation.runs[3].font == "thought.ttf")
+fontNode.presentation.runs[2].font = "mutated"
+assert(fonts:snapshot().node.presentation.runs[2].font == "override.ttf")
+fonts:advance()
+assert(fonts:snapshot().node.font == "document.ttf")
+assert(fonts:snapshot().node.options[1].font == "choice.ttf")
+assert(fonts:snapshot().node.options[1].presentation.runs[1].font == "thought.ttf")
+local defaultFont = Dialogue.new({ entry = "line", nodes = {
+  line = { kind = "line", text = "Hi", next = "done" }, done = { kind = "end" },
+} }, { font = "fallback.ttf" })
+defaultFont:start()
+assert(defaultFont:snapshot().node.font == "fallback.ttf")
+assert(not pcall(Dialogue.new, typography, { font = false }))

@@ -91,10 +91,7 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     document.dispatchEvent(new CustomEvent("dialogue-panel-visibility", { detail: panelOpen }));
   }
   function locateAfterResize() {
-    if (mode === "dialogue") return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (mode !== "dialogue") document.dispatchEvent(new Event("dialogue-recenter"));
-    }));
+    if (mode !== "dialogue") document.dispatchEvent(new Event("dialogue-recenter"));
   }
   function setMode(next, scroll = false) {
     const changed = mode !== next;
@@ -232,6 +229,18 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
     render(true);
   });
   render();
+  // Workbench layout can settle after a visibility change. Recenter using
+  // the actual canvas width, including when animation frames are throttled.
+  const graphElement = document.getElementById("dialogue-graph");
+  if (graphElement) {
+    let lastWidth = graphElement.clientWidth;
+    new ResizeObserver(() => {
+      const width = graphElement.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      if (width && !resize) locateAfterResize();
+    }).observe(graphElement);
+  }
 }
 
 module.exports = { installReader };
