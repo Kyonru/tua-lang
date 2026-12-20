@@ -13,7 +13,9 @@ fn check_effects(source: &str, graph: &ShaderGraph, node: &GraphNode) -> Result<
     if graph.nodes.iter().any(|n| {
         node.bytes.contains(&n.bytes.start)
             && (n.macro_invocation && n.constant.is_none()
-                || (n.kind == "function_call" && n.builtin.is_none())
+                || (n.kind == "function_call"
+                    && n.builtin.is_none()
+                    && !super::ports::constructor(&source[n.bytes.clone()]))
                 || matches!(
                     n.kind,
                     "assignment_expression" | "update_expression" | "comment"

@@ -103,6 +103,7 @@ language or editor behavior, and migration notes call out those changes.
 
 - Focus or fold Vertex and Pixel regions independently in a two-stage shader.
 
+- Edit Shader Graph connections in statements with conversions such as `float(steps)` or `mat3(a, b, c)`. `float` and `int` have cards whose input connects.
 - Edit guarded LÖVE vertex and pixel functions as typed Shader Graph nodes. Syntax view retains the original guards. A stage block can also hold that stage's helpers, externs, varyings and constants.
 
 - Return to the visible Shader Graph when navigating back from GLSL, including when the text split is on the right.

@@ -1042,3 +1042,41 @@ fn draft_ranges_distinguish_identical_inputs_and_follow_hoisted_results() {
         .new_text
         .ends_with(";\r\n    return vec4(/* 🐟 */ sum"));
 }
+
+#[test]
+fn conversions_are_pure_typed_operations() {
+    let source = "extern number gain;\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\n    int steps = 4;\n    mat2 turn = mat2(0.1, 0.2, 0.3, 0.4);\n    return vec4(uv, 0.375, float(steps));\n}\n";
+    // A wire beside a conversion, around it, and into it.
+    assert!(insert(source, "0.375", "sin")
+        .unwrap()
+        .contains("vec4(uv, sin(0.375), float(steps))"));
+    assert!(insert(source, "float(steps)", "sin")
+        .unwrap()
+        .contains("sin(float(steps))"));
+    let graph = shader_graph(source, None).unwrap();
+    let named = |text: &str| {
+        let found = graph.nodes.iter().filter(|n| n.socket.is_some());
+        found
+            .rev()
+            .find(|n| &source[n.bytes.clone()] == text)
+            .unwrap()
+    };
+    assert_eq!(named("float(steps)").socket.unwrap().ty, "float");
+    assert_eq!(named("steps").socket.unwrap().ty, "int");
+    let gain = graph.nodes.iter().find(|n| n.uniform.is_some()).unwrap();
+    let chain = json!({"root": {"from": gain.id, "output": "out"}, "nodes": []});
+    assert!(apply(source, "float(steps)", chain.clone())
+        .unwrap()
+        .contains("0.375, gain)"));
+    // An int input takes no float.
+    assert!(apply(source, "steps", chain).is_err());
+    // A function with a similar name can still have side effects.
+    let custom = source.replace("float(steps)", "floaty(steps)").replacen(
+        "vec4 effect",
+        "float floaty(inout int a) { a += 1; return 1.0; }\nvec4 effect",
+        1,
+    );
+    assert!(insert(&custom, "0.375", "sin").is_err());
+    let matrix = source.replace("uv, 0.375", "mat2(1.0, 0.0, 0.0, 1.0) * uv, 0.375");
+    assert!(insert(&matrix, "0.375", "sin").is_ok());
+}

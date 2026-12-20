@@ -118,6 +118,7 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
             stmt.bytes.contains(&n.bytes.start)
                 && ((n.kind == "function_call"
                     && n.builtin.is_none()
+                    && !super::ports::constructor(&source[n.bytes.clone()])
                     && !super::recipes::pure_call(&graph.nodes, n))
                     || n.kind == "assignment_expression" && n.bytes.start != start)
         })

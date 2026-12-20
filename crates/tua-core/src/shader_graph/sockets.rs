@@ -77,6 +77,8 @@ fn call(name: &str, args: &[&'static str]) -> Option<&'static str> {
     let same = args.iter().all(|&t| t == first);
     match (name, args) {
         ("mat3" | "mat4", ["float"]) => ty(name),
+        ("float" | "int", ["float" | "int" | "bool"]) => ty(name),
+        ("float" | "int", _) => None,
         ("Texel", ["Image", "vec2"] | ["Image", "vec2", "float"]) => Some("vec4"),
         ("vec2" | "vec3" | "vec4", _) => {
             let count: usize = args
@@ -159,9 +161,6 @@ fn loose(
         }
         ("conditional_expression", ["bool", a, b]) if a == b => Some(*a),
         ("conditional_expression", ["bool", a, b]) if float(a) == float(b) => Some("float"),
-        ("function_call", ["int" | "float" | "bool"]) if matches!(name, "int" | "float") => {
-            ty(name)
-        }
         ("function_call", ["int", ..])
             if matches!(name, "abs" | "sign" | "min" | "max" | "clamp")
                 && args.iter().all(|t| *t == "int") =>

@@ -547,7 +547,10 @@ pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphN
         ) {
             return false;
         }
-        if node.kind == "function_call" && node.builtin.is_none() {
+        if node.kind == "function_call"
+            && node.builtin.is_none()
+            && !super::ports::constructor(&source[node.bytes.clone()])
+        {
             let Some(def) = node.callee else { return false };
             if !node.bytes.contains(&target.bytes.start)
                 || target.bytes == node.bytes

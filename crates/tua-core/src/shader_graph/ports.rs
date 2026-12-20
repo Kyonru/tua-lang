@@ -10,8 +10,24 @@ pub struct Builtin {
     pub scalar_math: bool,
 }
 
+/// Whether a call builds a value of a built-in type, such as `mat3(a, b, c)`.
+/// GLSL does not let a shader redefine these names.
+pub(super) fn constructor(call: &str) -> bool {
+    let name = super::macros::name(call);
+    let sized = |prefix: &str| {
+        let size = name.strip_prefix(prefix);
+        size.is_some_and(|s| matches!(s, "2" | "3" | "4"))
+    };
+    matches!(name, "float" | "int" | "uint" | "bool")
+        || ["vec", "ivec", "uvec", "bvec", "mat"]
+            .iter()
+            .any(|p| sized(p))
+}
+
 pub(super) fn signature(name: &str, arity: usize) -> Option<Builtin> {
     let (title, inputs, output): (_, &'static [&'static str], _) = match (name, arity) {
+        ("float", 1) => ("To float", &["Value"], "float"),
+        ("int", 1) => ("To int", &["Value"], "int"),
         ("mat3", 1) => ("Matrix 3", &["Diagonal"], "mat3"),
         ("mat4", 1) => ("Matrix 4", &["Diagonal"], "mat4"),
         ("vec2", 1) => ("Vector 2", &["Value"], "vec2"),
@@ -64,7 +80,9 @@ pub(super) fn signature(name: &str, arity: usize) -> Option<Builtin> {
         output,
         scalar_math: !matches!(
             name,
-            "mat3"
+            "float"
+                | "int"
+                | "mat3"
                 | "mat4"
                 | "vec2"
                 | "vec3"
