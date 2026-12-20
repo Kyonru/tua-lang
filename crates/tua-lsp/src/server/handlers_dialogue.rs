@@ -382,7 +382,20 @@ impl LspServer {
                 }
                 _ => None,
             };
+            let checked_event = match &edit {
+                GraphEdit::AddEvent { section, id, .. } => {
+                    Some((section.clone(), id.clone(), None))
+                }
+                GraphEdit::EditEvent {
+                    section, id, index, ..
+                } => Some((section.clone(), id.clone(), Some(*index))),
+                GraphEdit::DuplicateEvent { section, id, index } => {
+                    Some((section.clone(), id.clone(), index.checked_add(1)))
+                }
+                _ => None,
+            };
             let (speaker, presentation) = match &edit {
+                GraphEdit::AddSection { speaker, .. } => (speaker.as_deref(), None),
                 GraphEdit::AddLine {
                     speaker,
                     presentation,
@@ -481,7 +494,7 @@ impl LspServer {
                     }
                 }
             }
-            if let Some((label, choice_id)) = checked_flow {
+            if checked_flow.is_some() || checked_event.is_some() {
                 let cancellation = tokens
                     .luau
                     .as_ref()
@@ -490,44 +503,62 @@ impl LspServer {
                     .analysis
                     .dialogue_proposal_diagnostics(&document.path, &proposed.text, cancellation)
                     .map_err(|error| error.to_string())?;
-                let changed = updated
-                    .sections
-                    .iter()
-                    .find(|section| section.label.value == label)
-                    .ok_or("Flow section no longer exists")?;
-                let (start, end) = if let Some(id) = choice_id {
-                    let choice = changed
-                        .lines
+                let (start, end) = if let Some((label, id, index)) = checked_event {
+                    let line = updated
+                        .sections
                         .iter()
-                        .flat_map(|line| &line.choices)
-                        .find(|choice| choice.text.id.value == id)
-                        .ok_or("Choice no longer exists")?;
-                    let start = choice.text.span.start.line;
-                    let end = [
-                        choice.visible_expression_span.map(|span| span.end.line),
-                        choice.enabled_expression_span.map(|span| span.end.line),
-                        choice.reason.as_ref().map(|reason| reason.span.end.line),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .max()
-                    .unwrap_or(start);
-                    (start, end)
-                } else {
-                    let start = changed.label.span.start.line;
-                    let end = changed
-                        .wait
-                        .as_ref()
-                        .map(|wait| wait.span.end.line)
-                        .or_else(|| {
-                            changed
-                                .branch
-                                .as_ref()
-                                .map(|branch| branch.no.span.end.line)
+                        .find(|section| section.label.value == label)
+                        .and_then(|section| {
+                            section.lines.iter().find(|line| line.text.id.value == id)
                         })
-                        .or_else(|| changed.action.as_ref().map(|action| action.span.end.line))
+                        .ok_or("Notification owner no longer exists")?;
+                    let event = match index {
+                        Some(index) => line.events.get(index),
+                        None => line.events.last(),
+                    }
+                    .ok_or("Notification no longer exists")?;
+                    (event.span.start.line, event.span.end.line)
+                } else {
+                    let (label, choice_id) = checked_flow.ok_or("Flow section no longer exists")?;
+                    let changed = updated
+                        .sections
+                        .iter()
+                        .find(|section| section.label.value == label)
+                        .ok_or("Flow section no longer exists")?;
+                    if let Some(id) = choice_id {
+                        let choice = changed
+                            .lines
+                            .iter()
+                            .flat_map(|line| &line.choices)
+                            .find(|choice| choice.text.id.value == id)
+                            .ok_or("Choice no longer exists")?;
+                        let start = choice.text.span.start.line;
+                        let end = [
+                            choice.visible_expression_span.map(|span| span.end.line),
+                            choice.enabled_expression_span.map(|span| span.end.line),
+                            choice.reason.as_ref().map(|reason| reason.span.end.line),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .max()
                         .unwrap_or(start);
-                    (start, end)
+                        (start, end)
+                    } else {
+                        let start = changed.label.span.start.line;
+                        let end = changed
+                            .wait
+                            .as_ref()
+                            .map(|wait| wait.span.end.line)
+                            .or_else(|| {
+                                changed
+                                    .branch
+                                    .as_ref()
+                                    .map(|branch| branch.no.span.end.line)
+                            })
+                            .or_else(|| changed.action.as_ref().map(|action| action.span.end.line))
+                            .unwrap_or(start);
+                        (start, end)
+                    }
                 };
                 if let Some(error) = diagnostics.iter().find(|error| {
                     error.file == document.path
@@ -1258,6 +1289,7 @@ impl LspServer {
                     let linked = project.as_ref().map(|project| project.qualified_entry_references(&request.path)).unwrap_or_default();
                     let has_context = preview.document.context.is_some();
                     let has_actions = preview.document.actions.is_some() && preview.document.document_id.is_some();
+                    let has_events = preview.document.events.is_some() && preview.document.document_id.is_some();
                     let preview_imports = preview.document.imports.iter().map(|import| json!({"alias":import.alias.value,"module":import.module.value})).collect::<Vec<_>>();
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
                     if let Some(typography) = typography {
@@ -1273,11 +1305,20 @@ impl LspServer {
                     output["flowIssues"] = json!(unreachable.into_values().collect::<Vec<_>>());
                     output["authoringCasts"] = json!(preview_imports);
                     output["authoringSpeakers"] = json!(speakers);
+                    let registry = |payloads: &std::collections::BTreeMap<String, luau_dialogue_contracts::LuauDialoguePayload>| payloads.iter().map(|(name, payload)| {
+                        let location = payload.origin.as_ref().and_then(|origin| {
+                            let source = self.analysis.luau_source_text(&origin.module)?;
+                            Some(json!({"uri":uri_from_path(&origin.module),"range":lsp_range_for_source(source, origin.span.to_source_span(source)?)}))
+                        });
+                        json!({"name":name,"type":payload.type_label,"fields":payload.fields.iter().map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional,"scalar":field.scalar})).collect::<Vec<_>>(),"location":location})
+                    }).collect::<Vec<_>>();
                     output["authoringContracts"] = json!({
                         "hasContext": has_context,
                         "hasActions": has_actions,
+                        "hasEvents": has_events,
                         "contextFields": facts.contracts.context_fields.iter().filter(|field| field.scalar).map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>(),
-                        "actions": facts.contracts.actions.iter().map(|(name,action)| json!({"name":name,"fields":action.fields.iter().map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>() })).collect::<Vec<_>>()
+                        "actions": registry(&facts.contracts.actions),
+                        "events": registry(&facts.contracts.events)
                     });
                     if let Some(workspace) = self.analysis.luau_workspace_for_path(&request.path) {
                         let defaults = &workspace.config().dialogue;

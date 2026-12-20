@@ -12,10 +12,10 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       <button type="button" data-graph-tab="character" aria-pressed="false">Character</button>
     </div>
       <div id="writing-section-actions" class="writing-section-actions" hidden>
+        <details id="writing-step-menu" class="writing-step-menu"><summary aria-label="Add dialogue step">+ Step</summary><div class="writing-step-popover"><input id="writing-step-search" type="search" aria-label="Find a step" placeholder="Find a step…" autocomplete="off"><div id="writing-step-results" class="writing-step-results" role="group" aria-label="Available steps"></div><p id="writing-step-empty" class="meta" hidden>No matching steps.</p></div></details>
         <button id="writing-new-line" type="button" aria-expanded="false" aria-controls="writing-add">+ Line</button>
         <button id="writing-add-choice" type="button" aria-expanded="false" aria-controls="writing-choice-add">+ Choice</button>
-        <button id="writing-new-section" type="button">+ Section</button>
-        <details class="writing-section-menu"><summary>More</summary><div><button id="writing-characters" type="button">Characters…</button><button id="writing-entry-open" type="button">Entry &amp; document…</button><button id="writing-rename-section" type="button">Rename section…</button><button id="writing-duplicate-section" type="button">Duplicate section…</button><button id="writing-remove-section" type="button">Remove section…</button><button id="writing-enable-rich" type="button">Enable rich text…</button></div></details>
+        <details class="writing-section-menu"><summary>More</summary><div><button id="writing-new-section" type="button">New section…</button><button id="writing-characters" type="button">Characters…</button><button id="writing-entry-open" type="button">Entry &amp; document…</button><button id="writing-rename-section" type="button">Rename section…</button><button id="writing-duplicate-section" type="button">Duplicate section…</button><button id="writing-remove-section" type="button">Remove section…</button><button id="writing-enable-rich" type="button">Enable rich text…</button></div></details>
       </div>
       <div id="graph-edit-status" role="status" aria-live="polite" class="meta"></div>
     </div>
@@ -30,6 +30,7 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       <button type="button" data-writing-format="strike" aria-label="Strikethrough" title="Strikethrough" aria-pressed="false" disabled><s>S</s></button>
       <span class="format-divider" aria-hidden="true"></span>
       <button id="writing-effects-toggle" type="button" aria-expanded="false" aria-controls="writing-effects-panel">Effects ▾</button>
+      <select id="writing-insert-binding" aria-label="Insert text binding" title="Insert a declared text binding" hidden></select>
       <div id="writing-effects-panel" class="writing-effects-panel" hidden>
         <div class="writing-effect-presets">
           <button type="button" data-writing-format="highlight" aria-pressed="false">Highlight</button>
@@ -57,9 +58,12 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       </div>
       <div id="writing-control-editor" class="writing-choice-editor writing-control-editor" hidden>
         <div class="writing-routes-heading"><strong id="writing-control-title">New section</strong><button id="writing-control-cancel" type="button">Cancel</button></div>
-        <label id="writing-control-label-field">Section label <input id="writing-control-label" maxlength="128" placeholder="next_section"></label>
-        <label>Section type <select id="writing-control-kind"></select></label>
+        <div class="writing-control-identity">
+          <label id="writing-control-label-field">Section label <input id="writing-control-label" maxlength="128" placeholder="next_section"></label>
+          <label>Section type <select id="writing-control-kind"></select></label>
+        </div>
         <p id="writing-control-availability" class="meta"></p>
+        <label id="writing-control-speaker-field">Speaker <select id="writing-control-speaker"></select></label>
         <label id="writing-control-text-field">Opening line <textarea id="writing-control-text" data-field-kind="line" rows="2" placeholder="Write a line…"></textarea></label>
         <label id="writing-control-duration-field" hidden>Wait (seconds) <input id="writing-control-duration" type="number" min="0" max="86400" step="any" value="0.5"></label>
         <div id="writing-control-condition-fields" class="writing-control-fields" hidden>
@@ -68,11 +72,13 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
         </div>
         <div id="writing-control-action-fields" class="writing-control-fields" hidden>
           <label>Host action <select id="writing-control-action"></select></label>
-          <p class="meta" id="writing-control-action-contract"></p>
+          <button id="writing-control-action-source" class="writing-contract-source" type="button" hidden>Open action definition…</button>
           <label>Payload (JSON) <textarea id="writing-control-payload" rows="3" spellcheck="false" maxlength="65536"></textarea></label>
+          <label>Stable action ID <input id="writing-control-id" placeholder="Generated when created" maxlength="256"></label>
         </div>
         <label id="writing-control-target-field" hidden>Destination <select id="writing-control-target"></select></label>
         <div id="writing-control-outcomes" class="writing-control-fields" hidden>
+          <strong class="writing-control-subheading">Destinations</strong>
           <label><span id="writing-control-yes-label">If true</span><select id="writing-control-yes"></select></label>
           <label><span id="writing-control-no-label">If false</span><select id="writing-control-no"></select></label>
         </div>
@@ -211,6 +217,7 @@ const AUTHORING_STYLES = `
 .writing-format-toolbar button { min-width: 28px; padding: 4px 7px; background: transparent; font-size: 12px; }
 .writing-format-toolbar button:hover:not(:disabled) { background: var(--dialogue-raised); }
 .writing-format-toolbar .format-divider { width: 1px; height: 18px; background: var(--dialogue-rule); margin: 0 4px; }
+.writing-format-toolbar #writing-insert-binding { width: auto; min-width: 0; max-width: 100%; padding: 4px 6px; font-size: 12px; }
 #writing-format-status { font-size: 11px; flex-basis: 100%; color: var(--dialogue-muted); overflow-wrap: anywhere; }
 #writing-format-status:empty, #writing-preview-issue:empty { display: none; }
 .writing-format-toolbar button[aria-pressed=true], #writing-effects-toggle[aria-expanded=true] { background: var(--dialogue-raised); color: var(--dialogue-link); }
@@ -342,6 +349,22 @@ const AUTHORING_STYLES = `
 #graph-propose, #graph-apply-character-color { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .writing-section-actions, .writing-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .writing-section-actions { justify-content: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-section-actions { position: relative; }
+.writing-step-menu > summary { display: flex; align-items: center; min-height: 28px; padding: 4px 8px; border: 1px solid var(--vscode-contrastBorder,transparent); border-radius: 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); font-size: 12px; font-weight: 550; cursor: pointer; list-style: none; }
+.writing-step-menu > summary::-webkit-details-marker { display: none; }
+.writing-step-menu[open] > summary, .writing-step-menu > summary:hover { background: var(--vscode-button-hoverBackground,var(--vscode-button-background)); }
+.writing-step-popover { position: fixed; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--vscode-widget-border,var(--dialogue-rule)); border-radius: 6px; background: var(--dialogue-bg); z-index: 8; box-shadow: 0 6px 20px var(--vscode-widget-shadow); overflow: hidden; }
+.writing-step-popover input { width: 100%; min-width: 0; flex: none; padding: 7px 8px; border-radius: 4px; border: 1px solid var(--dialogue-rule); background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+.writing-step-results { display: grid; align-content: start; gap: 1px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.writing-step-group { padding: 7px 7px 3px; font-size: 11px; font-weight: 600; color: var(--dialogue-muted); border-top: 1px solid var(--dialogue-rule); }
+.writing-step-group:first-child { border-top: 0; padding-top: 2px; }
+.writing-step-results button { display: grid; gap: 2px; align-items: start; text-align: left; white-space: normal; min-width: 0; padding: 3px 7px; line-height: 1.25; background: transparent; border: 1px solid transparent; border-radius: 4px; }
+.writing-step-results button strong { font-size: 12px; font-weight: 600; }
+.writing-step-results button small { margin: 0; font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; color: var(--dialogue-muted); }
+.writing-step-results button:hover:not(:disabled), .writing-step-results button:focus-visible { background: var(--vscode-list-hoverBackground,var(--dialogue-raised)); }
+.writing-step-results button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.writing-step-results button:disabled strong, .writing-step-results button:disabled small { color: var(--vscode-disabledForeground); }
+.writing-step-popover p { margin: 0; padding: 6px; }
 .writing-section-menu, .writing-item-menu { position: relative; margin-left: auto; font-size: 12px; flex: none; }
 .writing-section-menu summary { cursor: pointer; padding: 4px 6px; }
 .writing-section-menu > div, .writing-item-menu > div { position: absolute; z-index: 3; right: 0; top: 100%; min-width: 164px; display: grid; padding: 4px; background: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); box-shadow: 0 4px 12px var(--vscode-widget-shadow); border-radius: 5px; }
@@ -360,7 +383,7 @@ const AUTHORING_STYLES = `
 .writing-composer-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .writing-composer-heading button { background: transparent; color: var(--dialogue-muted); font-size: 12px; }
 
-.writing-section-actions button { background: transparent; padding: 4px 7px; font-size: 12px; }
+.writing-section-actions > button, .writing-section-menu button { background: transparent; padding: 4px 7px; font-size: 12px; }
 #writing-new-line:not(:disabled) { background: var(--dialogue-raised); font-weight: 600; }
 #writing-new-line:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground,var(--dialogue-raised)); }
 .writing-lines { display: grid; gap: 0; }
@@ -478,11 +501,70 @@ const AUTHORING_STYLES = `
 .writing-condition-builder-fields { padding: 8px; background: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); border-radius: 4px; }
 .writing-condition-builder-fields button { justify-self: end; }
 .writing-choice-rules input { font-family: var(--vscode-editor-font-family); }
-.writing-control-fields, .writing-control-editor { display: grid; gap: 8px; min-width: 0; }
-.writing-control-editor { border: 1px solid var(--dialogue-rule); }
+.writing-control-fields, .writing-control-editor { display: grid; gap: 10px; min-width: 0; }
+.writing-control-editor { border: 1px solid var(--dialogue-rule); padding: 12px; container-type: inline-size; }
+.writing-control-editor > .writing-routes-heading { padding: 0 0 8px; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-control-editor > .writing-routes-heading strong { font-size: 14px; font-weight: 600; }
+.writing-control-identity { display: grid; gap: 10px; }
+.writing-control-subheading { font-size: 12px; font-weight: 600; grid-column: 1/-1; }
+#writing-control-outcomes { border-top: 1px solid var(--dialogue-rule); padding-top: 10px; }
+#writing-control-outcomes label { min-width: 0; }
+#writing-control-editor > .writing-choice-actions { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--dialogue-rule); }
+#writing-control-editor > .writing-choice-actions .writing-save { margin: 0; min-height: 30px; padding-inline: 12px; font-size: 12px; border-color: var(--vscode-contrastBorder,transparent); }
+@container (min-width: 300px) { #writing-control-outcomes { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container (min-width: 390px) { .writing-control-identity { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 #writing-control-error:empty, #writing-control-availability:empty { display: none; }
 #writing-control-error { color: var(--vscode-errorForeground); }
 #writing-control-payload { font-family: var(--vscode-editor-font-family); }
+.dialogue-payload-editor { display: grid; gap: 9px; min-width: 0; border-top: 1px solid var(--dialogue-rule); padding-top: 10px; }
+.dialogue-payload-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.dialogue-payload-title { font-size: 12px; font-weight: 600; }
+.dialogue-payload-modes { display: inline-flex; align-items: center; padding: 2px; gap: 2px; background: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); border-radius: 4px; }
+.dialogue-payload-modes button { min-height: 24px; padding: 3px 9px; font-size: 11px; color: var(--dialogue-muted); background: transparent; border-radius: 3px; }
+.dialogue-payload-modes button[aria-pressed=true] { color: var(--dialogue-text); background: var(--dialogue-raised); box-shadow: 0 0 0 1px var(--dialogue-rule); }
+.dialogue-payload-fields { display: grid; gap: 9px; min-width: 0; }
+.dialogue-payload-row { display: grid; gap: 4px; min-width: 0; }
+.dialogue-payload-row.is-optional { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+.dialogue-payload-row.is-optional > button { min-height: 29px; padding: 3px 6px; background: transparent; font-size: 11px; color: var(--dialogue-muted); }
+.dialogue-payload-row.is-optional > button:disabled { color: var(--vscode-disabledForeground); }
+.dialogue-payload-field-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px; font-size: 12px; color: var(--dialogue-text); overflow-wrap: anywhere; }
+.dialogue-payload-field-label small { margin: 0; font-size: 11px; max-width: 100%; overflow-wrap: anywhere; }
+.dialogue-payload-record { padding: 0 0 0 9px; border-inline-start: 1px solid var(--dialogue-rule); }
+.dialogue-payload-record > summary { cursor: pointer; padding: 4px 0; min-height: 26px; font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
+.dialogue-payload-record > summary .meta { float: right; font-weight: 400; font-size: 11px; margin: 0 0 0 4px; }
+.dialogue-payload-record[open] > .dialogue-payload-fields { margin-top: 4px; }
+.dialogue-payload-record .dialogue-payload-fields > button { justify-self: start; font-size: 11px; }
+.dialogue-payload-json { display: grid; min-width: 0; }
+.dialogue-payload-json textarea { display: block; width: 100%; font-family: var(--vscode-editor-font-family); field-sizing: content; min-height: 100px; max-height: 280px; resize: vertical; tab-size: 2; }
+.dialogue-payload-value { min-width: 0; width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; text-align: left; padding: 6px 8px; background: var(--vscode-input-background); color: var(--dialogue-link); font: 12px var(--vscode-editor-font-family); border: 1px solid var(--dialogue-rule); }
+.dialogue-payload-editor .writing-presentation-issue { overflow-wrap: anywhere; margin: 0; }
+.dialogue-payload-editor .writing-presentation-issue.is-incomplete { color: var(--dialogue-muted); }
+.dialogue-payload-editor .writing-presentation-issue:empty { display: none; }
+.writing-control-editor [aria-invalid=true], .writing-notification-form [aria-invalid=true], .dialogue-payload-json textarea[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder,var(--vscode-errorForeground)); }
+.writing-notifications { min-width: 0; }
+.writing-line > .writing-notifications { grid-column: 2; }
+.writing-notification-list { display: grid; gap: 0; min-width: 0; }
+.writing-notification-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 6px; min-width: 0; padding: 9px 0; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-notification-row.is-editing { border-bottom-color: var(--vscode-focusBorder,var(--dialogue-rule)); }
+.writing-notification-main { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.writing-notification-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; }
+.writing-notification-main strong { font-size: 12px; font-weight: 600; }
+.writing-notification-kind, .writing-notification-main small { margin: 0; color: var(--dialogue-muted); font-size: 11px; }
+.writing-notification-id { color: var(--dialogue-muted); background: transparent; padding: 0; font: 11px var(--vscode-editor-font-family); overflow-wrap: anywhere; }
+.writing-notification-actions { display: flex; align-items: center; gap: 3px; flex: none; }
+.writing-notification-actions > button { padding: 4px 6px; font-size: 12px; background: transparent; color: var(--dialogue-link); }
+.writing-notification-actions > button:disabled { color: var(--vscode-disabledForeground); }
+.writing-notification-add { justify-self: start; padding: 5px 8px; min-height: 28px; }
+.writing-notification-form { display: grid; gap: 10px; min-width: 0; padding: 10px 0; border-block: 1px solid var(--dialogue-rule); }
+.writing-notification-form > .writing-composer-heading { padding-bottom: 4px; }
+.writing-notification-form > .writing-save { justify-self: end; min-height: 30px; padding-inline: 12px; border-color: var(--vscode-contrastBorder,transparent); }
+.writing-notification-form > .writing-save:not(:disabled) { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.writing-contract-source { justify-self: start; min-height: 24px; padding: 2px 0; background: transparent; color: var(--dialogue-link); font-size: 12px; }
+.writing-notification-form .writing-presentation-issue:empty { display: none; }
+.writing-notification-form-fields { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 8px; }
+@container (max-width: 240px) { .writing-notification-form-fields { grid-template-columns: minmax(0,1fr); } }
+#graph-write-panel { container: writing-panel / inline-size; }
+@container writing-panel (max-width: 310px) { .writing-line > .writing-notifications { grid-column: 1/-1; } }
 .writing-choice-editor textarea { font: 13px/1.5 var(--vscode-font-family); field-sizing: content; min-height: 34px; max-height: 160px; resize: vertical; }
 .graph-organization { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 8px; }
 #graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 8px 16px; font-size: 12px; border-bottom: 1px solid var(--dialogue-rule); background: var(--dialogue-paper); max-height: 100px; overflow-y: auto; }
@@ -507,7 +589,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, createPayloadEditor, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -524,6 +606,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let choiceComposerSection = savedComposer?.uri === uri && savedComposer.kind === "choice" ? savedComposer.section : undefined;
   let lineComposerSection = savedComposer?.uri === uri && savedComposer.kind === "line" ? savedComposer.section : undefined;
   let activeLineEditor;
+  let activeLineId;
+  const lineEventEditors = new Map();
   let newLinePresentation;
   let portraitRequest = 0;
   let pendingPortrait;
@@ -549,6 +633,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
   creatingSection = drafts.has("section:new");
   const toolbar = $("writing-format-toolbar");
+  const bindingSelect = $("writing-insert-binding");
+  const bindings = settings?.bindings || [];
+  for (const [value, label] of [["", "Insert binding…"], ...bindings.map(binding => [binding.name, "%{" + binding.name + "}"])]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    bindingSelect.append(option);
+  }
   const preview = $("writing-draft-preview");
   const effects = $("writing-effects-panel");
   let previewTimer;
@@ -559,17 +651,22 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
 
   function fieldKind(field) { return field.dataset.fieldKind || "line"; }
   function activeWritingField() {
-    return richText && activeTab === "write" && formatField?.isConnected && !formatField.closest("[hidden]");
+    return (richText || bindings.length > 0) && activeTab === "write" && formatField?.isConnected && !formatField.closest("[hidden]");
   }
   function updateFormatToolbar() {
     $("writing-section-actions").inert = !fresh || pending || $("graph-write-panel").inert;
     $("writing-enable-rich").hidden = richText;
     $("writing-enable-rich").disabled = !fresh || pending;
     const visible = activeWritingField();
-    toolbar.hidden = preview.hidden = !visible;
+    toolbar.hidden = !visible;
+    preview.hidden = !visible || !richText;
     const enabled = visible && fresh && !pending && !$("graph-write-panel").inert && !formatPending;
     const selected = enabled && formatField.selectionStart < formatField.selectionEnd;
-    for (const button of formatButtons) button.disabled = !selected;
+    for (const button of formatButtons) { button.disabled = !selected || !richText; button.hidden = !richText; }
+    toolbar.querySelector(".format-divider").hidden = !richText;
+    $("writing-effects-toggle").hidden = !richText;
+    bindingSelect.hidden = !bindings.length;
+    bindingSelect.disabled = !enabled;
     $("writing-effects-toggle").disabled = !enabled;
     const timing = visible && fieldKind(formatField) === "line";
     for (const option of $("writing-effect-kind").options) {
@@ -598,7 +695,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     updateFormatToolbar();
   }
   function isWritingText(element) {
-    return element?.matches("#writing-control-text, #writing-text, .writing-line textarea, #writing-choice-text, #writing-choice-opening, .writing-choice-editor textarea[data-field-kind]");
+    return element?.matches("#writing-control-text, #writing-text, .writing-line > textarea, #writing-choice-text, #writing-choice-opening, .writing-choice-editor textarea[data-field-kind]");
   }
   function renderDraftRuns(runs, animate = false) {
     const target = $("writing-preview-text");
@@ -638,7 +735,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (!runs.length) target.textContent = "Start writing to see formatted text.";
   }
   function scheduleDraftPreview() {
-    if (!activeWritingField() || !fresh || pending) return;
+    if (!richText || !activeWritingField() || !fresh || pending) return;
     const field = formatField;
     const text = field.value;
     const start = field.selectionStart;
@@ -662,7 +759,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }, 70);
   }
   function trackFormatSelection(event) {
-    if (!isWritingText(event.target) || !richText) return;
+    if (!isWritingText(event.target) || (!richText && !bindings.length)) return;
     if (formatField !== event.target) {
       formatField = event.target;
       formatPending = undefined;
@@ -702,6 +799,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     updateFormatToolbar();
     vscode.postMessage({ command: "dialogueFormatDraft", uri, request, text, start, end, field: fieldKind(field), format, value });
   }
+  bindingSelect.onchange = () => {
+    const name = bindingSelect.value;
+    bindingSelect.value = "";
+    if (name) applyFormat("placeholder", name);
+  };
   for (const button of formatButtons) {
     button.addEventListener("mousedown", event => event.preventDefault());
     button.addEventListener("click", () => {
@@ -1667,13 +1769,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     return menu;
   }
   document.addEventListener("pointerdown", event => {
-    for (const menu of document.querySelectorAll(".writing-item-menu[open], .writing-section-menu[open]")) {
+    for (const menu of document.querySelectorAll(".writing-item-menu[open], .writing-section-menu[open], .writing-step-menu[open]")) {
       if (!menu.contains(event.target)) menu.open = false;
     }
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    const menu = event.target.closest(".writing-item-menu[open], .writing-section-menu[open]");
+    const menu = event.target.closest(".writing-item-menu[open], .writing-section-menu[open], .writing-step-menu[open]");
     if (menu) {
       menu.open = false;
       menu.querySelector("summary").focus();
@@ -2009,23 +2111,30 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-choice-text").focus();
   }
   function controlDraftKey() { return creatingSection ? "section:new" : "control:" + section()?.label; }
+  function controlSourceKey() {
+    const { range, ...control } = section()?.control || {};
+    return JSON.stringify(control);
+  }
   function controlDefaults() {
     const step = creatingSection ? undefined : section()?.control;
     const sectionsDefault = sections[selected]?.label || sections[0]?.label || "";
     const other = sections.find(entry => entry.label !== sectionsDefault)?.label || sectionsDefault;
     return {
-      label: "", kind: step?.kind || "dialogue", text: "Welcome.", duration: step?.duration ?? "0.5", condition: step?.condition || "true",
-      name: step?.name || contracts.actions?.[0]?.name || "", payload: JSON.stringify(step?.payload || {}, null, 2),
+      label: "", kind: step?.kind || "dialogue", speaker: "", text: "Welcome.", duration: step?.duration ?? "0.5", condition: step?.condition || "true",
+      name: step?.name || contracts.actions?.[0]?.name || "", id: step?.id || "", payload: JSON.stringify(step?.payload || {}, null, 2),
       target: step?.target || sectionsDefault, yes: step?.yes || step?.success || sectionsDefault, no: step?.no || step?.failure || other,
     };
   }
   function controlValues() {
-    return Object.fromEntries(["label", "kind", "text", "duration", "condition", "name", "payload", "target", "yes", "no"].map(field => [field, $("writing-control-" + (field === "name" ? "action" : field)).value]));
+    return Object.fromEntries(["label", "kind", "speaker", "text", "duration", "condition", "name", "id", "payload", "target", "yes", "no"].map(field => [field, $("writing-control-" + (field === "name" ? "action" : field)).value]));
   }
   function updateControlFields() {
     const values = controlValues();
     const kind = values.kind;
+    const kindLabel = { dialogue: "dialogue section", wait: "wait", branch: "branch", action: "host action" }[kind] || "section";
+    $("writing-control-title").textContent = (creatingSection ? "New " : "Edit ") + kindLabel;
     $("writing-control-text-field").hidden = kind !== "dialogue";
+    $("writing-control-speaker-field").hidden = kind !== "dialogue";
     $("writing-control-duration-field").hidden = kind !== "wait";
     $("writing-control-condition-fields").hidden = kind !== "branch";
     $("writing-control-action-fields").hidden = kind !== "action";
@@ -2034,13 +2143,25 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-control-yes-label").textContent = kind === "action" ? "On success" : "If true";
     $("writing-control-no-label").textContent = kind === "action" ? "On failure" : "If false";
     const action = contracts.actions?.find(action => action.name === values.name);
-    $("writing-control-action-contract").textContent = action?.fields?.map(field => field.path + ": " + field.type + (field.optional ? " (optional)" : "")).join(" · ") || "";
+    if (kind === "action") controlPayloadEditor.setContract(action);
+    const actionSource = $("writing-control-action-source");
+    actionSource.hidden = !action?.location && (creatingSection || !section()?.control?.range);
+    actionSource.textContent = action?.location ? "Open action definition…" : "Open action source…";
     $("writing-control-availability").textContent = kind === "branch" && !contracts.hasContext ? "Add a typed context in source or Dialogue Setup to author conditions." :
       kind === "action" && !contracts.hasActions ? "Declare a document identity and host actions to author this step." :
       kind === "action" && !action ? "Choose an action from the imported registry." : "";
-    $("writing-control-review").disabled = (creatingSection && !values.label.trim()) ||
-      (kind === "dialogue" && !values.text.trim()) || (kind === "wait" && !values.duration) ||
-      (kind === "branch" && (!contracts.hasContext || !values.condition.trim())) || (kind === "action" && (!contracts.hasActions || !action));
+    const label = values.label.trim();
+    const duplicateLabel = creatingSection && sections.some(section => section.label === label);
+    const invalidLabel = creatingSection && !!label && (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(label) || ["else", "endif"].includes(label) || duplicateLabel);
+    const invalidDuration = kind === "wait" && (!Number.isFinite($("writing-control-duration").valueAsNumber) || !$("writing-control-duration").validity.valid);
+    const invalidId = kind === "action" && !!values.id.trim() && !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(values.id.trim());
+    $("writing-control-label").setAttribute("aria-invalid", String(invalidLabel));
+    $("writing-control-duration").setAttribute("aria-invalid", String(invalidDuration));
+    $("writing-control-id").setAttribute("aria-invalid", String(invalidId));
+    if (invalidLabel || invalidDuration || invalidId) $("writing-control-availability").textContent = duplicateLabel ? "A section with this label already exists." : invalidLabel ? "Use a valid section label." : invalidDuration ? "Enter a wait between 0 and 86400 seconds." : "Use a valid stable action ID.";
+    $("writing-control-review").disabled = (creatingSection && !values.label.trim()) || invalidLabel || invalidDuration || invalidId ||
+      (kind === "dialogue" && !values.text.trim()) ||
+      (kind === "branch" && (!contracts.hasContext || !values.condition.trim())) || (kind === "action" && (!contracts.hasActions || !action || !!controlPayloadEditor.problem()));
   }
   function renderControlEditor() {
     const existing = section()?.control;
@@ -2056,8 +2177,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         saveDrafts();
       }
     }
-    const values = drafts.get(controlDraftKey()) || defaults;
-    $("writing-control-title").textContent = creatingSection ? "New section" : "Flow step";
+    const values = { ...defaults, ...drafts.get(controlDraftKey()) };
     $("writing-control-cancel").textContent = creatingSection ? "Cancel" : "Reset";
     $("writing-control-label-field").hidden = !creatingSection;
     $("writing-control-review").textContent = creatingSection ? "Review section" : "Review edit";
@@ -2069,11 +2189,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     ];
     setOptions($("writing-control-kind"), kinds);
     $("writing-control-kind").value = values.kind;
-    for (const field of ["label", "text", "duration", "condition", "payload"]) $("writing-control-" + field).value = values[field];
+    for (const field of ["label", "text", "duration", "condition", "id", "payload"]) $("writing-control-" + field).value = values[field];
+    writingOptions($("writing-control-speaker"), values.speaker);
     const actions = (contracts.actions || []).map(action => ({ value: action.name, label: action.name }));
     if (values.name && !actions.some(action => action.value === values.name)) actions.push({ value: values.name, label: values.name + " (unresolved)" });
     setOptions($("writing-control-action"), actions);
     $("writing-control-action").value = values.name;
+    controlPayloadEditor.setContract(contracts.actions?.find(action => action.name === values.name), true);
     const fields = (contracts.contextFields || []).map(field => ({ value: field.path, label: field.path + " · " + field.type }));
     $("writing-control-path-field").hidden = !fields.length;
     setOptions($("writing-control-path"), [{ value: "", label: "Choose a field…" }, ...fields]);
@@ -2083,26 +2205,37 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   }
   function showControlDraftStatus() {
     const draft = drafts.get(controlDraftKey());
-    $("writing-control-error").textContent = !creatingSection && draft?.original && draft.original !== JSON.stringify(section()?.control)
+    $("writing-control-error").textContent = !creatingSection && draft?.original && draft.original !== controlSourceKey()
       ? "Source changed while editing this step. Review the draft or reset it." : "";
   }
   function saveControlDraft() {
     const key = controlDraftKey();
     const values = controlValues();
-    if (!creatingSection) values.original = drafts.get(key)?.original || JSON.stringify(section()?.control);
+    if (!creatingSection) values.original = drafts.get(key)?.original || controlSourceKey();
     drafts.set(key, values);
     saveDrafts();
     clearProposal();
     showControlDraftStatus();
     updateControlFields();
   }
-  $("writing-new-section").onclick = () => {
+  function revealWritingForm(form, field) {
+    const chrome = document.querySelector(".dialogue-panel-chrome");
+    form.style.scrollMarginTop = (chrome.getBoundingClientRect().height + 8) + "px";
+    form.scrollIntoView({ block: "start" });
+    field?.focus({ preventScroll: true });
+  }
+  function openSectionComposer(kind) {
     activeLineEditor?.(false);
     clearProposal();
     creatingSection = true;
     renderControlEditor();
-    $("writing-control-label").focus();
-  };
+    if (kind) {
+      $("writing-control-kind").value = kind;
+      saveControlDraft();
+    }
+    revealWritingForm($("writing-control-editor"), $("writing-control-label"));
+  }
+  $("writing-new-section").onclick = () => openSectionComposer();
   $("writing-control-cancel").onclick = () => {
     drafts.delete(controlDraftKey());
     saveDrafts();
@@ -2110,9 +2243,21 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     clearProposal();
     renderControlEditor();
   };
-  for (const field of ["label", "kind", "text", "duration", "condition", "action", "payload", "target", "yes", "no"]) {
+  const controlPayloadEditor = createPayloadEditor($("writing-control-payload"), saveControlDraft);
+  const branchCondition = $("writing-control-condition");
+  const branchLabel = branchCondition.closest("label");
+  branchLabel.replaceWith(conditionEditor("Branch condition", branchCondition, saveControlDraft));
+  branchCondition.placeholder = "context.ready";
+  for (const field of ["label", "kind", "speaker", "text", "duration", "action", "id", "target", "yes", "no"]) {
     $("writing-control-" + field).addEventListener("input", saveControlDraft);
   }
+  $("writing-control-action-source").onclick = () => {
+    if (!fresh) return;
+    const name = $("writing-control-action").value;
+    const action = contracts.actions?.find(action => action.name === name);
+    if (action?.location) vscode.postMessage({ command: "dialogueContractSource", uri, registry: "actions", name });
+    else if (section()?.control?.range) vscode.postMessage({ command: "openLocation", uri, range: section().control.range });
+  };
   $("writing-control-path").onchange = () => {
     const picker = $("writing-control-path");
     if (!picker.value) return;
@@ -2125,25 +2270,265 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   $("writing-control-review").onclick = () => {
     const values = controlValues();
     if (values.kind === "dialogue") {
-      proposeEdit({ kind: "addSection", label: values.label.trim(), text: values.text });
+      proposeEdit({ kind: "addSection", label: values.label.trim(), speaker: values.speaker || null, text: values.text });
       return;
     }
     let step;
     if (values.kind === "wait") step = { kind: "wait", duration: values.duration, target: values.target };
     else if (values.kind === "branch") step = { kind: "branch", condition: values.condition, yes: values.yes, no: values.no };
     else if (values.kind === "action") {
-      let payload;
-      try { payload = JSON.parse(values.payload); }
-      catch (error) { $("writing-control-error").textContent = "Enter valid JSON: " + error.message; return; }
-      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        $("writing-control-error").textContent = "The action payload must be a JSON record.";
-        return;
-      }
-      step = { kind: "action", name: values.name, success: values.yes, failure: values.no, payload };
+      const problem = controlPayloadEditor.problem();
+      if (problem) { $("writing-control-error").textContent = problem; return; }
+      step = { kind: "action", name: values.name, id: values.id.trim() || null, success: values.yes, failure: values.no, payload: values.payload };
     }
     if (!step) return;
     proposeEdit(creatingSection ? { kind: "addControlSection", label: values.label.trim(), step } : { kind: "editControlSection", section: section().label, step });
   };
+
+  function createNotificationEditor(line, owner) {
+    if (line.eventCount === undefined) return undefined;
+    const key = "notifications:" + line.id;
+    const element = document.createElement("details");
+    element.className = "writing-presentation writing-notifications";
+    const summary = document.createElement("summary");
+    summary.textContent = "Notifications";
+    const count = document.createElement("span");
+    count.className = "meta";
+    summary.append(count);
+    const content = document.createElement("div");
+    content.className = "writing-voice-fields";
+    element.append(summary, content);
+    let draft = drafts.get(key);
+    let rendered = false;
+    const events = line.events || [];
+    const typedAvailable = !!contracts.hasEvents && !!contracts.events?.length;
+    const signature = event => JSON.stringify([event.kind, event.name, event.id, event.anchor, event.delay, event.payload]);
+    const source = range => {
+      if (fresh && range) vscode.postMessage({ command: "openLocation", uri, range });
+    };
+    function updateCount() {
+      count.textContent = (line.eventCount ? line.eventCount + (line.eventCount === 1 ? " event" : " events") : "") + (draft ? (line.eventCount ? " · Draft" : "Draft") : "");
+    }
+    function saveDraft(next) {
+      draft = next;
+      if (draft) drafts.set(key, draft);
+      else drafts.delete(key);
+      saveDrafts();
+      updateCount();
+      clearProposal();
+    }
+    function start(index) {
+      if (draft) return;
+      const event = events[index];
+      saveDraft({
+        index: index ?? null,
+        original: event ? signature(event) : null,
+        originalId: event?.id || null,
+        kind: event?.kind || (typedAvailable ? "typed" : "legacy"),
+        name: event?.kind === "legacy" ? event.name : "",
+        typedName: event?.kind === "typed" ? event.name : contracts.events?.[0]?.name || "",
+        id: event?.id || "",
+        anchor: event?.anchor || "shown",
+        delay: event?.delay ?? "0",
+        legacyPayload: event?.kind === "legacy" ? event.payload : "",
+        typedPayload: JSON.stringify(event?.kind === "typed" ? event.payload : {}, null, 2),
+      });
+      render();
+      const form = content.querySelector(".writing-notification-form");
+      if (form) revealWritingForm(form, form.querySelector("select"));
+    }
+    function render() {
+      rendered = true;
+      content.replaceChildren();
+      if (line.events === null) {
+        const hint = document.createElement("p");
+        hint.className = "meta";
+        hint.textContent = "This preview has reached its notification detail limit.";
+        content.append(hint, writingButton("Open line source…", "Open line source for notifications", () => source(line.range)));
+        return;
+      }
+      const list = document.createElement("div");
+      list.className = "writing-notification-list";
+      for (const [index, event] of events.entries()) {
+        const row = document.createElement("div");
+        row.className = "writing-notification-row";
+        const main = document.createElement("div");
+        main.className = "writing-notification-main";
+        const name = document.createElement("strong");
+        name.textContent = event.name;
+        const timing = document.createElement("small");
+        timing.className = "meta";
+        timing.textContent = (event.anchor === "shown" ? "On line shown" : "On text reveal") + (Number(event.delay) ? " + " + event.delay + "s" : "");
+        const type = document.createElement("span");
+        type.className = "writing-notification-kind";
+        type.textContent = event.kind === "typed" ? "Typed" : "Named";
+        const nameGroup = document.createElement("div");
+        nameGroup.className = "writing-notification-name";
+        nameGroup.append(name, type);
+        main.append(nameGroup, timing);
+        if (event.id) {
+          const identity = document.createElement("code");
+          identity.className = "writing-notification-id";
+          identity.textContent = event.id;
+          identity.title = "Stable event ID: " + event.id;
+          main.append(identity);
+        }
+        const actions = document.createElement("div");
+        actions.className = "writing-notification-actions";
+        const title = event.name + " notification " + (index + 1);
+        const operation = (kind, extra = {}) => proposeEdit({ kind, section: owner, id: line.id, index, ...extra });
+        actions.append(writingButton("Edit", "Edit " + title, () => start(index), !!draft), itemMenu("Actions for " + title, [
+          writingButton("Move up", "Move up " + title, () => operation("moveEvent", { direction: "up" }), !!draft || index === 0),
+          writingButton("Move down", "Move down " + title, () => operation("moveEvent", { direction: "down" }), !!draft || index === events.length - 1),
+          writingButton("Duplicate", "Duplicate " + title, () => operation("duplicateEvent"), !!draft || events.length >= 64),
+          writingButton("Remove…", "Remove " + title, () => operation("removeEvent"), !!draft),
+          writingButton("Open source", "Open source for " + title, () => source(event.range)),
+        ]));
+        row.append(main, actions);
+        list.append(row);
+      }
+      if (events.length) content.append(list);
+      else if (!draft) {
+        const hint = document.createElement("p");
+        hint.className = "meta";
+        hint.textContent = "Schedule a notification when this line is shown or fully revealed.";
+        content.append(hint);
+      }
+      const add = writingButton("+ Notification", "Add notification to " + line.id, () => start(), events.length >= 64);
+      add.className = "writing-notification-add";
+      if (!draft) { content.append(add); return; }
+      let index = draft.index;
+      if (index !== null && (!events[index] || signature(events[index]) !== draft.original)) {
+        const found = events.findIndex(event => draft.originalId ? event.id === draft.originalId : signature(event) === draft.original);
+        index = found < 0 ? undefined : found;
+      }
+      const conflict = draft.index !== null && (index === undefined || signature(events[index]) !== draft.original);
+      const form = document.createElement("div");
+      form.className = "writing-notification-form";
+      const heading = document.createElement("div");
+      heading.className = "writing-composer-heading";
+      const title = document.createElement("strong");
+      title.textContent = draft.index === null ? "New notification" : "Edit notification";
+      heading.append(title, writingButton("Cancel", "Discard notification draft", () => {
+        saveDraft(undefined);
+        render();
+        const row = index === undefined || index === null ? undefined : content.querySelectorAll(".writing-notification-row")[index];
+        (row?.querySelector("button") || content.querySelector(".writing-notification-add"))?.focus();
+      }));
+      const kind = document.createElement("select");
+      kind.setAttribute("aria-label", "Notification kind");
+      setOptions(kind, [{ value: "legacy", label: "Legacy named event" }, { value: "typed", label: "Typed registry event", disabled: !typedAvailable && draft.kind !== "typed" }]);
+      kind.value = draft.kind;
+      const name = document.createElement("input");
+      name.setAttribute("aria-label", "Notification name");
+      name.placeholder = "e.g. portrait.pulse";
+      name.value = draft.name;
+      const typedName = document.createElement("select");
+      typedName.setAttribute("aria-label", "Typed event definition");
+      const options = (contracts.events || []).map(event => ({ value: event.name, label: event.name }));
+      if (draft.typedName && !options.some(item => item.value === draft.typedName)) options.push({ value: draft.typedName, label: draft.typedName + " (unresolved)" });
+      setOptions(typedName, options);
+      typedName.value = draft.typedName;
+      const nameLabel = labeledControl("Event name", name);
+      const typedLabel = labeledControl("Event definition", typedName);
+      const contractSource = writingButton("Open event definition…", "Open event definition", () => vscode.postMessage({ command: "dialogueContractSource", uri, registry: "events", name: typedName.value }));
+      contractSource.className = "writing-contract-source";
+      const stable = document.createElement("input");
+      stable.setAttribute("aria-label", "Stable notification ID");
+      stable.placeholder = "Optional for named events";
+      stable.value = draft.id;
+      stable.disabled = !documentId;
+      const anchor = document.createElement("select");
+      anchor.setAttribute("aria-label", "Notification anchor");
+      setOptions(anchor, [{ value: "shown", label: "Line shown" }, { value: "revealed", label: "Text fully revealed" }]);
+      anchor.value = draft.anchor;
+      const delay = document.createElement("input");
+      delay.type = "number";
+      delay.min = "0";
+      delay.step = "any";
+      delay.value = draft.delay;
+      delay.setAttribute("aria-label", "Notification delay (seconds)");
+      const timing = document.createElement("div");
+      timing.className = "writing-notification-form-fields";
+      timing.append(labeledControl("When", anchor), labeledControl("After (s)", delay));
+      const legacy = document.createElement("textarea");
+      legacy.rows = 1;
+      legacy.setAttribute("aria-label", "Legacy event payload");
+      legacy.value = draft.legacyPayload;
+      const legacyLabel = labeledControl("String payload", legacy);
+      const raw = document.createElement("textarea");
+      raw.rows = 3;
+      raw.spellcheck = false;
+      raw.setAttribute("aria-label", "Typed event payload (JSON)");
+      raw.value = draft.typedPayload;
+      labeledControl("Payload (JSON)", raw);
+      const payloadEditor = createPayloadEditor(raw, update);
+      const hint = document.createElement("p");
+      hint.className = "meta";
+      const issue = document.createElement("p");
+      issue.className = "writing-presentation-issue";
+      issue.setAttribute("role", "status");
+      const review = writingButton("Review notification", "Review notification", () => {
+        const event = { kind: kind.value, name: kind.value === "typed" ? typedName.value : name.value.trim(), id: documentId ? stable.value.trim() || null : null, anchor: anchor.value, delay: delay.value, payload: kind.value === "typed" ? raw.value : legacy.value };
+        if (draft.index === null) proposeEdit({ kind: "addEvent", section: owner, id: line.id, event });
+        else if (index !== undefined) proposeEdit({ kind: "editEvent", section: owner, id: line.id, index, event });
+      });
+      review.className = "writing-save";
+      function refresh() {
+        const typed = kind.value === "typed";
+        const contract = contracts.events?.find(item => item.name === typedName.value);
+        nameLabel.hidden = typed;
+        typedLabel.hidden = !typed;
+        contractSource.hidden = !typed || !contract?.location;
+        legacyLabel.hidden = typed;
+        payloadEditor.element.hidden = !typed;
+        if (typed) payloadEditor.setContract(contract);
+        stable.placeholder = !documentId ? "Requires document ID" : typed ? "Generated when created" : "Optional for named events";
+        hint.textContent = !documentId ? "Assign a document ID in Document settings to use stable IDs and typed notifications." : "Fires without interrupting dialogue.";
+        const validId = !documentId || !stable.value.trim() || /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(stable.value.trim());
+        const validName = typed ? typedAvailable && !!contract : /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(name.value.trim());
+        const validDelay = Number.isFinite(delay.valueAsNumber) && delay.valueAsNumber >= 0;
+        review.disabled = !validName || !validId || !validDelay || (typed && !!payloadEditor.problem()) || (draft.index !== null && index === undefined);
+        issue.textContent = index === undefined && conflict ? "The original notification changed or was removed. Cancel this draft before starting another." : conflict ? "Source changed while editing. Review the current notification before applying your draft." : !validDelay ? "Enter a finite nonnegative delay." : !validId ? "Use a valid stable ID." : typed && !validName ? "Choose a checked event definition and ensure the document has a stable ID." : !typed && name.value && !validName ? "Use a valid event name." : "";
+        name.setAttribute("aria-invalid", String(!typed && !!name.value && !validName));
+        stable.setAttribute("aria-invalid", String(!validId));
+        delay.setAttribute("aria-invalid", String(!validDelay));
+      }
+      function update() {
+        saveDraft({ ...draft, kind: kind.value, name: name.value, typedName: typedName.value, id: stable.value, anchor: anchor.value, delay: delay.value, legacyPayload: legacy.value, typedPayload: raw.value });
+        refresh();
+      }
+      for (const input of [kind, name, typedName, stable, anchor, delay, legacy]) input.oninput = update;
+      const identity = labeledControl("Stable event ID", stable);
+      form.append(heading, labeledControl("Notification type", kind), nameLabel, typedLabel, contractSource, timing, legacyLabel, payloadEditor.element, identity, hint, issue, review);
+      const editedRow = index === undefined || index === null ? undefined : list.children[index];
+      if (editedRow) {
+        editedRow.classList.add("is-editing");
+        editedRow.after(form);
+      }
+      else content.append(form);
+      refresh();
+    }
+    element.addEventListener("toggle", () => {
+      if (!element.isConnected) return;
+      if (element.open) {
+        if (!rendered) render();
+        vscode.setState({ ...vscode.getState(), dialogueNotificationEditor: { uri, lineId: line.id } });
+      } else if (vscode.getState()?.dialogueNotificationEditor?.lineId === line.id) {
+        vscode.setState({ ...vscode.getState(), dialogueNotificationEditor: undefined });
+      }
+    });
+    updateCount();
+    function open() {
+      element.open = true;
+      if (!rendered) render();
+    }
+    return { element, open, openAdd() {
+      open();
+      if (!draft && events.length < 64 && line.events !== null) start();
+      else (content.querySelector(".writing-notification-form") || element).scrollIntoView({ block: "nearest" });
+    } };
+  }
   function defaultCastAlias() {
     const used = new Set(authoringCasts.map(cast => cast.alias));
     let alias = "Cast";
@@ -2666,6 +3051,9 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     stopVoiceAudio();
     cancelPendingVoiceRequests();
     activeLineEditor = undefined;
+    activeLineId = undefined;
+    lineEventEditors.clear();
+    const selectedNotification = vscode.getState()?.dialogueNotificationEditor;
     pendingPortrait = undefined;
     const lines = section()?.lines || [];
     const container = $("writing-lines");
@@ -2743,6 +3131,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       }
       setWritingIdentity(avatar, speaker.value);
       const presentation = line.presentation !== undefined ? createPresentationEditor(speaker, { ...originalPresentation, ...draft?.presentation }, () => update(), line.id, originalPresentation.voice) : undefined;
+      const notifications = createNotificationEditor(line, section().label);
       const changed = () => text.value !== original || speaker.value !== (line.speaker || "") ||
         (presentation && !samePresentation(presentation.value(), originalPresentation));
       const edit = kind => ({ kind, section: section().label, id: line.id });
@@ -2775,7 +3164,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         else summary.textContent = changed() ? text.value : line.text;
         summary.classList.toggle("has-draft", changed());
         summary.setAttribute("aria-label", "Edit dialogue line " + (index + 1) + ": " + (changed() ? text.value : line.text));
-        role.textContent = changed() ? "Draft" : [originalPresentation.expression, line.end ? "End" : line.choiceCount ? line.choiceCount + (line.choiceCount === 1 ? " choice" : " choices") : ""].filter(Boolean).join(" · ");
+        role.textContent = changed() ? "Draft" : [originalPresentation.expression, line.eventCount ? line.eventCount + (line.eventCount === 1 ? " event" : " events") : "", line.end ? "End" : line.choiceCount ? line.choiceCount + (line.choiceCount === 1 ? " choice" : " choices") : ""].filter(Boolean).join(" · ");
         role.title = role.textContent;
       }
       const update = () => {
@@ -2795,8 +3184,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         if (open && activeLineEditor !== setEditing) {
           activeLineEditor?.(false);
           activeLineEditor = setEditing;
+          activeLineId = line.id;
         } else if (!open && activeLineEditor === setEditing) {
           activeLineEditor = undefined;
+          activeLineId = undefined;
         }
         if (!open && formatField === text) resetFormatSelection();
         text.hidden = actions.hidden = !open;
@@ -2813,6 +3204,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
           }
           if (open && presentation.issue() && !presentation.voiceEditor?.issue()) presentation.element.open = true;
           if (open) presentation.refresh();
+        }
+        if (notifications) {
+          notifications.element.hidden = !open;
+          if (!open) notifications.element.open = false;
         }
         summary.hidden = open;
         row.classList.toggle("is-editing", open);
@@ -2841,6 +3236,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         duplicate,
         writingButton("Remove…", "Remove line " + (index + 1), () => proposeEdit(edit("removeLine")), final),
       ];
+      if (notifications) {
+        const openEvent = () => { setEditing(true); notifications.openAdd(); };
+        lineEventEditors.set(line.id, openEvent);
+        menuActions.unshift(writingButton("Add notification…", "Add notification to line " + (index + 1), openEvent, line.events === null || line.eventCount >= 64));
+      }
+      if (line.range) menuActions.push(writingButton("Open line source", "Open source for dialogue line " + (index + 1), () => {
+        if (fresh) vscode.postMessage({ command: "openLocation", uri, range: line.range });
+      }));
       if (index === lines.length - 1 && !section()?.limited && line.choiceCount) {
         menuActions.push(writingButton("End here…", "Remove outgoing choices and end after this line",
           () => proposeEdit({ kind: "endSection", section: section().label })));
@@ -2852,6 +3255,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         row.append(presentation.element);
         if (presentation.voiceEditor) row.append(presentation.voiceEditor.element);
       }
+      if (notifications) row.append(notifications.element);
       row.append(actions);
       refreshLineSummary();
       setEditing(false);
@@ -2863,6 +3267,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         row.append(conflict);
       }
       container.append(row);
+      if (notifications && selectedNotification?.uri === uri && selectedNotification.lineId === line.id) {
+        setEditing(true);
+        notifications.open();
+      }
     }
   }
   function setLineComposerVisible(visible) {
@@ -2886,6 +3294,95 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-add").scrollIntoView({ block: "nearest" });
     $("writing-text").focus();
   };
+  const stepMenu = $("writing-step-menu");
+  const stepSearch = $("writing-step-search");
+  function positionStepMenu() {
+    if (!stepMenu.open) return;
+    const trigger = stepMenu.querySelector("summary").getBoundingClientRect();
+    const toolbar = $("writing-section-actions").getBoundingClientRect();
+    const popover = stepMenu.querySelector(".writing-step-popover");
+    if (toolbar.bottom <= 0 || toolbar.top >= window.innerHeight || toolbar.width < 16) {
+      stepMenu.open = false;
+      return;
+    }
+    const below = window.innerHeight - toolbar.bottom - 8;
+    const above = toolbar.top - 8;
+    const placeAbove = below < 420 && above > below;
+    const width = Math.min(390, toolbar.width - 16, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(trigger.left, window.innerWidth - width - 8));
+    popover.style.width = width + "px";
+    popover.style.left = left + "px";
+    popover.style.top = placeAbove ? "auto" : toolbar.bottom + "px";
+    popover.style.bottom = placeAbove ? window.innerHeight - toolbar.top + "px" : "auto";
+    popover.style.maxHeight = Math.max(100, Math.min(510, placeAbove ? above : below)) + "px";
+  }
+  function renderStepMenu() {
+    const current = section();
+    const lines = current?.lines || [];
+    const lineIndex = activeLineId ? lines.findIndex(line => line.id === activeLineId) : lines.length - 1;
+    const line = lines[lineIndex];
+    const canWrite = lines.length > 0 && !current?.limited;
+    const steps = [
+      { group: "In this section", name: "Dialogue line", description: "Add a spoken line before an utterance.", disabled: !canWrite || !speakerCandidates.size, unavailable: !canWrite ? "Select a dialogue section." : "Declare a speaker in Characters first.", action() { $("writing-new-line").click(); $("writing-speaker").focus(); } },
+      { group: "In this section", name: "Narration", description: "Add a line without a speaker.", disabled: !canWrite, unavailable: "Select a dialogue section.", action() { $("writing-new-line").click(); $("writing-speaker").value = ""; saveNewLine(); } },
+      { group: "In this section", name: "Choice", description: "Add a reply and choose its destination.", disabled: $("writing-add-choice").disabled || $("writing-add-choice").hidden, unavailable: "Select a dialogue section with room for choices.", action: () => openChoiceComposer() },
+      { group: "In this section", name: "Notification", description: line ? "Attach a timed event to line " + (lineIndex + 1) + "." : "Attach a timed event to an utterance.", disabled: !line || !lineEventEditors.has(line.id) || line.events === null || line.eventCount >= 64, unavailable: "Select an authored line with room for another event.", action: () => lineEventEditors.get(line?.id)?.() },
+      { group: "New section", name: "Dialogue section", description: "Create a section with an opening line and ending.", action: () => openSectionComposer("dialogue") },
+      { group: "New section", name: "Wait", description: "Wait, then follow a destination.", action: () => openSectionComposer("wait") },
+      { group: "New section", name: "Conditional branch", description: "Choose a true or false destination.", disabled: !contracts.hasContext, unavailable: "Import a typed context in Document settings.", action: () => openSectionComposer("branch") },
+      { group: "New section", name: "Host action", description: "Wait for a host action's success or failure.", disabled: !contracts.hasActions || !contracts.actions?.length, unavailable: "Assign a document ID and import an action registry.", action: () => openSectionComposer("action") },
+    ];
+    const query = stepSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const results = $("writing-step-results");
+    results.replaceChildren();
+    let group;
+    for (const step of steps.filter(step => query.every(word => (step.name + " " + step.description).toLowerCase().includes(word)))) {
+      if (step.group !== group) {
+        group = step.group;
+        const heading = document.createElement("div");
+        heading.className = "writing-step-group";
+        heading.textContent = group;
+        results.append(heading);
+      }
+      const item = writingButton("", "Add " + step.name.toLowerCase(), () => {
+        stepMenu.open = false;
+        step.action();
+      }, !!step.disabled);
+      const name = document.createElement("strong");
+      name.textContent = step.name;
+      const description = document.createElement("small");
+      description.textContent = step.disabled ? step.unavailable : step.description;
+      item.append(name, description);
+      results.append(item);
+    }
+    $("writing-step-empty").hidden = !!results.childElementCount;
+    results.scrollTop = 0;
+  }
+  stepMenu.addEventListener("toggle", () => {
+    if (!stepMenu.open) return;
+    stepSearch.value = "";
+    renderStepMenu();
+    positionStepMenu();
+    stepSearch.focus({ preventScroll: true });
+  });
+  window.addEventListener("resize", positionStepMenu);
+  window.addEventListener("scroll", positionStepMenu, { passive: true });
+  $("dialogue-panel").addEventListener("scroll", positionStepMenu, { passive: true });
+  stepSearch.oninput = renderStepMenu;
+  stepMenu.addEventListener("keydown", event => {
+    const buttons = [...$("writing-step-results").querySelectorAll("button:not(:disabled)")];
+    const index = buttons.indexOf(document.activeElement);
+    if (event.key === "Enter" && event.target === stepSearch && buttons.length) {
+      event.preventDefault();
+      buttons[0].click();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!buttons.length) return;
+      event.preventDefault();
+      const next = event.key === "ArrowDown" ? index + 1 : index === -1 ? buttons.length - 1 : index - 1;
+      if (next < 0) stepSearch.focus();
+      else buttons[Math.min(next, buttons.length - 1)].focus();
+    }
+  });
   $("writing-line-cancel").onclick = () => {
     drafts.delete("new:" + section()?.label);
     saveDrafts();
@@ -3176,7 +3673,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       if (!data.error && typeof data.text === "string" && Number.isInteger(data.start) &&
           Number.isInteger(data.end) && data.start >= 0 && data.end >= data.start && data.end <= field.value.length) {
         field.focus();
-        field.setRangeText(data.text, data.start, data.end, request.format === "pause" ? "end" : "select");
+        field.setRangeText(data.text, data.start, data.end, ["pause", "placeholder"].includes(request.format) ? "end" : "select");
         animateNext = request.format === "style" && ["wave", "shake"].includes(request.value);
         setEffectsOpen(false);
         field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3232,6 +3729,9 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         drafts.delete("control:" + edit.section);
         saveDrafts();
       }
+      if (["addEvent", "editEvent", "removeEvent", "moveEvent", "duplicateEvent"].includes(edit?.kind)) {
+        if (drafts.delete("notifications:" + edit.id)) saveDrafts();
+      }
       if (edit?.kind === "addLine") {
         const key = "new:" + edit.section;
         const draft = drafts.get(key);
@@ -3248,7 +3748,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
           }
         }
       }
-      if (edit?.kind === "removeLine" && drafts.delete(edit.id)) saveDrafts();
+      if (edit?.kind === "removeLine") {
+        const removed = drafts.delete(edit.id);
+        if (drafts.delete("notifications:" + edit.id) || removed) saveDrafts();
+      }
       if (edit?.kind === "addChoice" || edit?.kind === "addConnectedChoice") {
         const key = "choice-new:" + edit.section;
         const draft = drafts.get(key);

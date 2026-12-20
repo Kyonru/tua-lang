@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add a searchable dialogue step menu, typed action and notification payload
+  editors, stable event/action identity editing and timed notification controls
+  with source navigation, reorder, duplication and undo.
+
 - Browse checked project casts in the dialogue writer, reuse imported aliases,
   create local speakers and import shared characters through validated headers.
 

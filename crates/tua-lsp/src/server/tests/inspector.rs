@@ -871,6 +871,67 @@ fn dialogue_header_proposals_check_contracts_and_binding_types() {
 }
 
 #[test]
+fn dialogue_notification_proposals_check_nested_payloads_and_expose_contracts() {
+    let project = TempProject::new("dialogue-notification-authoring");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/events.tua", "return Dialogue.events({ reward = Save.shape(Save.record({ coins = Save.number(0), item = Save.record({ id = Save.string('') }), bonus = Save.optional(Save.boolean(false)) })) })\n");
+    let source = "@dialogue 1\n@document harbor\n@events \"events\"\n[start]\n// @id hi\n: Hello. (end)\n@emit shown 0 reward [id:harbor.first] {\"coins\":1,\"item\":{\"id\":\"shell\"}}\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, payload| json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{"textDocument":{"uri":uri},"documentVersion":1,"edit":{"kind":"editEvent","section":"start","id":"hi","index":0,"event":{"kind":"typed","name":"reward","id":"harbor.changed","anchor":"revealed","delay":"0.25","payload":payload}}}});
+    server.send(request(
+        2,
+        json!({"coins":3,"item":{"id":"pearl"},"bonus":true}),
+    ));
+    let result = response_with_id(server.output(), 2);
+    assert!(
+        result["result"]["proposedText"]
+            .as_str()
+            .is_some_and(|text| text.contains("@emit revealed 0.25 reward [id:harbor.changed]")),
+        "{result}"
+    );
+    server.send(request(3, json!({"coins":3,"item":{"id":4}})));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        4,
+        json!("{\"coins\":1,\"coins\":2,\"item\":{\"id\":\"shell\"}}"),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 4)["error"]["code"],
+        -32602
+    );
+    server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let result = response_with_id(server.output(), 5);
+    let preview = &result["result"]["preview"];
+    assert_eq!(preview["authoringContracts"]["hasEvents"], true, "{result}");
+    let contract = &preview["authoringContracts"]["events"][0];
+    assert_eq!(contract["name"], "reward");
+    assert!(contract["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|field| field["path"] == "item.id" && field["type"] == "string"));
+    assert!(contract["location"]["uri"]
+        .as_str()
+        .is_some_and(|uri| uri.ends_with("events.tua")));
+    let event = &preview["sections"][0]["lines"][0]["events"][0];
+    assert_eq!(event["id"], "harbor.first");
+    assert_eq!(event["payload"]["item"]["id"], "shell");
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_choice_rule_proposals_validate_types_and_expose_authored_expressions() {
     let project = TempProject::new("dialogue-choice-rules");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

@@ -18,6 +18,7 @@ pub enum GraphEdit {
     AddSection {
         label: String,
         text: String,
+        speaker: Option<String>,
     },
     AddControlSection {
         label: String,
@@ -91,6 +92,33 @@ pub enum GraphEdit {
         text: String,
         presentation: Option<LinePresentation>,
     },
+    AddEvent {
+        section: String,
+        id: String,
+        event: EventStep,
+    },
+    EditEvent {
+        section: String,
+        id: String,
+        index: usize,
+        event: EventStep,
+    },
+    RemoveEvent {
+        section: String,
+        id: String,
+        index: usize,
+    },
+    MoveEvent {
+        section: String,
+        id: String,
+        index: usize,
+        direction: EventDirection,
+    },
+    DuplicateEvent {
+        section: String,
+        id: String,
+        index: usize,
+    },
     RemoveLine {
         section: String,
         id: String,
@@ -162,8 +190,37 @@ pub enum ControlStep {
     },
     Action {
         name: String,
+        id: Option<String>,
         success: String,
         failure: String,
+        payload: serde_json::Value,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EventDirection {
+    Up,
+    Down,
+}
+
+/// A line-attached notification using the existing dialogue grammar.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum EventStep {
+    Legacy {
+        name: String,
+        id: Option<String>,
+        anchor: String,
+        delay: String,
+        #[serde(default)]
+        payload: String,
+    },
+    Typed {
+        name: String,
+        id: Option<String>,
+        anchor: String,
+        delay: String,
         payload: serde_json::Value,
     },
 }
@@ -572,6 +629,18 @@ fn copied_identities<'a>(
     reserved: &BTreeSet<String>,
     identities: impl IntoIterator<Item = (&'a DialogueName, &'static str)>,
 ) -> Result<Vec<Patch>, String> {
+    let mut used = used_identities(document, reserved);
+    let mut patches = Vec::new();
+    for (identity, role) in identities {
+        let replacement = fresh_text_id(path, document, label, role, &used)
+            .ok_or("Cannot allocate copied identity")?;
+        used.insert(replacement.clone());
+        patches.push(replace(source, identity.span, replacement)?);
+    }
+    Ok(patches)
+}
+
+fn used_identities(document: &DialogueSource, reserved: &BTreeSet<String>) -> BTreeSet<String> {
     let mut used = reserved.clone();
     for section in &document.sections {
         used.extend(
@@ -585,14 +654,109 @@ fn copied_identities<'a>(
             used.insert(action.id.value.clone());
         }
     }
-    let mut patches = Vec::new();
-    for (identity, role) in identities {
-        let replacement = fresh_text_id(path, document, label, role, &used)
-            .ok_or("Cannot allocate copied identity")?;
-        used.insert(replacement.clone());
-        patches.push(replace(source, identity.span, replacement)?);
+    used
+}
+
+/// Accept old clients' JSON records and raw JSON drafts. Validate the original
+/// JSON text before normalizing it, so duplicate keys cannot disappear.
+fn directive_payload(payload: serde_json::Value) -> Result<serde_json::Value, String> {
+    match payload {
+        serde_json::Value::String(raw) => super::events::payload(&raw),
+        value => super::events::payload(&value.to_string()),
     }
-    Ok(patches)
+}
+
+fn event_directive(
+    path: &Path,
+    document: &DialogueSource,
+    section: &str,
+    previous: Option<&super::DialogueEvent>,
+    event: EventStep,
+    reserved: &BTreeSet<String>,
+) -> Result<String, String> {
+    let (typed, name, id, anchor, delay, payload) = match event {
+        EventStep::Legacy {
+            name,
+            id,
+            anchor,
+            delay,
+            payload,
+        } => {
+            let payload = if payload.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", quoted_header_value(&payload))
+            };
+            (false, name, id, anchor, delay, payload)
+        }
+        EventStep::Typed {
+            name,
+            id,
+            anchor,
+            delay,
+            payload,
+        } => {
+            if document.events.is_none() || document.document_id.is_none() {
+                return Err(
+                    "Typed notifications require @events and @document declarations".into(),
+                );
+            }
+            let id = id.or_else(|| {
+                previous.and_then(|event| event.id.as_ref().map(|id| id.value.clone()))
+            });
+            let id = match id {
+                Some(id) => id,
+                None => fresh_text_id(
+                    path,
+                    document,
+                    section,
+                    "event",
+                    &used_identities(document, reserved),
+                )
+                .ok_or("Cannot allocate notification identity")?,
+            };
+            (
+                true,
+                name,
+                Some(id),
+                anchor,
+                delay,
+                format!(" {}", directive_payload(payload)?),
+            )
+        }
+    };
+    if !super::identifier(&name) || !matches!(anchor.as_str(), "shown" | "revealed") {
+        return Err("Choose a notification name and a shown or revealed anchor".into());
+    }
+    let delay =
+        super::seconds(delay.trim()).ok_or("Notification delay must be finite and nonnegative")?;
+    let identity = if let Some(id) = id {
+        if !super::identifier(&id) || document.document_id.is_none() {
+            return Err("Notification IDs require a valid identifier and a document ID".into());
+        }
+        format!(" [id:{id}]")
+    } else {
+        String::new()
+    };
+    let directive = if typed { "@emit" } else { "@event" };
+    Ok(format!(
+        "{directive} {anchor} {delay} {name}{identity}{payload}"
+    ))
+}
+
+fn insert_after_line(
+    source: &str,
+    line: usize,
+    directive: String,
+    newline: &str,
+) -> Result<Patch, String> {
+    let at = line_range(source, line)?.end;
+    let text = if at == source.len() && !source.ends_with('\n') {
+        format!("{newline}{directive}")
+    } else {
+        format!("{directive}{newline}")
+    };
+    Ok(insert(at, text))
 }
 
 fn copy_content(
@@ -755,6 +919,7 @@ fn control_directive(
         }
         ControlStep::Action {
             name,
+            id,
             success,
             failure,
             payload,
@@ -762,27 +927,21 @@ fn control_directive(
             if document.actions.is_none() || document.document_id.is_none() {
                 return Err("Host actions require @actions and @document declarations".into());
             }
-            if !super::identifier(&name) || !payload.is_object() {
+            if !super::identifier(&name) {
                 return Err("Choose a registered action and provide a JSON record payload".into());
             }
+            let payload = directive_payload(payload)?;
             target(&success)?;
             target(&failure)?;
-            let id = if let Some(action) = previous.and_then(|section| section.action.as_ref()) {
+            let id = if let Some(id) = id {
+                if !super::identifier(&id) {
+                    return Err("Use a valid stable action ID".into());
+                }
+                id
+            } else if let Some(action) = previous.and_then(|section| section.action.as_ref()) {
                 action.id.value.clone()
             } else {
-                let mut used = reserved.clone();
-                for section in &document.sections {
-                    used.extend(
-                        section
-                            .lines
-                            .iter()
-                            .flat_map(line_identities)
-                            .map(|(id, _)| id.value.clone()),
-                    );
-                    if let Some(action) = &section.action {
-                        used.insert(action.id.value.clone());
-                    }
-                }
+                let used = used_identities(document, reserved);
                 fresh_text_id(path, document, label, "action", &used)
                     .ok_or("Cannot allocate action identity")?
             };
@@ -832,7 +991,14 @@ fn control_patch(
     })
 }
 
-fn append_section(source: &str, label: &str, text: &str, id: &str, newline: &str) -> Patch {
+fn append_section(
+    source: &str,
+    label: &str,
+    speaker: Option<&str>,
+    text: &str,
+    id: &str,
+    newline: &str,
+) -> Patch {
     let separator = if source.ends_with('\n') {
         newline.to_owned()
     } else {
@@ -840,7 +1006,10 @@ fn append_section(source: &str, label: &str, text: &str, id: &str, newline: &str
     };
     insert(
         source.len(),
-        format!("{separator}[{label}]{newline}// @id {id}{newline}: {text} (end){newline}"),
+        format!(
+            "{separator}[{label}]{newline}// @id {id}{newline}{}: {text} (end){newline}",
+            speaker.unwrap_or("")
+        ),
     )
 }
 
@@ -933,12 +1102,23 @@ pub fn propose(
     let mut patches = Vec::new();
     let disabling_rich = matches!(edit, GraphEdit::DisableRichText);
     match edit {
-        GraphEdit::AddSection { label, text } => {
+        GraphEdit::AddSection {
+            label,
+            text,
+            speaker,
+        } => {
             validate_label(document, &label)?;
-            validate_text(&text)?;
+            validate_utterance(speaker.as_deref(), &text)?;
             let id = fresh_text_id(path, document, &label, "line", reserved)
                 .ok_or("Cannot allocate text identity")?;
-            patches.push(append_section(source, &label, &text, &id, newline));
+            patches.push(append_section(
+                source,
+                &label,
+                speaker.as_deref(),
+                &text,
+                &id,
+                newline,
+            ));
         }
         GraphEdit::AddControlSection { label, step } => {
             validate_label(document, &label)?;
@@ -1341,6 +1521,90 @@ pub fn propose(
                 write_presentation_patches(source, line, &presentation, newline, &mut patches)?;
             }
         }
+        GraphEdit::AddEvent { section, id, event } => {
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let directive = event_directive(path, document, &section, None, event, reserved)?;
+            let last = line
+                .events
+                .last()
+                .map_or(line.text.span.end.line, |event| event.span.end.line);
+            patches.push(insert_after_line(source, last, directive, newline)?);
+        }
+        GraphEdit::EditEvent {
+            section,
+            id,
+            index,
+            event,
+        } => {
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let old = line
+                .events
+                .get(index)
+                .ok_or("Notification no longer exists")?;
+            let directive = event_directive(path, document, &section, Some(old), event, reserved)?;
+            patches.push(replace(source, old.span, directive)?);
+        }
+        GraphEdit::RemoveEvent { section, id, index } => {
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let event = line
+                .events
+                .get(index)
+                .ok_or("Notification no longer exists")?;
+            patches.push(remove_line(source, event.span.start.line)?);
+        }
+        GraphEdit::MoveEvent {
+            section,
+            id,
+            index,
+            direction,
+        } => {
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let event = line
+                .events
+                .get(index)
+                .ok_or("Notification no longer exists")?;
+            let next = match direction {
+                EventDirection::Up => index.checked_sub(1),
+                EventDirection::Down => index.checked_add(1),
+            };
+            let other = next
+                .and_then(|index| line.events.get(index))
+                .ok_or("No adjacent notification")?;
+            let authored = |event: &super::DialogueEvent| {
+                super::preview::authored_text(source, event.span)
+                    .ok_or("Notification source no longer exists")
+            };
+            patches.push(replace(source, event.span, authored(other)?.to_owned())?);
+            patches.push(replace(source, other.span, authored(event)?.to_owned())?);
+        }
+        GraphEdit::DuplicateEvent { section, id, index } => {
+            let node = find_section(document, &section)?;
+            let (_, line) = find_line(node, &id)?;
+            let event = line
+                .events
+                .get(index)
+                .ok_or("Notification no longer exists")?;
+            let range = offset(source, event.span.start)?..offset(source, event.span.end)?;
+            let replacements = copied_identities(
+                path,
+                source,
+                document,
+                &section,
+                reserved,
+                event.id.as_ref().map(|id| (id, "event")),
+            )?;
+            let copied = copy_content(path, source, range, replacements)?;
+            patches.push(insert_after_line(
+                source,
+                event.span.end.line,
+                copied,
+                newline,
+            )?);
+        }
         GraphEdit::RemoveLine { section, id } => {
             let node = find_section(document, &section)?;
             let (index, _) = find_line(node, &id)?;
@@ -1454,7 +1718,7 @@ pub fn propose(
             patches.extend(add_choice_patches(
                 source, document, node, &label, &text, &choice_id, newline,
             )?);
-            let section = append_section(source, &label, &section_text, &line_id, newline);
+            let section = append_section(source, &label, None, &section_text, &line_id, newline);
             // When both insertions occur at EOF, submit one ordered source edit.
             if let Some(choice) = patches
                 .last_mut()
@@ -1886,6 +2150,98 @@ mod tests {
     }
 
     #[test]
+    fn notification_edits_preserve_owner_comments_identity_and_crlf() {
+        let source = "@dialogue 1\r\n@document harbor\r\n@events \"events\"\r\n[start]\r\n// @id hello\r\n: Hello.\r\n@event shown 0 pulse [id:hello.pulse] \"soft\"\r\n// Keep this note\r\n@timing hold 1 fade 0\r\n// @id go\r\n-> Go [target:done]\r\n[done]\r\n// @id bye\r\n: Bye. (end)";
+        let typed = |id, payload| EventStep::Typed {
+            name: "reward".into(),
+            id,
+            anchor: "revealed".into(),
+            delay: "0.25".into(),
+            payload,
+        };
+        let added = edit(
+            source,
+            GraphEdit::AddEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                event: typed(None, serde_json::json!({"coins":2,"item":{"id":"shell"}})),
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &added).unwrap();
+        let event = &parsed.sections[0].lines[0].events[1];
+        let generated_id = event.id.as_ref().unwrap().value.clone();
+        assert_eq!(event.data.as_ref().unwrap()["item"]["id"], "shell");
+        let moved = edit(
+            &added,
+            GraphEdit::MoveEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                index: 1,
+                direction: EventDirection::Up,
+            },
+        );
+        let duplicated = edit(
+            &moved,
+            GraphEdit::DuplicateEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                index: 0,
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &duplicated).unwrap();
+        let events = &parsed.sections[0].lines[0].events;
+        assert_eq!(events[0].id.as_ref().unwrap().value, generated_id);
+        assert_ne!(events[0].id, events[1].id);
+        assert_eq!(events[0].data, events[1].data);
+        let edited = edit(
+            &duplicated,
+            GraphEdit::EditEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                index: 0,
+                event: typed(
+                    Some("harbor.reward".into()),
+                    serde_json::json!({"coins":4,"item":{"id":"pearl"}}),
+                ),
+            },
+        );
+        assert!(edited.contains("@emit revealed 0.25 reward [id:harbor.reward]"));
+        let removed = edit(
+            &edited,
+            GraphEdit::RemoveEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                index: 1,
+            },
+        );
+        assert!(removed.contains("// Keep this note\r\n@timing hold 1 fade 0\r\n// @id go"));
+        assert!(removed.ends_with(": Bye. (end)"));
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &removed,
+            GraphEdit::EditEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                index: 0,
+                event: typed(Some("hello.pulse".into()), serde_json::json!({}))
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &removed,
+            GraphEdit::AddEvent {
+                section: "start".into(),
+                id: "hello".into(),
+                event: typed(None, serde_json::json!("{\"coins\":1,\"coins\":2}"))
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn rich_mode_can_be_disabled_if_text_keeps_its_meaning() {
         let plain = "@dialogue 1\n[start]\n// @id hi\n: Hello (end)";
         let rich = edit(plain, GraphEdit::EnableRichText);
@@ -2031,6 +2387,7 @@ mod tests {
             GraphEdit::AddSection {
                 label: "dock".into(),
                 text: "Welcome.".into(),
+                speaker: None,
             },
         );
         let connected = edit(
@@ -2102,6 +2459,7 @@ mod tests {
             GraphEdit::AddSection {
                 label: "new".into(),
                 text: "New".into(),
+                speaker: None,
             },
             &reserved,
         )
@@ -2306,6 +2664,7 @@ mod tests {
                 label: "buy".into(),
                 step: ControlStep::Action {
                     name: "purchase".into(),
+                    id: None,
                     success: "start".into(),
                     failure: "delay".into(),
                     payload: serde_json::json!({"item":"shell"}),
@@ -2324,6 +2683,7 @@ mod tests {
                 section: "buy".into(),
                 step: ControlStep::Action {
                     name: "purchase".into(),
+                    id: None,
                     success: "gate".into(),
                     failure: "start".into(),
                     payload: serde_json::json!({"item":"pearl"}),

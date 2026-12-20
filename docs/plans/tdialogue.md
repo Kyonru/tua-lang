@@ -184,7 +184,7 @@ capture native editor evidence for visible workflows.
 
 ## Visual authoring expansion (A7–A12)
 
-Status: A7 in progress; A8–A9 implemented; A10–A12 planned. A1–A6 provide the foundation, including the section map,
+Status: A7 in progress; A8–A10 implemented; A11–A12 planned. A1–A6 provide the foundation, including the section map,
 source-edit proposals, shared project contracts, playtest and localization.
 Flow is now the default opening view for a new preview. The project setting
 and restored Read preference still apply.
@@ -374,22 +374,31 @@ typed events or actions where available.
 
 ### A10 — Advanced steps, typed actions and events
 
-- [ ] Provide a searchable step menu with dialogue, narration, choice, wait,
+- [x] Provide a searchable step menu with dialogue, narration, choice, wait,
   branch, action, and line-attached event controls. Explain which items can be
   inserted at the selected location and how they connect to the next step.
-- [ ] Select existing typed action/event definitions and edit supported payload
+- [x] Select existing typed action/event definitions and edit supported payload
   values using their types, including nested JSON where representable.
   Provide validated JSON editing for advanced payloads.
-- [ ] Edit notification timing, anchors, stable event/action IDs, conditions,
+- [x] Edit notification timing, anchors, stable event/action IDs, conditions,
   context/locals paths and binding defaults. Preserve timing and attachment
   semantics during reorder, duplicate, and delete.
-- [ ] Expose the currently supported rich-text presentation controls and
+- [x] Expose the currently supported rich-text presentation controls and
   advanced metadata with progressive disclosure. Open unsupported or dynamic
   properties at the relevant source location.
 
 Acceptance: author the supported constructs used by the showcase without
 hand-writing syntax, including asynchronous action routes and timed events.
 Host behavior remains simulated in Playtest using its existing bounded player.
+
+Qualification: the native control authoring replay creates wait and branch
+sections, typed asynchronous action routes, spoken endings with inserted text
+bindings, and legacy and typed timed notifications. It exercises nested payload
+fields, advanced JSON validation, definition navigation, explicit identity changes,
+event ordering, duplication, removal and undo. The shared compiler validates
+payloads and attachment semantics, and native narrow-inspector checks cover the
+step menu and typed forms. The existing presentation and binding-default editors
+remain available in Write and Document settings.
 
 ### A11 — Authoring workflow and production integration
 

@@ -33,6 +33,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let sequence = 0;
   let renderedVersion;
   let renderedModel;
+  let renderedAuthoringContracts;
   let typographyModel;
   let typographySpeakers = [];
   let renderedRoutes = [];
@@ -454,6 +455,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       });
       externalRoutes = response.preview.routes.map(route => route.external);
       renderedSections = response.preview.sections;
+      renderedAuthoringContracts = response.preview.authoringContracts;
       renderedDocumentIdRange = response.preview.documentIdRange;
       projectEntriesAvailable = !!response.preview.documentId && Array.isArray(response.preview.projectEntries);
       onPreview?.(requestedDocument, response);
@@ -560,6 +562,12 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
           const range = message.documentId ? renderedDocumentIdRange : renderedSections.find(section => section.label === message.section)?.range;
           if (range) return openLocationMessage({ command: "openLocation", uri: document.uri.toString(), range }, { besidePanel: panel })
             .then(() => vscode.commands.executeCommand("editor.action.rename"));
+          return;
+        }
+        if (message.command === "dialogueContractSource") {
+          if (renderedVersion !== document.version || !["actions", "events"].includes(message.registry)) return;
+          const location = renderedAuthoringContracts?.[message.registry]?.find(item => item.name === message.name)?.location;
+          if (location?.uri && location.range) return openLocationMessage({ command: "openLocation", ...location }, { besidePanel: panel });
           return;
         }
         if (message.command === "dialogueLayout") return saveLayout(message.layout);

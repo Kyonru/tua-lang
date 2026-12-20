@@ -68,7 +68,7 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/dialoguePlaytest` | Isolated runtime-backed dialogue simulation, mock effects and transcript |
 | `tua/dialogueProject` | Project dialogue groups, public entries, resolved routes and typed contract inspection |
 | `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
-| `tua/dialogueFormatDraft` | Compiler-validated rich-text replacement for an unsaved writing draft |
+| `tua/dialogueFormatDraft` | Compiler-validated rich-text or binding replacement for an unsaved writing draft |
 | `tua/dialogueColors` | Authored speaker ranges and literal editor colors |
 | `tua/dialogueColorEdit` | Source-owned character literal color edit proposal |
 | `tua/inspect` | Structured document inspector data, including sprite sheets, static state machines, and static behavior trees |
@@ -301,17 +301,46 @@ identifies an existing standalone flow `section` and supplies the replacement
 | --- | --- |
 | `wait` | `duration` (decimal seconds as a string), `target` |
 | `branch` | `condition`, `yes`, `no` |
-| `action` | `name`, `success`, `failure`, `payload` (JSON record) |
+| `action` | `name`, optional `id`, `success`, `failure`, `payload` (JSON record or raw JSON record text) |
 
-Action creation allocates an action ID. Editing an existing action retains its
-ID. Control proposals use the same Luau checker on a detached source capture,
+Action creation allocates an action ID when omitted. Editing an existing action
+retains its ID unless an explicit replacement is supplied. `addSection` also
+accepts an optional `speaker` to create a spoken opening line. Control proposals
+use the same Luau checker on a detached source capture,
 without mutating the live document. The preview exposes `sections[].control`
 with the authored control properties, and `authoringContracts` with resolved
-scalar context fields and registered action payload fields.
+scalar context fields and registered action and event payload fields. Each
+registry item exposes a checked type, field paths, optionality, scalar flags
+and a source location when available.
 The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.
+
+Notification proposals identify their owning utterance by `section` and text
+`id`. Existing notifications use their zero-based `index` within that line.
+
+| `kind` | Additional fields |
+| --- | --- |
+| `addEvent` | `event` |
+| `editEvent` | `index`, `event` |
+| `removeEvent` | `index` |
+| `moveEvent` | `index`, `direction` (`up` or `down`) |
+| `duplicateEvent` | `index` |
+
+The `event` record uses `kind: "typed"` or `"legacy"`, `name`, optional `id`,
+`anchor` (`shown` or `revealed`), decimal `delay` as a string, and `payload`
+(a JSON record or raw JSON record text for typed events, a string for legacy
+events). Typed events receive a generated stable ID on creation when absent.
+Editing a typed event without an ID preserves its existing one. Duplicating an
+identified notification generates a fresh ID. The compiler checks the proposed
+directive and its typed payload before returning edits. Raw JSON is checked for
+duplicate keys and bounds before normalization.
+
+Preview lines expose `eventCount` and `events` with authored name, kind, ID,
+anchor, delay, payload and source range. Notification details share a 4 MiB
+preview budget. When details are omitted, `events` is null and `eventCount`
+remains available for source navigation.
 
 `addLine` and `writeLine` optionally accept a `presentation` object with
 `expression` (name or null for the default portrait) and `speech` (null,
@@ -334,7 +363,9 @@ defaulting to `line`), zero-based UTF-16 selection offsets
 `style` (style identifier), `speed` (graphemes per second), `pause` (seconds,
 inserts at `start` even for a collapsed selection), and `pronounce` (hint).
 Timing formats are utterance-only. The source must declare `@text rich` for
-formatting. With `preview: true`, the same request returns `documentVersion`,
+formatting. The `placeholder` format accepts a declared binding name as `value`
+and inserts its placeholder at the selection in plain or rich scripts.
+With `preview: true`, the same request returns `documentVersion`,
 compiler-parsed presentation `runs` and `activeFormats` at the selection instead
 of a replacement. It never evaluates host code.
 The formatting result contains the current `documentVersion`, replacement offsets

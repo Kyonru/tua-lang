@@ -282,7 +282,8 @@ pub fn format_draft_with_value(
     value: Option<&str>,
     kind: FieldKind,
 ) -> Result<DraftFormat, String> {
-    if !rich_text::rich_enabled(source) {
+    let rich = rich_text::rich_enabled(source);
+    if !rich && format != "placeholder" {
         return Err("Enable @text rich before formatting dialogue".into());
     }
     if text.len() > rich_text::MAX_BYTES || text.contains(['\r', '\n']) {
@@ -294,12 +295,52 @@ pub fn format_draft_with_value(
     if end < start {
         return Err("Invalid text selection".into());
     }
-    let template = rich_text::parse(text, kind).map_err(|error| error.message.to_owned())?;
+    let template = if text.is_empty() && format == "placeholder" {
+        rich_text::Template {
+            tokens: Vec::new(),
+            plain_template: String::new(),
+        }
+    } else {
+        rich_text::parse(text, kind).map_err(|error| error.message.to_owned())?
+    };
     let selection = start..end;
     if !atomic_boundaries(text, &template, &selection) {
         return Err("Keep placeholders, escapes and existing markup intact".into());
     }
-    let action = if format == "pause" {
+    let action = if format == "placeholder" {
+        let name = value.ok_or("Choose a declared text binding")?;
+        if !super::binding_declarations(Path::new("draft.tdialogue"), source)
+            .is_some_and(|bindings| bindings.iter().any(|binding| binding.name.value == name))
+        {
+            return Err("Choose a binding declared by this dialogue".into());
+        }
+        let replacement = format!("%{{{name}}}");
+        let candidate = format!("{}{replacement}{}", &text[..start], &text[end..]);
+        let updated =
+            rich_text::parse(&candidate, kind).map_err(|error| error.message.to_owned())?;
+        if !updated.tokens.iter().any(|token| {
+            token.range == (start..start + replacement.len())
+                && matches!(&token.kind, rich_text::TokenKind::Placeholder(key) if key == name)
+        }) {
+            return Err("Place the binding outside escaped text and markup".into());
+        }
+        if !rich
+            && super::parser_for(Path::new("draft.tdialogue"))
+                .decode(
+                    &candidate,
+                    super::span(1, 1, candidate.chars().count()),
+                    false,
+                )
+                .is_none()
+        {
+            return Err("The draft must contain valid plain dialogue text".into());
+        }
+        FieldAction {
+            title: "Insert binding".into(),
+            range: start..end,
+            replacement,
+        }
+    } else if format == "pause" {
         let value = value.ok_or("Enter a pause duration")?;
         if !value
             .bytes()
@@ -570,6 +611,69 @@ mod formatting_tests {
             draft_active_formats("[em]Hello[/em]", 0, 14, FieldKind::Line),
             vec!["emphasis"]
         );
+    }
+
+    #[test]
+    fn visual_binding_insertion_preserves_markup_and_existing_placeholders() {
+        let source = "@dialogue 1\n@context \"context\"\n@bind name context.name\n[start]\n// @id hello\n: Hello. (end)";
+        let plain = format_draft_with_value(
+            source,
+            "Hello ",
+            6,
+            6,
+            "placeholder",
+            Some("name"),
+            FieldKind::Line,
+        )
+        .unwrap();
+        assert_eq!(plain.text, "%{name}");
+        assert_eq!((plain.start, plain.end), (6, 6));
+        assert_eq!(
+            format_draft_with_value(
+                source,
+                "",
+                0,
+                0,
+                "placeholder",
+                Some("name"),
+                FieldKind::Line
+            )
+            .unwrap()
+            .text,
+            "%{name}"
+        );
+        let rich = source.replace("@dialogue 1", "@dialogue 1\n@text rich");
+        let formatted = format_draft_with_value(
+            &rich,
+            "[em]Hello[/em]",
+            9,
+            9,
+            "placeholder",
+            Some("name"),
+            FieldKind::Line,
+        )
+        .unwrap();
+        assert_eq!(formatted.text, "%{name}");
+        assert!(format_draft_with_value(
+            &rich,
+            "%{name}",
+            3,
+            3,
+            "placeholder",
+            Some("name"),
+            FieldKind::Line
+        )
+        .is_err());
+        assert!(format_draft_with_value(
+            source,
+            "Hello",
+            5,
+            5,
+            "placeholder",
+            Some("missing"),
+            FieldKind::Line
+        )
+        .is_err());
     }
 
     #[test]

@@ -13,6 +13,11 @@ Use timed events for notifications and registered actions when dialogue must wai
 Events attach to the preceding utterance. Put them before any choices or the next
 utterance; they do not need separate text IDs.
 
+In Flow, use the [Notifications inspector](editor.md#schedule-line-notifications)
+to author, reorder and duplicate timed notifications directly on an utterance.
+Typed events use the checked registry fields. Switch to JSON for complex
+payloads. Source proposals validate both the directive and its payload.
+
 The [`arrival.tdialogue` example](characters-and-audio.md#share-characters-between-scripts) contains:
 
 ```text

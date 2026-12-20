@@ -465,8 +465,13 @@ The line reorder and remove buttons operate on non-final lines. The last line ow
 section's ending or choices, so it stays in place. Choose compatible expression
 and shared speech settings when changing a speaker that uses them.
 
-The **+ Line**, **+ Choice** and **+ Section** actions stay accessible while
-scrolling. Section operations are available under **More**. Open **Document**
+The **+ Step**, **+ Line** and **+ Choice** actions stay accessible while
+scrolling. **+ Step** opens a searchable menu with dialogue lines, narration,
+choices, standalone dialogue sections, waits, branches, host actions and
+notifications. The menu groups steps that modify the selected section and steps
+that create a section. Use the search field, arrow keys, Enter and Escape.
+Unavailable steps show the missing prerequisite.
+Section operations are available under **More**. Open **Document**
 from the panel header or **More → Entry & document…** to edit document and
 entry settings. Select **Expand** to give the writer the full panel width.
 
@@ -506,6 +511,44 @@ For a saved line with a matching cue, **Reuse on this line** copies an existing
 recording association for its configured locale into
 `dialogue-localization.json`. Save that metadata buffer to persist the change.
 **Localization…** opens the explorer to manage other recordings.
+
+### Schedule line notifications
+
+Open an existing utterance's **Notifications** disclosure or choose a
+notification from **+ Step**. The menu attaches it to the line being edited,
+or to the section's final line when no line editor is open.
+
+| Control | Purpose |
+| --- | --- |
+| Notification type | Choose a typed registry event or a legacy named event. |
+| Event definition | Select a checked event name and its typed payload fields, or type the legacy event name. |
+| Anchor | Start the delay when the line is shown or its full text is revealed. |
+| Delay | Finite, nonnegative seconds. |
+| Stable event ID | Generated automatically for a new typed event. Optional for legacy events in a document with an identity. |
+| Payload | Edit a legacy string or the typed JSON record. |
+
+**Review notification** proposes the line-attached directive. Each saved row
+shows the name, anchor, delay and identity. Its action menu reorders the
+notifications on the same utterance, duplicates one with a fresh identity when
+needed, reviews removal, or opens the authored directive. An identity change
+is explicit. Existing line and section duplication continues to regenerate
+copied event identities.
+
+Typed action and event forms use checked payload field types, including nested
+records. Switch between **Fields** and **JSON** to edit the same payload.
+Required fields are identified before review, and complex values remain visible
+in the field list. Use JSON for arrays and other shapes that need direct JSON
+editing. Syntax errors and duplicate JSON keys are surfaced before review.
+The compiler validates the proposed payload against
+the actual imported registry. **Open event definition…** or **Open action
+definition…** opens its checked declaration when available. Playtest continues
+to simulate the host outcome through its existing controls.
+
+### Format text and insert bindings
+
+Focus a line, choice, disabled reason or opening-line draft. Choose a declared
+binding from **Insert text binding** to insert its placeholder at the cursor or
+replace the selection. This works in plain and rich scripts.
 
 For a script with `@text rich`, focus any line, choice, disabled reason or
 opening-line draft. The formatting toolbar appears beside that field and a
@@ -570,7 +613,8 @@ the project-wide settings for future scripts. Document and character font
 inheritance is configured separately through **Fonts…**.
 
 To add a placeholder, expand **Add binding**, enter its name, select a typed
-field, and review the proposal. Use `%{name}` in your dialogue text. A binding
+field, and review the proposal. Select the binding in the writing toolbar to
+insert `%{name}` in your dialogue text. A binding
 can be edited or removed from its own disclosure. Default values use text,
 number or boolean controls depending on the selected type. **Reset draft**
 restores the currently authored value. The compiler checks imports,
@@ -688,25 +732,29 @@ toolbar. Review the proposed source edit before applying the rules.
 
 ### Create and edit flow steps
 
-In **Write**, choose **+ Section** and select a section type. **Dialogue (ending)**
-creates a terminal utterance with a fresh text ID. For control sections, select
-one of the following types and fill its fields.
+In **Write**, choose **+ Step** and search for a section type. The menu explains
+where each step can be inserted and its routing behavior. **Dialogue section**
+creates a new terminal utterance with a selected speaker or narration and a
+fresh text ID. For control
+sections, select one of the following types and fill its fields.
 
 | Type | Fields |
 | --- | --- |
 | Wait | Duration in seconds and destination |
 | Conditional branch | Condition, true destination and false destination |
-| Host action | Registered action, JSON payload, success destination and failure destination |
+| Host action | Registered action, typed payload fields, stable action ID, success and failure destinations |
 
-Branch conditions require an imported typed context. The field picker inserts
-resolved context or local-variable paths, and the condition field accepts the
+Branch conditions require an imported typed context. Build comparisons and
+logical expressions using checked context or local-variable fields, or enter
+the expression directly. The field picker inserts resolved paths, and the condition field accepts the
 [authored condition syntax](conditions.md). Host actions require
 an action registry and document ID. The action selector lists registered names
 and their payload fields. **Review section** checks the proposed source and its
 types before applying it. The new section opens in Write.
 
 Select an existing control section to edit its fields and destinations. Action
-IDs remain stable when editing an action. Connector destination badges also
+IDs remain stable when editing an action unless the ID field is explicitly changed.
+Connector destination badges also
 support retargeting individual routes. A branch or action always retains two
 outcomes, and these controls can connect to local labels or compatible external
 entries. Review and apply the source change with normal editor undo/redo.
