@@ -38,7 +38,7 @@ window.addEventListener("keydown", event => {
   if (marked && event.key === "Escape") clearMark();
 }, true);
 const inspector = document.getElementById("inspector");
-const { drawInspector, make, SOURCE_WIRES } = require("./inspector");
+const { drawInspector, make, sourceWires } = require("./inspector");
 // The toolbar keeps the compact node count and progress. Every other message
 // is a toast at the bottom of the canvas, so reporting never moves the layout.
 const status = document.getElementById("status");
@@ -898,7 +898,7 @@ function transfers(output) {
 }
 
 function portMenu(owner, direction, id, title, anchor) {
-  if (controls.sourceWires) return report(SOURCE_WIRES);
+  if (controls.sourceWires) return report(sourceWires(controls.sourceWires));
   if (!rewirable()) return;
   const { documentVersion, epoch } = controls;
   if (marked && direction === "input") {

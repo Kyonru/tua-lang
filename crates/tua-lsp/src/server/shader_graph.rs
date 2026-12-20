@@ -193,18 +193,21 @@ impl LspServer {
                 Some("inlineMacro") => Some(GraphAction::InlineMacro),
                 _ => None,
             };
+            let planned = || edit_graph(source, project.as_ref()).map_err(String::from);
             let mut changes = None;
             let mut check = None;
             let proposal = if text("action") == Some("portable") {
-                tua_core::shader_graph::portable_edit(source).map(|(patch, after)| {
-                    // The editor compiles the result before offering it.
-                    check = tua_core::shader_graph::mobile_units(&after);
-                    patch
-                })
+                tua_core::shader_graph::portable_edit(source)
+                    .map(|(patch, after)| {
+                        // The editor compiles the result before offering it.
+                        check = tua_core::shader_graph::mobile_units(&after);
+                        patch
+                    })
+                    .map_err(String::from)
             } else if text("action") == Some("initialize") {
-                tua_core::shader_graph::initialize_edit(source)
+                tua_core::shader_graph::initialize_edit(source).map_err(String::from)
             } else if text("action") == Some("passVarying") {
-                edit_graph(source, project.as_ref()).and_then(|graph| {
+                planned().and_then(|graph| {
                     let (patch, preview) = tua_core::shader_graph::pass_varying(
                         source,
                         &graph,
@@ -219,14 +222,14 @@ impl LspServer {
                 let Ok(request) = serde_json::from_value(params["varying"].clone()) else {
                     return error_response(id, -32602, "Expected a typed varying edit.".into());
                 };
-                edit_graph(source, project.as_ref()).and_then(|graph| {
+                planned().and_then(|graph| {
                     let (patch, preview) =
                         tua_core::shader_graph::manage_varying(source, &graph, &request)?;
                     changes = Some(preview);
                     Ok(patch)
                 })
             } else if text("action") == Some("addVertexStage") {
-                edit_graph(source, project.as_ref()).and_then(|graph| {
+                planned().and_then(|graph| {
                     let (patch, preview) =
                         tua_core::shader_graph::add_vertex_stage(source, &graph)?;
                     changes = Some(preview);
@@ -250,48 +253,52 @@ impl LspServer {
             } else {
                 return error_response(id, -32602, "Unknown shader graph action.".into());
             };
-            proposal.map(|edit| {
-                let positions = Positions::new(source);
-                let mut result = json!({
-                    "documentVersion": version,
-                    "range": positions.range(edit.bytes.clone()),
-                    "oldText": &source[edit.bytes],
-                    "newText": edit.new_text
-                });
-                if let Some(preview) = changes {
-                    result["stageChanges"] = json!(preview);
-                }
-                if let Some(check) = check {
-                    result["check"] = json!(check);
-                }
-                if edit.preserve_slots {
-                    result["preserveSlots"] = json!(true);
-                }
-                if !edit.mapped_nodes.is_empty() {
-                    // Keep the original Detach field for existing extension versions.
-                    let field = if subgraph.as_ref().is_some_and(|s| s.kind == "detach") {
-                        "detachedNodes"
-                    } else {
-                        "mappedNodes"
-                    };
-                    result[field] = json!(edit.mapped_nodes);
-                }
-                if !edit.extracted_ranges.is_empty() {
-                    let replacement = Positions::new(&edit.new_text);
-                    result["extractedRanges"] = edit
-                        .extracted_ranges
-                        .into_iter()
-                        .map(|(id, kind, bytes)| json!({"id":id, "kind":kind, "range":replacement.range(bytes)}))
-                        .collect();
-                }
-                if !edit.draft_ranges.is_empty() {
-                    let replacement = Positions::new(&edit.new_text);
-                    result["draftRanges"] = edit.draft_ranges.into_iter().map(|(index, bytes)| {
-                        json!({"index":index, "range":replacement.range(bytes)})
-                    }).collect();
-                }
-                result
-            })
+            let edit = match proposal {
+                Ok(edit) => edit,
+                Err(reason) => return error_response(id, -32602, reason),
+            };
+            let positions = Positions::new(source);
+            let mut result = json!({
+                "documentVersion": version,
+                "range": positions.range(edit.bytes.clone()),
+                "oldText": &source[edit.bytes],
+                "newText": edit.new_text
+            });
+            if let Some(preview) = changes {
+                result["stageChanges"] = json!(preview);
+            }
+            if let Some(check) = check {
+                result["check"] = json!(check);
+            }
+            if edit.preserve_slots {
+                result["preserveSlots"] = json!(true);
+            }
+            if !edit.mapped_nodes.is_empty() {
+                // Keep the original Detach field for existing extension versions.
+                let field = if subgraph.as_ref().is_some_and(|s| s.kind == "detach") {
+                    "detachedNodes"
+                } else {
+                    "mappedNodes"
+                };
+                result[field] = json!(edit.mapped_nodes);
+            }
+            if !edit.extracted_ranges.is_empty() {
+                let replacement = Positions::new(&edit.new_text);
+                result["extractedRanges"] = edit
+                    .extracted_ranges
+                    .into_iter()
+                    .map(|(id, kind, bytes)| json!({"id":id, "kind":kind, "range":replacement.range(bytes)}))
+                    .collect();
+            }
+            if !edit.draft_ranges.is_empty() {
+                let replacement = Positions::new(&edit.new_text);
+                result["draftRanges"] = edit
+                    .draft_ranges
+                    .into_iter()
+                    .map(|(index, bytes)| json!({"index":index, "range":replacement.range(bytes)}))
+                    .collect();
+            }
+            Ok(result)
         } else if let Some(value) = params.get("previewChain") {
             let Ok(chain) = serde_json::from_value(value.clone()) else {
                 return error_response(id, -32602, "Expected a typed preview chain.".into());
@@ -398,7 +405,9 @@ impl LspServer {
                     "canAddVertex": can_add_vertex,
                     "diagnostics": self.current_shader_diagnostics(uri),
                     "incomplete": graph.incomplete,
-                    "sourceWires": !graph.plain,
+                    "sourceWires": graph.lock.map(|lock| json!({
+                        "line": lock.line, "directive": lock.directive, "reason": lock.reason,
+                    })),
                     "truncated": graph.truncated
                 });
                 if params.get("includeOperations") == Some(&Value::Bool(true)) {

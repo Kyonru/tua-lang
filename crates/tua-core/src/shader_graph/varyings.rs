@@ -3,10 +3,38 @@
 mod link;
 mod manage;
 use super::ShaderGraph;
-pub use link::{
-    add_vertex_stage, can_add_vertex_stage, pass_varying, stage_link, StageChanges, StageLink,
-};
-pub use manage::{manage_varying, VaryingEdit};
+pub use link::{can_add_vertex_stage, stage_link, StageChanges, StageLink};
+pub use manage::VaryingEdit;
+
+type Edit = (super::ShaderPatch, StageChanges);
+
+pub fn pass_varying(
+    source: &str,
+    graph: &ShaderGraph,
+    from: &str,
+    input: &str,
+    name: &str,
+) -> Result<Edit, String> {
+    let edit = link::pass_varying(source, graph, from, input, name)?;
+    super::directives::verify(source, &edit.0)?;
+    Ok(edit)
+}
+
+pub fn add_vertex_stage(source: &str, graph: &ShaderGraph) -> Result<Edit, String> {
+    let edit = link::add_vertex_stage(source, graph)?;
+    super::directives::verify(source, &edit.0)?;
+    Ok(edit)
+}
+
+pub fn manage_varying(
+    source: &str,
+    graph: &ShaderGraph,
+    edit: &VaryingEdit,
+) -> Result<Edit, String> {
+    let edit = manage::manage_varying(source, graph, edit)?;
+    super::directives::verify(source, &edit.0)?;
+    Ok(edit)
+}
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

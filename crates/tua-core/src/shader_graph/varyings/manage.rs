@@ -47,7 +47,7 @@ fn owned<'a>(
     rows: &'a [Varying],
     name: &str,
 ) -> Result<(&'a Varying, &'static str), &'static str> {
-    if graph.incomplete || graph.truncated || !graph.plain {
+    if graph.incomplete || graph.truncated || graph.lock.is_some() {
         return Err(UNCERTAIN);
     }
     let row = rows

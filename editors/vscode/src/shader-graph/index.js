@@ -327,7 +327,7 @@ class ShaderGraphDocument {
         varyings: snapshot.varyings || [],
         stageLink: snapshot.stageLink,
         canAddVertex: !!snapshot.canAddVertex,
-        sourceWires: !!snapshot.sourceWires,
+        sourceWires: snapshot.sourceWires || null,
         incomplete: snapshot.incomplete,
         truncated: snapshot.truncated,
         layout: this.layout,

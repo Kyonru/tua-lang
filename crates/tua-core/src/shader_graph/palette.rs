@@ -124,10 +124,11 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
             .or_insert(Some(i));
     }
     let safe = !graph.incomplete && !graph.truncated && readable;
-    let macros = if graph.plain {
+    let code = super::directives::uncommented(source);
+    let macros = if graph.lock.is_none() {
         BTreeMap::new()
     } else {
-        super::macros::constants(source)
+        super::macros::constants(&code)
     };
     super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
     for i in 0..nodes.len() {
@@ -141,7 +142,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
                     .is_some_and(super::subgraph::value_type)
                 && def.ports.iter().all(|p| p.valid());
             def.reusable = safe
-                && graph.plain
+                && graph.lock.is_none()
                 && def.parameter.is_some()
                 && definitions[def.name.as_str()] == Some(i);
         }
@@ -170,7 +171,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
         &owners,
         source,
         &varying_types,
-        (!graph.plain).then_some(&macros),
+        graph.lock.is_some().then_some(&macros),
         show,
     );
     // Bottom-up, accept only proven scalar subtrees with at most one free
@@ -372,7 +373,7 @@ pub(super) fn sample(
 ) -> Result<ShaderPatch, &'static str> {
     if graph.incomplete
         || graph.truncated
-        || !graph.plain
+        || graph.lock.is_some()
         || !node
             .builtin
             .as_ref()
@@ -549,7 +550,7 @@ pub(super) fn extract(
 mod tests {
     use super::super::{shader_graph, shader_graph_edit, GraphAction};
 
-    fn edit(source: &str, text: &str, action: GraphAction<'_>) -> Result<String, &'static str> {
+    fn edit(source: &str, text: &str, action: GraphAction<'_>) -> Result<String, String> {
         let graph = shader_graph(source, None)?;
         let node = graph
             .nodes

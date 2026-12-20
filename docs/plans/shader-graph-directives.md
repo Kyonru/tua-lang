@@ -1,7 +1,7 @@
 # Shader Graph directives plan
 
-**Proposed.** Today one `#define` makes every connection in a shader read-only
-on the canvas. This plan follows the
+**In progress.** M15A is done. One `#define` still makes every connection in a
+shader read-only on the canvas. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
 
@@ -83,17 +83,26 @@ these shaders and stay as they are.
 
 ### M15A · Rules first
 
-- [ ] Replace the whole-shader `plain` flag with the facts above: directive
-  regions, macro definitions and reserved names. Keep the display and the edit
-  graph on one resolver, with the same node IDs.
-- [ ] Add the shared check with all three traps as failing tests first, plus a
-  macro redefined halfway, a conditional `extern`, a function defined in both
-  branches, a macro that assigns, and a continued (`\`) definition.
-- [ ] Ignore `#` inside comments. This alone opens 4 shaders.
-- [ ] Replace `sourceWires` in the LSP with a reason and line per refused
-  connection, so the canvas can explain the cards that stay read-only.
+- [x] Replace the whole-shader `plain` flag with the directive that keeps the
+  shader locked. `directives.rs` holds the regions, macro definitions and
+  reserved names. The display and edit graphs still share one resolver and the
+  same node IDs.
+- [x] Add one check that every planned edit passes through, with tests for the
+  three traps, a macro redefined halfway, a conditional `extern`, a function
+  defined in both branches, a macro that assigns, and a continued (`\`)
+  definition. Text the author types and **Inline Macro**, which compares tokens,
+  are exempt.
+- [x] Ignore `#` inside comments. This opened 4 shaders.
+- [x] Send the line, directive and reason in `sourceWires`, and show them in the
+  inspector. A refused edit also names its directive and line.
 
-Done when shaders without directives give identical patches to today.
+Verified on 2026-12-19 by `directives::tests`,
+`shader_graph_names_the_directive_that_keeps_connections_in_glsl` and
+`SHADER_PREVIEW_DIRECTIVES`. Across the 197 local shaders that were already
+editable, all 6,964 sampled edits and 109,046 refusals are the same as before.
+With the lock removed, the check refused edits for a directive in 3 of the 104
+shaders, all because of macros that contain statements. The 3,835 edits it
+allowed in shaders that LÖVE compiles still compile.
 
 ### M15B · Stage blocks
 

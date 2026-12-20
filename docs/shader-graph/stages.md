@@ -34,7 +34,8 @@ alternate branches and mismatched guards stay available as source blocks.
 Other directives, such as `#define PI 3.14159` or an `#ifdef` inside a
 function, keep both stages, their wires and previews visible. They can change
 what a name means, so the canvas does not rewire such a shader: change its
-connections in GLSL. Number fields and color pickers still work. Shaders with
+connections in GLSL. Select a card to see which line is the reason. A `#` inside
+a comment has no effect. Number fields and color pickers still work. Shaders with
 `#include`, or that redefine a stage or type name, show source blocks instead.
 [Keep one `position()`](workspace.md#shaders-with-several-versions-of-position)
 to preview its values.

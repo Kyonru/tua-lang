@@ -126,7 +126,7 @@ pub(super) fn remove(
     let selected: BTreeSet<_> = ids.iter().collect();
     if graph.incomplete
         || graph.truncated
-        || !graph.plain
+        || graph.lock.is_some()
         || ids.is_empty()
         || ids.len() > 64
         || selected.len() != ids.len()

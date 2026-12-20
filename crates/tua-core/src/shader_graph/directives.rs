@@ -1,0 +1,513 @@
+//! What a shader's directives mean for a source edit. An edit is proven for
+//! every preprocessor configuration by rules instead of by listing them.
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
+
+use tree_sitter::Node;
+
+use super::{macros, parse, ShaderPatch};
+
+/// The directive that keeps a shader's connections in GLSL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lock {
+    /// One-based line.
+    pub line: usize,
+    pub directive: String,
+    pub reason: &'static str,
+}
+
+/// The source with comments blanked out. Byte offsets and lines are unchanged.
+pub(super) fn uncommented(source: &str) -> String {
+    let mut bytes = source.as_bytes().to_vec();
+    let (mut i, mut line, mut block) = (0, false, false);
+    while i < bytes.len() {
+        let pair = |a, b| source.as_bytes()[i..].starts_with(&[a, b]);
+        if matches!(bytes[i], b'\n' | b'\r') {
+            line = false;
+            i += 1;
+        } else if block && pair(b'*', b'/') {
+            bytes[i..i + 2].fill(b' ');
+            block = false;
+            i += 2;
+        } else if !line && !block && (pair(b'/', b'/') || pair(b'/', b'*')) {
+            (line, block) = (pair(b'/', b'/'), pair(b'/', b'*'));
+            bytes[i..i + 2].fill(b' ');
+            i += 2;
+        } else {
+            if line || block {
+                bytes[i] = b' ';
+            }
+            i += 1;
+        }
+    }
+    String::from_utf8(bytes).expect("whole characters are blanked")
+}
+
+/// A conditional block and the branch inside it.
+type Path = Vec<(usize, usize)>;
+
+struct Line {
+    word: String,
+    /// Without comments and continuations.
+    text: String,
+    bytes: Range<usize>,
+    /// The branches after this directive.
+    path: Path,
+    /// The same directive in the source before an edit.
+    id: usize,
+}
+
+struct Directives {
+    code: String,
+    lines: Vec<Line>,
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+}
+
+impl Directives {
+    fn read(source: &str) -> Self {
+        let code = uncommented(source);
+        let mut lines: Vec<Line> = Vec::new();
+        let (mut start, mut continued) = (0, false);
+        for raw in code.split_inclusive('\n') {
+            let bytes = start..start + raw.trim_end_matches(['\r', '\n']).len();
+            start += raw.len();
+            let text = code[bytes.clone()].trim_end();
+            let body = text.strip_suffix('\\').unwrap_or(text).trim();
+            if continued {
+                let last = lines.last_mut().expect("a directive was continued");
+                last.text = format!("{} {body}", last.text);
+                last.bytes.end = bytes.end;
+            } else if text.contains('#') {
+                let rest = body.strip_prefix('#').unwrap_or_default().trim_start();
+                lines.push(Line {
+                    word: macros::name(rest).to_owned(),
+                    text: body.to_owned(),
+                    bytes,
+                    path: Path::new(),
+                    id: lines.len(),
+                });
+            }
+            continued = text.ends_with('\\') && (continued || text.contains('#'));
+        }
+        let mut result = Self { code, lines };
+        result.branch();
+        result
+    }
+
+    fn branch(&mut self) {
+        let mut path = Path::new();
+        for line in &mut self.lines {
+            match line.word.as_str() {
+                "if" | "ifdef" | "ifndef" => path.push((line.id, 0)),
+                "elif" | "else" => {
+                    if let Some(last) = path.last_mut() {
+                        last.1 += 1;
+                    }
+                }
+                "endif" => {
+                    path.pop();
+                }
+                _ => {}
+            }
+            line.path.clone_from(&path);
+        }
+    }
+
+    /// The first directive that can change the meaning of an edit.
+    fn lock(&self, source: &str) -> Option<Lock> {
+        let mut first = None;
+        for line in &self.lines {
+            let reason = match line.word.as_str() {
+                "pragma" if line.text.starts_with("#pragma language ") => continue,
+                "ifdef" if line.stage() => "is not around a single entry function",
+                "endif" => continue,
+                "define" | "undef" => "can change what a name means",
+                "if" | "ifdef" | "ifndef" | "elif" | "else" => "can switch code on and off",
+                _ => "is not a directive Tua can follow",
+            };
+            let lock = Lock {
+                line: self.number(line),
+                directive: source[line.bytes.clone()]
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned(),
+                reason,
+            };
+            // Name a stage block only when nothing else is in the way.
+            if !line.stage() {
+                return Some(lock);
+            }
+            first.get_or_insert(lock);
+        }
+        first.or_else(|| {
+            let line = self.lines.iter().find(|line| line.word == "endif")?;
+            Some(Lock {
+                line: self.number(line),
+                directive: line.text.clone(),
+                reason: "has no matching start",
+            })
+        })
+    }
+
+    fn number(&self, line: &Line) -> usize {
+        self.code[..line.bytes.start].matches('\n').count() + 1
+    }
+
+    fn describe(&self, id: usize) -> String {
+        let line = &self.lines[id];
+        let mut words = line.text.split_whitespace();
+        let (word, name) = (words.next(), words.next().unwrap_or_default());
+        format!(
+            "{} {} on line {}",
+            word.unwrap_or_default(),
+            name.split('(').next().unwrap_or_default(),
+            self.number(line)
+        )
+    }
+
+    /// Number this edited source's directives like the source it came from.
+    /// Only a new stage block may be added.
+    fn align(&mut self, old: &Self) -> bool {
+        let mut next = 0;
+        let added = old.lines.len();
+        for (i, line) in self.lines.iter_mut().enumerate() {
+            if old.lines.get(next).is_some_and(|o| o.text == line.text) {
+                line.id = next;
+                next += 1;
+            } else if line.stage() || line.word == "endif" {
+                line.id = added + i;
+            } else {
+                return false;
+            }
+        }
+        self.branch();
+        next == added
+    }
+
+    fn before(&self, at: usize) -> &[Line] {
+        &self.lines[..self.lines.partition_point(|l| l.bytes.start < at)]
+    }
+
+    fn path(&self, at: usize) -> Path {
+        self.before(at)
+            .last()
+            .map(|l| l.path.clone())
+            .unwrap_or_default()
+    }
+
+    /// Every `#define` and `#undef` of each macro.
+    fn definitions(&self) -> BTreeMap<&str, Vec<&Line>> {
+        let mut found: BTreeMap<&str, Vec<&Line>> = BTreeMap::new();
+        for line in &self.lines {
+            if matches!(line.word.as_str(), "define" | "undef") {
+                let name = line.text[1..].trim_start()[line.word.len()..].trim_start();
+                found.entry(macros::name(name)).or_default().push(line);
+            }
+        }
+        found
+    }
+}
+
+impl Line {
+    fn stage(&self) -> bool {
+        let mut words = self.text.split_whitespace();
+        self.word == "ifdef"
+            && words.next() == Some("#ifdef")
+            && matches!(words.next(), Some("VERTEX" | "PIXEL"))
+            && words.next().is_none()
+    }
+
+    /// Names the macro's replacement reads, besides its own parameters.
+    fn reads(&self) -> BTreeSet<&str> {
+        let rest = self.text[1..].trim_start()[self.word.len()..].trim_start();
+        let rest = &rest[macros::name(rest).len()..];
+        let (parameters, body) = rest
+            .strip_prefix('(')
+            .and_then(|rest| rest.split_once(')'))
+            .unwrap_or(("", rest));
+        words(body)
+            .filter(|word| !words(parameters).any(|p| p == *word))
+            .collect()
+    }
+}
+
+pub(super) fn lock(source: &str) -> Option<Lock> {
+    Directives::read(source).lock(source)
+}
+
+struct Name<'a> {
+    text: &'a str,
+    at: usize,
+    call: bool,
+    field: bool,
+    /// Where a declaration of this name can be read.
+    scope: Option<Range<usize>>,
+}
+
+/// Every name outside the directives themselves, in source order.
+fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>, bool), String> {
+    let tree = parse(source)?;
+    let (mut found, mut stack) = (Vec::new(), vec![tree.root_node()]);
+    while let Some(node) = stack.pop() {
+        let mut cursor = node.walk();
+        let children: Vec<_> = node.named_children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+        let at = node.start_byte();
+        if node.named_child_count() > 0
+            || !node.kind().contains("identifier")
+            || directives.lines.iter().any(|l| l.bytes.contains(&at))
+        {
+            continue;
+        }
+        let Some(parent) = node.parent() else {
+            continue;
+        };
+        let is = |field| parent.child_by_field_name(field) == Some(node);
+        let declared = matches!(
+            parent.kind(),
+            "declarator"
+                | "declaration"
+                | "parameter_declaration"
+                | "function_declarator"
+                | "struct_specifier"
+        ) && (is("name") || is("instance_name"))
+            || parent.kind() == "identifier_list";
+        found.push(Name {
+            text: &source[node.byte_range()],
+            at,
+            call: is("function"),
+            field: parent.kind() == "field_expression" && is("field")
+                || node.kind() == "field_identifier",
+            scope: declared.then(|| scope(node)),
+        });
+    }
+    Ok((found, tree.root_node().has_error()))
+}
+
+fn scope(mut node: Node<'_>) -> Range<usize> {
+    // A function's own name belongs to the block around its definition.
+    let mut outer = node
+        .parent()
+        .is_some_and(|p| p.kind() == "function_declarator");
+    while let Some(parent) = node.parent() {
+        node = parent;
+        match node.kind() {
+            "function_definition" if outer => outer = false,
+            "compound_statement" | "for_statement" | "function_definition" => break,
+            _ => {}
+        }
+    }
+    node.byte_range()
+}
+
+struct Facts<'a> {
+    directives: &'a Directives,
+    names: &'a [Name<'a>],
+    definitions: BTreeMap<&'a str, Vec<&'a Line>>,
+}
+
+/// A name, its branch, and the macro that reads it when it is not written out.
+type Use<'a> = (&'a str, Path, Option<usize>);
+
+impl<'a> Facts<'a> {
+    fn new(directives: &'a Directives, names: &'a [Name<'a>]) -> Self {
+        Self {
+            directives,
+            names,
+            definitions: directives.definitions(),
+        }
+    }
+
+    /// Each macro use, with how many directives have set that macro so far.
+    fn macro_uses(&self) -> BTreeMap<(&'a str, usize), Vec<&'a Name<'a>>> {
+        let mut uses: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for name in self.names {
+            if let Some(set) = self.definitions.get(name.text) {
+                let count = set.iter().filter(|l| l.bytes.start < name.at).count();
+                uses.entry((name.text, count)).or_default().push(name);
+            }
+        }
+        uses
+    }
+
+    /// The names a macro reads, also through other macros, and the definition
+    /// that writes each one.
+    fn reads(&self, name: &str) -> BTreeMap<&'a str, usize> {
+        let (mut found, mut seen) = (BTreeMap::new(), BTreeSet::new());
+        let mut queue = vec![name];
+        while let Some(name) = queue.pop() {
+            for line in self.definitions.get(name).into_iter().flatten() {
+                if line.word != "define" || !seen.insert(line.id) {
+                    continue;
+                }
+                for word in line.reads() {
+                    found.entry(word).or_insert(line.id);
+                    queue.push(word);
+                }
+            }
+        }
+        found
+    }
+
+    fn visible(&self, text: &str, at: usize, path: &Path) -> bool {
+        self.names.iter().any(|d| {
+            d.text == text
+                && d.at < at
+                && d.scope.as_ref().is_some_and(|s| s.contains(&at))
+                && path.starts_with(&self.directives.path(d.at))
+        })
+    }
+
+    /// Uses of a declared name that some configuration leaves undeclared.
+    fn unseen(&self, declared: &BTreeSet<&str>) -> BTreeMap<Use<'a>, Vec<usize>> {
+        let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for name in self.names.iter().filter(|n| n.scope.is_none() && !n.field) {
+            let path = self.directives.path(name.at);
+            let own = (name.text, None);
+            let reads = self.reads(name.text).into_iter();
+            for (text, by) in reads.map(|(t, id)| (t, Some(id))).chain([own]) {
+                if declared.contains(text) && !self.visible(text, name.at, &path) {
+                    let key = (text, path.clone(), by);
+                    found.entry(key).or_default().push(name.at);
+                }
+            }
+        }
+        found
+    }
+
+    /// How often each name that a used macro reads is declared.
+    fn captured(&self) -> BTreeMap<&'a str, (usize, usize)> {
+        let mut found = BTreeMap::new();
+        for name in self.names.iter().filter(|n| n.scope.is_none()) {
+            for (word, id) in self.reads(name.text) {
+                found.entry(word).or_insert_with(|| {
+                    let declared = |n: &&Name<'_>| n.text == word && n.scope.is_some();
+                    (self.names.iter().filter(declared).count(), id)
+                });
+            }
+        }
+        found
+    }
+}
+
+/// Refuse an edit that means something else in any preprocessor configuration.
+pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
+    let old = Directives::read(source);
+    if old.lock(source).is_none() {
+        return Ok(());
+    }
+    let mut edited = source.to_owned();
+    edited.replace_range(patch.bytes.clone(), &patch.new_text);
+    let mut new = Directives::read(&edited);
+    if !new.align(&old) {
+        return Err("This edit would change a directive. Change it in GLSL.".into());
+    }
+    let (before, broken) = names(&old, source)?;
+    let (after, error) = names(&new, &edited)?;
+    if broken || error {
+        return Err("This connection requires a source edit.".into());
+    }
+    let (was, now) = (Facts::new(&old, &before), Facts::new(&new, &after));
+
+    let assigns = macros::mutating(&old.code);
+    for name in was.names.iter().chain(now.names) {
+        let Some(set) = was.definitions.get(name.text) else {
+            continue;
+        };
+        if let Some(line) = set
+            .iter()
+            .find(|l| assigns.contains(name.text) || l.text.contains(';'))
+        {
+            return Err(format!(
+                "{} contains a statement, so values can change where the graph cannot see it. Edit this shader in GLSL.",
+                old.describe(line.id)
+            ));
+        }
+    }
+
+    let known = macros::constants(&old.code);
+    let (macros_were, macros_are) = (was.macro_uses(), now.macro_uses());
+    for (key, uses) in &macros_are {
+        if uses.len() <= macros_were.get(key).map_or(0, Vec::len) {
+            continue;
+        }
+        let set = &was.definitions[key.0];
+        let text = old.describe(set[0].id);
+        if set.len() > 1 {
+            return Err(format!(
+                "{} is not its only definition, so it can have another value here. Edit this in GLSL.",
+                text
+            ));
+        }
+        if !known.contains_key(key.0) || uses.iter().any(|n| n.call || n.scope.is_some()) {
+            return Err(format!(
+                "{text} replaces that name, so this edit would not do what the card shows. Edit this in GLSL."
+            ));
+        }
+        let enclosing = old.path(set[0].bytes.start);
+        if key.1 == 0 || uses.iter().any(|n| !new.path(n.at).starts_with(&enclosing)) {
+            return Err(format!(
+                "{text} does not always apply here. Edit this in GLSL."
+            ));
+        }
+    }
+
+    let (read_before, read_after) = (was.captured(), now.captured());
+    for (name, (count, id)) in &read_after {
+        if read_before.get(name).is_some_and(|(old, _)| old != count) {
+            return Err(format!(
+                "{} uses {name}, so its declaration cannot change here. Edit it in GLSL.",
+                old.describe(*id)
+            ));
+        }
+    }
+
+    let declared: BTreeSet<_> = before
+        .iter()
+        .chain(&after)
+        .filter(|n| n.scope.is_some())
+        .map(|n| n.text)
+        .collect();
+    let unseen = was.unseen(&declared);
+    for ((name, path, by), uses) in now.unseen(&declared) {
+        let key = (name, path.clone(), by);
+        if uses.len() <= unseen.get(&key).map_or(0, Vec::len) {
+            continue;
+        }
+        if let Some(id) = by {
+            return Err(format!(
+                "{} uses {name}, which is not declared here. Edit this in GLSL.",
+                old.describe(id)
+            ));
+        }
+        // Name the block that hides the declaration.
+        let block = after
+            .iter()
+            .filter(|n| n.text == name && n.scope.is_some())
+            .find_map(|n| {
+                let at = new.path(n.at);
+                let same = at.iter().zip(&path).take_while(|(a, b)| a == b).count();
+                at.get(same).map(|(id, _)| *id)
+            })
+            .filter(|id| *id < old.lines.len());
+        return Err(match block {
+            Some(id) => format!(
+                "{name} is declared inside {}, so it does not exist here in every version of this shader.",
+                old.describe(id)
+            ),
+            None => format!("{name} would be used without its declaration."),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

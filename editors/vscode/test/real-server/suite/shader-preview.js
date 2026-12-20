@@ -1268,7 +1268,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       assert(await has(".react-flow__edge"), "wires are drawn");
       assert(!await has(".react-flow__handle.target.connectable"), "inputs accept no canvas connection");
       await click("#inspect-tab");
-      assert.match(await run('return document.querySelector(".inspect-source-wires").textContent'), /connections in GLSL/);
+      assert.match(await run('return document.querySelector(".inspect-source-wires").textContent'), /connections in GLSL\. Line 1, #define PI 3\.14159, can change what a name means/);
       await click("#preview-tab");
       assert(await run('return document.querySelector(".preview-hidden").hidden'), "nothing is hidden");
       // A second position() cannot be read. Pixel previews stay, with a reason.

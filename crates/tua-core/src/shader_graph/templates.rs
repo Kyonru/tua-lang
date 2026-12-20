@@ -193,7 +193,7 @@ fn template(
     };
     let graph = ShaderGraph {
         stages: Vec::new(),
-        plain: true,
+        lock: None,
         nodes: vec![],
         incomplete: false,
         truncated: false,

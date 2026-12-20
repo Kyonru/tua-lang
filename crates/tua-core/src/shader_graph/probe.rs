@@ -772,10 +772,10 @@ fn instrument(
             .flat_map(|&list| children[list].iter().copied())
             .find(|&s| nodes[s].bytes.start == start)
     };
-    let mutating = if graph.plain {
+    let mutating = if graph.lock.is_none() {
         BTreeSet::new()
     } else {
-        super::macros::mutating(source)
+        super::macros::mutating(&super::directives::uncommented(source))
     };
     let has_side_effects = |root: usize| {
         let range = nodes[root].bytes.clone();

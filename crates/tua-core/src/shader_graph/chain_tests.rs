@@ -15,7 +15,7 @@ mod spatial;
 const PIXEL:&str="vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {\r\n    return Texel(t, /* keep */ uv) * c;\r\n}";
 const VERTEX: &str = "vec4 position(mat4 m, vec4 p) {return m * p;}";
 
-fn apply(source: &str, operand: &str, request: Value) -> Result<String, &'static str> {
+fn apply(source: &str, operand: &str, request: Value) -> Result<String, String> {
     let graph = shader_graph(source, None)?;
     let target = graph
         .nodes
@@ -37,7 +37,7 @@ fn single(op: &str, output: &str) -> Value {
     json!({"root":{"from":"draft-a","output":output},"nodes":[{"id":"draft-a","operation":op}]})
 }
 
-fn insert(source: &str, operand: &str, op: &str) -> Result<String, &'static str> {
+fn insert(source: &str, operand: &str, op: &str) -> Result<String, String> {
     let graph = shader_graph(source, None)?;
     let target = graph
         .nodes
@@ -667,7 +667,7 @@ fn preview_stops_at_the_selected_output_and_leaves_drafts_uncommitted() {
     );
 }
 
-fn move_wire(source: &str, op: &str, input: &str) -> Result<String, &'static str> {
+fn move_wire(source: &str, op: &str, input: &str) -> Result<String, String> {
     let graph = shader_graph(source, None)?;
     let find = |text: &str| {
         graph
@@ -955,7 +955,7 @@ fn named_draft_and_scoped_rename_preserve_all_component_reads_and_comments() {
     let changed = apply(src, "uv", req.clone()).unwrap();
     assert!(changed.contains("vec2 p = (uv - vec2(0.5, 0.39));"));
     assert!(changed.contains("Texel(image, vec2(p.x, p.y))"));
-    let rename = |src: &str, name: &str| {
+    let rename = |src: &str, name: &str| -> Result<_, String> {
         let graph = shader_graph(src, None)?;
         let init = graph
             .nodes
@@ -965,7 +965,7 @@ fn named_draft_and_scoped_rename_preserve_all_component_reads_and_comments() {
         let patch = shader_graph_edit(src, &init.id, GraphAction::RenameResult(name), None)?;
         let mut result = src.to_owned();
         result.replace_range(patch.bytes, &patch.new_text);
-        Ok::<_, &'static str>(result)
+        Ok(result)
     };
     let annotated = changed.replace("return", "/* p.y */ return");
     assert_eq!(

@@ -1038,6 +1038,36 @@ fn shader_graph_stage_wire_actions_return_previews_and_readable_refusals() {
 // M14A contract: a probe is a read-only view of the current version that
 // paints any previewable value through one LÖVE-wrapped GLES program.
 #[test]
+fn shader_graph_names_the_directive_that_keeps_connections_in_glsl() {
+    let temp = TempProject::new("shader-graph-lock");
+    temp.write("tua.toml", shader_project_config());
+    let body = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 px) { return vec4(uv, 0.5, 1.0); }\n";
+    let snapshot = |source: String| {
+        let uri = temp.uri_for("locked.glsl");
+        temp.write("locked.glsl", &source);
+        let output = run_shader_chunks(
+            vec![(
+                Duration::ZERO,
+                vec![
+                    initialize_with_root(1, temp.uri()),
+                    did_open(&uri, &source),
+                    json!({"jsonrpc": "2.0", "id": 2, "method": "tua/shaderGraph",
+                        "params": {"textDocument": {"uri": uri}, "documentVersion": 1}}),
+                ],
+            )],
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let reply = output.iter().find(|m| m["id"] == json!(2)).unwrap();
+        reply["result"]["sourceWires"].clone()
+    };
+    assert_eq!(
+        snapshot(format!("// see #7\n#define PI 3.14 // pi\n{body}")),
+        json!({"line": 2, "directive": "#define PI 3.14 // pi", "reason": "can change what a name means"})
+    );
+    assert_eq!(snapshot(format!("/* see #7 */\n{body}")), Value::Null);
+}
+
+#[test]
 fn shader_graph_probe_returns_love_wrapped_units_with_selectors_by_node_id() {
     let temp = TempProject::new("shader-graph-probe");
     temp.write("tua.toml", shader_project_config());

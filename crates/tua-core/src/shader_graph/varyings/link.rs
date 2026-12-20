@@ -66,7 +66,7 @@ pub fn stage_link(source: &str, graph: &ShaderGraph) -> Option<StageLink> {
 }
 
 pub(super) fn analyze(source: &str, graph: &ShaderGraph) -> Result<StageLink, &'static str> {
-    if !graph.plain {
+    if graph.lock.is_some() {
         return Err(CONFIG);
     }
     if graph.incomplete || graph.truncated {
@@ -300,7 +300,7 @@ pub fn pass_varying(
 }
 
 fn guarded_pixel_only(source: &str, graph: &ShaderGraph) -> Option<usize> {
-    if graph.incomplete || graph.truncated || !graph.plain {
+    if graph.incomplete || graph.truncated || graph.lock.is_some() {
         return None;
     }
     let has_position = graph.nodes.iter().any(|n| {
@@ -429,7 +429,7 @@ mod tests {
         use crate::shader_graph::{shader_graph_edit, GraphAction};
         let src = SAMPLE.replace('\n', "\r\n");
         let graph = shader_graph(&src, None).unwrap();
-        assert!(graph.plain && graph.stages.len() == 2);
+        assert!(graph.lock.is_none() && graph.stages.len() == 2);
         for (variable, stage) in [("gradient", "vertex"), ("band", "pixel")] {
             let init = graph
                 .nodes
@@ -471,7 +471,7 @@ mod tests {
             format!("#define EXTRA 1\n{SAMPLE}"),
         ] {
             let g = crate::shader_graph::edit_graph(&src, None).unwrap();
-            assert!(!g.plain && g.stages.is_empty());
+            assert!(g.lock.is_some() && g.stages.is_empty());
             assert!(g.nodes.iter().all(|n| n.socket.is_none()));
             assert!(g
                 .nodes
@@ -658,6 +658,6 @@ mod tests {
         gout.replace_range(gp.bytes, &gp.new_text);
         assert!(gout.starts_with("#ifdef VERTEX\r\nvec4 position(mat4 transform, vec4 pos)\r\n"));
         assert!(gout.contains("#endif\r\n\r\n#ifdef PIXEL\r\n"));
-        assert!(shader_graph(&gout, None).unwrap().plain);
+        assert!(shader_graph(&gout, None).unwrap().lock.is_none());
     }
 }

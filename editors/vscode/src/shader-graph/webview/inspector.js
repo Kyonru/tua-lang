@@ -523,7 +523,12 @@ function wiring(entry, actions) {
   return group;
 }
 
-const SOURCE_WIRES = "Change this shader's connections in GLSL. It uses directives such as #define or #if, which can change what a name means. Numbers and previews still work here.";
+// Names the directive that keeps the connections in GLSL.
+function sourceWires({ line, directive, reason }) {
+  const shown = directive.length > 60 ? directive.slice(0, 59) + "…" : directive;
+  return "Change this shader's connections in GLSL. Line " + line + ", " + shown + ", " + reason
+    + ". Numbers and previews still work here.";
+}
 
 function drawInspector(entry, controls, draft, pending, actions) {
   const body = document.getElementById("inspector-body");
@@ -628,11 +633,11 @@ function drawInspector(entry, controls, draft, pending, actions) {
     const ports = connections(entry, actions);
     if (ports) items.push(ports);
   } else if (canRead) {
-    items.push(make("p", SOURCE_WIRES, "inspect-source-wires"));
+    items.push(make("p", sourceWires(controls.sourceWires), "inspect-source-wires"));
   }
   appendWiring();
   if (!pending && controls.canSaveLayout && node.key) items.push(layoutSection(node, controls, actions.send));
   mount();
 }
 
-module.exports = { drawInspector, make, SOURCE_WIRES };
+module.exports = { drawInspector, make, sourceWires };

@@ -1,7 +1,7 @@
 use super::*;
 use crate::shader_graph::templates;
 
-fn wrap(source: &str, key: &str, target: &str) -> Result<String, &'static str> {
+fn wrap(source: &str, key: &str, target: &str) -> Result<String, String> {
     let graph = shader_graph(source, None)?;
     let n = graph
         .nodes

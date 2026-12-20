@@ -14,7 +14,9 @@ use crate::{
 mod catalog;
 mod chain;
 mod controls;
+mod directives;
 pub use controls::{controls, ParameterEdit};
+pub use directives::Lock;
 mod emit;
 mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
@@ -81,10 +83,9 @@ const MAX_DEPTH: usize = 128;
 pub struct ShaderGraph {
     /// Verified `#ifdef VERTEX` and `#ifdef PIXEL` blocks, by node index.
     pub(super) stages: Vec<usize>,
-    /// No directives besides stage guards and `#pragma language`. Other
-    /// directives can change what a name means, so `edit_graph` leaves their
-    /// connections unresolved and rewiring needs a source edit.
-    pub plain: bool,
+    /// The directive that keeps connections in GLSL, besides stage guards and
+    /// `#pragma language`. `edit_graph` leaves these connections unresolved.
+    pub lock: Option<Lock>,
     pub nodes: Vec<GraphNode>,
     pub incomplete: bool,
     pub truncated: bool,
@@ -223,7 +224,7 @@ fn resolve(
     let tree = parse(source)?;
     let mut graph = ShaderGraph {
         stages: Vec::new(),
-        plain: false,
+        lock: None,
         nodes: Vec::new(),
         incomplete: tree.root_node().has_error(),
         truncated: false,
@@ -231,7 +232,8 @@ fn resolve(
     let includes = project
         .filter(|_| macros::has_includes(source))
         .and_then(|project| project.expand(source).ok());
-    let definitions = macros::authored_definitions(includes.as_deref().unwrap_or(source));
+    let code = directives::uncommented(includes.as_deref().unwrap_or(source));
+    let definitions = macros::authored_definitions(&code);
     let mut cursor = tree.root_node().walk();
     for (index, child) in tree.root_node().named_children(&mut cursor).enumerate() {
         project_node(
@@ -245,8 +247,11 @@ fn resolve(
         );
     }
     let guarded = wires::stage_guards(source, &graph);
-    graph.plain = guarded || wires::simple_directives(source);
-    let readable = graph.plain || show && macros::readable(source);
+    if !guarded {
+        graph.lock = directives::lock(source);
+    }
+    let readable =
+        graph.lock.is_none() || show && macros::readable(&directives::uncommented(source));
     if guarded || show && readable {
         graph.stages = wires::stages(source, &graph);
     }
@@ -394,43 +399,67 @@ pub fn shader_graph_edit(
     id: &str,
     action: GraphAction<'_>,
     project: Option<&ShaderGraphProject<'_>>,
-) -> Result<ShaderPatch, &'static str> {
+) -> Result<ShaderPatch, String> {
     if let GraphAction::StartFragment = action {
         if !source.trim().is_empty() {
-            return Err("Start a fragment only in an empty shader.");
+            return Err("Start a fragment only in an empty shader.".into());
         }
         let fragment = "vec4 effect(vec4 tint, Image image, vec2 uv, vec2 screen)\n{\n    return Texel(image, uv) * tint;\n}\n";
         return shader_graph_edit(source, id, GraphAction::Preset(fragment), project);
     }
     if let GraphAction::Clear = action {
-        return wires::checked_patch(source, 0..source.len(), String::new());
+        return Ok(wires::checked_patch(
+            source,
+            0..source.len(),
+            String::new(),
+        )?);
     }
     // A template can initialize an empty document. It has no target node.
     if let GraphAction::Preset(text) = action {
         if text.trim().is_empty() || text.len() > MAX_BYTES || text.contains('\r') {
-            return Err("Expected a nonempty LF shader template.");
+            return Err("Expected a nonempty LF shader template.".into());
         }
         let new_text = if source.contains("\r\n") {
             text.replace('\n', "\r\n")
         } else {
             text.to_owned()
         };
-        return wires::checked_patch(source, 0..source.len(), new_text);
+        return Ok(wires::checked_patch(source, 0..source.len(), new_text)?);
     }
     if let GraphAction::Template { mode, key } = action {
-        return templates::edit(source, id, mode, key, project);
+        return Ok(templates::edit(source, id, mode, key, project)?);
     }
+    // Text the author wrote, and expansions compared token by token.
+    let authored = match &action {
+        GraphAction::Replace(_) | GraphAction::InlineMacro => true,
+        GraphAction::Parameter(edit) => edit.kind == "set",
+        _ => false,
+    };
     let graph = edit_graph(source, project)?;
+    let patch = plan_edit(source, &graph, id, action, project)?;
+    if !authored {
+        directives::verify(source, &patch)?;
+    }
+    Ok(patch)
+}
+
+fn plan_edit(
+    source: &str,
+    graph: &ShaderGraph,
+    id: &str,
+    action: GraphAction<'_>,
+    project: Option<&ShaderGraphProject<'_>>,
+) -> Result<ShaderPatch, &'static str> {
     if let GraphAction::Subgraph(edit) = action {
-        return subgraph::edit(source, &graph, id, edit);
+        return subgraph::edit(source, graph, id, edit);
     }
     if let GraphAction::Parameter(edit) = action {
-        let mut patch = controls::edit(source, &graph, id, edit)?;
+        let mut patch = controls::edit(source, graph, id, edit)?;
         patch.preserve_slots = matches!(edit.kind.as_str(), "set" | "rename");
         return Ok(patch);
     }
     if let GraphAction::Remove(ids) = action {
-        return removal::remove(source, &graph, ids, false);
+        return removal::remove(source, graph, ids, false);
     }
     let node = graph
         .nodes
@@ -439,15 +468,15 @@ pub fn shader_graph_edit(
         .ok_or("The selected shader node has changed.")?;
     let new_text = match action {
         GraphAction::PresetImage { key, port, from } => {
-            return templates::instance(source, &graph, id, key, Some((port, from)))
+            return templates::instance(source, graph, id, key, Some((port, from)))
         }
         GraphAction::RenameResult(name) => {
-            let mut patch = controls::rename_result(source, &graph, node, name)?;
+            let mut patch = controls::rename_result(source, graph, node, name)?;
             patch.preserve_slots = true;
             return Ok(patch);
         }
-        GraphAction::Chain(chain) => return chain::connect(source, &graph, node, chain),
-        GraphAction::Disconnect => return removal::remove(source, &graph, &[id.to_owned()], true),
+        GraphAction::Chain(chain) => return chain::connect(source, graph, node, chain),
+        GraphAction::Disconnect => return removal::remove(source, graph, &[id.to_owned()], true),
         GraphAction::Subgraph(_) | GraphAction::Remove(_) | GraphAction::Parameter(_) => {
             unreachable!()
         }
@@ -458,7 +487,7 @@ pub fn shader_graph_edit(
             unreachable!("handled before node lookup")
         }
         GraphAction::ConnectDraft { operation, value } => {
-            return palette::connect_draft(source, &graph, node, operation, value);
+            return palette::connect_draft(source, graph, node, operation, value);
         }
         GraphAction::InlineMacro if node.macro_invocation && !graph.incomplete => {
             macros::inline(source, node.bytes.clone(), project)?
@@ -483,16 +512,16 @@ pub fn shader_graph_edit(
             return Err("Edit the enclosing source block for this expression.")
         }
         GraphAction::Sample { helper, arguments } => {
-            return palette::sample(source, &graph, node, helper, arguments)
+            return palette::sample(source, graph, node, helper, arguments)
         }
-        GraphAction::Insert(item) => return palette::insert(source, &graph, node, item),
-        GraphAction::InsertWire(item) => return chain::insert_on_wire(source, &graph, node, item),
-        GraphAction::SwapInputs => return rewire::swap(source, &graph, node),
-        GraphAction::ReplaceOperation(to) => return rewire::replace(source, &graph, node, to),
-        GraphAction::MoveWire(from) => return chain::move_on_wire(source, &graph, node, from),
-        GraphAction::Extract(name) => return palette::extract(source, &graph, node, name),
-        GraphAction::Link(from) => return wires::link(source, &graph, node, from),
-        GraphAction::Unlink => return wires::unlink(source, &graph, node),
+        GraphAction::Insert(item) => return palette::insert(source, graph, node, item),
+        GraphAction::InsertWire(item) => return chain::insert_on_wire(source, graph, node, item),
+        GraphAction::SwapInputs => return rewire::swap(source, graph, node),
+        GraphAction::ReplaceOperation(to) => return rewire::replace(source, graph, node, to),
+        GraphAction::MoveWire(from) => return chain::move_on_wire(source, graph, node, from),
+        GraphAction::Extract(name) => return palette::extract(source, graph, node, name),
+        GraphAction::Link(from) => return wires::link(source, graph, node, from),
+        GraphAction::Unlink => return wires::unlink(source, graph, node),
         GraphAction::Reconnect(from) => {
             let from = graph
                 .nodes
@@ -587,7 +616,7 @@ mod tests {
         source: &str,
         id: &str,
         action: GraphAction<'_>,
-    ) -> Result<ShaderPatch, &'static str> {
+    ) -> Result<ShaderPatch, String> {
         super::shader_graph_edit(source, id, action, None)
     }
 
@@ -637,7 +666,7 @@ mod tests {
     #[test]
     fn other_directives_keep_stages_and_types_readable() {
         let graph = shader_graph(TUNED).unwrap();
-        assert!(!graph.plain && graph.stages.len() == 2);
+        assert!(graph.lock.is_some() && graph.stages.len() == 2);
         let names: Vec<_> = graph
             .nodes
             .iter()

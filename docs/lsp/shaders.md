@@ -110,6 +110,11 @@ and retains its remaining settings and links.
 For standard LÖVE stage guards, typed functions and sockets keep their
 original syntax indices, including the enclosing preprocessor nodes.
 
+`sourceWires` is `null` when the canvas can edit connections. Otherwise it
+names the first directive that prevents this: its one-based `line`, the
+`directive` text and a `reason`. An edit that a directive makes unsafe is
+refused with a message that names the directive and its line.
+
 The snapshot's `varyings` list groups names and candidate types with
 `declarations`, vertex `writes`, pixel `reads` and `unresolved` references.
 Each entry in those arrays indexes `nodes` in this snapshot only. `engine`

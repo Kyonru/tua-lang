@@ -196,7 +196,7 @@ mod tests {
     use crate::shader_graph::shader_graph;
     use crate::shader_graph::{shader_graph_edit, GraphAction};
 
-    fn edit(source: &str, text: &str, action: GraphAction<'_>) -> Result<String, &'static str> {
+    fn edit(source: &str, text: &str, action: GraphAction<'_>) -> Result<String, String> {
         let graph = shader_graph(source, None).unwrap();
         let node = graph
             .nodes

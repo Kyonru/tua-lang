@@ -93,14 +93,16 @@ pub fn transfer_consumers(
             .iter()
             .zip(&next.nodes)
             .all(|(a, b)| a.kind == b.kind && a.id == b.id);
-    Ok(ShaderPatch {
+    let patch = ShaderPatch {
         bytes,
         new_text,
         preserve_slots,
         mapped_nodes: vec![],
         draft_ranges: vec![],
         extracted_ranges: vec![],
-    })
+    };
+    super::directives::verify(source, &patch)?;
+    Ok(patch)
 }
 
 #[cfg(test)]

@@ -65,9 +65,7 @@ pub(super) fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize
 }
 
 pub(super) fn simple_directives(source: &str) -> bool {
-    !source
-        .lines()
-        .any(|line| line.contains('#') && !line.trim_start().starts_with("#pragma language "))
+    super::directives::lock(source).is_none()
 }
 
 // Recognize only top-level, positive stage guards around one matching
@@ -422,7 +420,7 @@ pub(super) fn unlink(
 mod tests {
     use crate::shader_graph::{shader_graph, shader_graph_edit, GraphAction};
 
-    fn link(source: &str, a: &str, b: &str) -> Result<String, &'static str> {
+    fn link(source: &str, a: &str, b: &str) -> Result<String, String> {
         let graph = shader_graph(source, None)?;
         let find = |text: &str| {
             graph
