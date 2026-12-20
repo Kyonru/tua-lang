@@ -6,6 +6,8 @@
 // zeros most shaders draw a single color. Nothing here writes GLSL or talks to
 // a running game.
 
+const { cleanMotion, motionValue, motionLua, MOTIONS } = require("../../motions");
+
 const WIDTHS = { float: 1, int: 1, bool: 1, vec2: 2, vec3: 3, vec4: 4 };
 
 // Whether a value has the shape LÖVE accepts for this uniform type.
@@ -65,7 +67,11 @@ function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen:
     let value;
     let origin;
     let screen;
-    if (own !== undefined && fits(input.type, own)) {
+    const motion = input.type === "float" || input.type === "int" ? cleanMotion(own) : undefined;
+    if (motion) {
+      value = motionValue(motion, 0, input.type);
+      origin = { kind: "set", text: MOTIONS[motion.motion] };
+    } else if (own !== undefined && fits(input.type, own)) {
       value = own;
       origin = { kind: "set", text: "Test set" };
     } else if (literal) {
@@ -83,7 +89,7 @@ function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen:
       screen = screenSide(input);
       origin = { kind: "sample", text: "Sample · LÖVE reads 0 until sent" };
     }
-    result.push({ ...input, value, origin, color, swatch: input.type === "vec3" || input.type === "vec4", screen });
+    result.push({ ...input, value, origin, color, motion, swatch: input.type === "vec3" || input.type === "vec4", screen });
   }
   return result;
 }
@@ -104,7 +110,7 @@ function luaValue(value) {
 function luaCalls(resolved, variable = "shader", images = []) {
   const send = (name, value) => variable + ":send(" + JSON.stringify(name) + ", " + value + ")";
   return [
-    ...resolved.map(input => send(input.name, luaValue(input.value))),
+    ...resolved.map(input => send(input.name, input.motion ? motionLua(input.motion, input.type, number) : luaValue(input.value))),
     ...images.filter(input => input.path).map(input => send(input.name, "love.graphics.newImage(" + JSON.stringify(input.path) + ")")),
   ].join("\n");
 }

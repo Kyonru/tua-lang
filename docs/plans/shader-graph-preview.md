@@ -864,6 +864,9 @@ independent and can follow M14C.
   recomputed per pixel" side by side with the vertex value.
 - **Faster tuning.** Live literals (M14F) also apply to Controls fields and
   inline card fields, so every numeric edit has immediate visual feedback.
+- **Moving inputs.** Done on 2026-12-20 for `float` and `int` inputs: time, sine,
+  there and back, loop and on and off, with the `Tween.easing` curves. Still
+  open: curves drawn by hand, and moving one part of a vector.
 - **Game hand-off.** **Copy as Lua** test sets and seeding sets from
   `shader:send` sites connect the graph to game code without a live session.
   Godot's **Copy/Paste Parameters** is the model.

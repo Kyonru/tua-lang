@@ -1,5 +1,7 @@
 "use strict";
 
+const { cleanMotion } = require("./motions");
+
 // Layout-only preview state in the optional .tuashader file. It never affects
 // GLSL or packages.
 
@@ -12,12 +14,13 @@ function cleanPreviews(previews) {
   return entries.length ? { previews: Object.fromEntries(entries) } : {};
 }
 
-// A runtime input value: a number, a boolean, up to four numbers, or an
-// { image } path for an Image input.
+// A runtime input value: a number, a boolean, up to four numbers, an
+// { image } path for an Image input, or a { motion } for a moving number.
 function cleanValue(value) {
   if (typeof value === "boolean") return value;
   // A project image for an Image input, by path under the source folder.
   if (value && typeof value === "object" && !Array.isArray(value)) {
+    if (value.motion !== undefined) return cleanMotion(value);
     const image = value.image;
     return typeof image === "string" && image.length <= 512 && !/[\x00-\x1f]|(^|\/)\.\.(\/|$)|^\//u.test(image)
       ? { image } : undefined;

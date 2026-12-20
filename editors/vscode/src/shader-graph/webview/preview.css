@@ -50,8 +50,14 @@
 .preview-row > span { color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-row > :not(span) { min-width: 0; }
 .preview-row:has(> button) { grid-template-columns: 96px auto minmax(0, 1fr); }
-.preview-fields { display: flex; flex-wrap: wrap; gap: 4px; }
+.preview-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; }
 .preview-fields input[type="number"] { flex: 1 1 28px; width: 0; min-width: 0; }
+.preview-fields > select { flex: 1 1 64px; min-width: 0; }
+.preview-motion-field { display: grid; flex: 1 1 48px; min-width: 0; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.preview-motion-field input[type="number"] { width: 100%; }
+.preview-motion { flex: 1 1 100%; box-sizing: border-box; width: 100%; max-width: 320px; aspect-ratio: 200 / 44; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+.preview-motion polyline { stroke: var(--vscode-descriptionForeground); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.preview-motion circle { fill: var(--vscode-textLink-foreground); }
 @media (forced-colors: active) {
   .preview-canvas { border-color: CanvasText; }
 }

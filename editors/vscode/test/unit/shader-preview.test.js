@@ -398,3 +398,41 @@ test("an unfinished or out-of-range number has no live value", () => {
   assert.equal(liveNumber("0.5 + x"), undefined);
   assert.equal(liveNumber("1.5", { min: 0, max: 1, step: 0.01 }), undefined);
 });
+
+test("a motion starts at From, reaches To and keeps its settings valid", () => {
+  const { CURVES, cleanMotion, motionValue, newMotion } = require("../../src/shader-graph/motions");
+  const move = (motion, extra) => ({ motion, from: 2, to: 6, seconds: 4, curve: "linear", ...extra });
+  const at = (item, times, type) => times.map(time => Math.round(motionValue(item, time, type) * 1e6) / 1e6);
+  assert.deepEqual(at({ motion: "time" }, [0, 1.5]), [0, 1.5]);
+  assert.deepEqual(at(move("sine"), [0, 1, 2, 4]), [2, 4, 6, 2]);
+  assert.deepEqual(at(move("bounce"), [0, 1, 2, 3, 4]), [2, 4, 6, 4, 2]);
+  assert.deepEqual(at(move("loop"), [0, 1, 3, 4]), [2, 3, 5, 2]);
+  assert.deepEqual(at(move("pulse"), [0, 1.9, 2, 3.9, 4]), [2, 2, 6, 6, 2]);
+  assert.deepEqual(at(move("loop"), [0.4, 0.5], "int"), [2, 3], "an int input rounds");
+  // Tween.easing.quadin(0.5), quadout(0.5), backinout(0.25) and elasticout(0.5).
+  assert.deepEqual(["quadin", "quadout", "backinout", "elasticout"].map(name => Math.round(CURVES[name](0.5 - (name === "backinout") * 0.25) * 1e3) / 1e3),
+    [0.25, 0.75, -0.044, 1.016]);
+  for (const [name, curve] of Object.entries(CURVES)) assert(Math.abs(curve(1) - 1) < 1e-3, name + " ends at 1");
+  assert.deepEqual(cleanMotion({ ...move("loop"), seconds: 0, curve: "toString", extra: 1 }), { motion: "loop", from: 2, to: 6, seconds: 0.05, curve: "linear" });
+  assert.equal(cleanMotion({ motion: "constructor" }), undefined);
+  assert.equal(cleanMotion(move("sine", { from: NaN })), undefined);
+  assert.equal(cleanMotion(3), undefined);
+  assert.deepEqual(newMotion("sine", 12), { motion: "sine", from: 0, to: 12, seconds: 2, fixed: 12 });
+});
+
+test("a moving input belongs to a number, is saved, and copies as Lua", () => {
+  const { resolveInputs } = require("../../src/shader-graph/webview/preview/test-sets");
+  const { motionLua } = require("../../src/shader-graph/motions");
+  const sine = { motion: "sine", from: 0, to: 1, seconds: 2 };
+  const values = { amount: sine, center: sine };
+  const [amount, center] = resolveInputs([{ name: "amount", type: "float" }, { name: "center", type: "vec2" }], { values }, []);
+  assert.deepEqual([amount.value, amount.origin.text, amount.motion], [0, "Sine wave", sine]);
+  assert.equal(center.motion, undefined);
+  assert.deepEqual(cleanTestSets({ sets: [{ name: "A", values: { ...values, bad: { motion: "fly" } } }] }).testSets.sets[0].values, values);
+  assert.equal(luaCalls([amount]), 'shader:send("amount", (0.5 - 0.5 * math.cos(love.timer.getTime() / 2 * 2 * math.pi)))');
+  const lua = (item, type) => motionLua(item, type, String);
+  assert.equal(lua({ motion: "time" }), "love.timer.getTime()");
+  assert.equal(lua({ motion: "pulse", from: 0, to: 1, seconds: 2 }), "love.timer.getTime() / 2 % 1 < 0.5 and 0 or 1");
+  assert.equal(lua({ motion: "loop", from: 1, to: 4, seconds: 2, curve: "quadout" }, "int"),
+    "math.floor(1 + 3 * Tween.easing.quadout(love.timer.getTime() / 2 % 1) + 0.5)");
+});

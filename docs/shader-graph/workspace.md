@@ -169,7 +169,7 @@ while selecting others. **Show card** jumps back to the previewed card.
 | --- | --- |
 | **Scene** | Sprite shape or **Custom asset…**, size, quad, mesh, background, tint (`love.graphics.setColor`), blend mode, filter, wrap, screen or Canvas target. Choose transparent to view Canvas pixels. |
 | **Display** | Isolate one channel as gray, **Signed** maps −1…1 to 0…1, **Range check** colors above 1 orange and below 0 blue, **Zoom** magnifies pixels 2× or 4×. |
-| **Time** | Play, pause, speed and elapsed seconds for the `time` uniform. |
+| **Time** | Play, pause, speed and elapsed seconds for the `time` uniform and [moving inputs](#make-a-number-move). |
 | **Defines** | Enable macros tested by `#ifdef`. Cards in a block that is off are dashed and dimmed. Previews always define `TUA_PREVIEW`; use it for a preview-only stand-in for game data. |
 | **Updates** | Enable or disable **Live update**. When disabled, results are marked out of date until **Refresh now**. |
 
@@ -261,6 +261,38 @@ different from the running game. Choose **Reset to zero** to see what LÖVE
 draws before any `shader:send`. An unsent Image is white, as in LÖVE.
 Every `vec3` and `vec4` input has a color swatch beside its numbers. Alpha
 stays a number.
+
+#### Make a number move
+
+Each `float` and `int` input has a menu beside its number. Choose how the value
+moves, and the preview starts playing:
+
+| Motion | What it does | Use it for |
+| --- | --- | --- |
+| Fixed | Keeps one number | Comparing settings |
+| Time | Counts seconds | Inputs such as `time` or `clock` |
+| Sine wave | Swings smoothly from **From** to **To** and back | Pulsing glow, breathing |
+| There and back | Follows a curve to **To**, then returns | Hover and bounce effects |
+| Loop | Follows a curve to **To**, then starts again | Dissolves, wipes, scans |
+| On and off | Switches between **From** and **To** | Blinking, hit flashes |
+
+**Seconds** is the length of one full cycle. The graph shows one cycle, with a dot
+at the current value. There and back and Loop also let you pick a curve. The
+curves are the same as [`Tween.easing`](../tweening.md#chain-settings).
+
+**Play**, **Speed** and **Seconds** under **Time** control every moving input.
+Pause and type a second to look at one moment. **Copy as Lua** writes the same
+motion for your game:
+
+```lua
+shader:send("amount", 2 * Tween.easing.quadin(love.timer.getTime() / 2 % 1))
+```
+
+A curve other than `linear` needs [Tween](../tweening.md) in the copied code.
+Motions never change your GLSL. To move a number written in the shader, select
+its card and choose **Expose as extern** in the Inspector first.
+
+#### Save your values
 
 1. Choose **New** or **Duplicate** to make a named test set.
 2. Change numbers, colors or Image bindings. Choose a project image for

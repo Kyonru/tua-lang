@@ -181,6 +181,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Keep a Shader Graph **Float Constant** on the canvas after you connect it. It is written as a variable instead of disappearing into the other card. Vector inputs are named after the components they fill, so `vec4(color.rgb, 1.0)` shows **XYZ** and **W** instead of **A** and **B**.
 
+- Make a number input move in the Shader Graph **Preview** tab: time, a sine wave, there and back, a loop or on and off, with the `Tween.easing` curves. **Copy as Lua** writes the same motion for your game.
+
 - Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
 
 - Preview values inside Shader Graph helpers that both stages share. Opening a helper from a call shows that call on its cards and in the **Preview** tab, also through nested helpers. Helpers called inside `effect()`'s `return` now show their value instead of the no-value pattern.

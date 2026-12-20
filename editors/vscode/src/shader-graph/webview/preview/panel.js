@@ -11,6 +11,7 @@ const { createImages, imageStatus } = require("./images");
 const { PREVIEW, userMacros } = require("./defines");
 const { placement, quadFrom } = require("./love-state");
 const { pitfalls } = require("./controller");
+const { MOTIONS, CURVES, curved, cleanMotion, motionValue, newMotion } = require("../../motions");
 
 const SIZE = 256;
 
@@ -225,14 +226,17 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   time.value = "0";
   time.setAttribute("aria-label", "Time in seconds");
   const speed = select("Speed", [["0.25", "¼×"], ["0.5", "½×"], ["1", "1×"], ["2", "2×"]], "1", value => previews.setScene({ speed: Number(value) }));
-  play.onclick = () => {
-    const playing = !scene.playing;
+  const setPlaying = playing => {
     play.textContent = playing ? "Pause" : "Play";
     play.setAttribute("aria-pressed", String(playing));
     previews.setScene({ playing });
   };
-  time.onchange = () => previews.setScene({ time: Number(time.value) || 0 });
-  clock.append(make("h3", "Time"), make("small", "Drives the time uniform while playing.", "preview-hint"), row("Clock", play, speed), row("Seconds", time));
+  play.onclick = () => setPlaying(!scene.playing);
+  time.onchange = () => {
+    previews.setScene({ time: Number(time.value) || 0 });
+    showMotions();
+  };
+  clock.append(make("h3", "Time"), make("small", "Drives the time input, and every input that moves.", "preview-hint"), row("Clock", play, speed), row("Seconds", time));
 
   // Live update, as in Unreal: off keeps the last result until Refresh.
   const updates = make("section", undefined, "preview-section");
@@ -311,7 +315,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, fix, hiddenNote, disclaimer, sceneGroup, display, clock, updates, definesGroup, inputs);
+  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, fix, hiddenNote, disclaimer, clock, inputs, sceneGroup, display, updates, definesGroup);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -338,6 +342,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const chosen = imageList();
     previews.setScene({
       inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
+      motions: Object.fromEntries(resolved.filter(input => input.motion).map(input => [input.name, input.motion])),
       screenInputs: Object.fromEntries(resolved.filter(input => input.screen).map(input => [input.name, input.screen])),
       images: Object.fromEntries(chosen.map(input => [input.name, images.get(input.path)?.bitmap])),
     });
@@ -409,6 +414,105 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     return bar;
   }
 
+  // Moving inputs shown now, each with a function that marks its value.
+  let motionRows = [];
+  const showMotions = () => {
+    for (const show of motionRows) show(scene.time);
+  };
+
+  // One cycle of a motion, with a dot at its current value.
+  function motionGraph(type) {
+    const draw = (name, attributes) => {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      return element;
+    };
+    const graph = draw("svg", { viewBox: "0 0 200 44", class: "preview-motion", "aria-hidden": "true" });
+    const line = draw("polyline", { fill: "none" });
+    const dot = draw("circle", { r: 3 });
+    graph.append(line, dot);
+    let place = () => [0, 0];
+    return {
+      graph,
+      shape(item) {
+        const steps = 100;
+        const values = Array.from({ length: steps + 1 }, (_, i) => motionValue(item, Math.min(i / steps, 0.9999) * item.seconds, type));
+        // Curves such as back and elastic pass their ends.
+        const low = Math.min(...values), high = Math.max(...values);
+        const y = value => high === low ? 22 : 40 - (value - low) / (high - low) * 36;
+        line.setAttribute("points", values.map((value, i) => (4 + i / steps * 192).toFixed(1) + "," + y(value).toFixed(1)).join(" "));
+        place = time => {
+          const cycles = time / item.seconds;
+          return [4 + (cycles - Math.floor(cycles)) * 192, y(motionValue(item, time, type))];
+        };
+      },
+      mark(time) {
+        const [x, y] = place(time);
+        dot.setAttribute("cx", x.toFixed(1));
+        dot.setAttribute("cy", y.toFixed(1));
+      },
+    };
+  }
+
+  // Fields for how a float or int input moves.
+  function motionFields(input, origin, fields) {
+    let item = input.motion;
+    const line = item.motion === "time" ? undefined : motionGraph(input.type);
+    const show = time => {
+      const value = motionValue(item, time, input.type);
+      origin.textContent = MOTIONS[item.motion] + " · " + (input.type === "int" ? value : value.toFixed(2));
+      line?.mark(time);
+    };
+    const change = changes => {
+      item = cleanMotion({ ...item, ...changes }) || item;
+      activeSet().values[input.name] = item;
+      line.shape(item);
+      apply();
+      save();
+      show(scene.time);
+    };
+    if (line) {
+      for (const [key, label] of [["from", "From"], ["to", "To"], ["seconds", "Seconds"]]) {
+        const field = make("input");
+        field.type = "number";
+        field.step = key === "seconds" ? "0.1" : input.type === "int" ? "1" : "0.01";
+        if (key === "seconds") field.min = "0.05";
+        field.value = String(item[key]);
+        field.setAttribute("aria-label", input.name + " " + key);
+        field.oninput = () => {
+          const value = field.valueAsNumber;
+          if (Number.isFinite(value) && (key !== "seconds" || value > 0)) change({ [key]: value });
+        };
+        const name = make("label", undefined, "preview-motion-field");
+        name.append(make("span", label), field);
+        fields.append(name);
+      }
+      if (curved(item.motion)) {
+        fields.append(select(input.name + " curve", Object.keys(CURVES).map(name => [name, name]), item.curve, curve => change({ curve })));
+      }
+      line.shape(item);
+      fields.append(line.graph);
+    }
+    motionRows.push(show);
+    show(scene.time);
+  }
+
+  // Choose whether an input keeps one value or moves.
+  function motionPicker(input) {
+    return select(input.name + " motion", [["fixed", "Fixed"], ...Object.entries(MOTIONS)], input.motion?.motion || "fixed", motion => {
+      const values = activeSet().values;
+      const fixed = input.motion ? input.motion.fixed ?? 0 : [...inputs.querySelectorAll("[data-input]")]
+        .find(item => item.dataset.input === input.name).querySelector("input").valueAsNumber || 0;
+      values[input.name] = motion === "fixed" ? fixed
+        : input.motion && input.motion.from !== undefined && cleanMotion({ curve: "sineinout", ...input.motion, motion }) || newMotion(motion, fixed);
+      save();
+      renderInputs();
+      [...inputs.querySelectorAll("select")].find(item => item.getAttribute("aria-label") === input.name + " motion")?.focus();
+      // Choosing a motion is a request to see it move.
+      if (motion !== "fixed" && !scene.playing) setPlaying(true);
+    });
+  }
+
   // Typed editors for values a game sends with shader:send.
   function renderInputs(list) {
     if (list) {
@@ -418,6 +522,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     requestSends();
     const resolved = apply();
     inputs.replaceChildren(make("h3", "Runtime inputs"));
+    motionRows = [];
     if (!resolved.length && !imageInputs.length) {
       inputs.append(make("small", "This shader has no externs or uniforms.", "preview-hint"));
       return;
@@ -438,7 +543,10 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
         apply();
         save();
       };
-      if (input.type === "bool") {
+      if (input.motion) {
+        fields.append(motionPicker(input));
+        motionFields(input, origin, fields);
+      } else if (input.type === "bool") {
         const box = make("input");
         box.type = "checkbox";
         box.checked = !!current[0];
@@ -474,6 +582,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
           });
           fields.prepend(swatch);
         }
+        if (width === 1) fields.append(motionPicker(input));
       }
       const line = row(input.name + " · " + input.type, fields);
       line.append(origin);
@@ -524,7 +633,10 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       // A new probe may add or move call sites.
       renderSite();
     },
-      onTime: seconds => { time.value = seconds.toFixed(2); } });
+      onTime: seconds => {
+        time.value = seconds.toFixed(2);
+        showMotions();
+      } });
   }
 
   function onStatus(result) {

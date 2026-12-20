@@ -9,6 +9,7 @@ const { builtinSprite, paintBackground } = require("./sprites");
 const { CHANNELS, placement, powerOfTwo } = require("./love-state");
 const { withDefines } = require("./defines");
 const { laneKey } = require("../values");
+const { motionValue } = require("../../motions");
 
 const THUMBNAIL = 96;
 // Each end of a stage wire in the Inspector.
@@ -76,8 +77,8 @@ function outsideLine(bytes) {
 
 // Inputs that are 0 where the shader divides by them.
 function zeroDivisors(inputs, playing) {
-  return inputs.filter(({ name, divides, value }) => {
-    if (!divides || value === undefined || playing && name === "time") return false;
+  return inputs.filter(({ name, divides, value, motion }) => {
+    if (!divides || value === undefined || playing && (motion || name === "time")) return false;
     const values = [value].flat();
     const parts = [...divides.parts].map(part => ["xyzw", "rgba", "stpq"].map(set => set.indexOf(part)).find(i => i >= 0));
     return (parts.length ? parts.map(i => values[i]) : values).some(part => part === 0);
@@ -386,9 +387,11 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
     });
   }
 
-  // Advance `time` only while playing, visible, and used by the program.
+  const moving = () => (probe?.inputs || []).some(input => scene.motions?.[input.name]);
+
+  // Advance the clock only while playing, visible, and read by the program.
   function animate() {
-    const needed = scene.playing && probe?.entry?.time && document.visibilityState === "visible"
+    const needed = scene.playing && (probe?.entry?.time || probe?.entry && moving()) && document.visibilityState === "visible"
       && (panel?.visible || document.querySelector("[data-preview-node]"));
     if (!needed) {
       if (clock) cancelAnimationFrame(clock.frame);
@@ -503,9 +506,14 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
       canvas: scene.canvas < (edit?.probe || probe).canvases ? scene.canvas : 0,
       signed: scene.signed, range: scene.range, sprite: image, tint: scene.tint,
       blend: scene.blend, filter: scene.filter, wrap: scene.wrap, target: scene.target,
-      time: scene.playing ? scene.time : undefined,
+      // A chosen motion for `time` wins over the clock.
+      time: scene.playing && !scene.motions?.time ? scene.time : undefined,
       literals: edit && literals.map(literal => [literal.name, edit.values.get(literal.node) ?? literal.value]),
-      inputs: (inputs || []).map(input => ({ ...input, value: scene.inputs[input.name], image: scene.images?.[input.name] })),
+      inputs: (inputs || []).map(input => {
+        const motion = scene.motions?.[input.name];
+        return { ...input, motion, image: scene.images?.[input.name],
+          value: motion ? motionValue(motion, scene.time, input.type) : scene.inputs[input.name] };
+      }),
     };
     // A sample screen size is the size of this draw.
     const whole = [drawn.width, drawn.height].map(side => side + drawn.margin * 2);
@@ -680,7 +688,7 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
     else if (scene.playing && !clock) animate();
   }
 
-  // Scene changes redraw without a new probe; only `time` needs a clock.
+  // Scene changes redraw without a new probe; only moving inputs need a clock.
   function setScene(changes) {
     Object.assign(scene, changes);
     for (const item of [probe, tuning?.probe, held?.probe]) {
