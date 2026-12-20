@@ -20,8 +20,9 @@ function paletteSource(key, info, op, nodes) {
 function inputChoices(source, input) {
   if (!source || !input) return [];
   if (source.helper) {
-    const { wireType, helperIndex } = source.helper;
-    return input.node?.socket?.input && input.node.socket.owner > helperIndex && input.type === wireType
+    const { wireType, helperIndex, outside } = source.helper;
+    return input.node?.socket?.input && input.node.socket.owner > helperIndex
+      && !outside?.includes(input.node.socket.owner) && input.type === wireType
       ? [{ id: "out", type: wireType }] : [];
   }
   const ports = source.ports.filter(port => compatible({ ...source, port }, input));

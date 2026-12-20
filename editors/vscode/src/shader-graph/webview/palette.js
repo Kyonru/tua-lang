@@ -218,7 +218,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     const helpers = nodes.flatMap(({ function: fn }, index) => {
       if (fn?.operation || (!fn?.helper && !fn?.reusable)) return [];
       const id = "call:" + fn.name;
-      const wire = fn.wireType && { id, wireType: fn.wireType, helperIndex: index };
+      const wire = fn.wireType && { id, wireType: fn.wireType, helperIndex: index, outside: fn.outside };
       return [[id, fn.name, "ƒ", wire]];
     });
     const groups = paletteGroups(helpers, context ? "nodes" : filter, parameterRows(nodes, scope));

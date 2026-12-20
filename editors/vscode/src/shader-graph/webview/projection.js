@@ -189,17 +189,18 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
     if (!children.has(node.parent)) children.set(node.parent, []);
     children.get(node.parent).push(node);
   }
-  // A function inside a guard is typed only when core proved its stage.
+  // Functions and uniforms inside a guard are typed only when core proved its
+  // stage. Show what the block holds as if it stood on its own.
   // Keep the authored wrapper in syntax mode, including its source range.
   const guards = new Set();
   if (!syntax) for (const node of nodes) {
-    if (node.function && nodes[node.parent]?.kind === "preproc_ifdef" && !nodes[node.parent].diagnostics) {
+    if ((node.function || node.uniform) && nodes[node.parent]?.kind === "preproc_ifdef" && !nodes[node.parent].diagnostics) {
       guards.add(node.parent);
     }
   }
   nodes.forEach((node, index) => {
     if (storage.has(index) || guards.has(index)) return;
-    const stageRoot = guards.has(node.parent) && node.function;
+    const stageRoot = guards.has(node.parent) && node.kind !== "identifier";
     if (!syntax && scope == null && (node.function?.operation || node.presetDefinition) && !keep.has(index)) return;
     if (scope != null && (node.parent == null || stageRoot) && scope !== index && !imports.has(index)) return;
     if (!syntax && node.kind === "parameter_declaration" && ["pixel", "vertex"].includes(node.socket?.stage)) {

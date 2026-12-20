@@ -373,7 +373,7 @@ pub(super) fn edit(
         }
         "rename" | "demote" => {
             let u = node.uniform.as_ref().ok_or(UNSAFE)?;
-            if !u.shadowed.is_empty() {
+            if u.shadowed != u.outside {
                 return Err(UNSAFE);
             }
             if edit.kind == "rename" {

@@ -85,7 +85,10 @@ pub struct Uniform {
     pub ty: String,
     pub external: bool,
     pub connectable: bool,
+    /// Functions where the name means something else or does not exist.
     pub shadowed: BTreeSet<usize>,
+    /// The ones that cannot see it, because it belongs to a stage.
+    pub outside: BTreeSet<usize>,
 }
 
 pub(super) fn uniforms(
@@ -95,7 +98,7 @@ pub(super) fn uniforms(
     stages: &[usize],
     safe: bool,
 ) {
-    let mut symbols = BTreeMap::new();
+    let mut symbols: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, node) in nodes.iter_mut().enumerate() {
         if node.kind != "declaration" || node.parent.is_some_and(|p| !stages.contains(&p)) {
             continue;
@@ -114,17 +117,21 @@ pub(super) fn uniforms(
             continue;
         };
         let ty = info.detail();
-        symbols
-            .entry(info.name.clone())
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(i));
+        symbols.entry(info.name.clone()).or_default().push(i);
         node.uniform = Some(Uniform {
             name: info.name,
             external: declaration.starts_with("extern"),
             connectable: safe && matches!(ty.as_str(), "number" | "float"),
             ty,
             shadowed: BTreeSet::new(),
+            outside: BTreeSet::new(),
         });
+    }
+    for &i in symbols.values().flatten() {
+        let outside = super::wires::outside(nodes, owners, source, i);
+        let uniform = nodes[i].uniform.as_mut().expect("collected above");
+        uniform.shadowed.clone_from(&outside);
+        uniform.outside = outside;
     }
     if !safe || symbols.is_empty() {
         return;
@@ -146,14 +153,27 @@ pub(super) fn uniforms(
         {
             continue;
         }
-        if let Some(&Some(decl)) = symbols.get(&source[n.bytes.clone()]) {
-            nodes[decl].uniform.as_mut().unwrap().shadowed.insert(owner);
+        let name = &source[n.bytes.clone()];
+        for &decl in symbols.get(name).into_iter().flatten() {
+            let uniform = nodes[decl].uniform.as_mut().unwrap();
+            uniform.shadowed.insert(owner);
+            uniform.outside.remove(&owner);
+        }
+    }
+    // One declaration in each stage block is the usual way to share a uniform.
+    // Two that reach the same stage are ambiguous.
+    for all in symbols.values_mut() {
+        let blocks: BTreeSet<_> = all
+            .iter()
+            .map(|&i| super::wires::block(nodes, source, i))
+            .collect();
+        if all.len() > 1 && (blocks.len() < all.len() || blocks.contains(&None)) {
+            for i in std::mem::take(all) {
+                nodes[i].uniform.as_mut().unwrap().connectable = false;
+            }
         }
     }
     for i in 0..nodes.len() {
-        if let Some(ref mut uniform) = nodes[i].uniform {
-            uniform.connectable &= symbols[&uniform.name].is_some();
-        }
         let Some(owner) = owners[i] else { continue };
         let n = &nodes[i];
         if n.kind != "identifier"
@@ -171,17 +191,13 @@ pub(super) fn uniforms(
         {
             continue;
         }
-        let Some(&Some(decl)) = symbols.get(&source[n.bytes.clone()]) else {
-            continue;
+        let visible = |&&decl: &&usize| {
+            let uniform = nodes[decl].uniform.as_ref().unwrap();
+            decl < owner && !uniform.shadowed.contains(&owner)
         };
-        if decl < owner
-            && !nodes[decl]
-                .uniform
-                .as_ref()
-                .unwrap()
-                .shadowed
-                .contains(&owner)
-        {
+        let name = &source[n.bytes.clone()];
+        let decl = symbols.get(name).and_then(|all| all.iter().find(visible));
+        if let Some(&decl) = decl {
             nodes[i].uniform_source = Some(decl);
         }
     }

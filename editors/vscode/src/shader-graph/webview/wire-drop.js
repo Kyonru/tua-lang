@@ -22,7 +22,8 @@ function wireTarget(edge, sockets, operation) {
         ? source : undefined;
     }
     if (operation.helperIndex != null) {
-      return input.node.socket?.owner > operation.helperIndex && operation.wireType === input.type ? source : undefined;
+      return input.node.socket?.owner > operation.helperIndex
+        && !operation.outside?.includes(input.node.socket.owner) && operation.wireType === input.type ? source : undefined;
     }
     if (!operation.wireInput || operation.outputs[0].type !== input.type) return;
     if (!insertionMatches(operation, source.stage, input.stage, sockets.trace, operation.movingId)) return;

@@ -1,6 +1,6 @@
 # Shader Graph directives plan
 
-**In progress.** M15A is done. One `#define` still makes every connection in a
+**In progress.** M15A and M15B are done. One `#define` still makes every connection in a
 shader read-only on the canvas. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
@@ -106,11 +106,19 @@ allowed in shaders that LÖVE compiles still compile.
 
 ### M15B · Stage blocks
 
-- [ ] Allow helpers, externs, varyings and constants inside `#ifdef VERTEX` and
-  `#ifdef PIXEL` for editing, as the display already does.
-- [ ] Keep each stage's declarations out of the other stage.
+- [x] Allow helpers, externs, varyings and constants inside `#ifdef VERTEX` and
+  `#ifdef PIXEL` for editing, as the display already does. Each stage can
+  declare the same extern or varying, and one stage can have several blocks.
+- [x] Keep each stage's declarations out of the other stage. The canvas does not
+  offer them there, and the shared check refuses them. It also refuses a name
+  that some version of the shader already declares.
 
-Opens 29 shaders in total.
+Verified on 2026-12-19 by `directives::tests` and `SHADER_STAGE_BLOCKS`. 28
+shaders are open in total. The 29th does not parse on its own. The 774 sampled
+edits in the 24 new ones all compile in LÖVE. Edits in the shaders that were
+already open are unchanged, and no preview was lost. A value whose type is known
+only from its declaration now has a preview in every shader, which adds 314.
+Presets and the subgraph commands still need a shader without stage blocks.
 
 ### M15C · Number macros
 

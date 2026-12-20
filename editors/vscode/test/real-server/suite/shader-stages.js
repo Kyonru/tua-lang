@@ -246,6 +246,28 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     await require("./shader-stage-authoring")({ doc, run, has, click, frames, browser, drag, history, replace,
       assertSplits, screenshot, setName, expected, love });
 
+    // A stage block can hold helpers and externs. They connect in that stage
+    // and are never offered in the other one.
+    const guarded = ("#ifdef VERTEX // sway\nextern number sway;\nfloat lean(float x)\n{\n    return x * 2.0;\n}\n\n"
+      + "vec4 position(mat4 transform, vec4 pos)\n{\n    float push = lean(0.125);\n    pos.x = pos.x + push;\n    pos.y = pos.y + sway;\n    return transform * pos;\n}\n#endif\n\n"
+      + "#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float shade = uv.y * 0.375;\n    return vec4(shade, uv, 1.0) * color;\n}\n#endif\n").replace(/\n/g, doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+    await replace(doc, doc.getText(), guarded);
+    const sway = '.node[data-uniform="sway"] .source';
+    const own = '.target[data-input="0.125"]', other = '.target[data-input="0.375"]';
+    await waitFor(async () => await has(sway) && await has(own + ".connectable") && await has(other + ".connectable"), "editable stage helpers and externs");
+    await click("#fit");
+    await frames();
+    await drag(sway, other, false, async () => {
+      assert(await has(own + ".compatible"), "the extern connects in its own stage");
+      assert(!await has(other + ".compatible"), "the extern does not reach the other stage");
+    });
+    assertSplits(guarded);
+    await drag(sway, own);
+    await waitFor(() => doc.getText() === guarded.replace("lean(0.125)", "lean(sway)"), "connect an extern inside its stage block");
+    await history("undo");
+    await waitFor(() => doc.getText() === guarded, "undo the guarded connection");
+    console.log("SHADER_STAGE_BLOCKS passed helpers and externs inside a stage block, kept out of the other stage, with one undo");
+
   } finally {
     browser.dispose();
     view.browser.dispose();

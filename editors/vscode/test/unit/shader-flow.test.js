@@ -1177,6 +1177,26 @@ test("picker and controller reject indirect cycles and inherited stage conflicts
   assert.equal(ports().outputs.get(other + ":out").stage, "pixel");
 });
 
+test("a proven stage block shows its externs, and only in the function that uses them", () => {
+  const nodes = [
+    { id: "0", kind: "preproc_ifdef", label: "#ifdef VERTEX", start: 0, end: 90 },
+    { id: "0.0", parent: 0, kind: "identifier", label: "VERTEX", start: 7, end: 13 },
+    { id: "0.1", parent: 0, kind: "declaration", label: "extern number sway;", start: 14, end: 33,
+      uniform: { name: "sway", type: "number", connectable: true, shadowed: [5], outside: [5] } },
+    { id: "0.2", parent: 0, kind: "function_definition", label: "position", start: 34, end: 80,
+      function: { name: "position", ports: [] } },
+    { id: "0.2.0", parent: 3, kind: "identifier", label: "sway", start: 60, end: 64, uniformSource: 2 },
+    { id: "1", kind: "function_definition", label: "effect", start: 100, end: 150,
+      function: { name: "effect", ports: [] } },
+  ];
+  const ids = options => projectFlow({ nodes, layout: { collapsed: [], positions: {} }, documentVersion: 1, ...options })
+    .nodes.map(item => item.data.node?.id);
+  assert(ids({ scope: 3 }).includes("0.1"), "position() reads the extern");
+  assert(!ids({ scope: 5 }).includes("0.1"), "effect() does not");
+  assert(!ids({}).includes("0.0"), "the stage name is not a card");
+  assert(ids({ syntax: true }).includes("0"), "Syntax keeps the block");
+});
+
 test("Shader Parameters follows declared names, stage scope, helper inputs and shadowed uniforms", () => {
   const { parameterRows } = require("../../src/shader-graph/webview/shader-parameters");
   const { paletteGroups, accepts } = require("../../src/shader-graph/webview/palette");
@@ -1285,6 +1305,8 @@ test("palette drops resolve hidden declarations by ID, normalize number and resp
   assert.deepEqual(ids(parameter("uv")), []);
   const helper = paletteSource("call:curve", { helperIndex: 3, wireType: "float" });
   assert.deepEqual(ids(helper), ["out"]);
+  assert.deepEqual(ids(paletteSource("call:curve", { helperIndex: 3, wireType: "float", outside: [4] })), [],
+    "a helper inside one stage block is not offered in the other stage");
   input.node.socket.owner = 2;
   assert.deepEqual(ids(helper), []);
 });

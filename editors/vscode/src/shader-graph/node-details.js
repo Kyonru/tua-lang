@@ -54,7 +54,8 @@ function renameTarget(entry, nodes) {
     return { kind: "local", name: declaration.label, target };
   }
   const uniform = source.uniform ? source : nodes[source.uniformSource];
-  if (uniform?.uniform && uniform.control && !uniform.uniform.shadowed?.length) {
+  if (uniform?.uniform && uniform.control
+      && (uniform.uniform.shadowed || []).every(index => uniform.uniform.outside?.includes(index))) {
     return { kind: "uniform", name: uniform.uniform.name, target: uniform };
   }
 }

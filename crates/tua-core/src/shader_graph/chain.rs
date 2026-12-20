@@ -312,7 +312,11 @@ impl Planner<'_> {
                     .graph
                     .nodes
                     .iter()
-                    .filter(|n| n.uniform.as_ref().is_some_and(|other| other.name == u.name))
+                    .filter(|n| {
+                        n.uniform.as_ref().is_some_and(|other| {
+                            other.name == u.name && !other.shadowed.contains(&s.owner)
+                        })
+                    })
                     .count()
                     != 1
             {

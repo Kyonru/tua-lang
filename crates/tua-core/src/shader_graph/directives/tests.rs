@@ -74,16 +74,16 @@ fn comments_never_lock_a_shader() {
     assert_eq!(patch.new_text, "sin(0.5)");
     // A division is not a comment, and a comment can hide accents.
     assert_eq!(uncommented("a / b; // café\nc"), "a / b;         \nc");
-    assert!(lock("// trailing \\\n#define A 1\n").is_some());
+    assert!(lock("// trailing \\\n#define A 1\n", &[]).is_some());
 }
 
 #[test]
 fn the_lock_names_the_first_directive_in_the_way() {
     let named = |source: &str| {
-        let lock = lock(source).unwrap();
+        let lock = lock(source, &[]).unwrap();
         (lock.line, lock.directive)
     };
-    assert!(lock("#pragma language glsl3\n").is_none());
+    assert!(lock("#pragma language glsl3\n", &[]).is_none());
     assert_eq!(
         named("#pragma language glsl3\n/* a\n b */\n  #define PI 3.14 // pi\n"),
         (4, "#define PI 3.14 // pi".into())
@@ -158,11 +158,45 @@ fn a_new_name_cannot_be_a_macro() {
 
 #[test]
 fn stage_declarations_stay_in_their_stage() {
-    let source = "#ifdef VERTEX\nextern float sway;\nvec4 position(mat4 transform, vec4 pos)\n{\n    return transform * pos * sway;\n}\n#endif\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(uv.x, uv.y, 0.25, 1.0);\n}\n#endif\n";
+    let source = "#ifdef VERTEX\nextern float sway;\nfloat lean(float x) { return x * sway; }\nvec4 position(mat4 transform, vec4 pos)\n{\n    return transform * pos * 0.75;\n}\n#endif\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    return vec4(uv.x, uv.y, 0.25, 1.0);\n}\n#endif\n";
+    assert!(edit_graph(source, None).unwrap().lock.is_none());
+    let reason = "sway is declared inside #ifdef VERTEX on line 1";
+    refuses(check(source, "0.25", "sway"), &[reason]);
     refuses(
-        connect(source, "extern float sway;", "0.25"),
-        &["sway", "#ifdef VERTEX on line 1"],
+        check(source, "0.25", "lean(0.25)"),
+        &["lean is declared inside"],
     );
+    // The canvas never offers them there, and offers them in their own stage.
+    let graph = edit_graph(source, None).unwrap();
+    let at = |name: &str| {
+        let found = |n: &crate::shader_graph::GraphNode| {
+            n.function.as_ref().is_some_and(|f| f.name == name)
+        };
+        graph.nodes.iter().position(found).unwrap()
+    };
+    let sway = graph.nodes.iter().find_map(|n| n.uniform.as_ref()).unwrap();
+    assert!(sway.connectable);
+    assert_eq!(sway.shadowed, [at("effect")].into());
+    let lean = graph.nodes[at("lean")].function.as_ref().unwrap();
+    assert_eq!(lean.outside, [at("effect")].into());
+    assert!(connect(source, "extern float sway;", "0.75")
+        .unwrap()
+        .contains("pos * sway"));
+    // A helper call in a block takes wires like any other call.
+    let called = source.replace("pos * 0.75", "pos * lean(0.5)");
+    let edited = connect(&called, "extern float sway;", "0.5").unwrap();
+    assert!(edited.contains("pos * lean(sway)"));
+    let writes = called.replace("return x * sway;", "VaryingColor.a = x; return x;");
+    let graph = unlocked(&writes);
+    let target = graph
+        .nodes
+        .iter()
+        .find(|n| n.id == id(&writes, &graph, "0.5"))
+        .unwrap();
+    assert!(!crate::shader_graph::subgraph::input_statement(
+        &writes, &graph, target
+    ));
+    // Outside the block, both stages can read it.
     let shared = source.replacen(
         "#ifdef VERTEX\nextern float sway;\n",
         "extern float sway;\n#ifdef VERTEX\n",
@@ -171,6 +205,81 @@ fn stage_declarations_stay_in_their_stage() {
     assert!(connect(&shared, "extern float sway;", "0.25")
         .unwrap()
         .contains("vec4(uv.x, uv.y, sway, 1.0)"));
+}
+
+#[test]
+fn each_stage_can_declare_the_same_uniform_and_varying() {
+    let source = "#ifdef VERTEX\nextern float time;\nvarying float glow;\nvec4 position(mat4 transform, vec4 pos)\n{\n    glow = time;\n    return transform * pos;\n}\n#endif\n#ifdef PIXEL\nextern float time;\nvarying float glow;\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float a = glow * 0.5;\n    return vec4(sin(time), a, 0.25, 1.0);\n}\n#endif\n#ifdef PIXEL\nfloat late(float x) { return x * 0.125; }\n#endif\n";
+    let graph = edit_graph(source, None).unwrap();
+    assert!(graph.lock.is_none());
+    let reads: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter_map(|n| n.uniform_source)
+        .collect();
+    assert_eq!(reads.len(), 2);
+    assert_ne!(reads[0], reads[1], "each stage reads its own declaration");
+    let glow = graph
+        .nodes
+        .iter()
+        .rfind(|n| &source[n.bytes.clone()] == "glow");
+    assert_eq!(glow.unwrap().socket.unwrap().ty, "float");
+    let edited = connect(source, "extern float time;", "0.25").unwrap();
+    assert!(edited.contains("a, time, 1.0)"));
+    // Renaming one would leave the other stage with a different uniform.
+    let time = graph.nodes.iter().rfind(|n| n.uniform.is_some()).unwrap();
+    let rename = crate::shader_graph::ParameterEdit {
+        kind: "rename".into(),
+        name: "clock".into(),
+        ty: "float".into(),
+        values: vec![],
+    };
+    let renamed = shader_graph_edit(source, &time.id, GraphAction::Parameter(&rename), None);
+    assert!(renamed.is_err());
+    // A third block for the same stage sees what the second declared, but a
+    // new declaration around both blocks would repeat it.
+    assert!(check(source, "0.125", "time").is_ok());
+    refuses(
+        check(
+            source,
+            "#ifdef VERTEX\n",
+            "extern float time;\n#ifdef VERTEX\n",
+        ),
+        &["time is already declared"],
+    );
+}
+
+#[test]
+fn a_stage_block_locks_only_when_it_is_unclear() {
+    let pixel = "vec4 effect(vec4 c, Image t, vec2 uv, vec2 px) { return c; }";
+    let locked = |source: &str| {
+        edit_graph(source, None)
+            .unwrap()
+            .lock
+            .map(|l| (l.line, l.reason))
+    };
+    for source in [
+        format!(
+            "#ifdef PIXEL // the look\nextern float a;\nconst float B = 1.0;\n{pixel}\n#endif\n"
+        ),
+        format!("#ifdef VERTEX\nvarying vec2 a;\n#endif\n{pixel}\n"),
+    ] {
+        assert_eq!(locked(&source), None, "{source}");
+    }
+    for (source, line) in [
+        (format!("#ifdef VERTEX\n{pixel}\n#endif\n"), 1),
+        (
+            format!("#ifdef PIXEL\n{pixel}\n#else\nfloat a;\n#endif\n"),
+            3,
+        ),
+        (
+            format!("#ifdef PIXEL\n#ifdef GLOW\n#endif\n{pixel}\n#endif\n"),
+            2,
+        ),
+        (format!("#ifdef \\\n PIXEL\n{pixel}\n#endif\n"), 1),
+    ] {
+        assert_eq!(locked(&source).unwrap().0, line, "{source}");
+    }
 }
 
 #[test]

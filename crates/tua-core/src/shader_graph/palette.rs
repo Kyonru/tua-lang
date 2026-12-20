@@ -1,7 +1,7 @@
 //! Palette nodes are expressions in the current document. A reusable subgraph
 //! is a top-level GLSL function, with its argument and return as the boundary.
 use super::{wires, GraphNode, ShaderGraph, ShaderPatch};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Function {
     pub name: String,
@@ -13,6 +13,8 @@ pub struct Function {
     pub input_types: Vec<String>,
     pub output: Option<String>,
     pub reusable: bool,
+    /// Functions that cannot call this one, because it belongs to a stage.
+    pub outside: BTreeSet<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +78,7 @@ fn function(signature: &str, name: &str) -> Function {
         output,
         name: name.to_owned(),
         reusable: false,
+        outside: BTreeSet::new(),
         parameter,
     }
 }
@@ -132,6 +135,10 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
     };
     super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
     for i in 0..nodes.len() {
+        if nodes[i].function.is_some() {
+            let outside = wires::outside(nodes, &owners, source, i);
+            nodes[i].function.as_mut().unwrap().outside = outside;
+        }
         if let Some(def) = &mut nodes[i].function {
             def.helper = safe
                 && definitions[def.name.as_str()] == Some(i)

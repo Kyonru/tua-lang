@@ -387,9 +387,14 @@ pub(super) fn annotate(
             }
             _ => None,
         };
-        let Some(ty) = inferred.or_else(|| macros.and_then(|_| required())) else {
+        // Beside macros the required type is the value's own. Elsewhere it
+        // only shows what the source already promises.
+        let promised = inferred.is_none() && macros.is_none();
+        let wanted = (show || macros.is_some()).then(required).flatten();
+        let Some(ty) = inferred.or(wanted) else {
             continue;
         };
+        let only_shown = only_shown || promised;
         let parent_kind = nodes[parent].kind;
         let boundary = parent_kind == "return_statement" && stage(f) != "helper" && ty == "vec4";
         shown_only[i] = only_shown;

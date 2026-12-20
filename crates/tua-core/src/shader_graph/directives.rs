@@ -47,6 +47,15 @@ pub(super) fn uncommented(source: &str) -> String {
 
 /// A conditional block and the branch inside it.
 type Path = Vec<(usize, usize)>;
+/// Block numbers for the two stages, above every line number.
+const VERTEX: usize = usize::MAX - 1;
+
+/// Whether no configuration compiles both branches. A unit has one stage.
+fn apart(a: &Path, b: &Path) -> bool {
+    let stage = |path: &Path| path.iter().find(|b| b.0 >= VERTEX && b.1 == 0).copied();
+    a.iter().any(|x| b.iter().any(|y| x.0 == y.0 && x.1 != y.1))
+        || stage(a).zip(stage(b)).is_some_and(|(a, b)| a != b)
+}
 
 struct Line {
     word: String,
@@ -55,6 +64,7 @@ struct Line {
     bytes: Range<usize>,
     /// The branches after this directive.
     path: Path,
+    continued: bool,
     /// The same directive in the source before an edit.
     id: usize,
 }
@@ -83,6 +93,7 @@ impl Directives {
                 let last = lines.last_mut().expect("a directive was continued");
                 last.text = format!("{} {body}", last.text);
                 last.bytes.end = bytes.end;
+                last.continued = true;
             } else if text.contains('#') {
                 let rest = body.strip_prefix('#').unwrap_or_default().trim_start();
                 lines.push(Line {
@@ -90,6 +101,7 @@ impl Directives {
                     text: body.to_owned(),
                     bytes,
                     path: Path::new(),
+                    continued: false,
                     id: lines.len(),
                 });
             }
@@ -104,7 +116,7 @@ impl Directives {
         let mut path = Path::new();
         for line in &mut self.lines {
             match line.word.as_str() {
-                "if" | "ifdef" | "ifndef" => path.push((line.id, 0)),
+                "if" | "ifdef" | "ifndef" => path.push((line.block(), 0)),
                 "elif" | "else" => {
                     if let Some(last) = path.last_mut() {
                         last.1 += 1;
@@ -119,13 +131,22 @@ impl Directives {
         }
     }
 
-    /// The first directive that can change the meaning of an edit.
-    fn lock(&self, source: &str) -> Option<Lock> {
+    /// The first directive that can change the meaning of an edit, besides the
+    /// stage blocks that start at these offsets.
+    fn lock(&self, source: &str, blocks: &[usize]) -> Option<Lock> {
         let mut first = None;
         for line in &self.lines {
             let reason = match line.word.as_str() {
                 "pragma" if line.text.starts_with("#pragma language ") => continue,
-                "ifdef" if line.stage() => "is not around a single entry function",
+                "ifdef"
+                    if line.stage().is_some()
+                        && blocks.iter().any(|at| line.bytes.contains(at)) =>
+                {
+                    continue
+                }
+                "ifdef" if line.stage().is_some() => {
+                    "is not a complete block with only its own entry function"
+                }
                 "endif" => continue,
                 "define" | "undef" => "can change what a name means",
                 "if" | "ifdef" | "ifndef" | "elif" | "else" => "can switch code on and off",
@@ -142,14 +163,15 @@ impl Directives {
                 reason,
             };
             // Name a stage block only when nothing else is in the way.
-            if !line.stage() {
+            if line.stage().is_none() {
                 return Some(lock);
             }
             first.get_or_insert(lock);
         }
         first.or_else(|| {
-            let line = self.lines.iter().find(|line| line.word == "endif")?;
-            Some(Lock {
+            let line = self.lines.iter().rfind(|line| line.word == "endif")?;
+            let ends = self.lines.iter().filter(|l| l.word == "endif").count();
+            (ends != blocks.len()).then(|| Lock {
                 line: self.number(line),
                 directive: line.text.clone(),
                 reason: "has no matching start",
@@ -182,7 +204,7 @@ impl Directives {
             if old.lines.get(next).is_some_and(|o| o.text == line.text) {
                 line.id = next;
                 next += 1;
-            } else if line.stage() || line.word == "endif" {
+            } else if line.stage().is_some() || line.word == "endif" {
                 line.id = added + i;
             } else {
                 return false;
@@ -217,12 +239,23 @@ impl Directives {
 }
 
 impl Line {
-    fn stage(&self) -> bool {
-        let mut words = self.text.split_whitespace();
-        self.word == "ifdef"
-            && words.next() == Some("#ifdef")
-            && matches!(words.next(), Some("VERTEX" | "PIXEL"))
-            && words.next().is_none()
+    /// The stage that a `#ifdef VERTEX` or `#ifdef PIXEL` block is for.
+    fn stage(&self) -> Option<usize> {
+        let mut words = self.text[1..].split_whitespace();
+        if self.continued || words.next() != Some("ifdef") {
+            return None;
+        }
+        let stage = match words.next()? {
+            "VERTEX" => VERTEX,
+            "PIXEL" => VERTEX + 1,
+            _ => return None,
+        };
+        words.next().is_none().then_some(stage)
+    }
+
+    /// Two blocks for one stage are compiled together, so they count as one.
+    fn block(&self) -> usize {
+        self.stage().unwrap_or(self.id)
     }
 
     /// Names the macro's replacement reads, besides its own parameters.
@@ -239,8 +272,8 @@ impl Line {
     }
 }
 
-pub(super) fn lock(source: &str) -> Option<Lock> {
-    Directives::read(source).lock(source)
+pub(super) fn lock(source: &str, blocks: &[usize]) -> Option<Lock> {
+    Directives::read(source).lock(source, blocks)
 }
 
 struct Name<'a> {
@@ -383,6 +416,24 @@ impl<'a> Facts<'a> {
         found
     }
 
+    /// Pairs of declarations that one configuration can compile together.
+    fn repeated(&self) -> BTreeMap<&'a str, usize> {
+        let mut found = BTreeMap::new();
+        let declared: Vec<_> = self
+            .names
+            .iter()
+            .filter_map(|n| Some((n, n.scope.as_ref()?, self.directives.path(n.at))))
+            .collect();
+        for (i, (a, scope, path)) in declared.iter().enumerate() {
+            for (b, other, at) in &declared[i + 1..] {
+                if a.text == b.text && scope == other && !apart(path, at) {
+                    *found.entry(a.text).or_default() += 1;
+                }
+            }
+        }
+        found
+    }
+
     /// How often each name that a used macro reads is declared.
     fn captured(&self) -> BTreeMap<&'a str, (usize, usize)> {
         let mut found = BTreeMap::new();
@@ -401,7 +452,7 @@ impl<'a> Facts<'a> {
 /// Refuse an edit that means something else in any preprocessor configuration.
 pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
     let old = Directives::read(source);
-    if old.lock(source).is_none() {
+    if old.lock(source, &[]).is_none() {
         return Ok(());
     }
     let mut edited = source.to_owned();
@@ -470,6 +521,15 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
         }
     }
 
+    let (twice, again) = (was.repeated(), now.repeated());
+    for (name, count) in again {
+        if count > twice.get(name).copied().unwrap_or(0) {
+            return Err(format!(
+                "{name} is already declared in some versions of this shader. Choose another name."
+            ));
+        }
+    }
+
     let declared: BTreeSet<_> = before
         .iter()
         .chain(&after)
@@ -495,9 +555,9 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
             .find_map(|n| {
                 let at = new.path(n.at);
                 let same = at.iter().zip(&path).take_while(|(a, b)| a == b).count();
-                at.get(same).map(|(id, _)| *id)
-            })
-            .filter(|id| *id < old.lines.len());
+                let block = at.get(same)?.0;
+                old.lines.iter().position(|l| l.block() == block)
+            });
         return Err(match block {
             Some(id) => format!(
                 "{name} is declared inside {}, so it does not exist here in every version of this shader.",

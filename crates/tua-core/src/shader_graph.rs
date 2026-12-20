@@ -246,14 +246,13 @@ fn resolve(
             0,
         );
     }
-    let guarded = wires::stage_guards(source, &graph);
-    if !guarded {
-        graph.lock = directives::lock(source);
-    }
+    let stages = wires::stages(source, &graph);
+    let blocks: Vec<_> = stages.iter().map(|&i| graph.nodes[i].bytes.start).collect();
+    graph.lock = directives::lock(source, &blocks);
     let readable =
         graph.lock.is_none() || show && macros::readable(&directives::uncommented(source));
-    if guarded || show && readable {
-        graph.stages = wires::stages(source, &graph);
+    if readable {
+        graph.stages = stages;
     }
     palette::annotate(&mut graph, source, readable, show);
     Ok(graph)

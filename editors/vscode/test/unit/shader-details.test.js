@@ -96,6 +96,8 @@ test("Inspector offers only supported draft and uniform operations", () => {
   assert.equal(renameTarget({ node: { uniform: target.uniform } }, []), undefined);
   target.uniform.shadowed = [1];
   assert.equal(renameTarget({ node: target }, []), undefined);
+  target.uniform.outside = [1];
+  assert.equal(renameTarget({ node: target }, []).name, "time", "the other stage does not shadow it");
   const op = { outputs: [{ id: "out", type: "vec2" }, { id: "x", type: "float" }] };
   assert.deepEqual(renameTarget({ node: { op } }, []), { kind: "draft", name: "" });
   assert.equal(renameTarget({ node: { op: { ...op, love: true } } }, []), undefined);

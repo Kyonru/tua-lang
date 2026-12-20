@@ -27,7 +27,10 @@ mesh for vertex effects that deform a sprite.
 
 A top-level `#ifdef VERTEX` around `position` or `#ifdef PIXEL` around
 `effect` exposes the same typed calculations as an unguarded entry.
-The block can also hold that stage's helpers and externs.
+The block can also hold that stage's helpers, externs, varyings and constants.
+You can connect them inside their own stage. The canvas does not offer them in
+the other stage, where they do not exist. Each block can declare the same extern
+or varying. To rename one, edit every declaration in GLSL.
 Open **Syntax** to see the original directives. Nested configurations,
 alternate branches and mismatched guards stay available as source blocks.
 

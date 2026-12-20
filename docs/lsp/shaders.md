@@ -110,6 +110,9 @@ and retains its remaining settings and links.
 For standard LÖVE stage guards, typed functions and sockets keep their
 original syntax indices, including the enclosing preprocessor nodes.
 
+A function or `uniform` inside a stage block lists, in `outside`, the function
+indices that cannot use it. A uniform's `shadowed` list includes them.
+
 `sourceWires` is `null` when the canvas can edit connections. Otherwise it
 names the first directive that prevents this: its one-based `line`, the
 `directive` text and a `reason`. An edit that a directive makes unsafe is

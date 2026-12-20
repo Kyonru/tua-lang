@@ -262,13 +262,17 @@ impl<'a> Context<'a> {
         if graph.incomplete || graph.truncated || !wires::simple_directives(source) {
             return Err("Use a complete shader without conditional directives or macros.");
         }
+        Ok(Self::read(source, graph))
+    }
+    /// For questions about a shader that may hold stage blocks.
+    fn read(source: &'a str, graph: &'a ShaderGraph) -> Self {
         let mut children = vec![vec![]; graph.nodes.len()];
         for (i, n) in graph.nodes.iter().enumerate() {
             if let Some(p) = n.parent.filter(|_| n.kind != "comment") {
                 children[p].push(i);
             }
         }
-        Ok(Self {
+        Self {
             source,
             graph,
             children,
@@ -277,7 +281,7 @@ impl<'a> Context<'a> {
             } else {
                 "\n"
             },
-        })
+        }
     }
     fn n(&self, i: usize) -> &'a GraphNode {
         &self.graph.nodes[i]
@@ -514,9 +518,10 @@ pub(super) fn wrap_wire(
 /// Permit wiring an input inside a checked helper invocation. Never remove a
 /// call with out writes, move it to another statement, or reorder siblings.
 pub(super) fn input_statement(source: &str, graph: &ShaderGraph, target: &GraphNode) -> bool {
-    let Ok(ctx) = Context::new(source, graph) else {
+    if graph.incomplete || graph.truncated || graph.lock.is_some() {
         return false;
-    };
+    }
+    let ctx = Context::read(source, graph);
     let Some(socket) = target.socket else {
         return false;
     };

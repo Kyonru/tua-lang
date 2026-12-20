@@ -59,7 +59,11 @@ pub(super) fn bind(
         .nodes
         .iter()
         .enumerate()
-        .filter(|(_, n)| n.uniform.as_ref().is_some_and(|u| u.name == name))
+        .filter(|(_, n)| {
+            n.uniform
+                .as_ref()
+                .is_some_and(|u| u.name == name && !u.outside.contains(&owner))
+        })
         .collect::<Vec<_>>();
     if let [(index, node)] = declarations.as_slice() {
         let u = node.uniform.as_ref().unwrap();
@@ -533,7 +537,7 @@ pub(super) fn instance(
                     || nodes
                         .iter()
                         .filter_map(|v| v.uniform.as_ref())
-                        .filter(|v| v.name == u.name)
+                        .filter(|v| v.name == u.name && !v.shadowed.contains(&owner))
                         .count()
                         != 1
                 {

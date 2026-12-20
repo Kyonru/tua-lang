@@ -65,7 +65,19 @@ pub(super) fn read_types(source: &str, graph: &ShaderGraph) -> BTreeMap<usize, &
     let mut types = BTreeMap::new();
     if source.contains("varying") {
         for row in varyings(source, graph) {
-            if row.engine || row.conditional || row.declarations.len() != 1 {
+            // Declared once, or once in each stage block with one type.
+            let blocks: BTreeSet<_> = row
+                .declarations
+                .iter()
+                .map(|&i| declared_in(source, graph, i))
+                .collect();
+            if row.engine
+                || row.conditional
+                || row.types.len() != 1
+                || row.declarations.is_empty()
+                || row.declarations.len() > 1
+                    && (blocks.len() < row.declarations.len() || blocks.contains(&None))
+            {
                 continue;
             }
             if let Some(ty) = row.types.first().and_then(|t| super::sockets::ty(t)) {
@@ -76,6 +88,13 @@ pub(super) fn read_types(source: &str, graph: &ShaderGraph) -> BTreeMap<usize, &
         }
     }
     types
+}
+
+fn declared_in<'a>(source: &'a str, graph: &ShaderGraph, mut node: usize) -> Option<&'a str> {
+    while graph.nodes[node].kind != "declaration" {
+        node = graph.nodes[node].parent?;
+    }
+    super::wires::block(&graph.nodes, source, node)
 }
 
 pub fn varyings(source: &str, graph: &ShaderGraph) -> Vec<Varying> {
