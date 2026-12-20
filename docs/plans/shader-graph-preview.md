@@ -916,7 +916,8 @@ independent and can follow M14C.
 ## Out of scope
 
 love.js or any LÖVE runtime in the editor; paired game previews and runtime
-mutation (W41, W42); 3D meshes and lighting; multi-pass or Canvas chains;
+mutation (W41, W42); 3D meshes and lighting; multi-pass or Canvas chains,
+except the [two fixed draws of bloom](shader-graph-recipes.md#r3--bloom);
 texture generation and uploads (W27). The read-only API and MCP boundaries
 are unchanged: previews never run project Lua and never apply edits.
 

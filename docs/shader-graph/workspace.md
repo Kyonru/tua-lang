@@ -215,6 +215,17 @@ running game has no such limit.
 writes several canvases, choose one with **Canvas** above the picture. A shader
 with only `position()` draws the sprite with LÖVE's default pixel stage.
 
+### Preview a shader that draws twice
+
+Some effects, such as [Bloom](nodes.md#bloom), draw with one shader twice and
+add the result to the picture. When a shader has a `vec2` input named
+`passDirection`, **Pixel Color** does the same: it draws across and then down at
+half size, and adds the glow to the sprite on black. **Passes** shows the
+finished picture, the first draw or the second.
+
+Other cards show the first draw, or the second when you choose it. You don't
+set `passDirection` yourself, because the preview sends it before each draw.
+
 ### When the game can look different
 
 Some GLSL mistakes look fine in a preview and wrong in the game, because WebGL

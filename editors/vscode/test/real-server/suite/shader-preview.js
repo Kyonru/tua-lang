@@ -104,8 +104,10 @@ const FLAT = `vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
 // target "canvas" (default, read back as RGBA) or "screen" (a window of
 // `size` pixels without high-DPI scaling, read with captureScreenshot). A
 // `quad` is drawn over a Canvas of `width` x `height` pixels. A `mesh` of
-// `cells` x `cells` squares is drawn `margin` pixels from each edge.
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, mesh, width = size, height = size } = {}) {
+// `cells` x `cells` squares is drawn `margin` pixels from each edge. `passes`
+// draws twice as the Bloom guide does and reads that step: "finished",
+// "across" or "down".
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, mesh, passes, width = size, height = size } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     // Project images: a custom sprite and Image inputs, copied into the game.
@@ -171,6 +173,31 @@ local function paint()
     g.setShader()
     g.setBlendMode("alpha")
 end
+local function paintPasses(target)
+    local scene = g.newCanvas(${width}, ${height})
+    local across, down = g.newCanvas(${width} / 2, ${height} / 2), g.newCanvas(${width} / 2, ${height} / 2)
+    g.setCanvas(scene)
+    g.clear(0, 0, 0, 1)
+    ${quad ? `g.draw(sprite, g.newQuad(${quad.join(", ")}, sprite:getDimensions()), 0, 0, 0, ${width / quad[2]}, ${height / quad[3]})`
+    : `g.draw(sprite, 0, 0, 0, ${width} / sprite:getWidth(), ${height} / sprite:getHeight())`}
+    g.setShader(shader)
+    shader:send("passDirection", { 1, 0 })
+    g.setCanvas(across)
+    g.draw(scene, 0, 0, 0, 0.5)
+    shader:send("passDirection", { 0, 1 })
+    g.setCanvas(down)
+    g.draw(across)
+    g.setShader()
+    g.setCanvas(target)
+    if "${passes}" == "finished" then
+        g.draw(scene)
+        g.setBlendMode("add")
+        g.draw(down, 0, 0, 0, 2)
+        g.setBlendMode("alpha")
+    else
+        g.draw(${passes === "down" ? "down" : "across"}, 0, 0, 0, 2)
+    end
+end
 function love.load()
     local white = love.image.newImageData(${size}, ${size})
     white:mapPixel(function() return 1, 1, 1, 1 end)
@@ -181,7 +208,7 @@ function love.load()
         local canvas = g.newCanvas(${width}, ${height})
         g.setCanvas(canvas)
         g.clear(0, 0, 0, 0)
-        paint()
+        ${passes ? "paintPasses(canvas)" : "paint()"}
         g.setCanvas()
         report(canvas:newImageData())
     end
@@ -479,13 +506,14 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
           await choose(texture + " image", "player.png");
         }
         const images = Object.fromEntries(textures.map(texture => [texture, player]));
+        const steps = { passes: /^extern vec2 passDirection;/m.test(text) ? "finished" : undefined };
         let want;
         try {
-          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values, images });
+          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values, images }, steps);
           const white = !varies(want);
           if (white) {
             onWhite.push(name);
-            want = lovePixels(love, text, width, grid, true, blend, { values, images });
+            want = lovePixels(love, text, width, grid, true, blend, { values, images }, steps);
             // Subtracting from a cleared Canvas leaves nothing, in LÖVE too.
             if (!varies(want) && blend !== "subtract") flat.push(name);
           }
@@ -1172,6 +1200,52 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       assert.deepEqual(cut, [], "preview buttons fit their text");
       await run('document.querySelector(\'[aria-label="Quad x"]\').scrollIntoView({ block: "center" })');
       await screenshot("preview-quad");
+      // Bloom draws twice. The preview adds it up, or shows one draw.
+      const bloom = templates.find(t => t.op.title === "Bloom").source;
+      const sheetOnly = { sprite: assets.sprite };
+      const offscreen = () => run("return window.offscreenDraws");
+      await run(`window.offscreenDraws = 0;
+        for (const type of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+          const bind = type.bindFramebuffer;
+          type.bindFramebuffer = function (target, framebuffer) {
+            if (framebuffer) window.offscreenDraws++;
+            return bind.call(this, target, framebuffer);
+          };
+        }`);
+      const passesShown = () => run(`return !document.querySelector('[aria-label="Passes"]').closest(".preview-row").hidden`);
+      await choose("Wrap", "clamp");
+      await choose("Sprite size", "fill");
+      await setQuad(frameQuad);
+      await replace(doc, doc.getText(), sheetText);
+      await matchLove("one draw", sheetText, { quad: frameQuad }, false, sheetOnly);
+      assert.equal(await passesShown(), false, "Passes is only for shaders that draw twice");
+      assert.equal(await offscreen(), 0, "a shader without passDirection draws once");
+      await replace(doc, doc.getText(), bloom);
+      for (const passes of ["finished", "across", "down"]) {
+        await waitFor(passesShown, "the Passes menu");
+        await choose("Passes", passes);
+        await matchLove("Bloom, " + passes, bloom, { quad: frameQuad, passes }, false, sheetOnly);
+        await screenshot("preview-bloom-" + passes);
+      }
+      assert(await offscreen() > 0, "Bloom draws offscreen");
+      await choose("Passes", "finished");
+      await matchLove("Bloom, changed strength", await (async () => {
+        const stronger = bloom.replace(/8\.0, 2\.0\)/, "8.0, 4.0)");
+        assert.notEqual(stronger, bloom);
+        await replace(doc, doc.getText(), stronger);
+        return stronger;
+      })(), { quad: frameQuad, passes: "finished" }, false, sheetOnly);
+      // Range check reads the finished picture, before LÖVE clamps it.
+      await choose("Sprite", "square");
+      const rangeBox = '[aria-label^="Range check"]';
+      await click(rangeBox);
+      await waitFor(async () => String((await panelPixels([[width / 2, width / 2]])).values[0].slice(0, 3)) === "255,115,0", "orange where the glow burns out");
+      await click(rangeBox);
+      await choose("Sprite", "custom");
+      await choose("Sprite image", "player.png");
+      await setQuad(frameQuad);
+      console.log("SHADER_PREVIEW_BLOOM passed the finished glow, both draws and range check against stock LÖVE, with no extra draws elsewhere");
+      await replace(doc, doc.getText(), tiled);
       await matchQuad("repeat", [-451, 0, 1804, 902], 64, 64, 32);
       await matchQuad("mirroredrepeat", [-451, 0, 902, 1804], 128, 64, 128);
       await matchQuad("clamp", [600, 600, 500, 500], 64, 64, 64);

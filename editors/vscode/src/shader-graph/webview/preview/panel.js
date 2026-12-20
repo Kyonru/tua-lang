@@ -6,7 +6,7 @@
 
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
-const { quadInput, resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
+const { quadInput, passInput, resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
 const { sampleFor, sampleImage } = require("./sample-images");
 const { PREVIEW, userMacros } = require("./defines");
@@ -326,9 +326,18 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     canvasRow.hidden = count < 2 || target.final !== true;
   }
 
+  // A shader that the game draws with twice, such as Bloom.
+  const passPicker = select("Passes", [["finished", "Finished"], ["across", "First draw"], ["down", "Second draw"]], scene.passes, passes => {
+    previews.setScene({ passes });
+    renderInputs();
+  });
+  const passRow = row("Passes", passPicker);
+  passRow.title = "The game draws with this shader across, then down, and adds the result to the picture.";
+  passRow.hidden = true;
+
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, applyTint, fix, hiddenNote, disclaimer, clock, inputs, sceneGroup, display, updates, definesGroup);
+  body.append(header, siteRow, canvasRow, passRow, stage, status, advice, initialize, applyTint, fix, hiddenNote, disclaimer, clock, inputs, sceneGroup, display, updates, definesGroup);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
@@ -353,6 +362,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const resolved = resolveInputs(inputList, activeSet(), sends, {
       sprite: previews.spriteSize, screen: [side, side], quad: placement(previews.spriteSize, scene.quad).region,
     });
+    // Cards inside such a shader show the first draw, unless the second is chosen.
+    for (const input of resolved) if (passInput(input)) input.value = scene.passes === "down" ? [0, 1] : [1, 0];
     const chosen = imageList();
     previews.setScene({
       inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
@@ -538,6 +549,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       inputList = list.filter(input => input.type !== "Image");
       imageInputs = list.filter(input => input.type === "Image");
     }
+    passRow.hidden = !inputList.some(passInput);
     requestSends();
     const resolved = apply();
     inputs.replaceChildren(make("h3", "Runtime inputs"));
@@ -549,6 +561,12 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     inputs.append(make("small", "Values a game sends with shader:send. Saved in the layout file, never in GLSL.", "preview-hint"),
       setBar());
     for (const input of resolved) {
+      if (passInput(input)) {
+        const line = row(input.name + " · " + input.type, make("span", "1, 0 then 0, 1"));
+        line.append(make("small", "Sent before each draw. Passes shows them one at a time.", "preview-origin"));
+        inputs.append(line);
+        continue;
+      }
       const width = { vec2: 2, vec3: 3, vec4: 4 }[input.type] || 1;
       const current = [].concat(input.value);
       const fields = make("div", undefined, "preview-fields");

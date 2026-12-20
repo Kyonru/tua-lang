@@ -489,5 +489,8 @@ test("a pass direction starts with the draw across", () => {
   const inputs = resolveInputs([{ name: "passDirection", type: "vec2" }], {}, []);
   assert.deepEqual(inputs[0].value, [1, 0]);
   assert.equal(luaCalls(inputs), 'shader:send("passDirection", { 1, 0 })');
+  const { passInput } = require("../../src/shader-graph/webview/preview/test-sets");
+  assert(passInput({ name: "passDirection", type: "vec2" }));
+  assert(!passInput({ name: "passDirection", type: "float" }) && !passInput({ name: "direction", type: "vec2" }));
   assert.equal(binding("passDirection", "vec2", [], "Runtime"), 'shader:send("passDirection", { 1, 0 })');
 });

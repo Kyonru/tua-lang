@@ -42,13 +42,15 @@ function screenSide(input) {
 // Sheet UV: x, y, width and height from 0 to 1.
 const quadInput = input => input.type === "vec4" && /quad/i.test(input.name);
 
+// The input a game sends before each of two draws, such as Bloom's.
+const passInput = input => input.type === "vec2" && input.name === "passDirection";
+
 // A value that usually shows what an input does.
 function sample(input, color, sizes) {
   const screen = screenSide(input);
   if (screen) return screen === "xy" ? [...sizes.screen] : sizes.screen[screen === "x" ? 0 : 1];
   if (quadInput(input)) return sizes.quad.map(side => Math.round(side * 1e6) / 1e6);
-  // The first of the draws that send a direction, such as Bloom's.
-  if (input.name === "passDirection" && input.type === "vec2") return [1, 0];
+  if (passInput(input)) return [1, 0];
   switch (input.type) {
     case "bool": return true;
     case "int": return 3;
@@ -138,4 +140,4 @@ function fromHex(hex) {
   return hex.slice(1).match(/../g).map(part => Math.round(parseInt(part, 16) / 255 * 1000) / 1000);
 }
 
-module.exports = { WIDTHS, fits, zero, quadInput, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };
+module.exports = { WIDTHS, fits, zero, quadInput, passInput, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };

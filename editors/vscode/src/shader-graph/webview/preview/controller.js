@@ -7,6 +7,7 @@
 const { PreviewRenderer } = require("./renderer");
 const { builtinSprite, paintBackground } = require("./sprites");
 const { CHANNELS, placement, powerOfTwo } = require("./love-state");
+const { passInput } = require("./test-sets");
 const { withDefines } = require("./defines");
 const { laneKey } = require("../values");
 const { motionValue } = require("../../motions");
@@ -30,7 +31,7 @@ function previewable(node, data, member = true) {
 function defaultScene() {
   return {
     sprite: "sample", background: "checker", blend: "alpha", filter: "linear", wrap: "clamp", target: "screen",
-    size: "fill", quad: undefined, mesh: "auto",
+    size: "fill", quad: undefined, mesh: "auto", passes: "finished",
     tint: [1, 1, 1, 1], inputs: {}, signed: false, range: false, channel: "all", canvas: 0, playing: false, speed: 1, time: 0,
   };
 }
@@ -491,6 +492,15 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
   // a mesh with room around it for vertices that move.
   const onMesh = (target, selector) => !!target.view || target.final === "vertex" || selector.stage === "vertex";
 
+  // Whether Pixel Color needs the two draws of a shader such as Bloom.
+  function passes(target, edit) {
+    const { inputs, entry } = edit?.probe || probe;
+    return target.final === true && !!inputs?.some(passInput) && entry.uniforms.has("passDirection");
+  }
+
+  // Draw a scene; a chosen selector is always one draw.
+  const render = (renderer, entry, drawn) => drawn.passes && drawn.selector === -1 ? renderer.drawPasses(entry, drawn) : renderer.draw(entry, drawn);
+
   // What the renderer needs for one draw of `size` device pixels.
   function sceneFor(target, selector, size, edit) {
     const { inputs, literals } = edit?.probe || probe;
@@ -518,8 +528,10 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
           value: motion ? motionValue(motion, scene.time, input.type) : scene.inputs[input.name] };
       }),
     };
-    // A sample screen size is the size of this draw.
-    const whole = [drawn.width, drawn.height].map(side => side + drawn.margin * 2);
+    if (passes(target, edit)) drawn.passes = scene.passes;
+    // A sample screen size is the size of this draw. Two-draw effects use
+    // half-size canvases.
+    const whole = [drawn.width, drawn.height].map(side => drawn.passes ? Math.max(1, Math.floor(side / 2)) : side + drawn.margin * 2);
     for (const input of drawn.inputs) {
       const side = scene.screenInputs?.[input.name];
       if (side) input.value = side === "xy" ? whole : whole[side === "x" ? 0 : 1];
@@ -544,7 +556,7 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
       paintBackground(context, size, size, scene.background, ratio);
       const { renderer } = program;
       const prepared = sceneFor(target, selector, size, edit);
-      const drawn = renderer.draw(program.entry, prepared);
+      const drawn = render(renderer, program.entry, prepared);
       const scale = Math.min(size / drawn.width, size / drawn.height);
       renderer.copy(context, drawn, (size - drawn.width * scale) / 2, (size - drawn.height * scale) / 2, scale);
       if (stale) {
@@ -639,7 +651,7 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const size = Math.round((panel.size || 256) * ratio);
     const { renderer, entry } = program;
-    return { renderer, entry, size: renderer.draw(entry, { ...sceneFor(target, selector, size, edit), ...changes }) };
+    return { renderer, entry, size: render(renderer, entry, { ...sceneFor(target, selector, size, edit), ...changes }) };
   }
 
   // Thumbnails outside the view keep their last image and draw again when they

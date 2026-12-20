@@ -174,9 +174,9 @@ window changes size. If your game uses stencils, set the first Canvas with
 Faint lines can show around thin shapes when Radius is much above 8. For a wider
 glow, use smaller Canvases instead: divide by 4, and draw with 0.25 and 4.
 
-The preview shows the first draw, with only the bright parts. To see the second
-one, set `passDirection` to `0, 1` in **Runtime inputs**. It does not show the
-finished glow yet.
+The preview makes both draws and shows the finished glow. Use **Passes** above
+the picture to look at the first or second draw alone. Turn on **Range check**
+to see in orange where the glow is too bright for the screen.
 
 ## Built-in operations and extern inputs
 

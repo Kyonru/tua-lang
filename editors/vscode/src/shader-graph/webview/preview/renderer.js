@@ -10,6 +10,40 @@ const MAX_PROGRAMS = 16;
 const ATTRIBUTES = ["VertexPosition", "VertexTexCoord", "VertexColor", "ConstantColor"];
 const SAMPLERS = { SAMPLER_2D_ARRAY: "ArrayImage", SAMPLER_CUBE: "CubeImage", SAMPLER_3D: "VolumeImage" };
 
+const MAX_SURFACES = 9;
+
+// Draws a picture as love.graphics.draw does without a shader. It also adds
+// the light of a second picture and applies the Display options, so they show
+// the finished result of several draws.
+const PLAIN = {
+  language: "glsl1",
+  vertex: `attribute vec4 VertexPosition, VertexTexCoord, VertexColor, ConstantColor;
+uniform mat4 ClipSpaceFromLocal;
+varying vec4 color;
+varying vec2 uv;
+void main() {
+  color = VertexColor * ConstantColor;
+  uv = VertexTexCoord.st;
+  gl_Position = ClipSpaceFromLocal * VertexPosition;
+}`,
+  pixel: `precision highp float;
+uniform sampler2D MainTex, tuaLight;
+uniform float tuaLit, tuaProbeSigned, tuaProbeRange;
+uniform int tuaProbeChannel;
+varying vec4 color;
+varying vec2 uv;
+void main() {
+  vec4 c = texture2D(MainTex, uv) * color;
+  c.rgb += texture2D(tuaLight, uv).rgb * tuaLit;
+  if (tuaProbeRange > 0.5 && any(greaterThan(c, vec4(1.0)))) c = vec4(1.0, 0.45, 0.0, 1.0);
+  else {
+    if (tuaProbeChannel > 0) c = vec4(vec3(tuaProbeChannel == 1 ? c.r : tuaProbeChannel == 2 ? c.g : tuaProbeChannel == 3 ? c.b : c.a), 1.0);
+    if (tuaProbeSigned > 0.5) c.rgb = c.rgb * 0.5 + 0.5;
+  }
+  gl_FragColor = c;
+}`,
+};
+
 class PreviewError extends Error {}
 
 // GLSL ES requires a uniform used by both stages to have one precision. LÖVE
@@ -68,6 +102,7 @@ class PreviewRenderer {
     this.buffer = gl.createBuffer();
     this.indexes = gl.createBuffer();
     this.blanks = new Map();
+    this.surfaces = new Map();
     this.white = this.texture({ width: 1, height: 1, white: true }, "linear", "clamp");
   }
 
@@ -128,10 +163,11 @@ class PreviewRenderer {
 
   // Finish a program once the driver is done. Returns false while it is
   // still compiling; afterwards `entry.error` or its uniforms are set.
-  settle(entry) {
+  // `wait` blocks until then, for a program that compiles at once.
+  settle(entry, wait = false) {
     if (!entry.pending) return true;
     const gl = this.gl;
-    if (this.parallel && !gl.getProgramParameter(entry.program, this.parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!wait && this.parallel && !gl.getProgramParameter(entry.program, this.parallel.COMPLETION_STATUS_KHR)) return false;
     entry.pending = false;
     const failed = (item, label) => {
       if (gl.getShaderParameter(item, gl.COMPILE_STATUS)) return undefined;
@@ -206,7 +242,34 @@ class PreviewRenderer {
     if (entry.program) gl.deleteProgram(entry.program);
   }
 
+  // An offscreen picture like love.graphics.newCanvas(width, height), with its
+  // default linear filter. Thumbnails and the Preview tab keep their own.
+  surface(name, width, height) {
+    const gl = this.gl;
+    const key = name + ":" + width + "x" + height;
+    let surface = this.surfaces.get(key);
+    this.surfaces.delete(key);
+    if (!surface) {
+      surface = { width, height, texture: gl.createTexture(), framebuffer: gl.createFramebuffer() };
+      gl.bindTexture(gl.TEXTURE_2D, surface.texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.LINEAR);
+      for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, surface.texture, 0);
+    }
+    this.surfaces.set(key, surface);
+    if (this.surfaces.size > MAX_SURFACES) {
+      const [oldest, { texture, framebuffer }] = this.surfaces.entries().next().value;
+      gl.deleteTexture(texture);
+      gl.deleteFramebuffer(framebuffer);
+      this.surfaces.delete(oldest);
+    }
+    return surface;
+  }
+
   texture(source, filter = "linear", wrap = "clamp") {
+    if (source.framebuffer) return source.texture;
     const gl = this.gl;
     // WebGL 1 draws such a texture as black, while desktop LÖVE repeats it.
     // The controller picks WebGL 2 here unless the shader needs derivatives.
@@ -238,28 +301,60 @@ class PreviewRenderer {
     return texture;
   }
 
+  // Draw a shader that a game uses twice, sending passDirection across and
+  // then down at half size, and adding the result to the picture. Shows the
+  // finished picture, or the result of one draw stretched over it.
+  drawPasses(entry, scene) {
+    const width = Math.max(1, Math.round(scene.width)), height = Math.max(1, Math.round(scene.height));
+    const plain = this.program(PLAIN);
+    this.settle(plain, true);
+    if (plain.error) throw new PreviewError(plain.error);
+    // Display options wait for the last step.
+    const step = { ...scene, channel: 0, signed: false, range: false, mesh: 1, margin: 0, target: "canvas", literals: [] };
+    // Uniforms keep their last value, so every plain draw sets its light.
+    const lit = image => [{ name: "tuaLight", type: "Image", image }, { name: "tuaLit", type: "float", value: image ? 1 : 0 }];
+    const picture = this.surface("picture", width, height);
+    this.draw(plain, { ...step, width, height, surface: picture, opaque: true, inputs: lit() });
+    Object.assign(step, { region: undefined, tint: undefined, blend: "alpha" });
+    const pass = (name, sprite, direction, w, h) => {
+      const surface = this.surface(name, Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2)));
+      this.draw(entry, { ...step, inputs: scene.inputs, literals: scene.literals, sprite, direction, surface, width: w ?? surface.width, height: h ?? surface.height });
+      return surface;
+    };
+    let light = pass("across", picture, [1, 0], width / 2, height / 2);
+    if (scene.passes !== "across") light = pass("down", light, [0, 1]);
+    const finished = scene.passes === "finished";
+    return this.draw(plain, { ...step, width, height, target: scene.target, channel: scene.channel, signed: scene.signed, range: scene.range,
+      opaque: true, sprite: finished ? picture : light,
+      inputs: lit(finished ? light : undefined) });
+  }
+
   // Draw one probe value the way love.graphics.draw(sprite) would, into the
   // bottom-left corner of the offscreen canvas. Returns the drawn size.
   // `scene.mesh` draws a Mesh of n x n cells instead, `scene.margin` leaves
   // room for vertices that move, `scene.points` draws only the vertices at
   // that size, and `scene.lines` rules the mesh over the result.
+  // `scene.surface` draws into an offscreen picture of its own size instead,
+  // and `scene.opaque` starts from black.
   draw(entry, scene) {
     const gl = this.gl;
     const margin = scene.margin || 0;
-    const width = Math.max(1, Math.round(scene.width)) + margin * 2;
-    const height = Math.max(1, Math.round(scene.height)) + margin * 2;
-    if (this.canvas.width < width || this.canvas.height < height) {
+    const { surface } = scene;
+    const width = surface?.width ?? Math.max(1, Math.round(scene.width)) + margin * 2;
+    const height = surface?.height ?? Math.max(1, Math.round(scene.height)) + margin * 2;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, surface?.framebuffer || null);
+    if (!surface && (this.canvas.width < width || this.canvas.height < height)) {
       this.canvas.width = Math.max(this.canvas.width, width);
       this.canvas.height = Math.max(this.canvas.height, height);
     }
     gl.viewport(0, 0, width, height);
     gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(0, 0, 0, 0);
+    gl.clearColor(0, 0, 0, scene.opaque ? 1 : 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(entry.program);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    const mesh = grid(width - margin * 2, height - margin * 2, scene.region, scene.mesh);
+    const mesh = grid(surface ? scene.width : width - margin * 2, surface ? scene.height : height - margin * 2, scene.region, scene.mesh);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STREAM_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexes);
     const elements = (mode, list) => {
@@ -327,6 +422,7 @@ class PreviewRenderer {
       gl.bindTexture(blank.target, blank.texture);
       gl.uniform1iv(uniform.location, new Int32Array(uniform.size).fill(unit++));
     }
+    if (scene.direction) set("passDirection", l => gl.uniform2fv(l, scene.direction));
     // Literals being edited, read from uniforms instead of constants.
     for (const [name, value] of scene.literals || []) set(name, l => gl.uniform1f(l, value));
     // While animating, the preview clock drives `time` over any test-set value.
