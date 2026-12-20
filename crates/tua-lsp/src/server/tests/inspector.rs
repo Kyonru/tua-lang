@@ -588,6 +588,88 @@ fn dialogue_presentation_edits_validate_checked_speakers() {
 }
 
 #[test]
+fn dialogue_voice_library_and_graph_edits_use_project_facts() {
+    let project = TempProject::new("dialogue-voice-library");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", "return 1");
+    project.write("src/audio.tua", "return audioSystem({ cues = { greeting = { source = love.audio.newSource('assets/voice.wav', 'static') } } })");
+    project.write(
+        "src/shadow.tua",
+        "local function audioSystem(x) return x end\nreturn audioSystem({ cues = { fake = {} } })",
+    );
+    project.write(
+        "nested/tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("nested/src/audio.tua", "return audioSystem({ cues = { foreign = { source = love.audio.newSource('foreign.wav', 'static') } } })");
+    project.write("nested/src/scene.tdialogue", "@dialogue 1\n[start]\n// @id nested.line\n: Elsewhere. (end)\n@voice {\"cue\":\"foreign.voice\",\"sourceLocale\":\"en\",\"fallback\":\"silent\"}\n");
+    let source = "@dialogue 1\n[start]\n// @id hello\n: Welcome. (end)\n@voice {\"cue\":\"harbor.greeting\",\"sourceLocale\":\"en\",\"fallback\":\"silent\"}\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let library = |id, version| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueProject","params":{
+            "textDocument":{"uri":uri},"documentVersion":version,"voiceLibrary":{"includeAudio":true}
+        }})
+    };
+    server.send(library(2, 1));
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(
+        result["authored"],
+        json!([{"cue":"harbor.greeting","sourceLocales":["en"]}])
+    );
+    assert_eq!(
+        result["audio"],
+        json!([{"cue":"greeting","asset":"assets/voice.wav"}]),
+        "{result}"
+    );
+    server.send(library(3, 2));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    let edit = |id, voice| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+            "textDocument":{"uri":uri},"documentVersion":1,
+            "edit":{"kind":"writeLine","section":"start","id":"hello","speaker":null,"text":"Welcome.",
+                "presentation":{"expression":null,"speech":null,"voice":voice}}
+        }})
+    };
+    server.send(edit(
+        4,
+        json!({"cue":"custom.voice","sourceLocale":"fr","fallback":"source","mixSpeech":true}),
+    ));
+    assert!(
+        response_with_id(server.output(), 4)["result"]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("custom.voice")
+    );
+    server.send(edit(5, json!(null)));
+    assert!(
+        !response_with_id(server.output(), 5)["result"]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("@voice")
+    );
+    server.send(edit(
+        6,
+        json!({"cue":"custom.voice","sourceLocale":"fr","fallback":"invalid"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 6)["error"]["code"],
+        -32602
+    );
+}
+
+#[test]
 fn dialogue_graph_proposals_use_current_overlay_and_project_ids() {
     let project = TempProject::new("dialogue-graph-edit");
     project.write("tua.toml", "source = 'src'\n");

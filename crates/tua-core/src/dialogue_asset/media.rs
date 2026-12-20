@@ -123,6 +123,7 @@ impl Parser<'_> {
                 self.error(at, "duplicate voice metadata");
             } else {
                 line.voice = value;
+                line.voice_span = Some(at);
             }
         } else if line.speech.is_some() {
             self.error(at, "duplicate speech metadata");

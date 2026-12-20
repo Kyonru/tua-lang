@@ -159,6 +159,16 @@ includes `analysisRevision`, `documentVersion`, `total`, `scanned`,
 page. Each request checks at most 24 resolvable runtime modules from the
 owning project using the retained native registry query.
 
+With `textDocument.uri`, `documentVersion`, and
+`voiceLibrary: {prefix, includeAudio}`, `tua/dialogueProject` returns up to
+512 distinct authored cues and their source locales, the owning project root
+and configured locales. The optional prefix filters cue names. When
+`includeAudio` is true, the request also gathers bounded checked audio-system
+cue facts from the owning project (up to 512 names). An audio item exposes a
+local asset path only when its static mapping is unambiguous. Separate
+truncation and audio-error fields describe incomplete results. The editor
+reads locale recording associations from the project's existing metadata.
+
 `tua/localizationCatalog` accepts project `uri`, `search`, `offset`, optional
 `filter` (`all`, `missing`, `changed`), `locale`, `dialogueOnly` and a `reviewed`
 map from text ID and locale to previously reviewed source text. Responses include
@@ -291,7 +301,10 @@ project identities. The editor rechecks the proposal before applying it.
 
 `addLine` and `writeLine` optionally accept a `presentation` object with
 `expression` (name or null for the default portrait) and `speech` (null,
-`"character"`, `"off"`, or a bounded authored profile object). The compiler
+`"character"`, `"off"`, or a bounded authored profile object). An optional
+`voice` field accepts the validated voice JSON record (cue, sourceLocale,
+fallback, optional mixSpeech), or null to clear it. Omitting voice preserves
+any existing recording directive for compatibility. The compiler
 validates expression and shared-profile availability against the selected
 speaker; absent presentation preserves the legacy editing behavior. Each
 preview line includes its authored `presentation`. Use a complete presentation

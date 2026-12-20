@@ -176,6 +176,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
     title: "Dialogue Preview",
     assets: graph.html && assets ? { ...assets, lazy: true } : undefined,
     imageSources: "data:",
+    mediaSources: "data:",
     styles: graph.styles + STYLES + fonts.css,
     fontSources: fonts.css ? webview.cspSource : "",
     body: `<header class="workspace-header" data-document-version="${escapeHtml(documentVersion ?? "")}"><div class="workspace-title"><h1 title="${escapeHtml(displayUriPath(uri))}">${escapeHtml(displayUriPath(uri).split("/").at(-1) || "Dialogue")}</h1><p class="file-path">${escapeHtml(displayUriPath(uri))}</p></div><div class="workspace-actions">${shown.length && !message ? `<span class="workspace-count">${quantity(sections.length, "section")} <span>·</span> ${quantity(preview.routes?.length || 0, "route")}</span>` : ""}<button type="button" id="new-dialogue">New dialogue…</button>${preview?.typography ? `<button type="button" id="dialogue-fonts" title="${escapeHtml(preview.typography.base || "Inherited editor font")}">Fonts…</button>` : ""}<button type="button" id="playtest">Playtest</button><button type="button" id="export-dialogue">Export…</button><button type="button" id="reload" title="Reload preview">↻ <span>Reload</span></button></div></header>

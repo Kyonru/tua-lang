@@ -13,6 +13,11 @@ language or editor behavior, and migration notes call out those changes.
   inspector, preview resolved local portraits, and validate dependent settings
   when changing the speaker.
 
+- Author recorded voice cues, locales, fallback and chatter mixing in the
+  dialogue writer. Discover project cues, audition bounded local audio, and
+  reuse language-specific recording associations from Localization Explorer.
+  The line inspectors include a compact audio transport and direct cue selection.
+
 - Author public dialogue entries and document identities in Flow. Navigate
   qualified connections directly between dialogues, rename linked entries
   through shared refactoring, and repair unresolved routes with source diagnostics.

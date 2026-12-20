@@ -1439,6 +1439,7 @@ impl AnalysisHost {
         &self,
         operation: tua_core::analysis::luau_spike::LuauEditorOperation,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+        workspace_root: Option<&Path>,
         mut collect: impl FnMut(tua_core::analysis::luau_spike::LuauAnalysis),
     ) -> Result<(), LuauError> {
         use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -1456,6 +1457,9 @@ impl AnalysisHost {
         };
         for inputs in self.luau_inputs.values() {
             let workspace = &inputs.workspace;
+            if workspace_root.is_some_and(|root| root != workspace.root()) {
+                continue;
+            }
             let output_roots = workspace.analysis_output_roots();
             let admitted = |path: &&PathBuf| {
                 !workspace.is_ignored(path)

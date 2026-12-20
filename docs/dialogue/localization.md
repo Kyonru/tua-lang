@@ -217,6 +217,10 @@ editor-only voice associations by stable text ID and locale. For a line with an
 project. The recording sheet includes the associated project-relative path when
 its cue still matches the authored line. Your host still resolves and plays voice
 assets at runtime.
+The visual writer's **Recorded voice** inspector reads the same association
+file. It can audition a matching recording and explicitly reuse it on another
+saved line with the same cue and a configured locale. Save the shared metadata
+buffer to keep the association.
 **Rename Symbol** on a dialogue text ID updates the review and voice association
 keys in the same workspace edit as the script and catalog references.
 

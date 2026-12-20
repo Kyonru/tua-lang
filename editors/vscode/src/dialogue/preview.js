@@ -2,6 +2,8 @@
 
 const vscode = require("vscode");
 const { loadPortraits } = require("./media");
+const { loadAudioSample, resolveAudio, voiceRecordings } = require("./recordings");
+const { readMetadata, applyProposals, voiceAssociationProposal } = require("../localization/metadata");
 const { fontResources, fontPaths, addFontRoots } = require("./fonts");
 const { projectLayoutForUri } = require("../editor/project-layout");
 const { COMMANDS } = require("../constants");
@@ -51,6 +53,10 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let castCancellation;
   let portraitCache = new Map();
   let portraitSerial = 0;
+  let voiceLibrarySerial = 0;
+  let voiceLibraryCancellation;
+  let voiceLibraryCapture;
+  let voiceAuditionSerial = 0;
   const layoutKey = () => "tua.dialogue.layout:" + document.uri.toString();
   const saveLayout = async value => {
     graphLayout = normalizeLayout(value);
@@ -64,6 +70,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     cancelCastLibrary();
     portraitSerial++;
     portraitCache.clear();
+    cancelVoiceLibrary();
     if (renderedModel && panel && document) {
       void panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString() });
     }
@@ -140,6 +147,106 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       await post(await cached);
     } catch (error) {
       await post({ portraitIssue: String(error.message || error) });
+    }
+  }
+  function cancelVoiceLibrary() {
+    voiceLibrarySerial++;
+    voiceAuditionSerial++;
+    voiceLibraryCapture = undefined;
+    voiceLibraryCancellation?.cancel();
+    voiceLibraryCancellation?.dispose();
+    voiceLibraryCancellation = undefined;
+  }
+  function voiceRequestIsCurrent(current, version, model) {
+    return current === document && current.version === version && renderedVersion === version && renderedModel === model;
+  }
+  async function loadVoiceLibrary(message) {
+    const current = document;
+    const version = current?.version;
+    const model = renderedModel;
+    const client = getClient();
+    cancelVoiceLibrary();
+    const serial = voiceLibrarySerial;
+    if (!current || !client || renderedVersion !== version || !Number.isSafeInteger(message.request)) return;
+    const post = result => {
+      if (serial === voiceLibrarySerial && voiceRequestIsCurrent(current, version, model)) {
+        return panel?.webview.postMessage({ type: "dialogueVoiceLibrary", uri: current.uri.toString(), request: message.request, ...result });
+      }
+    };
+    const prefix = typeof message.prefix === "string" ? message.prefix : "";
+    if (Buffer.byteLength(prefix) > 256) return post({ error: "Cue search exceeds 256 bytes." });
+    const cancellation = new vscode.CancellationTokenSource();
+    voiceLibraryCancellation = cancellation;
+    try {
+      const page = await client.sendRequest("tua/dialogueProject", {
+        textDocument: { uri: current.uri.toString() }, documentVersion: version,
+        voiceLibrary: { prefix, includeAudio: message.includeAudio === true },
+      }, cancellation.token);
+      if (serial !== voiceLibrarySerial || !voiceRequestIsCurrent(current, version, model)) return;
+      if (page?.documentVersion !== version || typeof page.root !== "string" ||
+          !Array.isArray(page.authored) || !Array.isArray(page.audio) || !Array.isArray(page.locales)) {
+        throw new Error("The compiler returned an invalid voice library.");
+      }
+      let recordings = [];
+      try {
+        const store = await readMetadata(page.root);
+        recordings = voiceRecordings(store.associations, prefix, typeof message.lineId === "string" ? message.lineId : "");
+      } catch (error) {
+        page.recordingError = String(error.message || error);
+      }
+      if (serial !== voiceLibrarySerial || !voiceRequestIsCurrent(current, version, model)) return;
+      voiceLibraryCapture = { request: message.request, current, version, model, page, recordings };
+      await post({ page: { ...page, recordings, recordingsTruncated: recordings.length === 2048 } });
+    } catch (error) {
+      await post({ error: String(error.message || error) });
+    } finally {
+      if (voiceLibraryCancellation === cancellation) {
+        voiceLibraryCancellation = undefined;
+        cancellation.dispose();
+      }
+    }
+  }
+  async function voiceRecordingAction(message, reuse = false) {
+    const capture = voiceLibraryCapture;
+    const serial = ++voiceAuditionSerial;
+    const current = document;
+    const version = current?.version;
+    const model = renderedModel;
+    if (!current || renderedVersion !== version || !Number.isSafeInteger(message.request)) return;
+    const post = result => {
+      if (serial === voiceAuditionSerial && voiceRequestIsCurrent(current, version, model)) {
+        return panel?.webview.postMessage({ type: "dialogueVoiceRecording", uri: current.uri.toString(), request: message.request, ...result });
+      }
+    };
+    try {
+      if (!capture || capture.request !== message.libraryRequest || capture.current !== current ||
+          capture.version !== version || capture.model !== model) throw new Error("Refresh the recording list first.");
+      const root = vscode.Uri.parse(capture.page.root).fsPath;
+      if (!Number.isSafeInteger(message.index) || message.index < 0) throw new Error("Select a recording.");
+      if (message.kind === "audio") {
+        const item = capture.page.audio[message.index];
+        if (reuse || !item?.asset || item.cue !== message.cue) throw new Error("This audio cue has no unambiguous local asset.");
+        const layout = await projectLayoutForUri(current.uri, getClient);
+        if (!layout?.sourceDirectory) throw new Error("The source directory is unavailable.");
+        return await post({ audioUri: await loadAudioSample(layout.sourceDirectory, item.asset, root) });
+      }
+      const recording = capture.recordings[message.index];
+      if (!recording || recording.cue !== message.cue) throw new Error("Select a matching locale recording.");
+      const store = await readMetadata(capture.page.root);
+      const records = Object.hasOwn(store.associations, recording.id) ? store.associations[recording.id] : undefined;
+      const actual = records && Object.hasOwn(records, recording.locale) ? records[recording.locale] : undefined;
+      if (actual?.cue !== recording.cue || actual?.path !== recording.path) throw new Error("The recording association changed. Refresh the list.");
+      if (!reuse) return await post({ audioUri: await loadAudioSample(root, recording.path) });
+      const line = renderedSections.slice(0, 200).flatMap(section => section.lines.slice(0, 100)).find(line => line.id === message.lineId);
+      if (line?.presentation?.voice?.cue !== recording.cue || !capture.page.locales.includes(recording.locale)) {
+        throw new Error("Apply the line's voice cue and choose a configured locale before reusing a recording.");
+      }
+      await resolveAudio(root, recording.path);
+      if (!voiceRequestIsCurrent(current, version, model) || voiceLibraryCapture !== capture) throw new Error("The dialogue changed. Refresh the recording list.");
+      await applyProposals(capture.page.root, [voiceAssociationProposal(store, line.id, recording.locale, { cue: recording.cue, path: recording.path })]);
+      await post({ reused: true });
+    } catch (error) {
+      await post({ error: String(error.message || error) });
     }
   }
   async function proposeGraphEdit(edit) {
@@ -360,6 +467,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         renderedModel = model;
         portraitSerial++;
         portraitCache.clear();
+        cancelVoiceLibrary();
         graphProposal = undefined;
         proposalSerial += 1;
         panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
@@ -464,6 +572,10 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
         if (message.command === "dialogueFormatDraft") return formatWritingDraft(message);
         if (message.command === "dialogueCharacterPortrait") return loadCharacterPortrait(message);
+        if (message.command === "dialogueVoiceLibrary") return loadVoiceLibrary(message);
+        if (message.command === "dialogueVoiceAudition") return voiceRecordingAction(message);
+        if (message.command === "dialogueVoiceReuse") return voiceRecordingAction(message, true);
+        if (message.command === "dialogueVoiceLocalization") return vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, document.uri);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
         if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);
         if (message.command === "mockDraft" || message.command === "applyMock") {

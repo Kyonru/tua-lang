@@ -26,6 +26,7 @@ async function run() {
   if (selectedSuite === "dialogue-playtest") return require("./dialogue-playtest").verifyDialoguePlaytest(fixtures.mainPath);
   if (selectedSuite === "dialogue-project") return require("./dialogue-project").verifyDialogueProject(fixtures.mainPath);
   if (selectedSuite === "dialogue-graph-edit") return require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
+  if (selectedSuite === "dialogue-voice-authoring") return require("./dialogue-voice-authoring").verifyDialogueVoiceAuthoring(fixtures.mainPath);
   if (selectedSuite === "dialogue-cast-authoring") return require("./dialogue-cast-authoring").verifyDialogueCastAuthoring(fixtures.mainPath);
   if (selectedSuite === "dialogue-entry-authoring") return require("./dialogue-entry-authoring").verifyDialogueEntryAuthoring(fixtures.mainPath);
   if (selectedSuite === "dialogue-control-authoring") return require("./dialogue-control-authoring").verifyDialogueControlAuthoring(fixtures.mainPath);

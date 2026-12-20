@@ -359,6 +359,12 @@ always requests no chatter; it does not disable a separately declared recorded c
 Rich `[pronounce="hint"]…[/pronounce]` runs provide existing pronunciation metadata;
 hints are not synthesized or interpreted as commands by the core.
 
+In the visual writer, open **Recorded voice** to author these fields and
+browse existing cue IDs. Audio audition uses explicit project-local asset
+mappings and locale recording associations. It does not evaluate game audio
+code. See [Write dialogue in Flow](editor.md#write-dialogue-in-flow) for the
+recording workflow.
+
 ### Adapter responsibilities
 
 Profiles are descriptors in this slice: they do not automatically configure

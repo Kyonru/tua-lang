@@ -220,23 +220,76 @@ const AUTHORING_STYLES = `
 @keyframes dialogue-draft-wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes dialogue-draft-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @media (prefers-reduced-motion: reduce) { .draft-motion .draft-wave, .draft-motion .draft-shake { animation: none; } }
-.writing-line > .writing-format-toolbar, .writing-line > .writing-draft-preview, .writing-line > .writing-presentation { grid-column: 2; }
-.writing-presentation { container-type: inline-size; min-width: 0; border-top: 1px solid var(--dialogue-rule); padding-top: 6px; }
-.writing-presentation > summary { cursor: pointer; font-size: 12px; color: var(--dialogue-text); }
-.writing-presentation > summary .meta { margin-left: 6px; font-size: 11px; }
-.writing-presentation-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 8px; min-width: 0; }
-.writing-character-card { grid-column: 1/-1; display: grid; grid-template-columns: 52px minmax(0,1fr); align-items: center; gap: 10px; padding: 8px 0; min-width: 0; }
-.writing-character-card img, .writing-character-card .writing-avatar { width: 52px; height: 52px; object-fit: contain; border-radius: 6px; grid-column: 1; grid-row: 1; }
-.writing-character-card-copy { display: grid; gap: 3px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
-.writing-character-card-copy strong { font-size: 13px; }
-.writing-character-color:not(:empty)::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--character-color); margin-right: 6px; }
+.writing-line > .writing-format-toolbar, .writing-line > .writing-draft-preview, .writing-line > .writing-presentation, .writing-line > .writing-voice { grid-column: 2; }
+.writing-presentation { container-type: inline-size; min-width: 0; border-top: 1px solid var(--dialogue-rule); }
+.writing-presentation > summary { display: flex; align-items: center; min-height: 30px; gap: 8px; padding: 5px 2px; cursor: pointer; font-size: 12px; font-weight: 550; color: var(--dialogue-text); list-style: none; }
+.writing-presentation > summary::-webkit-details-marker { display: none; }
+.writing-presentation > summary::before { content: ""; width: 6px; height: 6px; flex: none; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); color: var(--dialogue-muted); margin: 0 3px 0 1px; }
+.writing-presentation[open] > summary::before { transform: rotate(45deg); translate: 0 -2px; }
+.writing-presentation > summary:hover { color: var(--dialogue-link); }
+.writing-presentation > summary .meta { margin-left: auto; font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 48%; min-width: 0; }
+.writing-presentation-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 10px; margin: 4px 0 10px; min-width: 0; }
+.writing-character-card { grid-column: 1/-1; display: grid; grid-template-columns: 56px minmax(0,1fr); align-items: center; gap: 10px; padding: 6px 0; min-width: 0; }
+.writing-character-card img, .writing-character-card .writing-avatar { width: 56px; height: 56px; object-fit: contain; border-radius: 6px; grid-column: 1; grid-row: 1; background-color: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); }
+.writing-character-card-copy { display: grid; gap: 4px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.writing-character-card-copy strong { font-size: 14px; font-weight: 650; }
+.writing-character-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+.writing-character-color:not(:empty)::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--character-color); margin-right: 5px; }
 .writing-line-heading small { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
 .writing-presentation-issue { color: var(--vscode-errorForeground); font-size: 12px; }
 .writing-presentation-issue:empty, .writing-presentation .meta:empty, #writing-new-presentation:empty { display: none; }
-.writing-presentation-fields > p { grid-column: 1/-1; }
-@container (max-width: 285px) { .writing-presentation-fields { grid-template-columns: minmax(0,1fr); } }
-.writing-presentation-fields .meta { overflow-wrap: anywhere; }
-
+#writing-new-presentation { display: grid; gap: 2px; }
+.writing-voice-fields, .writing-recording-fields { display: grid; gap: 10px; min-width: 0; }
+.writing-voice-fields { margin: 4px 0 10px; }
+.writing-voice-cue { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: end; }
+.writing-voice-cue .writing-voice-search { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 5px 8px; background: var(--dialogue-raised); border: 1px solid var(--dialogue-rule); color: var(--dialogue-text); font-size: 12px; }
+.writing-voice-search svg, .writing-icon-button svg, .writing-audio-play svg { flex: none; width: 14px; height: 14px; }
+.writing-cue-results { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--dialogue-rule); background: var(--dialogue-bg); border-radius: 5px; }
+.writing-cue-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.writing-cue-heading strong { font-size: 12px; }
+.writing-cue-options { display: grid; gap: 2px; max-height: 180px; overflow: auto; }
+.writing-cue-options button { min-width: 0; text-align: left; padding: 6px 8px; background: transparent; border-color: transparent; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.writing-cue-options button:hover:not(:disabled), .writing-cue-options button[aria-pressed=true] { background: var(--dialogue-raised); color: var(--dialogue-text); }
+.writing-cue-options button strong { font-size: 12px; font-weight: 550; }
+.writing-cue-options button small { font-size: 11px; color: var(--dialogue-muted); margin: 0; }
+.writing-voice-settings { display: grid; gap: 8px 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.writing-voice-settings .writing-voice-mix { display: flex; align-items: center; grid-column: 1/-1; gap: 6px; min-height: 24px; color: var(--dialogue-text); }
+.writing-voice-settings .writing-voice-mix input { width: 14px; height: 14px; flex: none; padding: 0; margin: 0 3px 0 0; accent-color: var(--dialogue-accent); }
+.writing-recording-fields { border-top: 1px solid var(--dialogue-rule); padding-top: 10px; gap: 6px; }
+.writing-recording-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.writing-recording-heading strong { font-size: 12px; }
+.writing-recording-heading .meta { margin-left: auto; font-size: 11px; }
+.writing-recording-path { min-width: 0; color: var(--dialogue-muted); font-size: 11px; overflow-wrap: anywhere; }
+.writing-voice-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 6px; }
+.writing-voice-actions button { font-size: 11px; min-height: 26px; padding: 4px 6px; background: transparent; color: var(--dialogue-link); }
+.writing-voice-actions .writing-reuse { background: var(--dialogue-raised); border: 1px solid var(--dialogue-rule); color: var(--dialogue-text); }
+.writing-icon-button { display: grid; place-items: center; min-width: 26px; min-height: 26px; padding: 4px; color: var(--dialogue-muted); background: transparent; border-color: transparent; }
+.writing-icon-button:hover:not(:disabled) { background: var(--dialogue-raised); color: var(--dialogue-text); }
+.writing-audio-transport { display: grid; align-items: center; grid-template-columns: 30px minmax(0,1fr) auto; gap: 6px 8px; padding: 8px; background: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); border-radius: 5px; min-width: 0; }
+.writing-audio-transport .writing-audio-load { grid-column: 1/-1; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--dialogue-raised); border-color: var(--dialogue-rule); font-size: 12px; padding: 7px; color: var(--dialogue-text); }
+.writing-audio-transport .writing-audio-load svg { width: 14px; height: 14px; }
+.writing-audio-transport audio { display: none; }
+.writing-audio-transport audio[hidden] ~ .writing-audio-play, .writing-audio-transport audio[hidden] ~ .writing-audio-position, .writing-audio-transport audio[hidden] ~ .writing-audio-volume { display: none; }
+.writing-audio-transport audio:not([hidden]) ~ .writing-audio-load { display: none; }
+.writing-audio-play { display: grid; place-items: center; width: 30px; height: 30px; padding: 5px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-radius: 4px; }
+.writing-audio-play svg { width: 15px; height: 15px; }
+.writing-audio-position { display: grid; align-items: center; min-width: 0; gap: 3px; }
+.writing-audio-position .writing-audio-time { display: flex; justify-content: space-between; color: var(--dialogue-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.writing-audio-transport input[type=range] { appearance: none; width: 100%; min-width: 0; min-height: 16px; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.writing-audio-transport input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right,var(--dialogue-accent) var(--audio-progress,0%),var(--dialogue-rule) var(--audio-progress,0%)); }
+.writing-audio-transport input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--dialogue-accent); }
+.writing-audio-transport input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.writing-audio-volume { position: relative; align-self: center; }
+.writing-audio-volume > summary { display: grid; place-items: center; width: 26px; height: 26px; list-style: none; color: var(--dialogue-muted); cursor: pointer; border-radius: 4px; }
+.writing-audio-volume > summary::-webkit-details-marker { display: none; }
+.writing-audio-volume > summary:hover, .writing-audio-volume[open] > summary { color: var(--dialogue-text); background: var(--dialogue-raised); }
+.writing-audio-volume svg { width: 15px; height: 15px; }
+.writing-audio-volume > label { position: absolute; top: 100%; right: 0; z-index: 2; width: 120px; padding: 8px; border: 1px solid var(--dialogue-rule); border-radius: 5px; background: var(--dialogue-bg); }
+.writing-recording-fields .meta, .writing-voice-fields .meta, .writing-presentation-fields .meta { overflow-wrap: anywhere; }
+.writing-voice-fields .meta:empty, .writing-recording-path:empty { display: none; }
+.writing-presentation-fields > .writing-presentation-issue { grid-column: 1/-1; }
+@container (max-width: 285px) { .writing-voice-settings, .writing-presentation-fields { grid-template-columns: minmax(0,1fr); } }
+@container (max-width: 215px) { .writing-voice-cue { grid-template-columns: minmax(0,1fr); } }
 
 #graph-toggle-tools[aria-expanded=true] { color: var(--dialogue-link); background: var(--dialogue-raised); }
 .graph-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -422,6 +475,16 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let newLinePresentation;
   let portraitRequest = 0;
   let pendingPortrait;
+  let voiceRequest = 0;
+  let voiceEditorSerial = 0;
+  let pendingVoiceLibrary;
+  let pendingVoiceRecording;
+  function cancelPendingVoiceRequests() {
+    pendingVoiceLibrary?.cancel();
+    pendingVoiceRecording?.cancel();
+    pendingVoiceLibrary = pendingVoiceRecording = undefined;
+  }
+  let activeVoiceAudio;
   let creatingSection = false;
   const savedLibrary = vscode.getState()?.dialogueCastBrowser;
   const library = { open: savedLibrary?.uri === uri && savedLibrary.open === true, request: 0, busy: false, casts: [], next: 0, scanned: 0, total: 0, unavailable: 0 };
@@ -648,7 +711,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       renderCastManager();
       if (toolsOpen && library.open && library.next === 0 && !library.busy) requestCastPage(true);
     }
-    if (tab !== "write") resetFormatSelection();
+    if (tab !== "write") {
+      resetFormatSelection();
+      stopVoiceAudio();
+    }
     updateFormatToolbar();
     $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
   }
@@ -661,6 +727,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
     if (changed && initialized && toolsOpen && activeTab === "write") renderWriting();
     if (changed && initialized && !toolsOpen && library.busy) cancelCastPage();
+    if (!toolsOpen) stopVoiceAudio();
     if (changed && initialized && toolsOpen && activeTab === "character" && library.open && library.next === 0 && !library.busy) requestCastPage(true);
   });
   $("graph-toggle-tools").addEventListener("click", () => {
@@ -752,14 +819,463 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (/^#[0-9a-f]{6}$/i.test(details?.color || "")) badge.style.setProperty("--speaker-accent", details.color);
     else badge.style.removeProperty("--speaker-accent");
   }
+  function stopVoiceAudio() {
+    if (!activeVoiceAudio) return;
+    activeVoiceAudio.pause();
+    activeVoiceAudio.removeAttribute("src");
+    activeVoiceAudio.load();
+    activeVoiceAudio.hidden = true;
+    activeVoiceAudio = undefined;
+  }
+  function writingIcon(name) {
+    const paths = {
+      search: '<circle cx="7" cy="7" r="4.25"/><path d="m10.2 10.2 3.1 3.1"/>',
+      close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+      refresh: '<path d="M13.5 7a5.5 5.5 0 1 0-1.5 4.6M13.5 3.5V7H10"/>',
+      play: '<path d="m5.5 3.5 7 4.5-7 4.5Z" fill="currentColor" stroke="none"/>',
+      pause: '<path d="M5 3.5h2v9H5zM9 3.5h2v9H9z" fill="currentColor" stroke="none"/>',
+      volume: '<path d="M3 6h2l3-3v10l-3-3H3zM11 5.5a4 4 0 0 1 0 5M13 3.5a6.5 6.5 0 0 1 0 9"/>',
+    };
+    return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+  }
+  function createVoiceEditor(initial, lineId, authoredVoice, onChange) {
+    const element = document.createElement("details");
+    element.className = "writing-presentation writing-voice";
+    const summary = document.createElement("summary");
+    summary.textContent = "Recorded voice";
+    const tag = document.createElement("span");
+    tag.className = "meta";
+    summary.append(tag);
+    const fields = document.createElement("div");
+    fields.className = "writing-voice-fields";
+    const cue = document.createElement("input");
+    cue.maxLength = 256;
+    cue.placeholder = "e.g. harbor.greeting";
+    cue.setAttribute("aria-label", "Voice cue");
+    const id = ++voiceEditorSerial;
+    const cueList = document.createElement("datalist");
+    cueList.id = "writing-voice-cues-" + id;
+    cue.setAttribute("list", cueList.id);
+    const search = writingButton("Find cues", "Find authored and typed audio cues", () => {
+      cueResults.hidden = false;
+      search.setAttribute("aria-expanded", "true");
+      requestLibrary(true, cue.value);
+    });
+    search.className = "writing-voice-search";
+    search.innerHTML = writingIcon("search") + "<span>Find cues</span>";
+    search.setAttribute("aria-expanded", "false");
+    const cueResults = document.createElement("div");
+    cueResults.id = "writing-cue-results-" + id;
+    cueResults.className = "writing-cue-results";
+    cueResults.hidden = true;
+    search.setAttribute("aria-controls", cueResults.id);
+    const cueHeading = document.createElement("div");
+    cueHeading.className = "writing-cue-heading";
+    const cueTitle = document.createElement("strong");
+    cueTitle.textContent = "Project cues";
+    const closeResults = writingButton("", "Close project cue results", () => {
+      cueResults.hidden = true;
+      search.setAttribute("aria-expanded", "false");
+      cue.focus();
+    });
+    closeResults.className = "writing-icon-button";
+    closeResults.innerHTML = writingIcon("close");
+    cueHeading.append(cueTitle, closeResults);
+    const cueOptions = document.createElement("div");
+    cueOptions.className = "writing-cue-options";
+    cueOptions.setAttribute("role", "group");
+    cueOptions.setAttribute("aria-label", "Matching project cues");
+    const cueHint = document.createElement("p");
+    cueHint.className = "meta";
+    cueResults.append(cueHeading, cueOptions, cueHint);
+    const cueRow = document.createElement("div");
+    cueRow.className = "writing-voice-cue";
+    cueRow.append(labeledControl("Voice cue", cue), search);
+    const locale = document.createElement("input");
+    locale.maxLength = 64;
+    locale.setAttribute("aria-label", "Source recording locale");
+    const localeList = document.createElement("datalist");
+    localeList.id = "writing-voice-locales-" + id;
+    locale.setAttribute("list", localeList.id);
+    const fallback = document.createElement("select");
+    fallback.setAttribute("aria-label", "Voice fallback");
+    setOptions(fallback, [{ value: "silent", label: "Stay silent" }, { value: "source", label: "Try source recording" }]);
+    const mix = document.createElement("input");
+    mix.type = "checkbox";
+    mix.setAttribute("aria-label", "Mix recorded voice with chatter");
+    const mixLabel = labeledControl("Mix with chatter", mix);
+    mixLabel.prepend(mix);
+    mixLabel.className = "writing-voice-mix";
+    const settings = document.createElement("div");
+    settings.className = "writing-voice-settings";
+    settings.append(labeledControl("Source locale", locale), labeledControl("Missing recording", fallback), mixLabel);
+    const notice = document.createElement("p");
+    notice.className = "meta";
+    notice.setAttribute("role", "status");
+    const warning = document.createElement("p");
+    warning.className = "writing-presentation-issue";
+    warning.setAttribute("role", "status");
+    const recordingFields = document.createElement("div");
+    recordingFields.className = "writing-recording-fields";
+    const recording = document.createElement("select");
+    recording.setAttribute("aria-label", "Associated recording");
+    const recordingHeading = document.createElement("div");
+    recordingHeading.className = "writing-recording-heading";
+    const recordingTitle = document.createElement("strong");
+    recordingTitle.textContent = "Recordings";
+    const recordingCount = document.createElement("span");
+    recordingCount.className = "meta";
+    const pathLabel = document.createElement("p");
+    pathLabel.className = "writing-recording-path";
+    const recordingStatus = document.createElement("p");
+    recordingStatus.className = "meta";
+    recordingStatus.setAttribute("role", "status");
+    const buttons = document.createElement("div");
+    buttons.className = "writing-voice-actions";
+    const audition = writingButton("Load audition", "Load the selected recording for playback", () => recordingAction(false));
+    audition.className = "writing-audio-load";
+    audition.innerHTML = writingIcon("play") + "<span>Load audio preview</span>";
+    const reuse = writingButton("Reuse on this line", "Reuse this locale recording association on the saved line", () => recordingAction(true));
+    reuse.className = "writing-reuse";
+    const refreshRecordingsButton = writingButton("", "Reload locale recording associations", () => requestLibrary(false, cue.value));
+    refreshRecordingsButton.className = "writing-icon-button";
+    refreshRecordingsButton.innerHTML = writingIcon("refresh");
+    recordingHeading.append(recordingTitle, recordingCount, refreshRecordingsButton);
+    const localization = writingButton("Localization…", "Open Localization Explorer to associate recordings", () => {
+      vscode.postMessage({ command: "dialogueVoiceLocalization", uri });
+    });
+    buttons.append(reuse, localization);
+    const transport = document.createElement("div");
+    transport.className = "writing-audio-transport";
+    const audio = document.createElement("audio");
+    audio.preload = "metadata";
+    audio.hidden = true;
+    audio.setAttribute("aria-hidden", "true");
+    const play = writingButton("", "Play voice recording", async () => {
+      try {
+        if (audio.paused) {
+          if (audio.ended) audio.currentTime = 0;
+          await audio.play();
+        } else audio.pause();
+      } catch {
+        recordingStatus.textContent = "Playback could not start. Try loading the preview again.";
+      }
+    }, true);
+    play.className = "writing-audio-play";
+    play.innerHTML = writingIcon("play");
+    const position = document.createElement("div");
+    position.className = "writing-audio-position";
+    const seek = document.createElement("input");
+    seek.type = "range";
+    seek.min = "0";
+    seek.max = "1";
+    seek.step = "0.001";
+    seek.value = "0";
+    seek.disabled = true;
+    seek.setAttribute("aria-label", "Voice recording position");
+    const time = document.createElement("div");
+    time.className = "writing-audio-time";
+    const elapsed = document.createElement("span");
+    const duration = document.createElement("span");
+    time.append(elapsed, duration);
+    position.append(seek, time);
+    const volumeMenu = document.createElement("details");
+    volumeMenu.className = "writing-audio-volume";
+    const volumeTrigger = document.createElement("summary");
+    volumeTrigger.setAttribute("aria-label", "Audition volume");
+    volumeTrigger.title = "Audition volume";
+    volumeTrigger.innerHTML = writingIcon("volume");
+    const volume = document.createElement("input");
+    volume.type = "range";
+    volume.min = "0";
+    volume.max = "1";
+    volume.step = "0.05";
+    volume.value = "1";
+    volume.style.setProperty("--audio-progress", "100%");
+    volume.setAttribute("aria-label", "Voice recording volume");
+    volumeMenu.append(volumeTrigger, labeledControl("Volume", volume));
+    function formatTime(seconds) {
+      const decimals = audio.duration < 1 ? 2 : audio.duration < 60 ? 1 : 0;
+      const raw = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+      const precision = 10 ** decimals;
+      const total = Math.floor(raw * precision) / precision;
+      const minutes = Math.floor(total / 60);
+      const remainder = total - minutes * 60;
+      return minutes + ":" + remainder.toFixed(decimals).padStart(decimals ? 3 + decimals : 2, "0");
+    }
+    function updateTransport() {
+      const ready = Number.isFinite(audio.duration) && audio.duration > 0;
+      play.disabled = seek.disabled = !ready;
+      seek.max = String(ready ? audio.duration : 1);
+      seek.value = String(ready ? Math.min(audio.currentTime, audio.duration) : 0);
+      seek.style.setProperty("--audio-progress", (ready ? 100 * Number(seek.value) / audio.duration : 0) + "%");
+      elapsed.textContent = formatTime(audio.currentTime);
+      duration.textContent = ready ? formatTime(audio.duration) : "—";
+      seek.setAttribute("aria-valuetext", elapsed.textContent + " of " + duration.textContent);
+      const playing = !audio.paused && !audio.ended;
+      play.innerHTML = writingIcon(playing ? "pause" : "play");
+      play.setAttribute("aria-label", playing ? "Pause voice recording" : "Play voice recording");
+      play.title = playing ? "Pause" : "Play";
+    }
+    seek.oninput = () => {
+      if (!seek.disabled) audio.currentTime = Number(seek.value);
+      updateTransport();
+    };
+    volume.oninput = () => {
+      audio.volume = Number(volume.value);
+      volume.style.setProperty("--audio-progress", (audio.volume * 100) + "%");
+    };
+    for (const event of ["loadedmetadata", "timeupdate", "play", "pause", "ended", "emptied"]) audio.addEventListener(event, updateTransport);
+    audio.addEventListener("error", () => {
+      if (audio.getAttribute("src")) {
+        recordingStatus.textContent = "This audio format could not be played by the editor.";
+        stopAudio();
+      }
+    });
+    audio.addEventListener("play", () => {
+      if (activeVoiceAudio !== audio) stopVoiceAudio();
+      activeVoiceAudio = audio;
+    });
+    updateTransport();
+    transport.append(audio, audition, play, position, volumeMenu);
+    recordingFields.append(recordingHeading, recording, pathLabel, transport, buttons, recordingStatus);
+    fields.append(cueRow, cueList, cueResults, localeList, settings, warning, notice, recordingFields);
+    element.append(summary, fields);
+
+    let page;
+    let libraryRequest;
+    let busy = false;
+    let associationNotice = "";
+    let keepMix = false;
+    let selected = [];
+    let recordingKey = "";
+    let loadingRecording = false;
+    function value() {
+      if (!cue.value) return null;
+      return { cue: cue.value, sourceLocale: locale.value, fallback: fallback.value,
+        ...(mix.checked || keepMix ? { mixSpeech: mix.checked } : {}) };
+    }
+    function issue() {
+      const voice = value();
+      if (!voice) return "";
+      const valid = (text, limit) => text && new TextEncoder().encode(text).length <= limit && !/[\x00-\x1f\x7f]/.test(text);
+      if (!valid(voice.cue, 256)) return "Enter a cue ID of at most 256 bytes.";
+      if (!valid(voice.sourceLocale, 64)) return "Enter a source recording locale of at most 64 bytes.";
+      return "";
+    }
+    function reset(next) {
+      cue.value = next?.cue || "";
+      locale.value = next?.sourceLocale || page?.defaultLocale || "en";
+      fallback.value = next?.fallback === "source" ? "source" : "silent";
+      mix.checked = next?.mixSpeech === true;
+      keepMix = !!next && Object.hasOwn(next, "mixSpeech");
+      refresh();
+    }
+    function stopAudio() {
+      volumeMenu.open = false;
+      if (activeVoiceAudio === audio) stopVoiceAudio();
+      else if (audio.getAttribute("src")) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        audio.hidden = true;
+      }
+    }
+    function selectedRecording() { return selected[Number(recording.value)]; }
+    function itemKey(item) {
+      return item ? JSON.stringify([item.kind, item.cue, item.id, item.locale, item.path]) : "";
+    }
+    function updateRecordingActions() {
+      const item = selectedRecording();
+      const key = itemKey(item);
+      if (recordingKey !== key) {
+        stopAudio();
+        loadingRecording = false;
+        recordingKey = key;
+      }
+      audition.disabled = !item || loadingRecording || busy;
+      reuse.hidden = !item || item.kind !== "recording" || item.id === lineId || !lineId;
+      reuse.disabled = reuse.hidden || loadingRecording || busy || authoredVoice?.cue !== cue.value || !page?.locales?.includes(item.locale);
+      pathLabel.textContent = item ? item.path : "";
+      pathLabel.title = item?.path || "";
+      recordingCount.textContent = selected.length ? selected.length + (selected.length === 1 ? " match" : " matches") : "";
+      recordingStatus.textContent = item?.kind === "recording" && !lineId
+        ? "Apply the new line to reuse this recording association."
+        : !reuse.hidden && reuse.disabled ? "Apply this cue and choose a configured locale to reuse its recording." : "";
+    }
+    function refreshRecordings() {
+      const current = selectedRecording();
+      selected = [];
+      if (cue.value && page) {
+        for (const [index, item] of (page.recordings || []).entries()) {
+          if (item.cue === cue.value) selected.push({ ...item, kind: "recording", index });
+        }
+        selected.sort((a, b) => Number(b.id === lineId) - Number(a.id === lineId) || a.locale.localeCompare(b.locale));
+        for (const [index, item] of (page.audio || []).entries()) {
+          if (item.cue === cue.value && item.asset) selected.push({ kind: "audio", index, path: item.asset, cue: item.cue });
+        }
+      }
+      setOptions(recording, selected.length ? selected.map((item, index) => ({
+        value: index,
+        label: item.kind === "audio" ? "Audio system · " + item.cue : item.locale + " · " +
+          (item.id === lineId ? "This line" : item.id),
+      })) : [{ value: "", label: "No mapped recording" }]);
+      const key = itemKey(current);
+      const index = selected.findIndex(item => itemKey(item) === key);
+      const preferred = selected.findIndex(item => item.kind === "recording" && item.locale === locale.value);
+      if (index >= 0 || preferred >= 0) recording.value = String(index >= 0 ? index : preferred);
+      recording.disabled = !selected.length;
+      updateRecordingActions();
+    }
+    function renderCueResults(suggestions) {
+      if (cueResults.hidden) return;
+      const matches = [...suggestions].filter(([name]) => name.toLowerCase().includes(cue.value.toLowerCase()));
+      cueOptions.replaceChildren();
+      for (const [name, kind] of matches.slice(0, 12)) {
+        const item = writingButton("", "Select cue " + name, () => {
+          const authored = page?.authored?.find(candidate => candidate.cue === name);
+          if (!cue.value && authored?.sourceLocales?.length === 1) locale.value = authored.sourceLocales[0];
+          cue.value = name;
+          cueResults.hidden = true;
+          search.setAttribute("aria-expanded", "false");
+          refresh();
+          onChange();
+          cue.focus();
+        });
+        item.setAttribute("aria-pressed", String(cue.value === name));
+        const title = document.createElement("strong");
+        title.textContent = name;
+        const context = document.createElement("small");
+        context.textContent = [kind, ...(page?.authored?.find(candidate => candidate.cue === name)?.sourceLocales || [])].join(" · ");
+        item.append(title, context);
+        cueOptions.append(item);
+      }
+      cueHint.textContent = busy ? "Searching project cues…" : !matches.length ? "No matching project cues. You can enter a cue manually." : matches.length > 12 ? "Type a narrower cue prefix to refine these results." : "";
+    }
+    function refresh() {
+      tag.textContent = cue.value;
+      tag.title = cue.value;
+      settings.hidden = !cue.value;
+      recordingFields.hidden = !cue.value;
+      warning.textContent = issue();
+      if (!element.open) return;
+      const suggestions = new Map();
+      for (const item of page?.authored || []) suggestions.set(item.cue, "Authored voice cue");
+      for (const item of page?.audio || []) if (!suggestions.has(item.cue)) suggestions.set(item.cue, "Audio system cue");
+      setOptions(cueList, [...suggestions].map(([value, label]) => ({ value, label })));
+      renderCueResults(suggestions);
+      const cueLocales = page?.authored?.find(item => item.cue === cue.value)?.sourceLocales || [];
+      const locales = new Set([page?.defaultLocale || "en", ...(page?.locales || []), ...cueLocales]);
+      setOptions(localeList, [...locales].map(value => ({ value, label: value })));
+      refreshRecordings();
+    }
+    function requestLibrary(includeAudio, prefix = "") {
+      if (!element.isConnected || element.closest("[hidden]")) return;
+      cancelPendingVoiceRequests();
+      const request = ++voiceRequest;
+      libraryRequest = request;
+      busy = true;
+      search.disabled = true;
+      updateRecordingActions();
+      notice.textContent = includeAudio ? "Finding typed audio cues…" : "Loading project voice cues…";
+      if (!cueResults.hidden) cueHint.textContent = "Searching project cues…";
+      pendingVoiceLibrary = { request, element, cancel: () => {
+        busy = false;
+        search.disabled = false;
+        libraryRequest = undefined;
+        page = undefined;
+        notice.textContent = "Refresh recordings to reload project cues.";
+        refresh();
+      }, receive: data => {
+        busy = false;
+        search.disabled = false;
+        if (data.error) {
+          page = undefined;
+          libraryRequest = undefined;
+          refresh();
+          notice.textContent = data.error;
+          cueHint.textContent = data.error;
+          return;
+        }
+        page = data.page;
+        if (!cue.value) locale.value = page.defaultLocale || "en";
+        notice.textContent = [associationNotice, page.recordingError, page.audioError, page.authoredTruncated || page.audioTruncated || page.recordingsTruncated ? "Results are limited. Enter a cue prefix and find cues again." : ""].filter(Boolean).join(" ");
+        associationNotice = "";
+        refresh();
+      } };
+      vscode.postMessage({ command: "dialogueVoiceLibrary", uri, request, prefix, includeAudio, lineId });
+    }
+    function recordingAction(reusing) {
+      const item = selectedRecording();
+      if (!item || !libraryRequest || busy) return;
+      pendingVoiceRecording?.cancel();
+      stopAudio();
+      const request = ++voiceRequest;
+      loadingRecording = true;
+      audition.disabled = true;
+      reuse.disabled = true;
+      recordingStatus.textContent = reusing ? "Applying recording association…" : "Loading local audio…";
+      pendingVoiceRecording = { request, element, cancel: () => {
+        loadingRecording = false;
+        updateRecordingActions();
+      }, receive: data => {
+        if (itemKey(selectedRecording()) !== itemKey(item)) return;
+        loadingRecording = false;
+        audition.disabled = false;
+        reuse.disabled = reuse.hidden || authoredVoice?.cue !== cue.value || !page?.locales?.includes(item.locale);
+        if (data.error) {
+          recordingStatus.textContent = data.error;
+        } else if (data.reused) {
+          associationNotice = "Recording reused. Save dialogue-localization.json to keep it.";
+          requestLibrary(false, cue.value);
+        } else if (typeof data.audioUri === "string" && /^data:audio\/(wav|mpeg|ogg|flac|mp4);base64,/.test(data.audioUri)) {
+          stopVoiceAudio();
+          activeVoiceAudio = audio;
+          audio.src = data.audioUri;
+          audio.hidden = false;
+          updateTransport();
+          recordingStatus.textContent = "";
+        }
+      } };
+      vscode.postMessage({ command: reusing ? "dialogueVoiceReuse" : "dialogueVoiceAudition", uri, request,
+        libraryRequest, kind: item.kind, index: item.index, cue: item.cue, lineId });
+    }
+    element.addEventListener("toggle", () => {
+      if (element.open) {
+        refresh();
+        requestLibrary(false);
+      } else {
+        stopAudio();
+        busy = false;
+        loadingRecording = false;
+        cueResults.hidden = true;
+        search.setAttribute("aria-expanded", "false");
+        search.disabled = false;
+      }
+    });
+    recording.onchange = updateRecordingActions;
+    for (const input of [cue, locale, fallback, mix]) {
+      input.oninput = () => {
+        if (input === mix) keepMix = true;
+        refresh();
+        onChange();
+      };
+    }
+    reset(initial);
+    return { element, value, issue, reset, stopAudio };
+  }
+
   function normalizedPresentation(presentation) {
-    return { expression: presentation?.expression ?? null, speech: presentation?.speech ?? null };
+    return { expression: presentation?.expression ?? null, speech: presentation?.speech ?? null,
+      ...(presentation && Object.hasOwn(presentation, "voice") ? { voice: presentation.voice ?? null } : {}) };
   }
   function samePresentation(left, right) {
-    return JSON.stringify(normalizedPresentation(left)) === JSON.stringify(normalizedPresentation(right));
+    return JSON.stringify({ ...normalizedPresentation(left), voice: left?.voice ?? null }) ===
+      JSON.stringify({ ...normalizedPresentation(right), voice: right?.voice ?? null });
   }
-  function createPresentationEditor(speaker, initial, onChange) {
+  function createPresentationEditor(speaker, initial, onChange, lineId, authoredVoice) {
     let value = normalizedPresentation(initial);
+    const voiceEditor = Object.hasOwn(value, "voice") ? createVoiceEditor(value.voice, lineId, authoredVoice, onChange) : undefined;
     let custom = typeof value.speech === "object" && value.speech ? value.speech : undefined;
     let lastPortraitKey;
     const element = document.createElement("details");
@@ -786,18 +1302,23 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     portraitId.className = "meta";
     const portraitStatus = document.createElement("span");
     portraitStatus.className = "meta";
-    copy.append(name, color, portraitId, portraitStatus);
+    const identity = document.createElement("div");
+    identity.className = "writing-character-identity";
+    identity.append(name, color);
+    copy.append(identity, portraitId, portraitStatus);
     card.append(face, portrait, copy);
     const expression = document.createElement("select");
     expression.setAttribute("aria-label", "Character expression");
     const speech = document.createElement("select");
     speech.setAttribute("aria-label", "Character chatter");
-    const profileSummary = document.createElement("p");
+    const profileSummary = document.createElement("small");
     profileSummary.className = "meta";
     const warning = document.createElement("p");
     warning.className = "writing-presentation-issue";
     warning.setAttribute("role", "status");
-    fields.append(card, labeledControl("Expression", expression), labeledControl("Chatter", speech), profileSummary, warning);
+    const speechLabel = labeledControl("Chatter", speech);
+    speechLabel.append(profileSummary);
+    fields.append(card, labeledControl("Expression", expression), speechLabel, warning);
     element.append(summary, fields);
 
     function character() { return speakerDetails.get(speaker.value); }
@@ -815,6 +1336,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       const currentExpression = selectedExpression();
       const mode = value.speech && typeof value.speech === "object" ? "custom" : value.speech || "";
       tag.textContent = [value.expression, mode === "character" ? "Character chatter" : mode === "off" ? "Silent" : mode === "custom" ? "Speech override" : ""].filter(Boolean).join(" · ");
+      tag.title = tag.textContent;
       warning.textContent = issue();
       if (!element.open || element.closest("[hidden]")) return;
       const expressionOptions = [{ value: "", label: "Default portrait" },
@@ -873,8 +1395,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     };
     refresh();
     return {
-      element, value: () => normalizedPresentation(value), issue, refresh,
+      element, voiceEditor,
+      value: () => normalizedPresentation({ ...value, ...(voiceEditor ? { voice: voiceEditor.value() } : {}) }),
+      issue: () => issue() || voiceEditor?.issue(), refresh,
       reset: next => {
+        voiceEditor?.reset(next?.voice);
         value = normalizedPresentation(next);
         custom = value.speech && typeof value.speech === "object" ? value.speech : undefined;
         lastPortraitKey = undefined;
@@ -1631,6 +2156,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   });
   function renderWriting() {
     resetFormatSelection();
+    stopVoiceAudio();
+    cancelPendingVoiceRequests();
     activeLineEditor = undefined;
     pendingPortrait = undefined;
     const lines = section()?.lines || [];
@@ -1669,10 +2196,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       $("writing-speaker").value = drafts.get(addKey).speaker;
       if (lines.some(line => line.id === drafts.get(addKey).before)) $("writing-before").value = drafts.get(addKey).before;
     }
+    const newPresentation = { ...(lines.some(line => Object.hasOwn(line.presentation || {}, "voice")) ? { voice: null } : {}), ...drafts.get(addKey)?.presentation };
     newLinePresentation = lines.some(line => line.presentation !== undefined)
-      ? createPresentationEditor($("writing-speaker"), drafts.get(addKey)?.presentation, saveNewLine)
+      ? createPresentationEditor($("writing-speaker"), newPresentation, saveNewLine)
       : undefined;
-    $("writing-new-presentation").replaceChildren(...(newLinePresentation ? [newLinePresentation.element] : []));
+    $("writing-new-presentation").replaceChildren(...(newLinePresentation ? [newLinePresentation.element, ...(newLinePresentation.voiceEditor ? [newLinePresentation.voiceEditor.element] : [])] : []));
     $("writing-insert").disabled ||= !!newLinePresentation?.issue();
     for (const [index, line] of lines.entries()) {
       const row = document.createElement("div");
@@ -1697,7 +2225,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       let draft = drafts.get(line.id);
       const originalPresentation = normalizedPresentation(line.presentation);
       if (draft?.text === original && draft.speaker === (line.speaker || "") &&
-          samePresentation(draft.presentation ?? originalPresentation, originalPresentation)) {
+          samePresentation({ ...originalPresentation, ...draft.presentation }, originalPresentation)) {
         drafts.delete(line.id);
         saveDrafts();
         draft = undefined;
@@ -1707,7 +2235,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         writingOptions(speaker, draft.speaker);
       }
       setWritingIdentity(avatar, speaker.value);
-      const presentation = line.presentation !== undefined ? createPresentationEditor(speaker, draft?.presentation ?? originalPresentation, () => update()) : undefined;
+      const presentation = line.presentation !== undefined ? createPresentationEditor(speaker, { ...originalPresentation, ...draft?.presentation }, () => update(), line.id, originalPresentation.voice) : undefined;
       const changed = () => text.value !== original || speaker.value !== (line.speaker || "") ||
         (presentation && !samePresentation(presentation.value(), originalPresentation));
       const edit = kind => ({ kind, section: section().label, id: line.id });
@@ -1768,7 +2296,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         if (presentation) {
           presentation.element.hidden = !open;
           if (!open) presentation.element.open = false;
-          if (open && presentation.issue()) presentation.element.open = true;
+          if (presentation.voiceEditor) {
+            presentation.voiceEditor.element.hidden = !open;
+            if (!open) {
+              presentation.voiceEditor.element.open = false;
+              presentation.voiceEditor.stopAudio();
+            }
+            if (open && presentation.voiceEditor.issue()) presentation.voiceEditor.element.open = true;
+          }
+          if (open && presentation.issue() && !presentation.voiceEditor?.issue()) presentation.element.open = true;
           if (open) presentation.refresh();
         }
         summary.hidden = open;
@@ -1805,7 +2341,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       heading.append(itemMenu("Actions for dialogue line " + (index + 1), menuActions));
       row.classList.toggle("has-draft", changed());
       row.append(avatar, heading, summary, text);
-      if (presentation) row.append(presentation.element);
+      if (presentation) {
+        row.append(presentation.element);
+        if (presentation.voiceEditor) row.append(presentation.voiceEditor.element);
+      }
       row.append(actions);
       refreshLineSummary();
       setEditing(false);
@@ -1824,6 +2363,10 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-new-line").setAttribute("aria-expanded", String(visible));
     updateComposerLabels();
     if (!visible && formatField === $("writing-text")) resetFormatSelection();
+    if (!visible && newLinePresentation?.voiceEditor) {
+      newLinePresentation.voiceEditor.element.open = false;
+      newLinePresentation.voiceEditor.stopAudio();
+    }
   }
   $("writing-new-line").onclick = () => {
     activeLineEditor?.(false);
@@ -2037,6 +2580,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     fresh = event.detail;
     if (!fresh) {
       resetFormatSelection();
+      stopVoiceAudio();
+      cancelPendingVoiceRequests();
       library.busy = false;
       library.request++;
       library.error = undefined;
@@ -2057,6 +2602,20 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
   });
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "dialogueVoiceLibrary" && data.uri === uri) {
+      const request = pendingVoiceLibrary;
+      if (request?.request !== data.request) return;
+      pendingVoiceLibrary = undefined;
+      if (request.element.isConnected && request.element.open && !request.element.closest("[hidden]")) request.receive(data);
+      return;
+    }
+    if (data.type === "dialogueVoiceRecording" && data.uri === uri) {
+      const request = pendingVoiceRecording;
+      if (request?.request !== data.request) return;
+      pendingVoiceRecording = undefined;
+      if (request.element.isConnected && request.element.open && !request.element.closest("[hidden]")) request.receive(data);
+      return;
+    }
     if (data.type === "dialogueCharacterPortrait" && data.uri === uri) {
       const target = pendingPortrait;
       if (!target || target.request !== data.request || !target.element.isConnected || target.element.closest("[hidden]")) return;

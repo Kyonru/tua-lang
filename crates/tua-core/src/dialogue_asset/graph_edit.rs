@@ -258,6 +258,23 @@ fn find_line<'a>(node: &'a DialogueSection, id: &str) -> Result<(usize, &'a Dial
 pub struct LinePresentation {
     pub expression: Option<String>,
     pub speech: Option<serde_json::Value>,
+    /// Omission preserves the existing cue for older visual editor clients;
+    /// an explicit null removes it.
+    #[serde(default, deserialize_with = "present_voice")]
+    pub voice: Option<serde_json::Value>,
+}
+
+fn present_voice<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+fn voice_directive(voice: &serde_json::Value) -> Result<String, String> {
+    if !voice.is_object() {
+        return Err("Enter a valid recorded voice cue".into());
+    }
+    Ok(format!("@voice {voice}"))
 }
 
 fn expression_directive(expression: &str) -> Result<String, String> {
@@ -311,6 +328,18 @@ fn write_presentation_patches(
             (Some(span), None) => patches.push(remove_line(source, span.start.line)?),
             (None, Some(directive)) => additions.push(directive),
             (None, None) => {}
+        }
+    }
+    if let Some(requested) = &presentation.voice {
+        let voice = (!requested.is_null()).then_some(requested);
+        if line.voice.as_ref() != voice {
+            let directive = voice.map(voice_directive).transpose()?;
+            match (line.voice_span, directive) {
+                (Some(span), Some(directive)) => patches.push(replace(source, span, directive)?),
+                (Some(span), None) => patches.push(remove_line(source, span.start.line)?),
+                (None, Some(directive)) => additions.push(directive),
+                (None, None) => {}
+            }
         }
     }
     if !additions.is_empty() {
@@ -1037,6 +1066,10 @@ pub fn propose(
                     authored.push_str(&speech_directive(&speech)?);
                     authored.push_str(newline);
                 }
+                if let Some(voice) = presentation.voice.filter(|value| !value.is_null()) {
+                    authored.push_str(&voice_directive(&voice)?);
+                    authored.push_str(newline);
+                }
             }
             patches.push(insert(line_start(source, next)?, authored));
         }
@@ -1483,6 +1516,7 @@ mod tests {
                 presentation: Some(LinePresentation {
                     expression: Some("worried".into()),
                     speech: Some(serde_json::json!("off")),
+                    voice: None,
                 }),
             },
         );
@@ -1519,6 +1553,7 @@ mod tests {
                 presentation: Some(LinePresentation {
                     expression: Some("happy".into()),
                     speech: Some(serde_json::json!("character")),
+                    voice: None,
                 }),
             },
         );
@@ -1526,6 +1561,38 @@ mod tests {
             "Cast.Guide: Another line.\r\n@expression happy\r\n@speech character\r\n// @id last"
         ));
         assert!(added.ends_with(": Bye. (end)"));
+    }
+
+    #[test]
+    fn voice_metadata_uses_explicit_clear_and_preserves_other_fields() {
+        let source = "@dialogue 1\r\n[start]\r\n// @id hello\r\n: Hello. (end)\r\n@voice {\"cue\":\"old\",\"sourceLocale\":\"en\",\"fallback\":\"silent\"}\r\n@timing hold 1 fade 0";
+        let operation = |voice| GraphEdit::WriteLine {
+            section: "start".into(),
+            id: "hello".into(),
+            speaker: None,
+            text: "Hello.".into(),
+            presentation: Some(LinePresentation {
+                expression: None,
+                speech: None,
+                voice,
+            }),
+        };
+        assert_eq!(edit(source, operation(None)), source);
+        let revised = edit(
+            source,
+            operation(Some(
+                serde_json::json!({"cue":"new","sourceLocale":"fr","fallback":"source","mixSpeech":true}),
+            )),
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &revised).unwrap();
+        assert_eq!(
+            parsed.sections[0].lines[0].voice.as_ref().unwrap()["cue"],
+            "new"
+        );
+        assert!(revised.ends_with("@timing hold 1 fade 0"));
+        let cleared = edit(&revised, operation(Some(serde_json::Value::Null)));
+        assert!(!cleared.contains("@voice"));
+        assert!(cleared.contains("// @id hello\r\n: Hello. (end)\r\n@timing"));
     }
 
     #[test]
@@ -1542,6 +1609,7 @@ mod tests {
                 presentation: Some(LinePresentation {
                     expression: Some("happy".into()),
                     speech: None,
+                    voice: None,
                 }),
             },
             &BTreeSet::new(),

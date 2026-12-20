@@ -142,7 +142,7 @@ function createProject(workspacePath) {
       if (name !== "main.tua") fs.copyFileSync(path.join(example,name),path.join(sourcePath,name));
     }
   }
-  if (["dialogue-playtest", "dialogue-localization"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
+  if (["dialogue-playtest", "dialogue-localization", "dialogue-voice-authoring"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     const example = path.resolve(__dirname, "../../../../examples/dialogue/playtest");
     fs.cpSync(path.join(example,"src"),sourcePath,{recursive:true});
     fs.copyFileSync(path.join(example,"tua.toml"),configPath);
@@ -154,12 +154,16 @@ function createProject(workspacePath) {
       fs.writeFileSync(scene, fs.readFileSync(scene, "utf8").replace('@character Guide "Guide"', '@characters Cast "cast"').replace(/^Guide:/m, 'Cast.Guide:'));
       fs.appendFileSync(configPath, '\n[dialogue]\nfont = "body.ttf"\n');
     }
-    if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-localization") {
+    if (["dialogue-localization", "dialogue-voice-authoring"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
       const catalog = path.join(sourcePath,"locales/fr.lua");
       fs.writeFileSync(catalog,fs.readFileSync(catalog,"utf8").replace('      leave = "Partir.",\n',""));
       const voice = path.join(sourcePath, "guide.wav");
       fs.copyFileSync(path.resolve(__dirname, "../../../../examples/dialogue/showcase/src/assets/guide.wav"), voice);
       fs.writeFileSync(path.join(workspacePath, "dialogue-localization.json"), JSON.stringify({ schemaVersion: 1, associations: { "play.hello": { fr: { cue: "harbor.greeting", path: "src/guide.wav" } } }, reviewed: {} }, null, 2));
+    }
+    if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-voice-authoring") {
+      fs.writeFileSync(configPath, fs.readFileSync(configPath, "utf8").replace('target = "lua51"', 'target = "love11-luajit"'));
+      fs.writeFileSync(path.join(sourcePath, "voice-cues.tua"), 'return audioSystem({ cues = { typed_greeting = { source = love.audio.newSource("guide.wav", "static") } } })\n');
     }
     return { mainPath };
   }
@@ -458,7 +462,7 @@ end
 async function runSuites() {
   const selection = process.env.TUA_REAL_SERVER_SUITE || "all";
   const suites = selection === "all"
-    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-entry-authoring", "dialogue-cast-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
+    ? ["all", "dialogue-formatting", "dialogue-authoring", "dialogue-reader", "dialogue-setup", "dialogue-graph-edit", "dialogue-control-authoring", "dialogue-entry-authoring", "dialogue-cast-authoring", "dialogue-voice-authoring", "dialogue-project", "dialogue-playtest", "dialogue-localization"]
     : [selection];
   const failures = [];
   for (const suite of suites) {

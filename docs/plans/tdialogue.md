@@ -344,11 +344,11 @@ Invalid or incomplete drafts display their issues and remain editable.
   checked cast facts and supports new and existing lines. Speaker changes
   retain dependent values and surface incompatible expression or speech
   selections before applying a compiler-validated source proposal.
-- [ ] Select authored voice cue IDs, source locale, fallback policy and mix
-  settings. Show and reuse locale recording associations from Localization
-  Explorer. Offer bounded local audio audition when a cue has an explicit
-  supported asset mapping. Offer typed project audio identifiers where
-  discoverable and manual entry for host-defined identifiers.
+- [x] Select authored voice cue IDs, source locale, fallback policy and mix
+  settings. The recording inspector discovers authored and checked audio
+  cues on demand, accepts host-defined identifiers, shows and reuses locale
+  recording associations from Localization Explorer, and loads bounded local
+  audio for explicit audition. Cue and locale metadata remain source-owned.
 - [ ] Edit document identity, external entries, rich mode, shared module
   imports, typed bindings and other supported header settings. Expose project
   defaults through Dialogue Setup and distinguish inherited values from

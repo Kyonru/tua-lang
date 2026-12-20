@@ -483,6 +483,23 @@ setting and prevents source review until you select a compatible value.
 Review applies the speaker, text and presentation together, preserving IDs,
 timing, events and other attached metadata.
 
+Open **Recorded voice** to choose or type a logical voice cue, source
+recording locale, fallback policy, and whether recorded speech mixes with
+chatter. Empty the cue field to remove the voice directive. The initial
+suggestions come from authored project dialogues. **Find cues** also searches
+checked audio-system cue declarations for the current prefix. Dynamic audio
+sources remain unknown.
+
+For a selected cue, **Recordings** lists matching locale associations from
+Localization Explorer and unambiguous local audio-system asset mappings.
+Choose a recording and **Load audio preview**, then play, pause, seek or
+adjust the audition volume using the compact transport. **Find cues** displays
+matching project entries that can be selected directly. Auditions read only supported project-local files of at most 8 MiB.
+For a saved line with a matching cue, **Reuse on this line** copies an existing
+recording association for its configured locale into
+`dialogue-localization.json`. Save that metadata buffer to persist the change.
+**Localization…** opens the explorer to manage other recordings.
+
 For a script with `@text rich`, focus any line, choice, disabled reason or
 opening-line draft. The formatting toolbar appears beside that field and a
 live preview displays the formatted draft before any source edit.

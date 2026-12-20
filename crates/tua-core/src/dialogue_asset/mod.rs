@@ -96,6 +96,7 @@ pub struct DialogueTiming {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogueLine {
     pub voice: Option<serde_json::Value>,
+    pub voice_span: Option<SourceSpan>,
     pub speech: Option<DialogueSpeech>,
     pub speech_span: Option<SourceSpan>,
     pub expression: Option<DialogueName>,
@@ -950,6 +951,7 @@ impl Parser<'_> {
         }
         section.lines.push(DialogueLine {
             voice: None,
+            voice_span: None,
             speech: None,
             speech_span: None,
             expression: None,

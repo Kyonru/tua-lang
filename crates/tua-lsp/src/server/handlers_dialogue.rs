@@ -73,6 +73,92 @@ impl LspServer {
         let Some(workspace) = self.analysis.luau_workspace_for_path(&path) else {
             return error_response(id, -32602, "Select a Tua project".into());
         };
+        if let Some(library) = message.pointer("/params/voiceLibrary") {
+            let version = self.document_versions.get(uri).copied();
+            if version.is_none()
+                || message.pointer("/params/documentVersion") != Some(&json!(version))
+            {
+                return error_response(
+                    id,
+                    -32602,
+                    "Dialogue source changed; reopen the voice library".into(),
+                );
+            }
+            let prefix = library.get("prefix").and_then(Value::as_str).unwrap_or("");
+            if prefix.len() > 256 {
+                return error_response(id, -32602, "Voice search exceeds its length limit".into());
+            }
+            let mut authored =
+                std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+            for document in project.documents.values() {
+                for line in document.sections.iter().flat_map(|section| &section.lines) {
+                    let Some(voice) = &line.voice else { continue };
+                    if let (Some(cue), Some(locale)) =
+                        (voice["cue"].as_str(), voice["sourceLocale"].as_str())
+                    {
+                        if cue.starts_with(prefix) {
+                            authored
+                                .entry(cue.to_owned())
+                                .or_default()
+                                .insert(locale.to_owned());
+                        }
+                    }
+                }
+            }
+            let authored_count = authored.len();
+            let mut audio = std::collections::BTreeMap::<
+                String,
+                std::collections::BTreeSet<Option<String>>,
+            >::new();
+            let mut audio_error = None;
+            if library["includeAudio"].as_bool() == Some(true) {
+                if let Some(cancellation) = tokens.luau.as_ref() {
+                    if let Err(error) = self.analysis.collect_luau_game_graphs(
+                        tua_core::analysis::luau_spike::LuauEditorOperation::AudioGraph,
+                        cancellation,
+                        Some(workspace.root()),
+                        |analysis| {
+                            for system in analysis.audio_graph.systems {
+                                for cue in system.cue_items {
+                                    if cue.name.starts_with(prefix) {
+                                        let asset = cue
+                                            .source
+                                            .filter(|source| source.kind == "asset")
+                                            .and_then(|source| source.asset_path);
+                                        audio.entry(cue.name).or_default().insert(asset);
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        audio_error = Some(error.to_string());
+                        audio.clear();
+                    }
+                }
+            }
+            let audio_count = audio.len();
+            let i18n = &workspace.config().i18n;
+            let locales = if i18n.enabled {
+                i18n.catalogs
+                    .iter()
+                    .map(|catalog| catalog.locale.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            return response(
+                id,
+                json!({
+                    "analysisRevision":self.analysis.revision(), "documentVersion":version,
+                    "root":uri_from_path(workspace.root()), "locales":locales, "defaultLocale":i18n.default_locale,
+                    "authored":authored.into_iter().take(512).map(|(cue, locales)| json!({"cue":cue,"sourceLocales":locales})).collect::<Vec<_>>(),
+                    "audio":audio.into_iter().take(512).map(|(cue, assets)| json!({
+                        "cue":cue,"asset":if assets.len() == 1 { assets.into_iter().next().flatten() } else { None }
+                    })).collect::<Vec<_>>(),
+                    "authoredTruncated":authored_count > 512, "audioTruncated":audio_count > 512, "audioError":audio_error
+                }),
+            );
+        }
         // The contract inspector is queried on demand using actual native registry facts.
         if let Some(inspect) = message
             .pointer("/params/inspectUri")

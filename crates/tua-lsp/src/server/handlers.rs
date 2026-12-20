@@ -4668,6 +4668,7 @@ impl LspServer {
         if let Err(error) = self.analysis.collect_luau_game_graphs(
             LuauEditorOperation::SignalGraph,
             cancellation,
+            None,
             |analysis| graph.events.extend(analysis.signal_catalog.graph().events),
         ) {
             return adopted_error(id, error);
@@ -4736,7 +4737,7 @@ impl LspServer {
         };
         if let Err(error) =
             self.analysis
-                .collect_luau_game_graphs(operation, cancellation, |analysis| {
+                .collect_luau_game_graphs(operation, cancellation, None, |analysis| {
                     if pool {
                         let graph = analysis.object_pool_graph;
                         pools.pools.extend(graph.pools);
@@ -4819,6 +4820,7 @@ impl LspServer {
         if let Err(error) = self.analysis.collect_luau_game_graphs(
             LuauEditorOperation::AudioGraph,
             cancellation,
+            None,
             |analysis| graph.systems.extend(analysis.audio_graph.systems),
         ) {
             return adopted_error(id, error);

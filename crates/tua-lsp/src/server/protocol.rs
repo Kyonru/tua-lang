@@ -1448,6 +1448,7 @@ pub(super) fn lsp_dialogue_preview_from_core(
                 "presentation": {
                     "expression": line.expression.as_ref().map(|name| &name.value),
                     "speech": line.speech.as_ref().map(tua_core::dialogue_asset::DialogueSpeech::authored_value),
+                    "voice": line.voice,
                 },
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({
