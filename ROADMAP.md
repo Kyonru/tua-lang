@@ -172,6 +172,15 @@ results.
 - Follow the [Shader Graph recipes plan](docs/plans/shader-graph-recipes.md) to
   support sprite sheets, hint when a shader ignores `setColor`, and add bloom.
 
+### Improve Game Console And Runtime Logging
+
+- Follow the [runtime logging and Game Console plan](docs/plans/runtime-logging.md)
+  to capture ordinary prints, warnings, debugger output and runtime failures in
+  a searchable bottom-panel console with source navigation, stack frames and
+  actionable error details.
+- Qualify Run, Dev, Debug and multiplayer output before expanding the optional
+  structured logger, file retention and screen overlay.
+
 ### Connect Terminal Agents To Live Editor Debugging
 
 - Terminal agents can discover the bundled CLI from MCP project summaries and

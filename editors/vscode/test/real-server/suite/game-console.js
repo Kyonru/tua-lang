@@ -1,0 +1,110 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vscode = require("vscode");
+const { previewContext } = require("./graph-previews");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
+
+async function verifyGameConsole(mainPath) {
+  const document = await vscode.workspace.openTextDocument(mainPath);
+  await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  await vscode.commands.executeCommand("tua.console.open");
+  let preview = await previewContext(port, "Tua Game Console");
+  const evaluate = async expression => preview.browser.evaluate(expression, await preview.browser.documentContext("Tua Game Console"));
+  const wait = (expression, label) => waitFor(async () => {
+    try { return await evaluate(expression); } catch { return false; }
+  }, label, 25000);
+  async function capture(name) {
+    const shots = process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS;
+    if (!shots) return;
+    fs.mkdirSync(shots, { recursive: true });
+    await vscode.commands.executeCommand("notifications.clearAll");
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const page = await BrowserSession.connect(targets.find(item => item.type === "page").webSocketDebuggerUrl);
+    try {
+      const result = await page.send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(shots, name), Buffer.from(result.data, "base64"));
+    } finally { page.dispose(); }
+  }
+  async function chooseSession(title) {
+    await wait(`Array.from(document.getElementById("session").options).some(option => option.textContent.includes(${JSON.stringify(title)}))`, "session " + title);
+    await evaluate(`(() => { const field = document.getElementById("session"); field.value = [...field.options].find(option => option.textContent.includes(${JSON.stringify(title)})).value; field.dispatchEvent(new Event("change")); })()`);
+  }
+  try {
+    const launched = await vscode.commands.executeCommand("tua.runLoveProject", {
+      console: true, title: "Console qualification",
+      instances: [{ name: "Peer", args: ["peer"] }, { name: "Failure", args: ["fail"] }],
+    });
+    assert(launched, "managed LÖVE run starts");
+    await wait('document.getElementById("detail-title").textContent.includes("failure") && document.getElementById("message-text").textContent.includes("nil") && document.querySelector("#frames button")', "runtime failure with mapped stack");
+    await wait('document.getElementById("cause").textContent.includes("nil")', "local error explanation");
+    const selectedScope = await evaluate('document.getElementById("session").selectedOptions[0].textContent');
+    assert.match(selectedScope, /Failure/);
+    await evaluate('document.getElementById("search").value = "fallback texture"; document.getElementById("search").dispatchEvent(new Event("input"))');
+    await wait('document.querySelector(".row")?.textContent.includes("fallback texture")', "search within failed session");
+    await evaluate('document.getElementById("search").value = ""; document.getElementById("search").dispatchEvent(new Event("input"))');
+    await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil"))', "failure returns after search clear");
+    await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("nil")).click()');
+    await wait('!document.getElementById("open-source").disabled && document.querySelector("#source-lines .active")', "source excerpt");
+    await capture("game-console-failure.png");
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await capture("game-console-expanded.png");
+    const config = vscode.workspace.getConfiguration("workbench");
+    const previousTheme = config.inspect("colorTheme").workspaceValue;
+    try {
+      await config.update("colorTheme", "Light Modern", vscode.ConfigurationTarget.Workspace);
+      await wait('document.body.classList.contains("vscode-light")', "light console");
+      await capture("game-console-light.png");
+      await config.update("colorTheme", "Default High Contrast", vscode.ConfigurationTarget.Workspace);
+      await wait('document.body.classList.contains("vscode-high-contrast")', "high contrast console");
+      await capture("game-console-high-contrast.png");
+    } finally {
+      await config.update("colorTheme", previousTheme, vscode.ConfigurationTarget.Workspace);
+      await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    }
+    await evaluate('document.getElementById("open-source").click()');
+    await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString() &&
+      vscode.window.activeTextEditor.selection.active.line === 3, "jump to authored failing expression");
+    await evaluate('document.getElementById("stop").click()');
+    await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Stopped")', "stop failed player independently");
+    await evaluate('(() => { const field = document.getElementById("session"); field.value = [...field.options].find(option => option.textContent.includes("Peer")).value; field.dispatchEvent(new Event("change")); })()');
+    await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("GAME_CONSOLE_READY")) && !Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("attempt to index")) && !document.getElementById("stop").disabled', "peer output stays isolated");
+    await vscode.commands.executeCommand("tua.stopLoveProject");
+    await waitFor(() => vscode.tasks.taskExecutions.length === 0, "run processes closed", 15000);
+    const dev = await vscode.commands.executeCommand("tua.runLoveProjectWithHotReload", { console: true, title: "Console Dev", instances: [{ name: "Failure", args: ["fail"] }] });
+    assert(dev, "managed Dev session starts");
+    await chooseSession("Console Dev: Failure");
+    await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("GAME_CONSOLE_READY"))', "unbuffered managed Dev output");
+    await wait('document.getElementById("detail-title").textContent.includes("failure") && document.getElementById("message-text").textContent.includes("nil") && document.querySelector("#frames button")', "Dev failure with mapped stack");
+    await chooseSession("Console Dev ·");
+    await wait('document.getElementById("session").selectedOptions[0].textContent.startsWith("Console Dev ·") && !document.getElementById("stop").disabled', "Dev group selected");
+    await evaluate('document.getElementById("stop").click()');
+    await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Stopped")', "Dev group stopped");
+    await waitFor(() => !vscode.tasks.taskExecutions.some(execution => execution.task.name === "Console Dev"), "Dev task closed", 15000);
+    if (vscode.extensions.getExtension("ismoh-games.second-local-lua-debugger-vscode") || vscode.extensions.getExtension("tomblind.local-lua-debugger-vscode")) {
+      const debug = await vscode.commands.executeCommand("tua.debugLoveProject", {
+        title: "Console Debug", instances: [{ name: "Exception", args: ["fail"] }],
+      });
+      assert(debug, "managed debug starts using installed adapter");
+      await vscode.commands.executeCommand("tua.console.open");
+      preview.browser.dispose();
+      preview = await previewContext(port, "Tua Game Console");
+      await chooseSession("Console Debug: Exception");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("GAME_CONSOLE_READY"))', "debugger output received");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil") || row.textContent.includes("exception")) || document.getElementById("detail-title").textContent.includes("exception")', "debugger failure output");
+      await capture("game-console-debug.png");
+      const active = vscode.debug.activeDebugSession;
+      if (active) await vscode.debug.stopDebugging(active);
+    }
+  } finally {
+    await vscode.commands.executeCommand("tua.stopLoveProject");
+    preview.browser.dispose();
+  }
+  console.log("REAL_SERVER_GAME_CONSOLE real Run, Dev and available Debug output, failure, filters, source navigation and independent player stop passed");
+}
+
+module.exports = { verifyGameConsole };

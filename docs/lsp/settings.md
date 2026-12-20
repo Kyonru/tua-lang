@@ -67,6 +67,8 @@ contain a value.
 | `tua.love.macosApp` | `love.app` used for fused macOS packages |
 | `tua.love.webPlayer` | LÖVE 11.5 standalone player folder used for web packages |
 | `tua.trace.server` | Show `off`, `messages`, or `verbose` protocol traces |
+| `tua.console.reveal` | Reveal the Game Console on `launch` (default), `error`, or `manual` opening |
+| `tua.console.liveOutput` | Use a temporary line-buffered Run/Dev launcher; enabled by default |
 | `tua.log.verbosity` | Show `off`, `error`, `info`, `debug`, or `trace` server logs |
 | `tua.format.*` | Override formatter settings from `tua.toml` |
 | `tua.diagnostics.*` | Override individual diagnostic, inline-ignore, and accepted-global settings |

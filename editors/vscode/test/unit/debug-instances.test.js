@@ -64,7 +64,7 @@ test("debug players build once, retain source maps, and release their snapshot o
   assert.equal(loadSourceMapForGeneratedPath(path.join(result.outputDirectory, "main.lua")).sourcePath, path.join(root, "src/main.tua"));
   const output = [];
   activity.events.on("output", event => output.push(event));
-  state.trackers.createDebugAdapterTracker(host).onDidSendMessage({ type: "event", event: "output", body: { output: "host-only" } });
+  state.trackers.createDebugAdapterTracker(host).onDidSendMessage({ type: "event", event: "output", body: { output: "host-only\n" } });
   assert.equal(output.length, 1);
   assert.equal(output[0].session.title, "Players: Host");
   state.end(host);

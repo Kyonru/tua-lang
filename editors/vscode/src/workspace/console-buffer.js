@@ -3,36 +3,168 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { stripVTControlCharacters } = require("node:util");
 
+const LEVELS = new Set(["trace", "debug", "info", "warn", "warning", "error", "fatal"]);
+const MAX_TEXT = 16000;
+const MAX_FRAMES = 64;
+
+function classify(text, options) {
+  const tagged = text.match(/^\[(trace|debug|info|warn|warning|error|fatal)\](?:\s*\[([^\]]+)\])?/i);
+  const reversed = text.match(/^\[([^\]]+)\]\s*\[(trace|debug|info|warn|warning|error|fatal)\]/i);
+  const explicit = options.severity || tagged?.[1]?.toLowerCase() || reversed?.[2]?.toLowerCase();
+  const runtimeError = !tagged && !reversed && /^(?:Error:\s|(?:lua(?:jit)?(?:[0-9.]*)?:\s)?[^\n]*?\.(?:lua|tua|luau):\d+:\s*(?:attempt to |bad argument|module .*not found|assertion failed|unexpected symbol|cannot |invalid ))/i.test(text);
+  const severity = LEVELS.has(explicit) ? explicit : runtimeError || (options.location && options.stream === "stderr") ? "error" :
+    options.stream === "stderr" ? "warn" : "info";
+  return {
+    severity: severity === "warning" ? "warn" : severity === "fatal" ? "error" : severity,
+    module: options.module || tagged?.[2] || reversed?.[1] || (options.stream === "console" ? "debugger" : "game"),
+    runtimeError,
+    summary: tagged || reversed ? text.slice((tagged || reversed)[0].length).trimStart() : text,
+  };
+}
+
+function sameLocation(left, right) {
+  return left?.path === right?.path && left?.line === right?.line &&
+    left?.character === right?.character;
+}
+
 class ConsoleBuffer {
-  constructor(limit = 2000) { this.limit = limit; this.entries = []; this.serial = 0; }
+  constructor(limit = 2000, byteLimit = 4 * 1024 * 1024) {
+    this.limit = limit;
+    this.byteLimit = byteLimit;
+    this.sessionLimit = Math.min(limit, Math.max(1000, Math.ceil(limit / 2)));
+    this.sessionBytes = Math.min(byteLimit, 2 * 1024 * 1024);
+    this.usage = new Map();
+    this.entries = [];
+    this.serial = 0;
+    this.bytes = 0;
+    this.dropped = 0;
+    this.traces = new Map();
+  }
+
   append(session, raw, options = {}) {
-    const text = stripVTControlCharacters(raw).slice(0, 16000);
-    if (!text.trim()) return;
-    const tagged = text.match(/^\[(trace|debug|info|warn|warning|error|fatal)\](?:\s*\[([^\]]+)\])?/i);
-    const reversed = text.match(/^\[([^\]]+)\]\s*\[(trace|debug|info|warn|warning|error|fatal)\]/i);
-    let severity = options.severity || tagged?.[1]?.toLowerCase() || reversed?.[2]?.toLowerCase();
-    if (!severity) severity = /\b(error|failed|panic|exception)\b/i.test(text) || (options.location && options.stream === "stderr")
-      ? "error" : options.stream === "stderr" ? "warn" : "info";
-    if (severity === "warning") severity = "warn";
-    if (severity === "fatal") severity = "error";
-    const module = options.module || tagged?.[2] || reversed?.[1] || "game";
-    const location = options.location || sourceLocation(text, session.cwd);
-    const previous = this.entries.at(-1);
-    if (previous?.session.id === session.id && previous.text === text && previous.severity === severity && previous.module === module &&
-        previous.location?.path === location?.path && previous.location?.line === location?.line && previous.location?.character === location?.character) {
-      previous.count++;
-      previous.time = Date.now();
-      return previous;
+    if (options.correlation && options.frames) {
+      const entry = this.entries.find(item => item.session.id === session.id && item.correlation === options.correlation);
+      if (!entry) return;
+      entry.frames = options.frames.slice(0, MAX_FRAMES).map(frame => ({ ...frame, text: stripVTControlCharacters(frame.text).slice(0, MAX_TEXT) }));
+      entry.location ||= options.location;
+      entry.sourceStamp ||= options.sourceStamp;
+      const size = Buffer.byteLength(entry.raw);
+      const full = [entry.text, ...entry.frames.map(frame => frame.text)].join("\n");
+      entry.raw = full.slice(0, MAX_TEXT);
+      entry.truncated ||= full.length > entry.raw.length;
+      const extra = Buffer.byteLength(entry.raw) - size;
+      this.bytes += extra;
+      this.usage.get(session.id).bytes += extra;
+      entry.version++;
+      this.trim(session.id);
+      return entry;
     }
-    const entry = { id: String(++this.serial), session, text, severity, module, location, count: 1, time: Date.now() };
+    const clean = stripVTControlCharacters(raw);
+    const text = clean.slice(0, MAX_TEXT);
+    if (!text.trim()) return;
+    const key = session.id + ":" + (options.stream || "output");
+    const location = options.location || sourceLocation(text, session.cwd);
+    const pending = this.traces.get(key);
+    const header = /^\s*(?:stack traceback:|Traceback:)\s*$/i.test(text);
+    const frame = /^\s*(?:.+:\d+:\s*(?:in function|in main chunk|in local|in upvalue)|\[C\]:\s*in |\(tail call|\.\.\.)/.test(text);
+    if (pending && this.entries.includes(pending.entry) && (header || pending.inTrace && frame)) {
+      const entry = pending.entry;
+      pending.inTrace ||= header;
+      if (entry.frames.length < MAX_FRAMES && entry.raw.length + text.length + 1 <= MAX_TEXT) {
+        entry.frames.push({ text, location, sourceStamp: options.sourceStamp });
+        entry.raw += "\n" + text;
+        const extra = Buffer.byteLength(text) + 1;
+        this.bytes += extra;
+        this.usage.get(session.id).bytes += extra;
+      } else entry.truncated = true;
+      entry.version++;
+      // A recognized Lua error plus a traceback is stronger evidence than an
+      // arbitrary print containing the word "error".
+      if (header && pending.runtimeError && !entry.failure) entry.failure = "runtime";
+      this.trim(session.id);
+      return entry;
+    }
+    this.traces.delete(key);
+    const { severity, module, runtimeError, summary } = classify(text, options);
+    const entry = {
+      id: String(++this.serial), session, text, summary, raw: text, severity, module,
+      stream: options.stream, location, sourceStamp: options.sourceStamp,
+      count: 1, time: Date.now(), version: 1, frames: [], failure: options.failure, correlation: options.correlation,
+      truncated: clean.length > text.length,
+    };
+    if (runtimeError || header) this.traces.set(key, { entry, runtimeError, inTrace: header });
     this.entries.push(entry);
-    if (this.entries.length > this.limit) this.entries.splice(0, this.entries.length - this.limit);
+    const bytes = Buffer.byteLength(entry.raw);
+    this.bytes += bytes;
+    const usage = this.usage.get(session.id) || { count: 0, bytes: 0 };
+    usage.count++;
+    usage.bytes += bytes;
+    this.usage.set(session.id, usage);
+    this.trim(session.id);
     return entry;
   }
-  filtered({ severity, module, session } = {}) {
-    return this.entries.filter(entry => (!severity || entry.severity === severity) && (!module || entry.module === module) && (!session || entry.session.id === session));
+
+  trim(sessionId) {
+    const remove = index => {
+      const [dropped] = this.entries.splice(index, 1);
+      const bytes = Buffer.byteLength(dropped.raw);
+      this.bytes -= bytes;
+      const usage = this.usage.get(dropped.session.id);
+      usage.count--;
+      usage.bytes -= bytes;
+      if (!usage.count) this.usage.delete(dropped.session.id);
+      this.dropped++;
+      for (const [key, trace] of this.traces) if (trace.entry === dropped) this.traces.delete(key);
+    };
+    while (this.entries.length > this.limit || this.bytes > this.byteLimit) remove(0);
+    const usage = this.usage.get(sessionId);
+    while (usage && (usage.count > this.sessionLimit || usage.bytes > this.sessionBytes)) {
+      const index = this.entries.findIndex(entry => entry.session.id === sessionId);
+      if (index < 0) break;
+      remove(index);
+    }
   }
-  clear() { this.entries = []; }
+
+  filtered({ severity, severities, module, session, search, collapse = true } = {}) {
+    const query = search?.trim().toLowerCase();
+    const matches = entry => (!severity || entry.severity === severity) &&
+      (!severities || severities.includes(entry.severity)) &&
+      (!module || entry.module === module) && (!session || entry.session.id === session || entry.session.groupId === session) &&
+      (!query || [entry.raw, entry.module, entry.location?.path, ...entry.frames.map(frame => frame.location?.path)].some(value => value?.toLowerCase().includes(query)));
+    const results = [];
+    let previous;
+    for (const entry of this.entries) {
+      if (!matches(entry)) { previous = undefined; continue; }
+      if (collapse && previous && !previous.failure && !entry.failure &&
+          previous.session.id === entry.session.id && previous.raw === entry.raw &&
+          previous.severity === entry.severity && previous.module === entry.module &&
+          previous.stream === entry.stream && sameLocation(previous.location, entry.location)) {
+        const combined = { ...previous, count: previous.count + 1, lastTime: entry.time };
+        results[results.length - 1] = combined;
+        previous = combined;
+      } else {
+        results.push(entry);
+        previous = entry;
+      }
+    }
+    return results;
+  }
+
+  clear(session) {
+    if (session) {
+      this.entries = this.entries.filter(entry => entry.session.id !== session && entry.session.groupId !== session);
+      this.usage.delete(session);
+      for (const id of this.usage.keys()) if (!this.entries.some(entry => entry.session.id === id)) this.usage.delete(id);
+      this.bytes = this.entries.reduce((sum, entry) => sum + Buffer.byteLength(entry.raw), 0);
+      for (const [key, trace] of this.traces) if (trace.entry.session.id === session || trace.entry.session.groupId === session) this.traces.delete(key);
+    } else {
+      this.entries = [];
+      this.bytes = 0;
+      this.usage.clear();
+      this.dropped = 0;
+      this.traces.clear();
+    }
+  }
 }
 
 function sourceLocation(text, cwd) {

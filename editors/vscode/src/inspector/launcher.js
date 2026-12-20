@@ -8,10 +8,31 @@ const { createHash } = require("node:crypto");
 // Decimal byte escapes are portable to Lua 5.1 and never interpret path contents.
 function luaString(value) { return '"' + [...Buffer.from(value)].map(byte => "\\" + String(byte).padStart(3, "0")).join("") + '"'; }
 
+const CONSOLE_BOOTSTRAP = 'pcall(function() io.stdout:setvbuf("line"); io.stderr:setvbuf("no") end)';
+
 function createLauncher(outputDirectory, assetsDirectory, connection, settings) {
   const options = normalizeOptions(settings);
   const luaOptions = `{ updateInterval = ${options.updateInterval}, storeHistory = ${options.storeHistory}, dialogueHistory = ${options.dialogueHistory}, categories = { ${options.categories.map(kind => `[${luaString(kind)}] = true`).join(", ")} } }`;
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-inspector-"));
+  return createMirroredLauncher(outputDirectory, "tua-inspector-", [
+    "-- Tua editor-only inspector launcher. Original build remains untouched.",
+    CONSOLE_BOOTSTRAP,
+    `assert(not love.filesystem.isFused(), "Inspector cannot run in a fused game")`,
+    `local ok, reason = pcall(function() assert(loadfile(${luaString(path.join(assetsDirectory, "shim.lua"))}))(${luaString(assetsDirectory)}, ${connection.port}, ${luaString(connection.token)}, ${luaOptions}) end)`,
+    `if not ok then print("[tua inspector] " .. tostring(reason)) end`,
+  ]);
+}
+
+// The local game's stdout is a pipe, so line buffering makes ordinary print
+// calls visible immediately. Do this before the project's own configuration.
+function createConsoleLauncher(outputDirectory) {
+  return createMirroredLauncher(outputDirectory, "tua-console-", [
+    "-- Tua editor-only console launcher. Original build remains untouched.",
+    CONSOLE_BOOTSTRAP,
+  ]);
+}
+
+function createMirroredLauncher(outputDirectory, prefix, prelude) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const directory = path.join(root, path.basename(outputDirectory));
   let watcher, timer, reconciliation, disposed = false;
   const copied = new Map();
@@ -21,10 +42,7 @@ function createLauncher(outputDirectory, assetsDirectory, connection, settings) 
     fs.mkdirSync(directory);
     const originalConf = path.join(outputDirectory, "conf.lua");
     const bootstrap = [
-      "-- Tua editor-only inspector launcher. Original build remains untouched.",
-      `assert(not love.filesystem.isFused(), "Inspector cannot run in a fused game")`,
-      `local ok, reason = pcall(function() assert(loadfile(${luaString(path.join(assetsDirectory, "shim.lua"))}))(${luaString(assetsDirectory)}, ${connection.port}, ${luaString(connection.token)}, ${luaOptions}) end)`,
-      `if not ok then print("[tua inspector] " .. tostring(reason)) end`,
+      ...prelude,
       `local file = io.open(${luaString(originalConf)}, "rb")`,
       `if file then file:close(); assert(loadfile(${luaString(originalConf)}))() end`,
       "",
@@ -76,4 +94,4 @@ function createLauncher(outputDirectory, assetsDirectory, connection, settings) 
     watcher?.close(); clearTimeout(timer); clearInterval(reconciliation); fs.rmSync(root, { recursive: true, force: true }); throw error;
   }
 }
-module.exports = { createLauncher, luaString };
+module.exports = { createLauncher, createConsoleLauncher, CONSOLE_BOOTSTRAP, luaString };

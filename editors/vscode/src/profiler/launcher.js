@@ -4,7 +4,7 @@ const { createHash } = require("node:crypto");
 const { profileMetadata } = require("./metadata");
 const os = require("node:os");
 const path = require("node:path");
-const { luaString } = require("../inspector/launcher");
+const { luaString, CONSOLE_BOOTSTRAP } = require("../inspector/launcher");
 
 const TRACE_CATEGORIES = new Set(["ecs", "behaviors", "signals", "audio", "assets"]);
 const INPUT_EVENTS = new Set(["keypressed", "keyreleased", "textinput", "mousemoved", "mousepressed", "mousereleased", "wheelmoved"]);
@@ -59,6 +59,7 @@ function createProfileLauncher(outputDirectory, shimPath, durationSeconds, trace
   try {
     const bootstrap = [
       "-- Tua development-only profiler launcher. The build is untouched.",
+      CONSOLE_BOOTSTRAP,
       `local profiler = assert(loadfile(${luaString(shimPath)}))(${luaString(reportPath)}, ${luaString(stopPath)}, ${durationSeconds}, { context = { ${contextLua.join(", ")} }, tracePath = ${luaString(path.join(path.dirname(shimPath), "trace.lua"))}, trace = { ${traceCategories.map(category => `[${luaString(category)}] = true`).join(", ")} }, inputPath = ${luaString(path.join(path.dirname(shimPath), "input.lua"))}, inputSeed = ${inputSeed === undefined ? "nil" : inputSeed} })`,
       "profiler.beforeGame()",
       "local loaded, results = xpcall(function()",
@@ -113,6 +114,7 @@ function createReplayLauncher(outputDirectory, inputPath, recording) {
     fs.writeFileSync(dataPath, lines.join("\n"), { mode: 0o600 });
     const bootstrap = [
       "-- Tua development-only input replay launcher. The build is untouched.",
+      CONSOLE_BOOTSTRAP,
       `local replay = assert(loadfile(${luaString(inputPath)}))().replay(assert(loadfile(${luaString(dataPath)}))())`,
       `local results = { assert(loadfile(${luaString(game.originalMain)}))() }`,
       "replay.install()",

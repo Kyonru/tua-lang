@@ -136,6 +136,25 @@ function createProject(workspacePath) {
   const configPath = path.join(workspacePath, "tua.toml");
 
   fs.mkdirSync(sourcePath, { recursive: true });
+  if (process.env.TUA_REAL_SERVER_SUITE === "game-console") {
+    fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
+    fs.writeFileSync(mainPath, `local logger = Log.scope("combat")
+local function crash()
+  local missing: any = nil
+  print(missing.value)
+end
+function love.load(args)
+  print("GAME_CONSOLE_READY", args[1])
+  logger.info("loaded player", args[1])
+  logger.warn("fallback texture")
+  logger.error("handled error")
+  if args[1] == "fail" then
+    crash()
+  end
+end
+`);
+    return { mainPath, configPath };
+  }
   if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-project") {
     const example = path.resolve(__dirname, "../../../../examples/dialogue/project/src");
     for (const name of fs.readdirSync(example)) {

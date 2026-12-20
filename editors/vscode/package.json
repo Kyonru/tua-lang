@@ -207,6 +207,17 @@
           ],
           "description": "Controls Tua language-server trace messages. Changes apply without restarting when supported by the server."
         },
+        "tua.console.liveOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use a temporary development launcher for line-buffered game output during managed Run and Dev sessions."
+        },
+        "tua.console.reveal": {
+          "type": "string",
+          "enum": ["launch", "error", "manual"],
+          "default": "launch",
+          "description": "When to automatically reveal the Tua Game Console during managed game sessions."
+        },
         "tua.log.verbosity": {
           "type": "string",
           "default": "off",
@@ -1764,6 +1775,8 @@
         {
           "id": "tua.console",
           "name": "Game Console",
+          "type": "webview",
+          "icon": "assets/logo.svg",
           "when": "tua.hasProject"
         }
       ]
@@ -2234,31 +2247,6 @@
           "group": "navigation@4"
         },
         {
-          "command": "tua.console.level",
-          "when": "view == tua.console",
-          "group": "navigation@0"
-        },
-        {
-          "command": "tua.console.module",
-          "when": "view == tua.console",
-          "group": "navigation@1"
-        },
-        {
-          "command": "tua.console.session",
-          "when": "view == tua.console",
-          "group": "navigation@2"
-        },
-        {
-          "command": "tua.console.clear",
-          "when": "view == tua.console",
-          "group": "navigation@3"
-        },
-        {
-          "command": "tua.activity.stop",
-          "when": "view == tua.console && tua.hasActiveSession",
-          "group": "navigation@4"
-        },
-        {
           "command": "tua.checks.run",
           "when": "view == tua.checks",
           "group": "navigation"
@@ -2349,11 +2337,6 @@
           "command": "tua.run.configuration",
           "when": "view == tua.run && viewItem == tuaRunConfiguration",
           "group": "inline"
-        },
-        {
-          "command": "tua.console.copy",
-          "when": "view == tua.console && viewItem == tuaConsoleEntry",
-          "group": "navigation"
         },
         {
           "command": "tua.checks.fix",

@@ -10,20 +10,59 @@ Follow runtime messages back to your authored code and collect logs in a file or
 
 ## Find game logs and runtime errors {#find-game-logs-and-runtime-errors}
 
-Run output appears in the bottom-panel **Tua Console → Game Console**. After a
-run starts, the status bar also shows **Game Logs**; click it to reopen the
-console. The Run configuration opens it automatically. A failed normal run
-opens it as the game exits. Debug sessions also write to VS Code's **Debug
-Console**.
-When a game is running, the console header also has **Stop Session**.
+Managed Run, Dev and Debug sessions send their game output to **Tua Console**
+in VS Code's bottom panel. Click **Game Logs** in the status bar or run
+**Tua: Open Game Console** to return to it. By default the panel opens when a
+session starts and when its first confirmed failure is reported.
 
-The Game Console keeps the latest 2,000 messages, collapses consecutive
-duplicates, and can filter by level, scope, or run session. A mapped message
-shows `file.tua:line` beside it. Click the row to open that line. For generated
-Lua traceback lines, keep `emit_maps = true` so Tua can map them to `.tua`.
-When a generated line has no exact map, Tua leaves it unlinked rather than
-guessing a source line; inspect the full traceback in the run terminal or
-Debug Console.
+| View | What you use it for |
+| --- | --- |
+| Tua Console | Game prints, warnings, errors, tracebacks and session controls |
+| Terminal | Raw task output, shell commands and independent CLI runs |
+| Debug Console | Debugger output and expression evaluation |
+| Run and Debug | Breakpoints, paused variables, watches and live call stacks |
+| Problems | Compiler and editor diagnostics |
+
+### Find a message
+
+1. Choose a session, including an individual multiplayer instance, or **All sessions**.
+2. Filter by severity or scope, and enter text in **Search output**.
+3. Select a row to inspect its full message. Click its source link to open the
+   authored code when a location is available.
+
+The console retains recent raw records within per-session and global limits
+(up to 1,000 and 2,000 records respectively, with byte limits). **Collapse**
+groups consecutive duplicates, and **Follow** scrolls to new messages. Scroll
+back or select a message to pause following. Use the overflow menu to copy or
+export filtered output. **Clear** removes the selected session's retained
+output. **Stop** targets the selected running session. Restart is available
+for managed Run and Dev configurations.
+
+### Investigate a runtime failure
+
+A recognized runtime failure opens its details, including the original error,
+available stack frames, source excerpt and an explanation of common failure
+messages. Open the source or a mapped caller, inspect relevant diagnostics and
+available code actions, or open Run and Debug during a debug session. Use
+**Copy error context** to collect the failure and recent output for sharing.
+The editor agent can also request the selected failure through its existing
+consent-gated debug-context tool.
+
+Keep `emit_maps = true` to map generated Lua traceback locations back to
+`.tua` or `.luau`. If source changed after the captured run, the source details
+warn you and offer to open the current file. Ordinary `print` messages have
+no automatic call-site metadata. Tagged `Log` entries, mapped traceback
+frames and debugger metadata can provide a location.
+
+The managed development launcher enables line-buffered stdout so prints
+become visible while a game is running. It uses a temporary copy of the build's
+root files with the same directory name and mirrors rebuilds; the original
+configuration still runs. Set `tua.console.liveOutput` to `false` to launch
+ordinary Run and Dev games directly from the build when a project needs that
+path. Set `tua.console.reveal` to `error` for failure-only reveal or `manual`
+to open the panel yourself. Independent commands in a shell retain their own
+output. Custom game error handlers must emit a failure or allow the debugger
+to report an exception for the console to capture it.
 
 For structured game messages, Tua provides an optional `Log` global:
 

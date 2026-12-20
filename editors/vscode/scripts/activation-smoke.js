@@ -2174,6 +2174,7 @@ function createMockState(workspace, options = {}) {
     TaskScope: {
       Workspace: 2,
     },
+    ThemeColor: class ThemeColor { constructor(id) { this.id = id; } },
     ThemeIcon: class ThemeIcon {
       constructor(id) {
         this.id = id;
@@ -2392,6 +2393,7 @@ function createMockState(workspace, options = {}) {
           warn() {},
         };
       },
+      registerWebviewViewProvider() { return { dispose() {} }; },
       createTreeView(id, viewOptions) {
         const visibilityListeners = [];
         const view = {

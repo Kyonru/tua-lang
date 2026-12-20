@@ -188,9 +188,9 @@ async function runTuaTask({ appendOutputLine, getClient, getServerCommand, activ
   try { instances = instances === undefined ? undefined : normalizeInstances(instances); }
   catch (error) { vscode.window.showErrorMessage(error.message); return undefined; }
   const tuaArgs = args();
-  // Inspector-enabled single-player dev runs use the same editor-owned watcher
-  // as multiplayer so the shim launches only the game, never the compiler.
-  if (tuaArgs[0] === "dev" && instances === undefined && inspector?.enabled()) {
+  // Keep the compiler watcher separate so each managed game receives the
+  // same console launch configuration and its own output stream.
+  if (tuaArgs[0] === "dev" && instances === undefined) {
     instances = [{ name: "Game", args: [] }];
     tuaArgs.splice(0, tuaArgs.length, "dev", "--no-launch");
   }
@@ -214,7 +214,18 @@ async function runTuaTask({ appendOutputLine, getClient, getServerCommand, activ
     vscode.TaskScope.Workspace,
     taskName,
     "Tua",
-    new vscode.CustomExecution(async () => instances ? new HotReloadInstancesTerminal(options) : new TuaCommandTerminal(options)),
+    new vscode.CustomExecution(async () => {
+      const terminal = instances ? new HotReloadInstancesTerminal(options) : new TuaCommandTerminal(options);
+      const session = terminal.session;
+      if (session && options.kind === "dev") {
+        session.restart = async () => {
+          if (session.active) await session.stop?.();
+          return runTuaTask({ appendOutputLine, getClient, getServerCommand, activity, action, taskName,
+            args: () => [...tuaArgs], showConsole, instances, configurationName, inspector, layout, onComplete });
+        };
+      }
+      return terminal;
+    }),
     [],
   );
   task.detail = `tua ${options.tuaArgs.join(" ")} in ${layout.configDirectory}`;

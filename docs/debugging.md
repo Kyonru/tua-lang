@@ -100,15 +100,16 @@ Tua owns the integration around that adapter:
 5. Remove the temporary copy when the session ends or fails to start. The
    original build remains available for normal runs.
 
-When you start the **Debug** run configuration or **Tua: Debug LOVE Project**,
-Tua opens VS Code's **Debug Console**. The Lua debugger forwards LOVE's
-standard output and error output there, including `print(...)`. The Tua **Game
-Console** also receives those debugger output events. The **Development** run
-configuration is a normal task, so its game output appears in the run terminal
-and Tua Game Console; it has no Debug Console session. Choose **Debug** when you
-want logs beside breakpoints and variable inspection.
+When you start a managed game, **Tua Console** opens in the bottom panel by
+default. It captures normal game output and debugger output events. Open
+**Run and Debug** for paused variables, breakpoints and stack frames, or use
+**Debug Console** to evaluate expressions in the debugger. The **Development**
+run configuration uses a normal task, with output in the terminal and Tua
+Console. See [Game logs and runtime errors](debugging/logs.md) for session
+filters, failure details, source navigation and reveal settings.
 
-Neither workflow adds debugger code to project source.
+The debugger bootstrap and development console launcher operate in temporary
+launch directories.
 
 ## Source-Map Files
 

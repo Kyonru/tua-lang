@@ -71,12 +71,17 @@ async function debugContext(activity, consoleBuffer) {
     id: session.id, kind: session.kind, title: session.title, phase: session.phase,
     active: session.active, exitCode: session.exitCode, started: session.started,
   }));
-  const output = (consoleBuffer?.entries || []).slice(-40).map(entry => ({
+  const entries = consoleBuffer?.entries || [];
+  const selected = typeof consoleBuffer?.selectedEntryId === "string" ? entries.find(entry => entry.id === consoleBuffer.selectedEntryId) : undefined;
+  const relevant = selected ? entries.filter(entry => entry.session.id === selected.session.id && Number(entry.id) <= Number(selected.id)) : entries;
+  const output = relevant.slice(-40).map(entry => ({
     sessionId: entry.session.id, severity: entry.severity, text: entry.text.slice(0, 1000),
     location: entry.location, time: entry.time,
   }));
+  const selectedFailure = selected ? { sessionId: selected.session.id, text: (selected.raw || selected.text).slice(0, 16000),
+    location: selected.location, frames: (selected.frames || []).slice(0, 20), severity: selected.severity } : undefined;
   const debug = vscode.debug.activeDebugSession;
-  if (!isTuaDebugSession(debug)) return { sessions, output, debug: { active: false } };
+  if (!isTuaDebugSession(debug) || selected && selected.session.debugSessionId !== debug.id) return { sessions, output, selectedFailure, debug: { active: false } };
   const snapshot = { active: true, name: debug.name, id: debug.id };
   try {
     const threads = (await request(debug, "threads", {})).threads || [];
@@ -101,7 +106,7 @@ async function debugContext(activity, consoleBuffer) {
   } catch (error) {
     snapshot.detail = `Live stack and variables are unavailable: ${error.message || error}`;
   }
-  return { sessions, output, debug: snapshot };
+  return { sessions, output, selectedFailure, debug: snapshot };
 }
 
 function request(session, method, params) {

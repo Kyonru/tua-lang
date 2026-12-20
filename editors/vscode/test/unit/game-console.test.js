@@ -12,8 +12,9 @@ test("console collapses repeats within a session and filters module and severity
   buffer.append(session, "\x1b[31m[warn] [combat] low health\x1b[0m");
   buffer.append(session, "[warn] [combat] low health");
   buffer.append({ ...session, id: "two" }, "[warn] [combat] low health");
-  assert.equal(buffer.entries.length, 2);
-  assert.equal(buffer.entries[0].count, 2);
+  assert.equal(buffer.entries.length, 3);
+  assert.equal(buffer.filtered().length, 2);
+  assert.equal(buffer.filtered()[0].count, 2);
   assert.equal(buffer.filtered({ session: "one", severity: "warn", module: "combat" }).length, 1);
   assert.equal(buffer.filtered({ severity: "error" }).length, 0);
 });
@@ -58,4 +59,35 @@ test("absolute traceback paths retain the workspace spelling through a symlink",
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("console groups a runtime traceback while preserving separate streams and ordinary prints", () => {
+  const buffer = new ConsoleBuffer();
+  assert.equal(buffer.append(session, "error count 0").severity, "info");
+  const logged = buffer.append(session, "[error] [combat] handled");
+  assert.equal(logged.failure, undefined);
+  const first = buffer.append(session, "Error: player.lua:42: attempt to index a nil value", { stream: "stdout" });
+  buffer.append({ ...session, id: "peer" }, "peer message", { stream: "stdout" });
+  const trace = buffer.append(session, "stack traceback:", { stream: "stdout" });
+  assert.equal(trace.id, first.id);
+  assert.equal(trace.failure, "runtime");
+  buffer.append(session, "\tplayer.lua:42: in function 'update'", { stream: "stdout", location: { path: "/game/player.tua", line: 41 } });
+  assert.equal(trace.frames.length, 2);
+  assert.equal(trace.frames[1].location.line, 41);
+  assert.equal(buffer.filtered({ search: "in function" }).length, 1);
+  assert.equal(buffer.filtered({ session: "peer" }).length, 1);
+  buffer.clear("one");
+  assert.equal(buffer.entries.length, 1);
+});
+
+test("output line decoder preserves fragmented UTF-8, CRLF and trailing output", () => {
+  const { OutputLines } = require("../../src/workspace/output-lines");
+  const lines = [];
+  const decoder = new OutputLines(line => lines.push(line));
+  const encoded = Buffer.from("日本語\r\nlast");
+  decoder.write(encoded.subarray(0, 2));
+  decoder.write(encoded.subarray(2, 10));
+  decoder.write(encoded.subarray(10));
+  decoder.finish();
+  assert.deepEqual(lines, ["日本語", "last"]);
 });

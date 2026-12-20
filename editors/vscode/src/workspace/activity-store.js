@@ -4,7 +4,7 @@ const { EventEmitter } = require("node:events");
 const LABELS = {
   building: "Building", running: "Running", reloading: "Reload requested",
   reloaded: "Reloaded", failed: "Build failed", previous: "Build failed — running previous code",
-  reloadFailed: "Reload failed — inspect console", runtimeFailed: "Exited with errors", finished: "Finished", stopped: "Stopped",
+  reloadFailed: "Reload failed — inspect console", runtimeFailed: "Exited with errors", runtimeError: "Runtime failure", exception: "Paused on exception", unknown: "Ended — exit status unavailable", finished: "Finished", stopped: "Stopped",
 };
 
 class ActivityStore {
@@ -44,8 +44,8 @@ class ActivityStore {
   finish(session, code, stopped = false) {
     if (!session?.active) return;
     if (stopped) this.update(session, "stopped");
-    else if (code !== 0) this.update(session, ["building", "failed"].includes(session.phase) ? "failed" : "runtimeFailed");
-    else this.update(session, "finished");
+    else if (session.phase === "runtimeError" || code != null && code !== 0) this.update(session, ["building", "failed"].includes(session.phase) ? "failed" : "runtimeFailed");
+    else this.update(session, code == null ? "unknown" : "finished");
     session.active = false;
     session.exitCode = code;
     session.ended = Date.now();

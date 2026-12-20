@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("node:fs");
 const { isTypedSourcePath } = require("../shared/documents");
 
 const { lookupSourceLocation, tracebackLocations } = require("../editor/source-maps");
@@ -20,4 +21,26 @@ function runtimeOutputLocation(line, cwd, maps = [], source, sourceLine) {
   return sourceLocation(line, cwd);
 }
 
-module.exports = { runtimeOutputLocation };
+function sourceStamp(path) {
+  try {
+    const stat = fs.statSync(path);
+    return { mtime: stat.mtimeMs, size: stat.size };
+  } catch { return undefined; }
+}
+
+function captureSourceStamps(maps, cwd) {
+  const stamps = new Map();
+  for (const map of maps) {
+    if (map.sourcePath) {
+      const path = projectSourcePath(map.sourcePath, cwd);
+      if (!stamps.has(path)) stamps.set(path, sourceStamp(path));
+    }
+  }
+  return stamps;
+}
+
+function sourceStampFor(location, stamps) {
+  return location && stamps?.get(location.path);
+}
+
+module.exports = { runtimeOutputLocation, captureSourceStamps, sourceStampFor, sourceStamp };
