@@ -42,7 +42,7 @@ function button(text, click, label) {
 
 const DEFAULT_SETS = () => ({ active: "Default", sets: [{ name: "Default", values: {} }] });
 
-function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf = () => undefined }) {
+function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf = () => undefined, defined = () => {} }) {
   const scene = previews.scene;
   const FINAL = { final: true, label: "Pixel Color" };
   let target = FINAL;
@@ -261,6 +261,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
         if (box.checked) checked.add(name);
         else checked.delete(name);
         previews.setDefines([...checked]);
+        defined();
       };
       definesGroup.append(row(name, box));
     }
@@ -566,6 +567,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   return {
     tab,
+    // The macros that previews define now.
+    get defines() { return [...checked]; },
     // Follow the selection unless a card is pinned.
     follow(next) {
       followed = next || FINAL;

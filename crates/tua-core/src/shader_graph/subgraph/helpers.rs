@@ -7,7 +7,7 @@ impl Context<'_> {
         }
         for i in std::iter::once(root).chain(self.within(root)) {
             let n = self.n(i);
-            if n.macro_invocation && n.constant.is_none() && n.parameters.is_none()
+            if n.macro_invocation && !n.pure_macro
                 || matches!(
                     n.kind,
                     "update_expression"
@@ -23,7 +23,7 @@ impl Context<'_> {
                     if self.function(def)?.ports.iter().any(|p| p.role == "out") {
                         return Err(UNSAFE);
                     }
-                } else if n.builtin.is_none() && n.parameters.is_none() {
+                } else if n.builtin.is_none() && !n.pure_macro {
                     return Err(RECURSIVE);
                 }
                 if n.socket.is_none() {
@@ -122,7 +122,7 @@ impl Context<'_> {
             }
             for j in self.within(i).filter(|&j| {
                 let n = self.n(j);
-                n.kind == "function_call" && n.builtin.is_none() && n.parameters.is_none()
+                n.kind == "function_call" && n.builtin.is_none() && !n.pure_macro
             }) {
                 let def = self.n(j).callee.filter(|&d| d < i).ok_or(RECURSIVE)?;
                 work.push(def);

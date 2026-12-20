@@ -466,8 +466,7 @@ mod tests {
             SAMPLE.replace("#ifdef PIXEL", "#ifdef VERTEX"),
             SAMPLE.replace("#ifdef VERTEX", "#ifndef VERTEX"),
             SAMPLE.replace("#endif", "#else\nfloat other;\n#endif"),
-            SAMPLE.replace("float height", "#ifdef EXTRA\n#endif\nfloat height"),
-            format!("#define EXTRA color\n{SAMPLE}"),
+            format!("#line 7\n{SAMPLE}"),
         ] {
             let g = crate::shader_graph::edit_graph(&src, None).unwrap();
             assert!(g.lock.is_some() && g.stages.is_empty());
@@ -587,7 +586,7 @@ mod tests {
             SAMPLE.replace("#ifdef VERTEX", "#ifndef VERTEX"),
             SAMPLE.replace("#ifdef PIXEL", "#ifdef VERTEX"),
             SAMPLE.replace("#endif", "#else\nfloat gain;\n#endif"),
-            format!("#define UV uv\n{SAMPLE}"),
+            format!("#line 7\n{SAMPLE}"),
         ] {
             assert!(connect(&invalid, "gradient", "band", "coord").is_err());
         }

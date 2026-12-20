@@ -1517,6 +1517,11 @@ test("a value macro connects wherever its #define applies", () => {
   assert.deepEqual(match("PI"), ["same", "other"], "never before the #define or onto itself");
   assert.deepEqual(match("pi"), ["PI", "same", "other"], "its definition is a source too");
   assert.deepEqual(match("PI", block), ["same"], "a stage block keeps its macro");
+  nodes[0].label = "#define PI 3.14";
+  nodes[block].label = "#ifdef WIDE";
+  assert.deepEqual(match("PI", block), [], "a condition can leave the macro out");
+  nodes[block].label = "#ifndef PI";
+  assert.deepEqual(match("PI", block), ["same", "other"], "a guard around its own name never does");
 });
 
 test("Show uses distinguishes repeated identifiers on one line and clips snippets at line boundaries", () => {

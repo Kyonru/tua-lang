@@ -80,6 +80,12 @@ struct Line {
     id: usize,
 }
 
+enum Surrounds {
+    Stage,
+    Declarations,
+    Statements,
+}
+
 struct Directives {
     code: String,
     lines: Vec<Line>,
@@ -146,7 +152,8 @@ impl Directives {
     /// stage blocks that start at these offsets.
     fn lock(&self, source: &str, blocks: &[usize]) -> Option<Lock> {
         let mut first = None;
-        let problems = self.problems(source);
+        let problems = self.problems(source, false);
+        let conditions = self.conditions(source);
         for line in &self.lines {
             let reason = match line.word.as_str() {
                 "pragma" if line.text.starts_with("#pragma language ") => continue,
@@ -156,15 +163,19 @@ impl Directives {
                 {
                     continue
                 }
-                "ifdef" if line.stage().is_some() => {
-                    "is not a complete block with only its own entry function"
-                }
                 "endif" => continue,
                 "define" | "undef" => match problems.get(self.defined(line)) {
                     Some(reason) => reason,
                     None => continue,
                 },
-                "if" | "ifdef" | "ifndef" | "elif" | "else" => "can switch code on and off",
+                "if" | "ifdef" | "ifndef" | "elif" | "else" => match conditions.get(&line.id) {
+                    Some(Surrounds::Declarations | Surrounds::Stage) if line.stage().is_some() => {
+                        "is not a complete block with only its own entry function"
+                    }
+                    Some(Surrounds::Stage) => "can replace a whole stage function",
+                    Some(_) => continue,
+                    None => "does not surround complete statements",
+                },
                 _ => "is not a directive Tua can follow",
             };
             let lock = Lock {
@@ -185,13 +196,61 @@ impl Directives {
         }
         first.or_else(|| {
             let line = self.lines.iter().rfind(|line| line.word == "endif")?;
-            let ends = self.lines.iter().filter(|l| l.word == "endif").count();
-            (ends != blocks.len()).then(|| Lock {
+            let count = |words: &[&str]| {
+                let all = self.lines.iter();
+                all.filter(|l| words.contains(&l.word.as_str())).count()
+            };
+            (count(&["endif"]) != count(&["if", "ifdef", "ifndef"])).then(|| Lock {
                 line: self.number(line),
                 directive: line.text.clone(),
                 reason: "has no matching start",
             })
         })
+    }
+
+    /// What each conditional directive surrounds. One that splits a statement
+    /// is left out.
+    fn conditions(&self, source: &str) -> BTreeMap<usize, Surrounds> {
+        let mut found = BTreeMap::new();
+        let conditional = |line: &&Line| line.word.starts_with("if") || line.word.starts_with("el");
+        let starts: BTreeMap<_, _> = self
+            .lines
+            .iter()
+            .filter(conditional)
+            .filter_map(|l| Some((l.bytes.start + self.code[l.bytes.clone()].find('#')?, l.id)))
+            .collect();
+        if starts.is_empty() {
+            return found;
+        }
+        let Some(tree) = parse(source).ok().filter(|t| !t.root_node().has_error()) else {
+            return found;
+        };
+        let mut stack = vec![tree.root_node()];
+        while let Some(node) = stack.pop() {
+            let mut cursor = node.walk();
+            stack.extend(node.named_children(&mut cursor));
+            let (Some(id), Some(parent)) = (starts.get(&node.start_byte()), node.parent()) else {
+                continue;
+            };
+            let place = parent.kind();
+            if node.kind().starts_with("preproc_")
+                && (place.starts_with("preproc_")
+                    || matches!(
+                        place,
+                        "translation_unit" | "statement_list" | "compound_statement"
+                    ))
+            {
+                let surrounds = if has_entry(node, source) {
+                    Surrounds::Stage
+                } else if place == "translation_unit" {
+                    Surrounds::Declarations
+                } else {
+                    Surrounds::Statements
+                };
+                found.insert(*id, surrounds);
+            }
+        }
+        found
     }
 
     fn number(&self, line: &Line) -> usize {
@@ -249,8 +308,48 @@ impl Directives {
         macros::name(line.text[1..].trim_start()[line.word.len()..].trim_start())
     }
 
+    /// Macros that the code uses, also through other macros.
+    fn used<'a>(
+        &'a self,
+        names: &[Name<'_>],
+        definitions: &BTreeMap<&'a str, Vec<&'a Line>>,
+    ) -> BTreeSet<&'a str> {
+        let mut found = BTreeSet::new();
+        let mut queue: Vec<_> = names
+            .iter()
+            .filter_map(|n| Some(*definitions.get_key_value(n.text)?.0))
+            .collect();
+        while let Some(name) = queue.pop() {
+            if found.insert(name) {
+                let reads = definitions[name].iter().flat_map(|line| line.reads());
+                queue.extend(reads.filter(|read| definitions.contains_key(read)));
+            }
+        }
+        found
+    }
+
+    /// Where a definition applies. `#ifndef PI` around `#define PI` always does.
+    fn applies(&self, define: &Line) -> Path {
+        let mut path = define.path.clone();
+        let guard = path.last().and_then(|last| {
+            let line = self.lines.iter().find(|l| l.id == last.0)?;
+            Some(
+                last.1 == 0
+                    && line.text[1..]
+                        .split_whitespace()
+                        .eq(["ifndef", self.defined(define)]),
+            )
+        });
+        if guard == Some(true) {
+            path.pop();
+        }
+        path
+    }
+
     /// Why each macro can do more than give a value where the shader uses it.
-    fn problems(&self, source: &str) -> BTreeMap<&str, &'static str> {
+    /// Nothing depends on an `unused` one, or on one that only an #if tests,
+    /// until an edit adds a use.
+    fn problems(&self, source: &str, unused: bool) -> BTreeMap<&str, &'static str> {
         const UNCLEAR: &str = "can change what a name means";
         let definitions = self.definitions();
         let mut found = BTreeMap::new();
@@ -260,55 +359,62 @@ impl Directives {
         let Ok((names, _)) = names(self, source) else {
             return definitions.into_keys().map(|n| (n, UNCLEAR)).collect();
         };
-        let functions = names.iter().filter(|n| n.function).map(|n| n.text);
-        let functions = functions.collect();
-        let mut fixed: BTreeSet<_> = names.iter().filter(|n| n.fixed).map(|n| n.text).collect();
-        for other in names.iter().filter(|n| n.scope.is_some() && !n.fixed) {
-            fixed.remove(other.text);
-        }
-        let locals: BTreeSet<_> = names.iter().filter(|n| n.local).map(|n| n.text).collect();
+        let set = |test: fn(&Name<'_>) -> bool| -> BTreeSet<&str> {
+            names.iter().filter(|n| test(n)).map(|n| n.text).collect()
+        };
+        let (functions, writers) = (set(|n| n.function), set(|n| n.writes));
+        let mut fixed = set(|n| n.fixed);
+        fixed.retain(|name| !set(|n| n.scope.is_some() && !n.fixed).contains(name));
         let macros = Macros::read(&self.code);
+        let used = self.used(&names, &definitions);
         // A comment that ends in a backslash can swallow the next line.
-        let alone = |line: &Line| {
+        let alone = |line: &&Line| {
             !source[..line.bytes.start]
                 .trim_end_matches(['\r', '\n', ' ', '\t'])
                 .ends_with('\\')
         };
         for (name, set) in definitions {
+            if !set.iter().all(alone) {
+                found.insert(name, UNCLEAR);
+                continue;
+            }
+            // `#define VERTEX` is read by the #ifdef lines instead.
+            let readable = macros::readable(&format!("#define {name}"));
+            if !unused && readable && !used.contains(name) {
+                continue;
+            }
             let calls = macros.parameters(name).is_some();
             // `#define x 2.0` also replaces the x in uv.x.
             let replaces = |n: &Name<'_>| n.scope.is_some() || n.field || n.call != calls;
+            let places: Vec<_> = set.iter().map(|line| self.applies(line)).collect();
             // Outside its block, a macro such as `round` is the built-in again.
-            let applies = |n: &Name<'_>| {
-                set[0].bytes.start < n.at && self.path(n.at).starts_with(&set[0].path)
+            let applies =
+                |n: &Name<'_>| set[0].bytes.start < n.at && self.path(n.at).starts_with(&places[0]);
+            // Each branch can have its own definition.
+            let repeats = || {
+                let later = |i: usize| places[i + 1..].iter();
+                (0..places.len()).any(|i| later(i).any(|other| !apart(&places[i], other)))
             };
             let target = macros.target(name, &fixed);
-            let unclear = set.len() != 1
-                || set[0].word != "define"
-                || !alone(set[0])
+            let built_in = super::expansion::built_in(name);
+            let unclear = set.iter().any(|line| line.word != "define")
+                || repeats()
+                || built_in && set.len() > 1
                 || name.contains("__")
                 || ["gl_", "GL_", "love_"].iter().any(|p| name.starts_with(p))
                 || ENGINE.contains(&name)
                 || super::catalog::supplied(name, "any").is_some()
-                || !macros::readable(&format!("#define {name}"))
+                || !readable
                 || super::ports::constructor(name)
                 || (1..=4).any(|n| super::ports::signature(name, n).is_some())
-                || names.iter().filter(|n| n.text == name).any(|n| {
-                    replaces(n)
-                        || target && n.written
-                        || super::expansion::built_in(name) && !applies(n)
-                });
+                || names
+                    .iter()
+                    .filter(|n| n.text == name)
+                    .any(|n| replaces(n) || target && n.written || built_in && !applies(n));
             let reason = if unclear {
                 Some(UNCLEAR)
             } else {
-                macros.problem(name, &functions).or_else(|| {
-                    let reads = |read: &&str| locals.contains(read);
-                    macros
-                        .free(name)
-                        .iter()
-                        .any(reads)
-                        .then_some("reads a local value")
-                })
+                macros.problem(name, &functions, &writers)
             };
             if let Some(reason) = reason {
                 found.insert(name, reason);
@@ -364,6 +470,13 @@ impl Line {
     }
 }
 
+/// Whether the whole source is compiled in every configuration.
+pub(super) fn unconditional(source: &str) -> bool {
+    let directives = Directives::read(source);
+    let conditional = |l: &Line| l.word.starts_with("if") || l.word.starts_with("el");
+    !directives.lines.iter().any(conditional) && directives.lock(source, &[]).is_none()
+}
+
 pub(super) fn lock(source: &str, blocks: &[usize]) -> Option<Lock> {
     Directives::read(source).lock(source, blocks)
 }
@@ -375,9 +488,9 @@ struct Name<'a> {
     field: bool,
     /// Where a declaration of this name can be read.
     scope: Option<Range<usize>>,
-    /// Declares a function, or a name inside one.
+    /// Declares a function, also one that can write to its inputs.
     function: bool,
-    local: bool,
+    writes: bool,
     /// Declares a value that the shader cannot change.
     fixed: bool,
     /// Used where the shader, or a function it calls, can write a value.
@@ -388,7 +501,6 @@ struct Name<'a> {
 fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>, bool), String> {
     let tree = parse(source)?;
     let (mut found, mut stack) = (Vec::new(), vec![tree.root_node()]);
-    let whole = tree.root_node().byte_range();
     while let Some(node) = stack.pop() {
         let mut cursor = node.walk();
         let children: Vec<_> = node.named_children(&mut cursor).collect();
@@ -418,7 +530,7 @@ fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>,
             function: declared && parent.kind() == "function_declarator",
             fixed: declared && fixed(node, source),
             written: written(node, source),
-            local: scope.as_ref().is_some_and(|s| *s != whole),
+            writes: declared && writes(parent, source),
             text: &source[node.byte_range()],
             at,
             call: is("function"),
@@ -428,6 +540,27 @@ fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>,
         });
     }
     Ok((found, tree.root_node().has_error()))
+}
+
+fn writes(declarator: Node<'_>, source: &str) -> bool {
+    declarator.kind() == "function_declarator"
+        && words(&source[declarator.byte_range()]).any(|w| matches!(w, "out" | "inout"))
+}
+
+/// Whether LÖVE calls a function that this conditional block defines.
+fn has_entry(block: Node<'_>, source: &str) -> bool {
+    let mut cursor = block.walk();
+    let found = block.named_children(&mut cursor).any(|node| {
+        if node.kind() == "function_definition" {
+            let mut cursor = node.walk();
+            let mut parts = node.named_children(&mut cursor);
+            let named = parts.find(|n| n.kind() == "function_declarator");
+            let name = named.and_then(|n| n.child_by_field_name("name"));
+            return name.is_some_and(|n| matches!(&source[n.byte_range()], "effect" | "position"));
+        }
+        node.kind().starts_with("preproc_") && has_entry(node, source)
+    });
+    found
 }
 
 fn fixed(mut node: Node<'_>, source: &str) -> bool {
@@ -605,6 +738,23 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
     if broken || error {
         return Err("This connection requires a source edit.".into());
     }
+    // Words such as PRECISION are not names, so count them.
+    let qualifiers = macros::qualifiers(&old.code);
+    let counts = |d: &Directives| {
+        let mut found: BTreeMap<String, usize> = BTreeMap::new();
+        for word in words(&d.code).filter(|w| qualifiers.contains_key(w)) {
+            *found.entry(word.to_owned()).or_default() += 1;
+        }
+        found
+    };
+    let before_edit = counts(&old);
+    for (word, count) in counts(&new) {
+        if count > before_edit.get(&word).copied().unwrap_or(0) {
+            return Err(format!(
+                "{word} is a macro, so it cannot be used as a name here. Edit this in GLSL."
+            ));
+        }
+    }
     let (was, now) = (Facts::new(&old, &before), Facts::new(&new, &after));
 
     let assigns = macros::mutating(&old.code);
@@ -623,7 +773,7 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
         }
     }
 
-    let (problems, all) = (old.problems(source), Macros::read(&old.code));
+    let (problems, all) = (old.problems(source, true), Macros::read(&old.code));
     let (macros_were, macros_are) = (was.macro_uses(), now.macro_uses());
     for (key, uses) in &macros_are {
         if uses.len() <= macros_were.get(key).map_or(0, Vec::len) {
@@ -655,7 +805,7 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
             else {
                 continue;
             };
-            let enclosing = old.path(old_lines[0].bytes.start);
+            let enclosing = old.applies(old_lines[0]);
             let applies = |n: &&Name<'_>| {
                 new_lines[0].bytes.start < n.at && new.path(n.at).starts_with(&enclosing)
             };

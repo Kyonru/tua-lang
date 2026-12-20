@@ -605,7 +605,10 @@ function keyboard(event, node, index) {
 }
 
 // Rendered previews. Cards get a placeholder; the controller draws into it.
-const previews = require("./preview/controller").createPreviews({ document, graph, send });
+const previews = require("./preview/controller").createPreviews({ document, graph, send,
+  switchedOff: id => entries.find(entry => entry.node.id === id)?.off });
+
+const { switchedOff } = require("./preview/conditions");
 
 // The Preview tab follows the selection or a pinned card.
 const previewPanel = require("./preview/panel").createPreviewPanel({
@@ -614,6 +617,7 @@ const previewPanel = require("./preview/panel").createPreviewPanel({
     const node = controls.nodes?.find(item => item.id === id);
     return node && node.range.start.line + 1;
   },
+  defined: () => render(),
   body: document.getElementById("preview-body"),
   tab: document.getElementById("preview-tab"),
   jump(target) {
@@ -767,6 +771,11 @@ function render(reveal, changingScope = false, placed, keepPanels = false) {
   if (!keep) setSelection(target ? [target.id] : []);
   selected = target;
   focusSelection.hidden = !target || canvasZoom >= 0.7;
+  const off = switchedOff(controls.sourceText, previewPanel.defines);
+  for (const entry of entries) {
+    const { start, end } = entry.node;
+    entry.off = entry.node.op ? undefined : off.find(part => part.start <= start && end <= part.end)?.reason;
+  }
   const previewIds = markPreviews(entries);
   canvas.update(projection, controls.documentVersion, !controls.incomplete && !pending && !controls.sourceWires, restoredView,
     target, !placed && (oldFocus && oldKind !== "draft" || reveal !== undefined));

@@ -75,7 +75,11 @@ fn comments_never_lock_a_shader() {
     assert_eq!(patch.new_text, "sin(0.5)");
     // A division is not a comment, and a comment can hide accents.
     assert_eq!(uncommented("a / b; // café\nc"), "a / b;         \nc");
-    assert!(lock("// trailing \\\n#define A 1\n", &[]).is_some());
+    assert!(lock(
+        "// trailing \\\n#define A 1\nfloat f() { return A; }\n",
+        &[]
+    )
+    .is_some());
 }
 
 #[test]
@@ -86,16 +90,13 @@ fn the_lock_names_the_first_directive_in_the_way() {
     };
     assert!(lock("#pragma language glsl3\n", &[]).is_none());
     assert_eq!(
-        named("#pragma language glsl3\n/* a\n b */\n  #define GLOW a += b // c\n"),
-        (4, "#define GLOW a += b // c".into())
+        named("#pragma language glsl3\n/* a\n b */\n  #line 7 // c\n"),
+        (4, "#line 7 // c".into())
     );
     // A stage block is blamed only when it is the only obstacle.
     let staged = "#ifdef VERTEX\nextern float a;\n#endif\n";
     assert_eq!(named(staged), (1, "#ifdef VERTEX".into()));
-    assert_eq!(
-        named(&format!("{staged}#ifdef GLOW\n#endif\n")),
-        (4, "#ifdef GLOW".into())
-    );
+    assert_eq!(named(&format!("{staged}#line 7\n")), (4, "#line 7".into()));
     assert_eq!(named("float a; # b\n").0, 1);
 }
 
@@ -264,6 +265,7 @@ fn a_stage_block_locks_only_when_it_is_unclear() {
             "#ifdef PIXEL // the look\nextern float a;\nconst float B = 1.0;\n{pixel}\n#endif\n"
         ),
         format!("#ifdef VERTEX\nvarying vec2 a;\n#endif\n{pixel}\n"),
+        format!("#ifdef PIXEL\n#ifdef GLOW\n#endif\n{pixel}\n#endif\n"),
     ] {
         assert_eq!(locked(&source), None, "{source}");
     }
@@ -271,13 +273,14 @@ fn a_stage_block_locks_only_when_it_is_unclear() {
         (format!("#ifdef VERTEX\n{pixel}\n#endif\n"), 1),
         (
             format!("#ifdef PIXEL\n{pixel}\n#else\nfloat a;\n#endif\n"),
-            3,
-        ),
-        (
-            format!("#ifdef PIXEL\n#ifdef GLOW\n#endif\n{pixel}\n#endif\n"),
-            2,
+            1,
         ),
         (format!("#ifdef \\\n PIXEL\n{pixel}\n#endif\n"), 1),
+        (format!("#ifndef MOBILE\n{pixel}\n#endif\n"), 1),
+        (
+            format!("float a;\n#ifdef PIXEL\n#if A > 1\n{pixel}\n#endif\n#endif\n"),
+            3,
+        ),
     ] {
         assert_eq!(locked(&source).unwrap().0, line, "{source}");
     }
@@ -367,7 +370,7 @@ fn an_edit_never_touches_a_directive() {
 #[test]
 fn locked_shaders_still_refuse_every_connection() {
     let source = shader(
-        "#define GLOW (uv.x * 2.0)",
+        "#define GLOW (uv.x++)",
         "    return vec4(uv.x * GLOW, uv.y, 0.25, 1.0);",
     );
     let graph = edit_graph(&source, None).unwrap();
@@ -408,47 +411,59 @@ fn number_macros_leave_connections_editable() {
             "{directives}"
         );
     }
-    for (directives, line) in [
-        ("#define PI 3.14\n#define GLOW (uv.x)", 2),
-        ("#define PI 3.14\n#undef PI\n#define PI 3.0", 1),
-        ("#define A (B)\n#define B (A)", 1),
-        ("#define x 2.0", 1),
-        ("#define uv 2.0", 1),
-        ("#define sin 2.0", 1),
-        ("#define love_Time 2.0", 1),
-        ("#define float 2.0", 1),
-        ("#define FLAG", 1),
-        ("#define A (1.0", 1),
-        ("#define A 1.0--1.0", 1),
-        ("#undef PI", 1),
-        ("#define TURN(p, a) p = p * cos(a);", 1),
+    for (directives, used, line) in [
+        ("#define PI 3.14\n#undef PI\n#define PI 3.0", "PI", 1),
+        ("#define A (B)\n#define B (A)", "A", 1),
+        ("#define x 2.0", "uv.x", 1),
+        ("#define uv 2.0", "uv.x", 1),
+        ("#define sin 2.0", "sin", 1),
+        ("#define love_Time 2.0", "love_Time", 1),
+        ("#define float 2.0", "1.0", 1),
+        ("#define PIXEL", "1.0", 1),
+        ("#define CALL()", "CALL()", 1),
+        ("#define A (1.0", "A)", 1),
+        ("#define A 1.0--1.0", "A", 1),
+        ("#undef PI", "PI", 1),
+        ("#define TURN(p, a) p = p * cos(a);", "TURN(uv, 1.0)", 1),
         // A write to `level` would look like a write to another name.
+        ("float level;\n#define GAIN level", "GAIN = 1.0", 2),
+        ("#define RED(v) v.r", "RED(color) += 1.0", 1),
         (
-            "float level;\n#define GAIN level\nvoid f() { GAIN = 1.0; }",
-            2,
-        ),
-        ("#define RED(v) v.r\nvoid f() { vec4 c; RED(c) += 1.0; }", 1),
-        (
-            "#define ID(v) (v)\nvoid g(inout float x) { x++; }\nvoid f() { float a; g(ID(a)); }",
+            "#define ID(v) (v)\nvoid g(inout float x) { x++; }",
+            "g(ID(uv.x))",
             1,
         ),
-        ("#define SET(p) p = 1.0", 1),
-        ("#define NEXT(p) p++", 1),
-        ("#define GET(c) uv.c", 1),
-        ("#define CALL(f) f(1.0)", 1),
-        ("#define ANY(...) 1.0", 1),
-        ("#define JOIN(a, b) a##b", 1),
-        ("#define PAIR 1.0, 2.0", 1),
-        ("#define OPEN vec2(1.0,", 1),
-        ("#define TYPE vec2", 1),
+        ("#define SET(p) p = 1.0", "SET(uv.x)", 1),
+        ("#define NEXT(p) p++", "NEXT(uv.x)", 1),
+        ("#define GET(c) uv.c", "GET(x)", 1),
+        ("#define CALL(f) f(1.0)", "CALL(sin)", 1),
+        ("#define ANY(...) 1.0", "ANY(1.0)", 1),
+        ("#define JOIN(a, b) a##b", "JOIN(u, v)", 1),
+        ("#define PAIR 1.0, 2.0", "vec2(PAIR)", 1),
+        ("#define OPEN vec2(1.0,", "OPEN 1.0)", 1),
         (
-            "float f(inout float x) { x += 1.0; return x; }\n#define F f(x)",
+            "float f(inout float x) { x += 1.0; return x; }\n#define F f(uv.x)",
+            "F",
             2,
         ),
-        ("float sin(float x) { return x; }\n#define S(x) sin(x)", 2),
+        (
+            "float sin(inout float x) { return x; }\n#define S(x) sin(x)",
+            "S(uv.x)",
+            2,
+        ),
+        ("#define F(x) missing(x)", "F(1.0)", 1),
     ] {
-        let lock = edit_graph(&shader(directives, body), None).unwrap().lock;
+        let body = format!("    {used};\n{body}");
+        let lock = edit_graph(&shader(directives, &body), None).unwrap().lock;
         assert_eq!(lock.map(|l| l.line), Some(line), "{directives}");
+    }
+    // A macro that nothing uses cannot change the graph.
+    for unused in [
+        "#define TURN(p, a) p = p * cos(a);",
+        "#define GLOW\n#if defined(GLOW) && 1\nextern number glow;\n#endif",
+    ] {
+        let lock = edit_graph(&shader(unused, body), None).unwrap().lock;
+        assert_eq!(lock, None, "{unused}");
     }
 }
 
@@ -659,4 +674,142 @@ fn function_macros_connect_inputs_they_use_once() {
     // Their numbers still have controls.
     let edit = GraphAction::Replace("0.5");
     assert!(shader_graph_edit(&source, &node("0.625").id, edit, None).is_ok());
+}
+
+#[test]
+fn conditions_around_statements_leave_the_rest_editable() {
+    let source = shader(
+        "#ifdef GLOW\nextern number glow;\n#endif",
+        "    float a = uv.x * 0.5;\n    float still = uv.y * 0.25;\n#ifdef GLOW\n    a += glow;\n    float extra = a * 0.75;\n#else\n    a = a * 2.0;\n#endif\n    float b = a * 0.375;\n    return vec4(a, b, 0.125, 1.0);",
+    );
+    unlocked(&source);
+    // Before, after and around the block.
+    for (from, to, after) in [
+        ("uv.y * 0.25", "0.375", "a * still"),
+        ("a * 0.375", "0.125", "vec4(a, b, b, 1.0)"),
+        ("a", "0.125", "vec4(a, b, a, 1.0)"),
+    ] {
+        assert!(
+            connect(&source, from, to).unwrap().contains(after),
+            "{from}"
+        );
+    }
+    assert!(act(&source, "uv.x", GraphAction::InsertWire("sin")).is_ok());
+    // A block can change `a`, so its first value is not the one after it.
+    let graph = edit_graph(&source, None).unwrap();
+    let chain: Chain = serde_json::from_value(serde_json::json!({
+        "root": {"from": id(&source, &graph, "uv.x * 0.5"), "output": "out"}, "nodes": []
+    }))
+    .unwrap();
+    let target = id(&source, &graph, "0.375");
+    let moved = shader_graph_edit(&source, target, GraphAction::Chain(&chain), None);
+    refuses(moved.map(|p| p.new_text), &["may have changed"]);
+    // Nothing from a block leaves it, also when the block declares an extern.
+    assert!(check(&source, "0.125", "glow").is_err());
+    assert!(check(&source, "0.125", "extra").is_err());
+    // Removing or renaming `a` would break the branch that uses it.
+    let first = id(&source, &graph, "uv.x * 0.5");
+    let rename = GraphAction::RenameResult("other");
+    assert!(shader_graph_edit(&source, first, rename, None).is_err());
+    let local = graph.nodes.iter().find(|n| n.kind == "local_declaration");
+    let ids = [local.unwrap().id.clone()];
+    assert!(shader_graph_edit(&source, &ids[0], GraphAction::Remove(&ids), None).is_err());
+
+    // A condition has to surround whole statements.
+    let body = "    float a = uv.x\n#ifdef GLOW\n        * 2.0\n#endif\n        * 0.5;\n    return vec4(a, uv.y, 0.25, 1.0);";
+    let split = shader("", body);
+    let graph = edit_graph(&split, None).unwrap();
+    assert!(graph.incomplete || graph.lock.is_some());
+    assert!(graph.nodes.iter().all(|n| n.socket.is_none()));
+}
+
+#[test]
+fn a_function_in_a_condition_is_not_a_built_in() {
+    let source = shader(
+        "#ifdef OLD\nfloat fract(float x) { return x - floor(x); }\n#endif",
+        "    float a = fract(uv.x);\n    return vec4(a, uv.y, 0.25, 1.0);",
+    );
+    let graph = unlocked(&source);
+    let mut calls = graph.nodes.iter().filter(|n| n.kind == "function_call");
+    let fract = calls
+        .find(|n| source[n.bytes.clone()].starts_with("fract"))
+        .unwrap();
+    assert!(fract.builtin.is_none() && !fract.socket.is_some_and(|s| s.input));
+    assert!(act(&source, "uv.y", GraphAction::InsertWire("sin")).is_ok());
+}
+
+#[test]
+fn precision_macros_read_like_the_word_they_choose() {
+    let directives = "#if defined(VERTEX) || __VERSION__ > 100\n#define PRECISION highp\n#else\n#define PRECISION mediump\n#endif\n#define STATIC\nextern PRECISION number rate;\nextern PRECISION vec2 size;";
+    let body = "    STATIC PRECISION float a = uv.x * 0.5;\n    return vec4(a, rate, size.x, 1.0);";
+    let source = shader(directives, body).replace("vec2 uv", "PRECISION vec2 uv");
+    let graph = unlocked(&source);
+    let uniform = |name: &str| {
+        let mut all = graph.nodes.iter().filter_map(|n| n.uniform.as_ref());
+        all.find(|u| u.name == name).map(|u| u.ty.clone())
+    };
+    assert_eq!(uniform("size").as_deref(), Some("vec2"));
+    assert!(connect(&source, "extern PRECISION number rate;", "0.5")
+        .unwrap()
+        .contains("uv.x * rate"));
+    assert!(act(&source, "size.x", GraphAction::InsertWire("sin"))
+        .unwrap()
+        .contains("vec4(a, rate, sin(size.x), 1.0)"));
+    // Every other definition has to be a precision as well.
+    let mixed = source.replace("mediump", "2.0");
+    let graph = edit_graph(&mixed, None).unwrap();
+    assert!(graph.incomplete || graph.lock.is_some());
+}
+
+#[test]
+fn each_branch_can_define_a_macro() {
+    let body = "    float a = GAIN(uv.x) * 0.5;\n    return vec4(a, uv.y, 0.25, 1.0);";
+    let source = shader(
+        "#ifdef SOFT\n#define GAIN(v) sqrt(v)\n#elif defined(HARD)\n#define GAIN(v) pow(v, 4.0)\n#else\n#define GAIN(v) v\n#endif",
+        body,
+    );
+    unlocked(&source);
+    assert!(act(&source, "0.5", GraphAction::InsertWire("sin"))
+        .unwrap()
+        .contains("GAIN(uv.x) * sin(0.5)"));
+    // One after the other is a redefinition, not a choice.
+    let again = source.replace("#else\n", "#endif\n#ifdef SOFT\n");
+    assert!(edit_graph(&again, None).unwrap().lock.is_some());
+    // The usual guard around a constant always leaves it defined.
+    let guarded = shader(
+        "#ifndef PI\n#define PI 3.14\n#endif",
+        "    return vec4(uv.x * PI, uv.y, 0.25, 1.0);",
+    );
+    assert!(connect(&guarded, "PI", "0.25")
+        .unwrap()
+        .contains("uv.y, PI,"));
+    let optional = guarded.replace("#ifndef PI", "#ifdef WIDE");
+    refuses(
+        connect(&optional, "PI", "0.25"),
+        &["does not always apply here"],
+    );
+}
+
+#[test]
+fn macros_that_call_helpers_are_calls() {
+    let source = shader(
+        "float grow(float x)\n{\n    return x * 2.0;\n}\n#define GROWN(v) grow(v)",
+        "    float a = GROWN(uv.x) * 0.5;\n    float b = uv.y * 0.75;\n    return vec4(a, b, 0.25, 1.0);",
+    );
+    let graph = unlocked(&source);
+    let call = graph
+        .nodes
+        .iter()
+        .rfind(|n| source[n.bytes.clone()].starts_with("GROWN(uv"))
+        .unwrap();
+    assert!(call.parameters.is_none() && !call.pure_macro && call.socket.is_none());
+    assert!(act(&source, "0.75", GraphAction::InsertWire("sin")).is_ok());
+    // Like a call to `grow`, it keeps its whole statement as it is.
+    let half = graph
+        .nodes
+        .iter()
+        .find(|n| &source[n.bytes.clone()] == "0.5")
+        .unwrap();
+    let edit = shader_graph_edit(&source, &half.id, GraphAction::InsertWire("sin"), None);
+    assert!(edit.is_err());
 }

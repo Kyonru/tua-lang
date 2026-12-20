@@ -329,6 +329,41 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     await waitFor(() => doc.getText() === eased, "undo the vector macro");
     console.log("SHADER_OTHER_MACROS passed vector and function macro cards, named inputs, an input used twice, two wires and undo");
 
+    // Statements around and inside an #ifdef connect. Cards that the preview
+    // leaves out say so, and follow the Preview tab's defines.
+    const glowing = ["#ifdef GL_ES", "#define PRECISION mediump", "#else", "#define PRECISION", "#endif",
+      "extern PRECISION number glow;", "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)", "{",
+      "    float shade = uv.x * 0.5;", "#ifdef GLOW", "    float extra = glow * 0.25;", "    shade = shade + extra;", "#endif",
+      "    return vec4(uv, 0.375, shade);", "}", ""].join(eol);
+    await replace(doc, doc.getText(), glowing);
+    const rate = '.node[data-uniform="glow"] .source', inside = '.target[data-input="0.25"]', after = '.target[data-input="0.375"]';
+    await waitFor(async () => await has(rate) && await has(inside + ".connectable") && await has(after + ".connectable"), "editable wires around and inside a condition");
+    const offLines = () => run("return [...new Set([...document.querySelectorAll('.node[data-off]')].map(el => el.dataset.label))]");
+    const marked = await offLines();
+    assert.deepEqual([...marked].sort(), ["0.25", "extra", "float extra = glow * 0.25;", "glow * 0.25", "shade", "shade + extra", "shade = shade + extra"],
+      "mark only the cards in the block");
+    assert(!await run("return document.querySelector('.node[data-label=\"uv.x * 0.5\"]').hasAttribute('data-off')"), "statements around it stay");
+    assert.match(await run("return document.querySelector('.node[data-off]').title"), /"#ifdef GLOW" on line 10 is off\. Change it in Preview/);
+    await click("#fit");
+    await frames();
+    await screenshot("conditions");
+    await drag(rate, after);
+    await waitFor(() => doc.getText() === glowing.replace("0.375", "glow"), "connect after the block");
+    await history("undo");
+    await waitFor(() => doc.getText() === glowing, "undo the wire after the block");
+    await drag(rate, inside);
+    await waitFor(() => doc.getText() === glowing.replace("0.25", "glow"), "connect inside the block");
+    await history("undo");
+    await waitFor(() => doc.getText() === glowing, "undo the wire inside the block");
+    await click("#preview-tab");
+    await waitFor(() => has('[aria-label="Define GLOW"]'), "the GLOW define");
+    await click('[aria-label="Define GLOW"]');
+    await waitFor(async () => !(await offLines()).length, "cards return with their define");
+    await click('[aria-label="Define GLOW"]');
+    await waitFor(async () => (await offLines()).length === marked.length, "cards go out with their define");
+    await click("#inspect-tab");
+    console.log("SHADER_CONDITIONS passed precision macros, wires after and inside an #ifdef, undo, and cards that follow the preview's defines");
+
   } finally {
     browser.dispose();
     view.browser.dispose();

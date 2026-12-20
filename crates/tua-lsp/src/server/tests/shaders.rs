@@ -1061,9 +1061,15 @@ fn shader_graph_names_the_directive_that_keeps_connections_in_glsl() {
         reply["result"].clone()
     };
     assert_eq!(
-        snapshot(format!("// see #7\n#define GLOW uv.x // glow\n{body}"))["sourceWires"],
-        json!({"line": 2, "directive": "#define GLOW uv.x // glow", "reason": "reads a local value"})
+        snapshot(format!(
+            "// see #7\n#define GLOW c.r += 0.1 // glow\n{}",
+            body.replace("{ return", "{ GLOW; return")
+        ))["sourceWires"],
+        json!({"line": 2, "directive": "#define GLOW c.r += 0.1 // glow", "reason": "contains a statement"})
     );
+    // A condition around whole statements leaves them editable.
+    let glow = body.replace("{ return", "{\n#ifdef GLOW\nc.r += 0.1;\n#endif\nreturn");
+    assert_eq!(snapshot(glow)["sourceWires"], Value::Null);
     assert_eq!(
         snapshot(format!("/* see #7 */\n{body}"))["sourceWires"],
         Value::Null

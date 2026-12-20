@@ -138,7 +138,7 @@ impl Context<'_> {
                         "update_expression" | "assignment_expression"
                     ) || self.n(i).kind == "function_call"
                         && self.n(i).builtin.is_none()
-                        && self.n(i).parameters.is_none()
+                        && !self.n(i).pure_macro
                         && self.n(i).callee.is_none()
                 })
             {

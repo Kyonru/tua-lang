@@ -58,6 +58,12 @@ pub(super) fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize
             | "unary_expression"
             | "conditional_expression"
             | "subscript_expression" => current = parent,
+            // Statements in one branch of a condition are compiled together.
+            kind if kind.starts_with("preproc_") => {
+                let statement = nodes[current].kind.ends_with("statement")
+                    || nodes[current].kind == "local_declaration";
+                return statement.then_some((parent, nodes[current].bytes.start));
+            }
             _ => return None,
         }
     }
@@ -65,7 +71,7 @@ pub(super) fn context(nodes: &[GraphNode], index: usize) -> Option<(usize, usize
 }
 
 pub(super) fn simple_directives(source: &str) -> bool {
-    super::directives::lock(source, &[]).is_none()
+    super::directives::unconditional(source)
 }
 
 /// The top-level `#ifdef VERTEX` and `#ifdef PIXEL` blocks whose functions
@@ -480,7 +486,7 @@ mod tests {
     fn wires_respect_blocks_types_and_directives() {
         assert!(link("void f(){x *= 2.0; {y *= 3.0;}}", "2.0", "3.0").is_err());
         assert!(link("void f(){x *= 2.0; y *= 3;}", "2.0", "3").is_err());
-        assert!(link("#if X\n#endif\nvoid f(){x *= 2.0; y *= 3.0;}", "2.0", "3.0").is_err());
+        assert!(link("#line 7\nvoid f(){x *= 2.0; y *= 3.0;}", "2.0", "3.0").is_err());
         let result = link(
             "void f(){float tuaValue1; x *= 2.0; /* keep */ y *= 3.0;}",
             "3.0",

@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 use glsl_lang_pp::processor::{
     event::Event,
@@ -29,6 +32,59 @@ pub(super) fn name(text: &str) -> &str {
     text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
         .next()
         .unwrap_or_default()
+}
+
+/// Macros that only choose a precision or stand for nothing, in every
+/// definition, and what to read in their place.
+pub(super) fn qualifiers(code: &str) -> BTreeMap<&str, &'static str> {
+    let mut found: BTreeMap<&str, Option<&'static str>> = BTreeMap::new();
+    for (directive, text) in directives(code) {
+        if directive != "define" {
+            continue;
+        }
+        let name = name(text);
+        let reads = match text[name.len()..].trim() {
+            "highp" | "mediump" | "lowp" if name.len() >= 4 => Some("lowp"),
+            "" => Some(""),
+            _ => None,
+        };
+        // An empty definition decides, because it has to fit as well.
+        found
+            .entry(name)
+            .and_modify(|old| *old = old.zip(reads).map(|(a, b)| a.min(b)))
+            .or_insert(reads);
+    }
+    let known = |(name, reads): (_, Option<_>)| Some((name, reads?));
+    found.into_iter().filter_map(known).collect()
+}
+
+/// Replace whole words outside directive lines. Every byte keeps its place.
+pub(super) fn replace_words(source: &str, word: impl Fn(&str) -> Option<&'static str>) -> String {
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut bytes = source.as_bytes().to_vec();
+    let (mut at, mut continued) = (0, false);
+    for line in source.split_inclusive('\n') {
+        let text = line.trim_end();
+        let directive = continued || text.trim_start().starts_with('#');
+        continued = directive && text.ends_with('\\');
+        let mut i = at;
+        at += line.len();
+        while i < at && !directive {
+            let rest = &source.as_bytes()[i..at];
+            let end = i + rest.iter().take_while(|b| is_word(**b)).count();
+            if end == i {
+                i += 1;
+                continue;
+            }
+            // A word is ASCII, so both ends are whole characters.
+            if let Some(with) = word(&source[i..end]) {
+                bytes[i..end].fill(b' ');
+                bytes[i..i + with.len()].copy_from_slice(with.as_bytes());
+            }
+            i = end;
+        }
+    }
+    String::from_utf8(bytes).expect("whole words are replaced")
 }
 
 /// Whether types can be read from the source beside its directives. An include

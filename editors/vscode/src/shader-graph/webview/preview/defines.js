@@ -43,4 +43,4 @@ function withDefines(unit, names = []) {
   return unit.slice(0, at) + lines + unit.slice(at);
 }
 
-module.exports = { PREVIEW, userMacros, withDefines };
+module.exports = { PREVIEW, BUILTIN, userMacros, withDefines };

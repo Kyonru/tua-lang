@@ -1,14 +1,24 @@
 "use strict";
 
 function stageMatches(a, b) {
-  return !!a && !!b && (a === "any" || b === "any" || a === b);
+  return !!a && !!b && a !== "none" && b !== "none" && (a === "any" || b === "any" || a === b);
 }
 
 // A number macro exists from its #define to the end of the file, or of the
-// stage block that holds it.
+// stage block that holds it. One inside another condition has no stage: it may
+// be missing where a wire would read it.
 function macroStage(nodes, define) {
-  if (define.parent == null) return "any";
-  return /^\s*#\s*ifdef\s+(VERTEX|PIXEL)\b/.exec(nodes[define.parent]?.label)?.[1].toLowerCase();
+  const name = /^\s*#\s*define\s+(\w+)/.exec(define.label)?.[1];
+  let at = define.parent;
+  while (at != null) {
+    const block = nodes[at];
+    const [, kind, guard] = /^\s*#\s*(ifn?def)\s+(\w+)/.exec(block?.label) || [];
+    if (kind === "ifdef" && (guard === "VERTEX" || guard === "PIXEL")) return guard.toLowerCase();
+    // `#ifndef PI` around `#define PI` always leaves PI defined.
+    if (kind !== "ifndef" || guard !== name) return "none";
+    at = block.parent;
+  }
+  return "any";
 }
 
 // Share reachability between the socket picker, drag checks and controller.

@@ -1,7 +1,6 @@
 # Shader Graph directives plan
 
-**In progress.** M15A to M15D are done. Conditions and some macros still make every connection
-in a shader read-only on the canvas. This plan follows the
+**In progress.** M15A to M15E are done. M15F, the final checks, is next. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
 
@@ -151,9 +150,9 @@ Stop here and try it before continuing.
 - [x] Connect the arguments of a function macro only when its body uses each one
   exactly once. Otherwise an expression would run twice or not at all.
 - [x] Keep macros that assign or end a statement read-only, with the reason.
-- [x] Keep a shader read-only when a macro reads a local, calls one of the
-  shader's own functions, or is written to like a variable. The graph could not
-  show what such a macro changes or depends on.
+- [x] Keep a shader read-only when a macro is written to like a variable. M15E
+  later opened shaders whose macros read a local or call the shader's own
+  functions: each use stays a call that only the GLSL changes.
 
 Verified on 2026-12-19 by `directives::tests` and `SHADER_OTHER_MACROS`. 72
 shaders are open in total. The tenth shader in this group assigns inside its
@@ -168,15 +167,28 @@ still compile.
 
 ### M15E · Conditions
 
-- [ ] Edit statements outside conditional blocks. A value that a block may
+- [x] Edit statements outside conditional blocks. A value that a block may
   change follows the existing "may have changed" rule.
-- [ ] Recognize macros that only choose a precision, such as `highp` or
+- [x] Recognize macros that only choose a precision, such as `highp` or
   `mediump`, in every definition. 11 of the 23 shaders use one.
-- [ ] Mark cards whose block is switched off by the Preview tab's define set.
-- [ ] Decide from use whether to allow edits inside a block. They hold 10% of
-  the inputs.
+- [x] Mark cards whose block is switched off by the Preview tab's define set.
+- [x] Decide from use whether to allow edits inside a block. **Yes.** In the 5
+  new shaders that have such blocks, they hold 239 of the 406 inputs. A wire
+  stays in its branch.
+- [x] Allow one definition of a macro in each branch, and ignore macros that
+  nothing uses.
 
-Opens 97 shaders in total.
+Verified on 2026-12-19 by `directives::tests`, `SHADER_CONDITIONS` and the
+extension's unit tests. 91 shaders are open in total, 6 fewer than planned. The
+other 13 use includes, templates, `#extension`, macros that assign or end a
+statement, or GLSL that Tua cannot parse. Every sampled edit in the shaders that
+were already open is unchanged, and no preview was lost. Of the 1,202 new sampled
+edits, 960 are in shaders that LÖVE compiles, and all 960 still compile. The 67
+that should keep the picture did.
+
+The same edits were compiled again with one `#ifdef` name switched at a time.
+That gave 2,039 files. The unedited shader compiles in 751 of those cases, and
+every edited one does too.
 
 ### M15F · Qualify
 

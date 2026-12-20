@@ -226,9 +226,26 @@ impl Macros {
         self.names().filter_map(typed).collect()
     }
 
-    /// Why Tua cannot follow a macro as a value, if it cannot. A shader's own
-    /// functions can change other values, also when they reuse a built-in name.
-    pub(super) fn problem(&self, name: &str, functions: &BTreeSet<&str>) -> Option<&'static str> {
+    /// Whether a macro calls one of the shader's own functions.
+    pub(super) fn opaque(&self, name: &str, functions: &BTreeSet<&str>) -> bool {
+        let calls = |name: &str| !functions.is_disjoint(&self.names_in(name));
+        let (mut seen, mut queue) = (BTreeSet::new(), self.reads(name));
+        while let Some(next) = queue.pop_first() {
+            if seen.insert(next) {
+                queue.extend(self.reads(next));
+            }
+        }
+        calls(name) || seen.into_iter().any(calls)
+    }
+
+    /// Why Tua cannot follow a macro as a value, if it cannot. The `writers`
+    /// among the shader's own functions can change the values they are given.
+    pub(super) fn problem(
+        &self,
+        name: &str,
+        functions: &BTreeSet<&str>,
+        writers: &BTreeSet<&str>,
+    ) -> Option<&'static str> {
         for Definition { parameters, body } in self.0.get(name)? {
             let body = match body {
                 Ok(body) => body,
@@ -246,7 +263,8 @@ impl Macros {
                 }
                 Expr::Call(called, _)
                     if !self.0.contains_key(called)
-                        && (!built_in(called) || functions.contains(called.as_str())) =>
+                        && (writers.contains(called.as_str())
+                            || !built_in(called) && !functions.contains(called.as_str())) =>
                 {
                     problem.get_or_insert(CALL);
                 }
@@ -290,13 +308,6 @@ impl Macros {
             }
             !call && !fixed.contains(read.as_str())
         })
-    }
-
-    /// Names this macro reads that are not macros or its own parameters.
-    pub(super) fn free(&self, name: &str) -> BTreeSet<&str> {
-        let mut found = self.names_in(name);
-        found.retain(|read| !self.0.contains_key(*read));
-        found
     }
 
     /// Macros that this one names.

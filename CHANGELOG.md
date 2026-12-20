@@ -113,6 +113,7 @@ language or editor behavior, and migration notes call out those changes.
 
 - Edit Shader Graph connections in statements with conversions such as `float(steps)` or `mat3(a, b, c)`. `float` and `int` have cards whose input connects.
 - Connect macros such as `#define MIDDLE vec2(0.5, 0.5)` and `#define EASE(a, b, t) smoothstep(a, b, t)` in the Shader Graph. A function macro has a named input for each parameter. An input that the macro repeats or skips keeps its number field and takes no wire.
+- Edit Shader Graph connections around and inside `#ifdef` blocks, and in shaders with a macro that chooses a precision or has a definition in each branch. Cards in a block that the preview leaves out are dimmed and name the line that is off; turn its macro on under **Preview → Defines**.
 - Edit guarded LÖVE vertex and pixel functions as typed Shader Graph nodes. Syntax view retains the original guards. A stage block can also hold that stage's helpers, externs, varyings and constants.
 
 - Return to the visible Shader Graph when navigating back from GLSL, including when the text split is on the right.

@@ -170,7 +170,7 @@ while selecting others. **Show card** jumps back to the previewed card.
 | **Scene** | Sprite shape or **Custom asset…**, size, quad, mesh, background, tint (`love.graphics.setColor`), blend mode, filter, wrap, screen or Canvas target. Choose transparent to view Canvas pixels. |
 | **Display** | Isolate one channel as gray, **Signed** maps −1…1 to 0…1, **Range check** colors above 1 orange and below 0 blue, **Zoom** magnifies pixels 2× or 4×. |
 | **Time** | Play, pause, speed and elapsed seconds for the `time` uniform. |
-| **Defines** | Enable macros tested by `#ifdef`. Previews always define `TUA_PREVIEW`; use it for a preview-only stand-in for game data. |
+| **Defines** | Enable macros tested by `#ifdef`. Cards in a block that is off are dashed and dimmed. Previews always define `TUA_PREVIEW`; use it for a preview-only stand-in for game data. |
 | **Updates** | Enable or disable **Live update**. When disabled, results are marked out of date until **Refresh now**. |
 
 These settings affect the editor preview only.

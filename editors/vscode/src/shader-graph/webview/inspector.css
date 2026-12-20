@@ -220,6 +220,7 @@
 .preset-field select, .preset-field input:only-of-type { grid-column: 2 / -1; }
 .preset-field select + code { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
+#inspector-body .inspect-selection .inspect-off { grid-column: 1 / -1; margin: 6px 0 0; }
 #inspector-body .inspect-notes label {
   display: block;
   color: var(--vscode-descriptionForeground);

@@ -93,7 +93,7 @@ function pitfalls({ unset = [], zeros = [], outside }) {
   ].filter(Boolean);
 }
 
-function createPreviews({ document, graph, send }) {
+function createPreviews({ document, graph, send, switchedOff = () => undefined }) {
   // One renderer per GLSL language, created on first use.
   const renderers = new Map();
   let probe;
@@ -452,6 +452,9 @@ function createPreviews({ document, graph, send }) {
       }
       return { selector: { index: -1 }, stale: stale || broken };
     }
+    // An #if block that is off never calculates its values.
+    const off = !stale && switchedOff(target.id);
+    if (off) return { reason: off };
     const selector = probe.selectors.get(target.id);
     if (selector?.helper) return { selector: { ...selector, site: callSite(selector.helper) }, stale: stale || broken };
     if (!selector && broken) return { reason: "Incomplete GLSL. Finish the edit to see a preview." };

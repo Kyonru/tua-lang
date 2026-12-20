@@ -107,8 +107,11 @@ fn link_macros(
                 .or_insert(Some(define));
         }
     }
-    definitions
-        .retain(|name, define| define.is_some() && macros.problem(name, functions).is_none());
+    let clear = |name: &&str| {
+        macros.problem(name, functions, functions).is_none() && !macros.opaque(name, functions)
+    };
+    let pure: BTreeSet<_> = macros.names().filter(clear).collect();
+    definitions.retain(|name, define| define.is_some() && pure.contains(name));
     let known = macros.values();
     for (name, define) in &definitions {
         if let Some(define) = *define {
@@ -121,6 +124,7 @@ fn link_macros(
             continue;
         }
         let name = super::macros::name(&source[nodes[i].bytes.clone()]);
+        nodes[i].pure_macro = pure.contains(name);
         let Some(&define) = definitions.get(name) else {
             continue;
         };
@@ -175,8 +179,10 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
             owners[i] = Some(i);
         }
     }
+    // Beside the authored text, with precision words blanked out.
+    let plain = plain_types(source, &super::directives::uncommented(source));
     for i in 0..nodes.len() {
-        if owners[i] != Some(i) {
+        if nodes[i].kind != "function_definition" {
             continue;
         }
         let Some(&sig) = children[i]
@@ -192,7 +198,17 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
             continue;
         };
         let symbol = text(&nodes[name]);
-        nodes[i].function = Some(function(text(&nodes[sig]), symbol));
+        // Inside a conditional block this function may not exist.
+        if owners[i] != Some(i) {
+            definitions.insert(symbol, None);
+            continue;
+        }
+        let signature = if matches!(symbol, "effect" | "position") {
+            &plain[nodes[sig].bytes.clone()]
+        } else {
+            text(&nodes[sig])
+        };
+        nodes[i].function = Some(function(signature, symbol));
         definitions
             .entry(symbol)
             .and_modify(|v| *v = None)
@@ -200,7 +216,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
     }
     let safe = !graph.incomplete && !graph.truncated && readable;
     let code = super::directives::uncommented(source);
-    super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
+    super::ports::uniforms(nodes, &owners, &plain, &graph.stages, safe);
     let functions = definitions.keys().copied().collect();
     let macros = Macros::read(&code).with(shared(nodes));
     link_macros(nodes, &children, source, &macros, &functions);
@@ -246,7 +262,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
         nodes,
         &children,
         &owners,
-        source,
+        &plain,
         &varying_types,
         &super::sockets::Macros {
             all: &macros,
@@ -316,14 +332,26 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
     }
 }
 
+/// The source with `highp` and macros such as `PRECISION` left out, so a type
+/// reads the same with and without them. Byte offsets are unchanged.
+fn plain_types(source: &str, code: &str) -> String {
+    let known = super::macros::qualifiers(code);
+    super::macros::replace_words(source, |word| {
+        let precision = matches!(word, "highp" | "mediump" | "lowp");
+        (precision || known.contains_key(word)).then_some("")
+    })
+}
+
 /// Uniforms that every stage declares once, with their types.
 fn shared(nodes: &[GraphNode]) -> BTreeMap<String, &'static str> {
     let mut found = BTreeMap::new();
     for uniform in nodes.iter().filter_map(|n| n.uniform.as_ref()) {
+        // A local with the same name can have another type.
+        let hidden = uniform.shadowed != uniform.outside;
         found
             .entry(uniform.name.clone())
             .and_modify(|ty| *ty = None)
-            .or_insert(super::sockets::ty(&uniform.ty));
+            .or_insert(super::sockets::ty(&uniform.ty).filter(|_| !hidden));
     }
     let typed = |(name, ty): (_, Option<_>)| Some((name, ty?));
     found.into_iter().filter_map(typed).collect()
@@ -673,7 +701,7 @@ mod tests {
         let again = edit(&next, "Texel(tex, uv)", action()).unwrap();
         assert_eq!(again.matches("vec4 tuaWave(").count(), 1);
         assert_eq!(again.matches("extern number time;").count(), 1);
-        for prefix in ["#define MODE wave;\n", "float time;\n", "float tuaWave;\n"] {
+        for prefix in ["#line 7\n", "float time;\n", "float tuaWave;\n"] {
             assert!(edit(&format!("{prefix}{source}"), sample, action()).is_err());
         }
         assert!(edit(
@@ -751,7 +779,7 @@ mod tests {
         assert!(edit(src, "0.1", GraphAction::Insert("arbitrary()")).is_err());
         assert!(edit(src, "0.1", GraphAction::Extract("tuaBad()")).is_err());
         for s in [
-            "#define X y;\nvoid f(){x = 0.1;}",
+            "#line 7\nvoid f(){x = 0.1;}",
             "void f(){const float x = 0.1;}",
             "void f(){x = 0.1;",
         ] {

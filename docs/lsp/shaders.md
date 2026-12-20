@@ -119,6 +119,11 @@ numeric `preproc_arg` node with a `controls` entry, which can also have the type
 `int`. A function macro that only calculates a value lists its inputs in
 `parameters`, on its definition and on each call. Nodes inside an argument that
 the macro does not use exactly once are `sealed`: they take no connection.
+A macro that only chooses a precision has no type and no uses in the snapshot.
+
+Sockets in a branch of an `#if` have that branch's node as their `block`. The
+snapshot does not say which branches are active; the preview decides that from
+its own defines.
 
 `sourceWires` is `null` when the canvas can edit connections. Otherwise it
 names the first directive that prevents this: its one-based `line`, the

@@ -104,9 +104,9 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   return <div className={"node" + (node.diagnostics ? " diagnostic" : "")} role="button"
     style={{ "--accent": palette[category] }} data-glsl={type} data-node={node.id} data-kind={node.kind}
     data-stage={data.stage} data-family={data.family} data-boundary={data.boundary} data-uniform={data.uniform?.name} data-builtin={data.builtin?.title}
-    data-vertical={data.vertical || undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
-    aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (data.stage ? ", " + data.stage + " stage" : "") + (collapsed ? ", collapsed" : "") + (node.diagnostics ? ", has diagnostics" : "")}
-    title={node.diagnostics?.map(d => [d.label, d.text].filter(Boolean).join("\n")).join("\n") || node.label}
+    data-vertical={data.vertical || undefined} data-off={data.off ? "" : undefined} data-label={node.label} aria-pressed={selected} tabIndex={selected ? 0 : -1}
+    aria-label={(node.annotation?.label ? node.annotation.label + ", " : "") + (data.resultLabel ? data.resultLabel + ", " : "") + actions.labelFor(node) + " " + node.label + (data.stage ? ", " + data.stage + " stage" : "") + (collapsed ? ", collapsed" : "") + (data.off ? ", not in this preview" : "") + (node.diagnostics ? ", has diagnostics" : "")}
+    title={node.diagnostics?.map(d => [d.label, d.text].filter(Boolean).join("\n")).join("\n") || [node.label, data.off].filter(Boolean).join("\n")}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key.toLowerCase() === "p" && !event.ctrlKey && !event.metaKey && !event.altKey) {

@@ -74,6 +74,7 @@ function selection(entry, actions, pending) {
   mark.append(selectionGlyph(entry) || icon(category === "Subgraph" ? "branch" : "code"));
   group.dataset.category = category;
   group.append(mark, heading, meta);
+  if (entry.off) group.append(make("p", entry.off, "inspect-off"));
   const tools = make("div", undefined, "inspect-actions");
   const operation = operationFor(entry, operations);
   if (operation?.example) tools.append(exampleButton(operation, true));

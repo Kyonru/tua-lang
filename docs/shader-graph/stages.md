@@ -31,8 +31,8 @@ The block can also hold that stage's helpers, externs, varyings and constants.
 You can connect them inside their own stage. The canvas does not offer them in
 the other stage, where they do not exist. Each block can declare the same extern
 or varying. To rename one, edit every declaration in GLSL.
-Open **Syntax** to see the original directives. Nested configurations,
-alternate branches and mismatched guards stay available as source blocks.
+Open **Syntax** to see the original directives. A stage block with an `#else`,
+or a mismatched guard, stays available as a source block.
 
 A macro that always stands for one number, such as `#define PI 3.14159` or
 `#define TAU (PI * 2.0)`, is a value like any other. Its definition has a card.
@@ -50,12 +50,37 @@ and each input that the macro uses exactly once. `#define SQUARE(v) ((v) * (v))`
 uses `v` twice, so a wire would calculate its expression twice: edit that input's
 number on the card, or change the expression in GLSL.
 
-Some macros do more than give a value. They assign (`#define TURN(p, a) p *= a;`),
-read a local of the function that uses them, call one of the shader's own
-functions, or have a second definition. These, and an `#ifdef` inside a function, keep both stages, their wires and previews visible. The
-canvas does not rewire such a shader: change its connections in GLSL. Select a card to see which line is the reason. A `#` inside
-a comment has no effect. Number fields and color pickers still work. Shaders with
-`#include`, or that redefine a stage or type name, show source blocks instead.
+A macro can have a different definition in each branch of an `#if`. One that
+only chooses a precision, such as `#define PRECISION highp`, reads like the word
+it stands for. A macro that calls one of the shader's own functions, or reads a
+local, is a call that you change in GLSL. The rest of the shader still connects.
+
+Other `#if` and `#ifdef` blocks stay exactly as written. You can connect the
+statements before, after and inside them:
+
+```glsl
+float shade = uv.x * 0.5;
+#ifdef GLOW
+    shade = shade + glow * 0.25;
+#endif
+return vec4(uv, 0.375, shade);
+```
+
+A wire cannot leave its block, because the value may not exist outside it. Nor
+can a wire reuse the first value of `shade` after the block, which may have
+changed it. Cards that the preview leaves out are dashed and dimmed. Select one
+to see which line is off, then turn its name on in
+[Preview → Defines](workspace.md#preview-panel). Turning it on changes the
+preview only. Presets, subgraph commands and reusable functions need a shader
+without these blocks.
+
+Some shaders keep their connections in GLSL. Their macros do more than give a
+value, such as `#define TURN(p, a) p *= a;`, or an `#if` splits one statement or
+chooses between two versions of `effect()`. Both stages, their wires and
+previews stay visible. Select a card to see which line is the reason. A `#`
+inside a comment has no effect. Number fields and color pickers still work.
+Shaders with `#include`, or that redefine a stage or type name, show source
+blocks instead.
 [Keep one `position()`](workspace.md#shaders-with-several-versions-of-position)
 to preview its values.
 

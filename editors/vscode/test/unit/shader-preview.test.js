@@ -331,6 +331,44 @@ test("preview defines list the shader's own macros and keep user lines", () => {
   assert.equal(withDefines("no marker", ["X"]), "no marker");
 });
 
+test("a preview knows which #if blocks its defines switch off", () => {
+  const { switchedOff } = require("../../src/shader-graph/webview/preview/conditions");
+  // The off lines, by the name that each one starts with.
+  const off = (source, names) => switchedOff(source, names).flatMap(part =>
+    source.slice(part.start, part.end).match(/^\w+(?=;)/gm) || []);
+  const glow = "a;\n#ifdef GLOW\nb;\n#else // plain\nc;\n#endif\nd;\n";
+  assert.deepEqual(off(glow), ["b"]);
+  assert.deepEqual(off(glow, ["GLOW"]), ["c"]);
+  assert.deepEqual(switchedOff(glow).map(part => part.reason),
+    ['Not in this preview: "#ifdef GLOW" on line 2 is off. Change it in Preview → Defines.']);
+  assert.match(switchedOff(glow, ["GLOW"])[0].reason, /"#else" on line 4 is off\. Change it/);
+  assert.deepEqual(off(glow.replaceAll("\n", "\r\n").replaceAll(";\r\n", ";\n")), ["b"]);
+
+  const levels = "#if defined(HIGH) && !defined LOW\na;\n#elif LEVEL >= 2 + 1\nb;\n#elif defined(MID)\nc;\n#else\nd;\n#endif\n";
+  assert.deepEqual(off(levels), ["a", "b", "c"]);
+  assert.deepEqual(off(levels, ["MID"]), ["a", "b", "d"]);
+  assert.deepEqual(off(levels, ["HIGH"]), ["b", "c", "d"]);
+  assert.deepEqual(off("#define LEVEL 3\n" + levels), ["a", "c", "d"]);
+  assert.match(switchedOff("#define LEVEL 3\n#if LEVEL < 3\na;\n#endif\n")[0].reason, /"#if LEVEL < 3" on line 2 is off\.$/);
+
+  // LÖVE, the stage and the device decide these.
+  for (const name of ["PIXEL", "VERTEX", "GL_ES", "LOVE_GLES", "__VERSION__", "love_PixelColor"]) {
+    assert.deepEqual(off("#ifdef " + name + "\na;\n#else\nb;\n#endif\n"), [], name);
+  }
+  assert.deepEqual(off("#if __VERSION__ > 120 && defined(GLOW)\na;\n#else\nb;\n#endif\n"), ["a"]);
+  assert.deepEqual(off("#ifdef GL_ES\n#define GLOW\n#endif\n" + glow), [], "it may be defined");
+  assert.deepEqual(off("#ifndef TUA_PREVIEW\na;\n#endif\n"), ["a"]);
+
+  // Definitions count from their own line on, and only where they apply.
+  assert.deepEqual(off(glow + "#define GLOW\n" + glow.replaceAll(/[a-d];/g, "z;")), ["b", "z"]);
+  assert.deepEqual(off("#ifdef WIDE\n#define GLOW\n#endif\n" + glow), ["b"]);
+  assert.deepEqual(off("#ifndef GLOW\n#define GLOW\n#endif\n" + glow + "#undef GLOW\n" + glow), ["c", "b"]);
+  // A block inside one that is off is part of it.
+  assert.equal(switchedOff("#ifdef A\na;\n#ifdef B\nb;\n#endif\n#endif\n").length, 1);
+  assert.deepEqual(switchedOff("/*\n#ifdef GLOW\n*/\n// #ifdef GLOW\na;\n"), []);
+  assert.deepEqual(switchedOff("#ifdef GLOW\na;\n"), [], "an unfinished edit");
+});
+
 test("dragging a number steps below its leading digit and spells a GLSL float", () => {
   const { scrubbed, scrubbable } = require("../../src/shader-graph/webview/preview/scrub");
   assert.equal(scrubbed("20.0", 3), "23.0");

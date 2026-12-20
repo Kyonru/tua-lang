@@ -217,6 +217,9 @@ button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackg
 /* An unfocused number drags sideways; a focused one edits as text. */
 input[data-scrub]:not(:focus), input.scrubbing { cursor: ew-resize; }
 input.scrubbing::selection { background: transparent; color: inherit; }
+/* An #if block leaves this card out of the preview. It still edits. */
+.node[data-off] { border-style: dashed; background: var(--vscode-editor-background); }
+.node[data-off] > * { opacity: .55; }
 .node.diagnostic { border-color: var(--vscode-editorError-foreground); }
 .node.diagnostic .caption { color: var(--vscode-errorForeground); }
 form > * { margin: 0 0 10px; }

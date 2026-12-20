@@ -110,6 +110,8 @@ pub struct GraphNode {
     pub parameters: Option<Vec<String>>,
     /// Inside a macro argument that must not be connected.
     pub sealed: bool,
+    /// A macro use that calculates a value and changes nothing.
+    pub pure_macro: bool,
     pub operator: Option<String>,
     pub socket: Option<Socket>,
     pub wire: Option<Wire>,
@@ -184,6 +186,13 @@ fn parse(source: &str) -> Result<Tree, &'static str> {
     // LÖVE's extern qualifier has the same declaration shape as GLSL's in.
     // Keep the spelling and every byte offset in the authored source.
     let mut dialect = source.as_bytes().to_vec();
+    if source.contains("define") {
+        let code = directives::uncommented(source);
+        let known = macros::qualifiers(&code);
+        if !known.is_empty() {
+            dialect = macros::replace_words(source, |word| known.get(word).copied()).into_bytes();
+        }
+    }
     let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     for (start, _) in source.match_indices("extern") {
         let end = start + 6;
@@ -327,6 +336,7 @@ fn project_node(
         macro_type: None,
         parameters: None,
         sealed: false,
+        pure_macro: false,
         operator: node
             .child_by_field_name("operator")
             .map(|op| source[op.byte_range()].to_owned()),
@@ -686,7 +696,7 @@ mod tests {
     #[test]
     fn other_directives_keep_stages_and_types_readable() {
         let graph = shader_graph(TUNED).unwrap();
-        assert!(graph.lock.is_some() && graph.stages.len() == 2);
+        assert!(graph.lock.is_none() && graph.stages.len() == 2);
         let names: Vec<_> = graph
             .nodes
             .iter()
@@ -732,8 +742,9 @@ mod tests {
 
     #[test]
     fn other_directives_never_enable_a_connection_edit() {
-        let shown = shader_graph(TUNED).unwrap();
-        let planned = super::edit_graph(TUNED, None).unwrap();
+        let source = format!("#line 7\n{TUNED}");
+        let shown = shader_graph(&source).unwrap();
+        let planned = super::edit_graph(&source, None).unwrap();
         // Same nodes, so ids from the canvas address the same source.
         assert!(shown
             .nodes
@@ -741,14 +752,14 @@ mod tests {
             .map(|n| (&n.id, &n.bytes))
             .eq(planned.nodes.iter().map(|n| (&n.id, &n.bytes))));
         assert!(planned.nodes.iter().all(|n| n.socket.is_none()));
-        let edit = |id: &str, action| shader_graph_edit(TUNED, id, action);
+        let edit = |id: &str, action| shader_graph_edit(&source, id, action);
         for node in &shown.nodes {
             for other in shown.nodes.iter().filter(|n| n.socket.is_some()).take(12) {
                 assert!(edit(&node.id, GraphAction::Link(&other.id)).is_err());
                 assert!(edit(&node.id, GraphAction::MoveWire(&other.id)).is_err());
             }
             let ids = [node.id.clone()];
-            assert!(shader_graph_edit(TUNED, &node.id, GraphAction::Remove(&ids)).is_err());
+            assert!(shader_graph_edit(&source, &node.id, GraphAction::Remove(&ids)).is_err());
             assert!(edit(&node.id, GraphAction::Disconnect).is_err());
             assert!(edit(&node.id, GraphAction::SwapInputs).is_err());
             assert!(edit(&node.id, GraphAction::RenameResult("other")).is_err());
@@ -758,10 +769,10 @@ mod tests {
         let number = shown
             .nodes
             .iter()
-            .find(|n| n.numeric && &TUNED[n.bytes.clone()] == "0.1")
+            .find(|n| n.numeric && &source[n.bytes.clone()] == "0.1")
             .unwrap();
         let patch = edit(&number.id, GraphAction::Replace("0.2")).unwrap();
-        assert_eq!(apply(TUNED, patch), TUNED.replace("0.1", "0.2"));
+        assert_eq!(apply(&source, patch), source.replace("0.1", "0.2"));
     }
 
     #[test]
