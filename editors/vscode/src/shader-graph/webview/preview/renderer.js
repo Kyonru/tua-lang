@@ -137,9 +137,11 @@ class PreviewRenderer {
       if (gl.getShaderParameter(item, gl.COMPILE_STATUS)) return undefined;
       return label + " preview: " + (gl.getShaderInfoLog(item) || "Unknown compile error").trim();
     };
-    entry.error = failed(entry.vertex, "Vertex") || failed(entry.pixel, "Pixel");
-    if (!entry.error && !gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
-      entry.error = linkMessage((gl.getProgramInfoLog(entry.program) || "Unknown link error").trim());
+    // A linked program compiled. Every shader query waits for the GPU process,
+    // so ask only to explain a failure.
+    if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
+      entry.error = failed(entry.vertex, "Vertex") || failed(entry.pixel, "Pixel")
+        || linkMessage((gl.getProgramInfoLog(entry.program) || "Unknown link error").trim());
     }
     gl.deleteShader(entry.vertex);
     gl.deleteShader(entry.pixel);

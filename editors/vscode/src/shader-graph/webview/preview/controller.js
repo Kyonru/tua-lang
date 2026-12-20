@@ -93,6 +93,9 @@ function pitfalls({ unset = [], zeros = [], outside }) {
   ].filter(Boolean);
 }
 
+// How long a thumbnail may lag behind an edit before it says so, in ms.
+const PATIENCE = 250;
+
 function createPreviews({ document, graph, send, switchedOff = () => undefined }) {
   // One renderer per GLSL language, created on first use.
   const renderers = new Map();
@@ -281,13 +284,25 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
       return schedule();
     }
     if (data.stale || data.documentVersion !== done.version) return schedule();
-    probe = parse(data, done.key);
-    build(probe);
-    followCall();
-    panel?.onProbe?.(probe.inputs);
-    animate();
-    schedule();
+    const next = parse(data, done.key);
+    const show = () => {
+      idle = undefined;
+      // A newer edit already asked for its own.
+      if (live && next.documentVersion !== version) return;
+      probe = next;
+      build(probe);
+      followCall();
+      panel?.onProbe?.(probe.inputs);
+      animate();
+      schedule();
+    };
+    // Splits of one shader share a thread. While typing, let the other one
+    // show the new text before this one compiles its previews.
+    cancelIdleCallback(idle);
+    if (probe) idle = requestIdleCallback(show, { timeout: PATIENCE });
+    else show();
   }
+  let idle;
 
   // Checked preview defines; TUA_PREVIEW is always added.
   let defines = [];
@@ -541,8 +556,26 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
     }
   }
 
+  // Most edits replace a thumbnail within a few frames. Write "Updating…"
+  // over it only when that takes longer, so typing does not restyle every card
+  // twice.
+  const waits = new WeakMap();
+  let slow;
   function label(holder, status) {
+    const ready = holder.dataset.state === "ready";
     holder.dataset.state = status.state;
+    if (status.state !== "updating") waits.delete(holder);
+    else if (ready || waits.has(holder)) {
+      const now = performance.now();
+      if (!waits.has(holder)) waits.set(holder, now);
+      if (now - waits.get(holder) < PATIENCE) {
+        slow ??= setTimeout(() => {
+          slow = undefined;
+          schedule();
+        }, PATIENCE);
+        return;
+      }
+    }
     holder.title = status.title || (status.state === "unavailable" ? status.text : "");
     let text = holder.querySelector(".node-preview-status");
     if (!status.text) {

@@ -12,6 +12,8 @@ const { operations, draftNode, draftHeight, wirePosition, trackRange, resolvePin
 const { endpoints, compatible, createMenu } = require("./connections");
 const menu = createMenu();
 let sockets;
+// Whether the graph already shows that an edit is on its way.
+let waiting = false;
 let marked;
 const markButton = document.createElement("button");
 markButton.id = "marked-output";
@@ -1310,7 +1312,7 @@ window.addEventListener("message", ({ data }) => {
       parameters.refresh();
       clearButton.disabled = !data.sourceText;
       if (code?.pin && !data.incomplete && !resolvePin(code.pin, data.nodes)) code.pin = { lost: true };
-      pending = false;
+      pending = waiting = false;
       updatePresets();
       if (!sameSource) draft = undefined;
       render(data.reveal, false, data.placedParameter);
@@ -1373,7 +1375,11 @@ window.addEventListener("message", ({ data }) => {
     case "subgraphPreview":
       subgraphs.receive(data);
       break;
-    case "pending":
+    case "pending": {
+      // Typing sends one of these for each character. With nothing selected
+      // since the last one, the cards and panels already show the wait.
+      const shown = waiting && !selected && !selection.size;
+      waiting = true;
       clearMark();
       canvas.endIsolation(false);
       subgraphs.cancel();
@@ -1392,13 +1398,15 @@ window.addEventListener("message", ({ data }) => {
         if (code.tap) code.tap.pin = trackRange(code.tap.pin, data.edits);
         if (code.tap?.branch?.pin) code.tap.branch.pin = trackRange(code.tap.branch.pin, data.edits);
       }
+      if (preview.open) { preview.returnValue = "cancel"; preview.close(); }
+      if (shown) break;
       canvas.select(undefined, false);
       updatePresets();
       palette.update();
       report("Updating shader…", true);
-      if (preview.open) { preview.returnValue = "cancel"; preview.close(); }
       renderInspector();
       break;
+    }
     case "selection":
       if (data.id === selected?.id && data.documentVersion === controls.documentVersion && !pending) {
         const active = inspector.contains(document.activeElement);

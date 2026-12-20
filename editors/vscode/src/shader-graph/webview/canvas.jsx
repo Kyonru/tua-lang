@@ -222,6 +222,16 @@ function PreviewWire(props) {
 const edgeTypes = { interpolated: StageWire, preview: PreviewWire, routed: RoutedWire, folded: FoldedWire };
 const nodeTypes = { shader: ShaderNode, draft: DraftCard, code: CodeCard };
 
+// React Flow tells every card and wire when a handler changes. Give it the
+// same functions for the life of the canvas; each calls the latest version.
+function useHandlers(latest) {
+  const current = useRef(latest);
+  current.current = latest;
+  const [stable] = useState(() => Object.fromEntries(Object.keys(latest)
+    .map(name => [name, (...args) => current.current[name](...args)])));
+  return stable;
+}
+
 export function createCanvas(element, actions) {
   const root = createRoot(element);
   let api;
@@ -290,27 +300,20 @@ export function createCanvas(element, actions) {
     useLayoutEffect(() => {
       if (focusNode && active) focus(active, false);
     }, [active, focusNode, model]);
-    return <ReactFlow
-      nodes={nodes} edges={dockRoutes(model.edges, nodes)} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      defaultViewport={initialView} minZoom={0.1} maxZoom={2}
-      onInit={onInit} onMove={(_, view) => actions.zoom(view.zoom)}
-      onMoveEnd={(_, view) => { if (!isolation) actions.remember(view); }}
-      panOnDrag={actions.pan() ? true : [1, 2]} panActivationKeyCode={null}
-      deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
-      nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} autoPanOnNodeFocus={false}
-      edgesReconnectable={false} zoomOnDoubleClick={false} connectOnClick={false}
-      nodesConnectable={interactive} onlyRenderVisibleElements={nodes.length > 250}
-      onNodesChange={changes => setNodes(current => applyNodeChanges(changes, current))}
-      onNodeDragStart={(_, node, moved) => {
+    const handlers = useHandlers({
+      onMove: (_, view) => actions.zoom(view.zoom),
+      onMoveEnd: (_, view) => { if (!isolation) actions.remember(view); },
+      onNodesChange: changes => setNodes(current => applyNodeChanges(changes, current)),
+      onNodeDragStart: (_, node, moved) => {
         if (node.type === "code") actions.wireDrops.begin();
         else if (moved.length === 1) actions.beginWireMove(node.data);
         else actions.wireDrops.beginLayout();
         gestureVersion = node.data.documentVersion;
         dragRevision = node.data.node?.revision;
         gestureRevision = actions.epoch();
-      }}
-      onNodeDrag={event => actions.wireDrops.move(event)}
-      onNodeDragStop={(event, node, moved) => {
+      },
+      onNodeDrag: event => actions.wireDrops.move(event),
+      onNodeDragStop: (event, node, moved) => {
         if (gestureVersion !== model.version || gestureRevision !== actions.epoch()) actions.wireDrops.end();
         const result = actions.wireDrops.finish(event);
         if (result !== "move") {
@@ -333,20 +336,30 @@ export function createCanvas(element, actions) {
         }
         const { origin } = node.data;
         actions.move(node.id, gestureVersion, node.position.x - origin.x, node.position.y - origin.y);
-      }}
-      onEdgeClick={(event, edge) => actions.edge(edge, event.currentTarget)}
-      onEdgeDoubleClick={(event, edge) => actions.bend(edge, api.screenToFlowPosition({ x: event.clientX, y: event.clientY }))}
-      onConnectStart={event => {
+      },
+      onConnectStart: event => {
         const start = event.touches?.[0] || event;
         wireStart = { x: start.clientX, y: start.clientY };
         const handle = event.target.closest?.(".react-flow__handle");
         if (handle) element.style.setProperty("--drag-color", getComputedStyle(handle).backgroundColor);
         gestureVersion = model.version;
         gestureRevision = actions.epoch();
-      }}
+      },
+      isValidConnection: ({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle),
+      onConnect: ({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle),
+    });
+    return <ReactFlow
+      nodes={nodes} edges={dockRoutes(model.edges, nodes)} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      defaultViewport={initialView} minZoom={0.1} maxZoom={2}
+      onInit={onInit} panOnDrag={actions.pan() ? true : [1, 2]} panActivationKeyCode={null}
+      deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
+      nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} autoPanOnNodeFocus={false}
+      edgesReconnectable={false} zoomOnDoubleClick={false} connectOnClick={false}
+      nodesConnectable={interactive} onlyRenderVisibleElements={nodes.length > 250}
+      onEdgeClick={(event, edge) => actions.edge(edge, event.currentTarget)}
+      onEdgeDoubleClick={(event, edge) => actions.bend(edge, api.screenToFlowPosition({ x: event.clientX, y: event.clientY }))}
       onConnectEnd={finishConnection}
-      isValidConnection={({ source, sourceHandle, targetHandle }) => actions.valid(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
-      onConnect={({ source, sourceHandle, targetHandle }) => actions.connect(source, targetHandle, gestureVersion, gestureRevision, sourceHandle)}
+      {...handlers}
     >
       {!isolation && model.stages?.length > 0 &&
         <StageRegions regions={model.stages} nodes={nodes} actions={actions} />}

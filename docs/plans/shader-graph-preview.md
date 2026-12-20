@@ -19,8 +19,8 @@ release it. Releasing writes the value to GLSL exactly as today.
 M14A–M14G cover the probe, the renderer and the Preview tab. A trial with 304
 shaders from public LÖVE projects then showed what to fix before qualifying the
 feature. M14I–M14N hold those fixes. After them, all 255 shaders that LÖVE
-compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H has two open
-checks. The [directives plan](shader-graph-directives.md) then made connections
+compiles draw, up from 143, and 244 match LÖVE, up from 134. M14H has one open
+check. The [directives plan](shader-graph-directives.md) then made connections
 editable beside `#define` and `#ifdef`, in 91 of the 104 shaders where they were
 read-only. The order was:
 
@@ -780,7 +780,7 @@ product, and matches without it.
 
 - [x] **Animation.** A frame must stay under the 4 ms budget on the reference
   machine. Verified by `SHADER_QUALIFY_FRAMES`.
-- [ ] **Typing.** With 40 previews visible, rapid typing on the 1,000-node
+- [x] **Typing.** With 40 previews visible, rapid typing on the 1,000-node
   fixture must stay within the current p95 of the `shader-typing` suite.
   - Measured 2026-12-19 on the 1,000-node fixture, two splits, ms. No
     previews: split 0 median 113–115, p95 119–127; split 1 median 121–127,
@@ -800,6 +800,23 @@ product, and matches without it.
     misses it by 8 ms, about half a frame at 60 Hz.
   - Waiting for a pause in typing before each probe, and leaving out the
     Updating label, did not change that beyond noise, so neither was kept.
+  - Both splits share one thread, so work in the first delays the second. Every
+    redraw gave the canvas new handler functions, which made React Flow update
+    its store once for each. The canvas now keeps its handlers, the panels reset
+    once per burst of typing, previews wait for an idle moment to compile, and
+    **Updating…** shows only after 250 ms.
+  - Measured on 2026-12-20 in two sets of runs that alternated between builds,
+    p95 of the second split. First set, 60 samples each: 139 with 40 previews
+    and 127 without, before the changes. Second set, 72 to 84 samples: 134 with
+    40 previews after the changes. Without previews, the median of seven runs
+    was 130 before and 123 after. Other programs were using the machine in the
+    second set.
+  - The second split still misses the target by about 4 ms, down from 12. The
+    first split was at 118 with previews, against 115 without before the
+    changes. The remaining gap, about a quarter of a frame at 60 Hz, was
+    accepted on 2026-12-20.
+  - One run of each build stopped because a typed value did not reach the
+    document within 3 seconds. The cause is not known.
   - `SHADER_QUALIFY_FRAMES` animates at least 40 visible thumbnails: p95
     2.3 to 2.6 ms per frame on the main thread, about 30 frames per second.
     Before, every mounted card drew, 227 of them, at 9.9 ms and 7 frames per
