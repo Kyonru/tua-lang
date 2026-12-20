@@ -7,7 +7,7 @@ const vscode = require("vscode");
 const { ConsoleBuffer } = require("./console-buffer");
 const { fieldRows } = require("./structured-log");
 const { consoleHtml } = require("./console-presentation");
-const { sourceStamp, runtimeOutputLocation } = require("./runtime-output-location");
+const { sourceStamp, runtimeOutputLocation, matchesSourceStamp } = require("./runtime-output-location");
 const { readSavedLog } = require("./saved-logs");
 const { loadSourceMapsFromDirectory } = require("../editor/source-maps");
 const { explainConsoleEntry } = require("./console-explanations");
@@ -124,10 +124,6 @@ function registerGameConsole(store, getClient) {
     schedule();
   }
 
-  function sameStamp(left, right) {
-    return left && right && left.mtime === right.mtime && left.size === right.size;
-  }
-
   function ownedLocation(entry, location) {
     if (!entry?.session.cwd || !location?.path || !isPathInside(entry.session.cwd, location.path)) return false;
     try {
@@ -140,15 +136,16 @@ function registerGameConsole(store, getClient) {
     const currentStamp = sourceStamp(location.path);
     const uri = vscode.Uri.file(location.path);
     const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === uri.toString());
-    const stale = !!open?.isDirty || !!stamp && !sameStamp(stamp, currentStamp);
+    const small = currentStamp && currentStamp.size <= 1024 * 1024;
+    const text = small && !open?.isDirty ? await fs.promises.readFile(location.path, "utf8") : undefined;
+    const stale = !!open?.isDirty || !await matchesSourceStamp(location.path, stamp, text);
     if (stale) return { label: sourceLabel(location), note: "Source has changed since this run. The captured line refers to the earlier build.", stale: true };
-    if (!currentStamp || currentStamp.size > 1024 * 1024) return { label: sourceLabel(location) };
-    const text = open?.getText() ?? await fs.promises.readFile(location.path, "utf8");
+    if (text === undefined) return { label: sourceLabel(location) };
     const lines = text.split(/\r?\n/);
     return {
       label: sourceLabel(location),
       note: entry.session.filePath ? "Mapped using the current project build. The saved log may refer to an earlier revision." :
-        stamp ? undefined : "Current source — captured source revision unavailable.",
+        stamp?.hash ? undefined : "Current source — exact captured revision unavailable.",
       lines: lines.slice(Math.max(0, location.line - 2), location.line + 3).map((text, index) => ({
         text: text.slice(0, 500), number: Math.max(0, location.line - 2) + index + 1,
         active: Math.max(0, location.line - 2) + index === location.line,
@@ -179,9 +176,9 @@ function registerGameConsole(store, getClient) {
     const document = await vscode.workspace.openTextDocument(vscode.Uri.file(location.path));
     const position = document.validatePosition(new vscode.Position(location.line, location.character || 0));
     const stamp = Number.isInteger(frame) ? entry.frames[frame]?.sourceStamp : entry.sourceStamp || entry.frames.find(item => item.location === location)?.sourceStamp;
-    const stale = document.isDirty || !!stamp && !sameStamp(stamp, sourceStamp(location.path));
+    const stale = document.isDirty || !await matchesSourceStamp(location.path, stamp, stamp?.hash ? document.getText() : undefined);
     const editor = await vscode.window.showTextDocument(document, { preview: true, ...(stale ? {} : { selection: new vscode.Range(position, position) }) });
-    if (quickFix && !entry.session.filePath) await vscode.commands.executeCommand("editor.action.quickFix", editor.document.uri);
+    if (quickFix && !stale && !entry.session.filePath) await vscode.commands.executeCommand("editor.action.quickFix", editor.document.uri);
   }
 
   async function savedProject() {

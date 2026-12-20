@@ -33,7 +33,8 @@ function captureDebugOutput(activity, owner, debug, cwd, maps, stamps) {
     }
     if (event.event === "stopped" && body.reason === "exception") {
       flush();
-      const correlation = "exception:" + ++exceptions;
+      const requestId = ++exceptions;
+      const correlation = "exception:" + requestId;
       activity?.output(session, body.description || body.text || "Debugger paused on an exception.", {
         stream: "console", severity: "error", failure: "exception", correlation,
       });
@@ -42,7 +43,7 @@ function captureDebugOutput(activity, owner, debug, cwd, maps, stamps) {
         Promise.resolve().then(() => debug.customRequest("stackTrace", {
           threadId: body.threadId, startFrame: 0, levels: 20,
         })).then(response => {
-          if (!session?.active || session.phase !== "exception") return;
+          if (!session?.active || session.phase !== "exception" || exceptions !== requestId) return;
           const frames = (response?.stackFrames || []).slice(0, 20).map(frame => {
             const text = frame.name + (frame.source?.path ? " — " + frame.source.path + ":" + frame.line : "");
             const location = runtimeOutputLocation(text, cwd, maps, frame.source?.path, frame.line);

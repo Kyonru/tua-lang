@@ -303,6 +303,9 @@ fn luau_source_map_writer_preserves_existing_traceback_shape_and_exact_debugger_
         traceback,
         json!({
             "version":1,"generated":"build/nested/main.lua","source":"src/main.luau",
+            "sourceHash": format!("{:x}", Sha256::digest(source.as_bytes())),
+            "sourceBytes": source.len(),
+            "generatedHash": format!("{:x}", Sha256::digest(emission.lua.code.as_bytes())),
             "lineMappings":[
                 {"generatedLine":2,"sourceLine":1},
                 {"generatedLine":3,"sourceLine":2}

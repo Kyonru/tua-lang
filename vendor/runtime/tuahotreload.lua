@@ -233,6 +233,8 @@ local function poll()
     return
   end
   generation = current
+  local revision = current:match("^(%d+)\n")
+  if revision then print("[tua dev] applying source generation " .. revision) end
   track_loaded_modules()
   local forced, sources = changed_shaders(current)
   if not forced then return end

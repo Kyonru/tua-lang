@@ -8,7 +8,8 @@ const test = require("node:test");
 const Module = require("node:module");
 const originalLoad = Module._load;
 Module._load = function (id, ...args) { return id === "vscode" ? {} : originalLoad.call(this, id, ...args); };
-const { runtimeOutputLocation } = require("../../src/workspace/runtime-output-location");
+const { runtimeOutputLocation, captureSourceStamps, matchesSourceStamp, retainStableSourceMaps } = require("../../src/workspace/runtime-output-location");
+const { createHash } = require("node:crypto");
 Module._load = originalLoad;
 
 const maps = [
@@ -60,4 +61,38 @@ test("structured log locations use record metadata, never paths in event fields"
   assert.equal(runtimeOutputLocation(line({ ...structured, line: 18 }), "/game", maps), undefined);
   assert.equal(runtimeOutputLocation(line({ ...structured, source: undefined, line: undefined }), "/game", maps), undefined);
   assert.equal(runtimeOutputLocation("[tua-log:v9] build/other.lua:4", "/game", maps), undefined);
+});
+
+test("compiler source revisions detect same-length edits even with unchanged timestamps", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-source-revision-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "main.tua");
+  const original = "print(1)\n";
+  fs.writeFileSync(file, original);
+  const stamp = fs.statSync(file);
+  const hash = createHash("sha256").update(original).digest("hex");
+  const stamps = captureSourceStamps([{ sourcePath: file, sourceHash: hash, sourceBytes: original.length }], root);
+  assert(await matchesSourceStamp(file, stamps.get(file)));
+  fs.writeFileSync(file, "print(2)\n");
+  fs.utimesSync(file, stamp.atime, stamp.mtime);
+  assert.equal(await matchesSourceStamp(file, stamps.get(file)), false);
+  assert.equal(await matchesSourceStamp(file, stamps.get(file), "print(2)\n"), false);
+  assert.equal(await matchesSourceStamp(file, stamps.get(file), original), true);
+});
+
+test("overlapping Dev builds retain only unchanged, unambiguous source revisions", () => {
+  const map = (name, version = "one") => ({
+    generated: "build/" + name + ".lua", sourcePath: "/game/src/" + name + ".tua",
+    sourceHash: version, generatedHash: version, lineMappings: [{ generatedLine: 17, sourceLine: 9 }],
+  });
+  const initial = [map("player"), map("world"), map("other/player"), map("unchanged")];
+  const second = [map("player", "two"), map("world"), map("other/player"), map("unchanged")];
+  const stable = retainStableSourceMaps(initial, second);
+  assert.deepEqual(stable.map(item => item.generated), ["build/world.lua", "build/unchanged.lua"]);
+  assert.equal(runtimeOutputLocation("player.lua:17: failed", "/game", stable), undefined);
+  assert.deepEqual(runtimeOutputLocation("world.lua:17: failed", "/game", stable),
+    { path: "/game/src/world.tua", line: 8, character: 0 });
+  const third = [map("player"), map("world", "three"), map("other/player"), map("unchanged")];
+  assert.deepEqual(retainStableSourceMaps(stable, third).map(item => item.generated), ["build/unchanged.lua"]);
+  assert.deepEqual(retainStableSourceMaps([{ ...map("legacy"), sourceHash: undefined }], [map("legacy")]), []);
 });

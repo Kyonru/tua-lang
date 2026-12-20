@@ -1,0 +1,122 @@
+local Failure = require("failure")
+local combat = Log.scope("combat")
+local pendingFailure = false
+local smokeMode = false
+local wave = 0
+
+local function sample()
+  wave += 1
+  print("Ordinary Lua print — wave", wave)
+  combat.info("enemy spawned", wave)
+  combat.debug("navigation updated")
+  combat.event("info", "enemy.spawned", {
+    enemyId = wave,
+    health = 85,
+    alive = true,
+    position = { x = 12.5, y = 24 },
+  })
+  combat.warn("fallback texture")
+  Log.error("asset retry scheduled")
+  Log.flush()
+end
+
+local function burst()
+  -- A repeated event demonstrates duplicate collapse and file rotation.
+  for _ = 1, 160 do
+    combat.event("debug", "path.checked", {
+      enemyId = wave,
+      route = "courtyard",
+      visited = 42,
+      note = string.rep("x", 160),
+    })
+  end
+  Log.flush()
+end
+
+function love.load(args)
+  local mode = args[1]
+  smokeMode = mode == "smoke"
+  local identity = args[2]
+  if smokeMode and identity and identity:match("^tua%-logging%-test%-%x+$") then
+    love.filesystem.setIdentity(identity)
+  end
+  if smokeMode then
+    print("LOG_SAVE_DIRECTORY", love.filesystem.getSaveDirectory())
+    io.stdout:flush()
+  end
+  local filename = "game"
+  if mode == "host" or mode == "peer" or mode == "fail" then
+    filename = mode
+  end
+  Log.configure({
+    file = {
+      path = "logs/" .. filename .. ".jsonl",
+      format = "jsonl",
+      maxBytes = 16384,
+      maxFiles = 3,
+    },
+    screen = { lines = 8, maxBytes = 96 },
+  })
+  Log.setScopeLevel("combat", "debug")
+  sample()
+  if mode == "fail" then
+    pendingFailure = true
+  elseif smokeMode then
+    burst()
+    -- Include the error's evidence without terminating the deterministic smoke.
+    local trace: string? = nil
+    local ok = xpcall(Failure.trigger, function(message: any): string
+      local captured = debug.traceback(tostring(message))
+      trace = captured
+      return captured
+    end)
+    if not ok then
+      local message = assert(trace)
+      print("Expected smoke failure", message)
+      Log.event("error", "smoke.failure", { message = message })
+    else
+      error("the logging example must contain its deliberate failure")
+    end
+    Log.flush()
+    print("LOGGING_SMOKE_OK")
+  end
+end
+
+function love.update()
+  if pendingFailure then
+    pendingFailure = false
+    Failure.trigger()
+  end
+end
+
+function love.keypressed(key)
+  if key == "s" then
+    sample()
+  elseif key == "b" then
+    burst()
+  elseif key == "f" then
+    pendingFailure = true
+  elseif key == "c" then
+    Log.clearScreen()
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+function love.draw()
+  local graphics = love.graphics
+  graphics.clear(0.065, 0.085, 0.12)
+  graphics.setColor(0.93, 0.95, 1)
+  graphics.print("Game logging playground", 24, 20)
+  graphics.setColor(0.67, 0.74, 0.84)
+  graphics.print("S  Sample logs     B  Burst     F  Runtime failure     C  Clear overlay", 24, 44)
+  graphics.print("Open Tua Console to search the same messages and inspect fields.", 24, 65)
+  Log.draw(24, 100)
+  if smokeMode then
+    love.event.quit(0)
+  end
+end
+
+function love.quit()
+  Log.close()
+end

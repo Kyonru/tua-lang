@@ -20,15 +20,22 @@ class HotReloadInstancesTerminal extends LoveProjectTerminal {
       void this.runInstances().then(code => { this.playerExitCode = code; })
         .finally(() => this.killActiveProcess());
     }
-    if (line.startsWith("dev: sent reload ")) {
+    if (/^changed \d+ file\(s\)$/.test(line)) {
+      for (const child of this.children) if (!child.finished) child.suspendDevSourceMaps();
+    }
+    const reload = line.match(/^dev: sent reload (\d+) to the game$/);
+    if (reload) {
       for (const child of this.children) {
         if (child.finished) continue;
-        child.sourceMaps = child.loadSourceMaps();
+        child.reconcileDevSourceMaps(Number(reload[1]));
         this.activity?.line(child.session, line);
       }
     }
     if (line === "dev: keeping the running game on its last good build") {
-      for (const child of this.children) this.activity?.line(child.session, line);
+      for (const child of this.children) {
+        if (!child.finished) child.reconcileDevSourceMaps();
+        this.activity?.line(child.session, line);
+      }
     }
   }
 }

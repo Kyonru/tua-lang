@@ -108,6 +108,7 @@ Makefile for specialized test and benchmark workflows, and
 - `examples/features` is a buildable tour of Luau, game helpers, and editor features.
 - `examples/linter` shows common lint diagnostics and is expected to fail
   `tua lint` because one example imports a missing module.
+- `examples/logging` demonstrates game output, failure navigation, rotating JSON Lines logs, and the screen overlay.
 - `examples/love-minimal` is a small LÖVE smoke-test project.
 - `examples/love-full` is a larger LÖVE conversion example with Lua interop.
 - `examples/love-tua` blends Luau and plain Lua in a bullet-hell showcase combining ECS,

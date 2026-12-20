@@ -136,6 +136,52 @@ function createProject(workspacePath) {
   const configPath = path.join(workspacePath, "tua.toml");
 
   fs.mkdirSync(sourcePath, { recursive: true });
+  if (process.env.TUA_REAL_SERVER_SUITE === "game-console-benchmark") {
+    fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
+    fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
+  t.window.width = 320
+  t.window.height = 180
+  t.modules.audio = false
+end
+`);
+    fs.writeFileSync(mainPath, `local logger = Log.scope("benchmark")
+local trigger = ""
+local previous = ""
+local elapsed = 0
+function love.load(args)
+  trigger = assert(args[1])
+  print("BENCH_READY")
+end
+function love.update(dt)
+  elapsed += dt
+  if elapsed < 0.03 then
+    return
+  end
+  elapsed = 0
+  local file = io.open(trigger, "r")
+  if not file then
+    return
+  end
+  local token = file:read("*a") or ""
+  file:close()
+  if token == previous or token == "" then
+    return
+  end
+  previous = token
+  for index = 1, 1000 do
+    if index % 10 == 0 then
+      logger.event("info", "bench.target", { position = { x = index }, alive = true })
+    elseif index % 5 == 0 then
+      print("ordinary", index)
+    else
+      print("duplicate update")
+    end
+  end
+  print("BENCH_END_" .. token)
+end
+`);
+    return { mainPath, configPath };
+  }
   if (["game-console", "game-console-files"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
     fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
@@ -144,11 +190,15 @@ function createProject(workspacePath) {
   t.modules.audio = false
 end
 `);
+    fs.writeFileSync(path.join(sourcePath, "reload_probe.tua"), `Log.info("PROBE_INITIAL")
+return {}
+`);
     fs.writeFileSync(mainPath, `local logger = Log.scope("combat")
 local function crash()
   local missing: any = nil
   print(missing.value)
 end
+require("reload_probe")
 function love.load(args)
   print("GAME_CONSOLE_READY", args[1])
   logger.info("loaded player", args[1])

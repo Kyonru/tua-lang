@@ -87,6 +87,28 @@ async function verifyGameConsole(mainPath) {
     await evaluate('document.getElementById("open-source").click()');
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString() &&
       vscode.window.activeTextEditor.selection.active.line === 3, "jump to authored failing expression");
+    const originalSource = document.getText();
+    const replaceSource = async text => {
+      const edit = new vscode.WorkspaceEdit();
+      const end = document.positionAt(document.getText().length);
+      edit.replace(document.uri, new vscode.Range(new vscode.Position(0, 0), end), text);
+      assert(await vscode.workspace.applyEdit(edit));
+      assert(await document.save());
+    };
+    try {
+      await replaceSource("-- edited after launch\n" + originalSource);
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("nil")).click()');
+      await wait('document.getElementById("source-note").textContent.includes("changed since this run") && document.getElementById("open-source").textContent === "Open current source"', "changed source does not present stale line as exact");
+      await capture("game-console-stale-source.png");
+    } finally {
+      await replaceSource(originalSource);
+    }
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("tua.console.open");
+    preview.browser.dispose();
+    preview = await previewContext(port, "Tua Game Console");
+    await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Failure") && Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil"))', "panel reopens with retained failure");
+
     await evaluate('document.getElementById("stop").click()');
     await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Stopped")', "stop failed player independently");
     await evaluate('(() => { const field = document.getElementById("session"); field.value = [...field.options].find(option => option.textContent.includes("Peer")).value; field.dispatchEvent(new Event("change")); })()');
@@ -104,6 +126,27 @@ async function verifyGameConsole(mainPath) {
     await evaluate('document.getElementById("stop").click()');
     await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Stopped")', "Dev group stopped");
     await waitFor(() => !vscode.tasks.taskExecutions.some(execution => execution.task.name === "Console Dev"), "Dev task closed", 15000);
+    const probePath = path.join(path.dirname(mainPath), "reload_probe.tua");
+    const originalProbe = fs.readFileSync(probePath, "utf8");
+    try {
+      assert(await vscode.commands.executeCommand("tua.runLoveProjectWithHotReload", {
+        console: true, title: "Console revision", instances: [{ name: "Player", args: ["reload"] }],
+      }));
+      await chooseSession("Console revision: Player");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_INITIAL") && !row.querySelector(".source").disabled)', "initial module has mapped source");
+      fs.writeFileSync(probePath, "-- changed module revision\n" + originalProbe.replace("PROBE_INITIAL", "PROBE_CHANGED"));
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_CHANGED"))', "changed module emits after real hot reload");
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("PROBE_CHANGED")).click()');
+      await wait('document.getElementById("message-text").textContent.includes("PROBE_CHANGED") && document.getElementById("open-source").disabled && document.getElementById("raw").textContent.includes("reload_probe.lua")', "changed module keeps generated location until restart");
+    } finally {
+      try {
+        await chooseSession("Console revision ·");
+        await evaluate('document.getElementById("stop").click()');
+        await waitFor(() => !vscode.tasks.taskExecutions.some(execution => execution.task.name === "Console revision"), "revision Dev task closed", 15000);
+      } finally {
+        fs.writeFileSync(probePath, originalProbe);
+      }
+    }
     if (vscode.extensions.getExtension("ismoh-games.second-local-lua-debugger-vscode") || vscode.extensions.getExtension("tomblind.local-lua-debugger-vscode")) {
       const debug = await vscode.commands.executeCommand("tua.debugLoveProject", {
         title: "Console Debug", instances: [{ name: "Exception", args: ["fail"] }],
@@ -127,6 +170,25 @@ async function verifyGameConsole(mainPath) {
       await capture("game-console-debug.png");
       const active = vscode.debug.activeDebugSession;
       if (active) await vscode.debug.stopDebugging(active);
+    }
+    const configPath = path.join(path.dirname(path.dirname(mainPath)), "tua.toml");
+    const originalConfig = fs.readFileSync(configPath, "utf8");
+    try {
+      fs.writeFileSync(configPath, originalConfig.replace("emit_maps = true", "emit_maps = false"));
+      const unmapped = await vscode.commands.executeCommand("tua.runLoveProject", {
+        console: true, title: "Console without maps", instances: [{ name: "Failure", args: ["fail"] }],
+      });
+      assert(unmapped, "run without maps starts");
+      await vscode.commands.executeCommand("tua.console.open");
+      preview.browser.dispose();
+      preview = await previewContext(port, "Tua Game Console");
+      await chooseSession("Console without maps: Failure");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil"))', "raw failure without maps");
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("nil")).click()');
+      await wait('document.getElementById("detail-title").textContent.includes("failure") && document.getElementById("open-source").disabled && document.getElementById("raw").textContent.includes("main.lua")', "missing map preserves generated traceback without guessing");
+      await vscode.commands.executeCommand("tua.stopLoveProject");
+    } finally {
+      fs.writeFileSync(configPath, originalConfig);
     }
   } finally {
     const active = vscode.debug.activeDebugSession;

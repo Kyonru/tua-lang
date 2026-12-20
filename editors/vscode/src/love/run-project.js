@@ -12,7 +12,7 @@ const {
   projectLayoutForWorkspaceRoot,
 } = require("../editor/project-layout");
 const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/source-maps");
-const { runtimeOutputLocation, captureSourceStamps, sourceStampFor } = require("../workspace/runtime-output-location");
+const { runtimeOutputLocation, captureSourceStamps, sourceStampFor, retainStableSourceMaps } = require("../workspace/runtime-output-location");
 const { OutputLines } = require("../workspace/output-lines");
 const { parseStructuredLog } = require("../workspace/structured-log");
 const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
@@ -586,6 +586,10 @@ class LoveProjectTerminal {
   }
 
   writeProcessLine(line, stream = "stdout") {
+    if (this.kind === "dev" && stream === "stdout") {
+      const applying = line.match(/^\[tua dev\] applying source generation (\d+)$/);
+      if (applying && Number(applying[1]) > (this.devMapGeneration || 0)) this.suspendDevSourceMaps();
+    }
     this.activity?.line(this.session, line);
     this.writeTerminalLine(line);
     const record = parseStructuredLog(line);
@@ -597,6 +601,25 @@ class LoveProjectTerminal {
       sourceStamp: sourceStampFor(location, this.sourceStamps),
       module: this.session?.phase === "building" ? "build" : undefined });
     if (mapped) for (const mappedLine of mapped.split("\n")) this.writeLine(`[tua] ${mappedLine}`, false);
+  }
+
+  suspendDevSourceMaps() {
+    this.devTrustedMaps ??= this.sourceMaps;
+    this.sourceMaps = [];
+    this.sourceStamps = new Map();
+  }
+
+  reconcileDevSourceMaps(generation) {
+    const previous = this.devTrustedMaps || this.sourceMaps;
+    const fresh = this.loadSourceMaps();
+    const stable = retainStableSourceMaps(previous, fresh);
+    this.devTrustedMaps = stable;
+    this.sourceMaps = stable;
+    if (generation !== undefined) this.devMapGeneration = generation;
+    if ((stable.length < previous.length || stable.length < fresh.length) && !this.devMapWarning) {
+      this.devMapWarning = true;
+      this.writeLine("[tua] Changed Dev modules have ambiguous source revisions; restart the session for exact source links.");
+    }
   }
 
   loadSourceMaps() {

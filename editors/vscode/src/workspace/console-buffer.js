@@ -28,6 +28,12 @@ function sameLocation(left, right) {
     left?.character === right?.character;
 }
 
+function sameRevision(left, right) {
+  if (!left && !right) return true;
+  return !!left && !!right && (left.hash || right.hash ? left.hash === right.hash :
+    left.mtime === right.mtime && left.size === right.size);
+}
+
 class ConsoleBuffer {
   constructor(limit = 2000, byteLimit = 4 * 1024 * 1024) {
     this.limit = limit;
@@ -135,17 +141,21 @@ class ConsoleBuffer {
     const query = search?.trim().toLowerCase();
     const matches = entry => (!severity || entry.severity === severity) &&
       (!severities || severities.includes(entry.severity)) &&
-      (!module || entry.module === module) && (!session || entry.session.id === session || entry.session.groupId === session) &&
+      (!module || entry.module === module) &&
       (!query || [entry.raw, entry.summary, entry.fieldSearch, entry.module, entry.location?.path, ...entry.frames.map(frame => frame.location?.path)].some(value => value?.toLowerCase().includes(query)));
     const results = [];
     let previous;
     for (const entry of this.entries) {
+      // Output from another player must not split consecutive messages
+      // in the explicitly selected session.
+      if (session && entry.session.id !== session && entry.session.groupId !== session) continue;
       if (!matches(entry)) { previous = undefined; continue; }
       if (collapse && previous && !previous.failure && !entry.failure &&
           previous.session.id === entry.session.id && (previous.raw === entry.raw ||
             previous.record && entry.record && previous.duplicateKey === entry.duplicateKey) &&
           previous.severity === entry.severity && previous.module === entry.module &&
-          previous.stream === entry.stream && sameLocation(previous.location, entry.location)) {
+          previous.stream === entry.stream && sameLocation(previous.location, entry.location) &&
+          sameRevision(previous.sourceStamp, entry.sourceStamp)) {
         const combined = { ...previous, count: previous.count + 1, lastTime: entry.time };
         results[results.length - 1] = combined;
         previous = combined;

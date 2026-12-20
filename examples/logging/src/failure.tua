@@ -1,0 +1,14 @@
+local function readHealth()
+  -- Deliberately invalid at runtime. Replace nil with { health = 42 }
+  -- to fix this example and try Dev hot reload.
+  local enemy: any = nil
+  return enemy.health
+end
+
+local function inspectEnemy()
+  print("Enemy health", readHealth())
+end
+
+return {
+  trigger = inspectEnemy,
+}

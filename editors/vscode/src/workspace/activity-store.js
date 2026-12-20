@@ -60,6 +60,7 @@ function devPhase(line) {
   if (line.startsWith("dev: started ")) return "running";
   if (line.startsWith("dev: sent reload ")) return "reloading";
   if (line.startsWith("[tua dev] reloaded ")) return "reloaded";
+  if (/^\[tua dev\] applying source generation \d+$/.test(line)) return "reloading";
   if (line === "dev: keeping the running game on its last good build") return "previous";
   if (line === "dev: fix the errors above to start the game") return "failed";
   if (/^\[tua dev\] .+ changed; restarting$/.test(line)) return "reloading";

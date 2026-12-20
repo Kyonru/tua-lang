@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tua_core::emit::luau::{LuauDebuggerMappingPoint, LuauEmission};
 use tua_core::{Diagnostic, LuaLineProvenance};
 
@@ -41,9 +42,12 @@ pub(crate) fn write_source_map(
     source_path: &Path,
     output_path: &Path,
     provenance: &[LuaLineProvenance],
+    authored: &str,
+    generated: &str,
 ) -> Result<(), Diagnostic> {
     let mappings = line_mappings(provenance);
-    let map = source_map_json(cwd, source_path, output_path, mappings.clone());
+    let mut map = source_map_json(cwd, source_path, output_path, mappings.clone());
+    add_revision_metadata(&mut map, authored, generated);
     let debugger_map = debugger_source_map_json(cwd, source_path, output_path, &mappings);
     write_source_map_artifacts(project_root, output_path, map, debugger_map)
 }
@@ -59,9 +63,17 @@ pub(crate) fn write_luau_source_map(
     emission: &LuauEmission,
 ) -> Result<(), Diagnostic> {
     let mappings = line_mappings(&emission.lua.provenance);
-    let map = source_map_json(cwd, source_path, output_path, mappings);
+    let mut map = source_map_json(cwd, source_path, output_path, mappings);
+    add_revision_metadata(&mut map, emission.authored_source(), &emission.lua.code);
     let debugger_map = luau_debugger_source_map_json(cwd, source_path, output_path, emission);
     write_source_map_artifacts(project_root, output_path, map, debugger_map)
+}
+
+// Hash the exact compiler inputs and emitted Lua, never a later filesystem read.
+fn add_revision_metadata(map: &mut Value, authored: &str, generated: &str) {
+    map["sourceHash"] = json!(format!("{:x}", Sha256::digest(authored.as_bytes())));
+    map["sourceBytes"] = json!(authored.len());
+    map["generatedHash"] = json!(format!("{:x}", Sha256::digest(generated.as_bytes())));
 }
 
 fn write_source_map_artifacts(

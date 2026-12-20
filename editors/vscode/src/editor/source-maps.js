@@ -35,6 +35,9 @@ function loadSourceMapForGeneratedPath(generatedPath) {
     root,
     source,
     sourcePath: source ? resolveSourceMapPath(root, source) : undefined,
+    sourceHash: typeof parsed.sourceHash === "string" && /^[a-f0-9]{64}$/.test(parsed.sourceHash) ? parsed.sourceHash : undefined,
+    sourceBytes: Number.isSafeInteger(parsed.sourceBytes) && parsed.sourceBytes >= 0 ? parsed.sourceBytes : undefined,
+    generatedHash: typeof parsed.generatedHash === "string" && /^[a-f0-9]{64}$/.test(parsed.generatedHash) ? parsed.generatedHash : undefined,
   };
 }
 

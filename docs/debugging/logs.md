@@ -23,6 +23,8 @@ session starts and when its first confirmed failure is reported.
 | Run and Debug | Breakpoints, paused variables, watches and live call stacks |
 | Problems | Compiler and editor diagnostics |
 
+![Game Console with a selected runtime failure, source excerpt and mapped call stack](../assets/editor/game-console-failure.png)
+
 ### Find a message
 
 1. Choose a session, including an individual multiplayer instance, or **All sessions**.
@@ -51,7 +53,14 @@ consent-gated debug-context tool.
 
 Keep `emit_maps = true` to map generated Lua traceback locations back to
 `.tua` or `.luau`. If source changed after the captured run, the source details
-warn you and offer to open the current file. Ordinary `print` messages have
+warn you and offer to open the current file. Builds record fingerprints of the
+authored source and generated Lua, allowing the console to compare the current
+source with the version associated with the run. During Dev hot reload, an
+older closure may still execute after a module changes. Locations in changed
+or ambiguous modules therefore retain their generated Lua paths until you
+restart the game. Unchanged modules keep their verified source links.
+
+Ordinary `print` messages have
 no automatic call-site metadata. Tagged `Log` entries, mapped traceback
 frames and debugger metadata can provide a location.
 
@@ -64,6 +73,32 @@ path. Set `tua.console.reveal` to `error` for failure-only reveal or `manual`
 to open the panel yourself. Independent commands in a shell retain their own
 output. Custom game error handlers must emit a failure or allow the debugger
 to report an exception for the console to capture it.
+
+## Try a runtime failure
+
+Open `examples/logging` from the repository in VS Code or VSCodium and run
+**Tua: Run LOVE Project**. You can also run the game from a shell.
+
+```sh
+cd examples/logging
+tua check
+tua build
+love build
+```
+
+| Key | Action |
+| --- | --- |
+| S | Emit prints, scoped messages, a structured event and a handled error |
+| B | Generate repeated events and rotate the saved log |
+| F | Trigger a deliberate nil-index failure |
+| C | Clear the in-game overlay |
+| Esc | Close the game and flush its log |
+
+In Game Console, select the failure or search for `position.x` to inspect
+structured fields. Open `src/failure.tua` from the failure's source link,
+replace the deliberate `nil` with `{ health = 42 }`, then restart and press F
+again. Use **Open log…** to revisit a saved JSON Lines segment in the LÖVE
+save directory.
 
 ## Log messages in game code
 
@@ -145,6 +180,8 @@ combat.event("info", "enemy.spawned", {
   position = { x = enemy.x, y = enemy.y },
 })
 ```
+
+![Selected structured event with typed fields in Game Console](../assets/editor/game-console-event.png)
 
 Search for the event name, a field value, or a nested field path such as
 `position.x`. Click the source link to reach the event call. **Copy fields**

@@ -4,7 +4,7 @@ icon: lucide/terminal
 
 # Runtime logging and Game Console plan
 
-**Status: L1–L5 implemented, with remaining qualification noted below. L6 planned.** Make it easy to run a Tua game, find its output, understand
+**Status: L1–L6 implemented. Qualification results and remaining follow-ups are recorded below.** Make it easy to run a Tua game, find its output, understand
 a failure and navigate to the exact authored code responsible. The first
 deliverable is a better debugging workflow for ordinary Lua and LÖVE programs,
 including projects that never import a logging helper.
@@ -296,7 +296,7 @@ The first native LÖVE/VSCodium run verified the structured event list,
 nested field filtering, duplicate collapse, typed detail table and source
 mapping in Run and Dev. Later native launches stalled before any game
 output, including an independent, headless LÖVE application with no Tua
-code, so final native Debug qualification is pending. The DAP regression
+code, so native Debug qualification was deferred until L6. The DAP regression
 verifies fragmented structured output, session identity and mapped event
 locations independently.
 
@@ -345,9 +345,9 @@ recovery, nested-field filtering, current source navigation, reopening and
 opening the original log file. Selected, filtered and full session export
 are covered by the extension unit tests. The runtime suite passed against
 stock Lua 5.4 and the LuaJIT library shipped with the installed LÖVE 11.5.
-The native LÖVE executable still stalls before game initialization, including
-an independent minimal project with no Tua code. Native game/overlay
-qualification remains in L6.
+Native LÖVE launches previously stalled before game initialization, including
+an independent minimal project with no Tua code. L6 completed native game,
+overlay and file rotation qualification after the host recovered.
 
 In the local LuaJIT formatting-only microbenchmark (five measured samples,
 stubbed print destination), accepted legacy text had a median of
@@ -368,21 +368,116 @@ and [Unreal's on-screen diagnostics](https://dev.epicgames.com/documentation/unr
 
 ### L6 — Qualification and documentation
 
-- [ ] Add focused Lua runtime, compiler bundling, generated type, source-map,
+- [x] Add focused Lua runtime, compiler bundling, generated type, source-map,
   capture/buffer and native Run/Dev/Debug, multiplayer and failure recovery
   regressions.
-- [ ] Create a runnable logging and failure example with deliberately
+- [x] Create a runnable logging and failure example with deliberately
   triggered errors and ordinary, uninstrumented `print` messages. Exercise
   changed source, disabled maps, unavailable debugger capabilities and panel
   reopening. Compare captured records with real output and source links.
-- [ ] Measure runtime call cost with logging absent, filtered, console-only,
+- [x] Measure runtime call cost with logging absent, filtered, console-only,
   buffered file and overlay enabled. Include burst traffic, duplicate-heavy
   output and long sessions. Record editor response and visible paint latency,
   memory and typing/scrolling responsiveness separately. Set budgets from
   measured baselines.
-- [ ] Update [Game logs and runtime errors](../debugging/logs.md), the
+- [x] Update [Game logs and runtime errors](../debugging/logs.md), the
   debugging overview, settings and runnable examples. Capture real console
   and failure-inspector screenshots.
+
+#### L6 qualification results
+
+Native VSCodium with LÖVE 11.5 and Second Local Lua Debugger passed managed
+Run, Dev and Debug output, real exceptions and mapped frames, nested field
+search, independent multiplayer stop, source edits, disabled maps, a changed module during live hot reload, and
+panel reopening. The saved-log suite also passed imported events, partial record
+recovery, nested-field search and opening the original file. The [logging playground](../debugging/logs.md#try-a-runtime-failure)
+runs ordinary prints, handled errors, deliberate exceptions, rotating JSON
+Lines files and the on-screen overlay. Its isolated smoke test verified 117
+retained records in three real files. The guide contains actual native console
+and failure detail screenshots.
+
+The compiler now records SHA-256 hashes of the authored input and generated
+Lua in Tua's source maps. The console checks the source fingerprint when
+displaying excerpts and opening locations. While Dev builds or applies a
+reload, mapping is suspended. Once the build is known, unchanged maps can
+be restored; changed or ambiguous modules stay raw until a managed restart
+because existing closures may still execute earlier code. The unit suite
+covers this conservative reconciliation, interleaved duplicate collapse, and
+missing or late debugger stack responses. The native reload test confirmed
+the original module output has a mapped location and the changed module
+output preserves its generated location after reloading.
+
+Remaining follow-ups include comprehensive screen-reader and keyboard
+qualification, custom application error handlers, opt-in print call-site
+instrumentation and more specific causal analysis. The native test also
+identified a separate hot-reload limitation: a module first required from
+`love.load` may be tracked only after the first change. The reload qualification
+uses a module required during initialization before the reload hook is installed.
+
+#### Performance baselines and budgets
+
+Measured on an Apple M3 Max with LÖVE 11.5 / LuaJIT 2.1. Each runtime
+measurement uses seven samples after warmup. Buffered file measurements
+include flushing to the LÖVE filesystem. Draw timings measure CPU submission
+of real overlay graphics calls, without GPU completion synchronization.
+
+| Runtime operation | Median µs/call | p95 µs/call | Target p95 µs/call |
+| --- | ---: | ---: | ---: |
+| Loop without logging | 0.009 | 0.009 | 0.05 |
+| Filtered text | 0.053 | 0.054 | 0.2 |
+| Console text | 1.65 | 1.73 | 5 |
+| Console event | 9.82 | 10.23 | 20 |
+| Buffered file text | 1.25 | 1.29 | 5 |
+| Buffered JSON Lines event | 8.08 | 9.95 | 20 |
+| Overlay text update | 0.87 | 0.89 | 3 |
+| Cached overlay draw | 5.18 | 13.76 | 30 |
+| Changed overlay draw with text update | 24.44 | 31.99 | 60 |
+
+The runtime harness measured 48 KiB of additional retained Lua heap after
+collection, including the loaded logger and benchmark state. A Node 24
+buffer benchmark processed 50,000 interleaved records over two sessions,
+retaining 2,000 records and 72,960 raw bytes. Post-GC heap growth was about
+0.95 MiB, with 47.5 MiB RSS growth including allocator overhead.
+
+The native console trial sent 11,011 messages in bursts of 1,001, including
+structured events and duplicate-heavy prints. The renderer kept only 19
+visible rows instantiated. Timings include the game's trigger polling,
+capture, projection and two animation-frame callbacks for visible updates.
+Input and scrolling use synthetic DOM events, and filter timing includes
+the intentional search debounce and test polling. Extension host memory
+includes the whole test host, without forcing garbage collection.
+
+| Editor measurement | Measured p95 | Budget |
+| --- | ---: | ---: |
+| Buffer ingestion, 500 records | 3.36 ms | 10 ms |
+| Session projection | 0.09 ms | 2 ms |
+| Nested-field search | 0.41 ms | 5 ms |
+| Live burst to visible frames | 139 ms | 250 ms |
+| Input to visible frames | 17 ms | 50 ms |
+| Filter to matching visible rows | 187 ms | 300 ms |
+| Scroll to visible frames | 17 ms | 50 ms |
+
+Across two runs, extension-host heap grew by about 13–14 MiB and RSS by
+5–15 MiB. The renderer reported 1.7 MiB used JavaScript heap. Memory targets
+for this workload are below 4 MiB for post-GC buffer heap growth, 32 MiB
+for extension-host heap growth and 8 MiB for renderer JavaScript heap.
+The retained-record and byte limits are enforced independently of these
+measurements.
+These local baselines are practical regression targets; measure again on the
+same host when changing capture, serialization or rendering. Hardware,
+runtime sinks, scheduling and frame timing affect results.
+
+Reproduce the measurements from the repository root.
+
+```sh
+python3 benchmarks/logging/run-runtime.py --love /path/to/love
+node --expose-gc benchmarks/logging/console-buffer.js
+npm --prefix editors/vscode run build
+VSCODE_EXECUTABLE_PATH=/path/to/codium \
+  TUA_REAL_SERVER_PATH="$PWD/target/debug/tua" \
+  TUA_REAL_SERVER_SUITE=game-console-benchmark \
+  node editors/vscode/test/real-server/run.js
+```
 
 ## Ownership and performance
 

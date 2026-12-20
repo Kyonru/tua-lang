@@ -14,6 +14,7 @@ the original `.tua` or `.luau` source.
 | --- | --- |
 | Pause at an authored breakpoint | [Quick setup](#quick-setup) |
 | Follow a runtime error to Luau | [Game logs and runtime errors](debugging/logs.md) |
+| Practice investigating a failure | [Logging playground](debugging/logs.md#try-a-runtime-failure) |
 | Inspect active game state | [Live Runtime Inspector](debugging/inspector.md) |
 | Find slow frames and reproduce inputs | [Performance and input replay](debugging/profiling.md) |
 | Read how emitted Lua maps to source | [Source-map files](#source-map-files) |

@@ -146,3 +146,24 @@ test("an event containing traceback-shaped field text stays separate from an ear
   assert.equal(entry.record.event, "recovered");
   assert.equal(error.frames.length, 1);
 });
+
+test("a selected multiplayer session collapses its own consecutive events despite interleaved peer output", () => {
+  const buffer = new ConsoleBuffer();
+  const first = { v: 1, sequence: 1, time: 1780000000000, level: "debug", scope: "combat", event: "spawned", fields: { health: 85 } };
+  const line = record => "[tua-log:v1] " + JSON.stringify(record);
+  buffer.append(session, line(first));
+  buffer.append({ ...session, id: "peer" }, line(first));
+  buffer.append(session, line({ ...first, sequence: 2, time: first.time + 1000 }));
+  assert.equal(buffer.filtered({ session: session.id }).length, 1);
+  assert.equal(buffer.filtered({ session: session.id })[0].count, 2);
+  assert.equal(buffer.filtered().length, 3);
+  assert.equal(buffer.filtered({ session: session.id, collapse: false }).length, 2);
+});
+
+test("identical output from distinct source revisions is not collapsed", () => {
+  const buffer = new ConsoleBuffer();
+  const location = { path: "/game/player.tua", line: 3 };
+  buffer.append(session, "same", { location, sourceStamp: { hash: "old" } });
+  buffer.append(session, "same", { location, sourceStamp: { hash: "new" } });
+  assert.equal(buffer.filtered().length, 2);
+});

@@ -30,6 +30,7 @@ Module._load = function(id, ...args) { return id === "vscode" ? vscode : origina
 const { registerDebugInstanceGroups } = require("../../src/love/debug-instances");
 const { prepareLoveDebugOutput, createLoveDebugConfiguration, debuggerScriptFiles } = require("../../src/love/debug-project");
 const { loadSourceMapForGeneratedPath } = require("../../src/editor/source-maps");
+const { captureDebugOutput } = require("../../src/workspace/debug-output");
 Module._load = original;
 
 function fixture(t, build) {
@@ -140,4 +141,42 @@ test("a failed build never prepares or launches a debugger", async t => {
   assert.equal(await feature.start(options), undefined);
   assert.equal(state.sessions.length, 0);
   assert.equal(activity.sessions[0].exitCode, 1);
+});
+
+test("debug exceptions remain usable without stack support and late frames cannot attach to a newer stop", async () => {
+  const activity = new ActivityStore();
+  const session = activity.begin({ kind: "debug", cwd: "/game" });
+  activity.update(session, "running");
+  const output = [];
+  activity.events.on("output", event => output.push(event));
+  const owner = { activitySession: session };
+  const stop = handler => handler.message({ type: "event", event: "stopped",
+    body: { reason: "exception", threadId: 1, text: "attempt to index nil" } });
+  const unsupported = captureDebugOutput(activity, owner, { id: "unsupported" }, "/game", [], new Map());
+  stop(unsupported);
+  assert.equal(session.phase, "exception");
+  assert.equal(output.at(-1).options.failure, "exception");
+  assert.equal(output.at(-1).options.frames, undefined);
+
+  let resolveFirst;
+  const requests = [];
+  const debug = {
+    id: "debug",
+    customRequest() {
+      return new Promise(resolve => requests.push(resolve));
+    },
+  };
+  const tracker = captureDebugOutput(activity, owner, debug, "/game", [], new Map());
+  stop(tracker);
+  await Promise.resolve();
+  resolveFirst = requests[0];
+  tracker.message({ type: "event", event: "continued" });
+  stop(tracker);
+  await Promise.resolve();
+  resolveFirst({ stackFrames: [{ name: "old frame", line: 1 }] });
+  requests[1]({ stackFrames: [{ name: "current frame", line: 1 }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(output.filter(event => event.options.frames).length, 1);
+  assert.equal(output.at(-1).options.frames[0].text, "current frame");
+  activity.dispose();
 });
