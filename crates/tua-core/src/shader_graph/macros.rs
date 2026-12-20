@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Range,
-};
+use std::{collections::BTreeSet, ops::Range};
 
 use glsl_lang_pp::processor::{
     event::Event,
@@ -18,7 +15,7 @@ pub(super) fn has_includes(source: &str) -> bool {
     directives(source).any(|(directive, _)| directive == "include")
 }
 
-fn directives(source: &str) -> impl Iterator<Item = (&str, &str)> {
+pub(super) fn directives(source: &str) -> impl Iterator<Item = (&str, &str)> {
     source.lines().filter_map(|line| {
         let line = line.trim_start().strip_prefix('#')?.trim_start();
         let end = line
@@ -62,72 +59,6 @@ pub(super) fn readable(source: &str) -> bool {
         }
         _ => false,
     })
-}
-
-/// A macro that always stands for the same number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Number {
-    pub ty: &'static str,
-    /// Keeps its value beside any operator. `0.2 + 0.3` does not.
-    pub closed: bool,
-}
-
-/// Macros such as PI, `(2.0 * 3.14)` or a calculation with other ones.
-pub(super) fn numbers(source: &str) -> BTreeMap<&str, Number> {
-    let mut bodies: BTreeMap<&str, Vec<Vec<&str>>> = BTreeMap::new();
-    for (directive, text) in directives(source) {
-        if directive != "define" {
-            continue;
-        }
-        let name = name(text);
-        let body = &text[name.len()..];
-        let plain = body.split("//").next().unwrap_or_default();
-        let plain = plain.split("/*").next().unwrap_or_default();
-        let tokens = if body.starts_with('(') {
-            Vec::new()
-        } else {
-            number_tokens(plain).unwrap_or_default()
-        };
-        bodies.entry(name).or_default().push(tokens);
-    }
-    let mut known = BTreeMap::new();
-    // Each round settles the macros that only need the ones before it.
-    loop {
-        let before = known.len();
-        for (name, all) in &bodies {
-            if known.contains_key(name) {
-                continue;
-            }
-            let read = |body: &Vec<&str>| {
-                Calculation {
-                    body,
-                    at: 0,
-                    known: &known,
-                }
-                .whole()
-            };
-            let found: Option<Vec<Number>> = all.iter().map(read).collect();
-            let Some((first, rest)) = found.as_deref().and_then(<[_]>::split_first) else {
-                continue;
-            };
-            if rest.iter().all(|n| n.ty == first.ty) {
-                let closed = first.closed && rest.iter().all(|n| n.closed);
-                let ty = first.ty;
-                known.insert(*name, Number { ty, closed });
-            }
-        }
-        if known.len() == before {
-            return known;
-        }
-    }
-}
-
-/// Types of the number macros that can be connected like a value.
-pub(super) fn constants(source: &str) -> BTreeMap<&str, &'static str> {
-    numbers(source)
-        .into_iter()
-        .filter_map(|(name, n)| n.closed.then_some((name, n.ty)))
-        .collect()
 }
 
 /// Where a `#define` writes one number, also in parentheses.
@@ -183,54 +114,6 @@ fn number_tokens(body: &str) -> Option<Vec<&str>> {
         rest = after.trim_start();
     }
     Some(tokens)
-}
-
-struct Calculation<'a> {
-    body: &'a [&'a str],
-    at: usize,
-    known: &'a BTreeMap<&'a str, Number>,
-}
-
-impl Calculation<'_> {
-    fn whole(mut self) -> Option<Number> {
-        let value = self.sum(0)?;
-        (self.at == self.body.len()).then_some(value)
-    }
-
-    fn sum(&mut self, depth: usize) -> Option<Number> {
-        let mut value = self.value(depth)?;
-        while let Some(&("+" | "-" | "*" | "/")) = self.body.get(self.at) {
-            self.at += 1;
-            let ty = match (value.ty, self.value(depth)?.ty) {
-                (a, b) if a == b => a,
-                ("int", "float") | ("float", "int") => "float",
-                _ => return None,
-            };
-            value = Number { ty, closed: false };
-        }
-        Some(value)
-    }
-
-    fn value(&mut self, depth: usize) -> Option<Number> {
-        let token = *self.body.get(self.at).filter(|_| depth < 32)?;
-        self.at += 1;
-        match token {
-            "-" => self.value(depth + 1),
-            "(" => {
-                let ty = self.sum(depth + 1)?.ty;
-                let end = self.body.get(self.at) == Some(&")");
-                self.at += 1;
-                end.then_some(Number { ty, closed: true })
-            }
-            _ if token.starts_with(|c: char| c.is_ascii_digit() || c == '.') => {
-                let digits = token.strip_suffix(['f', 'F', 'u', 'U']).unwrap_or(token);
-                digits.parse::<f64>().ok()?;
-                let ty = super::wires::scalar(token)?;
-                Some(Number { ty, closed: true })
-            }
-            _ => self.known.get(token).copied(),
-        }
-    }
 }
 
 /// Macros whose expansion assigns a value, directly or through another macro.

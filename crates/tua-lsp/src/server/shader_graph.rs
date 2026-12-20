@@ -394,7 +394,9 @@ impl LspServer {
                             "expressionInput": node.expression_input,
                             "macroInvocation": node.macro_invocation && !graph.incomplete,
                             "constant": node.constant,
-                            "number": node.number
+                            "macroType": node.macro_type,
+                            "parameters": node.parameters,
+                            "sealed": node.sealed
                         })
                     })
                     .collect();

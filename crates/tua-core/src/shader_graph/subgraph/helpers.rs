@@ -7,7 +7,7 @@ impl Context<'_> {
         }
         for i in std::iter::once(root).chain(self.within(root)) {
             let n = self.n(i);
-            if n.macro_invocation && n.constant.is_none()
+            if n.macro_invocation && n.constant.is_none() && n.parameters.is_none()
                 || matches!(
                     n.kind,
                     "update_expression"
@@ -23,7 +23,7 @@ impl Context<'_> {
                     if self.function(def)?.ports.iter().any(|p| p.role == "out") {
                         return Err(UNSAFE);
                     }
-                } else if n.builtin.is_none() {
+                } else if n.builtin.is_none() && n.parameters.is_none() {
                     return Err(RECURSIVE);
                 }
                 if n.socket.is_none() {
@@ -120,10 +120,10 @@ impl Context<'_> {
             if seen.len() > 32 {
                 return Err("Select a smaller helper tree.");
             }
-            for j in self
-                .within(i)
-                .filter(|&j| self.n(j).kind == "function_call" && self.n(j).builtin.is_none())
-            {
+            for j in self.within(i).filter(|&j| {
+                let n = self.n(j);
+                n.kind == "function_call" && n.builtin.is_none() && n.parameters.is_none()
+            }) {
                 let def = self.n(j).callee.filter(|&d| d < i).ok_or(RECURSIVE)?;
                 work.push(def);
             }

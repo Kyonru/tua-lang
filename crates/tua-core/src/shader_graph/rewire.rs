@@ -112,7 +112,7 @@ pub(super) fn replace(
 // out/inout parameters, assignments, increments and macro calls.
 pub(super) fn pure_operand(nodes: &[GraphNode], children: &[Vec<usize>], i: usize) -> bool {
     let node = &nodes[i];
-    if node.macro_invocation && node.constant.is_none() {
+    if node.macro_invocation && node.constant.is_none() && node.parameters.is_none() {
         return false;
     }
     match node.kind {
@@ -121,7 +121,7 @@ pub(super) fn pure_operand(nodes: &[GraphNode], children: &[Vec<usize>], i: usiz
             .first()
             .is_some_and(|&base| nodes[base].kind == "identifier"),
         "parenthesized_expression" | "argument_list" | "binary_expression" | "function_call" => {
-            if node.kind == "function_call" && node.builtin.is_none() {
+            if node.kind == "function_call" && node.builtin.is_none() && node.parameters.is_none() {
                 return false;
             }
             children[i]

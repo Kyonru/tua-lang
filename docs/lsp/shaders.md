@@ -113,9 +113,12 @@ original syntax indices, including the enclosing preprocessor nodes.
 A function or `uniform` inside a stage block lists, in `outside`, the function
 indices that cannot use it. A uniform's `shadowed` list includes them.
 
-A `#define` that always stands for one number has its type in `number`. Each use
-names the index of that definition in `constant`. Its literal is a numeric
-`preproc_arg` node with a `controls` entry, which can also have the type `int`.
+A `#define` that always stands for one value has its type in `macroType`. Each
+use names the index of that definition in `constant`. A single number is a
+numeric `preproc_arg` node with a `controls` entry, which can also have the type
+`int`. A function macro that only calculates a value lists its inputs in
+`parameters`, on its definition and on each call. Nodes inside an argument that
+the macro does not use exactly once are `sealed`: they take no connection.
 
 `sourceWires` is `null` when the canvas can edit connections. Otherwise it
 names the first directive that prevents this: its one-based `line`, the

@@ -304,6 +304,31 @@ module.exports = async function stages(fixtures, { openReference, graphViews, re
     await click("#inspect-tab");
     console.log("SHADER_NUMBER_MACROS passed one card for each macro, a wire from its definition, its value in Controls, whole numbers and undo");
 
+    // Other macros are cards too. A function macro takes wires only for the
+    // inputs that it uses exactly once.
+    const eased = ["#define MIDDLE vec2(0.5, 0.5)", "#define EASE(low, t) smoothstep(low, 1.0, t)", "#define SQUARE(v) ((v) * (v))",
+      "vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)", "{", "    vec2 at = uv;",
+      "    return vec4(at, EASE(0.125, 0.25), SQUARE(0.375));", "}", ""].join(eol);
+    await replace(doc, doc.getText(), eased);
+    const call = '.node[data-kind="function_call"]', ease = call + '[data-label^="EASE"]', square = call + '[data-label^="SQUARE"]';
+    const middle = define + '[data-label^="#define MIDDLE"] .source', low = ease + ' .target[data-input="0.125"]';
+    await waitFor(async () => await has(middle) && await has(low + ".connectable") && await has(square), "macro cards with inputs");
+    assert.deepEqual(await run("return [...document.querySelectorAll(" + JSON.stringify(ease + " .port > span") + ")].map(el => el.textContent)"), ["low", "t"]);
+    assert(!await has(square + " .target.connectable"), "an input that the macro repeats takes no wire");
+    assert.match(await run("return document.querySelector(" + JSON.stringify(square + " .port > span") + ").title"), /does not use v exactly once/);
+    await click("#fit");
+    await frames();
+    await screenshot("macro-cards");
+    await drag(square + " .source", low);
+    await waitFor(() => doc.getText().includes("EASE(tuaWire1, 0.25), tuaWire1)"), "connect one macro to another macro's input");
+    await history("undo");
+    await waitFor(() => doc.getText() === eased, "undo the macro input in one step");
+    await drag(middle, '.target[data-input="uv"]');
+    await waitFor(() => doc.getText() === eased.replace("at = uv", "at = MIDDLE"), "connect a vector macro from its definition");
+    await history("undo");
+    await waitFor(() => doc.getText() === eased, "undo the vector macro");
+    console.log("SHADER_OTHER_MACROS passed vector and function macro cards, named inputs, an input used twice, two wires and undo");
+
   } finally {
     browser.dispose();
     view.browser.dispose();

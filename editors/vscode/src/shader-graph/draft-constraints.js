@@ -34,7 +34,7 @@ function draftConstraints(cards, nodes, version) {
       upstream.add(key);
       const card = drafts.get(key);
       const source = sources.get(key);
-      const define = source?.number ? source : nodes[source?.constant];
+      const define = source?.macroType ? source : nodes[source?.constant];
       const stage = card?.op.stage || (define ? macroStage(nodes, define) : source?.socket?.stage);
       if (stage && stage !== "any") stages.add(stage);
       for (const [port, link] of Object.entries(card?.links || {})) {

@@ -1062,7 +1062,7 @@ fn shader_graph_names_the_directive_that_keeps_connections_in_glsl() {
     };
     assert_eq!(
         snapshot(format!("// see #7\n#define GLOW uv.x // glow\n{body}"))["sourceWires"],
-        json!({"line": 2, "directive": "#define GLOW uv.x // glow", "reason": "can change what a name means"})
+        json!({"line": 2, "directive": "#define GLOW uv.x // glow", "reason": "reads a local value"})
     );
     assert_eq!(
         snapshot(format!("/* see #7 */\n{body}"))["sourceWires"],
@@ -1085,6 +1085,24 @@ fn shader_graph_names_the_directive_that_keeps_connections_in_glsl() {
     let value = control["node"].as_u64().unwrap() as usize;
     assert_eq!(nodes[value]["parent"], json!(0));
     assert_eq!(nodes[value]["range"]["end"]["character"], json!(15));
+    // A function macro names its inputs, and marks the ones it repeats.
+    let graph = snapshot(format!(
+        "#define SQUARE(v) ((v) * (v))\n#define MIDDLE vec2(0.5, 0.5)\n{}",
+        body.replace("0.5", "SQUARE(0.5)")
+    ));
+    assert_eq!(graph["sourceWires"], Value::Null);
+    let nodes = graph["nodes"].as_array().unwrap();
+    let define = |kind: &str| nodes.iter().find(|n| n["kind"] == kind).unwrap();
+    assert_eq!(define("preproc_def")["macroType"], json!("vec2"));
+    assert_eq!(define("preproc_function_def")["parameters"], json!(["v"]));
+    let call = nodes
+        .iter()
+        .find(|n| n["kind"] == "function_call" && n["macroInvocation"] == true)
+        .unwrap();
+    assert_eq!(call["parameters"], json!(["v"]));
+    assert_eq!(call["socket"]["type"], json!("float"));
+    let sealed = nodes.iter().filter(|n| n["sealed"] == true);
+    assert_eq!(sealed.count(), 1);
 }
 
 #[test]

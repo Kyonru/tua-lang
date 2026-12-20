@@ -17,6 +17,11 @@ const names = new Map(Object.entries({
 const wrappers = new Set(["statement", "simple_statement", "statement_list", "compound_statement",
   "expression_statement", "declarator_list", "declarator", "argument_list"]);
 
+// One card shows a #define that gives a value or takes inputs.
+function defines(node) {
+  return node?.macroType || node?.kind === "preproc_function_def" && node.parameters;
+}
+
 function describe(node, children, compact) {
   if (compact && node.uniform) return [node.uniform.external ? "Extern" : "Uniform", node.uniform.name];
   if (compact && node.builtin) {
@@ -27,7 +32,7 @@ function describe(node, children, compact) {
     }
     return ["Math", title];
   }
-  if (compact && node.number) return ["Macro", children[0].label];
+  if (compact && (node.macroType || node.parameters)) return ["Macro", children[0].label];
   if (node.function) return ["Subgraph", node.function.name];
   if (node.callee != null) return ["Subgraph", children[0]?.label || node.label];
   if (node.kind === "bool_literal") return ["Input", node.wire?.name || "Boolean"];
@@ -232,7 +237,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
     const parent = byIndex.get(node.parent);
     const owner = nodes[node.parent];
     if (!stageRoot && node.parent != null && (!parent || parent.collapsed)) return;
-    if (!syntax && (parent?.node.uniform || parent?.node.number)) return;
+    if (!syntax && (parent?.node.uniform || defines(parent?.node))) return;
     if (!syntax && node.kind === "comment" && hasCode && !node.diagnostics && !layout.positions[node.key]) return;
     if (!syntax && !node.diagnostics && !node.macroInvocation && parent) {
       if (owner.kind === "declarator" && types.has(index)) return;
@@ -258,9 +263,10 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
       parentId: parent?.node.id, collapsed: index !== scope && collapsed.has(node.key), index: visible.length,
       sourceIndex: index, documentVersion, callee: nodes[node.callee]?.function,
     };
-    if (!syntax && node.number) {
-      entry.output = node.number;
-      entry.family = "Macro · " + children.get(index)[1].label;
+    if (!syntax && defines(node)) {
+      if (node.macroType) entry.output = node.macroType;
+      const value = node.parameters?.join(", ") ?? children.get(index).at(-1).label;
+      entry.family = "Macro · " + (value.length > 18 ? value.slice(0, 17) + "…" : value);
     }
     if (!syntax && node.socket?.love) {
       const op = operations?.get(node.socket.love[0]);
@@ -370,7 +376,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
         entry.outputSource = value.node;
       }
       const calculation = value.node.kind === "binary_expression" && initializer.socket?.input;
-      if (pinned || !(calculation || value.love || value.builtin || value.callee || value.node.wire?.name)) {
+      if (pinned || !(calculation || value.love || value.builtin || value.callee || value.node.parameters || value.node.wire?.name)) {
         if (initializer.socket?.input) entry.outputSource = initializer;
         locals.set(init, { origin: entry });
         continue;
@@ -507,7 +513,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
       const uniform = !syntax && !input.diagnostics && byIndex.get(input.uniformSource);
       const binding = byIndex.get(input.wire?.binding);
       const linked = !syntax && binding?.node.wire?.name;
-      const inline = Boolean((entry.builtin || signature) && input.numeric && !input.annotation && !input.diagnostics && !input.macroInvocation);
+      const inline = Boolean((entry.builtin || signature || node.parameters) && input.numeric && !input.annotation && !input.diagnostics && !input.macroInvocation);
       if (inline) child.inline = true;
       if (uniform) {
         child.reference = true;
@@ -523,7 +529,8 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
           ? ["Image", "vec2", "float"][index] : input.wire?.scalar);
         if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
         entry.ports.push({ id: socket, y, input, linked, inline, type,
-          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || operations?.get(signature?.operation)?.inputs[index]?.label || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+          reason: node.parameters && input.sealed ? entry.title + " does not use " + node.parameters[index] + " exactly once, so only its value can be edited here." : undefined,
+          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || node.parameters?.[index] || operations?.get(signature?.operation)?.inputs[index]?.label || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
       if (engine) {
@@ -566,7 +573,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
         className: engine ? "shared engine" : route?.origin.coordinate ? "shared coordinate" : shared && field ? "shared channel" : uniform ? "uniform" : linked || shared || origin ? "shared" : input.expressionInput ? "expression" : "structure",
       });
     }
-    if (entry.builtin || signature) entry.children = entry.children.filter(child => !child.inline);
+    if (entry.builtin || signature || node.parameters) entry.children = entry.children.filter(child => !child.inline);
     entry.hasColor = !syntax && !entry.collapsed && node.control?.parts.length >= 3;
     entry.hasMask = !syntax && node.numeric && node.control?.ty === "float" && [0, 1].includes(Number(node.label));
     entry.height = (entry.hasColor || entry.hasMask ? 30 : 0) + portY + 20 + Math.max(0, entry.ports.length - 1) * rowHeight;

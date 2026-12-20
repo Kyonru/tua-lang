@@ -1,6 +1,6 @@
 # Shader Graph directives plan
 
-**In progress.** M15A to M15C are done. Other macros and conditions still make every connection
+**In progress.** M15A to M15D are done. Conditions and some macros still make every connection
 in a shader read-only on the canvas. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
@@ -146,13 +146,25 @@ Stop here and try it before continuing.
 
 ### M15D · Other macros
 
-- [ ] Show value and function macros as cards with the type they produce, and
+- [x] Show value and function macros as cards with the type they produce, and
   connect their outputs.
-- [ ] Connect the arguments of a function macro only when its body uses each one
+- [x] Connect the arguments of a function macro only when its body uses each one
   exactly once. Otherwise an expression would run twice or not at all.
-- [ ] Keep macros that assign or end a statement read-only, with the reason.
+- [x] Keep macros that assign or end a statement read-only, with the reason.
+- [x] Keep a shader read-only when a macro reads a local, calls one of the
+  shader's own functions, or is written to like a variable. The graph could not
+  show what such a macro changes or depends on.
 
-Opens 74 shaders in total.
+Verified on 2026-12-19 by `directives::tests` and `SHADER_OTHER_MACROS`. 72
+shaders are open in total. The tenth shader in this group assigns inside its
+macro. Edits in the shaders that were already open are unchanged, and no preview
+was lost. Of the 471 sampled edits in the 9 new ones, 412 are in shaders that
+LÖVE compiles, and all 412 still compile. The 31 that should keep the picture did.
+
+Conversions such as `float(steps)` or `mat3(a, b, c)` no longer stop the other
+connections in their statement. This applies to every shader, also without
+directives. It adds 1,169 sampled edits. All 1,117 in shaders that LÖVE compiles
+still compile.
 
 ### M15E · Conditions
 

@@ -136,9 +136,17 @@ fn operator<'a>(n: &'a GraphNode, token: &'a str) -> Option<&'a str> {
     }
 }
 
+/// Whether a macro argument keeps its value beside any operator.
+fn atomic(n: &GraphNode) -> bool {
+    !matches!(
+        n.kind,
+        "binary_expression" | "conditional_expression" | "assignment_expression"
+    )
+}
+
 /// Desktop LÖVE accepts more than the rules above: whole numbers become
 /// floats, and both arms of `?:` or a negated value keep their type.
-fn loose(
+pub(super) fn loose(
     kind: &str,
     operator: Option<&str>,
     name: &str,
@@ -177,11 +185,26 @@ fn loose(
     }
 }
 
-/// The types of constant macros. When a directive locks the shader, a value
+/// The channels that a swizzle such as `uv.xy` reads.
+pub(super) fn swizzle(base: &str, field: &str) -> Option<&'static str> {
+    let size = width(base)?;
+    if size < 2
+        || !["xyzw", "rgba", "stpq"]
+            .iter()
+            .any(|s| field.chars().all(|c| s[..size].contains(c)))
+    {
+        return None;
+    }
+    ["float", "vec2", "vec3", "vec4"]
+        .get(field.len().checked_sub(1)?)
+        .copied()
+}
+
+/// What macros stand for. When a directive locks the shader, a value
 /// that uses another macro takes the type its declaration or return requires,
 /// so one macro does not hide the whole result.
 pub(super) struct Macros<'a> {
-    pub types: BTreeMap<&'a str, &'static str>,
+    pub all: &'a super::expansion::Macros,
     pub locked: bool,
 }
 
@@ -278,7 +301,7 @@ pub(super) fn annotate(
         let args = &children[i];
         let inferred = match n.kind {
             _ if n.numeric || n.kind == "bool_literal" => wires::scalar(token),
-            "identifier" if n.macro_invocation => macros.types.get(token).copied(),
+            "identifier" if n.macro_invocation => macros.all.value(token),
             "identifier" if nodes[parent].kind != "function_call" => {
                 if let Some((call, port)) = n.result_source {
                     binding = Some(call);
@@ -318,17 +341,7 @@ pub(super) fn annotate(
                         _ => None,
                     };
                 }
-                let size = width(t)?;
-                if size < 2
-                    || !["xyzw", "rgba", "stpq"]
-                        .iter()
-                        .any(|s| field.chars().all(|c| s[..size].contains(c)))
-                {
-                    return None;
-                }
-                ["float", "vec2", "vec3", "vec4"]
-                    .get(field.len().checked_sub(1)?)
-                    .copied()
+                swizzle(t, field)
             }),
             "parenthesized_expression" if args.len() == 1 => types(args[0]),
             "binary_expression" if args.len() == 2 => types(args[0])
@@ -350,6 +363,11 @@ pub(super) fn annotate(
                 .then(|| def.output.as_deref().and_then(ty))
                 .flatten()
             }
+            "function_call" if n.parameters.is_some() && args.len() == 2 => children[args[1]]
+                .iter()
+                .map(|&a| Some((types(a)?, atomic(&nodes[a]))))
+                .collect::<Option<Vec<_>>>()
+                .and_then(|given| macros.all.call(text(&nodes[args[0]]), &given)),
             "function_call" if n.builtin.is_some() && args.len() == 2 => {
                 let name = text(&nodes[args[0]]);
                 children[args[1]]
@@ -403,11 +421,13 @@ pub(super) fn annotate(
         let boundary = parent_kind == "return_statement" && stage(f) != "helper" && ty == "vec4";
         shown_only[i] = only_shown;
         let input = !only_shown
+            && !n.sealed
             && match parent_kind {
                 "assignment_expression" => children[parent].last() == Some(&i),
                 "declarator" => children[parent].last() == Some(&i) && children[parent].len() == 3,
                 "argument_list" => nodes[parent].parent.is_some_and(|p| {
                     nodes[p].builtin.is_some()
+                        || nodes[p].parameters.is_some()
                         || nodes[p].callee.is_some_and(|idx| {
                             let def = nodes[idx].function.as_ref().unwrap();
                             def.helper

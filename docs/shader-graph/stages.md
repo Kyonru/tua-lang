@@ -43,10 +43,17 @@ does not check the new number against its uses, such as an array length.
 Write calculations in parentheses: the canvas cannot connect
 `#define SUM 0.2 + 0.3`, because `uv.x * SUM` does not multiply the whole sum.
 
-Other directives, such as `#define GLOW (base * 2.0)` or an `#ifdef` inside a
-function, keep both stages, their wires and previews visible. They can change
-what a name means, so the canvas does not rewire such a shader: change its
-connections in GLSL. Select a card to see which line is the reason. A `#` inside
+Other macros that give a value work the same way, such as
+`#define MIDDLE vec2(0.5, 0.5)` or `#define EASE(a, b, t) smoothstep(a, b, t)`.
+A call to `EASE` is a card with the inputs `a`, `b` and `t`. Connect its output,
+and each input that the macro uses exactly once. `#define SQUARE(v) ((v) * (v))`
+uses `v` twice, so a wire would calculate its expression twice: edit that input's
+number on the card, or change the expression in GLSL.
+
+Some macros do more than give a value. They assign (`#define TURN(p, a) p *= a;`),
+read a local of the function that uses them, call one of the shader's own
+functions, or have a second definition. These, and an `#ifdef` inside a function, keep both stages, their wires and previews visible. The
+canvas does not rewire such a shader: change its connections in GLSL. Select a card to see which line is the reason. A `#` inside
 a comment has no effect. Number fields and color pickers still work. Shaders with
 `#include`, or that redefine a stage or type name, show source blocks instead.
 [Keep one `position()`](workspace.md#shaders-with-several-versions-of-position)

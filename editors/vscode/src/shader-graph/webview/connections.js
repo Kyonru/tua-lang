@@ -29,8 +29,8 @@ function endpoints(entries, nodes, version, stageLink) {
     const name = draft ? node.label + " · " + node.id : title + " · L" + (node.range.start.line + 1);
     const source = outputSource || node;
     const origin = draft && trace(node.id);
-    // A number macro can be read wherever its #define applies.
-    const constant = draft ? undefined : source.number ? source : source.socket?.input
+    // A value macro can be read wherever its #define applies.
+    const constant = draft ? undefined : source.macroType ? source : source.socket?.input
       && nodes?.[source.parent]?.kind !== "declarator" ? nodes?.[source.constant] : undefined;
     const stage = draft ? origin.stage : constant ? macroStage(nodes, constant) : source.socket?.stage || "any";
     if (draft || constant || source.socket?.input || source.socket?.local != null || node.kind === "parameter_declaration" && node.socket || node.uniform || node.wire && (node.numeric || node.builtin || node.kind === "bool_literal")) {

@@ -9,7 +9,7 @@ impl Context<'_> {
             self.pure(root)?;
             for idx in std::iter::once(root).chain(self.within(root)) {
                 let n = self.n(idx);
-                // The new function can read a number macro by its name.
+                // The new function can read a value macro by its name.
                 if n.kind != "identifier"
                     || n.constant.is_some()
                     || n.parent.is_some_and(|p| self.n(p).kind == "function_call")
@@ -138,6 +138,7 @@ impl Context<'_> {
                         "update_expression" | "assignment_expression"
                     ) || self.n(i).kind == "function_call"
                         && self.n(i).builtin.is_none()
+                        && self.n(i).parameters.is_none()
                         && self.n(i).callee.is_none()
                 })
             {

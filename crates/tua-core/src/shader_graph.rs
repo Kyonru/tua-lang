@@ -18,6 +18,7 @@ mod directives;
 pub use controls::{controls, ParameterEdit};
 pub use directives::Lock;
 mod emit;
+mod expansion;
 mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
@@ -100,10 +101,15 @@ pub struct GraphNode {
     pub numeric: bool,
     pub expression_input: bool,
     pub macro_invocation: bool,
-    /// The `#define` of a macro that always stands for one number here.
+    /// The `#define` of a macro that always stands for one value here.
     pub constant: Option<usize>,
-    /// The type of the number, on the `#define` itself.
-    pub number: Option<&'static str>,
+    /// The type of that value, on the `#define` itself.
+    pub macro_type: Option<&'static str>,
+    /// The inputs of a function macro that only calculates a value, on its
+    /// `#define` and on each call.
+    pub parameters: Option<Vec<String>>,
+    /// Inside a macro argument that must not be connected.
+    pub sealed: bool,
     pub operator: Option<String>,
     pub socket: Option<Socket>,
     pub wire: Option<Wire>,
@@ -318,7 +324,9 @@ fn project_node(
         expression_input,
         macro_invocation,
         constant: None,
-        number: None,
+        macro_type: None,
+        parameters: None,
+        sealed: false,
         operator: node
             .child_by_field_name("operator")
             .map(|op| source[op.byte_range()].to_owned()),

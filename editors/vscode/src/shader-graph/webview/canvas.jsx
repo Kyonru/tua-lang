@@ -96,7 +96,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
   const fromOutput = useConnection(connection => connection.fromHandle?.id);
   const boolean = node.kind === "bool_literal";
   const output = Boolean(isConnectable && (node.socket?.input || node.socket?.local != null || data.outputSource || data.coordinate
-    || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform) || node.number
+    || data.helperOwner != null && node.kind === "parameter_declaration" || uniformOutput(data.uniform) || node.macroType
     || ((node.numeric || boolean || data.builtin) && node.wire)));
   const type = cardType(data);
   const outputLabel = data.outputLabel || data.uniform?.type || data.output || data.builtin?.output || node.socket?.type || node.wire?.scalar || "Out";
@@ -171,7 +171,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
           isConnectable={enabled} isConnectableStart={false}
           {...socketProps(actions, node, "input", id, port.label, port.type, enabled)} />
         <div className="port" data-paired={(data.callee?.operation || data.outputs) && (data.outputs ? y < portY + 26 * data.outputs.length : y === portY) || undefined} data-glsl={port.type} data-drop-input={id} style={{ top: y }}>
-          <span title={[port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
+          <span title={port.reason || [port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
           {port.inline ? <ValueField key={documentVersion} node={port.scalar || input} owner={node} actions={actions}
             version={documentVersion} label={title + " · " + port.label} /> : linked ? <button className="nodrag nopan unlink" title={"Disconnect " + linked + " and keep its value"}
             aria-label={"Disconnect " + port.label} onClick={event => {

@@ -7,7 +7,7 @@ use std::{
 
 use tree_sitter::Node;
 
-use super::{macros, parse, ShaderPatch};
+use super::{expansion::Macros, macros, parse, ShaderPatch};
 
 /// The directive that keeps a shader's connections in GLSL.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,7 +146,7 @@ impl Directives {
     /// stage blocks that start at these offsets.
     fn lock(&self, source: &str, blocks: &[usize]) -> Option<Lock> {
         let mut first = None;
-        let numbers = self.numbers(source);
+        let problems = self.problems(source);
         for line in &self.lines {
             let reason = match line.word.as_str() {
                 "pragma" if line.text.starts_with("#pragma language ") => continue,
@@ -160,8 +160,10 @@ impl Directives {
                     "is not a complete block with only its own entry function"
                 }
                 "endif" => continue,
-                "define" if numbers.contains(self.defined(line)) => continue,
-                "define" | "undef" => "can change what a name means",
+                "define" | "undef" => match problems.get(self.defined(line)) {
+                    Some(reason) => reason,
+                    None => continue,
+                },
                 "if" | "ifdef" | "ifndef" | "elif" | "else" => "can switch code on and off",
                 _ => "is not a directive Tua can follow",
             };
@@ -247,41 +249,69 @@ impl Directives {
         macros::name(line.text[1..].trim_start()[line.word.len()..].trim_start())
     }
 
-    /// Macros that stand for one number wherever the shader uses their name.
-    fn numbers(&self, source: &str) -> BTreeSet<String> {
+    /// Why each macro can do more than give a value where the shader uses it.
+    fn problems(&self, source: &str) -> BTreeMap<&str, &'static str> {
+        const UNCLEAR: &str = "can change what a name means";
         let definitions = self.definitions();
-        let mut found: BTreeSet<_> = macros::numbers(&self.code)
-            .into_keys()
-            .filter(|name| {
-                // A comment that ends in a backslash can swallow the next line.
-                let alone = |line: &Line| {
-                    !source[..line.bytes.start]
-                        .trim_end_matches(['\r', '\n', ' ', '\t'])
-                        .ends_with('\\')
-                };
-                definitions
-                    .get(name)
-                    .is_some_and(|set| set.len() == 1 && alone(set[0]))
-                    && !name.contains("__")
-                    && !["gl_", "GL_", "love_"].iter().any(|p| name.starts_with(p))
-                    && !ENGINE.contains(name)
-                    && super::catalog::supplied(name, "any").is_none()
-                    && macros::readable(&format!("#define {name}"))
-                    && (1..=4).all(|n| super::ports::signature(name, n).is_none())
-            })
-            .map(str::to_owned)
-            .collect();
-        if !found.is_empty() {
+        let mut found = BTreeMap::new();
+        if definitions.is_empty() {
+            return found;
+        }
+        let Ok((names, _)) = names(self, source) else {
+            return definitions.into_keys().map(|n| (n, UNCLEAR)).collect();
+        };
+        let functions = names.iter().filter(|n| n.function).map(|n| n.text);
+        let functions = functions.collect();
+        let mut fixed: BTreeSet<_> = names.iter().filter(|n| n.fixed).map(|n| n.text).collect();
+        for other in names.iter().filter(|n| n.scope.is_some() && !n.fixed) {
+            fixed.remove(other.text);
+        }
+        let locals: BTreeSet<_> = names.iter().filter(|n| n.local).map(|n| n.text).collect();
+        let macros = Macros::read(&self.code);
+        // A comment that ends in a backslash can swallow the next line.
+        let alone = |line: &Line| {
+            !source[..line.bytes.start]
+                .trim_end_matches(['\r', '\n', ' ', '\t'])
+                .ends_with('\\')
+        };
+        for (name, set) in definitions {
+            let calls = macros.parameters(name).is_some();
             // `#define x 2.0` also replaces the x in uv.x.
-            match names(self, source) {
-                Ok((names, _)) => {
-                    for name in names {
-                        if name.scope.is_some() || name.field || name.call {
-                            found.remove(name.text);
-                        }
-                    }
-                }
-                Err(_) => found.clear(),
+            let replaces = |n: &Name<'_>| n.scope.is_some() || n.field || n.call != calls;
+            // Outside its block, a macro such as `round` is the built-in again.
+            let applies = |n: &Name<'_>| {
+                set[0].bytes.start < n.at && self.path(n.at).starts_with(&set[0].path)
+            };
+            let target = macros.target(name, &fixed);
+            let unclear = set.len() != 1
+                || set[0].word != "define"
+                || !alone(set[0])
+                || name.contains("__")
+                || ["gl_", "GL_", "love_"].iter().any(|p| name.starts_with(p))
+                || ENGINE.contains(&name)
+                || super::catalog::supplied(name, "any").is_some()
+                || !macros::readable(&format!("#define {name}"))
+                || super::ports::constructor(name)
+                || (1..=4).any(|n| super::ports::signature(name, n).is_some())
+                || names.iter().filter(|n| n.text == name).any(|n| {
+                    replaces(n)
+                        || target && n.written
+                        || super::expansion::built_in(name) && !applies(n)
+                });
+            let reason = if unclear {
+                Some(UNCLEAR)
+            } else {
+                macros.problem(name, &functions).or_else(|| {
+                    let reads = |read: &&str| locals.contains(read);
+                    macros
+                        .free(name)
+                        .iter()
+                        .any(reads)
+                        .then_some("reads a local value")
+                })
+            };
+            if let Some(reason) = reason {
+                found.insert(name, reason);
             }
         }
         found
@@ -345,12 +375,20 @@ struct Name<'a> {
     field: bool,
     /// Where a declaration of this name can be read.
     scope: Option<Range<usize>>,
+    /// Declares a function, or a name inside one.
+    function: bool,
+    local: bool,
+    /// Declares a value that the shader cannot change.
+    fixed: bool,
+    /// Used where the shader, or a function it calls, can write a value.
+    written: bool,
 }
 
 /// Every name outside the directives themselves, in source order.
 fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>, bool), String> {
     let tree = parse(source)?;
     let (mut found, mut stack) = (Vec::new(), vec![tree.root_node()]);
+    let whole = tree.root_node().byte_range();
     while let Some(node) = stack.pop() {
         let mut cursor = node.walk();
         let children: Vec<_> = node.named_children(&mut cursor).collect();
@@ -375,16 +413,55 @@ fn names<'a>(directives: &Directives, source: &'a str) -> Result<(Vec<Name<'a>>,
                 | "struct_specifier"
         ) && (is("name") || is("instance_name"))
             || parent.kind() == "identifier_list";
+        let scope = declared.then(|| scope(node));
         found.push(Name {
+            function: declared && parent.kind() == "function_declarator",
+            fixed: declared && fixed(node, source),
+            written: written(node, source),
+            local: scope.as_ref().is_some_and(|s| *s != whole),
             text: &source[node.byte_range()],
             at,
             call: is("function"),
             field: parent.kind() == "field_expression" && is("field")
                 || node.kind() == "field_identifier",
-            scope: declared.then(|| scope(node)),
+            scope,
         });
     }
     Ok((found, tree.root_node().has_error()))
+}
+
+fn fixed(mut node: Node<'_>, source: &str) -> bool {
+    while let Some(parent) = node.parent() {
+        node = parent;
+        if node.kind() == "declaration" {
+            let word = macros::name(&source[node.byte_range()]);
+            return matches!(word, "uniform" | "extern" | "const");
+        }
+    }
+    false
+}
+
+fn written(mut node: Node<'_>, source: &str) -> bool {
+    while let Some(parent) = node.parent() {
+        let is = |field| parent.child_by_field_name(field) == Some(node);
+        match parent.kind() {
+            "function_call" if is("function") => {}
+            "parenthesized_expression" | "field_expression" => {}
+            "subscript_expression" if is("argument") => {}
+            "assignment_expression" => return is("left"),
+            "update_expression" => return true,
+            "argument_list" => {
+                let call = parent
+                    .parent()
+                    .and_then(|p| p.child_by_field_name("function"));
+                let name = call.map(|call| &source[call.byte_range()]);
+                return name.is_none_or(|name| !super::expansion::built_in(name));
+            }
+            _ => return false,
+        }
+        node = parent;
+    }
+    false
 }
 
 fn scope(mut node: Node<'_>) -> Range<usize> {
@@ -546,7 +623,7 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
         }
     }
 
-    let known = macros::constants(&old.code);
+    let (problems, all) = (old.problems(source), Macros::read(&old.code));
     let (macros_were, macros_are) = (was.macro_uses(), now.macro_uses());
     for (key, uses) in &macros_are {
         if uses.len() <= macros_were.get(key).map_or(0, Vec::len) {
@@ -560,7 +637,12 @@ pub(super) fn verify(source: &str, patch: &ShaderPatch) -> Result<(), String> {
                 text
             ));
         }
-        if !known.contains_key(key.0) || uses.iter().any(|n| n.call || n.field || n.scope.is_some())
+        let call = all.parameters(key.0).is_some();
+        if problems.contains_key(key.0)
+            || !all.stands_alone(key.0)
+            || uses
+                .iter()
+                .any(|n| n.call != call || n.field || n.scope.is_some())
         {
             return Err(format!(
                 "{text} replaces that name, so this edit would not do what the card shows. Edit this in GLSL."

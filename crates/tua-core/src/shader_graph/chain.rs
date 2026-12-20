@@ -118,6 +118,7 @@ fn statement_safe(graph: &ShaderGraph, source: &str, start: usize) -> bool {
             stmt.bytes.contains(&n.bytes.start)
                 && ((n.kind == "function_call"
                     && n.builtin.is_none()
+                    && n.parameters.is_none()
                     && !super::ports::constructor(&source[n.bytes.clone()])
                     && !super::recipes::pure_call(&graph.nodes, n))
                     || n.kind == "assignment_expression" && n.bytes.start != start)
@@ -278,7 +279,7 @@ impl Planner<'_> {
             .enumerate()
             .find(|(_, n)| n.id == edge.from)
             .ok_or("The source socket has changed.")?;
-        if let Some(ty) = n.number {
+        if let Some(ty) = n.macro_type {
             let name = &self.graph.nodes[index + 1];
             return Ok((ty, self.source[name.bytes.clone()].to_owned()));
         }
@@ -333,7 +334,7 @@ impl Planner<'_> {
             ));
         }
         let from = n.socket.ok_or("Choose a resolved value.")?;
-        // A number macro means the same wherever its `#define` applies, which
+        // A value macro means the same wherever its `#define` applies, which
         // `directives::verify` checks. A local that holds it goes by its name.
         if n.constant.is_some()
             && n.id != target.id

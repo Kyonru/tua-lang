@@ -1,4 +1,4 @@
-use super::{lock, uncommented, verify};
+use super::{lock, uncommented, verify, Macros};
 use crate::shader_graph::{
     edit_graph, plan_edit, resolve, shader_graph_edit, Chain, GraphAction, ShaderGraph,
 };
@@ -14,7 +14,7 @@ fn unlocked(source: &str) -> ShaderGraph {
 fn id<'a>(source: &str, graph: &'a ShaderGraph, text: &str) -> &'a str {
     let found = |n: &&crate::shader_graph::GraphNode| {
         &source[n.bytes.clone()] == text
-            && (n.socket.is_some() || n.uniform.is_some() || n.number.is_some())
+            && (n.socket.is_some() || n.uniform.is_some() || n.macro_type.is_some())
     };
     &graph
         .nodes
@@ -86,8 +86,8 @@ fn the_lock_names_the_first_directive_in_the_way() {
     };
     assert!(lock("#pragma language glsl3\n", &[]).is_none());
     assert_eq!(
-        named("#pragma language glsl3\n/* a\n b */\n  #define GLOW a + b // c\n"),
-        (4, "#define GLOW a + b // c".into())
+        named("#pragma language glsl3\n/* a\n b */\n  #define GLOW a += b // c\n"),
+        (4, "#define GLOW a += b // c".into())
     );
     // A stage block is blamed only when it is the only obstacle.
     let staged = "#ifdef VERTEX\nextern float a;\n#endif\n";
@@ -393,6 +393,14 @@ fn number_macros_leave_connections_editable() {
         "#define SMALL 1e-5\n#define COUNT 8",
         "#define SUM 0.2 + 0.3",
         "#ifdef PIXEL\n#define PI 3.14\n#endif",
+        "#define F(a) 1.0",
+        "#define A 1.0 \\\n + 2.0",
+        "#define CENTRE vec2(0.5, 0.5)",
+        "#define EASE(a, b, t) smoothstep(a, b, t)\n#define SOFT(t) EASE(0.0, 1.0, t)",
+        "#define round(x) floor((x) + 0.5)",
+        "extern number rate;\n#define PEAK .5*rate",
+        "extern number time;\n#define NOW time\nfloat g(float x) { return x; }\nfloat f() { return g(NOW); }",
+        "#define RED(v) v.r\nfloat f(vec4 c) { return RED(c); }",
     ] {
         assert_eq!(
             edit_graph(&shader(directives, body), None).unwrap().lock,
@@ -404,8 +412,6 @@ fn number_macros_leave_connections_editable() {
         ("#define PI 3.14\n#define GLOW (uv.x)", 2),
         ("#define PI 3.14\n#undef PI\n#define PI 3.0", 1),
         ("#define A (B)\n#define B (A)", 1),
-        ("#define F(a) 1.0", 1),
-        ("#define A 1.0 \\\n + 2.0", 1),
         ("#define x 2.0", 1),
         ("#define uv 2.0", 1),
         ("#define sin 2.0", 1),
@@ -414,17 +420,72 @@ fn number_macros_leave_connections_editable() {
         ("#define FLAG", 1),
         ("#define A (1.0", 1),
         ("#define A 1.0--1.0", 1),
+        ("#undef PI", 1),
+        ("#define TURN(p, a) p = p * cos(a);", 1),
+        // A write to `level` would look like a write to another name.
+        (
+            "float level;\n#define GAIN level\nvoid f() { GAIN = 1.0; }",
+            2,
+        ),
+        ("#define RED(v) v.r\nvoid f() { vec4 c; RED(c) += 1.0; }", 1),
+        (
+            "#define ID(v) (v)\nvoid g(inout float x) { x++; }\nvoid f() { float a; g(ID(a)); }",
+            1,
+        ),
+        ("#define SET(p) p = 1.0", 1),
+        ("#define NEXT(p) p++", 1),
+        ("#define GET(c) uv.c", 1),
+        ("#define CALL(f) f(1.0)", 1),
+        ("#define ANY(...) 1.0", 1),
+        ("#define JOIN(a, b) a##b", 1),
+        ("#define PAIR 1.0, 2.0", 1),
+        ("#define OPEN vec2(1.0,", 1),
+        ("#define TYPE vec2", 1),
+        (
+            "float f(inout float x) { x += 1.0; return x; }\n#define F f(x)",
+            2,
+        ),
+        ("float sin(float x) { return x; }\n#define S(x) sin(x)", 2),
     ] {
         let lock = edit_graph(&shader(directives, body), None).unwrap().lock;
         assert_eq!(lock.map(|l| l.line), Some(line), "{directives}");
     }
-    let types = crate::shader_graph::macros::numbers(
-        "#define A 2\n#define B (A * 1.5)\n#define C (1.0)*(2.0)\n#define D (2u + 1)\n",
+}
+
+#[test]
+fn macros_give_the_type_they_calculate() {
+    let macros = Macros::read(
+        "#define A 2\n#define B (A * 1.5)\n#define C (1.0)*(2.0)\n#define D (2u + 1)\n\
+         #define MIDDLE vec2(0.5, B) // the middle\n#define EDGE MIDDLE.x\n\
+         #define EASE(a, b, t) smoothstep(a, b, t)\n#define ROUND(x) floor((x) + 0.5)\n\
+         #define TWICE(x) (x * 2.0)\n#define SQUARE(x) ((x) * (x))\n#define LOOSE(x) (x) + 1.0\n\
+         #define NEST(x) ROUND(SQUARE(x))\n#define SKIP(x) 1.0\n#define T (speed \\\n * 2.0)\n",
     );
-    assert_eq!((types["A"].ty, types["A"].closed), ("int", true));
-    assert_eq!((types["B"].ty, types["B"].closed), ("float", true));
-    assert_eq!((types["C"].ty, types["C"].closed), ("float", false));
-    assert!(!types.contains_key("D"));
+    assert_eq!(macros.value("A"), Some("int"));
+    assert_eq!(macros.value("B"), Some("float"));
+    assert_eq!(macros.value("MIDDLE"), Some("vec2"));
+    assert_eq!(macros.value("EDGE"), Some("float"));
+    for unknown in ["C", "D", "T", "ROUND", "MISSING"] {
+        assert_eq!(macros.value(unknown), None, "{unknown}");
+    }
+    let (simple, sum) = (("float", true), ("float", false));
+    assert_eq!(
+        macros.call("EASE", &[simple, sum, ("vec3", true)]),
+        Some("vec3")
+    );
+    assert_eq!(macros.call("EASE", &[simple, simple]), None);
+    assert_eq!(macros.call("ROUND", &[("vec2", false)]), Some("vec2"));
+    // `TWICE(a + b)` is `a + b * 2.0`, and `LOOSE(x) * y` is `x + 1.0 * y`.
+    assert_eq!(macros.call("TWICE", &[simple]), Some("float"));
+    assert_eq!(macros.call("TWICE", &[sum]), None);
+    assert_eq!(macros.call("LOOSE", &[simple]), None);
+    assert_eq!(macros.call("NEST", &[sum]), Some("float"));
+    assert!(macros.connects("EASE", 0) && macros.connects("ROUND", 0));
+    for name in ["TWICE", "SQUARE", "NEST", "SKIP"] {
+        assert!(!macros.connects(name, 0), "{name}");
+    }
+    let typed = macros.with([("speed".to_owned(), "float")].into());
+    assert_eq!(typed.value("T"), Some("float"));
 }
 
 #[test]
@@ -525,4 +586,77 @@ fn a_number_macro_is_a_control() {
         .contains("#define COUNT (12)\r\n"));
     assert!(set(count.node, "1.5").is_err());
     assert!(set(pi.node, "3").is_err());
+}
+
+#[test]
+fn other_value_macros_connect_like_number_macros() {
+    let source = shader(
+        "extern number rate;\n#define MIDDLE vec2(0.5, 0.5)\n#define SPEED (rate * 2.0)\n#define PEAK .5*rate",
+        "    float a = uv.x * SPEED;\n    float b = uv.y * PEAK;\n    vec2 d = uv - MIDDLE;\n    return vec4(d * 0.75, a, 0.25);",
+    );
+    let graph = unlocked(&source);
+    let typed = |text: &str| {
+        let mut uses = graph.nodes.iter();
+        let found = uses.rfind(|n| n.kind == "identifier" && &source[n.bytes.clone()] == text);
+        found.unwrap().socket.map(|s| s.ty)
+    };
+    assert_eq!(typed("MIDDLE"), Some("vec2"));
+    assert_eq!(typed("SPEED"), Some("float"));
+    assert_eq!(typed("PEAK"), None);
+    assert!(connect(&source, "SPEED", "0.25")
+        .unwrap()
+        .contains("a, SPEED)"));
+    assert!(connect(&source, "MIDDLE", "uv").is_ok());
+    // A statement with an unresolved macro keeps its other connections.
+    assert!(connect(&source, "extern number rate;", "uv.y")
+        .unwrap()
+        .contains("rate * PEAK"));
+    // A uniform that is declared later does not exist here yet.
+    let late = source.replacen("extern number rate;\n", "", 1).replace(
+        "vec4 effect",
+        "float lift(float x)\n{\n    return x * 0.375;\n}\nextern number rate;\nvec4 effect",
+    );
+    refuses(connect(&late, "SPEED", "0.375"), &["SPEED on line", "rate"]);
+}
+
+#[test]
+fn function_macros_connect_inputs_they_use_once() {
+    let source = shader(
+        "#define EASE(a, b, t) smoothstep(a, b, t)\n#define SQUARE(v) ((v) * (v))\n#define TWICE(v) (v * 2.0)",
+        "    float a = EASE(0.125, 0.875, uv.x);\n    float b = SQUARE(uv.y * 0.375);\n    float d = TWICE(0.625);\n    return vec4(a, b, d, 0.25);",
+    );
+    let graph = unlocked(&source);
+    let node = |text: &str| {
+        let mut all = graph.nodes.iter();
+        all.rfind(|n| &source[n.bytes.clone()] == text).unwrap()
+    };
+    let ease = node("EASE(0.125, 0.875, uv.x)");
+    assert_eq!(ease.socket.unwrap().ty, "float");
+    assert_eq!(ease.parameters.as_deref().unwrap(), ["a", "b", "t"]);
+    assert_eq!(node("SQUARE(uv.y * 0.375)").socket.unwrap().ty, "float");
+    // The output, an input, and a value beside each macro.
+    assert!(connect(&source, "EASE(0.125, 0.875, uv.x)", "0.25").is_ok());
+    assert!(connect(&source, "a", "0.25").unwrap().contains("b, d, a)"));
+    assert!(act(&source, "0.125", GraphAction::InsertWire("sin"))
+        .unwrap()
+        .contains("EASE(sin(0.125), 0.875, uv.x)"));
+    assert!(act(
+        &source,
+        "EASE(0.125, 0.875, uv.x)",
+        GraphAction::InsertWire("sin")
+    )
+    .unwrap()
+    .contains("sin(EASE(0.125, 0.875, uv.x))"));
+    // SQUARE would calculate these twice, and TWICE would split a sum.
+    for sealed in ["uv.y", "0.375", "uv.y * 0.375", "0.625"] {
+        let n = node(sealed);
+        assert!(!n.expression_input && !n.socket.unwrap().input, "{sealed}");
+        for action in [GraphAction::InsertWire("sin"), GraphAction::Disconnect] {
+            let result = shader_graph_edit(&source, &n.id, action, None);
+            assert!(result.is_err(), "{sealed}");
+        }
+    }
+    // Their numbers still have controls.
+    let edit = GraphAction::Replace("0.5");
+    assert!(shader_graph_edit(&source, &node("0.625").id, edit, None).is_ok());
 }

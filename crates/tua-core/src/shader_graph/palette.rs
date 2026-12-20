@@ -1,6 +1,6 @@
 //! Palette nodes are expressions in the current document. A reusable subgraph
 //! is a top-level GLSL function, with its argument and return as the boundary.
-use super::{wires, GraphNode, ShaderGraph, ShaderPatch};
+use super::{expansion::Macros, wires, GraphNode, ShaderGraph, ShaderPatch};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Function {
@@ -83,9 +83,16 @@ fn function(signature: &str, name: &str) -> Function {
     }
 }
 
-/// Link each use of a number macro to its only definition.
-fn constants(nodes: &mut [GraphNode], source: &str, known: &BTreeMap<&str, &'static str>) {
-    if known.is_empty() {
+/// Link each use of a value macro to its only definition, and name the inputs
+/// of each function macro.
+fn link_macros(
+    nodes: &mut [GraphNode],
+    children: &[Vec<usize>],
+    source: &str,
+    macros: &Macros,
+    functions: &BTreeSet<&str>,
+) {
+    if macros.is_empty() {
         return;
     }
     let mut definitions = BTreeMap::new();
@@ -93,22 +100,57 @@ fn constants(nodes: &mut [GraphNode], source: &str, known: &BTreeMap<&str, &'sta
         let Some(define) = n.parent.filter(|&p| nodes[p].kind.starts_with("preproc_")) else {
             continue;
         };
-        if nodes[define].kind == "preproc_def" {
+        if matches!(nodes[define].kind, "preproc_def" | "preproc_function_def") {
             definitions
                 .entry(&source[n.bytes.clone()])
                 .and_modify(|only| *only = None)
                 .or_insert(Some(define));
         }
     }
+    definitions
+        .retain(|name, define| define.is_some() && macros.problem(name, functions).is_none());
+    let known = macros.values();
     for (name, define) in &definitions {
         if let Some(define) = *define {
-            nodes[define].number = known.get(name).copied();
+            nodes[define].macro_type = known.get(name).copied();
+            nodes[define].parameters = macros.parameters(name).map(<[_]>::to_vec);
         }
     }
-    for node in nodes {
-        let name = &source[node.bytes.clone()];
-        if node.kind == "identifier" && node.macro_invocation && known.contains_key(name) {
-            node.constant = definitions.get(name).copied().flatten();
+    for i in 0..nodes.len() {
+        if !nodes[i].macro_invocation {
+            continue;
+        }
+        let name = super::macros::name(&source[nodes[i].bytes.clone()]);
+        let Some(&define) = definitions.get(name) else {
+            continue;
+        };
+        if nodes[i].kind == "identifier" {
+            nodes[i].constant = define.filter(|_| known.contains_key(name));
+            continue;
+        }
+        let Some(parameters) = macros.parameters(name) else {
+            continue;
+        };
+        let &[_, list] = children[i].as_slice() else {
+            continue;
+        };
+        let given = children[list].clone();
+        if parameters.len() != given.len() {
+            continue;
+        }
+        nodes[i].parameters = Some(parameters.to_vec());
+        // An expression that the macro repeats, skips or takes apart cannot
+        // be connected.
+        for (port, argument) in given.into_iter().enumerate() {
+            if macros.connects(name, port) {
+                continue;
+            }
+            let range = nodes[argument].bytes.clone();
+            let inside = nodes.iter_mut().skip(argument);
+            for n in inside.take_while(|n| range.contains(&n.bytes.start)) {
+                n.sealed = true;
+                n.expression_input = false;
+            }
         }
     }
 }
@@ -158,9 +200,10 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
     }
     let safe = !graph.incomplete && !graph.truncated && readable;
     let code = super::directives::uncommented(source);
-    let macros = super::macros::constants(&code);
-    constants(nodes, source, &macros);
     super::ports::uniforms(nodes, &owners, source, &graph.stages, safe);
+    let functions = definitions.keys().copied().collect();
+    let macros = Macros::read(&code).with(shared(nodes));
+    link_macros(nodes, &children, source, &macros, &functions);
     for i in 0..nodes.len() {
         if nodes[i].function.is_some() {
             let outside = wires::outside(nodes, &owners, source, i);
@@ -206,7 +249,7 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
         source,
         &varying_types,
         &super::sockets::Macros {
-            types: macros,
+            all: &macros,
             locked: graph.lock.is_some(),
         },
         show,
@@ -271,6 +314,19 @@ pub(super) fn annotate(graph: &mut ShaderGraph, source: &str, readable: bool, sh
             nodes[i].operand = Some(input);
         }
     }
+}
+
+/// Uniforms that every stage declares once, with their types.
+fn shared(nodes: &[GraphNode]) -> BTreeMap<String, &'static str> {
+    let mut found = BTreeMap::new();
+    for uniform in nodes.iter().filter_map(|n| n.uniform.as_ref()) {
+        found
+            .entry(uniform.name.clone())
+            .and_modify(|ty| *ty = None)
+            .or_insert(super::sockets::ty(&uniform.ty));
+    }
+    let typed = |(name, ty): (_, Option<_>)| Some((name, ty?));
+    found.into_iter().filter_map(typed).collect()
 }
 
 fn simple_return(nodes: &[GraphNode], mut i: usize) -> bool {
@@ -617,7 +673,7 @@ mod tests {
         let again = edit(&next, "Texel(tex, uv)", action()).unwrap();
         assert_eq!(again.matches("vec4 tuaWave(").count(), 1);
         assert_eq!(again.matches("extern number time;").count(), 1);
-        for prefix in ["#define MODE wave\n", "float time;\n", "float tuaWave;\n"] {
+        for prefix in ["#define MODE wave;\n", "float time;\n", "float tuaWave;\n"] {
             assert!(edit(&format!("{prefix}{source}"), sample, action()).is_err());
         }
         assert!(edit(
@@ -695,7 +751,7 @@ mod tests {
         assert!(edit(src, "0.1", GraphAction::Insert("arbitrary()")).is_err());
         assert!(edit(src, "0.1", GraphAction::Extract("tuaBad()")).is_err());
         for s in [
-            "#define X y\nvoid f(){x = 0.1;}",
+            "#define X y;\nvoid f(){x = 0.1;}",
             "void f(){const float x = 0.1;}",
             "void f(){x = 0.1;",
         ] {

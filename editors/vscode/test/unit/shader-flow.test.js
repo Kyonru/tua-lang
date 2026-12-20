@@ -1468,13 +1468,40 @@ test("Controls lists number macros by name and keeps whole numbers whole", () =>
   for (const text of ["1.5", "08", "1e3", "", "9999999999", "a"]) assert.throws(() => checkedInt(text), /whole number/);
 });
 
-test("a number macro connects wherever its #define applies", () => {
+test("macros are one card each, with named inputs on every call", () => {
+  const at = line => ({ range: { start: { line } }, start: line * 10, end: line * 10 + 5 });
+  const type = { type: "float", input: true, owner: 8, block: 9, statement: 40, stage: "helper" };
+  const nodes = [
+    { id: "square", kind: "preproc_function_def", label: "#define SQUARE(v) ((v) * (v))", parameters: ["v"], ...at(0) },
+    { id: "square.name", kind: "identifier", label: "SQUARE", parent: 0, ...at(0) },
+    { id: "square.inputs", kind: "preproc_params", label: "(v)", parent: 0, ...at(0) },
+    { id: "square.body", kind: "preproc_arg", label: "((v) * (v))", parent: 0, ...at(0) },
+    { id: "middle", kind: "preproc_def", label: "#define MIDDLE vec2(0.5)", macroType: "vec2", ...at(1) },
+    { id: "middle.name", kind: "identifier", label: "MIDDLE", parent: 4, ...at(1) },
+    { id: "middle.body", kind: "preproc_arg", label: "vec2(0.5)", parent: 4, ...at(1) },
+    { id: "call", kind: "function_call", label: "SQUARE(0.5)", macroInvocation: true, parameters: ["v"], socket: type, ...at(4) },
+    { id: "call.name", kind: "identifier", label: "SQUARE", parent: 7, ...at(4) },
+    { id: "call.args", kind: "argument_list", label: "(0.5)", parent: 7, ...at(4) },
+    { id: "value", kind: "number_literal", label: "0.5", numeric: true, sealed: true, parent: 9, socket: { ...type, input: false }, ...at(4) },
+  ];
+  const cards = projectFlow({ nodes, layout: { positions: {}, collapsed: [] }, documentVersion: 1 }).nodes.map(node => node.data);
+  assert.deepEqual(cards.map(card => [card.title, card.category, card.family, card.output]), [
+    ["SQUARE", "Macro", "Macro · v", undefined],
+    ["MIDDLE", "Macro", "Macro · vec2(0.5)", "vec2"],
+    ["SQUARE", "Macro", undefined, undefined],
+  ]);
+  const [port] = cards[2].ports;
+  assert.deepEqual([port.label, port.inline], ["v", true]);
+  assert.match(port.reason, /SQUARE does not use v exactly once/);
+});
+
+test("a value macro connects wherever its #define applies", () => {
   const { endpoints, compatible } = require("../../src/shader-graph/webview/connections");
   const at = (start, end) => ({ start, end, range: { start: { line: 0 } } });
   const value = (id, stage, owner, start, extra) => ({ id, kind: "identifier", label: id, ...at(start, start + 2),
     socket: { type: "float", input: true, stage, owner, block: owner, statement: start }, ...extra });
   const nodes = [
-    { id: "pi", kind: "preproc_def", number: "float", ...at(50, 60) },
+    { id: "pi", kind: "preproc_def", macroType: "float", ...at(50, 60) },
     value("early", "helper", 9, 20),
     value("PI", "vertex", 10, 70, { constant: 0 }),
     value("same", "vertex", 10, 80),

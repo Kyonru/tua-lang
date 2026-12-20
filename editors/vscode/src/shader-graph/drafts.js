@@ -387,7 +387,7 @@ function sourceOutputs(node, catalog) {
   if (node?.results?.length > 1 || node?.results?.length && !node.socket) return node.results.map((port, i) => ({
     id: i ? "result" + i : "out", type: port.type, label: port.label,
   }));
-  const type = node?.socket?.type || node?.uniform?.type || node?.wire?.scalar || node?.number;
+  const type = node?.socket?.type || node?.uniform?.type || node?.wire?.scalar || node?.macroType;
   if (!type) return [];
   const ports = [{ id: "out", type: type === "number" ? "float" : type, ...(node.results?.length ? { label: node.results[0].label } : {}) }];
   const channels = { vec2: ["x", "y", "xy", "yx"], vec3: ["x", "y", "z", "r", "g", "b"], vec4: ["r", "g", "b", "a", "rgb"] };
