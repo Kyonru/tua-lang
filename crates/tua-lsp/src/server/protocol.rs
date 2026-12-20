@@ -1453,6 +1453,10 @@ pub(super) fn lsp_dialogue_preview_from_core(
                     "richReason": choice.reason.as_ref().and_then(|reason| lsp_dialogue_rich_runs(reason, &mut rich_budget)),
                     "visibleCondition": choice.visible.is_some(),
                     "enabledCondition": choice.enabled.is_some(),
+                    "visibleExpression": choice.visible_expression_span.and_then(|span| tua_core::dialogue_asset::preview::authored_text(source, span)),
+                    "enabledExpression": choice.enabled_expression_span.and_then(|span| tua_core::dialogue_asset::preview::authored_text(source, span)),
+                    "reasonAuthored": choice.reason.as_ref().and_then(|reason| tua_core::dialogue_asset::preview::authored_text(source, reason.span)),
+                    "fallback": line.fallback.as_ref().map(|target| &target.value),
                     "reason": choice.reason.as_ref().map(|reason| &reason.value),
                 })).collect::<Vec<_>>()
             })).collect::<Vec<_>>()

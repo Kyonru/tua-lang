@@ -9,7 +9,7 @@ const { BrowserSession, waitFor } = require("../../webview/cdp");
 
 async function verifyDialogueControlAuthoring(mainPath) {
   const sourcePath = path.join(path.dirname(mainPath), "control-authoring.tdialogue");
-  const source = '@dialogue 1\n@document graph.test\n@context "graph_context"\n@actions "graph_actions"\n[start]\n// @id graph.hello\n: Hello. (end)\n[unused]\n// @id graph.bye\n: Goodbye. (end)\n';
+  const source = '@dialogue 1\n@document graph.test\n@context "graph_context"\n@actions "graph_actions"\n[start]\n// @id graph.hello\n: Hello.\n// @id graph.go\n-> Continue [target:start]\n// @id graph.stay\n-> Stay [target:start]\n[unused]\n// @id graph.bye\n: Goodbye. (end)\n';
   fs.writeFileSync(sourcePath, source);
   fs.writeFileSync(path.join(path.dirname(mainPath), "graph_context.tua"), 'return Dialogue.context({ actions = require("graph_actions"), facts = Save.shape(Save.record({ ready = Save.boolean(false) })), locals = Save.shape(Save.record({ visits = Save.number(0) })) })\n');
   fs.writeFileSync(path.join(path.dirname(mainPath), "graph_actions.tua"), 'return Dialogue.actions({ purchase = { payload = Save.shape(Save.record({ item = Save.string("") })), effect = "presentation" } })\n');
@@ -58,7 +58,7 @@ async function verifyDialogueControlAuthoring(mainPath) {
       await set("#writing-control-label", label);
       await set("#writing-control-kind", kind);
     }
-    async function requestReview(result) {
+    async function requestReview(result, selector = "#writing-control-review") {
       // The initial project scan can replace a webview while its draft is
       // being validated. The draft survives; issue the review in the new view.
       let requestedContext;
@@ -72,8 +72,8 @@ async function verifyDialogueControlAuthoring(mainPath) {
             if (status || Date.now() - requestedAt < 500) return false;
           }
           const clicked = await evalView(`(() => {
-            const button = document.getElementById("writing-control-review");
-            if (button.disabled || button.closest("[hidden], [inert]")) return false;
+            const button = document.querySelector(${JSON.stringify(selector)});
+            if (!button || button.disabled || button.closest("[hidden], [inert]")) return false;
             button.click();
             return true;
           })()`);
@@ -87,9 +87,9 @@ async function verifyDialogueControlAuthoring(mainPath) {
         throw new Error(error.message + ": " + await evalView('document.getElementById("graph-edit-status").textContent'));
       });
     }
-    async function reviewControl(expected) {
-      await requestReview('!document.getElementById("graph-proposal").hidden');
-      assert.match(await evalView('document.getElementById("graph-after").textContent'), expected);
+    async function reviewControl(expected, selector, proposal = expected) {
+      await requestReview('!document.getElementById("graph-proposal").hidden', selector);
+      assert.match(await evalView('document.getElementById("graph-after").textContent'), proposal);
       await click("#graph-apply");
       await waitFor(() => expected.test(document.getText()), "control source applied");
       await openTools();
@@ -121,25 +121,83 @@ async function verifyDialogueControlAuthoring(mainPath) {
     await set("#writing-control-payload", '{"item":"pearl"}');
     await set("#writing-control-no", "unused");
     await reviewControl(/@action purchase \[id:graph\.test\.buy\.action\] \[success:gate\] \[failure:unused\] \{"item":"pearl"\}/);
-    if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
-      fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });
-      const all = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const page = await BrowserSession.connect(all.find(target => target.type === "page").webSocketDebuggerUrl);
-      try {
-        const shot = await page.send("Page.captureScreenshot", { format: "png" });
-        fs.writeFileSync(path.join(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, "dialogue-control-authoring.png"), Buffer.from(shot.data, "base64"));
-      } finally { page.dispose(); }
+    async function captureScreenshot(name) {
+      if (process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS) {
+        fs.mkdirSync(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, { recursive: true });
+        const all = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+        const page = await BrowserSession.connect(all.find(target => target.type === "page").webSocketDebuggerUrl);
+        try {
+          const shot = await page.send("Page.captureScreenshot", { format: "png" });
+          fs.writeFileSync(path.join(process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS, name), Buffer.from(shot.data, "base64"));
+        } finally { page.dispose(); }
+      }
     }
+    await captureScreenshot("dialogue-control-authoring.png");
     await newControl("dialogue", "ending");
     await set("#writing-control-text", "The end.");
     await reviewControl(/\[ending\][\s\S]*The end\. \(end\)/);
     await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
     for (let index = 0; index < 6; index++) await vscode.commands.executeCommand("undo");
     await waitFor(() => document.getText() === beforeControl, "undo control section edits");
+    await openTools();
+    await set("#section-picker", "0");
+    await click('[data-graph-tab="write"]');
+    const row = '.writing-choice[data-choice-id="graph.go"]';
+    const review = row + " .writing-choice-actions .writing-save";
+    const visible = row + ' input[aria-label="Visible when"]';
+    const enabled = row + ' input[aria-label="Enabled when"]';
+    const reason = row + ' textarea[aria-label="Disabled explanation"]';
+    const fallback = row + ' select[aria-label="Fallback destination"]';
+    async function openRules() {
+      await evalView(`(() => {
+        const row = document.querySelector(${JSON.stringify(row)});
+        if (row.querySelector(".writing-choice-editor").hidden) row.querySelector(".writing-route").click();
+        row.querySelector(".writing-choice-rules").open = true;
+      })()`);
+    }
+    await openRules();
+    const builder = row + " .writing-choice-rule-fields > div:first-child .writing-condition-builder";
+    await click(builder + " summary");
+    const field = builder + " label:first-child select";
+    await wait(`document.querySelector(${JSON.stringify(field)}).options.length > 1`, "typed field picker");
+    await set(field, "context.ready");
+    await click(builder + " button");
+    assert.equal(await evalView(`document.querySelector(${JSON.stringify(visible)}).value`), "context.ready == true");
+    await set(enabled, "context.missing");
+    await set(reason, "Visit again later.");
+    await set(fallback, "unused");
+    await requestReview('document.getElementById("graph-edit-status").textContent.includes("missing") && document.getElementById("graph-proposal").hidden', review);
+    assert.equal(document.getText(), beforeControl);
+    await set(enabled, "locals.visits >= 2");
+    await set(fallback, "");
+    await requestReview('document.getElementById("graph-edit-status").textContent.includes("@fallback") && document.getElementById("graph-proposal").hidden', review);
+    assert.equal(document.getText(), beforeControl);
+    await set(fallback, "unused");
+    await reviewControl(/@visible context.ready == true[\s\S]*@enabled locals.visits >= 2[\s\S]*@reason Visit again later\.[\s\S]*@fallback unused/, review);
+    const reasonId = document.getText().match(/\/\/ @id ([^\r\n]+)\r?\n@reason Visit again later\./)[1];
+    await openRules();
+    assert.equal(await evalView(`document.querySelector(${JSON.stringify(fallback)}).value`), "unused");
+    assert.equal(await evalView(`document.querySelector(${JSON.stringify(enabled)}).value`), "locals.visits >= 2");
+    await captureScreenshot("dialogue-choice-rules.png");
+    await set(reason, "Come back tomorrow.");
+    await set(fallback, "start");
+    await reviewControl(/@reason Come back tomorrow\.[\s\S]*@fallback start/, review, /Come back tomorrow\.[\s\S]*start/);
+    assert(document.getText().includes("// @id " + reasonId + "\n@reason Come back tomorrow."));
+    await openRules();
+    await set(visible, "");
+    await set(enabled, "");
+    await set(reason, "");
+    await set(fallback, "");
+    await requestReview('!document.getElementById("graph-proposal").hidden', review);
+    await click("#graph-apply");
+    await waitFor(() => document.getText() === beforeControl, "clear choice rules and group fallback");
+    await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    for (let index = 0; index < 3; index++) await vscode.commands.executeCommand("undo");
+    await waitFor(() => document.getText() === beforeControl, "undo all choice rule edits");
   } finally {
     webview.browser.dispose();
   }
-  console.log("REAL_SERVER_DIALOGUE_CONTROL_AUTHORING creation, typed validation, editing and undo passed");
+  console.log("REAL_SERVER_DIALOGUE_CONTROL_AUTHORING creation, typed choice rules, validation, editing and undo passed");
 }
 
 module.exports = { verifyDialogueControlAuthoring };

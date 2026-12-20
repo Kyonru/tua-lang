@@ -205,7 +205,7 @@ facts, with no project code execution. Requests support LSP cancellation.
 `addControlSection`, `editControlSection`,
 `renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
 `moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`,
-`addConnectedChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
+`addConnectedChoice`, `editChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
 `removeRoute`. Section operations identify sections by their authored labels,
 line operations use text IDs, and route operations use zero-based indices
 in `preview.routes`. `addLine` accepts `section`, a `before` text ID,
@@ -224,6 +224,15 @@ are returned in one validated proposal. `duplicateChoice` accepts a choice
 route index `route` and copies its authored conditions with fresh text and
 reason identities. `moveChoice` accepts `route` and `before`, the ID of
 another choice in the same utterance (null to move to the end).
+`editChoice` identifies a choice by `section` and stable text `id`. Supply
+authored `text`, `target`, and nullable `visible`, `enabled`, `reason` and
+`fallback` fields. Null removes the corresponding directive. Fallback is
+owned by the utterance and shared by all its choices. Adding conditions and
+their fallback is one transaction. A new reason receives a reserved text ID,
+while a revised reason keeps its ID. The proposed source is checked against
+the resolved context types before the editor can apply it. Choice preview
+objects expose `visibleExpression`, `enabledExpression`, `reasonAuthored` and
+`fallback` for visual editing, alongside the original presentation fields.
 `addControlSection` takes a new `label` and a `step` object. `editControlSection`
 identifies an existing standalone flow `section` and supplies the replacement
 `step`. The accepted step variants are:
@@ -245,7 +254,7 @@ identities. The preview's `authoringSpeakers` lists resolved speaker candidates.
 project identities. The editor rechecks the proposal before applying it.
 
 `tua/dialogueFormatDraft` accepts `textDocument.uri`, `documentVersion`, an
-authored single-line draft `text`, optional `field` (`line` or `choice`,
+authored single-line draft `text`, optional `field` (`line`, `choice` or `reason`,
 defaulting to `line`), zero-based UTF-16 selection offsets
 `start` and `end`, and a `format` of `emphasis`, `thought`, `underline`,
 `strike`, `highlight` or `whisper`. The source must declare `@text rich`.

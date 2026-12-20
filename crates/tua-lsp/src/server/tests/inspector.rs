@@ -606,6 +606,82 @@ fn dialogue_control_proposals_check_context_and_action_payload_without_mutating_
 }
 
 #[test]
+fn dialogue_choice_rule_proposals_validate_types_and_expose_authored_expressions() {
+    let project = TempProject::new("dialogue-choice-rules");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/context.tua", "return Dialogue.context({ facts = Save.shape(Save.record({ ready = Save.boolean(false), coins = Save.number(0) })), locals = Save.shape(Save.record({ visits = Save.number(0) })) })\n");
+    let source = "@dialogue 1\n@document story\n@context \"context\"\n[start]\n// @id prompt\n: Choose\n// @id first\n-> Go [target:done]\n[done]\n// @id farewell\n: Bye (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, visible: &str, enabled: &str, fallback: Option<&str>| {
+        json!({
+            "jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+                "textDocument":{"uri":uri},"documentVersion":1,
+                "edit":{"kind":"editChoice","section":"start","id":"first","text":"Go","target":"done",
+                        "visible":visible,"enabled":enabled,"reason":"Get more coins","fallback":fallback}
+            }
+        })
+    };
+    server.send(request(
+        2,
+        "context.ready and (locals.visits >= 2)",
+        "context.coins >= 10",
+        Some("done"),
+    ));
+    let response = response_with_id(server.output(), 2);
+    let proposal = response["result"]["proposedText"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{response}"))
+        .to_owned();
+    assert!(proposal.contains("@fallback done"));
+    server.send(request(
+        3,
+        "context.missing",
+        "context.coins >= 10",
+        Some("done"),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        4,
+        "context.ready",
+        "context.coins == true",
+        Some("done"),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 4)["error"]["code"],
+        -32602
+    );
+    server.send(request(5, "context.ready", "context.coins >= 10", None));
+    assert_eq!(
+        response_with_id(server.output(), 5)["error"]["code"],
+        -32602
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+    server.send(did_change(&uri, &proposal, 2));
+    server.send(json!({"jsonrpc":"2.0","id":6,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let preview = &response_with_id(server.output(), 6)["result"]["preview"];
+    let choice = &preview["sections"][0]["lines"][0]["choices"][0];
+    assert_eq!(
+        choice["visibleExpression"],
+        "context.ready and (locals.visits >= 2)"
+    );
+    assert_eq!(choice["enabledExpression"], "context.coins >= 10");
+    assert_eq!(choice["reasonAuthored"], "Get more coins");
+    assert_eq!(choice["fallback"], "done");
+}
+
+#[test]
 fn dialogue_visual_writing_resolves_unused_imported_characters() {
     let project = TempProject::new("dialogue-visual-writing");
     project.write("tua.toml", "source = 'src'\n");
@@ -689,6 +765,13 @@ fn dialogue_format_draft_checks_overlay_version_and_uses_utf16_selection() {
     let preview = &response_with_id(server.output(), 5)["result"]["preview"];
     assert_eq!(preview["richText"], true);
     assert_eq!(preview["sections"][0]["lines"][0]["authored"], "Welcome.");
+    let mut reason = request(6, 1, 3, 7);
+    reason["params"]["field"] = json!("reason");
+    server.send(reason);
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"],
+        json!({"documentVersion":1,"start":3,"end":7,"text":"[em]café[/em]"})
+    );
     assert_eq!(
         std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
         source

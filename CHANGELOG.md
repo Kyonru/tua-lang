@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Edit choice visibility, availability, localized disabled explanations and
+  shared fallback routes in Write, with a typed condition builder and checked
+  source proposals.
+
 - Create and edit terminal, wait, conditional branch and host-action sections
   directly in the dialogue writer, with typed source proposal validation.
 

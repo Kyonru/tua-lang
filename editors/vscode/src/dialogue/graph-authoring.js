@@ -218,6 +218,12 @@ const AUTHORING_STYLES = `
 .writing-choice-meta { margin: 0; font-size: 11px; color: var(--dialogue-muted); }
 .writing-choice-editor, .writing-choice-new-section { display: grid; min-width: 0; gap: 8px; padding: 10px; background: var(--dialogue-paper); border-radius: 4px; }
 .writing-choice-new-section { padding: 0; }
+.writing-choice-rules { border-top: 1px solid var(--dialogue-rule); padding-top: 8px; }
+.writing-choice-rules > summary, .writing-condition-builder > summary { cursor: pointer; font-size: 12px; color: var(--vscode-foreground); }
+.writing-choice-rule-fields, .writing-condition-builder-fields { display: grid; min-width: 0; gap: 8px; margin-top: 8px; }
+.writing-condition-builder-fields { padding: 8px; background: var(--dialogue-bg); border: 1px solid var(--dialogue-rule); border-radius: 4px; }
+.writing-condition-builder-fields button { justify-self: end; }
+.writing-choice-rules input { font-family: var(--vscode-editor-font-family); }
 .writing-control-fields, .writing-control-editor { display: grid; gap: 8px; min-width: 0; }
 .writing-control-editor { border: 1px solid var(--dialogue-rule); }
 #writing-control-error:empty, #writing-control-availability:empty { display: none; }
@@ -491,12 +497,103 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     button.append(message, destination);
     return button;
   }
+  function labeledControl(label, control) {
+    const element = document.createElement("label");
+    element.textContent = label;
+    element.append(control);
+    return element;
+  }
+  function conditionEditor(label, input, onChange) {
+    const field = document.createElement("select");
+    const comparison = document.createElement("select");
+    const value = document.createElement("input");
+    const booleanValue = document.createElement("select");
+    const combine = document.createElement("select");
+    const builder = document.createElement("details");
+    builder.className = "writing-condition-builder";
+    const heading = document.createElement("summary");
+    heading.textContent = "Build condition";
+    const fields = document.createElement("div");
+    fields.className = "writing-condition-builder-fields";
+    const contextFields = contracts.contextFields || [];
+    builder.addEventListener("toggle", () => {
+      if (!builder.open || field.options.length) return;
+      setOptions(field, [{ value: "", label: "Choose a field…" }, ...contextFields.map(item => ({
+        value: item.path, label: item.path + " · " + item.type + (item.optional ? " (optional)" : ""),
+      }))]);
+      field.onchange();
+    });
+    setOptions(booleanValue, [{ value: "true", label: "True" }, { value: "false", label: "False" }]);
+    setOptions(combine, [{ value: "", label: "Replace expression" }, { value: "and", label: "Combine with AND" }, { value: "or", label: "Combine with OR" }]);
+    const valueLabel = labeledControl("Value", value);
+    const booleanLabel = labeledControl("Value", booleanValue);
+    const apply = writingButton("Use condition", "Use " + label.toLowerCase() + " comparison", () => {
+      const current = contextFields.find(item => item.path === field.value);
+      const operator = comparison.value;
+      if (!current) return;
+      let literal;
+      if (operator === "missing" || operator === "present") literal = "nil";
+      else if (current.type === "boolean") literal = booleanValue.value;
+      else if (current.type === "number") literal = String(Number(value.value));
+      else literal = JSON.stringify(value.value);
+      const comparisonOperator = operator === "missing" ? "==" : operator === "present" ? "!=" : operator;
+      const expression = field.value + " " + comparisonOperator + " " + literal;
+      input.value = combine.value && input.value.trim() ? "(" + input.value.trim() + ") " + combine.value + " (" + expression + ")" : expression;
+      onChange();
+      builder.open = false;
+      input.focus();
+    }, true);
+    function updateBuilder() {
+      const current = contextFields.find(item => item.path === field.value);
+      const missing = ["missing", "present"].includes(comparison.value);
+      const boolean = current?.type === "boolean";
+      valueLabel.hidden = !current || missing || boolean;
+      booleanLabel.hidden = !current || missing || !boolean;
+      value.type = current?.type === "number" ? "number" : "text";
+      value.step = "any";
+      apply.disabled = !current || (!missing && current.type === "number" && (!value.value.trim() || !Number.isFinite(Number(value.value))));
+    }
+    field.onchange = () => {
+      const current = contextFields.find(item => item.path === field.value);
+      const operators = [
+        { value: "==", label: "Equals" }, { value: "!=", label: "Does not equal" },
+        ...(current?.type === "number" ? [
+          { value: ">", label: "Greater than" }, { value: ">=", label: "At least" },
+          { value: "<", label: "Less than" }, { value: "<=", label: "At most" },
+        ] : []),
+        ...(current?.optional ? [{ value: "missing", label: "Is missing" }, { value: "present", label: "Is present" }] : []),
+      ];
+      setOptions(comparison, operators);
+      value.value = "";
+      updateBuilder();
+    };
+    comparison.onchange = updateBuilder;
+    value.oninput = updateBuilder;
+    field.onchange();
+    input.placeholder = "Always";
+    input.maxLength = 8192;
+    input.setAttribute("aria-label", label);
+    input.oninput = onChange;
+    fields.append(labeledControl("Context field", field), labeledControl("Comparison", comparison),
+      valueLabel, booleanLabel, labeledControl("Apply to expression", combine), apply);
+    builder.append(heading, fields);
+    builder.hidden = !contextFields.length;
+    const wrapper = document.createElement("div");
+    wrapper.className = "writing-control-fields";
+    wrapper.append(labeledControl(label, input), builder);
+    return wrapper;
+  }
+  function choiceRuleValues(route) {
+    return { visible: route.visible || "", enabled: route.enabled || "", reason: route.reason || "", fallback: route.fallback || "" };
+  }
   function renderChoice(route, siblings) {
     const index = siblings.indexOf(route);
     const key = "choice:" + route.id;
     const original = route.text ?? route.label;
+    const originalRules = choiceRuleValues(route);
+    const sameRules = values => Object.keys(originalRules).every(name => values?.[name] === originalRules[name]);
     let draft = drafts.get(key);
-    if (draft?.text === original && draft.target === route.target) {
+    if (draft?.text === original && draft.target === route.target && (!draft.rules || sameRules(draft.rules))) {
       drafts.delete(key);
       saveDrafts();
       draft = undefined;
@@ -520,6 +617,51 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     destinationLabel.textContent = "Destination";
     destinationLabel.append(destination);
     editor.append(text, destinationLabel);
+    const rules = document.createElement("details");
+    rules.className = "writing-choice-rules";
+    const rulesHeading = document.createElement("summary");
+    rulesHeading.textContent = "Conditions and fallback";
+    rules.open = !!(route.conditional || route.hasReason || (draft?.rules && !sameRules(draft.rules)));
+    const ruleFields = document.createElement("div");
+    ruleFields.className = "writing-choice-rule-fields";
+    const visible = document.createElement("input");
+    const enabled = document.createElement("input");
+    const reason = document.createElement("textarea");
+    reason.rows = 2;
+    reason.dataset.fieldKind = "reason";
+    reason.setAttribute("aria-label", "Disabled explanation");
+    reason.placeholder = "Optional explanation";
+    const fallback = document.createElement("select");
+    fallback.setAttribute("aria-label", "Fallback destination");
+    const fallbackHint = document.createElement("small");
+    fallbackHint.className = "writing-choice-meta";
+    fallbackHint.textContent = "Shared by all choices. Used when no visible, enabled reply remains.";
+    const controls = { visible, enabled, reason, fallback };
+    function restoreRules(values) {
+      for (const name of ["visible", "enabled", "reason"]) controls[name].value = values[name];
+      const options = [{ value: "", label: "No fallback" }, ...destinationOptions()];
+      if (values.fallback && !options.some(option => option.value === values.fallback)) {
+        options.push({ value: values.fallback, label: values.fallback + " (unresolved)" });
+      }
+      setOptions(fallback, options);
+      fallback.value = values.fallback;
+    }
+    const ruleValues = () => Object.fromEntries(Object.entries(controls).map(([name, control]) => [name, control.value]));
+    restoreRules(draft?.rules || originalRules);
+    if (contracts.hasContext) {
+      ruleFields.append(conditionEditor("Visible when", visible, update),
+        conditionEditor("Enabled when", enabled, update), labeledControl("Disabled explanation", reason),
+        labeledControl("Fallback destination", fallback), fallbackHint);
+    } else {
+      const hint = document.createElement("p");
+      hint.className = "meta";
+      hint.textContent = "Add a typed context in Dialogue Setup or source to use conditions and fallback.";
+      ruleFields.append(hint);
+    }
+    reason.oninput = update;
+    fallback.onchange = update;
+    rules.append(rulesHeading, ruleFields);
+    editor.append(rules);
     const summary = routeButton(route, () => {
       editor.hidden = !editor.hidden;
       summary.setAttribute("aria-expanded", String(!editor.hidden));
@@ -529,7 +671,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     });
     summary.setAttribute("aria-controls", editor.id);
     summary.setAttribute("aria-expanded", String(!editor.hidden));
-    const changed = () => text.value !== original || destination.value !== route.target;
+    const changed = () => text.value !== original || destination.value !== route.target || !sameRules(ruleValues());
     function refreshSummary() {
       summary.querySelector(".writing-route-label").textContent = editor.hidden
         ? (changed() ? text.value : route.label)
@@ -538,14 +680,22 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     const actions = document.createElement("div");
     actions.className = "writing-choice-actions";
-    const review = writingButton("Review edit", "Review choice " + (index + 1) + " edit", () => proposeEdit({
-      kind: "editRoute", route: route.index, text: text.value, target: destination.value,
-    }), !changed());
+    const review = writingButton("Review edit", "Review choice " + (index + 1) + " edit", () => {
+      const values = ruleValues();
+      const common = { text: text.value, target: destination.value };
+      if (sameRules(values)) {
+        proposeEdit({ kind: "editRoute", route: route.index, ...common });
+      } else {
+        const rules = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.trim() || null]));
+        proposeEdit({ kind: "editChoice", section: section().label, id: route.id, ...common, ...rules });
+      }
+    }, !changed());
     review.className = "writing-save";
     const reset = writingButton("Reset", "Reset choice draft", () => {
       draft = undefined;
       text.value = original;
       destination.value = route.target;
+      restoreRules(originalRules);
       row.querySelector(".writing-conflict")?.remove();
       update();
     }, !changed());
@@ -558,7 +708,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       duplicate,
       writingButton("Remove…", "Remove choice " + (index + 1), () => proposeEdit({ kind: "removeRoute", route: route.index })));
     function update() {
-      if (changed()) drafts.set(key, { text: text.value, target: destination.value, original: draft?.original ?? original, originalTarget: draft?.originalTarget ?? route.target });
+      if (changed()) drafts.set(key, {
+        text: text.value, target: destination.value, rules: ruleValues(),
+        original: draft?.original ?? original, originalTarget: draft?.originalTarget ?? route.target,
+        originalRules: draft?.originalRules ?? originalRules,
+      });
       else drafts.delete(key);
       saveDrafts();
       review.disabled = !changed();
@@ -578,7 +732,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       meta.textContent = [route.conditional ? "Conditional" : "", route.hasReason ? "Disabled reason" : ""].filter(Boolean).join(" · ");
       row.append(meta);
     }
-    if (draft && (draft.original !== original || draft.originalTarget !== route.target)) {
+    if (draft && (draft.original !== original || draft.originalTarget !== route.target ||
+        (draft.originalRules && !sameRules(draft.originalRules)))) {
       const conflict = document.createElement("small");
       conflict.className = "writing-conflict";
       conflict.textContent = "Source changed while editing. Review the draft or reset it.";
@@ -1118,6 +1273,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
           saveDrafts();
           choiceComposerSection = undefined;
           if (section()?.label === edit.section) renderChoiceComposer();
+        }
+      }
+      if (edit?.kind === "editChoice") {
+        const key = "choice:" + edit.id;
+        const draft = drafts.get(key);
+        if (draft?.text === edit.text && draft.target === edit.target &&
+            draft.rules && Object.entries(draft.rules).every(([name, value]) => (value.trim() || null) === edit[name])) {
+          drafts.delete(key);
+          saveDrafts();
         }
       }
       if (edit?.kind === "removeRoute") {

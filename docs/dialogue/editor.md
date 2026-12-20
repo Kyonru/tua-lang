@@ -523,6 +523,32 @@ the choice text. A destination is an authored section label or a compatible
 external entry. Local section cards support dragging, and the destination
 picker includes compatible cross-file entries.
 
+### Control when choices appear or are enabled
+
+Expand a choice in **Write**, then open **Conditions and fallback**. These
+controls are available when the dialogue imports a typed context.
+
+| Field | Behavior |
+| --- | --- |
+| **Visible when** | Hide the choice when the expression is false. |
+| **Enabled when** | Keep the choice visible but unavailable when the expression is false. |
+| **Disabled explanation** | Optional localized message shown for a disabled choice. |
+| **Fallback destination** | Shared destination for the choice group when no visible, enabled choice remains. |
+
+Leave a condition empty to make it always true. Use **Build condition** to
+select a typed context or local field, compare it with a compatible value,
+and combine the comparison with the existing expression using AND or OR.
+You can also enter the [condition syntax](conditions.md#conditions-branches-and-available-choices)
+directly. The builder offers numeric comparisons for numbers and missing-value
+checks for optional fields.
+
+Every conditional choice group needs a fallback. Set it while editing the
+first condition, or change the shared destination later. To remove it, first
+clear the group's remaining conditions. Adding a disabled explanation generates
+a stable text ID for localization. Editing an existing explanation retains its
+ID, and rich-text documents support formatting the explanation with the writing
+toolbar. Review the proposed source edit before applying the rules.
+
 ### Create and edit flow steps
 
 In **Write**, choose **+ Section** and select a section type. **Dialogue (ending)**

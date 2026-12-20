@@ -357,6 +357,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     const choice = preview.sections[route.section]?.lines?.[route.line]?.choices?.[route.choice];
     return [{ index, section: route.section, line: route.line, target: route.target, kind: route.kind, text: choice?.authored ?? choice?.text,
       id: choice?.id, conditional: choice?.visibleCondition || choice?.enabledCondition, hasReason: !!choice?.reasonId,
+      visible: choice?.visibleExpression, enabled: choice?.enabledExpression, reason: choice?.reasonAuthored, fallback: choice?.fallback,
       label: choice ? authoredText(choice) : ROUTE_LABELS[route.kind] || route.kind }];
   });
   const externalRoutes = preview.routes.filter(route => route.target.includes("#"));

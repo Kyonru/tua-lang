@@ -83,6 +83,16 @@ pub enum GraphEdit {
         #[serde(rename = "sectionText")]
         section_text: String,
     },
+    EditChoice {
+        section: String,
+        id: String,
+        target: String,
+        text: String,
+        visible: Option<String>,
+        enabled: Option<String>,
+        reason: Option<String>,
+        fallback: Option<String>,
+    },
     DuplicateChoice {
         route: usize,
     },
@@ -950,6 +960,139 @@ pub fn propose(
                 patches.push(section);
             }
         }
+        GraphEdit::EditChoice {
+            section,
+            id,
+            target,
+            text,
+            visible,
+            enabled,
+            reason,
+            fallback,
+        } => {
+            let node = find_section(document, &section)?;
+            let (line, choice) = node
+                .lines
+                .iter()
+                .find_map(|line| {
+                    line.choices
+                        .iter()
+                        .find(|choice| choice.text.id.value == id)
+                        .map(|choice| (line, choice))
+                })
+                .ok_or("Choice identity no longer exists")?;
+            validate_text(&text)?;
+            if !super::valid_target(&target) {
+                return Err("Choose a valid choice destination".into());
+            }
+            if choice.target.value != target {
+                patches.push(replace(source, choice.target.span, target)?);
+            }
+            if super::preview::authored_text(source, choice.text.span) != Some(text.as_str()) {
+                patches.push(replace(source, choice.text.span, text)?);
+            }
+            let (visible, enabled, reason, fallback) = (
+                visible.as_deref(),
+                enabled.as_deref(),
+                reason.as_deref(),
+                fallback.as_deref(),
+            );
+            if document.context.is_none()
+                && [visible, enabled, reason, fallback]
+                    .iter()
+                    .any(|v| v.is_some())
+            {
+                return Err(
+                    "Choice conditions, reasons and fallback require an @context definition".into(),
+                );
+            }
+            let raw = &source[line_range(source, choice.text.span.start.line)?];
+            let indent = &raw[..raw.len() - raw.trim_start().len()];
+            let mut additions = String::new();
+            for (directive, existing, value) in [
+                ("@visible", choice.visible_expression_span, visible),
+                ("@enabled", choice.enabled_expression_span, enabled),
+            ] {
+                match (existing, value) {
+                    (Some(span), Some(value)) => {
+                        validate_text(value)?;
+                        if super::preview::authored_text(source, span) != Some(value) {
+                            patches.push(replace(source, span, value.to_owned())?);
+                        }
+                    }
+                    (Some(span), None) => patches.push(remove_line(source, span.start.line)?),
+                    (None, Some(value)) => {
+                        validate_text(value)?;
+                        additions.push_str(&format!("{indent}{directive} {value}{newline}"));
+                    }
+                    (None, None) => {}
+                }
+            }
+            match (&choice.reason, reason) {
+                (Some(existing), Some(text)) => {
+                    validate_text(text)?;
+                    if super::preview::authored_text(source, existing.span) != Some(text) {
+                        patches.push(replace(source, existing.span, text.to_owned())?);
+                    }
+                }
+                (Some(existing), None) => {
+                    patches.push(remove_line(source, existing.id.span.start.line)?);
+                    patches.push(remove_line(source, existing.span.start.line)?);
+                }
+                (None, Some(text)) => {
+                    validate_text(text)?;
+                    let id = fresh_text_id(path, document, &node.label.value, "reason", reserved)
+                        .ok_or("Cannot allocate disabled reason identity")?;
+                    additions.push_str(&format!(
+                        "{indent}// @id {id}{newline}{indent}@reason {text}{newline}"
+                    ));
+                }
+                (None, None) => {}
+            }
+            let last_row = *choice_lines(choice)
+                .last()
+                .ok_or("Choice has no source rows")?;
+            let at = line_range(source, last_row)?.end;
+
+            match (&line.fallback, fallback) {
+                (Some(existing), Some(target)) if existing.value != target => {
+                    patches.push(replace(source, existing.span, target.to_owned())?);
+                }
+                (Some(existing), None) => {
+                    patches.push(remove_line(source, existing.span.start.line)?)
+                }
+                (None, Some(target)) => {
+                    let last = line.choices.last().ok_or("Fallback requires a choice")?;
+                    let fallback_at = line_range(
+                        source,
+                        *choice_lines(last)
+                            .last()
+                            .ok_or("Choice has no source rows")?,
+                    )?
+                    .end;
+                    let fallback_text = format!("{indent}@fallback {target}{newline}");
+                    if fallback_at == at {
+                        additions.push_str(&fallback_text);
+                    } else {
+                        patches.push(insert_choice_content(
+                            source,
+                            fallback_at,
+                            &fallback_text,
+                            newline,
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            if let Some(target) = fallback {
+                if !super::valid_target(target) {
+                    return Err("Choose a valid fallback destination".into());
+                }
+            }
+            if !additions.is_empty() {
+                patches.push(insert_choice_content(source, at, &additions, newline));
+            }
+        }
         GraphEdit::DuplicateChoice { route } => {
             let edge = preview.routes.get(route).ok_or("Route no longer exists")?;
             let DialogueRouteKind::Choice { line, choice } = edge.kind else {
@@ -1465,6 +1608,75 @@ mod tests {
             &BTreeSet::new()
         )
         .is_err());
+    }
+
+    #[test]
+    fn choice_rule_edits_preserve_ids_comments_and_fallback_ownership() {
+        let source = "@dialogue 1\r\n@document harbor\r\n@context \"context\"\r\n[start]\r\n// @id hello\r\n: Choose\r\n// @id first\r\n-> Go [target:dock]\r\n// Keep this comment\r\n// @id second\r\n-> Stay [target:start]\r\n[dock]\r\n// @id bye\r\n: Bye (end)\r\n";
+        let operation = |visible: Option<&str>,
+                         enabled: Option<&str>,
+                         reason: Option<&str>,
+                         fallback: Option<&str>| GraphEdit::EditChoice {
+            section: "start".into(),
+            id: "first".into(),
+            target: "dock".into(),
+            text: "Go".into(),
+            visible: visible.map(str::to_owned),
+            enabled: enabled.map(str::to_owned),
+            reason: reason.map(str::to_owned),
+            fallback: fallback.map(str::to_owned),
+        };
+        let created = edit(
+            source,
+            operation(
+                Some("context.open and (locals.visits >= 2)"),
+                Some("context.name == \"🦆\""),
+                Some("Try later"),
+                Some("dock"),
+            ),
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &created).unwrap();
+        let line = &parsed.sections[0].lines[0];
+        let choice = &line.choices[0];
+        assert_eq!(choice.text.id.value, "first");
+        let reason_id = choice.reason.as_ref().unwrap().id.value.clone();
+        assert_eq!(
+            super::super::preview::authored_text(&created, choice.visible_expression_span.unwrap()),
+            Some("context.open and (locals.visits >= 2)")
+        );
+        assert_eq!(
+            super::super::preview::authored_text(&created, choice.enabled_expression_span.unwrap()),
+            Some("context.name == \"🦆\"")
+        );
+        assert_eq!(line.fallback.as_ref().unwrap().value, "dock");
+        assert!(created.contains("// Keep this comment\r\n// @id second"));
+        let revised = edit(
+            &created,
+            operation(
+                None,
+                Some("context.open"),
+                Some("Please return"),
+                Some("start"),
+            ),
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &revised).unwrap();
+        let line = &parsed.sections[0].lines[0];
+        assert_eq!(line.choices[0].reason.as_ref().unwrap().id.value, reason_id);
+        assert_eq!(
+            line.choices[0].reason.as_ref().unwrap().value,
+            "Please return"
+        );
+        assert!(line.choices[0].visible.is_none());
+        assert_eq!(line.fallback.as_ref().unwrap().value, "start");
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &revised,
+            operation(None, Some("context.open"), None, None),
+            &BTreeSet::new()
+        )
+        .is_err());
+        let cleared = edit(&revised, operation(None, None, None, None));
+        assert_eq!(cleared, source);
     }
 
     #[test]

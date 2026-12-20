@@ -67,7 +67,9 @@ pub struct DialogueSpeaker {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogueChoice {
     pub visible: Option<Condition>,
+    pub visible_expression_span: Option<SourceSpan>,
     pub enabled: Option<Condition>,
+    pub enabled_expression_span: Option<SourceSpan>,
     pub reason: Option<DialogueText>,
     pub text: DialogueText,
     pub target: DialogueName,
@@ -1003,7 +1005,9 @@ impl Parser<'_> {
             text,
             target,
             visible: None,
+            visible_expression_span: None,
             enabled: None,
+            enabled_expression_span: None,
             reason: None,
         });
     }

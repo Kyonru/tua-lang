@@ -103,7 +103,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     try {
       const result = await client.sendRequest("tua/dialogueFormatDraft", {
         textDocument: { uri: current.uri.toString() }, documentVersion: version,
-        text: message.text, start: message.start, end: message.end, format: message.format, field: message.field === "choice" ? "choice" : "line",
+        text: message.text, start: message.start, end: message.end, format: message.format, field: ["choice", "reason"].includes(message.field) ? message.field : "line",
       });
       if (!isCurrent()) return;
       if (result?.documentVersion !== version || !Number.isSafeInteger(result.start) ||

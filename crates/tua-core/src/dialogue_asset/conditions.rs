@@ -308,15 +308,16 @@ impl Parser<'_> {
             .and_then(|s| s.lines.last_mut())
             .and_then(|l| l.choices.last_mut());
         if let Some(choice) = choice {
-            let slot = if directive == "@visible" {
-                &mut choice.visible
+            let (slot, expression_span) = if directive == "@visible" {
+                (&mut choice.visible, &mut choice.visible_expression_span)
             } else {
-                &mut choice.enabled
+                (&mut choice.enabled, &mut choice.enabled_expression_span)
             };
             if slot.is_some() {
                 self.error(at, "duplicate choice condition");
             } else {
                 *slot = Some(condition);
+                *expression_span = Some(rest_at);
             }
         } else {
             self.error(at, "choice condition must follow a choice");

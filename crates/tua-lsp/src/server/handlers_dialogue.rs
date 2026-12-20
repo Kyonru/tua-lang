@@ -182,9 +182,12 @@ impl LspServer {
                 .dialogue_project(&document.path)
                 .map_err(|error| error.to_string())?;
             use tua_core::dialogue_asset::graph_edit::GraphEdit;
-            let checked_control = match &edit {
-                GraphEdit::AddControlSection { label, .. } => Some(label.clone()),
-                GraphEdit::EditControlSection { section, .. } => Some(section.clone()),
+            let checked_flow = match &edit {
+                GraphEdit::AddControlSection { label, .. } => Some((label.clone(), None)),
+                GraphEdit::EditControlSection { section, .. } => Some((section.clone(), None)),
+                GraphEdit::EditChoice { section, id, .. } => {
+                    Some((section.clone(), Some(id.clone())))
+                }
                 _ => None,
             };
             let speaker = match &edit {
@@ -233,7 +236,7 @@ impl LspServer {
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
                     .map_err(|_| "Invalid dialogue proposal")?;
-            if let Some(label) = checked_control {
+            if let Some((label, choice_id)) = checked_flow {
                 let cancellation = tokens
                     .luau
                     .as_ref()
@@ -247,19 +250,40 @@ impl LspServer {
                     .iter()
                     .find(|section| section.label.value == label)
                     .ok_or("Flow section no longer exists")?;
-                let start = changed.label.span.start.line;
-                let end = changed
-                    .wait
-                    .as_ref()
-                    .map(|wait| wait.span.end.line)
-                    .or_else(|| {
-                        changed
-                            .branch
-                            .as_ref()
-                            .map(|branch| branch.no.span.end.line)
-                    })
-                    .or_else(|| changed.action.as_ref().map(|action| action.span.end.line))
+                let (start, end) = if let Some(id) = choice_id {
+                    let choice = changed
+                        .lines
+                        .iter()
+                        .flat_map(|line| &line.choices)
+                        .find(|choice| choice.text.id.value == id)
+                        .ok_or("Choice no longer exists")?;
+                    let start = choice.text.span.start.line;
+                    let end = [
+                        choice.visible_expression_span.map(|span| span.end.line),
+                        choice.enabled_expression_span.map(|span| span.end.line),
+                        choice.reason.as_ref().map(|reason| reason.span.end.line),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .max()
                     .unwrap_or(start);
+                    (start, end)
+                } else {
+                    let start = changed.label.span.start.line;
+                    let end = changed
+                        .wait
+                        .as_ref()
+                        .map(|wait| wait.span.end.line)
+                        .or_else(|| {
+                            changed
+                                .branch
+                                .as_ref()
+                                .map(|branch| branch.no.span.end.line)
+                        })
+                        .or_else(|| changed.action.as_ref().map(|action| action.span.end.line))
+                        .unwrap_or(start);
+                    (start, end)
+                };
                 if let Some(error) = diagnostics.iter().find(|error| {
                     error.file == document.path
                         && error.severity == tua_core::DiagnosticSeverity::Error
@@ -372,7 +396,8 @@ impl LspServer {
             let kind = match document.params.get("field").and_then(Value::as_str) {
                 None | Some("line") => FieldKind::Line,
                 Some("choice") => FieldKind::Choice,
-                _ => return Err("Expected a line or choice draft".into()),
+                Some("reason") => FieldKind::Reason,
+                _ => return Err("Expected a line, choice or reason draft".into()),
             };
             let formatted = tua_core::dialogue_asset::editor::format_draft(
                 document.source,

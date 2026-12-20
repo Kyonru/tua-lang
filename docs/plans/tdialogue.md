@@ -313,9 +313,10 @@ fallback ownership, and a combined insertion at the end of a file.
   [flow dialect](../dialogue/syntax/flow.md). Write has a section composer and
   editable control forms. Proposals use the actual typed checker in an isolated
   analysis host and retain action identities and source comments.
-- [ ] Edit choice visibility, availability, disabled explanations and
-  fallback routes. Provide a typed condition builder with a source-expression
-  field for supported expressions that are more convenient to enter directly.
+- [x] Edit choice visibility, availability, disabled explanations and
+  fallback routes. Build typed field comparisons, combine expressions and edit
+  the authored expression directly. Validate the proposed source against the
+  context, and keep disabled explanation identities stable for localization.
 - [ ] Connect compatible entries across files, declare external entries, and
   surface disconnected sections, missing targets and ambiguous references.
   Reuse project navigation and shared rename/refactoring for linked documents.
