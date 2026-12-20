@@ -166,11 +166,9 @@ results.
   subgraphs and verify the behavior of each preset against Feather Studio.
   Track Feather workflows, nodes and presets in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
-- Follow the [Shader Graph preview plan](docs/plans/shader-graph-preview.md)
-  for what remains of the rendered previews: connections beside directives in
-  [real LÖVE shaders](docs/plans/shader-graph-preview.md#next-steps).
-- Follow the [Shader Graph directives plan](docs/plans/shader-graph-directives.md)
-  to edit connections on the canvas in shaders that use `#define` and `#ifdef`.
+- Finish the two open checks of the
+  [Shader Graph preview plan](docs/plans/shader-graph-preview.md#m14h--qualify):
+  typing with 40 previews visible in two splits, and a real GPU hang.
 
 ### Connect Terminal Agents To Live Editor Debugging
 

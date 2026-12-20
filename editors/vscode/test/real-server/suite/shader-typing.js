@@ -42,7 +42,7 @@ module.exports = async function typing(fixtures, { graphViews, openReference, re
       await view.evaluate("document.querySelector('#zoom-reset').click()");
       await clickNode(view, "0.01");
     }
-    const large = largeShader(original);
+    const large = largeShader(original, Number(process.env.TUA_TYPING_MACROS || 0));
     await replace(file, original, large);
     const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
     for (const view of splits) {

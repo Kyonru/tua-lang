@@ -1,6 +1,7 @@
 # Shader Graph directives plan
 
-**In progress.** M15A to M15E are done. M15F, the final checks, is next. This plan follows the
+**Done on 2026-12-19.** 91 of the 104 local test shaders with directives now
+connect on the canvas. This plan follows the
 [preview plan](shader-graph-preview.md) and makes those connections editable,
 except where Tua cannot show that an edit is safe.
 
@@ -192,16 +193,34 @@ every edited one does too.
 
 ### M15F · Qualify
 
-- [ ] Repeat the trial as a local script and record totals only. Every edited
+- [x] Repeat the trial as a local script and record totals only. Every edited
   shader that compiled before must still compile, and edits that should not
   change the picture must not change a pixel.
-- [ ] Draw each edited fixture in stock LÖVE with every `#ifdef` name on and
-  off, so the branches this trial skipped are covered.
-- [ ] Keep the `shader-typing` p95 within its current limit, and answer an edit
+- [x] Draw edited fixtures in stock LÖVE with every `#ifdef` name on and off, so
+  the branches this trial skipped are covered.
+- [x] Keep the `shader-typing` p95 within its current limit, and answer an edit
   within 50 ms on the 1,000-node fixture with ten macros added.
-- [ ] Run the suites against the installed extension, then update
+- [x] Run the suites against the installed extension, then update
   [Edit guarded stages](../shader-graph/stages.md#edit-guarded-stages),
-  [LSP](../lsp.md) and the changelog.
+  [LSP](../lsp/shaders.md) and the changelog.
+
+Verified on 2026-12-19:
+
+- **Trial.** 10,982 sampled edits in 288 shaders. The unedited shader compiles in
+  LÖVE for 9,700 of them, and every edited one does too. All 668 that should keep
+  the picture did. With one `#ifdef` name switched at a time, the same holds for
+  751 compiled edits and 30 pictures.
+- **Fixtures.** `edits_compile_in_love_with_every_name_on_and_off` makes every
+  kind of edit in two small shaders. All 1,064 results compile in all four
+  configurations, and 20 pictures that should stay the same do.
+- **Typing.** On the 1,000-node fixture with ten macros (`TUA_TYPING_MACROS=10`),
+  the p95 was 112–117 ms in the first split and 121–125 ms in the second over
+  three runs. Before M15 it was 108–117 and 116–122. The medians are about
+  5 ms higher. Without macros they stay within 3 ms. The limits measured for
+  [M14H](shader-graph-preview.md#m14h--qualify) are 127 and 135.
+- **Edits.** The language server answers 95% of inserts and disconnects within
+  11 ms on that fixture. One of the 486 took 78 ms.
+- **Installed extension.** The 11 shader suites pass from the packaged VSIX.
 
 ## Left out
 

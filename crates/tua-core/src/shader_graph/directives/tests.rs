@@ -813,3 +813,144 @@ fn macros_that_call_helpers_are_calls() {
     let edit = shader_graph_edit(&source, &half.id, GraphAction::InsertWire("sin"), None);
     assert!(edit.is_err());
 }
+
+/// Macros, stage blocks and conditions together. `FLAGS` are the names that a
+/// game could define.
+const LAYERED: &str = "#define SCALE 0.75\n#define MIDDLE vec2(0.5, 0.5)\n#define EASE(low, high, t) smoothstep(low, high, t)\n#define SQUARE(v) ((v) * (v))\n#ifdef SOFT\n#define EDGE 0.25\n#else\n#define EDGE 0.01\n#endif\n#ifdef GL_ES\n#define PRECISION mediump\n#else\n#define PRECISION\n#endif\nvarying vec2 bent;\n\n#ifdef VERTEX\nfloat lean(float x)\n{\n    return x * SCALE;\n}\n\nvec4 position(mat4 transform, vec4 pos)\n{\n    float push = lean(VertexTexCoord.y * 0.5);\n#ifdef WIDE\n    push = push * 2.0;\n#endif\n    bent = VertexTexCoord.xy * SCALE;\n    pos.x = pos.x + push;\n    return transform * pos;\n}\n#endif\n\n#ifdef PIXEL\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    PRECISION float shade = EASE(EDGE, 0.9, uv.x) * 0.5;\n    vec2 away = uv - MIDDLE;\n#ifdef WIDE\n    float extra = SQUARE(away.y) * 0.75;\n    shade = shade + extra;\n#else\n    shade = shade + away.x * 0.125;\n#endif\n    float tint = SQUARE(uv.y) + bent.x * 0.25;\n    float level = uv.x * 0.625 + uv.y * 0.625;\n    return vec4(shade, tint, level, 1.0) * color;\n}\n#endif\n";
+const GUARDED: &str = "#ifndef STEPS\n#define STEPS 4\n#endif\n#if defined(SOFT) && STEPS > 2\n#define FADE(v) sqrt(v)\n#elif defined(WIDE)\n#define FADE(v) pow(v, 3.0)\n#else\n#define FADE(v) v\n#endif\n\nfloat tone(float x)\n{\n#ifdef WIDE\n    x = x * 0.5;\n#endif\n    return x + 0.0625;\n}\n#define TONED(v) tone(v)\n\nvec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen)\n{\n    float bands = floor(uv.x * float(STEPS)) * 0.25;\n    float cool = TONED(uv.y) * 0.5;\n#if defined(SOFT) || defined(WIDE)\n    bands = bands * 0.5;\n#ifdef SOFT\n    bands = bands + uv.y * 0.25;\n#endif\n#endif\n    for (int i = 0; i < STEPS; i++)\n    {\n        cool = cool + uv.x * 0.03125;\n    }\n    float level = uv.x * 0.625 + uv.y * 0.625;\n    return vec4(FADE(bands), cool, level, 1.0) * color;\n}\n";
+const FLAGS: [&str; 2] = ["SOFT", "WIDE"];
+
+/// Every edit of each kind, spread over the shader, and whether it has to keep
+/// the picture.
+fn every_edit(source: &str) -> Vec<(String, bool)> {
+    let graph = edit_graph(source, None).unwrap();
+    assert!(graph.lock.is_none() && !graph.incomplete);
+    let sockets: Vec<_> = graph.nodes.iter().filter(|n| n.socket.is_some()).collect();
+    let mut edits = std::collections::BTreeMap::new();
+    let mut counts = [0; 6];
+    let mut add = |kind: usize, node: &str, action: GraphAction<'_>| {
+        if let Ok(patch) = shader_graph_edit(source, node, action, None) {
+            let mut edited = source.to_owned();
+            edited.replace_range(patch.bytes, &patch.new_text);
+            counts[kind] += 1;
+            // The same text from two kinds keeps the picture if either does.
+            *edits.entry(edited).or_default() |= kind < 2;
+        }
+    };
+    let text = |node: &crate::shader_graph::GraphNode| &source[node.bytes.clone()];
+    for node in &graph.nodes {
+        add(0, &node.id, GraphAction::RenameResult("renamed"));
+    }
+    for (at, node) in sockets.iter().enumerate() {
+        // Two equal numbers that share one value.
+        for other in &sockets {
+            if node.numeric && other.numeric && text(node) == text(other) {
+                add(1, &node.id, GraphAction::Link(&other.id));
+            }
+        }
+        add(2, &node.id, GraphAction::InsertWire("sin"));
+        add(3, &node.id, GraphAction::Disconnect);
+        add(
+            4,
+            &node.id,
+            GraphAction::Remove(std::slice::from_ref(&node.id)),
+        );
+        for from in sockets.iter().skip(at % 3).step_by(3) {
+            let chain: Chain = serde_json::from_value(serde_json::json!({
+                "root": {"from": from.id, "output": "out"}, "nodes": []
+            }))
+            .unwrap();
+            add(5, &node.id, GraphAction::Chain(&chain));
+        }
+    }
+    assert!(counts.iter().all(|&n| n > 0), "{counts:?}");
+    edits.into_iter().collect()
+}
+
+/// An edit has to compile in every configuration, not only the one on screen.
+#[test]
+#[ignore = "requires stock LÖVE and a graphics session"]
+fn edits_compile_in_love_with_every_name_on_and_off() {
+    use std::{env, fs, process::Command};
+    let mut shaders = String::new();
+    for source in [LAYERED, GUARDED] {
+        shaders.push_str(&format!("{{source = [==[{source}]==], edits = {{\n"));
+        for (edited, keeps) in every_edit(source) {
+            shaders.push_str(&format!("{{[==[{edited}]==], {keeps}}},\n"));
+        }
+        shaders.push_str("}},\n");
+    }
+    let program = format!(
+        r##"local shaders = {{{shaders}}}
+local flags = {{"{}"}}
+local g = love.graphics
+local function draw(shader, sprite)
+    local canvas = g.newCanvas(32, 32)
+    g.setCanvas(canvas)
+    g.clear(0, 0, 0, 0)
+    g.setShader(shader)
+    g.draw(sprite)
+    g.setShader()
+    g.setCanvas()
+    return canvas:newImageData():getString()
+end
+function love.load()
+    local white = love.image.newImageData(32, 32)
+    white:mapPixel(function() return 1, 1, 1, 1 end)
+    local sprite = g.newImage(white)
+    local compiled, kept, failed = 0, 0, 0
+    for _, shader in ipairs(shaders) do
+        local pictures = {{}}
+        for set = 0, 2 ^ #flags - 1 do
+            local prefix = ""
+            for bit, name in ipairs(flags) do
+                if math.floor(set / 2 ^ (bit - 1)) % 2 == 1 then
+                    prefix = prefix .. "#define " .. name .. " 1\n"
+                end
+            end
+            local picture = draw(g.newShader(prefix .. shader.source), sprite)
+            assert(not pictures[picture], "each configuration draws something else")
+            pictures[picture] = true
+            for _, edit in ipairs(shader.edits) do
+                local ok, result = pcall(g.newShader, prefix .. edit[1])
+                local problem = not ok and result
+                if ok and edit[2] then
+                    kept = kept + 1
+                    if draw(result, sprite) ~= picture then
+                        problem = "the picture changed"
+                    end
+                end
+                compiled = compiled + (ok and 1 or 0)
+                if problem then
+                    failed = failed + 1
+                    if failed < 4 then
+                        print(problem, prefix .. edit[1])
+                    end
+                end
+            end
+        end
+    end
+    print(("EDITS compiled %d, kept %d pictures, failed %d"):format(compiled, kept, failed))
+    love.event.quit()
+end
+"##,
+        FLAGS.join("\", \"")
+    );
+    let dir = env::temp_dir().join(format!("tua-conditions-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.lua"), program).unwrap();
+    let mut love = Command::new(env::var_os("TUA_LOVE_BIN").unwrap_or_else(|| "love".into()));
+    love.arg(&dir);
+    if cfg!(target_os = "macos") {
+        love.args(["-ApplePersistenceIgnoreState", "YES"]);
+    }
+    let output = love.output().unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let report = String::from_utf8_lossy(&output.stdout);
+    println!("{report}");
+    assert!(
+        report.contains("failed 0"),
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
