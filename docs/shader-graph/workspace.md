@@ -322,7 +322,8 @@ its card and choose **Expose as extern** in the Inspector first.
    a texture uniform. Missing images fall back to white and show a warning.
 3. Switch between test sets to compare your results.
 4. Choose **Copy as Lua** to copy `shader:send` calls for the values shown,
-   samples included.
+   samples included. For a shader that draws twice, it also copies the Canvas
+   code.
    The copied code loads chosen images with `love.graphics.newImage`.
 
 Test sets are stored in the optional `.tuashader` layout. Game builds and

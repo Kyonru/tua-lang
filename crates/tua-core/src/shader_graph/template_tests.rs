@@ -154,6 +154,10 @@ fn bloom_declares_one_pass_direction_and_reuses_it() {
     );
     let bound = wrap(&format!("{declaration}\n{PIXEL}"), key, sample).unwrap();
     assert_eq!(bound.matches(declaration).count(), 1);
+    // The example game uses the preset as it is.
+    let example = include_str!("../../../../examples/features/src/assets/bloom.glsl");
+    let bloom = templates().iter().find(|t| t.op.id == key).unwrap();
+    assert_eq!(example, bloom.source);
     let other = format!("extern number passDirection;\n{PIXEL}");
     assert!(wrap(&other, key, sample).is_err());
 }

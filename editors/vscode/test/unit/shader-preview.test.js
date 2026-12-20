@@ -488,7 +488,13 @@ test("a pass direction starts with the draw across", () => {
   const { binding } = require("../../src/shader-graph/webview/values");
   const inputs = resolveInputs([{ name: "passDirection", type: "vec2" }], {}, []);
   assert.deepEqual(inputs[0].value, [1, 0]);
-  assert.equal(luaCalls(inputs), 'shader:send("passDirection", { 1, 0 })');
+  // Copy as Lua draws twice, and the guide shows the same code.
+  const { passLua } = require("../../src/shader-graph/webview/preview/test-sets");
+  const guide = require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../../../../docs/shader-graph/nodes.md"), "utf8");
+  assert(guide.includes("```lua\n" + passLua("shader") + "\n```"), "the guide's Canvas code");
+  assert.equal(luaCalls(inputs), passLua("shader"));
+  assert.equal(luaCalls([{ name: "time", value: 2 }, ...inputs], "glow"), 'glow:send("time", 2)\n\n' + passLua("glow"));
+  assert.match(passLua("glow"), /setShader\(glow\)[^]*glow:send\("passDirection", \{ 1, 0 \}\)[^]*glow:send\("passDirection", \{ 0, 1 \}\)/);
   const { passInput } = require("../../src/shader-graph/webview/preview/test-sets");
   assert(passInput({ name: "passDirection", type: "vec2" }));
   assert(!passInput({ name: "passDirection", type: "float" }) && !passInput({ name: "direction", type: "vec2" }));

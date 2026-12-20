@@ -285,6 +285,7 @@ fn fixtures() -> Vec<(&'static str, &'static str)> {
     }
     vec![
         asset!("astronaut.glsl"),
+        asset!("bloom.glsl"),
         asset!("color-layers.glsl"),
         asset!("color-tiles.glsl"),
         asset!("controls.glsl"),

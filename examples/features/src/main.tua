@@ -50,6 +50,13 @@ for _, option in ipairs(arg or {}) do
     love.draw = sheet.draw_sheet
     return { shaders = sheet }
   end
+  if option == "--bloom" then
+    local bloom = require("shaders")
+    love.load = bloom.load_bloom
+    love.update = bloom.update
+    love.draw = bloom.draw_bloom
+    return { shaders = bloom }
+  end
   if option == "--colors" then
     local colors = require("shaders")
     love.load = colors.load_colors

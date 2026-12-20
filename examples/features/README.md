@@ -267,6 +267,12 @@ sprite sheet. Open `src/assets/sprite-sheet.glsl` in Shader Graph and follow
 **Sine**, then save and rebuild. `draw_sheet` in
 [shaders.tua](src/shaders.tua) sends the frame's quad.
 
+Run `tua build` and `love build --bloom` to see lights that glow. Hold
+**Space** to compare with the picture before the glow. Open
+`src/assets/bloom.glsl` in Shader Graph and change **Strength** on the
+**Bloom** card, then save and rebuild. `draw_bloom` in
+[shaders.tua](src/shaders.tua) has the Canvas code.
+
 Run `tua build` and `love build --colors` for a masked hue shift. Open
 [color-layers.glsl](src/assets/color-layers.glsl) from the second shader
 path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from

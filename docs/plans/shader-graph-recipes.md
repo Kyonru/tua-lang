@@ -12,7 +12,7 @@ and never name its project in committed files.
 | --- | --- | --- |
 | R1 | Done | Eight presets, and sample images for previews |
 | R2 | Done | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
-| R3 | Preset and preview done | Bloom with its Canvas code and a finished preview |
+| R3 | Done | Bloom with its Canvas code and a finished preview |
 | R4 | Later | Smaller presets, and nodes made from the R1 presets |
 
 ## What the review found
@@ -185,7 +185,7 @@ This is two fixed draws. Other Canvas chains stay
 - [x] **R3B · Preview.** Draw the finished glow and add the **Passes** menu.
   Compare each choice with stock LÖVE. A shader without `passDirection` must
   draw exactly as it does now, with no extra draws.
-- [ ] **R3C · Lua and example.** Make **Copy as Lua** include the Canvas code
+- [x] **R3C · Lua and example.** Make **Copy as Lua** include the Canvas code
   when the shader has `passDirection`. Add `love build --bloom` to
   `examples/features`, document the preset, and run the copied Lua in LÖVE.
 - [x] Say in the preview plan that these two draws are supported.

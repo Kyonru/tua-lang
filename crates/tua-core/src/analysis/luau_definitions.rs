@@ -140,6 +140,20 @@ impl Generator {
                         }
                         functions.remove(1);
                     }
+                    if path == ["love", "graphics"] && item.label == "setBlendMode" {
+                        // As above: the one-argument form is the second form
+                        // without its optional alpha mode.
+                        if functions.len() != 2
+                            || functions[0].0.len() != 1
+                            || functions[1].0.len() != 2
+                            || functions[0].0[0] != functions[1].0[0]
+                            || !functions[1].0[1].ends_with(")?")
+                            || functions.iter().any(|(_, result)| result != "()")
+                        {
+                            return Err("Unexpected pinned setBlendMode catalog shape".into());
+                        }
+                        functions.remove(0);
+                    }
                     if path == ["love", "image"] && item.label == "newImageData" {
                         // Stock LÖVE 11.5 accepts (w,h[,format[,bytes]]).
                         // The legacy RGBA-bytes-as-third-argument variant
@@ -2813,6 +2827,8 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         .unwrap();
         let source = r#"local canvas = love.graphics.newCanvas(16, 16)
 local canvasWithSettings = love.graphics.newCanvas(16, 16, { dpiscale = 1 })
+love.graphics.setBlendMode("add")
+love.graphics.setBlendMode("add", "premultiplied")
 local pixels = love.image.newImageData(2, 2)
 local typedPixels = love.image.newImageData(2, 2, "rgba8", string.rep("\0", 16))
 local _, _, flags = love.window.getMode()

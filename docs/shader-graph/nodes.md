@@ -178,6 +178,10 @@ The preview makes both draws and shows the finished glow. Use **Passes** above
 the picture to look at the first or second draw alone. Turn on **Range check**
 to see in orange where the glow is too bright for the screen.
 
+**Copy as Lua** in **Runtime inputs** copies this Canvas code, after the
+`shader:send` calls for any other inputs. From `examples/features`, run
+`tua build` and `love build --bloom` to see it in a small scene.
+
 ## Built-in operations and extern inputs
 
 In the compact view, **Sine** and **Cosine** each have an **Angle** input.

@@ -106,8 +106,8 @@ const FLAT = `vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)
 // `quad` is drawn over a Canvas of `width` x `height` pixels. A `mesh` of
 // `cells` x `cells` squares is drawn `margin` pixels from each edge. `passes`
 // draws twice as the Bloom guide does and reads that step: "finished",
-// "across" or "down".
-function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, mesh, passes, width = size, height = size } = {}) {
+// "across" or "down". `copied` is Copy as Lua's code, run as the game's draw.
+function lovePixels(love, source, size, points, rgba = false, blend = "alpha", assets = {}, { filter = "linear", target = "canvas", wrap = "clamp", quad, mesh, passes, copied, width = size, height = size } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tua-preview-love-"));
   try {
     // Project images: a custom sprite and Image inputs, copied into the game.
@@ -213,10 +213,19 @@ function love.load()
         report(canvas:newImageData())
     end
 end
+${copied ? `function drawGame()
+    ${quad ? `g.draw(sprite, g.newQuad(${quad.join(", ")}, sprite:getDimensions()), 0, 0, 0, ${width / quad[2]}, ${height / quad[3]})` : "paint()"}
+end
+local function copied()
+${copied}
+    return drawBloom
+end
+` : ""}
 local captured = false
+local drawCopied
 function love.draw()
     g.clear(0, 0, 0, 1)
-    paint()
+    ${copied ? "drawCopied = drawCopied or copied() drawCopied()" : "paint()"}
     if not captured then
         captured = true
         g.captureScreenshot(report)
@@ -1235,6 +1244,10 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         await replace(doc, doc.getText(), stronger);
         return stronger;
       })(), { quad: frameQuad, passes: "finished" }, false, sheetOnly);
+      // Copy as Lua is a working game loop for the same picture.
+      await click('[aria-label="Copy as Lua shader:send calls"]');
+      await waitFor(async () => (await vscode.env.clipboard.readText()).includes("local function drawBloom()"), "Copy as Lua draws twice");
+      await matchLove("Bloom, copied Lua", doc.getText(), { quad: frameQuad, copied: await vscode.env.clipboard.readText(), target: "screen" }, true, sheetOnly);
       // Range check reads the finished picture, before LÖVE clamps it.
       await choose("Sprite", "square");
       const rangeBox = '[aria-label^="Range check"]';
@@ -1244,7 +1257,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await choose("Sprite", "custom");
       await choose("Sprite image", "player.png");
       await setQuad(frameQuad);
-      console.log("SHADER_PREVIEW_BLOOM passed the finished glow, both draws and range check against stock LÖVE, with no extra draws elsewhere");
+      console.log("SHADER_PREVIEW_BLOOM passed the finished glow, both draws, Copy as Lua and range check against stock LÖVE, with no extra draws elsewhere");
       await replace(doc, doc.getText(), tiled);
       await matchQuad("repeat", [-451, 0, 1804, 902], 64, 64, 32);
       await matchQuad("mirroredrepeat", [-451, 0, 902, 1804], 128, 64, 128);

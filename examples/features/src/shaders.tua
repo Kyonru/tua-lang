@@ -97,6 +97,83 @@ local function draw_sheet()
   love.graphics.setShader()
 end
 
+-- Bloom draws the game to a Canvas, then uses one shader twice at half size:
+-- across to keep the bright parts, and down. The result is added on top.
+local canvases: { scene: Canvas, across: Canvas, down: Canvas }? = nil
+local astronaut: Quad? = nil
+
+local function load_bloom()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/bloom.glsl")
+  astronaut = love.graphics.newQuad(129 * 5, 129, 128, 128, 902, 902)
+end
+
+local function draw_lights(width: number, height: number)
+  love.graphics.setColor(0.05, 0.06, 0.14)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  local size = math.min(width, height)
+  for index = 1, 6 do
+    local angle = elapsed * 0.6 + index * math.pi / 3
+    local x = width / 2 + math.cos(angle) * size * 0.4
+    local y = height / 2 + math.sin(angle) * size * 0.4
+    love.graphics.setColor(1, index / 6, 1 - index / 6)
+    love.graphics.circle("fill", x, y, size * 0.03)
+  end
+  love.graphics.setColor(1, 1, 1)
+  local texture, quad = player, astronaut
+  if texture and quad then
+    local scale = size * 0.5 / 128
+    love.graphics.draw(texture, quad, width / 2, height / 2, 0, scale, scale, 64, 64)
+  end
+end
+
+-- Keep the Canvases until the window changes size.
+local function bloom_canvases(width: number, height: number)
+  local kept = canvases
+  if kept and kept.scene:getWidth() == width and kept.scene:getHeight() == height then
+    return kept
+  end
+  local fresh = {
+    scene = love.graphics.newCanvas(width, height),
+    across = love.graphics.newCanvas(width / 2, height / 2),
+    down = love.graphics.newCanvas(width / 2, height / 2),
+  }
+  canvases = fresh
+  return fresh
+end
+
+-- Hold space to compare with the picture before the glow.
+local function draw_bloom()
+  local shader = shaders.s.wave
+  local width, height = love.graphics.getDimensions()
+  if not shader or love.keyboard.isDown("space") then
+    draw_lights(width, height)
+    return
+  end
+  local targets = bloom_canvases(width, height)
+  local scene, across, down = targets.scene, targets.across, targets.down
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas(scene)
+  love.graphics.clear(0, 0, 0, 1)
+  draw_lights(width, height)
+
+  love.graphics.reset()
+  love.graphics.setShader(shader)
+  shader:send("passDirection", { 1, 0 })
+  love.graphics.setCanvas(across)
+  love.graphics.draw(scene, 0, 0, 0, 0.5)
+  shader:send("passDirection", { 0, 1 })
+  love.graphics.setCanvas(down)
+  love.graphics.draw(across)
+  love.graphics.pop()
+
+  love.graphics.draw(scene)
+  love.graphics.setBlendMode("add")
+  love.graphics.draw(down, 0, 0, 0, 2)
+  love.graphics.setBlendMode("alpha")
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -131,7 +208,9 @@ return {
   load_astronaut = load_astronaut,
   load_presets = load_presets,
   load_sheet = load_sheet,
+  load_bloom = load_bloom,
   update = update,
   draw = draw,
   draw_sheet = draw_sheet,
+  draw_bloom = draw_bloom,
 }

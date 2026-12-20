@@ -114,14 +114,46 @@ function luaValue(value) {
   return number(value);
 }
 
+// Draws a game through a shader that needs two draws and adds the result.
+// The guide shows the same code.
+const passLua = variable => `local width, height = love.graphics.getDimensions()
+local scene = love.graphics.newCanvas(width, height)
+local across = love.graphics.newCanvas(width / 2, height / 2)
+local down = love.graphics.newCanvas(width / 2, height / 2)
+
+local function drawBloom()
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas(scene)
+  love.graphics.clear(0, 0, 0, 1)
+  drawGame()
+
+  love.graphics.reset()
+  love.graphics.setShader(${variable})
+  ${variable}:send("passDirection", { 1, 0 })
+  love.graphics.setCanvas(across)
+  love.graphics.draw(scene, 0, 0, 0, 0.5)
+  ${variable}:send("passDirection", { 0, 1 })
+  love.graphics.setCanvas(down)
+  love.graphics.draw(across)
+  love.graphics.pop()
+
+  love.graphics.draw(scene)
+  love.graphics.setBlendMode("add")
+  love.graphics.draw(down, 0, 0, 0, 2)
+  love.graphics.setBlendMode("alpha")
+end`;
+
 // shader:send calls that reproduce the current values in game code. Image
-// inputs with a chosen project image load it with love.graphics.newImage.
+// inputs with a chosen project image load it with love.graphics.newImage. A shader
+// that draws twice also gets its Canvas code.
 function luaCalls(resolved, variable = "shader", images = []) {
   const send = (name, value) => variable + ":send(" + JSON.stringify(name) + ", " + value + ")";
-  return [
-    ...resolved.map(input => send(input.name, input.motion ? motionLua(input.motion, input.type, number) : luaValue(input.value))),
+  const calls = [
+    ...resolved.filter(input => !passInput(input)).map(input => send(input.name, input.motion ? motionLua(input.motion, input.type, number) : luaValue(input.value))),
     ...images.filter(input => input.path).map(input => send(input.name, "love.graphics.newImage(" + JSON.stringify(input.path) + ")")),
   ].join("\n");
+  return [calls, resolved.some(passInput) && passLua(variable)].filter(Boolean).join("\n\n");
 }
 
 // "Set 2", "Set 3", … or "Warm copy", "Warm copy 2", …
@@ -140,4 +172,4 @@ function fromHex(hex) {
   return hex.slice(1).match(/../g).map(part => Math.round(parseInt(part, 16) / 255 * 1000) / 1000);
 }
 
-module.exports = { WIDTHS, fits, zero, quadInput, passInput, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };
+module.exports = { WIDTHS, fits, zero, quadInput, passInput, resolveInputs, luaCalls, passLua, luaValue, uniqueName, toHex, fromHex };
