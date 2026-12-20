@@ -9,7 +9,7 @@ function consoleHtml(webview) {
       <header class="toolbar">
         <label class="session-control"><span class="sr-only">Session</span><select id="session"><option value="">All sessions</option></select></label>
         <label class="scope-control"><span class="sr-only">Scope</span><select id="scope"><option value="">All scopes</option></select></label>
-        <input id="search" type="search" placeholder="Search output" aria-label="Search output">
+        <input id="search" type="search" placeholder="Search messages or fields" aria-label="Search messages or fields">
         <button id="restart" type="button" title="Restart selected run" hidden>Restart</button>
         <button id="stop" type="button" disabled>Stop</button>
       </header>
@@ -36,6 +36,12 @@ function consoleHtml(webview) {
           <div class="detail-actions"><button id="open-source" class="primary">Open source</button><button id="copy">Copy</button><button id="debug">Debug view</button></div>
           <p id="detail-meta"></p>
           <pre id="message-text" class="message-text"></pre>
+          <section id="event-fields" hidden>
+            <div class="field-header"><h3>Fields</h3><button id="copy-fields">Copy fields</button></div>
+            <p id="event-issues" role="status" hidden></p>
+            <table id="fields-table" aria-label="Event fields"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead><tbody id="fields-body"></tbody></table>
+            <p id="fields-empty" hidden>No fields recorded.</p>
+          </section>
           <section id="explanation" hidden><h3>What happened?</h3><p id="cause"></p><p id="action"></p><div class="detail-actions"><button id="fix">Show code actions</button><button id="problems">Problems</button><button id="copy-context">Copy error context</button></div><ul id="diagnostics"></ul></section>
           <section id="source-context" hidden><h3>Source</h3><p id="source-note"></p><div id="source-lines" class="source-lines"></div></section>
           <section id="stack" hidden><h3>Call stack</h3><ol id="frames"></ol></section>
@@ -96,7 +102,9 @@ function consoleHtml(webview) {
       .row[aria-selected=true] .level { color:inherit; }
       .row .source { color:var(--vscode-textLink-foreground); padding:2px 0; font:inherit; }
       .row .source:disabled { color:var(--muted); }
-      .repeat { font-size:11px; color:var(--muted); margin-left:5px; }
+      .message { display:flex; align-items:center; min-width:0; }
+      .message-body { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .repeat { flex:none; font-size:11px; color:inherit; margin-left:5px; }
       .empty { position:absolute; top:42px; left:0; right:0; padding:24px; text-align:center; color:var(--muted); pointer-events:none; }
       #split { cursor:col-resize; background:var(--rule); touch-action:none; }
       #split:hover,#split:focus { background:var(--vscode-focusBorder); }
@@ -107,6 +115,21 @@ function consoleHtml(webview) {
       h3 { font-size:12px; margin:12px 0 7px; font-weight:600; }
       #detail-meta,#source-note { color:var(--muted); font-size:11px; margin:8px 0; overflow-wrap:anywhere; }
       pre { font:12px/1.5 var(--vscode-editor-font-family,monospace); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; margin:7px 0; }
+      .field-header { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+      .field-header button { color:var(--vscode-textLink-foreground); }
+      #event-issues { color:var(--vscode-editorWarning-foreground,var(--muted)); font-size:11px; line-height:1.5; margin:4px 0 8px; }
+      #fields-empty { color:var(--muted); padding:7px 0; }
+      #fields-table { width:100%; border-collapse:collapse; table-layout:fixed; border:1px solid var(--rule); background:var(--bg); text-align:left; }
+      #fields-table th { color:var(--muted); font-size:11px; font-weight:500; background:var(--vscode-sideBar-background,var(--bg)); }
+      #fields-table th,#fields-table td { border-bottom:1px solid var(--rule); padding:6px 8px; overflow-wrap:anywhere; vertical-align:top; }
+      #fields-table th:first-child { width:44%; }
+      #fields-table td { font:12px/1.45 var(--vscode-editor-font-family,monospace); user-select:text; }
+      .field-type { display:block; color:var(--muted); font:10px var(--vscode-font-family); margin-top:2px; }
+      .field-value { white-space:pre-wrap; }
+      .field-value[data-type="string"] { color:var(--vscode-debugTokenExpression-string,var(--vscode-foreground)); }
+      .field-value[data-type="number"] { color:var(--vscode-debugTokenExpression-number,var(--vscode-foreground)); }
+      .field-value[data-type="boolean"] { color:var(--vscode-debugTokenExpression-boolean,var(--vscode-foreground)); }
+      .field-value[data-type="null"] { color:var(--muted); }
       .message-text,.source-lines { padding:9px; background:var(--vscode-editor-background); border:1px solid var(--rule); border-radius:4px; }
       .source-lines { font:12px/1.5 var(--vscode-editor-font-family,monospace); overflow:auto; }
       .source-row { display:flex; gap:10px; white-space:pre; }
@@ -189,8 +212,8 @@ function initializeConsole(vscode) {
       else if (y + height > $("list").scrollTop + $("list").clientHeight) $("list").scrollTop = y + height - $("list").clientHeight;
     }
     $("message-text").textContent = records.get(id).rawText || records.get(id).text;
-    $("detail-title").textContent = records.get(id).failure ? "Runtime failure" : "Message";
-    for (const section of ["source-context", "stack", "explanation", "raw-details"]) $(section).hidden = true;
+    $("detail-title").textContent = records.get(id).failure ? "Runtime failure" : records.get(id).event ? "Event" : "Message";
+    for (const section of ["source-context", "stack", "explanation", "raw-details", "event-fields"]) $(section).hidden = true;
     $("open-source").disabled = true;
     $("debug").hidden = true;
     send("select", { id });
@@ -216,9 +239,11 @@ function initializeConsole(vscode) {
         time.title = timestamp.toLocaleString() + "." + String(row.time % 1000).padStart(3, "0");
         const level = element("span", row.severity.toUpperCase(), "level " + row.severity);
         const scope = element("span", row.module, "scope");
-        const message = element("span");
-        if (row.module !== "game") message.append(element("span", "[" + row.module + "] ", "scope-prefix"));
-        message.append(document.createTextNode(row.text));
+        const message = element("span", null, "message");
+        const body = element("span", null, "message-body");
+        if (row.module !== "game") body.append(element("span", "[" + row.module + "] ", "scope-prefix"));
+        body.append(document.createTextNode(row.text));
+        message.append(body);
         if (row.count > 1) message.append(element("span", "×" + row.count, "repeat"));
         const source = element("button", row.source || "—", "source");
         source.disabled = !row.source;
@@ -261,7 +286,7 @@ function initializeConsole(vscode) {
   $("clear").addEventListener("click", () => send("clear"));
   for (const id of ["copy-all", "export"]) $(id).addEventListener("click", () => { document.querySelector(".more").open = false; send(id === "copy-all" ? "copyAll" : "export"); });
   for (const id of ["stop", "restart"]) $(id).addEventListener("click", () => send(id, { session: target?.id }));
-  for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"]]) {
+  for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["copy-fields", "copyFields"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"]]) {
     $(id).addEventListener("click", () => { if (selected) send(type, { id: selected }); });
   }
   function closeDetail() {
@@ -288,9 +313,25 @@ function initializeConsole(vscode) {
   });
   function renderDetail(data) {
     if (data.id !== selected) return;
-    $("detail-title").textContent = data.failure === "exception" ? "Debugger exception" : data.failure ? (data.module === "build" ? "Build failure" : "Runtime failure") : data.severity.toUpperCase() + " message";
-    $("detail-meta").textContent = [data.module, data.sourceLabel, data.truncated ? "Truncated" : ""].filter(Boolean).join(" · ");
+    $("detail-title").textContent = data.failure === "exception" ? "Debugger exception" : data.failure ? (data.module === "build" ? "Build failure" : "Runtime failure") : data.severity.toUpperCase() + (data.event ? " event" : " message");
+    const count = records.get(selected)?.count || 1;
+    $("detail-meta").textContent = [data.module, data.sourceLabel, data.sequence ? "#" + data.sequence : "",
+      count > 1 ? count + " occurrences" : "", data.truncated ? "Truncated" : ""].filter(Boolean).join(" · ");
     $("message-text").textContent = records.get(selected)?.rawText || data.raw;
+    $("event-fields").hidden = !data.event;
+    $("event-issues").hidden = !data.issues?.length;
+    $("event-issues").textContent = data.issues?.length ? "Record limits: " + data.issues.join(", ") : "";
+    $("fields-table").hidden = !data.fields?.length;
+    $("fields-empty").hidden = !!data.fields?.length;
+    $("fields-body").replaceChildren(...(data.fields || []).map(field => {
+      const row = element("tr");
+      const name = element("td", field.name);
+      name.append(element("span", field.type, "field-type"));
+      const value = element("td", field.value, "field-value");
+      value.dataset.type = field.type;
+      row.append(name, value);
+      return row;
+    }));
     $("open-source").disabled = !data.canOpen;
     $("open-source").textContent = data.source?.stale ? "Open current source" : "Open source";
     $("debug").hidden = !data.debug;

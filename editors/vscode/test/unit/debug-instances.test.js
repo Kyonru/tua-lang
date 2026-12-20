@@ -64,9 +64,26 @@ test("debug players build once, retain source maps, and release their snapshot o
   assert.equal(loadSourceMapForGeneratedPath(path.join(result.outputDirectory, "main.lua")).sourcePath, path.join(root, "src/main.tua"));
   const output = [];
   activity.events.on("output", event => output.push(event));
-  state.trackers.createDebugAdapterTracker(host).onDidSendMessage({ type: "event", event: "output", body: { output: "host-only\n" } });
+  const tracker = state.trackers.createDebugAdapterTracker(host);
+  tracker.onDidSendMessage({ type: "event", event: "output", body: { output: "host-only\n" } });
   assert.equal(output.length, 1);
   assert.equal(output[0].session.title, "Players: Host");
+  const structured = "[tua-log:v1] " + JSON.stringify({
+    v: 1, sequence: 1, level: "debug", scope: "combat", event: "enemy.spawned",
+    fields: { position: { x: 12.5 }, message: "hello 雪" }, source: "main.lua", line: 1,
+  });
+  const chunk = text => tracker.onDidSendMessage({ type: "event", event: "output", body: {
+    category: "stdout", output: text,
+  } });
+  chunk(structured.slice(0, 21));
+  assert.equal(output.length, 1);
+  chunk(structured.slice(21) + "\n");
+  assert.equal(output.length, 2);
+  assert.equal(output[1].session.title, "Players: Host");
+  assert.equal(output[1].options.record.event, "enemy.spawned");
+  assert.equal(output[1].options.record.fields.position.x, 12.5);
+  assert.equal(output[1].options.record.fields.message, "hello 雪");
+  assert.deepEqual(output[1].options.location, { path: path.join(root, "src/main.tua"), line: 0, character: 0 });
   state.end(host);
   assert(fs.existsSync(path.join(result.outputDirectory, "conf.lua")), "peer still needs the bootstrap");
   assert(activity.sessions.find(s => s.title === "Players: Client").active);

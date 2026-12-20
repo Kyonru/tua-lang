@@ -1863,7 +1863,14 @@ local grid = Rot.Map.generate(8, 8, "arena", rng)
 local visible = Rot.FOV.compute(8, 8, 2, 2, 3, function(px, py)
   return grid:get(px, py)
 end)
-Log.scope("game").info("hp", item.hp)
+local logger = Log.scope("game")
+logger.info("hp", item.hp)
+Log.setScopeLevel("game", "debug")
+if logger.isEnabled("debug") then
+  logger.event("debug", "item.health", { hp = item.hp, enabled = true })
+end
+Log.event("info", "game.ready")
+Log.setScopeLevel("game")
 Log.configure({ screen = { lines = 6 } })
 local raster = PGM.decode("P2")
 local cue = AudioDesign.render({ waveform = "noise", duration = 0.1 })
@@ -1924,6 +1931,14 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
                 "Log.configure({ screen = { lines = 6 } })",
                 "Log.configure({ screen = { lines = false } })",
             )
+            .replace(
+                "logger.event(\"debug\", \"item.health\", { hp = item.hp, enabled = true })",
+                "logger.event(\"invalid\", \"item.health\", { hp = item.hp })",
+            )
+            .replace(
+                "Log.setScopeLevel(\"game\", \"debug\")",
+                "Log.setScopeLevel(\"game\", \"invalid\")",
+            )
             .replace("PGM.decode(\"P2\")", "PGM.decode(false)")
             .replace("waveform = \"noise\"", "waveform = \"invalid\"")
             .replace("fitMethod = \"aspect\"", "fitMethod = \"invalid\"")
@@ -1950,6 +1965,8 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
             "group:to",
             "Camera.new",
             "Log.configure",
+            "logger.event",
+            "Log.setScopeLevel",
             "PGM.decode",
             "AudioDesign.render",
             "Shove.setResolution",

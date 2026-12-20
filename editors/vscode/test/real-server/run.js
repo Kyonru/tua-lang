@@ -138,6 +138,12 @@ function createProject(workspacePath) {
   fs.mkdirSync(sourcePath, { recursive: true });
   if (process.env.TUA_REAL_SERVER_SUITE === "game-console") {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
+    fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
+  t.window.width = 320
+  t.window.height = 180
+  t.modules.audio = false
+end
+`);
     fs.writeFileSync(mainPath, `local logger = Log.scope("combat")
 local function crash()
   local missing: any = nil
@@ -146,6 +152,19 @@ end
 function love.load(args)
   print("GAME_CONSOLE_READY", args[1])
   logger.info("loaded player", args[1])
+  Log.setScopeLevel("combat", "debug")
+  for _ = 1, 2 do
+    logger.event("debug", "enemy.spawned", {
+      enemyId = 42,
+      health = 85,
+      alive = true,
+      player = args[1],
+      position = { x = 12.5, y = 24 },
+      tags = { "elite", "boss" },
+    })
+  end
+  Log.setScopeLevel("combat")
+  logger.event("debug", "filtered.event")
   logger.warn("fallback texture")
   logger.error("handled error")
   if args[1] == "fail" then

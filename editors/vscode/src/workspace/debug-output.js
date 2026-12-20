@@ -1,6 +1,7 @@
 "use strict";
 
 const { OutputLines } = require("./output-lines");
+const { parseStructuredLog } = require("./structured-log");
 const { runtimeOutputLocation, sourceStampFor } = require("./runtime-output-location");
 
 function captureDebugOutput(activity, owner, debug, cwd, maps, stamps) {
@@ -9,9 +10,10 @@ function captureDebugOutput(activity, owner, debug, cwd, maps, stamps) {
   const session = owner.activitySession;
   if (session) session.debugSessionId = debug.id;
   function output(line, metadata) {
-    const location = runtimeOutputLocation(line, cwd, maps, metadata.source, metadata.line);
+    const record = parseStructuredLog(line);
+    const location = runtimeOutputLocation(line, cwd, maps, metadata.source, metadata.line, record);
     activity?.output(session, line, {
-      stream: metadata.stream, location, sourceStamp: sourceStampFor(location, stamps),
+      stream: metadata.stream, location, record, sourceStamp: sourceStampFor(location, stamps),
     });
   }
   function flush() {

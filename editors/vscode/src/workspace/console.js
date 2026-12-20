@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vscode = require("vscode");
 const { ConsoleBuffer } = require("./console-buffer");
+const { fieldRows } = require("./structured-log");
 const { consoleHtml } = require("./console-presentation");
 const { sourceStamp } = require("./runtime-output-location");
 const { explainConsoleEntry } = require("./console-explanations");
@@ -37,7 +38,7 @@ function registerGameConsole(store) {
       id: entry.id, time: entry.time, severity: entry.severity, module: entry.module,
       text: (entry.summary || entry.text).slice(0, 3000), rawText: entry.text.slice(0, 3000), count: entry.count, source: sourceLabel(entry.location),
       session: entry.session.title || entry.session.kind, failure: entry.failure,
-      version: entry.version, truncated: entry.truncated,
+      version: entry.version, truncated: entry.truncated, event: !!entry.record?.event,
     }));
     known.clear();
     for (const [id, revision] of next) known.set(id, revision);
@@ -159,7 +160,9 @@ function registerGameConsole(store) {
     void view.webview.postMessage({ type: "detail", id: entry.id, raw: entry.raw, severity: entry.severity,
       module: entry.module, failure: entry.failure, source, sourceLabel: sourceLabel(location), canOpen: ownedLocation(entry, location),
       frames: entry.frames.map((frame, index) => ({ index, text: frame.text, source: sourceLabel(frame.location), canOpen: ownedLocation(entry, frame.location) })),
-      explanation: explainConsoleEntry(entry), diagnostics, truncated: entry.truncated, debug: !!entry.session.debugSessionId,
+      event: entry.record?.event, sequence: entry.record?.sequence,
+      fields: entry.record?.event ? fieldRows(entry.record.fields) : undefined, issues: entry.record?.issues,
+      explanation: entry.record ? undefined : explainConsoleEntry(entry), diagnostics, truncated: entry.truncated, debug: !!entry.session.debugSessionId,
     });
   }
 
@@ -223,6 +226,7 @@ function registerGameConsole(store) {
     if (!entry) return;
     if (message.type === "open" || message.type === "fix") return openLocation(entry, message.frame, message.type === "fix");
     if (message.type === "copy") return vscode.env.clipboard.writeText(entry.raw);
+    if (message.type === "copyFields" && entry.record?.event) return vscode.env.clipboard.writeText(JSON.stringify(entry.record.fields, null, 2));
     if (message.type === "copyContext") {
       const earlier = buffer.entries.filter(item => item.session.id === entry.session.id && Number(item.id) < Number(entry.id)).slice(-12).map(item => item.raw);
       return vscode.env.clipboard.writeText([entry.session.title || entry.session.kind, ...earlier, entry.raw].join("\n").slice(-24000));

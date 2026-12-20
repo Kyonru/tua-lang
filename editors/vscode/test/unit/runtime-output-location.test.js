@@ -50,3 +50,14 @@ test("debug adapter source paths use the workspace spelling", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("structured log locations use record metadata, never paths in event fields", () => {
+  const structured = { v: 1, sequence: 1, level: "info", scope: "game", event: "loaded",
+    fields: { filename: "build/other.lua:4" }, source: "build/main.lua", line: 17 };
+  const line = record => "[tua-log:v1] " + JSON.stringify(record);
+  assert.deepEqual(runtimeOutputLocation(line(structured), "/game", maps),
+    { path: "/game/src/main.tua", line: 8, character: 0 });
+  assert.equal(runtimeOutputLocation(line({ ...structured, line: 18 }), "/game", maps), undefined);
+  assert.equal(runtimeOutputLocation(line({ ...structured, source: undefined, line: undefined }), "/game", maps), undefined);
+  assert.equal(runtimeOutputLocation("[tua-log:v9] build/other.lua:4", "/game", maps), undefined);
+});

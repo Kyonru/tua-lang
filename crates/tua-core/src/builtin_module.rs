@@ -116,7 +116,7 @@ pub(crate) const LOG: BuiltinModule = BuiltinModule {
     runtime: "tualog",
     source: include_str!("../../../vendor/runtime/tualog.lua"),
     summary: "opt-in game logging",
-    documentation: "Write filterable messages with `Log.info(...)`, `Log.warn(...)`, or `Log.error(...)`; use `Log.scope(\"combat\")` to name a subsystem. Debug and trace messages require `Log.setLevel`.",
+    documentation: "Write filterable messages with `Log.info(...)`, `Log.warn(...)`, or `Log.error(...)`; use `Log.scope(\"combat\")` to name a subsystem. Use `Log.setLevel` or `Log.setScopeLevel` to filter levels, and `Log.event(level, name, fields)` for structured events.",
 };
 
 pub(crate) const AUDIO_DESIGN: BuiltinModule = BuiltinModule {

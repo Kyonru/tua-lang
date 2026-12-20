@@ -64,7 +64,9 @@ to open the panel yourself. Independent commands in a shell retain their own
 output. Custom game error handlers must emit a failure or allow the debugger
 to report an exception for the console to capture it.
 
-For structured game messages, Tua provides an optional `Log` global:
+## Log messages in game code
+
+Tua provides an optional `Log` global for messages with severity and scope.
 
 ```lua
 local combat = Log.scope("combat")
@@ -85,6 +87,89 @@ when Tua source uses `Log`. In a plain `.lua` file, write
 `local Log = require("tualog")` explicitly. For a real exception and traceback,
 use Lua's `error(...)` instead of `Log.error(...)`.
 
+### Control log levels by scope
+
+By default all scopes inherit `info`. Change the default with
+`Log.setLevel`, or override a specific subsystem without increasing output
+from the rest of your game.
+
+```lua
+local combat = Log.scope("combat")
+Log.setLevel("info")
+Log.setScopeLevel("combat", "debug")
+
+combat.debug("attack resolved")
+Log.debug("this game-wide message is filtered")
+
+-- Check before constructing an expensive debug message.
+if combat.isEnabled("debug") then
+  combat.debug("path", buildDebugPath(enemy))
+end
+
+-- Restore the inherited level.
+Log.setScopeLevel("combat")
+```
+
+| Function | Behavior |
+| --- | --- |
+| `Log.setLevel(level)` | Change the default minimum for all scopes that inherit it |
+| `Log.setScopeLevel(name, level)` | Set a minimum for a named scope, including existing logger instances |
+| `Log.setScopeLevel(name)` | Restore the current default for that scope |
+| `Log.isEnabled(level)` | Check whether the default `game` scope accepts a level and has an active output destination |
+| `combat.isEnabled(level)` | Check the same conditions for the named scope |
+
+Filtered calls return before formatting messages or inspecting fields.
+Use `isEnabled` before computing values because Lua evaluates function
+arguments before invoking the logger.
+
+### Record structured events
+
+When a message describes a gameplay event with several values, give it a name
+and pass a table of fields. The Game Console shows the event name in the stream
+and the captured field names, types and values in the selected entry's details.
+
+```lua
+local combat = Log.scope("combat")
+combat.event("info", "enemy.spawned", {
+  enemyId = enemy.id,
+  health = enemy.health,
+  alive = true,
+  position = { x = enemy.x, y = enemy.y },
+})
+```
+
+Search for the event name, a field value, or a nested field path such as
+`position.x`. Click the source link to reach the event call. **Copy fields**
+copies the captured field table as JSON, and **Raw output** contains the full
+versioned record. Same-payload consecutive events collapse into one row while
+each retained occurrence has its own sequence number. An `error`-level event
+is a logged event and does not interrupt the game.
+
+`Log.event(level, name, fields?)` uses the default `game` scope. The scoped
+logger has the same method. Names are single-line strings of 1–128 bytes.
+Field tables use string keys, with nested string-keyed tables and dense arrays
+supported. Array indices in the console start at one.
+
+| Capture limit | Behavior |
+| --- | --- |
+| 64 field entries across the record | Additional entries are omitted |
+| Four nested table levels beyond the root | Deeper tables become `null` |
+| 128-byte field keys, 256-byte field strings | Oversized keys are omitted; long values are shortened |
+| 8 KiB encoded field-content budget | Additional content is omitted or represented as `null` |
+| Cycles, functions, userdata, non-finite numbers | Represented as `null`; invalid keys are omitted |
+| Invalid UTF-8 | Replaced in values; invalid keys are omitted |
+
+The details panel reports record limits and unsupported values when they
+occur. Fields are captured from raw table entries without calling
+`__tostring`, `__pairs` or other application metamethods. Ordinary log calls
+retain their positional argument formatting. Structured events use a
+`[tua-log:v1]` JSON record in raw stdout, carrying the level, scope, event,
+sequence, fields and available caller information. Each runtime has its own
+sequence.
+
+The feature project includes a runnable logging module in
+`examples/features/src/logging.tua`.
+
 ### Write logs to a file {#write-logs-to-a-file}
 
 Call `Log.configure` after LÖVE starts to append to a file in the game's
@@ -99,6 +184,22 @@ function love.quit()
   Log.close()
 end
 ```
+
+For machine-readable files, choose JSON Lines, with one versioned record for
+each `Log` call. The default file format is text.
+
+```lua
+Log.configure({
+  file = { path = "logs/game.jsonl", format = "jsonl" },
+})
+```
+
+JSON Lines records include ordinary logger messages as well as structured
+events. Legacy messages are represented by the `message` field, with a
+1,024-byte message capture limit; event records use `event` and `fields`.
+Choose a separate file for each format to keep appended records consistent.
+Game Console output and file output use the same encoded event occurrence
+when both destinations are enabled.
 
 The console stays enabled unless `console = false`. The file uses LÖVE's
 [full buffering](https://www.love2d.org/wiki/%28File%29%3AsetBuffer), so a
@@ -134,6 +235,9 @@ console and file output in one `Log.configure` call. For example, omit
 `console = false` to keep the VS Code Game Console populated, or set it to
 `false` for an overlay-only session. Overlay-only logging truncates long
 messages before escaping or formatting arguments beyond the visible limit.
+In overlay-only mode, structured events display their name without walking
+the field table. With console or file output enabled, the overlay includes
+a shortened field summary.
 
 `Log.configure` replaces the destination configuration. Put it in `love.load`
 after choosing the game's save identity. If both file and screen output are

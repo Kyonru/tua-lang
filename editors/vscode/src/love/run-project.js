@@ -14,6 +14,7 @@ const {
 const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/source-maps");
 const { runtimeOutputLocation, captureSourceStamps, sourceStampFor } = require("../workspace/runtime-output-location");
 const { OutputLines } = require("../workspace/output-lines");
+const { parseStructuredLog } = require("../workspace/structured-log");
 const { formatError } = require("../shared/errors");
 const { ProfileCapture } = require("../profiler/capture");
 const { exportCpuProfile, showProfile } = require("../profiler/view");
@@ -583,9 +584,12 @@ class LoveProjectTerminal {
   writeProcessLine(line, stream = "stdout") {
     this.activity?.line(this.session, line);
     this.writeTerminalLine(line);
-    const mapped = this.sourceMaps.length ? remapTracebackLine(line, this.sourceMaps) : undefined;
-    const location = runtimeOutputLocation(line, this.cwd, this.sourceMaps);
-    this.activity?.output(this.session, line, { stream, location,
+    const record = parseStructuredLog(line);
+    const location = runtimeOutputLocation(line, this.cwd, this.sourceMaps, undefined, undefined, record);
+    const mapped = record !== undefined ? (location && record?.source ?
+      `${location.path}:${location.line + 1} (generated ${record.source}:${record.line})` : undefined) :
+      this.sourceMaps.length ? remapTracebackLine(line, this.sourceMaps) : undefined;
+    this.activity?.output(this.session, line, { stream, location, record,
       sourceStamp: sourceStampFor(location, this.sourceStamps),
       module: this.session?.phase === "building" ? "build" : undefined });
     if (mapped) for (const mappedLine of mapped.split("\n")) this.writeLine(`[tua] ${mappedLine}`, false);

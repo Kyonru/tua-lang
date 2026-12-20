@@ -14,9 +14,17 @@ async function verifyGameConsole(mainPath) {
   await vscode.commands.executeCommand("tua.console.open");
   let preview = await previewContext(port, "Tua Game Console");
   const evaluate = async expression => preview.browser.evaluate(expression, await preview.browser.documentContext("Tua Game Console"));
-  const wait = (expression, label) => waitFor(async () => {
-    try { return await evaluate(expression); } catch { return false; }
-  }, label, 25000);
+  const wait = async (expression, label) => {
+    try {
+      return await waitFor(async () => {
+        try { return await evaluate(expression); } catch { return false; }
+      }, label, 25000);
+    } catch (error) {
+      const state = await evaluate("document.body.innerText").catch(() => "Console view unavailable");
+      console.error("Game Console state:", state.slice(0, 6000));
+      throw error;
+    }
+  };
   async function capture(name) {
     const shots = process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS;
     if (!shots) return;
@@ -43,6 +51,16 @@ async function verifyGameConsole(mainPath) {
     await wait('document.getElementById("cause").textContent.includes("nil")', "local error explanation");
     const selectedScope = await evaluate('document.getElementById("session").selectedOptions[0].textContent');
     assert.match(selectedScope, /Failure/);
+    await evaluate('document.getElementById("search").value = "position.x"; document.getElementById("search").dispatchEvent(new Event("input"))');
+    await wait('document.querySelector(".row")?.textContent.includes("enemy.spawned") && document.querySelector(".row .repeat")?.textContent === "×2"', "structured field search and duplicate collapse");
+    await evaluate('document.querySelector(".row").click()');
+    await wait('document.getElementById("detail-title").textContent === "DEBUG event" && !document.getElementById("event-fields").hidden && document.getElementById("fields-body").textContent.includes("position.x") && document.getElementById("fields-body").textContent.includes("12.5") && !document.getElementById("open-source").disabled', "typed fields and mapped event source");
+    assert.equal(await evaluate('document.querySelectorAll("#fields-body [data-type=boolean]").length'), 1);
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    await capture("game-console-event.png");
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+
     await evaluate('document.getElementById("search").value = "fallback texture"; document.getElementById("search").dispatchEvent(new Event("input"))');
     await wait('document.querySelector(".row")?.textContent.includes("fallback texture")', "search within failed session");
     await evaluate('document.getElementById("search").value = ""; document.getElementById("search").dispatchEvent(new Event("input"))');
@@ -79,6 +97,7 @@ async function verifyGameConsole(mainPath) {
     assert(dev, "managed Dev session starts");
     await chooseSession("Console Dev: Failure");
     await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("GAME_CONSOLE_READY"))', "unbuffered managed Dev output");
+    await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("enemy.spawned"))', "managed Dev structured event");
     await wait('document.getElementById("detail-title").textContent.includes("failure") && document.getElementById("message-text").textContent.includes("nil") && document.querySelector("#frames button")', "Dev failure with mapped stack");
     await chooseSession("Console Dev ·");
     await wait('document.getElementById("session").selectedOptions[0].textContent.startsWith("Console Dev ·") && !document.getElementById("stop").disabled', "Dev group selected");
@@ -94,13 +113,24 @@ async function verifyGameConsole(mainPath) {
       preview.browser.dispose();
       preview = await previewContext(port, "Tua Game Console");
       await chooseSession("Console Debug: Exception");
+      await wait('document.getElementById("detail-title").textContent.includes("exception") || Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil"))', "debugger failure output");
+      await evaluate('document.getElementById("search").value = "GAME_CONSOLE_READY"; document.getElementById("search").dispatchEvent(new Event("input"))');
       await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("GAME_CONSOLE_READY"))', "debugger output received");
-      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil") || row.textContent.includes("exception")) || document.getElementById("detail-title").textContent.includes("exception")', "debugger failure output");
+      await evaluate('document.getElementById("search").value = "position.x"; document.getElementById("search").dispatchEvent(new Event("input"))');
+      await wait('document.querySelector(".row")?.textContent.includes("enemy.spawned")', "debugger structured event");
+      await evaluate('document.querySelector(".row").click()');
+      await wait('!document.getElementById("event-fields").hidden && document.getElementById("fields-body").textContent.includes("position.x") && !document.getElementById("open-source").disabled', "debugger event details and source");
+      await capture("game-console-debug-event.png");
+      await evaluate('document.getElementById("search").value = ""; document.getElementById("search").dispatchEvent(new Event("input"))');
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("nil"))', "debugger failure returns after search clear");
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("nil")).click()');
       await capture("game-console-debug.png");
       const active = vscode.debug.activeDebugSession;
       if (active) await vscode.debug.stopDebugging(active);
     }
   } finally {
+    const active = vscode.debug.activeDebugSession;
+    if (active) await vscode.debug.stopDebugging(active);
     await vscode.commands.executeCommand("tua.stopLoveProject");
     preview.browser.dispose();
   }

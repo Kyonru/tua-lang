@@ -91,3 +91,58 @@ test("output line decoder preserves fragmented UTF-8, CRLF and trailing output",
   decoder.finish();
   assert.deepEqual(lines, ["日本語", "last"]);
 });
+
+test("structured events retain typed fields, filter nested paths and collapse by payload", () => {
+  const buffer = new ConsoleBuffer();
+  const wire = (sequence, fields) => "[tua-log:v1] " + JSON.stringify({
+    v: 1, sequence, level: "debug", scope: "combat", event: "enemy.spawned", fields,
+    source: "main.lua", line: 17,
+  });
+  const fields = { enemy: "ogre", health: 7, alive: true, position: { x: 12.5 }, tags: ["elite"] };
+  const first = buffer.append(session, wire(1, fields));
+  buffer.append(session, wire(2, fields));
+  buffer.append(session, wire(3, { ...fields, health: 8 }));
+  const peer = buffer.append({ ...session, id: "peer" }, wire(1, fields));
+  assert.equal(first.record.fields.health, 7);
+  assert.equal(first.record.fields.alive, true);
+  assert.equal(first.text, "enemy.spawned");
+  assert.equal(first.severity, "debug");
+  assert.equal(first.module, "combat");
+  assert.equal(first.failure, undefined);
+  assert.equal(peer.session.id, "peer");
+  assert.equal(buffer.filtered({ session: "one", search: "position.x" }).length, 2);
+  assert.equal(buffer.filtered({ session: "one", search: "tags[1]" })[0].count, 2);
+  assert.equal(buffer.filtered({ session: "one", collapse: false }).length, 3);
+  assert.notEqual(buffer.entries[0].raw, buffer.entries[1].raw);
+});
+
+test("unknown, malformed and oversized structured records remain visible as raw warnings", () => {
+  const buffer = new ConsoleBuffer();
+  for (const line of [
+    "[tua-log:v2] {}",
+    "[tua-log:v1] {",
+    "[tua-log:v1] " + JSON.stringify({ v: 1, sequence: 1, level: "info", scope: "game", event: "malformed", fields: [] }),
+    "[tua-log:v1] " + JSON.stringify({ v: 1, sequence: 1, level: "info", scope: "game", event: "oversize", fields: { value: "x".repeat(17000) } }),
+  ]) {
+    const entry = buffer.append(session, line);
+    assert.equal(entry.severity, "warn");
+    assert.equal(entry.record, undefined);
+    assert.equal(entry.failure, undefined);
+    assert(entry.raw.startsWith("[tua-log:"));
+  }
+  assert.equal(buffer.append(session, '{"event":"ordinary"}').severity, "info");
+});
+
+test("an event containing traceback-shaped field text stays separate from an earlier failure", () => {
+  const buffer = new ConsoleBuffer();
+  const error = buffer.append(session, "Error: main.lua:4: attempt to index nil", { stream: "stdout" });
+  buffer.append(session, "stack traceback:", { stream: "stdout" });
+  const line = "[tua-log:v1] " + JSON.stringify({
+    v: 1, sequence: 1, level: "info", scope: "game", event: "recovered",
+    fields: { message: "main.lua:4: in function update" },
+  });
+  const entry = buffer.append(session, line, { stream: "stdout" });
+  assert.notEqual(entry.id, error.id);
+  assert.equal(entry.record.event, "recovered");
+  assert.equal(error.frames.length, 1);
+});

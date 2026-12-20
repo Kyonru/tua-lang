@@ -4,7 +4,7 @@ icon: lucide/terminal
 
 # Runtime logging and Game Console plan
 
-**Status: L1–L3 implemented, with remaining qualification noted below. L4–L6 planned.** Make it easy to run a Tua game, find its output, understand
+**Status: L1–L4 implemented, with remaining qualification noted below. L5–L6 planned.** Make it easy to run a Tua game, find its output, understand
 a failure and navigate to the exact authored code responsible. The first
 deliverable is a better debugging workflow for ordinary Lua and LÖVE programs,
 including projects that never import a logging helper.
@@ -251,7 +251,7 @@ Keep the current `Log.info`, `Log.warn`, `Log.error`, `Log.scope`,
 `Log.setLevel`, `Log.configure` and plain `print` workflows. Add richer
 records once L1–L3 establish the capture and display contract.
 
-Proposed API for implementation review:
+Implemented API:
 
 ```lua
 local combat = Log.scope("combat")
@@ -266,22 +266,49 @@ if combat.isEnabled("trace") then
 end
 ```
 
-- [ ] Define typed event names, bounded record fields, per-scope level
+- [x] Define typed event names, bounded record fields, per-scope level
   overrides and a way to restore inherited levels. Preserve positional
   argument formatting for existing log methods.
-- [ ] Introduce a versioned structured record format for managed editor
+- [x] Introduce a versioned structured record format for managed editor
   sessions and optional JSON Lines file output. Preserve recognizable text
   output and ordinary printed messages. Record sequence, severity, scope,
   event, fields and available call-site information.
-- [ ] Display structured fields in the console details region with type-aware
+- [x] Display structured fields in the console details region with type-aware
   values, selection and field search. Handle truncation, cycles, malformed
   records and unsupported values explicitly.
-- [ ] Keep the helper optional, Lua 5.1/LuaJIT compatible and emitted only when
+- [x] Keep the helper optional, Lua 5.1/LuaJIT compatible and emitted only when
   referenced. Generate API definitions and completion from the runtime contract.
 
-**Acceptance:** A fixture emits legacy prints, scoped text and structured
-gameplay events. Source navigation, filtering and detail inspection work
-together; filtered messages avoid expensive recording work.
+**Acceptance:** The logging runtime tests cover scope inheritance, filtered
+events, nested fields, cycles, invalid UTF-8, byte and field limits, and
+JSON Lines output. The compiler integration checks bundled and unused
+runtimes, generated type contracts, JSON output and its call site. The native
+Game Console fixture emits ordinary prints, legacy logs and duplicate
+structured events with searchable nested fields. The selected event exposes
+typed values, available source links and a copyable field table.
+
+Structured stdout uses the documented version 1 marker. The editor validates
+each record and retains invalid or unknown versions as raw warnings. JSON
+Lines file output is opt-in, including ordinary `Log` messages. File rotation
+and opening previously recorded log files remain in L5.
+
+The first native LÖVE/VSCodium run verified the structured event list,
+nested field filtering, duplicate collapse, typed detail table and source
+mapping in Run and Dev. Later native launches stalled before any game
+output, including an independent, headless LÖVE application with no Tua
+code, so final native Debug qualification is pending. The DAP regression
+verifies fragmented structured output, session identity and mapped event
+locations independently.
+
+The bundled runtime suite passed both stock Lua 5.4 and the LuaJIT 2.1
+library shipped with the installed LÖVE 11.5. A local microbenchmark with
+a stubbed print sink, five measured samples after warmup, reported about
+0.69 µs per accepted legacy message before L4 and 0.68 µs after L4. A
+structured event with seven scalar fields in nested tables took about
+11.3 µs. The JIT eliminated disabled calls in the synthetic filtered loop.
+These figures measure runtime formatting and encoding without I/O, game
+frame timing or editor paint latency. Broader workload measurements remain
+in L6.
 
 ### L5 — Files and on-screen logs
 

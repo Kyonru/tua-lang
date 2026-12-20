@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { stripVTControlCharacters } = require("node:util");
+const { parseStructuredLog, eventSummary, duplicateKey, fieldRows } = require("./structured-log");
 
 const LEVELS = new Set(["trace", "debug", "info", "warn", "warning", "error", "fatal"]);
 const MAX_TEXT = 16000;
@@ -63,11 +64,12 @@ class ConsoleBuffer {
     const text = clean.slice(0, MAX_TEXT);
     if (!text.trim()) return;
     const key = session.id + ":" + (options.stream || "output");
-    const location = options.location || sourceLocation(text, session.cwd);
+    const record = options.record !== undefined ? options.record : parseStructuredLog(clean);
+    const location = options.location || (record === undefined ? sourceLocation(text, session.cwd) : undefined);
     const pending = this.traces.get(key);
     const header = /^\s*(?:stack traceback:|Traceback:)\s*$/i.test(text);
     const frame = /^\s*(?:.+:\d+:\s*(?:in function|in main chunk|in local|in upvalue)|\[C\]:\s*in |\(tail call|\.\.\.)/.test(text);
-    if (pending && this.entries.includes(pending.entry) && (header || pending.inTrace && frame)) {
+    if (record === undefined && pending && this.entries.includes(pending.entry) && (header || pending.inTrace && frame)) {
       const entry = pending.entry;
       pending.inTrace ||= header;
       if (entry.frames.length < MAX_FRAMES && entry.raw.length + text.length + 1 <= MAX_TEXT) {
@@ -85,9 +87,13 @@ class ConsoleBuffer {
       return entry;
     }
     this.traces.delete(key);
-    const { severity, module, runtimeError, summary } = classify(text, options);
+    const { severity, module, runtimeError, summary } = record ? {
+      severity: record.level, module: record.scope, runtimeError: false, summary: eventSummary(record),
+    } : record === null ? { severity: "warn", module: "game", runtimeError: false, summary: "Invalid or unsupported structured log record" } : classify(text, options);
     const entry = {
-      id: String(++this.serial), session, text, summary, raw: text, severity, module,
+      id: String(++this.serial), session, text: record ? record.event || record.message : text, summary, raw: text, severity, module,
+      ...(record ? { record, duplicateKey: duplicateKey(text),
+        fieldSearch: record.event ? fieldRows(record.fields).map(field => field.name + " " + field.value).join("\n").slice(0, MAX_TEXT) : "" } : {}),
       stream: options.stream, location, sourceStamp: options.sourceStamp,
       count: 1, time: Date.now(), version: 1, frames: [], failure: options.failure, correlation: options.correlation,
       truncated: clean.length > text.length,
@@ -130,13 +136,14 @@ class ConsoleBuffer {
     const matches = entry => (!severity || entry.severity === severity) &&
       (!severities || severities.includes(entry.severity)) &&
       (!module || entry.module === module) && (!session || entry.session.id === session || entry.session.groupId === session) &&
-      (!query || [entry.raw, entry.module, entry.location?.path, ...entry.frames.map(frame => frame.location?.path)].some(value => value?.toLowerCase().includes(query)));
+      (!query || [entry.raw, entry.summary, entry.fieldSearch, entry.module, entry.location?.path, ...entry.frames.map(frame => frame.location?.path)].some(value => value?.toLowerCase().includes(query)));
     const results = [];
     let previous;
     for (const entry of this.entries) {
       if (!matches(entry)) { previous = undefined; continue; }
       if (collapse && previous && !previous.failure && !entry.failure &&
-          previous.session.id === entry.session.id && previous.raw === entry.raw &&
+          previous.session.id === entry.session.id && (previous.raw === entry.raw ||
+            previous.record && entry.record && previous.duplicateKey === entry.duplicateKey) &&
           previous.severity === entry.severity && previous.module === entry.module &&
           previous.stream === entry.stream && sameLocation(previous.location, entry.location)) {
         const combined = { ...previous, count: previous.count + 1, lastTime: entry.time };
