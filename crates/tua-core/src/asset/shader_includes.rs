@@ -262,9 +262,11 @@ mod tests {
     struct TempDir(PathBuf);
 
     impl TempDir {
-        fn new() -> Self {
+        // Each test names its own folder. The clock alone can repeat
+        // between two tests that start together.
+        fn new(name: &str) -> Self {
             let path = std::env::temp_dir().join(format!(
-                "tua-shader-includes-{}-{}",
+                "tua-shader-includes-{name}-{}-{}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -284,7 +286,7 @@ mod tests {
 
     #[test]
     fn expansion_is_project_relative_cycle_safe_and_source_mapped() {
-        let temp = TempDir::new();
+        let temp = TempDir::new("expansion");
         fs::write(
             temp.0.join("shaders/root.glsl"),
             "#include \"shaders/lib/a.glsl\"\nvec4 effect() { return vec4(value()); }\n",
@@ -322,7 +324,7 @@ mod tests {
 
     #[test]
     fn invalid_missing_and_escaping_includes_report_the_directive_location() {
-        let temp = TempDir::new();
+        let temp = TempDir::new("invalid");
         let root = temp.0.join("shaders/root.glsl");
         let missing = expand_shader_includes(
             &temp.0,
