@@ -12,7 +12,7 @@ and never name its project in committed files.
 | --- | --- | --- |
 | R1 | Done | Eight presets, and sample images for previews |
 | R2 | Done | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
-| R3 | Needs a short design | Bloom with its Canvas code |
+| R3 | Designed | Bloom with its Canvas code and a finished preview |
 | R4 | Later | Smaller presets, and nodes made from the R1 presets |
 
 ## What the review found
@@ -76,14 +76,122 @@ Each preset works in one pass and uses the existing preset system.
 
 ## R3 · Bloom
 
-A good bloom draws to a Canvas several times: keep the bright parts, blur
-across, blur down, then add the result to the picture.
+Bloom makes bright parts glow. It needs several draws through Canvases, so a
+shader file alone is not enough: the game also needs some Lua.
 
-- [ ] Design first. Previews draw one pass, and several passes are out of scope
-  in the [preview plan](shader-graph-preview.md#out-of-scope).
-- [ ] A useful first step is **Copy as Lua** that includes the Canvas code for
-  **Directional Blur**.
-- [ ] Decide whether the preview shows one pass, or the finished result.
+### The design in short
+
+- **One shader, drawn twice.** The first draw keeps the bright parts and blurs
+  across. The second blurs down. The game then adds the result to the picture.
+- **One new input.** The game sends `passDirection`: `{ 1, 0 }` for the first
+  draw and `{ 0, 1 }` for the second. Threshold, radius and strength stay
+  numbers in the graph.
+- **The preview shows the finished glow.** When a shader has a `vec2` input
+  named `passDirection`, the preview makes both draws and adds them up.
+- **Copy as Lua includes the Canvas code.** It is ordinary LÖVE code, with no
+  Tua helper to install.
+
+### Tried in stock LÖVE
+
+A trial shader ran in LÖVE 11.5 on an Apple M3 Max.
+
+| Question | Result |
+| --- | --- |
+| Does a half-size Canvas look right? | Yes. With 13 samples and strength 2, a 16 px glow differs from an exact full-size blur by 1.1 levels of 255 on average, 16 at most. |
+| How wide can it go? | About 16 screen pixels at half size. At 32, faint lines show next to thin bright shapes, though the average error is only 1.5. |
+| What does it cost? | With 9 samples, both draws took about 0.07 ms at 1920 × 1080 and 0.2 ms at 3840 × 2160. Phones and older computers are not measured. |
+| What if the game never sends `passDirection`? | The shader draws the picture unchanged. |
+
+For a wider glow, use a quarter-size Canvas and keep the radius in the shader.
+That doubles the width, and the cost does not grow.
+
+### The preset
+
+**Bloom** has the inputs **Direction** (`passDirection`), **Threshold** (0.6),
+**Radius** (8, in pixels of the Canvas it draws to) and **Strength** (2.0).
+
+- Threshold applies only to the first draw, and Strength only to the second.
+  Neither has to be sent.
+- Strength is in the shader because LÖVE limits `setColor` to 1.
+- The result is always opaque, because it is light to add, not a picture.
+- Adding the preset declares `extern vec2 passDirection;`, as other presets
+  declare `time`.
+
+### The Lua
+
+```lua
+local width, height = love.graphics.getDimensions()
+local scene = love.graphics.newCanvas(width, height)
+local across = love.graphics.newCanvas(width / 2, height / 2)
+local down = love.graphics.newCanvas(width / 2, height / 2)
+
+local function drawBloom()
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas(scene)
+  love.graphics.clear(0, 0, 0, 1)
+  drawGame()
+
+  love.graphics.reset()
+  love.graphics.setShader(shader)
+  shader:send("passDirection", { 1, 0 })
+  love.graphics.setCanvas(across)
+  love.graphics.draw(scene, 0, 0, 0, 0.5)
+  shader:send("passDirection", { 0, 1 })
+  love.graphics.setCanvas(down)
+  love.graphics.draw(across)
+  love.graphics.pop()
+
+  love.graphics.draw(scene)
+  love.graphics.setBlendMode("add")
+  love.graphics.draw(down, 0, 0, 0, 2)
+  love.graphics.setBlendMode("alpha")
+end
+```
+
+Create the Canvases once, and again when the window changes size. A game that
+uses stencils sets the Canvas with `{ scene, stencil = true }`.
+
+### The preview
+
+For **Pixel Color**, on its card and in the Preview tab, the renderer:
+
+1. draws the sprite without the shader, as the game's scene,
+2. draws the shader across and then down, at half size, and
+3. draws the scene on black and adds the glow.
+
+The black background matters. A glow outside the sprite has an alpha of 0, so
+it would not show on the checkerboard. A **Passes** menu offers **Finished**,
+**First draw** and **Second draw**, so you can see each step. Other cards show
+the first draw. **Save image…** saves what the preview shows.
+
+This is two fixed draws. Other Canvas chains stay
+[out of scope](shader-graph-preview.md#out-of-scope).
+
+### Choices not taken
+
+| Choice | Why not |
+| --- | --- |
+| A separate shader for each step | Three files and graphs to keep in step, for the same picture |
+| Bloom in a single draw | A wide glow needs hundreds of samples per pixel |
+| A Lua bloom helper in Tua | About 20 lines of LÖVE code do the job, and you can change them |
+| A list of passes you define in the editor | Too much for one effect. Revisit if a second effect needs it |
+
+### Work
+
+- [ ] **R3A · Preset.** Add **Bloom** and let a preset declare `passDirection`.
+  Compare both draws and the finished picture with CPU reference math in stock
+  LÖVE.
+- [ ] **R3B · Preview.** Draw the finished glow and add the **Passes** menu.
+  Compare each choice with stock LÖVE. A shader without `passDirection` must
+  draw exactly as it does now, with no extra draws.
+- [ ] **R3C · Lua and example.** Make **Copy as Lua** include the Canvas code
+  when the shader has `passDirection`. Add `love build --bloom` to
+  `examples/features`, document the preset, and run the copied Lua in LÖVE.
+- [ ] Say in the preview plan that these two draws are supported.
+
+Later, the same input can give **Directional Blur** a wide blur, with the second
+draw replacing the picture instead of adding to it.
 
 ## R4 · Later
 
