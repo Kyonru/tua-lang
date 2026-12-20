@@ -284,7 +284,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     assert.equal(await evalView('document.getElementById("graph-selected").textContent'), section);
     assert.equal(await evalView('document.getElementById("writing-text").value'), "", "applied insertion clears the draft");
     await set('.writing-line textarea', "Revised visual line.");
-    await click(".writing-save");
+    await click(".writing-line .writing-save");
     await wait('!document.getElementById("graph-proposal").hidden', "visual text proposal");
     await click("#graph-apply");
     await waitFor(() => document.getText().includes("Cast.Guide: Revised visual line."), "applied visual text edit");
@@ -360,7 +360,7 @@ async function verifyDialogueGraphEdit(mainPath) {
     await format("emphasis");
     await wait('document.querySelector(".writing-line textarea").value === "[style=thought]Hello[/style]."', "independent emphasis toggle");
     assert.equal(document.getText(), beforeWriting);
-    await click(".writing-save");
+    await click(".writing-line .writing-save");
     await wait('!document.getElementById("graph-proposal").hidden', "formatted line edit source proposal");
     await click("#graph-apply");
     await waitFor(() => document.getText().includes("Cast.Guide: [style=thought]Hello[/style]."), "formatted existing line applied");

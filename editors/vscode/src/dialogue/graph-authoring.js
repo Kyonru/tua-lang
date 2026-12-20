@@ -26,8 +26,32 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
     <div id="graph-read-panel"><main id="conversation-reader">${readerHtml}</main></div>
     <div class="graph-tool-section" id="graph-write-panel" hidden>
       <div class="writing-section-actions"><button id="writing-new-line" type="button">+ Line</button><div><button id="writing-new-section" type="button">+ Section</button><button id="writing-rename-section" type="button">Rename</button><button id="writing-duplicate-section" type="button">Duplicate…</button><button id="writing-remove-section" type="button">Remove…</button></div></div>
+      <div id="writing-control-editor" class="writing-choice-editor writing-control-editor" hidden>
+        <div class="writing-routes-heading"><strong id="writing-control-title">New section</strong><button id="writing-control-cancel" type="button">Cancel</button></div>
+        <label id="writing-control-label-field">Section label <input id="writing-control-label" maxlength="128" placeholder="next_section"></label>
+        <label>Section type <select id="writing-control-kind"></select></label>
+        <p id="writing-control-availability" class="meta"></p>
+        <label id="writing-control-text-field">Opening line <textarea id="writing-control-text" data-field-kind="line" rows="2" placeholder="Write a line…"></textarea></label>
+        <label id="writing-control-duration-field" hidden>Wait (seconds) <input id="writing-control-duration" type="number" min="0" max="86400" step="any" value="0.5"></label>
+        <div id="writing-control-condition-fields" class="writing-control-fields" hidden>
+          <label>Condition <input id="writing-control-condition" maxlength="8192" placeholder="context.ready"></label>
+          <label id="writing-control-path-field">Insert context field <select id="writing-control-path"></select></label>
+        </div>
+        <div id="writing-control-action-fields" class="writing-control-fields" hidden>
+          <label>Host action <select id="writing-control-action"></select></label>
+          <p class="meta" id="writing-control-action-contract"></p>
+          <label>Payload (JSON) <textarea id="writing-control-payload" rows="3" spellcheck="false" maxlength="65536"></textarea></label>
+        </div>
+        <label id="writing-control-target-field" hidden>Destination <select id="writing-control-target"></select></label>
+        <div id="writing-control-outcomes" class="writing-control-fields" hidden>
+          <label><span id="writing-control-yes-label">If true</span><select id="writing-control-yes"></select></label>
+          <label><span id="writing-control-no-label">If false</span><select id="writing-control-no"></select></label>
+        </div>
+        <p class="meta" id="writing-control-error" role="status"></p>
+        <div class="writing-choice-actions"><button id="writing-control-review" type="button" class="writing-save">Review section</button></div>
+      </div>
       <div id="writing-lines" class="writing-lines"></div>
-      <p id="writing-empty" class="meta" hidden>This section controls flow. Open its source to edit the step.</p>
+      <p id="writing-empty" class="meta" hidden>This section controls flow.</p>
       <p id="writing-limit" class="meta" hidden>Showing the first 100 lines. Open source to edit the full section.</p>
       <div id="writing-routes-section" class="writing-routes-section" hidden>
         <div class="writing-routes-heading"><strong id="writing-routes-title">Choices</strong><button id="writing-add-choice" type="button" aria-expanded="false" aria-controls="writing-choice-add">+ Choice</button></div>
@@ -194,6 +218,11 @@ const AUTHORING_STYLES = `
 .writing-choice-meta { margin: 0; font-size: 11px; color: var(--dialogue-muted); }
 .writing-choice-editor, .writing-choice-new-section { display: grid; min-width: 0; gap: 8px; padding: 10px; background: var(--dialogue-paper); border-radius: 4px; }
 .writing-choice-new-section { padding: 0; }
+.writing-control-fields, .writing-control-editor { display: grid; gap: 8px; min-width: 0; }
+.writing-control-editor { border: 1px solid var(--dialogue-rule); }
+#writing-control-error:empty, #writing-control-availability:empty { display: none; }
+#writing-control-error { color: var(--vscode-errorForeground); }
+#writing-control-payload { font-family: var(--vscode-editor-font-family); }
 .writing-choice-editor textarea { font: 13px/1.5 var(--vscode-font-family); field-sizing: content; min-height: 34px; max-height: 160px; resize: vertical; }
 .graph-organization { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 8px; }
 #graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 16px; font-size: 12px; }
@@ -217,7 +246,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, richText, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, richText, contracts, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -231,12 +260,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let formatPending;
   let formatSerial = 0;
   let choiceComposerSection;
+  let creatingSection = false;
   const formatButtons = [...document.querySelectorAll("[data-writing-format]")];
   const prior = vscode.getState()?.dialogueGraphTools;
   let toolsOpen = false;
   let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character"].includes(prior.tab) ? prior.tab : "read";
   const storedDrafts = vscode.getState()?.dialogueWritingDrafts;
   const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
+  creatingSection = drafts.has("section:new");
   function updateFormatToolbar() {
     const visible = richText && activeTab === "write";
     $("writing-format-toolbar").hidden = !visible;
@@ -252,7 +283,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     updateFormatToolbar();
   }
   function isWritingText(element) {
-    return element?.matches("#writing-text, .writing-line textarea, #writing-choice-text, #writing-choice-opening, .writing-choice-editor textarea[data-field-kind]");
+    return element?.matches("#writing-control-text, #writing-text, .writing-line textarea, #writing-choice-text, #writing-choice-opening, .writing-choice-editor textarea[data-field-kind]");
   }
   function trackFormatSelection(event) {
     if (!isWritingText(event.target)) return;
@@ -340,6 +371,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       const option = document.createElement("option");
       option.value = String(item.value);
       option.textContent = item.label;
+      option.disabled = !!item.disabled;
       return option;
     }));
   };
@@ -599,12 +631,148 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     $("writing-choice-text").focus();
   }
+  function controlDraftKey() { return creatingSection ? "section:new" : "control:" + section()?.label; }
+  function controlDefaults() {
+    const step = creatingSection ? undefined : section()?.control;
+    const sectionsDefault = sections[selected]?.label || sections[0]?.label || "";
+    const other = sections.find(entry => entry.label !== sectionsDefault)?.label || sectionsDefault;
+    return {
+      label: "", kind: step?.kind || "dialogue", text: "Welcome.", duration: step?.duration ?? "0.5", condition: step?.condition || "true",
+      name: step?.name || contracts.actions?.[0]?.name || "", payload: JSON.stringify(step?.payload || {}, null, 2),
+      target: step?.target || sectionsDefault, yes: step?.yes || step?.success || sectionsDefault, no: step?.no || step?.failure || other,
+    };
+  }
+  function controlValues() {
+    return Object.fromEntries(["label", "kind", "text", "duration", "condition", "name", "payload", "target", "yes", "no"].map(field => [field, $("writing-control-" + (field === "name" ? "action" : field)).value]));
+  }
+  function updateControlFields() {
+    const values = controlValues();
+    const kind = values.kind;
+    $("writing-control-text-field").hidden = kind !== "dialogue";
+    $("writing-control-duration-field").hidden = kind !== "wait";
+    $("writing-control-condition-fields").hidden = kind !== "branch";
+    $("writing-control-action-fields").hidden = kind !== "action";
+    $("writing-control-target-field").hidden = kind !== "wait";
+    $("writing-control-outcomes").hidden = !["branch", "action"].includes(kind);
+    $("writing-control-yes-label").textContent = kind === "action" ? "On success" : "If true";
+    $("writing-control-no-label").textContent = kind === "action" ? "On failure" : "If false";
+    const action = contracts.actions?.find(action => action.name === values.name);
+    $("writing-control-action-contract").textContent = action?.fields?.map(field => field.path + ": " + field.type + (field.optional ? " (optional)" : "")).join(" · ") || "";
+    $("writing-control-availability").textContent = kind === "branch" && !contracts.hasContext ? "Add a typed context in source or Dialogue Setup to author conditions." :
+      kind === "action" && !contracts.hasActions ? "Declare a document identity and host actions to author this step." :
+      kind === "action" && !action ? "Choose an action from the imported registry." : "";
+    $("writing-control-review").disabled = (creatingSection && !values.label.trim()) ||
+      (kind === "dialogue" && !values.text.trim()) || (kind === "wait" && !values.duration) ||
+      (kind === "branch" && (!contracts.hasContext || !values.condition.trim())) || (kind === "action" && (!contracts.hasActions || !action));
+  }
+  function renderControlEditor() {
+    const existing = section()?.control;
+    const editor = $("writing-control-editor");
+    editor.hidden = !creatingSection && !existing;
+    if (editor.hidden) return;
+    const defaults = controlDefaults();
+    const draft = drafts.get(controlDraftKey());
+    if (!creatingSection && draft) {
+      const { original, ...values } = draft;
+      if (JSON.stringify(values) === JSON.stringify(defaults)) {
+        drafts.delete(controlDraftKey());
+        saveDrafts();
+      }
+    }
+    const values = drafts.get(controlDraftKey()) || defaults;
+    $("writing-control-title").textContent = creatingSection ? "New section" : "Flow step";
+    $("writing-control-cancel").textContent = creatingSection ? "Cancel" : "Reset";
+    $("writing-control-label-field").hidden = !creatingSection;
+    $("writing-control-review").textContent = creatingSection ? "Review section" : "Review edit";
+    const kinds = [
+      ...(creatingSection ? [{ value: "dialogue", label: "Dialogue (ending)" }] : []),
+      { value: "wait", label: "Wait" },
+      { value: "branch", label: "Conditional branch", disabled: !contracts.hasContext },
+      { value: "action", label: "Host action", disabled: !contracts.hasActions || !contracts.actions?.length },
+    ];
+    setOptions($("writing-control-kind"), kinds);
+    $("writing-control-kind").value = values.kind;
+    for (const field of ["label", "text", "duration", "condition", "payload"]) $("writing-control-" + field).value = values[field];
+    const actions = (contracts.actions || []).map(action => ({ value: action.name, label: action.name }));
+    if (values.name && !actions.some(action => action.value === values.name)) actions.push({ value: values.name, label: values.name + " (unresolved)" });
+    setOptions($("writing-control-action"), actions);
+    $("writing-control-action").value = values.name;
+    const fields = (contracts.contextFields || []).map(field => ({ value: field.path, label: field.path + " · " + field.type }));
+    $("writing-control-path-field").hidden = !fields.length;
+    setOptions($("writing-control-path"), [{ value: "", label: "Choose a field…" }, ...fields]);
+    for (const field of ["target", "yes", "no"]) choiceTargets($("writing-control-" + field), values[field]);
+    showControlDraftStatus();
+    updateControlFields();
+  }
+  function showControlDraftStatus() {
+    const draft = drafts.get(controlDraftKey());
+    $("writing-control-error").textContent = !creatingSection && draft?.original && draft.original !== JSON.stringify(section()?.control)
+      ? "Source changed while editing this step. Review the draft or reset it." : "";
+  }
+  function saveControlDraft() {
+    const key = controlDraftKey();
+    const values = controlValues();
+    if (!creatingSection) values.original = drafts.get(key)?.original || JSON.stringify(section()?.control);
+    drafts.set(key, values);
+    saveDrafts();
+    clearProposal();
+    showControlDraftStatus();
+    updateControlFields();
+  }
+  $("writing-new-section").onclick = () => {
+    clearProposal();
+    creatingSection = true;
+    renderControlEditor();
+    $("writing-control-label").focus();
+  };
+  $("writing-control-cancel").onclick = () => {
+    drafts.delete(controlDraftKey());
+    saveDrafts();
+    creatingSection = false;
+    clearProposal();
+    renderControlEditor();
+  };
+  for (const field of ["label", "kind", "text", "duration", "condition", "action", "payload", "target", "yes", "no"]) {
+    $("writing-control-" + field).addEventListener("input", saveControlDraft);
+  }
+  $("writing-control-path").onchange = () => {
+    const picker = $("writing-control-path");
+    if (!picker.value) return;
+    const condition = $("writing-control-condition");
+    condition.setRangeText(picker.value, condition.selectionStart, condition.selectionEnd, "end");
+    picker.value = "";
+    saveControlDraft();
+    condition.focus();
+  };
+  $("writing-control-review").onclick = () => {
+    const values = controlValues();
+    if (values.kind === "dialogue") {
+      proposeEdit({ kind: "addSection", label: values.label.trim(), text: values.text });
+      return;
+    }
+    let step;
+    if (values.kind === "wait") step = { kind: "wait", duration: values.duration, target: values.target };
+    else if (values.kind === "branch") step = { kind: "branch", condition: values.condition, yes: values.yes, no: values.no };
+    else if (values.kind === "action") {
+      let payload;
+      try { payload = JSON.parse(values.payload); }
+      catch (error) { $("writing-control-error").textContent = "Enter valid JSON: " + error.message; return; }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        $("writing-control-error").textContent = "The action payload must be a JSON record.";
+        return;
+      }
+      step = { kind: "action", name: values.name, success: values.yes, failure: values.no, payload };
+    }
+    if (!step) return;
+    proposeEdit(creatingSection ? { kind: "addControlSection", label: values.label.trim(), step } : { kind: "editControlSection", section: section().label, step });
+  };
   function renderWriting() {
     resetFormatSelection();
     const lines = section()?.lines || [];
     const container = $("writing-lines");
     container.replaceChildren();
-    $("writing-empty").hidden = !!lines.length;
+    $("writing-empty").hidden = !!lines.length || !!section()?.control;
+    renderControlEditor();
     $("writing-limit").hidden = !section()?.limited;
     $("writing-add").hidden = !lines.length || section()?.limited;
     $("writing-new-line").disabled = $("writing-add").hidden;
@@ -612,7 +780,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-duplicate-section").disabled = !section();
     $("writing-remove-section").disabled = !section() || sections.length === 1;
     const outgoing = routes.filter(route => route.section === selected);
-    $("writing-routes-section").hidden = !outgoing.length && !lines.length;
+    $("writing-routes-section").hidden = !!section()?.control || (!outgoing.length && !lines.length);
     $("writing-routes-title").textContent = lines.length ? "Choices" : "Outgoing flow";
     $("writing-add-choice").hidden = !lines.length || section()?.limited;
     $("writing-route-limit").hidden = !section()?.routeLimited;
@@ -714,7 +882,6 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       container.append(row);
     }
   }
-  $("writing-new-section").onclick = () => openSourceOperation("addSection");
   $("writing-new-line").onclick = () => {
     $("writing-add").scrollIntoView({ block: "nearest" });
     $("writing-text").focus();
@@ -875,6 +1042,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   });
   $("graph-cancel").addEventListener("click", () => { clearProposal(); $("graph-edit-status").textContent = ""; });
   document.addEventListener("dialogue-preview-freshness", event => {
+    if (fresh === event.detail) return;
     fresh = event.detail;
     if (!fresh) {
       resetFormatSelection();
@@ -884,6 +1052,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       $("graph-apply-character-color").disabled = true;
       $("graph-edit-status").textContent = "Updating dialogue source…";
     } else {
+      $("graph-write-panel").inert = pending;
       $("graph-apply-character-color").disabled = false;
       $("graph-edit-status").textContent = "";
       updateProposeEnabled();
@@ -919,6 +1088,16 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     if (data.type === "dialogueGraphApplied") {
       const edit = data.edit;
+      if (edit?.kind === "addControlSection" || (edit?.kind === "addSection" && creatingSection)) {
+        drafts.delete("section:new");
+        saveDrafts();
+        creatingSection = false;
+        vscode.setState({ ...vscode.getState(), dialoguePendingSection: { uri, label: edit.label } });
+      }
+      if (edit?.kind === "editControlSection") {
+        drafts.delete("control:" + edit.section);
+        saveDrafts();
+      }
       if (edit?.kind === "addLine") {
         const key = "new:" + edit.section;
         const draft = drafts.get(key);
@@ -996,6 +1175,18 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       if (!source || !target) return;
       document.dispatchEvent(new CustomEvent("dialogue-graph-select", { detail: source.data.index }));
       select(source.data.index);
+      if (section()?.control) {
+        selectToolTab("write");
+        openPanel(true);
+        if (section().control.kind === "wait") {
+          $("writing-control-target").value = target.data.label;
+          saveControlDraft();
+          $("writing-control-target").focus();
+        } else {
+          $("writing-control-yes").focus();
+        }
+        return;
+      }
       if (section()?.lines.length && !section()?.limited) {
         selectToolTab("write");
         openPanel(true);

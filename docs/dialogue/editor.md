@@ -486,8 +486,8 @@ New lines receive project-unique text IDs. Existing lines retain their IDs
 and moving a line keeps its attached metadata. Copies receive fresh text and
 event/action IDs. The section editor preserves
 line drafts while changing selection or refreshing the preview. Review any
-source conflicts before applying the draft. Section creation, renaming and
-removal use the existing source proposals. All applied edits support normal
+source conflicts before applying the draft. Section creation opens an inline
+composer. Renaming and removal use the existing source proposals. All applied edits support normal
 editor undo and redo.
 
 ### Arrange connections
@@ -522,6 +522,31 @@ focus the badge and press Enter, then choose another destination or change
 the choice text. A destination is an authored section label or a compatible
 external entry. Local section cards support dragging, and the destination
 picker includes compatible cross-file entries.
+
+### Create and edit flow steps
+
+In **Write**, choose **+ Section** and select a section type. **Dialogue (ending)**
+creates a terminal utterance with a fresh text ID. For control sections, select
+one of the following types and fill its fields.
+
+| Type | Fields |
+| --- | --- |
+| Wait | Duration in seconds and destination |
+| Conditional branch | Condition, true destination and false destination |
+| Host action | Registered action, JSON payload, success destination and failure destination |
+
+Branch conditions require an imported typed context. The field picker inserts
+resolved context or local-variable paths, and the condition field accepts the
+[authored condition syntax](conditions.md). Host actions require
+an action registry and document ID. The action selector lists registered names
+and their payload fields. **Review section** checks the proposed source and its
+types before applying it. The new section opens in Write.
+
+Select an existing control section to edit its fields and destinations. Action
+IDs remain stable when editing an action. Connector destination badges also
+support retargeting individual routes. A branch or action always retains two
+outcomes, and these controls can connect to local labels or compatible external
+entries. Review and apply the source change with normal editor undo/redo.
 
 ### Edit and organize the flow map
 

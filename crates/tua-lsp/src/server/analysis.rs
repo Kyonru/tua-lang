@@ -1238,6 +1238,41 @@ impl AnalysisHost {
         )
     }
 
+    pub(super) fn dialogue_proposal_diagnostics(
+        &self,
+        path: &Path,
+        source: &str,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<Diagnostic>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("Open an adopted dialogue project".into()))?;
+        let inputs = self
+            .luau_inputs
+            .get(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("Missing captured project inputs".into()))?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_dialogue_proposal_diagnostics(
+            workspace,
+            path,
+            source,
+            definitions,
+            effective,
+            cancellation,
+        )
+    }
+
     pub(super) fn luau_analysis(
         &self,
         path: &Path,

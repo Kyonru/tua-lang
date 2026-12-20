@@ -307,10 +307,12 @@ fallback ownership, and a combined insertion at the end of a file.
 - [x] Add, edit, duplicate, reorder and remove choice rows under their owning
   utterances. Select existing destinations or create a connected section
   atomically. Draw, reconnect and remove graph edges using validated edits.
-- [ ] Create and edit terminal, wait, conditional branch and host-action
+- [x] Create and edit terminal, wait, conditional branch and host-action
   sections, including both action outcomes and a branch's true/false routes.
   Use only combinations supported by the
-  [flow dialect](../dialogue/syntax/flow.md).
+  [flow dialect](../dialogue/syntax/flow.md). Write has a section composer and
+  editable control forms. Proposals use the actual typed checker in an isolated
+  analysis host and retain action identities and source comments.
 - [ ] Edit choice visibility, availability, disabled explanations and
   fallback routes. Provide a typed condition builder with a source-expression
   field for supported expressions that are more convenient to enter directly.

@@ -319,7 +319,7 @@ async function run() {
     await evaluate("document.getElementById('expand-dialogue').click()");
     assert.equal(await evaluate("!document.getElementById('flow-pane').hidden"), true, "restore split keeps authoring open");
     assert.ok(await evaluate("document.querySelector('.writing-line textarea').value.length > 0"));
-    await evaluate(`(() => { const input = document.querySelector(".writing-line textarea"); input.value = "New visual draft"; input.dispatchEvent(new Event("input")); document.querySelector(".writing-save").click(); })()`);
+    await evaluate(`(() => { const input = document.querySelector(".writing-line textarea"); input.value = "New visual draft"; input.dispatchEvent(new Event("input")); document.querySelector(".writing-line .writing-save").click(); })()`);
     await waitFor(() => messages.some(message => message.command === "dialogueGraphPropose" && message.edit.kind === "writeLine" && message.edit.text === "New visual draft"), "visual line edit request");
     await panel.webview.postMessage({ type: "dialogueGraphProposal", id: 123, before: "Old", after: "New visual draft" });
     await waitFor(() => evaluate("!document.getElementById('graph-proposal').hidden"), "visual writing edit review");

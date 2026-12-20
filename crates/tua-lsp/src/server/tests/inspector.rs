@@ -553,6 +553,59 @@ fn dialogue_graph_proposals_use_current_overlay_and_project_ids() {
 }
 
 #[test]
+fn dialogue_control_proposals_check_context_and_action_payload_without_mutating_source() {
+    let project = TempProject::new("dialogue-control-authoring");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/context.tua", "return Dialogue.context({ actions = require('actions'), facts = Save.shape(Save.record({ ready = Save.boolean(false) })), locals = Save.shape(Save.record({ visits = Save.number(0) })) })\n");
+    project.write("src/actions.tua", "return Dialogue.actions({ purchase = { payload = Save.shape(Save.record({ item = Save.string('') })), effect = 'presentation' } })\n");
+    let source = "@dialogue 1\n@document story\n@context \"context\"\n@actions \"actions\"\n[start]\n// @id welcome\n: Welcome. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, step| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+            "textDocument":{"uri":uri},"documentVersion":1,"edit":{"kind":"addControlSection","label":"next","step":step}
+        }})
+    };
+    server.send(request(
+        2,
+        json!({"kind":"branch","condition":"context.ready","yes":"start","no":"next"}),
+    ));
+    let result = response_with_id(server.output(), 2);
+    assert!(
+        result["result"]["proposedText"]
+            .as_str()
+            .is_some_and(|text| text.contains("@branch context.ready")),
+        "{result}"
+    );
+    server.send(request(
+        3,
+        json!({"kind":"branch","condition":"context.missing","yes":"start","no":"next"}),
+    ));
+    let invalid = response_with_id(server.output(), 3);
+    assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
+    server.send(request(4, json!({"kind":"action","name":"purchase","success":"start","failure":"start","payload":{"item":"shell"}})));
+    let result = response_with_id(server.output(), 4);
+    assert!(
+        result["result"]["proposedText"]
+            .as_str()
+            .is_some_and(|text| text.contains("@action purchase [id:story.next.action]")),
+        "{result}"
+    );
+    server.send(request(5, json!({"kind":"action","name":"purchase","success":"start","failure":"start","payload":{"item":4}})));
+    let invalid = response_with_id(server.output(), 5);
+    assert_eq!(invalid["error"]["code"], -32602, "{invalid}");
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_visual_writing_resolves_unused_imported_characters() {
     let project = TempProject::new("dialogue-visual-writing");
     project.write("tua.toml", "source = 'src'\n");

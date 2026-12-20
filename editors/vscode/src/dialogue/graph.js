@@ -65,7 +65,7 @@ function sectionExcerpts(section, sectionIndex, fonts) {
     speakerId: line.speaker, color: /^#[0-9a-f]{6}$/i.test(line.character?.color || "") ? line.character.color : undefined,
   }));
   return [{ text: section.action ? "Action: " + section.action :
-    section.wait != null ? "Wait " + section.wait + " seconds" : "No dialogue lines", speaker: "" }];
+    section.wait != null ? "Wait " + section.wait + " seconds" : section.control?.kind === "branch" ? "If " + section.control.condition : "No dialogue lines", speaker: "" }];
 }
 
 // Remove DFS back edges from the ranking constraint, not from the map.
@@ -346,7 +346,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
     data: { number: edge.number, routeIndex: edge.routeIndex, routeKey: routeLayoutKey(graph.nodes[edge.section], edge), geometry: edge.geometry, routing: { sourceX: edge.geometry.sourceX, targetX: edge.geometry.targetX, middleY: edge.geometry.middleY }, label: edge.label, path: edge.path, x: (edge.geometry.sourceX + edge.geometry.targetX) / 2, y: edge.geometry.middleY, kind: edge.kind, sourceOffset: edge.start - graph.nodes[edge.section].y, targetOffset: edge.end - graph.nodes[edge.targetIndex].y },
   }));
   const editableSections = preview.sections.slice(0, 200).map((section, index) => ({
-    label: section.label, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
+    label: section.label, control: section.control, limited: section.lines.length > 100, routeLimited: (routeCounts.get(index) || 0) > 200, lines: section.lines.slice(0, 100).map(line => ({ id: line.id, speaker: line.speaker, speakerColor: speakers.get(line.speaker), text: line.text || "", authored: line.authored, end: line.end, choiceCount: line.choices?.length || 0, character: line.character && { name: line.character.name, color: /^#[0-9a-f]{6}$/i.test(line.character.color || "") ? line.character.color : undefined, editableColor: line.character.editableColor } })),
   }));
   const editableCounts = new Map();
   const drawableRoutes = new Set(graph.edges.map(edge => edge.routeIndex));
@@ -431,7 +431,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)},
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {

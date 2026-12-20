@@ -23,6 +23,12 @@ function installReader(uri, labels, appliedMock, hasMock, initialView = "flow") 
   const restored = sameDocument && saved.signature === signature;
   let history = restored && Array.isArray(saved.history) ? saved.history.filter(validIndex).slice(-100) : [0];
   if (!history.length) history = [0];
+  const pendingSection = vscode.getState()?.dialoguePendingSection;
+  if (pendingSection?.uri === uri) {
+    const index = labels.indexOf(pendingSection.label);
+    if (validIndex(index)) history = [index];
+    vscode.setState({ ...vscode.getState(), dialoguePendingSection: undefined });
+  }
   let mode = sameDocument && ["split", "graph", "dialogue"].includes(saved.workspaceMode)
     ? saved.workspaceMode : (sameDocument ? saved.view === "read" : initialView === "read") ? "dialogue" : "split";
   const boundedWidth = value => Math.max(28, Math.min(70, value));

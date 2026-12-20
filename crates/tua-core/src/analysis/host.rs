@@ -1034,6 +1034,35 @@ impl AnalysisHost {
         )
     }
 
+    /// Check a visual dialogue proposal in a detached VFS using the ordinary
+    /// Luau checker. The live document and retained editor session are untouched.
+    pub fn luau_dialogue_proposal_diagnostics(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        source: &str,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: &super::luau_spike::LuauCancellation,
+    ) -> Result<Vec<crate::Diagnostic>, super::luau_spike::LuauError> {
+        let mut detached = self.detached_clone_for_ephemeral_analysis();
+        detached.open_document_with_kind(path, source, AnalysisSourceKind::Dialogue);
+        let checked = detached.luau_editor_analysis(
+            workspace,
+            path,
+            &[],
+            definitions,
+            config,
+            Some(cancellation),
+        )?;
+        if checked.analysis.status != super::luau_spike::LuauStatus::Checked {
+            return Err(super::luau_spike::LuauError::InvalidInput(
+                "Dialogue proposal could not be type checked".into(),
+            ));
+        }
+        Ok(detached.luau_project_diagnostics(&checked, workspace))
+    }
+
     /// Editor recovery is still the same retained upstream Frontend. It
     /// admits upstream parser recovery ASTs after the nonexecution/target
     /// preflight; compiler/build requests retain the strict legality gate.

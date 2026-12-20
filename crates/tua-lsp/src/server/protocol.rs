@@ -1431,6 +1431,9 @@ pub(super) fn lsp_dialogue_preview_from_core(
             "range": lsp_range_for_source(source, section.label.span),
             "wait": section.wait.as_ref().map(|wait| &wait.duration),
             "action": section.action.as_ref().map(|action| &action.name.value),
+            "control": section.wait.as_ref().map(|wait| json!({"kind":"wait","duration":wait.duration,"target":wait.target.value}))
+                .or_else(|| section.branch.as_ref().map(|branch| json!({"kind":"branch","condition":tua_core::dialogue_asset::preview::authored_text(source,branch.expression_span),"yes":branch.yes.value,"no":branch.no.value})))
+                .or_else(|| section.action.as_ref().map(|action| json!({"kind":"action","name":action.name.value,"id":action.id.value,"success":action.success.value,"failure":action.failure.value,"payload":action.payload}))),
             "lines": section.lines.iter().enumerate().map(|(line_index, line)| json!({
                 "character": preview.characters.get(&(section_index, line_index)),
                 "id": line.text.id.value,

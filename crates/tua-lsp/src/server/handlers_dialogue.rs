@@ -182,6 +182,11 @@ impl LspServer {
                 .dialogue_project(&document.path)
                 .map_err(|error| error.to_string())?;
             use tua_core::dialogue_asset::graph_edit::GraphEdit;
+            let checked_control = match &edit {
+                GraphEdit::AddControlSection { label, .. } => Some(label.clone()),
+                GraphEdit::EditControlSection { section, .. } => Some(section.clone()),
+                _ => None,
+            };
             let speaker = match &edit {
                 GraphEdit::AddLine { speaker, .. } | GraphEdit::WriteLine { speaker, .. } => {
                     speaker.as_deref()
@@ -228,6 +233,62 @@ impl LspServer {
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
                     .map_err(|_| "Invalid dialogue proposal")?;
+            if let Some(label) = checked_control {
+                let cancellation = tokens
+                    .luau
+                    .as_ref()
+                    .ok_or("Could not allocate flow validation")?;
+                let diagnostics = self
+                    .analysis
+                    .dialogue_proposal_diagnostics(&document.path, &proposed.text, cancellation)
+                    .map_err(|error| error.to_string())?;
+                let changed = updated
+                    .sections
+                    .iter()
+                    .find(|section| section.label.value == label)
+                    .ok_or("Flow section no longer exists")?;
+                let start = changed.label.span.start.line;
+                let end = changed
+                    .wait
+                    .as_ref()
+                    .map(|wait| wait.span.end.line)
+                    .or_else(|| {
+                        changed
+                            .branch
+                            .as_ref()
+                            .map(|branch| branch.no.span.end.line)
+                    })
+                    .or_else(|| changed.action.as_ref().map(|action| action.span.end.line))
+                    .unwrap_or(start);
+                if let Some(error) = diagnostics.iter().find(|error| {
+                    error.file == document.path
+                        && error.severity == tua_core::DiagnosticSeverity::Error
+                        && error.line >= start
+                        && error.line <= end
+                }) {
+                    return Err(error.message.clone());
+                }
+                // Catch errors whose checker spans point to the containing document.
+                if diagnostics.iter().any(|error| {
+                    error.file == document.path
+                        && error.severity == tua_core::DiagnosticSeverity::Error
+                }) {
+                    let prior = self
+                        .analysis
+                        .luau_analysis(&document.path, &[], cancellation)
+                        .map_err(|error| error.to_string())?;
+                    let prior = self.analysis.adopted_diagnostics_for_analysis(&prior);
+                    if let Some(error) = diagnostics.into_iter().find(|error| {
+                        error.file == document.path
+                            && error.severity == tua_core::DiagnosticSeverity::Error
+                            && !prior.iter().any(|previous| {
+                                previous.file == error.file && previous.message == error.message
+                            })
+                    }) {
+                        return Err(error.message);
+                    }
+                }
+            }
             let layout_changes = documents
                 .get(&document.path)
                 .into_iter()
@@ -884,11 +945,19 @@ impl LspServer {
                         ).collect::<Vec<_>>()).collect::<Vec<_>>();
                         json!({"documentKey": key, "base": base, "styleFonts": config.style_fonts, "lines": lines})
                     });
+                    let has_context = preview.document.context.is_some();
+                    let has_actions = preview.document.actions.is_some() && preview.document.document_id.is_some();
                     let mut output = crate::server::protocol::lsp_dialogue_preview_from_core(preview, request.source);
                     if let Some(typography) = typography {
                         output["typography"] = typography;
                     }
                     output["authoringSpeakers"] = json!(speakers);
+                    output["authoringContracts"] = json!({
+                        "hasContext": has_context,
+                        "hasActions": has_actions,
+                        "contextFields": facts.contracts.context_fields.iter().filter(|field| field.scalar).map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>(),
+                        "actions": facts.contracts.actions.iter().map(|(name,action)| json!({"name":name,"fields":action.fields.iter().map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>() })).collect::<Vec<_>>()
+                    });
                     output["localization"] = json!(localized);
                     output["projectEntries"] = json!(entries);
                     if let Some(routes) = output["routes"].as_array_mut() {

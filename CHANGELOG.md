@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Create and edit terminal, wait, conditional branch and host-action sections
+  directly in the dialogue writer, with typed source proposal validation.
+
 - Assign dialogue fonts by project, document, character and rich-text style,
   with editor previews and renderer-independent font metadata.
 

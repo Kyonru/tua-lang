@@ -17,6 +17,7 @@ pub enum ConditionKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Branch {
     pub condition: Condition,
+    pub expression_span: SourceSpan,
     pub yes: DialogueName,
     pub no: DialogueName,
 }
@@ -243,7 +244,16 @@ impl Parser<'_> {
                 self.error(at, "a branch must be the only content of its label");
                 return true;
             }
-            section.branch = Some(Branch { condition, yes, no });
+            section.branch = Some(Branch {
+                condition,
+                expression_span: span(
+                    rest_at.start.line,
+                    rest_at.start.column,
+                    expression.chars().count(),
+                ),
+                yes,
+                no,
+            });
             return true;
         }
         if directive == "@reason" {

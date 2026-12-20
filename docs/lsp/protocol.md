@@ -202,6 +202,7 @@ facts, with no project code execution. Requests support LSP cancellation.
 
 `tua/dialogueGraphEdit` accepts the dialogue `textDocument.uri`, the current
 `documentVersion` and an `edit` object with a `kind` of `addSection`,
+`addControlSection`, `editControlSection`,
 `renameSection`, `duplicateSection`, `removeSection`, `editLine`, `addLine`, `writeLine`,
 `moveLine`, `duplicateLine`, `removeLine`, `endSection`, `addChoice`,
 `addConnectedChoice`, `duplicateChoice`, `moveChoice`, `editRoute` or
@@ -223,6 +224,21 @@ are returned in one validated proposal. `duplicateChoice` accepts a choice
 route index `route` and copies its authored conditions with fresh text and
 reason identities. `moveChoice` accepts `route` and `before`, the ID of
 another choice in the same utterance (null to move to the end).
+`addControlSection` takes a new `label` and a `step` object. `editControlSection`
+identifies an existing standalone flow `section` and supplies the replacement
+`step`. The accepted step variants are:
+
+| `kind` | Fields |
+| --- | --- |
+| `wait` | `duration` (decimal seconds as a string), `target` |
+| `branch` | `condition`, `yes`, `no` |
+| `action` | `name`, `success`, `failure`, `payload` (JSON record) |
+
+Action creation allocates an action ID. Editing an existing action retains its
+ID. Control proposals use the same Luau checker on a detached source capture,
+without mutating the live document. The preview exposes `sections[].control`
+with the authored control properties, and `authoringContracts` with resolved
+scalar context fields and registered action payload fields.
 The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved

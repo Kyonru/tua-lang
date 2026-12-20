@@ -19,6 +19,14 @@ pub enum GraphEdit {
         label: String,
         text: String,
     },
+    AddControlSection {
+        label: String,
+        step: ControlStep,
+    },
+    EditControlSection {
+        section: String,
+        step: ControlStep,
+    },
     RenameSection {
         section: String,
         label: String,
@@ -89,6 +97,28 @@ pub enum GraphEdit {
     },
     RemoveRoute {
         route: usize,
+    },
+}
+
+/// One standalone flow directive. Fields are rendered through the existing
+/// dialogue grammar and then parsed with the complete proposed document.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ControlStep {
+    Wait {
+        duration: String,
+        target: String,
+    },
+    Branch {
+        condition: String,
+        yes: String,
+        no: String,
+    },
+    Action {
+        name: String,
+        success: String,
+        failure: String,
+        payload: serde_json::Value,
     },
 }
 
@@ -403,6 +433,133 @@ fn relocate_early_fallback(
     Ok(())
 }
 
+fn control_directive(
+    path: &Path,
+    document: &DialogueSource,
+    label: &str,
+    previous: Option<&DialogueSection>,
+    step: ControlStep,
+    reserved: &BTreeSet<String>,
+) -> Result<String, String> {
+    let target = |value: &str| {
+        if super::valid_target(value)
+            && (value.contains('#')
+                || value == label
+                || document
+                    .sections
+                    .iter()
+                    .any(|section| section.label.value == value))
+        {
+            Ok(())
+        } else {
+            Err(format!("Choose a valid destination for '{value}'"))
+        }
+    };
+    match step {
+        ControlStep::Wait {
+            duration,
+            target: next,
+        } => {
+            target(&next)?;
+            let seconds = duration
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && (0.0..=86400.0).contains(value))
+                .ok_or("Wait duration must be between 0 and 86400 seconds")?;
+            Ok(format!("@wait {seconds} [target:{next}]"))
+        }
+        ControlStep::Branch { condition, yes, no } => {
+            if document.context.is_none() {
+                return Err("Conditional branches require an @context definition".into());
+            }
+            validate_text(&condition)?;
+            target(&yes)?;
+            target(&no)?;
+            Ok(format!(
+                "@branch {} [target:{yes}] [else:{no}]",
+                condition.trim()
+            ))
+        }
+        ControlStep::Action {
+            name,
+            success,
+            failure,
+            payload,
+        } => {
+            if document.actions.is_none() || document.document_id.is_none() {
+                return Err("Host actions require @actions and @document declarations".into());
+            }
+            if !super::identifier(&name) || !payload.is_object() {
+                return Err("Choose a registered action and provide a JSON record payload".into());
+            }
+            target(&success)?;
+            target(&failure)?;
+            let id = if let Some(action) = previous.and_then(|section| section.action.as_ref()) {
+                action.id.value.clone()
+            } else {
+                let mut used = reserved.clone();
+                for section in &document.sections {
+                    used.extend(
+                        section
+                            .lines
+                            .iter()
+                            .flat_map(line_identities)
+                            .map(|(id, _)| id.value.clone()),
+                    );
+                    if let Some(action) = &section.action {
+                        used.insert(action.id.value.clone());
+                    }
+                }
+                fresh_text_id(path, document, label, "action", &used)
+                    .ok_or("Cannot allocate action identity")?
+            };
+            Ok(format!(
+                "@action {name} [id:{id}] [success:{success}] [failure:{failure}] {payload}"
+            ))
+        }
+    }
+}
+
+fn append_control_section(source: &str, label: &str, directive: &str, newline: &str) -> Patch {
+    let separator = if source.ends_with('\n') {
+        newline.to_owned()
+    } else {
+        newline.repeat(2)
+    };
+    insert(
+        source.len(),
+        format!("{separator}[{label}]{newline}{directive}{newline}"),
+    )
+}
+
+fn control_patch(
+    source: &str,
+    section: &DialogueSection,
+    directive: String,
+) -> Result<Patch, String> {
+    let line = section
+        .wait
+        .as_ref()
+        .map(|wait| wait.span.start.line)
+        .or_else(|| section.action.as_ref().map(|action| action.span.start.line))
+        .or_else(|| {
+            section
+                .branch
+                .as_ref()
+                .map(|branch| branch.yes.span.start.line)
+        })
+        .ok_or("Select a standalone flow section to edit")?;
+    let range = line_range(source, line)?;
+    let raw = &source[range.clone()];
+    let content = raw.trim();
+    let start = range.start + raw.len() - raw.trim_start().len();
+    Ok(Patch {
+        range: start..start + content.len(),
+        text: directive,
+    })
+}
+
 fn append_section(source: &str, label: &str, text: &str, id: &str, newline: &str) -> Patch {
     let separator = if source.ends_with('\n') {
         newline.to_owned()
@@ -509,6 +666,17 @@ pub fn propose(
             let id = fresh_text_id(path, document, &label, "line", reserved)
                 .ok_or("Cannot allocate text identity")?;
             patches.push(append_section(source, &label, &text, &id, newline));
+        }
+        GraphEdit::AddControlSection { label, step } => {
+            validate_label(document, &label)?;
+            let directive = control_directive(path, document, &label, None, step, reserved)?;
+            patches.push(append_control_section(source, &label, &directive, newline));
+        }
+        GraphEdit::EditControlSection { section, step } => {
+            let node = find_section(document, &section)?;
+            let directive =
+                control_directive(path, document, &section, Some(node), step, reserved)?;
+            patches.push(control_patch(source, node, directive)?);
         }
         GraphEdit::RenameSection { section, label } => {
             find_section(document, &section)?;
@@ -1214,6 +1382,89 @@ mod tests {
         assert_eq!(moved.matches("@fallback").count(), 1);
         assert_eq!(moved.matches("// keep this comment").count(), 1);
         assert!(!moved.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn control_sections_create_edit_and_preserve_authored_identity_and_comments() {
+        let original = "@dialogue 1\r\n@document story\r\n@context \"ctx\"\r\n@actions \"actions\"\r\n[start]\r\n// @id hello\r\n: Hello (end)\r\n";
+        let delayed = edit(
+            original,
+            GraphEdit::AddControlSection {
+                label: "delay".into(),
+                step: ControlStep::Wait {
+                    duration: "0.5".into(),
+                    target: "start".into(),
+                },
+            },
+        );
+        assert!(delayed.contains("[delay]\r\n@wait 0.5 [target:start]"));
+        let branched = edit(
+            &delayed,
+            GraphEdit::AddControlSection {
+                label: "gate".into(),
+                step: ControlStep::Branch {
+                    condition: "not (context.ready and true)".into(),
+                    yes: "start".into(),
+                    no: "delay".into(),
+                },
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &branched).unwrap();
+        let branch = parsed.sections[2].branch.as_ref().unwrap();
+        assert_eq!(
+            super::super::preview::authored_text(&branched, branch.expression_span),
+            Some("not (context.ready and true)")
+        );
+        let acted = edit(
+            &branched,
+            GraphEdit::AddControlSection {
+                label: "buy".into(),
+                step: ControlStep::Action {
+                    name: "purchase".into(),
+                    success: "start".into(),
+                    failure: "delay".into(),
+                    payload: serde_json::json!({"item":"shell"}),
+                },
+            },
+        );
+        let acted = acted.replace(
+            "[buy]\r\n@action",
+            "[buy]\r\n// Keep this comment\r\n  @action",
+        );
+        let previous = parse_dialogue_source("scene.tdialogue", &acted).unwrap();
+        let id = &previous.sections[3].action.as_ref().unwrap().id.value;
+        let updated = edit(
+            &acted,
+            GraphEdit::EditControlSection {
+                section: "buy".into(),
+                step: ControlStep::Action {
+                    name: "purchase".into(),
+                    success: "gate".into(),
+                    failure: "start".into(),
+                    payload: serde_json::json!({"item":"pearl"}),
+                },
+            },
+        );
+        let parsed = parse_dialogue_source("scene.tdialogue", &updated).unwrap();
+        let action = parsed.sections[3].action.as_ref().unwrap();
+        assert_eq!(&action.id.value, id);
+        assert_eq!(action.success.value, "gate");
+        assert_eq!(action.payload, serde_json::json!({"item":"pearl"}));
+        assert!(updated.contains("// Keep this comment\r\n  @action"));
+        assert!(!updated.replace("\r\n", "").contains('\n'));
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &updated,
+            GraphEdit::AddControlSection {
+                label: "invalid".into(),
+                step: ControlStep::Wait {
+                    duration: "NaN".into(),
+                    target: "start".into()
+                }
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
     }
 
     #[test]
