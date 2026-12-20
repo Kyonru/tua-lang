@@ -154,6 +154,36 @@ impl Generator {
                         }
                         functions.remove(0);
                     }
+                    if path == ["love", "graphics"] && item.label == "newMesh" {
+                        // Stock LÖVE 11.5 rejects the 0.9 (vertexcount,
+                        // texture, mode) form, and it made newMesh(3)
+                        // ambiguous.
+                        let old = functions.iter().position(|(params, _)| {
+                            params
+                                .get(1)
+                                .is_some_and(|param| param.starts_with("texture:"))
+                        });
+                        let (5, Some(old)) = (functions.len(), old) else {
+                            return Err("Unexpected pinned newMesh catalog shape".into());
+                        };
+                        functions.remove(old);
+                    }
+                    if path == ["love", "graphics"] && item.label == "setCanvas" {
+                        // LÖVE reads setCanvas(canvas, n) as a mipmap for a
+                        // 2D Canvas and as a slice otherwise. One form with
+                        // two optional numbers accepts both calls.
+                        let short = functions.iter().position(|(params, _)| {
+                            params == &["canvas: Canvas", "mipmap: (number)?"]
+                        });
+                        let long = functions.iter().position(|(params, _)| {
+                            params == &["canvas: Canvas", "slice: number", "mipmap: (number)?"]
+                        });
+                        let (Some(short), Some(long)) = (short, long) else {
+                            return Err("Unexpected pinned setCanvas catalog shape".into());
+                        };
+                        functions[long].0[1] = "slice: (number)?".into();
+                        functions.remove(short);
+                    }
                     if path == ["love", "image"] && item.label == "newImageData" {
                         // Stock LÖVE 11.5 accepts (w,h[,format[,bytes]]).
                         // The legacy RGBA-bytes-as-third-argument variant
@@ -291,6 +321,7 @@ impl Generator {
                         }
                         functions.truncate(1);
                     }
+                    drop_covered_overloads(&mut functions);
                     let types = functions
                         .into_iter()
                         .map(|(params, returns)| {
@@ -401,12 +432,39 @@ impl Generator {
                 }
                 // Table vertices are numeric component arrays, and the
                 // short one-argument variant is already the optional form.
-                signatures.remove(2);
-                signatures[0].0[0] = "vertices: { { number } }".into();
+                // Luau can't rule out that a Data object is such a table,
+                // so one form takes either. Stock LÖVE 11.5 also accepts a
+                // count after Data.
+                signatures.truncate(1);
+                signatures[0].0[0] = "vertices: { { number } } | Data".into();
             }
             if name == "Shader" && item.label == "send" {
                 qualify_shader_send_signatures(&mut signatures)?;
             }
+            if name == "ImageData" && item.label == "encode" {
+                // Stock LÖVE 11.5 reads the first argument as the format.
+                // The 0.9 encode(outFile[, format]) forms fail there.
+                if signatures.len() != 3
+                    || signatures[0].1 != "FileData"
+                    || signatures[1..].iter().any(|(_, returns)| returns != "()")
+                {
+                    return Err("Unexpected pinned ImageData:encode catalog shape".into());
+                }
+                signatures.truncate(1);
+            }
+            if name == "Mesh" && item.label == "getVertex" {
+                // Both forms take an index. One lists two results for a
+                // custom format, the other the default x, y, u, v, r, g, b,
+                // a. Luau can't tell them apart; keep the default format.
+                if signatures.len() != 2
+                    || signatures[0].0 != signatures[1].0
+                    || signatures[1].1.matches("number").count() != 8
+                {
+                    return Err("Unexpected pinned Mesh:getVertex catalog shape".into());
+                }
+                signatures.remove(0);
+            }
+            drop_covered_overloads(&mut signatures);
             for (params, returns) in signatures {
                 let params = if params.is_empty() {
                     String::new()
@@ -421,6 +479,117 @@ impl Generator {
         emitted.insert(name);
         Ok(())
     }
+}
+
+/// Luau rejects a call that more than one overload accepts as ambiguous. The
+/// LÖVE catalog lists short forms beside the long form that already accepts
+/// them, such as `setBlendMode(mode)` beside `setBlendMode(mode, alphamode?)`.
+/// Merge forms that differ only in one optional argument's type, then drop
+/// every form that another form with the same results fully accepts.
+fn drop_covered_overloads(functions: &mut Vec<(Vec<String>, String)>) {
+    loop {
+        let mut merged = None;
+        'search: for (a, first) in functions.iter().enumerate() {
+            for (b, second) in functions.iter().enumerate().skip(a + 1) {
+                if let Some(params) = merge_optional_argument(first, second) {
+                    merged = Some((a, b, params));
+                    break 'search;
+                }
+            }
+        }
+        let Some((a, b, params)) = merged else { break };
+        functions[a].0 = params;
+        functions.remove(b);
+    }
+    let mut index = 0;
+    while index < functions.len() {
+        let covered = functions.iter().enumerate().any(|(other, wider)| {
+            other != index
+                && overload_covers(wider, &functions[index])
+                && (other < index || !overload_covers(&functions[index], wider))
+        });
+        if covered {
+            functions.remove(index);
+        } else {
+            index += 1;
+        }
+    }
+}
+
+/// One parameter's type and how it may be left out.
+fn overload_parameter(param: &str) -> (&str, bool, bool) {
+    if let Some(ty) = param.strip_prefix("...: ") {
+        return (ty, true, true);
+    }
+    let ty = param.split_once(": ").map_or(param, |(_, ty)| ty);
+    match ty.strip_prefix('(').and_then(|ty| ty.strip_suffix(")?")) {
+        Some(inner) => (inner, true, false),
+        None => (ty, false, false),
+    }
+}
+
+fn overload_type_accepts(wider: &str, narrower: &str) -> bool {
+    wider == narrower
+        || crate::love_api_extra::type_supertypes()
+            .iter()
+            .any(|(child, parent)| *child == narrower && *parent == wider)
+}
+
+/// Whether `wider` accepts every argument list that `narrower` accepts.
+fn overload_covers(wider: &(Vec<String>, String), narrower: &(Vec<String>, String)) -> bool {
+    if wider.1 != narrower.1 {
+        return false;
+    }
+    let mut index = 0;
+    for param in &narrower.0 {
+        let (ty, optional, variadic) = overload_parameter(param);
+        let Some(other) = wider.0.get(index) else {
+            return false;
+        };
+        let (wide, wide_optional, wide_variadic) = overload_parameter(other);
+        if !overload_type_accepts(wide, ty)
+            || (optional && !wide_optional)
+            || (variadic && !wide_variadic)
+        {
+            return false;
+        }
+        // A variadic parameter takes every remaining argument.
+        if !wide_variadic {
+            index += 1;
+        }
+    }
+    wider.0[index..]
+        .iter()
+        .all(|param| overload_parameter(param).1)
+}
+
+/// `(a, b: X?)` and `(a, b: Y?)` become `(a, b: (X | Y)?)`.
+fn merge_optional_argument(
+    first: &(Vec<String>, String),
+    second: &(Vec<String>, String),
+) -> Option<Vec<String>> {
+    if first.1 != second.1 || first.0.len() != second.0.len() {
+        return None;
+    }
+    let mut differs = first
+        .0
+        .iter()
+        .zip(&second.0)
+        .enumerate()
+        .filter(|(_, (a, b))| overload_parameter(a) != overload_parameter(b));
+    let (index, (a, b)) = differs.next()?;
+    if differs.next().is_some() {
+        return None;
+    }
+    let ((left, true, false), (right, true, false)) =
+        (overload_parameter(a), overload_parameter(b))
+    else {
+        return None;
+    };
+    let name = a.split_once(": ").map_or("value", |(name, _)| name);
+    let mut params = first.0.clone();
+    params[index] = format!("{name}: ({left} | {right})?");
+    Some(params)
 }
 
 fn qualify_shader_send_signatures(
@@ -2831,6 +3000,15 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
 local canvasWithSettings = love.graphics.newCanvas(16, 16, { dpiscale = 1 })
 love.graphics.setBlendMode("add")
 love.graphics.setBlendMode("add", "premultiplied")
+local batch = love.graphics.newSpriteBatch(love.graphics.newImage(love.image.newImageData(1, 1)))
+local quads = love.graphics.newMesh(4)
+quads:setVertices(love.data.newByteData(128), 1, 2)
+quads:setVertex(1, 0, 0, 0, 0)
+local vx, vy, vu, vv = quads:getVertex(1)
+local encoded: FileData = love.image.newImageData(1, 1):encode("png")
+love.graphics.setCanvas(canvas, 1)
+love.graphics.points({ 0, 0 })
+print(batch, vx + vy + vu + vv, encoded)
 local pixels = love.image.newImageData(2, 2)
 local typedPixels = love.image.newImageData(2, 2, "rgba8", string.rep("\0", 16))
 local _, _, flags = love.window.getMode()

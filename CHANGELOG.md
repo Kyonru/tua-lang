@@ -190,7 +190,7 @@ language or editor behavior, and migration notes call out those changes.
 - See in the Shader Graph **Preview** tab when a shader ignores `love.graphics.setColor`, and add the color with one click.
 
 - Make bright parts of your game glow with the **Bloom** Shader Graph preset. The preview shows the finished glow or each draw, and **Copy as Lua** includes the Canvas code.
-- Fix a false type error on `love.graphics.setBlendMode("add")` and other calls without an alpha mode.
+- Fix false "ambiguous" type errors on LÖVE calls that leave out optional arguments, such as `setBlendMode("add")`, `newSpriteBatch(image)`, `newMesh(3)` and `setCanvas(canvas, 1)`. `newMesh(count, texture)` and `ImageData:encode(path)`, which LÖVE 11 no longer accepts, are now reported.
 
 - Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
 
