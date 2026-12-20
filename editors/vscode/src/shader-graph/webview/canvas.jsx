@@ -151,13 +151,13 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
         : <span>L{line}</span>}
     </div>
     <CardTitle node={node} actions={actions} title={title} collapsed={collapsed} />
-    {node.numeric && <ValueField key={documentVersion} node={node} actions={actions} version={documentVersion} />}
+    {node.numeric && !ports.length && <ValueField key={documentVersion} node={node} actions={actions} version={documentVersion} />}
     {boolean && <select className="nodrag nopan scalar" aria-label={"Boolean on line " + line}
       value={node.label} onChange={event => actions.replace(node.id, event.currentTarget.value, documentVersion)}
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
       <option>true</option><option>false</option>
     </select>}
-    {output && (node.numeric || boolean) && node.expressionInput && <Handle type="target" id={node.id} position={Position.Left}
+    {output && (node.numeric || boolean) && node.expressionInput && !ports.length && <Handle type="target" id={node.id} position={Position.Left}
       style={{ top: portY }} isConnectableStart={false} {...socketProps(actions, node, "input", node.id, "Value", node.socket?.type || node.wire?.scalar, output)}
       className={from && actions.valid(from, node.id, documentVersion, undefined, fromOutput) ? "compatible" : ""} />}
     {ports.map(port => {
@@ -171,7 +171,7 @@ const ShaderNode = memo(function ShaderNode({ data, selected, isConnectable }) {
           isConnectable={enabled} isConnectableStart={false}
           {...socketProps(actions, node, "input", id, port.label, port.type, enabled)} />
         <div className="port" data-paired={(data.callee?.operation || data.outputs) && (data.outputs ? y < portY + 26 * data.outputs.length : y === portY) || undefined} data-glsl={port.type} data-drop-input={id} style={{ top: y }}>
-          <span title={port.reason || [port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
+          <span className={port.label?.length < 4 ? "short" : undefined} title={port.reason || [port.label, port.type].filter(Boolean).join(" · ")}>{port.label}</span>
           {port.inline ? <ValueField key={documentVersion} node={port.scalar || input} owner={node} actions={actions}
             version={documentVersion} label={title + " · " + port.label} /> : linked ? <button className="nodrag nopan unlink" title={"Disconnect " + linked + " and keep its value"}
             aria-label={"Disconnect " + port.label} onClick={event => {

@@ -685,6 +685,8 @@ header button[aria-pressed=true], #show-palette[aria-expanded=true], #find-nodes
 }
 .node .port ~ .port { max-width: 145px; }
 .node .port > span { overflow: hidden; text-overflow: ellipsis; }
+/* Names such as XYZ lose their meaning when cut. Shorten the value instead. */
+.node .port > .short { flex-shrink: 0; }
 .node .port .scalar { flex-shrink: 0; }
 .node .port .vector-field {
   width: 78px;

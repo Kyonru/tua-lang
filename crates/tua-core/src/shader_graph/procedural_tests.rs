@@ -317,6 +317,6 @@ fn screen_print_reopens_with_editable_density_and_exact_catalog_helpers() {
     edit["nodes"][0]["values"] = json!({"value":"1.5"});
     assert_eq!(
         apply(source, "0.75", edit).unwrap(),
-        source.replace("0.75", "1.5")
+        with_constant(source, "vec4 dots", "0.75", "1.5")
     );
 }

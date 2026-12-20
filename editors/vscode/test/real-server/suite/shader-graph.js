@@ -270,16 +270,31 @@ async function exerciseTypedWires(view, wave, original, drag) {
   await click("#close-palette");
   const preview = async () => {
     await choose(".draft .source", "Scale · Texel", "UV…");
-    await waitFor(() => run("return document.querySelector('#wire-menu[open] pre:last-of-type')?.textContent === '((uv) * 0.0)'"), "bridge preview");
+    await waitFor(() => run("return document.querySelector('#wire-menu[open] pre:last-of-type')?.textContent .includes('((uv) * value)')"), "bridge preview");
   };
   await preview();
   await click("#wire-menu > button:first-of-type");
   assert.equal(wave.getText(), original.toString());
   await preview();
   await click("#wire-menu > button:last-of-type");
-  await waitFor(() => wave.getText().includes("Texel(texture, ((uv) * 0.0))"), "confirmed scale bridge");
+  await waitFor(() => wave.getText().includes("float value = 0.0;") && wave.getText().includes("Texel(texture, ((uv) * value))"), "confirmed scale bridge");
   await undo(original.toString());
   await waitFor(() => contains(view, "Texel(texture, uv)"), "bridge undone");
+  // The second argument here is alpha, and the connected constant stays a card.
+  const opaque = "vec4 effect(vec4 c, Image tex, vec2 tc, vec2 sc)\r\n{\r\n    return vec4(Texel(tex, tc).rgb, 1.0);\r\n}\r\n";
+  await replace(wave, original.toString(), opaque);
+  await waitFor(() => contains(view, "vec4(Texel(tex, tc).rgb, 1.0)"), "opaque texture");
+  await click("#show-palette");
+  await click("[aria-label='Add Float Constant at center']");
+  await click("#close-palette");
+  await choose(".draft .source", "Connect · Vector 4", " · W");
+  await waitFor(() => wave.getText() === opaque.replace("return vec4(Texel(tex, tc).rgb, 1.0)",
+    "float value = 0.0;\r\n    return vec4(Texel(tex, tc).rgb, value)"), "constant written as a variable");
+  await waitFor(() => run(`const card = [...document.querySelectorAll(".node:not(.draft)")].find(n => n.querySelector(".result-field")?.value === "value");
+    return card?.querySelector(".scalar")?.value === "0.0"`), "the constant keeps its card and field");
+  console.log("SHADER_GRAPH_CONSTANT passed a connected constant keeps its card");
+  await undo(opaque);
+  await undo(original.toString());
   const vertex = "vec4 position(mat4 transform, vec4 pos) { return transform * pos; }";
   await replace(wave, original.toString(), vertex);
   await waitFor(() => contains(view, "transform * pos"), "vertex stage");

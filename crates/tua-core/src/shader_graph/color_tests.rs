@@ -409,6 +409,6 @@ fn color_layers_example_reopens_and_keeps_editable_settings() {
     assert_eq!(operations, ["hueShift", "effectMix"]);
     assert_eq!(
         apply(src, "0.85", single("float", "out")).unwrap(),
-        src.replace("0.85", "0.0")
+        with_constant(src, "return tuaEffectMix", "0.85", "0.0")
     );
 }

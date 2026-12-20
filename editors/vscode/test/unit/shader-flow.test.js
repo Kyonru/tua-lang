@@ -1403,6 +1403,47 @@ test("extern placement follows a local initializer when a later consumer moves i
   assert(x("time") < x("sin") && x("sin") < x("vector"));
 });
 
+test("a local that holds a number is one editable card", () => {
+  const nodes = [
+    { id: "stage", kind: "function_definition", function: { name: "effect" } },
+    { id: "local", kind: "local_declaration", key: "local", parent: 0 },
+    { id: "decl", kind: "declarator", parent: 1 },
+    { id: "type", kind: "type", label: "float", parent: 2 },
+    { id: "name", kind: "identifier", label: "value", parent: 2 },
+    { id: "number", kind: "number_literal", label: "0.5", numeric: true, parent: 2, socket: { type: "float", input: true, local: 4 } },
+    { id: "return", kind: "return_statement", parent: 0 },
+    { id: "sin", kind: "function_call", builtin: { title: "Sine", inputs: ["Angle"] }, parent: 6, socket: { type: "vec4", stage: "pixel", boundary: true } },
+    { id: "args", kind: "argument_list", parent: 7 },
+    { id: "read", kind: "identifier", label: "value", parent: 8, socket: { type: "float", input: true, flow: [5, "out"] } },
+  ];
+  const show = positions => projectFlow({ nodes, layout: { positions, collapsed: [] } });
+  const graph = show({});
+  assert(!graph.nodes.some(node => node.id === "local"));
+  const { data } = graph.nodes.find(node => node.id === "number");
+  assert.equal(data.resultName, "value");
+  assert.deepEqual(data.ports.map(port => [port.id, port.type, port.inline]), [["number", "float", true]], "a wire can replace the number");
+  assert(graph.edges.some(edge => edge.source === "number" && edge.target === "sin"));
+  assert(show({ local: { x: 5, y: 5 } }).nodes.some(node => node.id === "local"), "a moved declaration keeps its card");
+});
+
+test("a vector names the components each argument fills", () => {
+  const labels = (title, types) => {
+    const nodes = [
+      { id: "return", kind: "return_statement" },
+      { id: "vector", kind: "function_call", parent: 0, builtin: { title, inputs: ["A", "B", "C"] }, socket: { type: "vec4" } },
+      { id: "args", kind: "argument_list", parent: 1 },
+      ...types.map((type, i) => ({ id: "in" + i, kind: "identifier", label: "v" + i, parent: 2, socket: { type, input: true } })),
+    ];
+    return projectFlow({ nodes, layout: { positions: {}, collapsed: [] } })
+      .nodes.find(node => node.id === "vector").data.ports.map(port => port.label);
+  };
+  assert.deepEqual(labels("Vector 4", ["vec3", "float"]), ["XYZ", "W"]);
+  assert.deepEqual(labels("Vector 4", ["vec2", "float", "float"]), ["XY", "Z", "W"]);
+  assert.deepEqual(labels("Vector 3", ["float", "vec2"]), ["X", "YZ"]);
+  assert.deepEqual(labels("Vector 4", [undefined, "float"]), ["A", "B"], "an unknown width keeps the plain names");
+  assert.deepEqual(labels("Minimum", ["vec3", "float"]), ["A", "B"]);
+});
+
 test("value accents follow the principal card value and the exact channel on each wire", () => {
   const { cardType, operationType, wireType } = require("../../src/shader-graph/webview/value-types");
   const channels = [{ id: "x", type: "float" }, { id: "y", type: "float" }, { id: "out", type: "vec2" }];

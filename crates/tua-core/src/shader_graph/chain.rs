@@ -169,6 +169,19 @@ impl Planner<'_> {
             .unwrap()
     }
 
+    // A placed Float Constant keeps its card by staying a variable. A
+    // local's own initializer already has an editable card.
+    fn keeps_constant(&self, chain: &Chain, draft: &Draft) -> bool {
+        draft.operation == "float"
+            && self.destination.is_some_and(|(target, _)| {
+                chain.root.from != draft.id
+                    || chain.bridge.is_some()
+                    || target
+                        .parent
+                        .is_none_or(|p| self.graph.nodes[p].kind != "declarator")
+            })
+    }
+
     fn temporary(&mut self, start: usize, ty: &str, value: &str) -> Result<String> {
         // connect already proved the destination statement, including the
         // checked helper-input case. Hoisting at a different source site
@@ -505,7 +518,14 @@ impl Planner<'_> {
                 if !self.results.contains_key(&draft.id) {
                     expr = self.mark(chain, draft, expr);
                 }
-                if let Some(name) = &draft.result_name {
+                let kept = if draft.result_name.is_none() && self.keeps_constant(chain, draft) {
+                    std::iter::once("value".to_owned())
+                        .chain((2..).map(|i| format!("value{i}")))
+                        .find(|name| self.names.insert(name.clone()))
+                } else {
+                    None
+                };
+                if let Some(name) = draft.result_name.as_ref().or(kept.as_ref()) {
                     if !single || !matches!(output.ty, "float" | "vec2" | "vec3" | "vec4") {
                         return Err("Name a single numeric result.");
                     }

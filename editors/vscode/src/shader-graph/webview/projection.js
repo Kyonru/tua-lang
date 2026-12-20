@@ -54,6 +54,17 @@ function portLabel(kind, index) {
   return "In";
 }
 
+// `vec4(color.rgb, 1.0)` fills XYZ, then W. Name the components each argument
+// fills, so a second argument never reads as the blue channel.
+function componentLabels(title, types) {
+  const size = { "Vector 3": 3, "Vector 4": 4 }[title];
+  if (!size || types.length < 2 || types.length === size) return;
+  const widths = types.map(type => type === "float" ? 1 : Number(/^vec([234])$/.exec(type)?.[1]));
+  if (widths.reduce((sum, width) => sum + width, 0) !== size) return;
+  let at = 0;
+  return widths.map(width => "XYZW".slice(at, at += width));
+}
+
 function handle(type, id, y) {
   const left = type === "target";
   return { id, type, position: left ? "left" : "right", x: left ? -6 : width - 6, y: y - 6, width: 12, height: 12 };
@@ -376,7 +387,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
         entry.outputSource = value.node;
       }
       const calculation = value.node.kind === "binary_expression" && initializer.socket?.input;
-      if (pinned || !(calculation || value.love || value.builtin || value.callee || value.node.parameters || value.node.wire?.name)) {
+      if (pinned || !(calculation || value.node.numeric || value.love || value.builtin || value.callee || value.node.parameters || value.node.wire?.name)) {
         if (initializer.socket?.input) entry.outputSource = initializer;
         locals.set(init, { origin: entry });
         continue;
@@ -463,7 +474,11 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
         inline: !!scalar, scalar: scalar?.node });
       entry.handles.push(handle("target", node.id, portY));
     }
-    if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
+    // A local's number keeps the declaration's input, so a wire can replace it.
+    if (node.numeric && entry.declaration && node.socket?.input) {
+      entry.ports.push({ id: node.id, input: node, type: node.socket.type, y: portY, label: "In", inline: true });
+      entry.handles.push(handle("target", node.id, portY));
+    } else if (node.wire && node.expressionInput && (node.numeric || node.kind === "bool_literal")) {
       entry.handles.push(handle("target", node.id, portY));
     }
     const signature = !syntax && entry.callee?.inputs?.length === entry.children.length && (entry.children.length > 1 || entry.callee?.ports?.length)
@@ -483,6 +498,8 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
       }
     }
     const grouped = !signature && entry.children.length > 8 && !entry.children.some(child => child.node.wire?.binding != null || child.node.wire && child.node.expressionInput);
+    const components = entry.builtin && componentLabels(entry.builtin.title,
+      entry.children.map(({ node }) => node.socket?.type || node.wire?.scalar));
     for (const [index, child] of entry.children.entries()) {
       const input = child.node;
       if (signature?.ports?.[index]?.role === "out" ||
@@ -530,7 +547,7 @@ function projectFlow({ nodes, varyings = [], layout, operations, canSaveLayout, 
         if (type && input.kind === "identifier" && !linked && !uniform) child.output = type;
         entry.ports.push({ id: socket, y, input, linked, inline, type,
           reason: node.parameters && input.sealed ? entry.title + " does not use " + node.parameters[index] + " exactly once, so only its value can be edited here." : undefined,
-          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : entry.builtin?.inputs[index] || node.parameters?.[index] || operations?.get(signature?.operation)?.inputs[index]?.label || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
+          label: grouped ? "Body" : entry.boundary === "helper" ? "Value" : entry.boundary ? (entry.boundary === "pixel" ? "Color" : "Pos") : components?.[index] || entry.builtin?.inputs[index] || node.parameters?.[index] || operations?.get(signature?.operation)?.inputs[index]?.label || signature?.inputs[index] || entry.callee?.parameter || portLabel(node.kind, index) });
       }
       if (inline) continue;
       if (engine) {

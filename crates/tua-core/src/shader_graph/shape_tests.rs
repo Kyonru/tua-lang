@@ -237,6 +237,6 @@ fn eclipse_roundtrip_keeps_difference_wired_and_edits_only_the_moon_radius() {
     req["nodes"][0]["values"] = json!({"value":"0.18"});
     assert_eq!(
         apply(source, "0.268", req).unwrap(),
-        source.replace("0.268", "0.18")
+        with_constant(source, "float moon", "0.268", "0.18")
     );
 }

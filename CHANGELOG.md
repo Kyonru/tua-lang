@@ -179,6 +179,8 @@ language or editor behavior, and migration notes call out those changes.
 
 - Pick a color on more Shader Graph cards: `vec3(1.0)`, whole numbers such as `vec3(1, 0, 0)`, and a written color with a calculated alpha, such as `vec4(0.0, 0.0, 0.0, shade)`. Every `vec3` and `vec4` input in the **Preview** tab has a swatch too.
 
+- Keep a Shader Graph **Float Constant** on the canvas after you connect it. It is written as a variable instead of disappearing into the other card. Vector inputs are named after the components they fill, so `vec4(color.rgb, 1.0)` shows **XYZ** and **W** instead of **A** and **B**.
+
 - Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
 
 - Preview values inside Shader Graph helpers that both stages share. Opening a helper from a call shows that call on its cards and in the **Preview** tab, also through nested helpers. Helpers called inside `effect()`'s `return` now show their value instead of the no-value pattern.

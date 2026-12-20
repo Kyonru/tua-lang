@@ -314,6 +314,10 @@ Drag the draft’s right port to **B** on the **Multiply** card that uses
 literal. A draft can replace a matching input in a supported simple statement.
 Dropping directly on an eligible card wraps its existing value instead.
 
+A connected **Float Constant** keeps its card. Tua writes it as a variable, such
+as `float value = 0.5;`, so you can keep editing it, rename it or wire it to
+another input.
+
 Drafts are shared across graph splits. They stay out of GLSL and layout files
 until you connect them. **Discard draft** removes one. Closing the document
 discards all unconnected drafts. **Clear** asks before removing the shader

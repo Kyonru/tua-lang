@@ -325,7 +325,7 @@ fn billboard_example_reopens_with_independent_mask_and_depth() {
     }
     assert_eq!(
         apply(source, "0.85", single("float", "out")).unwrap(),
-        source.replace("0.85", "0.0")
+        with_constant(source, "vec4 faded", "0.85", "0.0")
     );
 }
 

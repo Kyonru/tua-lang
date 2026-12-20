@@ -262,6 +262,14 @@ fn catalog_outputs_reparse_and_reject_wrong_types() {
             assert_eq!(apply(&source, target, tracked).unwrap(), text, "{}", op.id);
             let graph = shader_graph(&text, None).unwrap();
             assert!(!graph.incomplete, "{text}");
+            // A bare number is a field on another card, so the connected
+            // node would disappear from the graph.
+            let (before, after) = source.split_once(target).unwrap();
+            let bare = text
+                .strip_prefix(before)
+                .and_then(|rest| rest.strip_suffix(after))
+                .is_some_and(|written| written.parse::<f32>().is_ok());
+            assert!(!bare, "{} leaves no card: {text}", op.id);
             let (wrong, operand) = fixture(
                 if output.ty == "float" {
                     "vec2"
@@ -1079,4 +1087,72 @@ fn conversions_are_pure_typed_operations() {
     assert!(insert(&custom, "0.375", "sin").is_err());
     let matrix = source.replace("uv, 0.375", "mat2(1.0, 0.0, 0.0, 1.0) * uv, 0.375");
     assert!(insert(&matrix, "0.375", "sin").is_ok());
+}
+
+#[test]
+fn a_placed_constant_stays_a_variable() {
+    let float = || {
+        json!({"root":{"from":"draft-f","output":"out"},"nodes":[
+        {"id":"draft-f","operation":"float","values":{"value":"0.4"}}]})
+    };
+    let shader = |body: &str| {
+        format!("vec4 effect(vec4 c, Image tex, vec2 uv, vec2 screen)\n{{\n    {body}\n}}\n")
+    };
+    let check = |body: &str, operand: &str, request: Value, expected: &str| {
+        assert_eq!(
+            apply(&shader(body), operand, request).unwrap(),
+            shader(expected)
+        );
+    };
+    check(
+        "return vec4(Texel(tex, uv).rgb, 1.0);",
+        "1.0",
+        float(),
+        "float value = 0.4;\n    return vec4(Texel(tex, uv).rgb, value);",
+    );
+    // Never reuse a name the shader already has.
+    check(
+        "float value = uv.x;\n    return vec4(c.rgb * value, 1.0);",
+        "1.0",
+        float(),
+        "float value = uv.x;\n    float value2 = 0.4;\n    return vec4(c.rgb * value, value2);",
+    );
+    // One constant that feeds another operation keeps its own card too.
+    let mut sine = single("sin", "out");
+    sine["nodes"][0]["links"] = json!({"angle":{"from":"draft-f","output":"out"}});
+    sine["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(float()["nodes"][0].clone());
+    check(
+        "return vec4(c.rgb, 1.0);",
+        "1.0",
+        sine,
+        "float value = 0.4;\n    return vec4(c.rgb, sin(value));",
+    );
+    // A local already has an editable card.
+    check(
+        "float gain = 1.0;\n    return c * gain;",
+        "1.0",
+        float(),
+        "float gain = 0.4;\n    return c * gain;",
+    );
+    // Nothing can go in front of these, so they take no wire.
+    for body in [
+        "if (uv.x > 0.5) return vec4(c.rgb, 1.0);\n    return c;",
+        "for (float i = 0.0; i < 1.0; i += 0.5) c.r += 0.1;\n    return c;",
+        "const vec3 tint = vec3(0.5, 1.0, 0.0);\n    return vec4(tint, c.a);",
+    ] {
+        assert!(apply(&shader(body), "1.0", float()).is_err(), "{body}");
+    }
+}
+
+/// `source` after wiring a Float Constant of `value` in place of `old`, in a
+/// statement that starts with `statement`.
+fn with_constant(source: &str, statement: &str, old: &str, value: &str) -> String {
+    let at = source.rfind(statement).unwrap();
+    let mut rest = source[at..].to_owned();
+    let used = rest.find(old).unwrap();
+    rest.replace_range(used..used + old.len(), "value");
+    format!("{}float value = {value};\n    {rest}", &source[..at])
 }

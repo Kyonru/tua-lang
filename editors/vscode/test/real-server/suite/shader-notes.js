@@ -140,8 +140,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await undo();
     console.log("SHADER_RENAME passed draft naming and confirmed extern rename with game-side warning");
 
-    // Connect an annotated two-node chain, including a normally inline
-    // literal and a named initializer emitted before its destination.
+    // Connect an annotated two-node chain, including a placed constant and a named initializer emitted before its destination.
     async function annotate(selector, title, note) {
       await run(`document.querySelector(${JSON.stringify(selector)}).click()`);
       await edit(".inspect-notes input", title);
@@ -184,7 +183,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await preview();
     await click("#wire-menu > button:last-of-type");
     await wait("document.querySelector('.node:not(.draft) .node-note')?.title === 'Use the bridge'", "bridge keeps note");
-    assert.equal(file.getText(), simple.replace("vec4(0.25)", "((vec4(0.25)) * 0.0)"));
+    assert.equal(file.getText(), simple.replace("return vec4(0.25)", "float value = 0.0; return ((vec4(0.25)) * value)"));
     await textHistory(file);
     await waitFor(() => file.getText() === simple, "undo annotated bridge");
     await wait("!document.querySelector('.node-note')", "bridge note disappears on undo");
@@ -199,7 +198,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     await wait("!!document.querySelector('.draft .unlink')", "annotated input connected");
     assert.equal(file.getText(), simple);
     await wire(".draft[data-label=Sine]", "Vector 4 · L1");
-    const expected = simple.replace("return vec4(0.25)", "float waveHeight = sin(0.0); return vec4(waveHeight)");
+    const expected = simple.replace("return vec4(0.25)", "float value = 0.0; float waveHeight = sin(value); return vec4(waveHeight)");
     await waitFor(() => file.getText() === expected, "ordinary GLSL with no annotations");
     const hasNotes = `["Wave height", "Angle input"].every((title, i) =>
       [...document.querySelectorAll(".node:not(.draft) strong")].some(el => el.textContent === title
@@ -276,7 +275,9 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
       assert.deepEqual(Object.values(JSON.parse(await fs.readFile(layout, "utf8")).annotations)
         .map(note => note.label).sort(), [
           ...Object.values(afterRename.annotations).filter(note => note.label !== label).map(note => note.label),
-          "Angle input", "Scale factor", "Wave height",
+          // The undone bridge wrote its constant at the same place, so the
+          // later note replaced that one.
+          "Angle input", "Wave height",
         ].sort());
       assert.equal(current.isDirty, false);
       console.log("SHADER_NOTES_SPLITS passed reopen and clearing from a split");
@@ -293,7 +294,7 @@ module.exports = async function shaderNotes(fixtures, { graphViews, openReferenc
     }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await openReference(await vscode.workspace.openTextDocument(fixtures.shaderGraphReference), "wave.glsl");
-    const [reopened] = await graphViews("sin(0.0)");
+    const [reopened] = await graphViews("sin(value)");
     try {
       await waitFor(() => reopened.evaluate(hasNotes), "both draft notes reopened on saved shader");
       console.log("SHADER_DRAFT_NOTES passed cancel and confirm bridge, split views, save and reopen");
@@ -373,7 +374,7 @@ async function exerciseExtraction(view, shader, layout, hasNotes) {
     edit.replace(shader.uri, new vscode.Range(shader.positionAt(0), shader.positionAt(shader.getText().length)), text);
     assert(await vscode.workspace.applyEdit(edit));
   };
-  await replaceShader(original.replace("float waveHeight = sin(0.0); return vec4(waveHeight)", "return vec4(0.02 * 1.0)"));
+  await replaceShader(original.replace("float value = 0.0; float waveHeight = sin(value); return vec4(waveHeight)", "return vec4(0.02 * 1.0)"));
   await wait(`!!document.querySelector('[data-label="0.02 * 1.0"]')`, "palette extraction fixture");
   await annotate("0.02", "Angle input", "In radians");
   await annotate("0.02 * 1.0", "Wave height", "Ripple strength");

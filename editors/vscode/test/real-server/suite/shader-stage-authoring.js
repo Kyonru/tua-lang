@@ -82,7 +82,7 @@ module.exports = async function stageAuthoring(ctx) {
 
   // M13F · A reversed drag leaves positions, selection and GLSL unchanged.
   assertSplits(expected);
-  await click('.node[data-label="float blue = 0.250;"] strong');
+  await click('.node[data-label="0.250"] strong');
   const pixelOut = '.node[data-label="vec2 band = meshUV;"] .source[data-handleid="x"]';
   const vertexIn = '.target[data-input="0.73"]';
   await waitFor(async () => await has(pixelOut) && await has(vertexIn), "pixel output and vertex input");

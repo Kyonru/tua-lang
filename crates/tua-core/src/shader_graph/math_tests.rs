@@ -357,6 +357,6 @@ fn color_tiles_example_recovers_seed_wire_and_editable_angle() {
         .any(|n| n.result_source == Some((calls[0].1, 1)) && &source[n.bytes.clone()] == "cell"));
     assert_eq!(
         apply(source, "15.0", single("float", "out")).unwrap(),
-        source.replace("15.0", "0.0")
+        with_constant(source, "vec4 rotation", "15.0", "0.0")
     );
 }

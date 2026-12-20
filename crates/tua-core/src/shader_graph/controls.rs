@@ -94,18 +94,18 @@ pub fn controls(source: &str, graph: &ShaderGraph) -> Vec<Control> {
                         || wires::scalar(text) == Some("int") && text.parse::<i32>().is_ok())
             };
             let args = &children[*list];
-            match args.as_slice() {
+            match *args.as_slice() {
                 _ if Some(args.len()) == width(t) && args.iter().all(|&a| written(a)) => {
                     for &a in args {
                         grouped[a] = true;
                     }
                     (t, args.clone())
                 }
-                &[all] if t != "vec2" && written(all) => {
+                [all] if t != "vec2" && written(all) => {
                     color_only = true;
                     (t, vec![all; width(t).unwrap_or(0)])
                 }
-                &[r, g, b, _] if t == "vec4" && [r, g, b].into_iter().all(written) => {
+                [r, g, b, _] if t == "vec4" && [r, g, b].into_iter().all(written) => {
                     color_only = true;
                     (t, vec![r, g, b])
                 }
