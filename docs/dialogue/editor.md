@@ -470,6 +470,19 @@ The **+ Line**, **+ Choice** and **+ Section** actions stay accessible while
 scrolling. Section operations and **Entry & document** are available under
 **More**. Select **Expand** to give the writer the full panel width.
 
+Open **Character & delivery** in an existing or new line to inspect the
+selected speaker, display color, portrait asset and available expressions.
+Select an expression or choose **Default portrait**. The portrait preview
+loads supported project-local raster assets through the existing portrait
+mapping. The chatter picker offers no preference, silence, a compatible
+shared character profile, or an existing authored custom override.
+
+Changing a speaker retains the chosen expression and chatter settings. If
+the new speaker cannot provide either, the line highlights the incompatible
+setting and prevents source review until you select a compatible value.
+Review applies the speaker, text and presentation together, preserving IDs,
+timing, events and other attached metadata.
+
 For a script with `@text rich`, focus any line, choice, disabled reason or
 opening-line draft. The formatting toolbar appears beside that field and a
 live preview displays the formatted draft before any source edit.

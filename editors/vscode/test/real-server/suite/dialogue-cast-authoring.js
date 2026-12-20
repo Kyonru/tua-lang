@@ -94,9 +94,24 @@ async function verifyDialogueCastAuthoring(mainPath) {
     await click(existing);
     assert(await evaluate('document.getElementById("graph-edit-status").textContent.includes("Already available")'));
 
+    const showcasePortraits = path.resolve(__dirname, "../../../../../examples/dialogue/showcase/src/assets/portraits");
+    fs.copyFileSync(path.join(showcasePortraits, "mara.png"), path.join(folder, "ada.png"));
+    fs.copyFileSync(path.join(showcasePortraits, "mara.happy.png"), path.join(folder, "ada-happy.png"));
     const shared = await vscode.workspace.openTextDocument(castPath);
     const update = new vscode.WorkspaceEdit();
-    update.replace(shared.uri, new vscode.Range(0, 0, shared.lineCount, 0), 'return { Pilot = { name = "Ada", color = "#6eaebc" } }\n');
+    update.replace(shared.uri, new vscode.Range(0, 0, shared.lineCount, 0), `return {
+  Pilot = {
+    name = "Ada",
+    color = "#6eaebc",
+    portrait = "ada.png",
+    expressions = { happy = { portrait = "ada-happy.png" } },
+    speech = Dialogue.speechProfile({
+      sampleSet = "pilot", pitchMin = 0.9, pitchMax = 1.1,
+      variation = 0.2, gain = 0.4, minCueInterval = 0.05, cadence = "character",
+    }),
+  },
+}
+`);
     assert(await vscode.workspace.applyEdit(update));
     await wait(`document.querySelector(${JSON.stringify(cast)})?.textContent.includes("Ada") && document.querySelector(${JSON.stringify(forward)})?.textContent.includes("Ada")`, "unsaved cast and re-export refresh");
     await set("#cast-search", "Ada");
@@ -118,15 +133,32 @@ async function verifyDialogueCastAuthoring(mainPath) {
     await click("#writing-new-line");
     await set("#writing-speaker", "Crew.Pilot");
     await set("#writing-text", "We are ready.");
-    await apply("#writing-insert", /Crew.Pilot: We are ready\./);
+    await click("#writing-new-presentation summary");
+    await wait(`!!document.querySelector(${JSON.stringify('#writing-new-presentation select[aria-label="Character expression"] option[value=happy]')})`, "checked expression picker");
+    await set('#writing-new-presentation select[aria-label="Character expression"]', "happy");
+    await wait('document.querySelector("#writing-new-presentation .writing-character-card img")?.naturalWidth > 0 && !document.querySelector("#writing-new-presentation .writing-character-card img").hidden', "selected expression portrait");
+    await set('#writing-new-presentation select[aria-label="Character chatter"]', "character");
+    await evaluate('document.querySelector("#writing-new-presentation").scrollIntoView({ block: "center" })');
+    await capture("dialogue-presentation-composer.png");
+    await apply("#writing-insert", /Crew.Pilot: We are ready\.\n@expression happy\n@speech character/);
     await wait('document.querySelector(".node-excerpt")?.textContent.includes("Ada")', "imported character in rendered graph");
     assert(shared.isDirty);
     assert(fs.readFileSync(castPath, "utf8").includes("Captain"));
     await capture("dialogue-cast-utterance.png");
+    await click('[data-graph-tab="write"]');
+    await click(".writing-line-summary");
+    await set(".writing-line-heading select", "Existing.Guide");
+    await wait('document.querySelector(".writing-line .writing-presentation-issue")?.textContent.includes("declared by this speaker")', "speaker dependency conflict");
+    assert.equal(await evaluate('document.querySelector(".writing-line .writing-save").disabled'), true);
+    await set('.writing-line select[aria-label="Character expression"]', "");
+    await set('.writing-line select[aria-label="Character chatter"]', "off");
+    await wait('!document.querySelector(".writing-line .writing-save").disabled', "speaker conflict resolved");
+    await apply(".writing-line .writing-save", /Existing.Guide: We are ready\.\n@speech off/);
+    assert(!document.getText().includes("@expression happy"));
   } finally {
     webview.browser.dispose();
   }
-  console.log("REAL_SERVER_DIALOGUE_CAST_AUTHORING cast discovery, unsaved re-exports, alias reuse, local speakers and source edits passed");
+  console.log("REAL_SERVER_DIALOGUE_CAST_AUTHORING cast discovery, local speakers, portrait selection, chatter and speaker conflict edits passed");
 }
 
 module.exports = { verifyDialogueCastAuthoring };

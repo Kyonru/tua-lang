@@ -8,6 +8,16 @@ pub enum DialogueSpeech {
     Profile(serde_json::Value),
 }
 
+impl DialogueSpeech {
+    pub fn authored_value(&self) -> serde_json::Value {
+        match self {
+            Self::Character => serde_json::json!("character"),
+            Self::Off => serde_json::json!("off"),
+            Self::Profile(value) => value.clone(),
+        }
+    }
+}
+
 fn id(value: &serde_json::Value, key: &str, limit: usize) -> bool {
     value[key].as_str().is_some_and(|s| {
         !s.is_empty() && s.len() <= limit && !s.chars().any(|c| c.is_ascii_control())
@@ -122,6 +132,7 @@ impl Parser<'_> {
                 self.error(at, "@speech character requires an imported character");
             } else {
                 line.speech = Some(speech);
+                line.speech_span = Some(at);
             }
         }
         true

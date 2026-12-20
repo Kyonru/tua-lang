@@ -9,6 +9,10 @@ language or editor behavior, and migration notes call out those changes.
 - Browse checked project casts in the dialogue writer, reuse imported aliases,
   create local speakers and import shared characters through validated headers.
 
+- Select character expressions and chatter modes from the dialogue line
+  inspector, preview resolved local portraits, and validate dependent settings
+  when changing the speaker.
+
 - Author public dialogue entries and document identities in Flow. Navigate
   qualified connections directly between dialogues, rename linked entries
   through shared refactoring, and repair unresolved routes with source diagnostics.

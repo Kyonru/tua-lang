@@ -184,6 +184,12 @@ validate there and reject unknown names rather than silently falling back. The s
 player; later edits to the shared record or a returned snapshot cannot change an
 existing player. No sprite timer or GPU resource is stored in the shared cast.
 
+In the visual editor, open a line's **Character & delivery** disclosure to
+select an expression from the checked shared cast. The inspector displays
+the resolved portrait asset and optional animation identifier. Supported
+local images appear when mapped in the preview settings. The same controls
+are available when creating a line.
+
 Expression name completion works while typing a directive. Hover shows its metadata
 type; go-to-definition opens the owning character declaration, including re-exports.
 These queries inspect source facts and do not load images. Asset IDs remain opaque

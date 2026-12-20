@@ -512,6 +512,82 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
 }
 
 #[test]
+fn dialogue_presentation_edits_validate_checked_speakers() {
+    let project = TempProject::new("dialogue-presentation-edit");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write(
+        "src/cast.tua",
+        r#"return {
+        Guide = {
+            name = "Mara",
+            portrait = "guide.png",
+            expressions = { happy = { portrait = "happy.png" } },
+            speech = Dialogue.speechProfile({
+                sampleSet = "guide", pitchMin = 0.9, pitchMax = 1.1,
+                variation = 0.2, gain = 0.4, minCueInterval = 0.05, cadence = "character",
+            }),
+        },
+        Courier = { name = "Ivo" },
+    }"#,
+    );
+    let source = "@dialogue 1\n@characters Cast \"cast\"\n[start]\n// @id hello\nCast.Guide: Welcome. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(json!({"jsonrpc":"2.0","id":2,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let result = &response_with_id(server.output(), 2)["result"]["preview"];
+    let guide = result["authoringSpeakers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "Cast.Guide")
+        .unwrap();
+    assert_eq!(guide["speechProfile"]["compatible"], true, "{guide}");
+    assert_eq!(guide["expressions"][0]["portrait"], "happy.png");
+    let request = |id, speaker, expression, speech| {
+        json!({
+            "jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{
+                "textDocument":{"uri":uri},"documentVersion":1,
+                "edit":{"kind":"writeLine","section":"start","id":"hello","speaker":speaker,"text":"Welcome.",
+                    "presentation":{"expression":expression,"speech":speech}}
+            }
+        })
+    };
+    server.send(request(3, "Cast.Guide", Some("happy"), Some("character")));
+    assert!(
+        response_with_id(server.output(), 3)["result"]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("@expression happy\n@speech character")
+    );
+    server.send(request(4, "Cast.Courier", Some("happy"), Some("character")));
+    assert!(response_with_id(server.output(), 4)["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("checked expression"));
+    server.send(request(5, "Cast.Courier", None, Some("character")));
+    assert!(response_with_id(server.output(), 5)["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("typed speech profile"));
+    server.send(request(6, "Cast.Courier", None, Some("off")));
+    assert!(
+        response_with_id(server.output(), 6)["result"]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("Cast.Courier: Welcome. (end)\n@speech off")
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_graph_proposals_use_current_overlay_and_project_ids() {
     let project = TempProject::new("dialogue-graph-edit");
     project.write("tua.toml", "source = 'src'\n");

@@ -242,6 +242,10 @@ existing cast alias by reporting it instead of adding a redundant import.
 header declaration without changing the dialogue lines or text IDs.
 The preview exposes `authoringCasts` with the declared module names and aliases
 alongside `authoringSpeakers`.
+Imported `authoringSpeakers` also include their static portrait, checked
+`expressions` (name, portrait, animation) and optional `speechProfile`
+(compatibility and literal sample/cadence when available).
+
 
 `enableRichText` proposes the `@text rich` header after checking that existing
 plain prose retains its template semantics.
@@ -284,6 +288,14 @@ The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.
+
+`addLine` and `writeLine` optionally accept a `presentation` object with
+`expression` (name or null for the default portrait) and `speech` (null,
+`"character"`, `"off"`, or a bounded authored profile object). The compiler
+validates expression and shared-profile availability against the selected
+speaker; absent presentation preserves the legacy editing behavior. Each
+preview line includes its authored `presentation`. Use a complete presentation
+object when changing these values.
 
 `tua/dialogueFormatDraft` accepts `textDocument.uri`, `documentVersion`, an
 authored single-line draft `text`, optional `field` (`line`, `choice` or `reason`,

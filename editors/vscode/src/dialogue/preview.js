@@ -49,6 +49,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let proposalSerial = 0;
   let castSerial = 0;
   let castCancellation;
+  let portraitCache = new Map();
+  let portraitSerial = 0;
   const layoutKey = () => "tua.dialogue.layout:" + document.uri.toString();
   const saveLayout = async value => {
     graphLayout = normalizeLayout(value);
@@ -60,6 +62,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     graphProposal = undefined;
     proposalSerial += 1;
     cancelCastLibrary();
+    portraitSerial++;
+    portraitCache.clear();
     if (renderedModel && panel && document) {
       void panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString() });
     }
@@ -98,6 +102,44 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         castCancellation = undefined;
         cancellation.dispose();
       }
+    }
+  }
+  async function loadCharacterPortrait(message) {
+    const current = document;
+    const version = current?.version;
+    const model = renderedModel;
+    const serial = ++portraitSerial;
+    if (!current || renderedVersion !== version || !Number.isSafeInteger(message.request)) return;
+    const post = result => {
+      if (serial === portraitSerial && current === document && current.version === version &&
+          renderedVersion === version && renderedModel === model) {
+        return panel?.webview.postMessage({ type: "dialogueCharacterPortrait", uri: current.uri.toString(), request: message.request, ...result });
+      }
+    };
+    const speaker = typographySpeakers.find(candidate => candidate.id === message.speaker);
+    const expression = message.expression && speaker?.expressions?.find(candidate => candidate.name === message.expression);
+    const portrait = message.expression ? expression?.portrait : speaker?.portrait;
+    if (!portrait) return post({ portraitIssue: "No resolved portrait asset" });
+    let cached = portraitCache.get(portrait);
+    if (!cached) {
+      const existing = renderedSections.slice(0, 200).flatMap(section => section.lines.slice(0, 100)).find(line => line.character?.portrait === portrait)?.character;
+      cached = existing?.portraitUri || existing?.portraitIssue
+        ? Promise.resolve({ portraitUri: existing.portraitUri, portraitIssue: existing.portraitIssue })
+        : (async () => {
+            const layout = await projectLayoutForUri(current.uri, getClient);
+            const mapping = vscode.workspace.getConfiguration("tua", current.uri).get("dialogue.preview.portraits", {});
+            const character = { portrait };
+            await loadPortraits({ sections: [{ lines: [{ character }] }] }, layout?.sourceDirectory, mapping);
+            return { portraitUri: character.portraitUri, portraitIssue: character.portraitIssue };
+          })();
+      // At most four 2 MiB images for the editor's on-demand cache.
+      if (portraitCache.size >= 4) portraitCache.delete(portraitCache.keys().next().value);
+      portraitCache.set(portrait, cached);
+    }
+    try {
+      await post(await cached);
+    } catch (error) {
+      await post({ portraitIssue: String(error.message || error) });
     }
   }
   async function proposeGraphEdit(edit) {
@@ -316,6 +358,8 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       const model = JSON.stringify([document.uri.toString(), response.preview, response.initialView, mockDraft, appliedMock, mockError]);
       if (renderedModel !== model || pendingEntry) {
         renderedModel = model;
+        portraitSerial++;
+        portraitCache.clear();
         graphProposal = undefined;
         proposalSerial += 1;
         panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
@@ -419,6 +463,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         }
         if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
         if (message.command === "dialogueFormatDraft") return formatWritingDraft(message);
+        if (message.command === "dialogueCharacterPortrait") return loadCharacterPortrait(message);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
         if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);
         if (message.command === "mockDraft" || message.command === "applyMock") {

@@ -64,12 +64,14 @@ pub enum GraphEdit {
         before: String,
         speaker: Option<String>,
         text: String,
+        presentation: Option<LinePresentation>,
     },
     WriteLine {
         section: String,
         id: String,
         speaker: Option<String>,
         text: String,
+        presentation: Option<LinePresentation>,
     },
     RemoveLine {
         section: String,
@@ -249,6 +251,91 @@ fn find_line<'a>(node: &'a DialogueSection, id: &str) -> Result<(usize, &'a Dial
         .enumerate()
         .find(|(_, line)| line.text.id.value == id)
         .ok_or_else(|| "Line identity no longer exists".into())
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct LinePresentation {
+    pub expression: Option<String>,
+    pub speech: Option<serde_json::Value>,
+}
+
+fn expression_directive(expression: &str) -> Result<String, String> {
+    if !super::identifier(expression) {
+        return Err("Choose a declared expression".into());
+    }
+    Ok(format!("@expression {expression}"))
+}
+
+fn speech_directive(speech: &serde_json::Value) -> Result<String, String> {
+    match speech {
+        serde_json::Value::String(mode) if matches!(mode.as_str(), "character" | "off") => {
+            Ok(format!("@speech {mode}"))
+        }
+        serde_json::Value::Object(_) => Ok(format!("@speech {speech}")),
+        _ => Err("Choose a character speech profile, silence or a valid override".into()),
+    }
+}
+
+fn write_presentation_patches(
+    source: &str,
+    line: &DialogueLine,
+    presentation: &LinePresentation,
+    newline: &str,
+    patches: &mut Vec<Patch>,
+) -> Result<(), String> {
+    let mut additions = Vec::new();
+    if line.expression.as_ref().map(|name| &name.value) != presentation.expression.as_ref() {
+        match (&line.expression, &presentation.expression) {
+            (Some(old), Some(new)) => {
+                expression_directive(new)?;
+                patches.push(replace(source, old.span, new.clone())?);
+            }
+            (Some(old), None) => patches.push(remove_name_line(source, old)?),
+            (None, Some(new)) => additions.push(expression_directive(new)?),
+            (None, None) => {}
+        }
+    }
+    let old_speech = line
+        .speech
+        .as_ref()
+        .map(super::DialogueSpeech::authored_value);
+    if old_speech != presentation.speech {
+        let directive = presentation
+            .speech
+            .as_ref()
+            .map(speech_directive)
+            .transpose()?;
+        match (line.speech_span, directive) {
+            (Some(span), Some(directive)) => patches.push(replace(source, span, directive)?),
+            (Some(span), None) => patches.push(remove_line(source, span.start.line)?),
+            (None, Some(directive)) => additions.push(directive),
+            (None, None) => {}
+        }
+    }
+    if !additions.is_empty() {
+        let at = line_range(source, line.text.span.end.line)?.end;
+        let prefix = if source[..at].ends_with('\n') {
+            ""
+        } else {
+            newline
+        };
+        let suffix = if at == source.len() && !source.ends_with('\n') {
+            ""
+        } else {
+            newline
+        };
+        let mut addition = format!("{prefix}{}{suffix}", additions.join(newline));
+        if let Some(patch) = patches.iter_mut().find(|patch| patch.range.start == at) {
+            if patch.range.end == source.len() && patch.text.is_empty() && !source.ends_with('\n') {
+                addition.truncate(addition.len() - newline.len());
+            }
+            patch.text.insert_str(0, &addition);
+        } else {
+            patches.push(insert(at, addition));
+        }
+    }
+    Ok(())
 }
 
 fn validate_utterance(speaker: Option<&str>, text: &str) -> Result<(), String> {
@@ -930,33 +1017,44 @@ pub fn propose(
             before,
             speaker,
             text,
+            presentation,
         } => {
             validate_utterance(speaker.as_deref(), &text)?;
             let node = find_section(document, &section)?;
             let (_, next) = find_line(node, &before)?;
             let id = fresh_text_id(path, document, &section, "line", reserved)
                 .ok_or("Cannot allocate text identity")?;
-            patches.push(insert(
-                line_start(source, next)?,
-                format!(
-                    "// @id {id}{newline}{}: {text}{newline}",
-                    speaker.as_deref().unwrap_or("")
-                ),
-            ));
+            let mut authored = format!(
+                "// @id {id}{newline}{}: {text}{newline}",
+                speaker.as_deref().unwrap_or("")
+            );
+            if let Some(presentation) = presentation {
+                if let Some(expression) = presentation.expression {
+                    authored.push_str(&expression_directive(&expression)?);
+                    authored.push_str(newline);
+                }
+                if let Some(speech) = presentation.speech {
+                    authored.push_str(&speech_directive(&speech)?);
+                    authored.push_str(newline);
+                }
+            }
+            patches.push(insert(line_start(source, next)?, authored));
         }
         GraphEdit::WriteLine {
             section,
             id,
             speaker,
             text,
+            presentation,
         } => {
             validate_utterance(speaker.as_deref(), &text)?;
             let node = find_section(document, &section)?;
             let (_, line) = find_line(node, &id)?;
             let old = line.speaker.as_ref().map(|name| name.value.as_str());
             if old != speaker.as_deref() {
-                if line.expression.is_some()
-                    || matches!(line.speech, Some(super::DialogueSpeech::Character))
+                if presentation.is_none()
+                    && (line.expression.is_some()
+                        || matches!(line.speech, Some(super::DialogueSpeech::Character)))
                 {
                     return Err("Change the expression or character speech setting in source before changing this speaker".into());
                 }
@@ -970,7 +1068,12 @@ pub fn propose(
                     patches.push(insert(row.start + colon, speaker));
                 }
             }
-            patches.push(replace(source, line.text.span, text)?);
+            if super::preview::authored_text(source, line.text.span) != Some(text.as_str()) {
+                patches.push(replace(source, line.text.span, text)?);
+            }
+            if let Some(presentation) = presentation {
+                write_presentation_patches(source, line, &presentation, newline, &mut patches)?;
+            }
         }
         GraphEdit::RemoveLine { section, id } => {
             let node = find_section(document, &section)?;
@@ -1368,6 +1471,90 @@ mod tests {
     }
 
     #[test]
+    fn line_presentation_preserves_other_metadata_and_text_identity() {
+        let source = "@dialogue 1\r\n@characters Cast \"cast\"\r\n[start]\r\n// @id greet\r\nCast.Guide: Hello.\r\n@expression happy\r\n// note\r\n@speech character\r\n@timing hold 1 fade 0\r\n// @id last\r\n: Bye. (end)";
+        let revised = edit(
+            source,
+            GraphEdit::WriteLine {
+                section: "start".into(),
+                id: "greet".into(),
+                speaker: Some("Cast.Guide".into()),
+                text: "Hello.".into(),
+                presentation: Some(LinePresentation {
+                    expression: Some("worried".into()),
+                    speech: Some(serde_json::json!("off")),
+                }),
+            },
+        );
+        assert_eq!(
+            revised,
+            source
+                .replace("@expression happy", "@expression worried")
+                .replace("@speech character", "@speech off")
+        );
+        let removed = edit(
+            &revised,
+            GraphEdit::WriteLine {
+                section: "start".into(),
+                id: "greet".into(),
+                speaker: None,
+                text: "Hello.".into(),
+                presentation: Some(LinePresentation::default()),
+            },
+        );
+        assert_eq!(
+            removed,
+            source
+                .replace("Cast.Guide: Hello.", ": Hello.")
+                .replace("@expression happy\r\n", "")
+                .replace("@speech character\r\n", "")
+        );
+        let added = edit(
+            &removed,
+            GraphEdit::AddLine {
+                section: "start".into(),
+                before: "last".into(),
+                speaker: Some("Cast.Guide".into()),
+                text: "Another line.".into(),
+                presentation: Some(LinePresentation {
+                    expression: Some("happy".into()),
+                    speech: Some(serde_json::json!("character")),
+                }),
+            },
+        );
+        assert!(added.contains(
+            "Cast.Guide: Another line.\r\n@expression happy\r\n@speech character\r\n// @id last"
+        ));
+        assert!(added.ends_with(": Bye. (end)"));
+    }
+
+    #[test]
+    fn line_presentation_can_replace_speech_with_expression_at_same_offset() {
+        let source = "@dialogue 1\n@characters Cast \"cast\"\n[start]\n// @id hi\nCast.Guide: Hello. (end)\n@speech character";
+        let proposal = propose(
+            Path::new("scene.tdialogue"),
+            source,
+            GraphEdit::WriteLine {
+                section: "start".into(),
+                id: "hi".into(),
+                speaker: Some("Cast.Guide".into()),
+                text: "Hello.".into(),
+                presentation: Some(LinePresentation {
+                    expression: Some("happy".into()),
+                    speech: None,
+                }),
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(proposal.edits.len(), 1);
+        assert_eq!(
+            proposal.text,
+            source.replace("@speech character", "@expression happy")
+        );
+    }
+
+    #[test]
     fn visual_lines_preserve_authored_metadata_and_terminal_flow() {
         let source = "@dialogue 1\r\n@character guide \"Guide\"\r\n[start]\r\n// @id one\r\n: First 🦆\r\n@timing hold 1 fade 0\r\n// keep note\r\n// @id last\r\nguide: Bye (end)\r\n";
         let added = edit(
@@ -1377,6 +1564,7 @@ mod tests {
                 before: "last".into(),
                 speaker: Some("guide".into()),
                 text: "Second".into(),
+                presentation: None,
             },
         );
         let parsed = parse_dialogue_source("scene.tdialogue", &added).unwrap();
@@ -1388,6 +1576,7 @@ mod tests {
                 id: "one".into(),
                 speaker: Some("guide".into()),
                 text: "Changed 🦆".into(),
+                presentation: None,
             },
         );
         assert!(revised.contains("guide: Changed 🦆\r\n@timing"));

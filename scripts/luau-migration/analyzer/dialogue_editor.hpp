@@ -205,6 +205,15 @@ class RegistryFacts
                 else
                     result["colorTableOrigin"] = origin(Identity{record->definitionModuleName, table->location});
             }
+        if (auto speech = property(type, "speech"))
+        {
+            Json profile = {{"compatible", validSpeechProfile(*speech)}};
+            if (profile["compatible"] == true)
+                for (const auto key : {"sampleSet", "cadence"})
+                    if (auto value = literalField(*speech, key))
+                        profile[key] = *value;
+            result["speechProfile"] = std::move(profile);
+        }
         if (auto expressions = property(type, "expressions"))
             if (auto table = get<TableType>(follow(*expressions)); table && !table->indexer)
                 for (const auto& [name, item] : table->props)

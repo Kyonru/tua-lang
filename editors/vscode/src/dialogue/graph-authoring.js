@@ -86,6 +86,7 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
         <div class="writing-composer-heading"><strong>New line</strong><button id="writing-line-cancel" type="button">Cancel</button></div>
         <label>Speaker <select id="writing-speaker"></select></label>
         <textarea id="writing-text" data-field-kind="line" rows="2" aria-label="New line" placeholder="Write a line of dialogue…"></textarea>
+        <div id="writing-new-presentation"></div>
         <div class="writing-insert-actions"><label>Insert before <select id="writing-before"></select></label><button id="writing-insert" type="button">Review line</button></div>
       </div>
       <div id="writing-routes-section" class="writing-routes-section" hidden>
@@ -219,7 +220,23 @@ const AUTHORING_STYLES = `
 @keyframes dialogue-draft-wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes dialogue-draft-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @media (prefers-reduced-motion: reduce) { .draft-motion .draft-wave, .draft-motion .draft-shake { animation: none; } }
-.writing-line > .writing-format-toolbar, .writing-line > .writing-draft-preview { grid-column: 2; }
+.writing-line > .writing-format-toolbar, .writing-line > .writing-draft-preview, .writing-line > .writing-presentation { grid-column: 2; }
+.writing-presentation { container-type: inline-size; min-width: 0; border-top: 1px solid var(--dialogue-rule); padding-top: 6px; }
+.writing-presentation > summary { cursor: pointer; font-size: 12px; color: var(--dialogue-text); }
+.writing-presentation > summary .meta { margin-left: 6px; font-size: 11px; }
+.writing-presentation-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 8px; min-width: 0; }
+.writing-character-card { grid-column: 1/-1; display: grid; grid-template-columns: 52px minmax(0,1fr); align-items: center; gap: 10px; padding: 8px 0; min-width: 0; }
+.writing-character-card img, .writing-character-card .writing-avatar { width: 52px; height: 52px; object-fit: contain; border-radius: 6px; grid-column: 1; grid-row: 1; }
+.writing-character-card-copy { display: grid; gap: 3px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.writing-character-card-copy strong { font-size: 13px; }
+.writing-character-color:not(:empty)::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--character-color); margin-right: 6px; }
+.writing-line-heading small { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.writing-presentation-issue { color: var(--vscode-errorForeground); font-size: 12px; }
+.writing-presentation-issue:empty, .writing-presentation .meta:empty, #writing-new-presentation:empty { display: none; }
+.writing-presentation-fields > p { grid-column: 1/-1; }
+@container (max-width: 285px) { .writing-presentation-fields { grid-template-columns: minmax(0,1fr); } }
+.writing-presentation-fields .meta { overflow-wrap: anywhere; }
+
 
 #graph-toggle-tools[aria-expanded=true] { color: var(--dialogue-link); background: var(--dialogue-raised); }
 .graph-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -402,6 +419,9 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let choiceComposerSection = savedComposer?.uri === uri && savedComposer.kind === "choice" ? savedComposer.section : undefined;
   let lineComposerSection = savedComposer?.uri === uri && savedComposer.kind === "line" ? savedComposer.section : undefined;
   let activeLineEditor;
+  let newLinePresentation;
+  let portraitRequest = 0;
+  let pendingPortrait;
   let creatingSection = false;
   const savedLibrary = vscode.getState()?.dialogueCastBrowser;
   const library = { open: savedLibrary?.uri === uri && savedLibrary.open === true, request: 0, busy: false, casts: [], next: 0, scanned: 0, total: 0, unavailable: 0 };
@@ -732,6 +752,137 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     if (/^#[0-9a-f]{6}$/i.test(details?.color || "")) badge.style.setProperty("--speaker-accent", details.color);
     else badge.style.removeProperty("--speaker-accent");
   }
+  function normalizedPresentation(presentation) {
+    return { expression: presentation?.expression ?? null, speech: presentation?.speech ?? null };
+  }
+  function samePresentation(left, right) {
+    return JSON.stringify(normalizedPresentation(left)) === JSON.stringify(normalizedPresentation(right));
+  }
+  function createPresentationEditor(speaker, initial, onChange) {
+    let value = normalizedPresentation(initial);
+    let custom = typeof value.speech === "object" && value.speech ? value.speech : undefined;
+    let lastPortraitKey;
+    const element = document.createElement("details");
+    element.className = "writing-presentation";
+    const summary = document.createElement("summary");
+    summary.textContent = "Character & delivery";
+    const tag = document.createElement("span");
+    tag.className = "meta";
+    summary.append(tag);
+    const fields = document.createElement("div");
+    fields.className = "writing-presentation-fields";
+    const card = document.createElement("div");
+    card.className = "writing-character-card";
+    const face = document.createElement("span");
+    face.setAttribute("aria-hidden", "true");
+    const portrait = document.createElement("img");
+    portrait.hidden = true;
+    const copy = document.createElement("div");
+    copy.className = "writing-character-card-copy";
+    const name = document.createElement("strong");
+    const color = document.createElement("span");
+    color.className = "meta writing-character-color";
+    const portraitId = document.createElement("span");
+    portraitId.className = "meta";
+    const portraitStatus = document.createElement("span");
+    portraitStatus.className = "meta";
+    copy.append(name, color, portraitId, portraitStatus);
+    card.append(face, portrait, copy);
+    const expression = document.createElement("select");
+    expression.setAttribute("aria-label", "Character expression");
+    const speech = document.createElement("select");
+    speech.setAttribute("aria-label", "Character chatter");
+    const profileSummary = document.createElement("p");
+    profileSummary.className = "meta";
+    const warning = document.createElement("p");
+    warning.className = "writing-presentation-issue";
+    warning.setAttribute("role", "status");
+    fields.append(card, labeledControl("Expression", expression), labeledControl("Chatter", speech), profileSummary, warning);
+    element.append(summary, fields);
+
+    function character() { return speakerDetails.get(speaker.value); }
+    function selectedExpression() {
+      return character()?.expressions?.find(item => item.name === value.expression);
+    }
+    function issue() {
+      const problems = [];
+      if (value.expression && !selectedExpression()) problems.push("Choose an expression declared by this speaker, or use the default.");
+      if (value.speech === "character" && !character()?.speechProfile?.compatible) problems.push("Choose a typed character profile, silence or no preference.");
+      return problems.join(" ");
+    }
+    function refresh() {
+      const details = character();
+      const currentExpression = selectedExpression();
+      const mode = value.speech && typeof value.speech === "object" ? "custom" : value.speech || "";
+      tag.textContent = [value.expression, mode === "character" ? "Character chatter" : mode === "off" ? "Silent" : mode === "custom" ? "Speech override" : ""].filter(Boolean).join(" · ");
+      warning.textContent = issue();
+      if (!element.open || element.closest("[hidden]")) return;
+      const expressionOptions = [{ value: "", label: "Default portrait" },
+        ...(details?.expressions || []).map(item => ({ value: item.name, label: item.name }))];
+      if (value.expression && !currentExpression) expressionOptions.push({ value: value.expression, label: value.expression + " (unavailable)" });
+      const speechOptions = [{ value: "", label: "No preference" }, { value: "off", label: "Silent" }];
+      if (details?.speechProfile?.compatible || value.speech === "character") {
+        speechOptions.push({ value: "character", label: details?.speechProfile?.compatible ? "Character profile" : "Character profile (unavailable)" });
+      }
+      if (custom) speechOptions.push({ value: "custom", label: "Authored override" });
+      setOptions(expression, expressionOptions);
+      expression.value = value.expression || "";
+      setOptions(speech, speechOptions);
+      speech.value = mode;
+      const profile = mode === "custom" ? value.speech : details?.speechProfile;
+      profileSummary.textContent = profile?.sampleSet || profile?.cadence
+        ? [profile.sampleSet, profile.cadence].filter(Boolean).join(" · ")
+        : details?.speechProfile?.compatible ? "Shared typed speech profile" : details?.speechProfile ? "Shared profile is not compatible" : "";
+      setWritingIdentity(face, speaker.value);
+      name.textContent = details?.name || speaker.value || "Narration";
+      const accent = /^#[0-9a-f]{6}$/i.test(details?.color || "") ? details.color : "";
+      color.textContent = accent;
+      color.style.setProperty("--character-color", accent || "transparent");
+      const asset = value.expression ? currentExpression?.portrait : details?.portrait;
+      portraitId.textContent = [asset, currentExpression?.animation].filter(Boolean).join(" · ") || "No resolved portrait";
+      portrait.alt = name.textContent + (value.expression ? " · " + value.expression : "");
+      const key = JSON.stringify([speaker.value, value.expression, asset]);
+      if (lastPortraitKey === key) return;
+      lastPortraitKey = key;
+      portrait.dataset.request = "";
+      portrait.hidden = true;
+      face.hidden = false;
+      portrait.removeAttribute("src");
+      portraitStatus.textContent = asset ? "Loading portrait…" : "";
+      if (!asset) return;
+      const request = ++portraitRequest;
+      portrait.dataset.request = String(request);
+      pendingPortrait = { request, key, image: portrait, fallback: face, status: portraitStatus, element };
+      vscode.postMessage({ command: "dialogueCharacterPortrait", uri, request, speaker: speaker.value, expression: value.expression || "" });
+    }
+    element.addEventListener("toggle", () => {
+      if (element.open) {
+        lastPortraitKey = undefined;
+        refresh();
+      }
+    });
+    expression.onchange = () => {
+      value.expression = expression.value || null;
+      refresh();
+      onChange();
+    };
+    speech.onchange = () => {
+      value.speech = speech.value === "custom" ? custom : speech.value || null;
+      refresh();
+      onChange();
+    };
+    refresh();
+    return {
+      element, value: () => normalizedPresentation(value), issue, refresh,
+      reset: next => {
+        value = normalizedPresentation(next);
+        custom = value.speech && typeof value.speech === "object" ? value.speech : undefined;
+        lastPortraitKey = undefined;
+        refresh();
+      },
+    };
+  }
+
   function writingButton(label, title, handler, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -1481,6 +1632,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   function renderWriting() {
     resetFormatSelection();
     activeLineEditor = undefined;
+    pendingPortrait = undefined;
     const lines = section()?.lines || [];
     const container = $("writing-lines");
     container.replaceChildren();
@@ -1517,6 +1669,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       $("writing-speaker").value = drafts.get(addKey).speaker;
       if (lines.some(line => line.id === drafts.get(addKey).before)) $("writing-before").value = drafts.get(addKey).before;
     }
+    newLinePresentation = lines.some(line => line.presentation !== undefined)
+      ? createPresentationEditor($("writing-speaker"), drafts.get(addKey)?.presentation, saveNewLine)
+      : undefined;
+    $("writing-new-presentation").replaceChildren(...(newLinePresentation ? [newLinePresentation.element] : []));
+    $("writing-insert").disabled ||= !!newLinePresentation?.issue();
     for (const [index, line] of lines.entries()) {
       const row = document.createElement("div");
       row.className = "writing-line";
@@ -1538,7 +1695,9 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       text.value = original;
       text.setAttribute("aria-label", "Dialogue line " + (index + 1));
       let draft = drafts.get(line.id);
-      if (draft?.text === original && draft.speaker === (line.speaker || "")) {
+      const originalPresentation = normalizedPresentation(line.presentation);
+      if (draft?.text === original && draft.speaker === (line.speaker || "") &&
+          samePresentation(draft.presentation ?? originalPresentation, originalPresentation)) {
         drafts.delete(line.id);
         saveDrafts();
         draft = undefined;
@@ -1548,7 +1707,9 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         writingOptions(speaker, draft.speaker);
       }
       setWritingIdentity(avatar, speaker.value);
-      const changed = () => text.value !== original || speaker.value !== (line.speaker || "");
+      const presentation = line.presentation !== undefined ? createPresentationEditor(speaker, draft?.presentation ?? originalPresentation, () => update()) : undefined;
+      const changed = () => text.value !== original || speaker.value !== (line.speaker || "") ||
+        (presentation && !samePresentation(presentation.value(), originalPresentation));
       const edit = kind => ({ kind, section: section().label, id: line.id });
       const summary = writingButton("", "Edit dialogue line " + (index + 1), () => {
         setEditing(true);
@@ -1560,13 +1721,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       actions.className = "writing-row-actions";
       const save = writingButton("Review edit", "Review line " + (index + 1) + " edit", () => proposeEdit({
         ...edit("writeLine"), text: text.value, speaker: speaker.value || null,
-      }), !changed());
+        ...(presentation ? { presentation: presentation.value() } : {}),
+      }), !changed() || !!presentation?.issue());
       save.className = "writing-save";
       const reset = writingButton("Reset", "Reset line draft", () => {
         draft = undefined;
         row.querySelector(".writing-conflict")?.remove();
         text.value = original;
         speaker.value = line.speaker || "";
+        presentation?.reset(originalPresentation);
         update();
         if (formatField === text) scheduleDraftPreview();
       }, !changed());
@@ -1577,13 +1740,15 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         else summary.textContent = changed() ? text.value : line.text;
         summary.classList.toggle("has-draft", changed());
         summary.setAttribute("aria-label", "Edit dialogue line " + (index + 1) + ": " + (changed() ? text.value : line.text));
-        role.textContent = changed() ? "Draft" : line.end ? "End" : line.choiceCount ? line.choiceCount + (line.choiceCount === 1 ? " choice" : " choices") : "";
+        role.textContent = changed() ? "Draft" : [originalPresentation.expression, line.end ? "End" : line.choiceCount ? line.choiceCount + (line.choiceCount === 1 ? " choice" : " choices") : ""].filter(Boolean).join(" · ");
+        role.title = role.textContent;
       }
       const update = () => {
-        if (changed()) drafts.set(line.id, { text: text.value, speaker: speaker.value, original: draft?.original ?? original, originalSpeaker: draft?.originalSpeaker ?? (line.speaker || "") });
+        if (changed()) drafts.set(line.id, { text: text.value, speaker: speaker.value, original: draft?.original ?? original, originalSpeaker: draft?.originalSpeaker ?? (line.speaker || ""),
+          presentation: presentation?.value(), originalPresentation: draft?.originalPresentation ?? originalPresentation });
         else drafts.delete(line.id);
         saveDrafts();
-        save.disabled = !changed();
+        save.disabled = !changed() || !!presentation?.issue();
         reset.disabled = !changed();
         duplicate.disabled = changed();
         setWritingIdentity(avatar, speaker.value);
@@ -1600,12 +1765,22 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         }
         if (!open && formatField === text) resetFormatSelection();
         text.hidden = actions.hidden = !open;
+        if (presentation) {
+          presentation.element.hidden = !open;
+          if (!open) presentation.element.open = false;
+          if (open && presentation.issue()) presentation.element.open = true;
+          if (open) presentation.refresh();
+        }
         summary.hidden = open;
         row.classList.toggle("is-editing", open);
       }
       text.oninput = () => { setEditing(true); update(); };
       text.onkeydown = event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); if (changed()) save.click(); } };
-      speaker.onchange = () => { setEditing(true); update(); };
+      speaker.onchange = () => {
+        setEditing(true);
+        presentation?.refresh();
+        update();
+      };
       const final = index === lines.length - 1 || section()?.limited;
       const close = writingButton("Close", "Close line editor (keep draft)", () => {
         setEditing(false);
@@ -1629,10 +1804,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       }
       heading.append(itemMenu("Actions for dialogue line " + (index + 1), menuActions));
       row.classList.toggle("has-draft", changed());
-      row.append(avatar, heading, summary, text, actions);
+      row.append(avatar, heading, summary, text);
+      if (presentation) row.append(presentation.element);
+      row.append(actions);
       refreshLineSummary();
       setEditing(false);
-      if (draft && (draft.original !== original || draft.originalSpeaker !== (line.speaker || ""))) {
+      if (draft && (draft.original !== original || draft.originalSpeaker !== (line.speaker || "") ||
+          (draft.originalPresentation && !samePresentation(draft.originalPresentation, originalPresentation)))) {
         const conflict = document.createElement("small");
         conflict.className = "writing-conflict";
         conflict.textContent = "Source changed while editing. Review your draft or reset it.";
@@ -1666,6 +1844,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-text").value = "";
     $("writing-insert").disabled = true;
     writingOptions($("writing-speaker"), "");
+    newLinePresentation?.reset();
+    if (newLinePresentation) newLinePresentation.element.open = false;
     $("writing-before").value = section()?.lines.at(-1)?.id || "";
     setLineComposerVisible(false);
     clearProposal();
@@ -1720,15 +1900,21 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       saveComposer("line", lineComposerSection);
     }
     setLineComposerVisible(true);
-    $("writing-insert").disabled = !$("writing-text").value.trim();
-    drafts.set("new:" + section()?.label, { text: $("writing-text").value, speaker: $("writing-speaker").value, before: $("writing-before").value });
+    $("writing-insert").disabled = !$("writing-text").value.trim() || !!newLinePresentation?.issue();
+    drafts.set("new:" + section()?.label, { text: $("writing-text").value, speaker: $("writing-speaker").value, before: $("writing-before").value, presentation: newLinePresentation?.value() });
     saveDrafts();
     clearProposal();
   }
-  for (const id of ["writing-text", "writing-speaker", "writing-before"]) $(id).oninput = saveNewLine;
+  for (const id of ["writing-text", "writing-before"]) $(id).oninput = saveNewLine;
+  $("writing-speaker").oninput = () => {
+    if (newLinePresentation?.issue()) newLinePresentation.element.open = true;
+    newLinePresentation?.refresh();
+    saveNewLine();
+  };
   $("writing-text").onkeydown = event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); $("writing-insert").click(); } };
   $("writing-insert").onclick = () => proposeEdit({ kind: "addLine", section: section().label,
-    before: $("writing-before").value, speaker: $("writing-speaker").value || null, text: $("writing-text").value });
+    before: $("writing-before").value, speaker: $("writing-speaker").value || null, text: $("writing-text").value,
+    ...(newLinePresentation ? { presentation: newLinePresentation.value() } : {}) });
   function configureOperation() {
     const kind = $("graph-operation").value;
     const isRoute = kind === "editRoute" || kind === "removeRoute";
@@ -1871,6 +2057,28 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
   });
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "dialogueCharacterPortrait" && data.uri === uri) {
+      const target = pendingPortrait;
+      if (!target || target.request !== data.request || !target.element.isConnected || target.element.closest("[hidden]")) return;
+      pendingPortrait = undefined;
+      target.status.textContent = data.portraitIssue || "";
+      if (target.image.dataset.request !== String(data.request)) return;
+      if (typeof data.portraitUri === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(data.portraitUri)) {
+        target.image.onerror = () => {
+          if (target.image.dataset.request !== String(data.request)) return;
+          target.image.hidden = true;
+          target.fallback.hidden = false;
+          target.status.textContent = "Portrait unavailable";
+        };
+        target.image.onload = () => {
+          if (target.image.dataset.request !== String(data.request)) return;
+          target.image.hidden = false;
+          target.fallback.hidden = true;
+        };
+        target.image.src = data.portraitUri;
+      }
+      return;
+    }
     if (data.type === "dialogueDraftPreview" && data.uri === uri) {
       const request = previewPending;
       if (!request || request.request !== data.request || !activeWritingField() ||
@@ -1955,7 +2163,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       if (edit?.kind === "addLine") {
         const key = "new:" + edit.section;
         const draft = drafts.get(key);
-        if (draft?.text === edit.text && draft.speaker === (edit.speaker || "") && draft.before === edit.before) {
+        if (draft?.text === edit.text && draft.speaker === (edit.speaker || "") && draft.before === edit.before &&
+            samePresentation(draft.presentation, edit.presentation)) {
           drafts.delete(key);
           saveDrafts();
           if (section()?.label === edit.section) {

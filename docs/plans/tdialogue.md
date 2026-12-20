@@ -339,9 +339,11 @@ Invalid or incomplete drafts display their issues and remain editable.
   Browse bounded pages of checked casts, import existing modules, declare local
   speakers and create shared character modules using the existing contract
   template. Import proposals recheck the resolved character registry.
-- [ ] Select expressions and inspect resolved portraits, display names,
-  chatter profiles and character colors. When a character changes, validate
-  dependent expression and speech settings and surface conflicts.
+- [x] Select expressions and inspect resolved portraits, display names,
+  chatter profiles and character colors. The collapsible line inspector uses
+  checked cast facts and supports new and existing lines. Speaker changes
+  retain dependent values and surface incompatible expression or speech
+  selections before applying a compiler-validated source proposal.
 - [ ] Select authored voice cue IDs, source locale, fallback policy and mix
   settings. Show and reuse locale recording associations from Localization
   Explorer. Offer bounded local audio audition when a cue has an explicit

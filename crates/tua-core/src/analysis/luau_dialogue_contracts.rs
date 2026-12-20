@@ -61,6 +61,14 @@ pub struct LuauDialogueExpression {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LuauDialogueSpeechProfile {
+    pub compatible: bool,
+    pub sample_set: Option<String>,
+    pub cadence: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LuauDialogueCharacter {
     #[serde(rename = "type")]
     pub type_label: String,
@@ -73,6 +81,8 @@ pub struct LuauDialogueCharacter {
     pub color_origin: Option<LuauDialogueOrigin>,
     pub color_table_origin: Option<LuauDialogueOrigin>,
     pub expressions: BTreeMap<String, LuauDialogueExpression>,
+    #[serde(default)]
+    pub speech_profile: Option<LuauDialogueSpeechProfile>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -222,6 +232,9 @@ impl LuauDialogueContracts {
                         .color_table_origin
                         .as_ref()
                         .is_none_or(&valid_origin)
+                    && character.speech_profile.as_ref().is_none_or(|profile| {
+                        valid_value(&profile.sample_set) && valid_value(&profile.cadence)
+                    })
                     && character.expressions.len() <= MAX_REGISTRIES
                     && character.expressions.iter().all(|(name, expression)| {
                         valid_name(name)

@@ -1445,6 +1445,10 @@ pub(super) fn lsp_dialogue_preview_from_core(
                 "range": lsp_range_for_source(source, line.text.span),
                 "speaker": line.speaker.as_ref().map(|speaker| &speaker.value),
                 "speakerRange": line.speaker.as_ref().map(|speaker| lsp_range_for_source(source, speaker.span)),
+                "presentation": {
+                    "expression": line.expression.as_ref().map(|name| &name.value),
+                    "speech": line.speech.as_ref().map(tua_core::dialogue_asset::DialogueSpeech::authored_value),
+                },
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({
                     "id": choice.text.id.value,

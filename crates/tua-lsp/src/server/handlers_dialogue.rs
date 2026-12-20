@@ -281,11 +281,18 @@ impl LspServer {
                 }
                 _ => None,
             };
-            let speaker = match &edit {
-                GraphEdit::AddLine { speaker, .. } | GraphEdit::WriteLine { speaker, .. } => {
-                    speaker.as_deref()
+            let (speaker, presentation) = match &edit {
+                GraphEdit::AddLine {
+                    speaker,
+                    presentation,
+                    ..
                 }
-                _ => None,
+                | GraphEdit::WriteLine {
+                    speaker,
+                    presentation,
+                    ..
+                } => (speaker.as_deref(), presentation.as_ref()),
+                _ => (None, None),
             };
             let imported_speaker = speaker.filter(|value| {
                 !project.documents.get(&document.path).is_some_and(|source| {
@@ -304,12 +311,29 @@ impl LspServer {
                     .analysis
                     .luau_dialogue_facts(&document.path, None, cancellation)
                     .map_err(|error| error.to_string())?;
-                if !facts
+                let character = facts
                     .characters
                     .get(alias)
-                    .is_some_and(|members| members.contains_key(name))
-                {
-                    return Err("Choose a resolved character from the imported cast".into());
+                    .and_then(|members| members.get(name))
+                    .ok_or("Choose a resolved character from the imported cast")?;
+                if let Some(presentation) = presentation {
+                    if let Some(expression) = &presentation.expression {
+                        if !character.expressions.contains_key(expression) {
+                            return Err(format!(
+                                "Character {alias}.{name} has no checked expression '{expression}'"
+                            ));
+                        }
+                    }
+                    if presentation.speech.as_ref().and_then(Value::as_str) == Some("character")
+                        && !character
+                            .speech_profile
+                            .as_ref()
+                            .is_some_and(|profile| profile.compatible)
+                    {
+                        return Err(format!(
+                            "Character {alias}.{name} needs a required typed speech profile"
+                        ));
+                    }
                 }
             }
             let reserved = self
@@ -1072,7 +1096,14 @@ impl LspServer {
                     }).collect::<Vec<_>>();
                     for (alias, members) in &facts.characters {
                         for (name, character) in members {
-                            speakers.push(json!({"id":format!("{alias}.{name}"),"alias":alias,"name":character.name,"color":character.color,"font":character.font}));
+                            speakers.push(json!({
+                                "id":format!("{alias}.{name}"),"alias":alias,"name":character.name,
+                                "color":character.color,"font":character.font,"portrait":character.portrait,
+                                "speechProfile":character.speech_profile,
+                                "expressions":character.expressions.iter().map(|(name, expression)|
+                                    json!({"name":name,"portrait":expression.portrait,"animation":expression.animation})
+                                ).collect::<Vec<_>>()
+                            }));
                         }
                     }
                     let typography = self.analysis.luau_workspace_for_path(&request.path).map(|workspace| {
