@@ -38,6 +38,7 @@ pub(super) fn probe(
 
 pub(super) fn fixtures(out: &mut String) {
     effects(out);
+    sheets(out);
     depth(out);
     let corner = "vec2(0.25, 0.75)";
     for (id, result, values, expected) in [
@@ -85,6 +86,21 @@ fn spatial_results_reparse_with_their_operation_and_stage_bindings() {
     let two = insert(&one, "coords", "rotateUV").unwrap();
     assert_eq!(two.matches("vec2 tuaRotateUV(").count(), 1);
     assert!(two.contains("/* keep */ tuaRotateUV(tuaRotateUV(coords, 0.5), 0.5)"));
+}
+
+fn sheets(out: &mut String) {
+    let quad = || json!({"quad": "0.25 0.5 0.5 0.25"});
+    let (p, outside) = ("vec2(0.5, 0.625)", "vec2(1.5, -0.5)");
+    probe(out, "spriteUV", "out", quad(), p, &[0.5, 0.5]);
+    probe(out, "sheetUV", "uv", quad(), "vec2(0.5, 1.0)", &[0.5, 0.75]);
+    probe(out, "sheetUV", "mask", quad(), "vec2(0.5, 1.0)", &[1.0]);
+    // A point outside the sprite stays on its edge and clears the mask.
+    probe(out, "sheetUV", "uv", quad(), outside, &[0.75, 0.5]);
+    probe(out, "sheetUV", "mask", quad(), outside, &[0.0]);
+    // LÖVE reads zeros until the game sends a quad. That is the whole image.
+    let unsent = || json!({"quad": "0.0 0.0 0.0 0.0"});
+    probe(out, "spriteUV", "out", unsent(), p, &[0.5, 0.625]);
+    probe(out, "sheetUV", "uv", unsent(), p, &[0.5, 0.625]);
 }
 
 fn effects(out: &mut String) {

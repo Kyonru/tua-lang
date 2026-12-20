@@ -459,3 +459,26 @@ test("an unsent image gets a sample that fits its name", () => {
   assert.equal(imageStatus("", undefined), "White · LÖVE's default for an unsent image");
   assert.deepEqual(cleanTestSets({ sets: [{ name: "A", values: { noise: { image: "" } } }] }).testSets.sets[0].values, { noise: { image: "" } }, "white is a choice");
 });
+
+test("a quad input follows the sprite's quad and shows how to send it", () => {
+  const { resolveInputs } = require("../../src/shader-graph/webview/preview/test-sets");
+  const { binding } = require("../../src/shader-graph/webview/values");
+  const sizes = { sprite: [902, 902], screen: [256, 256], quad: [129 / 902, 0, 128 / 902, 128 / 902] };
+  const resolve = (inputs, set = {}) => resolveInputs(inputs, set, [], sizes)[0];
+  const quad = resolve([{ name: "spriteQuad", type: "vec4" }]);
+  assert.deepEqual(quad.value, [0.143016, 0, 0.141907, 0.141907]);
+  assert.equal(quad.swatch, false, "a quad is not a color");
+  assert.deepEqual(resolve([{ name: "spriteQuad", type: "vec4" }], { values: { spriteQuad: [0, 0, 1, 1] } }).value, [0, 0, 1, 1]);
+  assert.equal(resolve([{ name: "quadratic", type: "float" }]).value, 0.6);
+  assert.match(binding("spriteQuad", "vec4", [], "Runtime"), /quad:getViewport\(\)[^]*getTextureDimensions\(\)[^]*shader:send\("spriteQuad", \{ x \/ sheetW, y \/ sheetH, w \/ sheetW, h \/ sheetH \}\)$/);
+  assert.equal(binding("spriteQuad", "vec4", ["0.0", "0.0", "1.0", "1.0"]), 'shader:send("spriteQuad", { 0.0, 0.0, 1.0, 1.0 })');
+});
+
+test("an ignored drawing color is explained without calling it an error", () => {
+  const { pitfalls } = require("../../src/shader-graph/webview/preview/controller");
+  assert.deepEqual(pitfalls({ tint: { line: 3, name: "color" } }),
+    ["Line 3: effect() never uses color, the drawing color, so love.graphics.setColor does nothing. That's fine for a full-screen effect."]);
+  assert.deepEqual(pitfalls({ tint: { line: 1, name: null } }),
+    ["Line 1: effect() never uses the drawing color, so love.graphics.setColor does nothing. That's fine for a full-screen effect."]);
+  assert.deepEqual(pitfalls({ tint: null }), []);
+});

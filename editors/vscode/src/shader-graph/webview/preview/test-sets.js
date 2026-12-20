@@ -38,10 +38,15 @@ function screenSide(input) {
   return side ? (side[1].toLowerCase() === "width" ? "x" : "y") : undefined;
 }
 
+// An input that holds the part of the image being drawn, for Sprite UV and
+// Sheet UV: x, y, width and height from 0 to 1.
+const quadInput = input => input.type === "vec4" && /quad/i.test(input.name);
+
 // A value that usually shows what an input does.
 function sample(input, color, sizes) {
   const screen = screenSide(input);
   if (screen) return screen === "xy" ? [...sizes.screen] : sizes.screen[screen === "x" ? 0 : 1];
+  if (quadInput(input)) return sizes.quad.map(side => Math.round(side * 1e6) / 1e6);
   switch (input.type) {
     case "bool": return true;
     case "int": return 3;
@@ -53,8 +58,8 @@ function sample(input, color, sizes) {
 }
 
 // The value and origin of every editable input. `sizes` are the sprite's and
-// the preview's width and height in pixels.
-function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen: [256, 256] }) {
+// the preview's width and height in pixels, and the sprite's quad from 0 to 1.
+function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen: [256, 256], quad: [0, 0, 1, 1] }) {
   const result = [];
   for (const input of inputs || []) {
     if (!(input.type in WIDTHS)) continue;
@@ -89,7 +94,7 @@ function resolveInputs(inputs, set, sends, sizes = { sprite: [128, 128], screen:
       screen = screenSide(input);
       origin = { kind: "sample", text: "Sample · LÖVE reads 0 until sent" };
     }
-    result.push({ ...input, value, origin, color, motion, swatch: input.type === "vec3" || input.type === "vec4", screen });
+    result.push({ ...input, value, origin, color, motion, swatch: (input.type === "vec3" || input.type === "vec4") && !quadInput(input), screen });
   }
   return result;
 }
@@ -131,4 +136,4 @@ function fromHex(hex) {
   return hex.slice(1).match(/../g).map(part => Math.round(parseInt(part, 16) / 255 * 1000) / 1000);
 }
 
-module.exports = { WIDTHS, fits, zero, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };
+module.exports = { WIDTHS, fits, zero, quadInput, resolveInputs, luaCalls, luaValue, uniqueName, toHex, fromHex };

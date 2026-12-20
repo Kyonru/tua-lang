@@ -671,6 +671,20 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await waitFor(async () => !/Line \d+[: ](?!.*mobile)/.test(await advice()), "no notes after fixing them", 20000);
       console.log("SHADER_PREVIEW_PITFALLS passed unset variables and their fix, division by 0 and indexes past an array");
 
+      // A shader that ignores setColor says so, and one click adds the color.
+      const plain = "vec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\n{\n    return Texel(image, uv);\n}\n";
+      const multiplied = plain.replace("uv);", "uv) * color;");
+      const applyTint = `const b = [...document.querySelectorAll("button")].find(b => b.textContent === "Multiply by the drawing color" && !b.hidden);`;
+      await display(plain);
+      await waitFor(async () => /^Line 1: effect\(\) never uses color, the drawing color/.test(await advice()), "the drawing color note", 20000);
+      await screenshot("preview-tint");
+      await run(applyTint + "b.focus(); b.click();");
+      await waitFor(() => doc.getText() === multiplied, "multiply by the drawing color");
+      await waitFor(async () => !/drawing color/.test(await advice()) && !await run(applyTint + "return !!b"), "no note after adding the color", 20000);
+      await undo();
+      assert.equal(doc.getText(), plain, "one undo step");
+      console.log("SHADER_PREVIEW_TINT passed the note, one-click color and one undo");
+
       // After a GPU reset the preview waits, and Refresh now starts again.
       await run(`const type = WebGLRenderingContext.prototype, link = type.linkProgram;
         type.linkProgram = function (...args) { window.tuaContext = this; type.linkProgram = link; return link.apply(this, args); };`);
@@ -1139,6 +1153,18 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         });
       };
       await matchQuad("repeat", [300, 250, 400, 200], 128, 128, 64);
+      // One frame of a sheet: spriteQuad follows the Quad fields.
+      const sheetText = fs.readFileSync(path.join(examples, "sprite-sheet.glsl"), "utf8");
+      await replace(doc, doc.getText(), sheetText);
+      await choose("Wrap", "clamp");
+      const frameQuad = [129 * 3, 129, 128, 128];
+      await setQuad(frameQuad);
+      await waitFor(async () => (await shownInputs()).spriteQuad === "{ 0.429047, 0.143016, 0.141907, 0.141907 }", "spriteQuad follows the quad");
+      await choose("Sprite size", "fill");
+      await screenshot("preview-sheet");
+      await matchLove("one frame of a sheet", sheetText, { quad: frameQuad }, false, { sprite: assets.sprite });
+      console.log("SHADER_PREVIEW_SHEET passed spriteQuad following the quad and one frame against stock LÖVE");
+      await replace(doc, doc.getText(), tiled);
       // Buttons keep their text on one line inside a narrow panel.
       const cut = await run(`const body = document.querySelector("#preview-body");
         return [...body.querySelectorAll("button")].filter(b => b.offsetParent && (b.scrollWidth > b.clientWidth + 1 || b.offsetHeight > 32

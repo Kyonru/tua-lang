@@ -11,7 +11,7 @@ and never name its project in committed files.
 | Milestone | Status | Result |
 | --- | --- | --- |
 | R1 | Done | Eight presets, and sample images for previews |
-| R2 | Next | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
+| R2 | Done | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
 | R3 | Needs a short design | Bloom with its Canvas code |
 | R4 | Later | Smaller presets, and nodes made from the R1 presets |
 
@@ -58,15 +58,19 @@ Each preset works in one pass and uses the existing preset system.
 
 ## R2 · Sprite sheets and tint
 
-- [ ] **Sprite UV** node: turns sheet coordinates into 0–1 coordinates for one
-  sprite, and back. Effects that use the center, such as **Vignette** and
-  **Twirl UV**, then work on animated sprites. Decide how the game sends the
-  quad, and show the `shader:send` call.
-- [ ] Show a quiet hint when `effect()` draws the sprite but never reads its
-  tint. Offer a one-click fix that multiplies the result by the tint. Do not
-  report an error: full-screen effects often ignore the tint on purpose.
-- [ ] Do the same for a constant alpha of 1.0, if the hint is right often
-  enough on the review set.
+- [x] **Sprite UV** and **Sheet UV** nodes turn sheet coordinates into 0–1
+  coordinates for one sprite, and back. The game sends the quad as a `vec4`.
+  **+ Parameter → Sprite quad** shows the Lua, and previews fill it in from
+  **Scene → Quad**.
+- [x] The Preview tab says when `effect()` draws the sprite but never reads its
+  tint, and one click multiplies every result by it. 110 review shaders get the
+  hint. Of the 105 that stock LÖVE compiles, all still compile with the fix and
+  draw the same picture in white, and their colors follow the tint.
+- [x] No hint for a constant alpha of 1.0. Most of those shaders are full-screen
+  effects, where an opaque result is correct, and there is no safe automatic fix.
+
+### Small follow-up
+
 - [ ] Suggest `love_ScreenSize` only when an extern clearly holds the screen
   size.
 

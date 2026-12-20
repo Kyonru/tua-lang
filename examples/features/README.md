@@ -261,6 +261,12 @@ Open `src/assets/billboard.glsl` in Shader Graph and follow the Mask wire
 from **Billboard UV** to **Sprite Texture Sample**. Try changing **Rotate
 UV → Angle** from 0.12 to 0.6, then save and rebuild for ShaderScan.
 
+Run `tua build` and `love build --sheet` to swirl one animated frame of a
+sprite sheet. Open `src/assets/sprite-sheet.glsl` in Shader Graph and follow
+**Sprite UV** to **Twirl UV** and **Sheet UV**. Try changing the `2.5` before
+**Sine**, then save and rebuild. `draw_sheet` in
+[shaders.tua](src/shaders.tua) sends the frame's quad.
+
 Run `tua build` and `love build --colors` for a masked hue shift. Open
 [color-layers.glsl](src/assets/color-layers.glsl) from the second shader
 path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from

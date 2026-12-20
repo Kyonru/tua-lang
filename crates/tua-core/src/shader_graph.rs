@@ -23,7 +23,7 @@ mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
 mod probe;
-pub use probe::{mobile_units, probe, Divides, Probe, ProbeOptions, Unset};
+pub use probe::{mobile_units, probe, Divides, Probe, ProbeOptions, Tint, Unset};
 mod sockets;
 mod varyings;
 pub use varyings::{
@@ -411,17 +411,31 @@ pub fn initialize_edit(source: &str) -> Result<ShaderPatch, &'static str> {
         .map(|unset| unset.insert)
         .collect();
     inserts.sort();
-    let (Some((start, _)), Some((end, _))) = (inserts.first(), inserts.last()) else {
-        return Err("Every variable in this shader already has a value before it is used.");
-    };
+    insert_all(source, &inserts)
+        .ok_or("Every variable in this shader already has a value before it is used.")?
+}
+
+/// Multiplies the result by the color LÖVE draws with, so setColor works.
+pub fn tint_edit(source: &str) -> Result<ShaderPatch, &'static str> {
+    let tint = probe::find_tint(source);
+    tint.and_then(|tint| insert_all(source, &tint.inserts))
+        .ok_or("This shader already uses the drawing color.")?
+}
+
+/// One edit for several insertions in source order.
+fn insert_all(
+    source: &str,
+    inserts: &[(usize, String)],
+) -> Option<Result<ShaderPatch, &'static str>> {
+    let ((start, _), (end, _)) = (inserts.first()?, inserts.last()?);
     let (start, end) = (*start, *end);
     let (mut text, mut from) = (String::new(), start);
-    for (at, value) in &inserts {
+    for (at, value) in inserts {
         text.push_str(&source[from..*at]);
         text.push_str(value);
         from = *at;
     }
-    wires::checked_patch(source, start..end, text)
+    Some(wires::checked_patch(source, start..end, text))
 }
 
 pub fn shader_graph_edit(

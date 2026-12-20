@@ -40,26 +40,26 @@ struct Reader<'a> {
     macros: BTreeMap<&'a str, &'a str>,
 }
 
-fn children(node: Node<'_>) -> Vec<Node<'_>> {
+pub(super) fn children(node: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor)
         .filter(|n| n.kind() != "comment")
         .collect()
 }
 
-fn field<'t>(node: Node<'t>, name: &str) -> Option<Node<'t>> {
+pub(super) fn field<'t>(node: Node<'t>, name: &str) -> Option<Node<'t>> {
     node.child_by_field_name(name)
 }
 
-fn line(node: Node<'_>) -> usize {
+pub(super) fn line(node: Node<'_>) -> usize {
     node.start_position().row + 1
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
 }
 
-fn every<'t>(root: Node<'t>, visit: &mut dyn FnMut(Node<'t>)) {
+pub(super) fn every<'t>(root: Node<'t>, visit: &mut dyn FnMut(Node<'t>)) {
     visit(root);
     for child in children(root) {
         every(child, visit);

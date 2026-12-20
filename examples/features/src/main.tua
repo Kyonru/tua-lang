@@ -43,6 +43,13 @@ for _, option in ipairs(arg or {}) do
     love.draw = billboard.draw
     return { shaders = billboard }
   end
+  if option == "--sheet" then
+    local sheet = require("shaders")
+    love.load = sheet.load_sheet
+    love.update = sheet.update
+    love.draw = sheet.draw_sheet
+    return { shaders = sheet }
+  end
   if option == "--colors" then
     local colors = require("shaders")
     love.load = colors.load_colors

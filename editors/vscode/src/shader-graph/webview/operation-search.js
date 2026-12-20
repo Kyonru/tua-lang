@@ -72,6 +72,8 @@ const aliases = {
   parallaxUV: "height view offset",
   fakeDepthShade: "lighting normal derivatives rim",
   atlasSliceUV: "spritesheet grid frame",
+  spriteUV: "sprite sheet atlas quad local frame animation",
+  sheetUV: "sprite sheet atlas quad frame animation",
   stackedSpriteSample: "sprite sheet atlas layers",
   opacity2D: "fade alpha",
   fresnel2D: "edge radial mask",

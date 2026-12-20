@@ -13,9 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod desktop;
 mod pitfalls;
+mod tint;
 pub(super) use desktop::portable;
 pub(super) use pitfalls::find as find_pitfalls;
 pub use pitfalls::{Divides, Unset};
+pub(super) use tint::find as find_tint;
+pub use tint::Tint;
 
 /// Upper bound on instrumented values in one program. Larger requests must
 /// name the nodes they show.
@@ -164,6 +167,8 @@ pub struct Probe {
     pub inputs: Vec<RuntimeInput>,
     /// Variables the shader reads before it sets them.
     pub unset: Vec<Unset>,
+    /// Set when the shader draws the sprite but ignores setColor.
+    pub tint: Option<Tint>,
     /// How many canvases `void effect()` writes, when it names them.
     pub canvases: usize,
     /// Calls to helpers, numbered for `tuaProbeSite`.
@@ -1248,6 +1253,7 @@ fn instrument(
         hidden,
         inputs,
         unset,
+        tint: tint::find(source),
         canvases,
         sites,
         literals,

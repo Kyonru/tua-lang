@@ -294,6 +294,7 @@ fn fixtures() -> Vec<(&'static str, &'static str)> {
         asset!("screen-print.glsl"),
         asset!("selection.glsl"),
         asset!("solid.glsl"),
+        asset!("sprite-sheet.glsl"),
         asset!("stage-link.glsl"),
         asset!("subgraphs.glsl"),
         asset!("typed-wires.glsl"),

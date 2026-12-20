@@ -266,6 +266,8 @@ fn build() -> Vec<Operation> {
     add("polarCoordinates", "Polar Coordinates", "UV", "pixel", "UV:vec2=uv", "Polar:vec2");
     add("zoomUV", "Zoom UV", "UV", "pixel", "UV:vec2=uv,Zoom:float=0.5", "UV:vec2");
     add("flipUV", "Flip UV", "UV", "pixel", "UV:vec2=uv", "Flip X:vec2,Flip Y:vec2,Flip XY:vec2");
+    add("spriteUV", "Sprite UV", "UV", "pixel", "UV:vec2=uv,Quad:vec4=0.0 0.0 1.0 1.0", "UV:vec2");
+    add("sheetUV", "Sheet UV", "UV", "pixel", "UV:vec2=uv,Quad:vec4=0.0 0.0 1.0 1.0", "UV:vec2,Mask");
     add("textureStrength", "Texture Strength", "Effect", "pixel", "Color:vec4=texel,Power:float=1.0,Strength:float=1.0", "RGBA:vec4");
     add("opacity2D", "Opacity", "Effect", "pixel", "Color:vec4=texel,Opacity:float=0.5", "RGBA:vec4");
     add("centeredUV", "Centered UV", "Effect", "pixel", "UV:vec2=uv", "UV - .5:vec2,Dist");

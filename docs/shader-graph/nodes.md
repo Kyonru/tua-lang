@@ -11,6 +11,7 @@ Use the palette to find typed operations and **Presets** to start with a complet
 | I need… | Node family |
 | --- | --- |
 | Coordinates and image sampling | [UV transforms](#uv-transforms) |
+| Effects on one frame of a sprite sheet | [Sprite sheets](#sprite-sheets) |
 | Distortion, transparency and outlines | [Pixel effects](#pixel-effects) |
 | Simulated depth | [Fake 3D sprites](#fake-3d-sprites) |
 | Repeatable tiles and patterns | [Symmetry and tiling](#symmetry-and-tiling), [noise and tiles](#noise-and-tiles) |
@@ -152,6 +153,41 @@ turns shifted by 0.5. At the center it returns (0, 0.5).
 **Tiling And Offset** multiplies before adding the offset. The sampler's wrap
 mode determines what happens outside the unit square. These pixel nodes use
 the effect's texture coordinates until you connect a different vec2.
+
+### Sprite sheets
+
+When you draw one frame of a sheet, the texture coordinates cover only that
+part of the image. **Vignette**, **Twirl UV** and other effects that use the
+center would then use the center of the whole sheet. Two nodes fix that:
+
+- **Sprite UV** turns sheet coordinates into 0–1 coordinates for the frame.
+- **Sheet UV** turns them back, so you can sample the image. It stops at the
+  frame's edges, and **Mask** is 0 outside the frame.
+
+For a swirl, connect **Sprite UV → Twirl UV → Sheet UV → Sample Texture**.
+For a vignette, connect **Sprite UV** to the **UV** input of **Vignette**.
+
+Both nodes need the same **Quad**: x, y, width and height from 0 to 1. Choose
+**Controls → + Parameter → Sprite quad** to add `spriteQuad`, and wire it to
+both. Send it before each draw:
+
+```lua
+local x, y, w, h = quad:getViewport()
+local sheetW, sheetH = quad:getTextureDimensions()
+shader:send("spriteQuad", { x / sheetW, y / sheetH, w / sheetW, h / sheetH })
+love.graphics.draw(sheet, quad, 100, 100)
+```
+
+Until you send a quad, both nodes use the whole image. In the **Preview** tab,
+set **Scene → Quad** to a frame in pixels, and `spriteQuad` follows it. Leave a
+pixel or more between frames when you use linear filtering, or the edge can
+pick up color from the next frame.
+
+From `examples/features`, run `tua build` and `love build --sheet` to see it on
+an animated sprite.
+
+Presets read the texture coordinates directly, so on a sheet use the nodes
+instead, or draw the frame to a Canvas first.
 
 ## Pixel effects
 

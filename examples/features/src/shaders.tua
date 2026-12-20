@@ -68,6 +68,35 @@ local function load_presets()
   shaders:load_shader("wave", "assets/preset-layers.glsl")
 end
 
+-- The first row of the sheet, one quad per frame, with 1px between frames.
+local frames: { Quad } = {}
+
+-- Swirl each frame around its own center. The shader needs the frame's quad.
+local function load_sheet()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/sprite-sheet.glsl")
+  for column = 0, 6 do
+    frames[column + 1] = love.graphics.newQuad(column * 129, 0, 128, 128, 902, 902)
+  end
+end
+
+local function draw_sheet()
+  local shader = shaders.s.wave
+  local texture = player
+  if not shader or not texture then
+    return
+  end
+  local quad = frames[math.floor(elapsed * 8) % #frames + 1]
+  local x, y, w, h = quad:getViewport()
+  local sheetW, sheetH = quad:getTextureDimensions()
+  shader:send("spriteQuad", { x / sheetW, y / sheetH, w / sheetW, h / sheetH })
+  love.graphics.setShader(shader)
+  local width, height = love.graphics.getDimensions()
+  local size = math.min(width, height)
+  love.graphics.draw(texture, quad, (width - size) / 2, (height - size) / 2, 0, size / w, size / h)
+  love.graphics.setShader()
+end
+
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
@@ -101,6 +130,8 @@ return {
   load_eclipse = load_eclipse,
   load_astronaut = load_astronaut,
   load_presets = load_presets,
+  load_sheet = load_sheet,
   update = update,
   draw = draw,
+  draw_sheet = draw_sheet,
 }

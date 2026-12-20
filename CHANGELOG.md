@@ -185,6 +185,10 @@ language or editor behavior, and migration notes call out those changes.
 
 - Start from eight more Shader Graph presets: **Blur**, **Directional Blur**, **CRT Screen**, **Light Rays**, **Four Colors**, **Normal Map Light**, **Image Distort** and **Image Palette**. Previews draw a sample image for a normal map, distortion map, palette or noise input until you choose one.
 
+- Use Shader Graph effects on one frame of a sprite sheet with the **Sprite UV** and **Sheet UV** nodes. Add the **Sprite quad** parameter to see the Lua that sends the frame. Previews fill it in from **Scene → Quad**.
+
+- See in the Shader Graph **Preview** tab when a shader ignores `love.graphics.setColor`, and add the color with one click.
+
 - Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
 
 - Preview values inside Shader Graph helpers that both stages share. Opening a helper from a call shows that call on its cards and in the **Preview** tab, also through nested helpers. Helpers called inside `effect()`'s `return` now show their value instead of the no-value pattern.

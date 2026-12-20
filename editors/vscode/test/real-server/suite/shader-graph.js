@@ -1401,7 +1401,7 @@ async function exerciseControls(view, wave, original) {
   assert(wave.getText().includes("0.125 + 0.125"));
   assert(!wave.getText().includes("amount"));
   if (process.env.TUA_TEST_M4_OUTPUT) await fs.writeFile(process.env.TUA_TEST_M4_OUTPUT, wave.getText());
-  const families = ["float", "vec2", "vec3", "vec4", "vec4", "bool", "float", "float", "vec2", "Image", "Image"];
+  const families = ["float", "vec2", "vec3", "vec4", "vec4", "bool", "float", "float", "vec2", "vec4", "Image", "Image"];
   for (const [index, type] of families.entries()) {
     await action("#controls-body", "+ Parameter");
     await run(`const select = document.querySelector('#parameter-dialog select');

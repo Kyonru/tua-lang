@@ -6,7 +6,7 @@
 
 const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
-const { resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
+const { quadInput, resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
 const { sampleFor, sampleImage } = require("./sample-images");
 const { PREVIEW, userMacros } = require("./defines");
@@ -79,6 +79,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   const initialize = button("", () => send("initialize"));
   initialize.hidden = true;
   initialize.title = "Write the starting value into the declaration. Undo restores your text.";
+  const applyTint = button("Multiply by the drawing color", () => send("applyTint"));
+  applyTint.hidden = true;
+  applyTint.title = "Multiply the result by the color from love.graphics.setColor. Undo restores your text.";
   // Show or hide a fix, and keep keyboard focus when a used one goes away.
   const offer = (element, on) => {
     if (!on && element === document.activeElement) pin.focus();
@@ -95,6 +98,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     if (!inputs.contains(document.activeElement)) renderInputs();
     else apply();
   });
+  // Number inputs of the shown shader. The sprite and its quad can fill them.
+  let inputList = [];
   let spritePath = "";
   const spritePicker = make("select");
   spritePicker.setAttribute("aria-label", "Sprite image");
@@ -137,6 +142,8 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const quad = quadFrom(quadFields.map(field => field.value), dimensions);
     previews.setScene({ quad });
     const { width, height } = placement(dimensions, quad, scene.size, 0);
+    // Inputs that hold the quad follow these fields.
+    if (inputList.some(quadInput)) renderInputs();
     const part = quad ? quad[2] + " × " + quad[3] + " of " + dimensions.join(" × ") : "Whole image, " + dimensions.join(" × ");
     quadNote.textContent = part + " px, " + (scene.size === "fill" ? "stretched to fill" : "drawn at " + width + " × " + height);
   }
@@ -321,13 +328,12 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
 
   const stage = make("div", undefined, "preview-stage");
   stage.append(canvas);
-  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, fix, hiddenNote, disclaimer, clock, inputs, sceneGroup, display, updates, definesGroup);
+  body.append(header, siteRow, canvasRow, stage, status, advice, initialize, applyTint, fix, hiddenNote, disclaimer, clock, inputs, sceneGroup, display, updates, definesGroup);
 
   // Manual test sets live in the layout file. `saving` holds a pending
   // write, so a snapshot from before it does not undo the user's change.
   let testSets = DEFAULT_SETS();
   let saving;
-  let inputList = [];
   let imageInputs = [];
   let sends = [];
   let sendsKey;
@@ -344,7 +350,9 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
   // Resolve values and hand them to every preview, visible or not.
   function apply() {
     const side = Math.round(SIZE * Math.min(2, window.devicePixelRatio || 1));
-    const resolved = resolveInputs(inputList, activeSet(), sends, { sprite: previews.spriteSize, screen: [side, side] });
+    const resolved = resolveInputs(inputList, activeSet(), sends, {
+      sprite: previews.spriteSize, screen: [side, side], quad: placement(previews.spriteSize, scene.quad).region,
+    });
     const chosen = imageList();
     previews.setScene({
       inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
@@ -673,6 +681,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     const unset = result.unset || [];
     if (unset.length) initialize.textContent = unset.length > 1 ? "Set " + unset.length + " starting values" : "Set starting value of " + unset[0].name;
     offer(initialize, unset.length);
+    offer(applyTint, result.tint);
     offer(fix, result.mobile && result.portable);
     // The document version this status describes.
     status.dataset.version = String(previews.version);

@@ -38,3 +38,17 @@ vec2 tuaFlipUV(vec2 uv, out vec2 flipY, out vec2 flipXY)
     flipXY = 1.0 - uv;
     return vec2(flipXY.x, uv.y);
 }
+
+vec2 tuaSpriteUV(vec2 uv, vec4 quad)
+{
+    vec2 size = min(quad.z, quad.w) > 0.0 ? quad.zw : vec2(1.0);
+    return (uv - quad.xy) / size;
+}
+
+vec2 tuaSheetUV(vec2 uv, vec4 quad, out float mask)
+{
+    vec2 size = min(quad.z, quad.w) > 0.0 ? quad.zw : vec2(1.0);
+    vec2 inside = clamp(uv, 0.0, 1.0);
+    mask = all(equal(inside, uv)) ? 1.0 : 0.0;
+    return quad.xy + inside * size;
+}

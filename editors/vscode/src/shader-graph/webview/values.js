@@ -6,7 +6,7 @@ const { floatValue } = require("../drafts");
 const families = [
   ["Float", "float", "gain"], ["Vector 2", "vec2", "offset"], ["Vector 3", "vec3", "direction"],
   ["Vector 4", "vec4", "weights"], ["Color", "vec4", "tintColor"], ["Boolean", "bool", "enabled"],
-  ["Mask · 0 or 1", "float", "mask"], ["Time", "float", "time"], ["Resolution", "vec2", "resolution"],
+  ["Mask · 0 or 1", "float", "mask"], ["Time", "float", "time"], ["Resolution", "vec2", "resolution"], ["Sprite quad", "vec4", "spriteQuad"],
   ["Image", "Image", "detailMap"], ["Noise", "Image", "noiseMap"],
 ];
 
@@ -90,6 +90,10 @@ function recolor(tokens, color) {
 }
 
 function binding(name, ty, tokens = [], family) {
+  if (!tokens.length && (family === "Sprite quad" || (ty === "vec4" && /quad/i.test(name)))) {
+    return "local x, y, w, h = quad:getViewport()\nlocal sheetW, sheetH = quad:getTextureDimensions()\n"
+      + 'shader:send("' + name + '", { x / sheetW, y / sheetH, w / sheetW, h / sheetH })';
+  }
   const values = tokens.map(s => s.replace(/[fF]$/, ""));
   let value = values.length > 1 ? "{ " + values.join(", ") + " }" : values[0];
   if (!value) {

@@ -206,6 +206,8 @@ impl LspServer {
                     .map_err(String::from)
             } else if text("action") == Some("initialize") {
                 tua_core::shader_graph::initialize_edit(source).map_err(String::from)
+            } else if text("action") == Some("applyTint") {
+                tua_core::shader_graph::tint_edit(source).map_err(String::from)
             } else if text("action") == Some("passVarying") {
                 planned().and_then(|graph| {
                     let (patch, preview) = tua_core::shader_graph::pass_varying(
@@ -326,6 +328,7 @@ impl LspServer {
                     "portable": probe.portable,
                     "canvases": probe.canvases,
                     "unset": probe.unset,
+                    "tint": probe.tint,
                     "selectors": probe.selectors.iter().map(|s| json!({
                         "node": node(s.node), "index": s.index, "type": s.ty,
                         "branch": s.branch, "loop": s.in_loop,

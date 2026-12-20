@@ -178,6 +178,8 @@ These settings affect the editor preview only.
 **Quad** takes the x, y, width and height you would pass to
 `love.graphics.newQuad`, in image pixels, to preview one frame of a sprite
 sheet. Empty fields use the rest of the image, and **Whole** clears them.
+A `vec4` input with "quad" in its name, such as `spriteQuad`, follows these
+fields. See [Sprite sheets](nodes.md#sprite-sheets).
 **Size** sets the longest side the sprite is drawn at. Use it when a shader
 reads screen coordinates or `love_ScreenSize`, or to keep the shape of a
 sprite that **Fill the preview** would stretch to a square. **Wrap** decides
@@ -227,6 +229,11 @@ Preview tab names the line when:
 - **An index is past the end of an array.** `int(color.r * 16.0)` is 16 for white,
   and the last index of `palette[16]` is 15. This note appears for Pixel Color,
   with the current sprite and inputs.
+
+The Preview tab also tells you when `love.graphics.setColor` does nothing,
+because `effect()` draws the sprite and never uses its first input. Choose
+**Multiply by the drawing color** to add it to every result. Leave it as it is
+for a full-screen effect that should ignore the color.
 
 Fine noise can also differ slightly between computers. Rounding changes with the
 graphics driver, and a noise function magnifies it. On a Mac, LÖVE's OpenGL

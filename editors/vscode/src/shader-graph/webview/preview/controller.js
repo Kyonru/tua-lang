@@ -87,11 +87,14 @@ function zeroDivisors(inputs, playing) {
 
 // What can make the running game differ from this preview, in plain words.
 // WebGL starts variables at 0 and keeps indexes in range; LÖVE does neither.
-function pitfalls({ unset = [], zeros = [], outside }) {
+function pitfalls({ unset = [], zeros = [], outside, tint }) {
   return [
     ...unset.map(item => "Line " + item.line + ": " + item.name + " has no starting value. It is 0 here, but can be anything in LÖVE. Write " + item.fix),
     ...zeros.map(item => "Line " + item.line + " divides by " + item.name + ", which is 0. The result can differ between graphics cards."),
     outside && "Line " + outside + " reads past the end of an array. The result can differ between graphics cards.",
+    // Often intended, so it says when to leave it alone.
+    tint && "Line " + tint.line + ": effect() never uses " + (tint.name ? tint.name + ", the drawing color" : "the drawing color")
+      + ", so love.graphics.setColor does nothing. That's fine for a full-screen effect.",
   ].filter(Boolean);
 }
 
@@ -553,7 +556,7 @@ function createPreviews({ document, graph, send, switchedOff = () => undefined }
       const note = meshNote(meshCells(scene.mesh, onMesh(target, selector)));
       return {
         state: "ready", note, mobile: program.mobile, portable: program.portable, attributes: program.entry.attributes,
-        unset: program.unset, zeros: zeroDivisors(prepared.inputs, scene.playing),
+        tint: target.final === true ? program.tint : undefined, unset: program.unset, zeros: zeroDivisors(prepared.inputs, scene.playing),
         text: [call, selector.loop ? "First iteration" : ""].filter(Boolean).join(" · "),
         title: [selector.helper ? "Captured inside the helper at " + (chosen ? chosen.toLowerCase() : "its first call per " + selector.stage)
           : selector.loop ? "First loop iteration" : selector.branch ? "Shown where this branch runs" : "", note,
