@@ -1424,6 +1424,7 @@ pub(super) fn lsp_dialogue_preview_from_core(
         .collect::<Vec<_>>();
     json!({
         "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
+        "richText": preview.document.rich_text,
         "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
             "label": section.label.value,
             "layoutKey": section.layout_key(),

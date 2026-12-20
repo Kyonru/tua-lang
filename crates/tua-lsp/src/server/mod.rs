@@ -1070,6 +1070,7 @@ fn message_interactive_priority(message: &Value) -> Option<u8> {
         | "tua/projectLayout"
         | "tua/dialogueSetup"
         | "tua/dialogueGraphEdit"
+        | "tua/dialogueFormatDraft"
         | "tua/dialogueColorEdit"
         | "tua/localInlineCompletion"
         | "textDocument/inlineCompletion" => Some(2),

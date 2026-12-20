@@ -68,6 +68,7 @@ The bundled VS Code extension also uses version-matched Tua requests:
 | `tua/dialoguePlaytest` | Isolated runtime-backed dialogue simulation, mock effects and transcript |
 | `tua/dialogueProject` | Project dialogue groups, public entries, resolved routes and typed contract inspection |
 | `tua/dialogueGraphEdit` | Validated source edit proposal for a versioned dialogue graph |
+| `tua/dialogueFormatDraft` | Compiler-validated rich-text replacement for an unsaved writing draft |
 | `tua/dialogueColors` | Authored speaker ranges and literal editor colors |
 | `tua/dialogueColorEdit` | Source-owned character literal color edit proposal |
 | `tua/inspect` | Structured document inspector data, including sprite sheets, static state machines, and static behavior trees |
@@ -218,6 +219,16 @@ The reply returns `documentVersion`,
 `proposedText`, UTF-16 `edits` and `layoutChanges` for changed section layout
 identities. The preview's `authoringSpeakers` lists resolved speaker candidates. The compiler validates the source proposal and reserved
 project identities. The editor rechecks the proposal before applying it.
+
+`tua/dialogueFormatDraft` accepts `textDocument.uri`, `documentVersion`, an
+authored single-line draft `text`, zero-based UTF-16 selection offsets
+`start` and `end`, and a `format` of `emphasis`, `thought`, `underline`,
+`strike`, `highlight` or `whisper`. The source must declare `@text rich`.
+The result contains the current `documentVersion`, replacement offsets
+`start` and `end` in the draft, and replacement `text`. The same token and
+mark validation powers the source editor's formatting code actions. The
+request only formats the draft. Source changes use `tua/dialogueGraphEdit`
+when the author reviews and applies the draft.
 
 `tua/dialogueColors` accepts `textDocument.uri` and returns `documentVersion`
 and a list of `colors` with speaker ranges and literal hexadecimal color strings.

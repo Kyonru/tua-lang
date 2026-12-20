@@ -401,7 +401,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       const setZoom = scale => document.getElementById("dialogue-zoom-level").textContent = Math.round(scale * 100) + "%";
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
-        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])},
+        ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.richText === true)},
         next => { layout = next; render(); }
       );
       function displayGraph(temporary) {

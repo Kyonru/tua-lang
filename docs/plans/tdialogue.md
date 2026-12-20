@@ -241,7 +241,10 @@ Section and line duplication use fresh text and event/action identities,
 preserve authored metadata, and retain the original section's flow when
 duplicating a line. **End here…** converts a choice-ending section to a
 terminal section with reviewed source edits. The rich-text toolbar in Write
-and direct creation replay are still pending.
+uses the same compiler formatting logic as the text editor. It formats
+existing-line and new-line drafts, preserves placeholders and escapes,
+and supports independently toggling nested styles. Direct creation replay
+is still pending.
 Manual connector routing is available in Flow, with draggable segments,
 independent bend adjustment, keyboard controls and per-connection reset.
 
@@ -261,6 +264,12 @@ line duplication and the ending edit, then undoes all three to recover the
 original source. Core regressions cover CRLF, Unicode, rich markup, event and
 action identities, condition metadata and self-routes.
 
+Rich-text draft formatting passed 829 core library tests (9 ignored),
+664 LSP library tests, 31 dialogue extension unit tests, and native webview
+and real-server graph suites. The regressions cover partial placeholders,
+UTF-16 selections, nested style toggles, stale formatting responses,
+inserting formatted drafts, source review and undo.
+
 - [ ] From Flow, create a dialogue using the existing Dialogue Setup starter
   and project defaults, choose its name and destination, and open its map.
 - [ ] Create, rename, select, duplicate and remove sections with direct canvas
@@ -272,7 +281,7 @@ action identities, condition metadata and self-routes.
   characters, edit text and set an ending. Retain each line's text identity
   and attached metadata when moving or editing it. Duplicates receive new
   identities where required, including attached event and choice IDs.
-- [ ] Support rich-text formatting and authored placeholders without losing
+- [x] Support rich-text formatting and authored placeholders without losing
   existing markup or escapes. Keep raw source navigation available.
 
 Acceptance: create and write a short multi-character conversation from an

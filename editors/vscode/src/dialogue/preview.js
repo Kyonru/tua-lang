@@ -79,6 +79,41 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (serial === proposalSerial && current === document) await postProposal({ error: String(error.message || error) });
     }
   }
+  async function formatWritingDraft(message) {
+    const current = document;
+    const version = current?.version;
+    const model = renderedModel;
+    const post = result => panel?.webview.postMessage({
+      type: "dialogueFormatDraft", uri: current?.uri.toString(), request: message.request, ...result,
+    });
+    if (!Number.isSafeInteger(message.request) || typeof message.text !== "string" ||
+        message.text.length > 65536 || typeof message.format !== "string" ||
+        !Number.isSafeInteger(message.start) || !Number.isSafeInteger(message.end) ||
+        message.start < 0 || message.end <= message.start || message.end > message.text.length) {
+      return post({ error: "Select a valid fragment of dialogue text." });
+    }
+    if (!current || renderedVersion !== version) return post({ error: "Source changed. Refresh the preview and retry." });
+    const client = getClient();
+    if (!client) return post({ error: "Start the Tua language server first." });
+    const isCurrent = () => current === document && current.version === version &&
+      renderedVersion === version && renderedModel === model;
+    try {
+      const result = await client.sendRequest("tua/dialogueFormatDraft", {
+        textDocument: { uri: current.uri.toString() }, documentVersion: version,
+        text: message.text, start: message.start, end: message.end, format: message.format,
+      });
+      if (!isCurrent()) return;
+      if (result?.documentVersion !== version || !Number.isSafeInteger(result.start) ||
+          !Number.isSafeInteger(result.end) || result.start < 0 || result.end < result.start ||
+          result.end > message.text.length || typeof result.text !== "string" ||
+          message.text.length - (result.end - result.start) + result.text.length > 65536) {
+        throw new Error("The compiler returned an invalid formatting edit.");
+      }
+      await post({ start: result.start, end: result.end, text: result.text });
+    } catch (error) {
+      if (isCurrent()) await post({ error: String(error.message || error) });
+    }
+  }
   async function applyGraphEdit(id) {
     const proposal = graphProposal;
     if (!proposal || proposal.id !== id || proposal.document !== document ||
@@ -291,6 +326,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         }
         if (message.command === "dialogueLayout") return saveLayout(message.layout);
         if (message.command === "dialogueGraphPropose") return proposeGraphEdit(message.edit);
+        if (message.command === "dialogueFormatDraft") return formatWritingDraft(message);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
         if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);
         if (message.command === "mockDraft" || message.command === "applyMock") {

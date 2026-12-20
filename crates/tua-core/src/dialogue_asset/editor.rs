@@ -93,39 +93,85 @@ pub fn selection_actions(path: &Path, source: &str, range: AssistRange) -> Optio
     };
     let start = byte_at(range.start.column.checked_sub(column)?)?;
     let end = byte_at(range.end.column.checked_sub(column)?)?;
+    Some(
+        field_actions(text, kind, start..end)?
+            .into_iter()
+            .map(|action| {
+                let edit = crate::TextEdit {
+                    path: path.to_path_buf(),
+                    span: SourceSpan {
+                        start: SourcePosition {
+                            line: range.start.line,
+                            column: column + text[..action.range.start].chars().count(),
+                        },
+                        end: SourcePosition {
+                            line: range.start.line,
+                            column: column + text[..action.range.end].chars().count(),
+                        },
+                    },
+                    new_text: action.replacement,
+                };
+                Assist {
+                    title: action.title,
+                    kind: AssistKind::RefactorDialogueText,
+                    edit: crate::AssistEdit {
+                        changes: [(path.to_path_buf(), vec![edit])].into_iter().collect(),
+                        create_files: Vec::new(),
+                    },
+                }
+            })
+            .collect(),
+    )
+}
+
+struct FieldAction {
+    id: &'static str,
+    title: String,
+    range: std::ops::Range<usize>,
+    replacement: String,
+}
+
+/// The source toolbar and visual writing drafts share the same token boundaries,
+/// balance checks and independent nested-style toggles.
+fn field_actions(
+    text: &str,
+    kind: FieldKind,
+    selection: std::ops::Range<usize>,
+) -> Option<Vec<FieldAction>> {
+    let selected = text.get(selection.clone())?;
+    if selected.trim().is_empty() {
+        return None;
+    }
     let template = rich_text::parse(text, kind).ok()?;
     // Raw text can be split; escaped literals, placeholders and marks are atomic.
     for token in &template.tokens {
         let literal = matches!(&token.kind, rich_text::TokenKind::Text(value) if value == &text[token.range.clone()]);
         if !literal
-            && [start, end]
+            && [selection.start, selection.end]
                 .iter()
                 .any(|at| token.range.start < *at && *at < token.range.end)
         {
             return None;
         }
     }
-    let selected = &text[start..end];
-    if selected.trim().is_empty() || rich_text::parse(selected, kind).is_err() {
-        return None;
-    }
+    rich_text::parse(selected, kind).ok()?;
     let styles = [
-        ("Emphasis", "em"),
-        ("Thought / italic", "style=thought"),
-        ("Underline", "style=underline"),
-        ("Strikethrough", "style=strike"),
-        ("Highlight", "style=highlight"),
-        ("Whisper", "style=whisper"),
+        ("emphasis", "Emphasis", "em"),
+        ("thought", "Thought / italic", "style=thought"),
+        ("underline", "Underline", "style=underline"),
+        ("strike", "Strikethrough", "style=strike"),
+        ("highlight", "Highlight", "style=highlight"),
+        ("whisper", "Whisper", "style=whisper"),
     ];
     Some(
         styles
             .into_iter()
-            .filter_map(|(title, mark)| {
+            .filter_map(|(id, title, mark)| {
                 let close = mark.split('=').next()?;
-                let removal = removable_mark(text, &template, start..end, mark);
-                let (edit_range, replacement, title) = if let Some((open, close)) = removal {
-                    let from = start.min(open.start);
-                    let to = end.max(close.end);
+                let removal = removable_mark(text, &template, selection.clone(), mark);
+                let (range, replacement, title) = if let Some((open, close)) = removal {
+                    let from = selection.start.min(open.start);
+                    let to = selection.end.max(close.end);
                     let replacement = format!(
                         "{}{}{}",
                         &text[from..open.start],
@@ -135,42 +181,74 @@ pub fn selection_actions(path: &Path, source: &str, range: AssistRange) -> Optio
                     (from..to, replacement, format!("Remove {title}"))
                 } else {
                     (
-                        start..end,
+                        selection.clone(),
                         format!("[{mark}]{selected}[/{close}]"),
                         title.to_owned(),
                     )
                 };
                 let candidate = format!(
                     "{}{replacement}{}",
-                    &text[..edit_range.start],
-                    &text[edit_range.end..]
+                    &text[..range.start],
+                    &text[range.end..]
                 );
                 rich_text::parse(&candidate, kind).ok()?;
-                let edit = crate::TextEdit {
-                    path: path.to_path_buf(),
-                    span: SourceSpan {
-                        start: SourcePosition {
-                            line: range.start.line,
-                            column: column + text[..edit_range.start].chars().count(),
-                        },
-                        end: SourcePosition {
-                            line: range.start.line,
-                            column: column + text[..edit_range.end].chars().count(),
-                        },
-                    },
-                    new_text: replacement,
-                };
-                Some(Assist {
+                Some(FieldAction {
+                    id,
                     title,
-                    kind: AssistKind::RefactorDialogueText,
-                    edit: crate::AssistEdit {
-                        changes: [(path.to_path_buf(), vec![edit])].into_iter().collect(),
-                        create_files: Vec::new(),
-                    },
+                    range,
+                    replacement,
                 })
             })
             .collect(),
     )
+}
+
+/// A replacement in the visual writer's textarea, measured in UTF-16 code units.
+pub struct DraftFormat {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+pub fn format_draft(
+    source: &str,
+    text: &str,
+    start: usize,
+    end: usize,
+    format: &str,
+) -> Result<DraftFormat, String> {
+    if !rich_text::rich_enabled(source) {
+        return Err("Enable @text rich before formatting dialogue".into());
+    }
+    if text.len() > rich_text::MAX_BYTES || text.contains(['\r', '\n']) {
+        return Err("Select text within a single dialogue line of at most 64 KiB".into());
+    }
+    // Reject a selection inside a UTF-16 surrogate pair, rather than rounding it.
+    let byte_at = |offset| {
+        let mut units = 0;
+        for (byte, character) in text.char_indices() {
+            if units == offset {
+                return Some(byte);
+            }
+            units += character.len_utf16();
+            if units > offset {
+                return None;
+            }
+        }
+        (units == offset).then_some(text.len())
+    };
+    let start = byte_at(start).ok_or("Invalid text selection")?;
+    let end = byte_at(end).ok_or("Invalid text selection")?;
+    let action = field_actions(text, FieldKind::Line, start..end)
+        .and_then(|actions| actions.into_iter().find(|action| action.id == format))
+        .ok_or(
+            "Select valid prose while keeping placeholders, escapes and existing markup intact",
+        )?;
+    Ok(DraftFormat {
+        start: text[..action.range.start].encode_utf16().count(),
+        end: text[..action.range.end].encode_utf16().count(),
+        text: action.replacement,
+    })
 }
 
 /// A pressed toggle represents a mark covering exactly the selected content.
@@ -301,5 +379,22 @@ mod formatting_tests {
         assert!(actions(source, "caf")
             .iter()
             .all(|action| !action.title.starts_with("Remove")));
+    }
+
+    #[test]
+    fn draft_formatting_uses_utf16_and_preserves_complete_markup_tokens() {
+        let source = "@dialogue 1\r\n// note\r\n@text rich\r\n";
+        let text = "🦆 café %{name} \\[";
+        let formatted = format_draft(source, text, 3, 7, "emphasis").unwrap();
+        assert_eq!((formatted.start, formatted.end), (3, 7));
+        assert_eq!(formatted.text, "[em]café[/em]");
+        assert!(format_draft(source, text, 1, 2, "emphasis").is_err());
+        assert!(format_draft(source, text, 10, 14, "thought").is_err());
+        let nested = "[em][style=thought]café[/style][/em]";
+        let removed =
+            format_draft(source, nested, 0, nested.encode_utf16().count(), "emphasis").unwrap();
+        assert_eq!(removed.text, "[style=thought]café[/style]");
+        assert!(format_draft("@dialogue 1\n", text, 3, 7, "emphasis").is_err());
+        assert!(format_draft(source, "Bad [em]markup", 0, 3, "emphasis").is_err());
     }
 }

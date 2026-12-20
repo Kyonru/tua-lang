@@ -1507,6 +1507,7 @@ pub(super) fn request_runs_on_coordinator(method: &str) -> bool {
             | "tua/projectLayout"
             | "tua/dialogueSetup"
             | "tua/dialogueGraphEdit"
+            | "tua/dialogueFormatDraft"
             | "tua/dialogueProject"
             | "tua/cacheStats"
             | "tua/health"

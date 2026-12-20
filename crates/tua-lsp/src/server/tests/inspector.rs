@@ -598,6 +598,51 @@ fn dialogue_visual_writing_resolves_unused_imported_characters() {
 }
 
 #[test]
+fn dialogue_format_draft_checks_overlay_version_and_uses_utf16_selection() {
+    let project = TempProject::new("dialogue-format-draft");
+    project.write("tua.toml", "source = 'src'\n");
+    let source = "@dialogue 1\n@text rich\n[start]\n// @id welcome\n: Welcome. (end)\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, version, start, end| {
+        json!({
+            "jsonrpc":"2.0","id":id,"method":"tua/dialogueFormatDraft","params":{
+                "textDocument":{"uri":uri},"documentVersion":version,
+                "text":"🦆 café %{name}","start":start,"end":end,"format":"emphasis"
+            }
+        })
+    };
+    server.send(request(2, 1, 3, 7));
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"],
+        json!({"documentVersion":1,"start":3,"end":7,"text":"[em]café[/em]"})
+    );
+    server.send(request(3, 2, 3, 7));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    server.send(request(4, 1, 10, 14));
+    assert_eq!(
+        response_with_id(server.output(), 4)["error"]["code"],
+        -32602
+    );
+    server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let preview = &response_with_id(server.output(), 5)["result"]["preview"];
+    assert_eq!(preview["richText"], true);
+    assert_eq!(preview["sections"][0]["lines"][0]["authored"], "Welcome.");
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_character_color_and_literal_edit_are_source_owned() {
     let project = TempProject::new("dialogue-color-edit");
     project.write("tua.toml", "source = 'src'\n");

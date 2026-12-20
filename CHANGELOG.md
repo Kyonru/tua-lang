@@ -6,6 +6,9 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Format selected rich dialogue text in the visual writing panel, including
+  new-line drafts and independent nested-style toggles.
+
 - Combine the dialogue map, screenplay reader and visual writing tools into
   one resizable workspace with a shared selected section and expandable panel.
 

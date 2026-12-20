@@ -272,6 +272,58 @@ impl LspServer {
         }
     }
 
+    /// Format an unsaved visual writing draft without changing the document overlay.
+    pub(super) fn dialogue_format_draft_response(&self, id: Value, message: &Value) -> Value {
+        let result = (|| -> Result<Value, String> {
+            let document = self
+                .document_request(message)
+                .ok_or("Open a captured dialogue document")?;
+            if document
+                .path
+                .extension()
+                .is_none_or(|extension| extension != "tdialogue")
+                || self
+                    .analysis
+                    .luau_workspace_for_path(&document.path)
+                    .is_none()
+            {
+                return Err("Open a dialogue file in its Tua project".into());
+            }
+            let version = self.document_versions.get(document.uri).copied();
+            if version.is_none() || document.params.get("documentVersion") != Some(&json!(version))
+            {
+                return Err("Dialogue source changed; refresh the preview and retry".into());
+            }
+            let text = document.params["text"]
+                .as_str()
+                .ok_or("Expected dialogue draft text")?;
+            let format = document.params["format"]
+                .as_str()
+                .ok_or("Expected a formatting action")?;
+            let selection = |name| {
+                document.params[name]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+            };
+            let start = selection("start").ok_or("Expected a selection start")?;
+            let end = selection("end").ok_or("Expected a selection end")?;
+            let formatted = tua_core::dialogue_asset::editor::format_draft(
+                document.source,
+                text,
+                start,
+                end,
+                format,
+            )?;
+            Ok(
+                json!({"documentVersion":version,"start":formatted.start,"end":formatted.end,"text":formatted.text}),
+            )
+        })();
+        match result {
+            Ok(value) => response(id, value),
+            Err(message) => error_response(id, -32602, message),
+        }
+    }
+
     pub(super) fn adopted_dialogue_structure(
         &self,
         id: Value,

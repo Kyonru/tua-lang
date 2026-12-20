@@ -11,6 +11,16 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       <button type="button" data-graph-tab="layout" aria-pressed="false">Layout</button>
       <button type="button" data-graph-tab="character" aria-pressed="false">Character</button>
     </div>
+    <div id="writing-format-toolbar" class="writing-format-toolbar" role="group" aria-label="Format selected dialogue text" hidden>
+      <button type="button" data-writing-format="emphasis" aria-label="Emphasis" title="Emphasis" disabled><b>B</b></button>
+      <button type="button" data-writing-format="thought" aria-label="Thought / italic" title="Thought / italic" disabled><i>I</i></button>
+      <button type="button" data-writing-format="underline" aria-label="Underline" title="Underline" disabled><u>U</u></button>
+      <button type="button" data-writing-format="strike" aria-label="Strikethrough" title="Strikethrough" disabled><s>S</s></button>
+      <span class="format-divider" aria-hidden="true"></span>
+      <button type="button" data-writing-format="highlight" aria-label="Highlight" title="Highlight" disabled>Highlight</button>
+      <button type="button" data-writing-format="whisper" aria-label="Whisper" title="Whisper" disabled>Whisper</button>
+      <span id="writing-format-status" role="status"></span>
+    </div>
     </div>
     ${outlineHtml}
     <div id="graph-read-panel"><main id="conversation-reader">${readerHtml}</main></div>
@@ -84,6 +94,12 @@ const AUTHORING_STYLES = `
 .graph-tool-tabs button { flex: 1 0 auto; padding: 8px 6px; white-space: nowrap; background: transparent; border-color: transparent; border-radius: 4px 4px 0 0; color: var(--dialogue-muted); font-weight: 500; }
 .graph-tool-tabs button[aria-pressed=true] { color: var(--dialogue-text); font-weight: 650; box-shadow: inset 0 -2px var(--dialogue-accent); }
 .graph-tool-tabs button:hover:not(:disabled) { color: var(--dialogue-text); background: var(--dialogue-paper); border-color: transparent; }
+.writing-format-toolbar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 5px 16px; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-format-toolbar button { min-width: 28px; padding: 4px 7px; background: transparent; font-size: 12px; }
+.writing-format-toolbar button:hover:not(:disabled) { background: var(--dialogue-raised); }
+.writing-format-toolbar .format-divider { width: 1px; height: 18px; background: var(--dialogue-rule); margin: 0 4px; }
+#writing-format-status { font-size: 11px; flex-basis: 100%; color: var(--dialogue-muted); overflow-wrap: anywhere; }
+#writing-format-status:empty { display: none; }
 #graph-toggle-tools[aria-expanded=true] { color: var(--dialogue-link); background: var(--dialogue-raised); }
 .graph-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .graph-tool-actions button { flex: 1; }
@@ -177,7 +193,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, richText, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -187,11 +203,68 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   let discardResponse = false;
   let fresh = true;
   let initialized = false;
+  let formatField;
+  let formatPending;
+  let formatSerial = 0;
+  const formatButtons = [...document.querySelectorAll("[data-writing-format]")];
   const prior = vscode.getState()?.dialogueGraphTools;
   let toolsOpen = false;
   let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character"].includes(prior.tab) ? prior.tab : "read";
   const storedDrafts = vscode.getState()?.dialogueWritingDrafts;
   const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
+  function updateFormatToolbar() {
+    const visible = richText && activeTab === "write";
+    $("writing-format-toolbar").hidden = !visible;
+    const enabled = visible && fresh && !pending && !$("graph-write-panel").inert && !formatPending && formatField?.isConnected &&
+      formatField.selectionStart < formatField.selectionEnd;
+    for (const button of formatButtons) button.disabled = !enabled;
+  }
+  function resetFormatSelection() {
+    formatField = undefined;
+    formatPending = undefined;
+    $("writing-format-status").textContent = "";
+    updateFormatToolbar();
+  }
+  function isWritingText(element) {
+    return element?.matches("#writing-text, .writing-line textarea");
+  }
+  function trackFormatSelection(event) {
+    if (!isWritingText(event.target)) return;
+    if (formatField !== event.target) {
+      formatField = event.target;
+      formatPending = undefined;
+      $("writing-format-status").textContent = "";
+    }
+    updateFormatToolbar();
+  }
+  $("graph-write-panel").addEventListener("focusin", trackFormatSelection);
+  $("graph-write-panel").addEventListener("select", trackFormatSelection);
+  $("graph-write-panel").addEventListener("keyup", trackFormatSelection);
+  $("graph-write-panel").addEventListener("pointerup", trackFormatSelection);
+  document.addEventListener("selectionchange", () => {
+    if (isWritingText(document.activeElement)) trackFormatSelection({ target: document.activeElement });
+  });
+  $("graph-write-panel").addEventListener("input", event => {
+    if (event.target !== formatField) return;
+    formatPending = undefined;
+    $("writing-format-status").textContent = "";
+    updateFormatToolbar();
+  });
+  for (const button of formatButtons) {
+    button.addEventListener("mousedown", event => event.preventDefault());
+    button.addEventListener("click", () => {
+      if (button.disabled || !formatField?.isConnected) return;
+      const field = formatField;
+      const request = ++formatSerial;
+      const text = field.value;
+      const start = field.selectionStart;
+      const end = field.selectionEnd;
+      formatPending = { request, field, text, start, end };
+      $("writing-format-status").textContent = "Formatting selection…";
+      updateFormatToolbar();
+      vscode.postMessage({ command: "dialogueFormatDraft", uri, request, text, start, end, format: button.dataset.writingFormat });
+    });
+  }
   function saveDrafts() {
     vscode.setState({ ...vscode.getState(), dialogueWritingDrafts: { uri, rows: [...drafts] } });
   }
@@ -209,6 +282,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     saveTools();
     if (initialized && toolsOpen && tab === "write") renderWriting();
+    if (tab !== "write") resetFormatSelection();
+    updateFormatToolbar();
     $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
   }
   function openPanel(scroll = false) {
@@ -271,12 +346,14 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-proposal").hidden = true;
     $("graph-apply").disabled = true;
     $("graph-write-panel").inert = !fresh || pending;
+    updateFormatToolbar();
   }
   function updateProposeEnabled() {
     const kind = $("graph-operation").value;
     const isRoute = kind === "editRoute" || kind === "removeRoute";
     $("graph-propose").disabled = !fresh || pending || (kind === "editLine" && !section()?.lines?.length) ||
       (isRoute && !$("graph-route").options.length) || (kind !== "addSection" && !section());
+    updateFormatToolbar();
   }
   function proposeEdit(edit) {
     if (!fresh || pending) return;
@@ -330,6 +407,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-target").focus();
   }
   function renderWriting() {
+    resetFormatSelection();
     const lines = section()?.lines || [];
     const container = $("writing-lines");
     container.replaceChildren();
@@ -580,11 +658,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-apply").disabled = true;
     $("graph-write-panel").inert = true;
     vscode.postMessage({ command: "dialogueGraphApply", uri, proposal });
+    updateFormatToolbar();
   });
   $("graph-cancel").addEventListener("click", () => { clearProposal(); $("graph-edit-status").textContent = ""; });
   document.addEventListener("dialogue-preview-freshness", event => {
     fresh = event.detail;
     if (!fresh) {
+      resetFormatSelection();
       pending = false;
       clearProposal();
       $("graph-propose").disabled = true;
@@ -597,6 +677,28 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
   });
   window.addEventListener("message", ({ data }) => {
+    if (data.type === "dialogueFormatDraft" && data.uri === uri) {
+      const request = formatPending;
+      if (!request || request.request !== data.request) return;
+      formatPending = undefined;
+      const field = request.field;
+      if (!fresh || pending || activeTab !== "write" || !field.isConnected ||
+          formatField !== field || field.value !== request.text ||
+          field.selectionStart !== request.start || field.selectionEnd !== request.end) {
+        $("writing-format-status").textContent = "";
+        updateFormatToolbar();
+        return;
+      }
+      $("writing-format-status").textContent = data.error || "";
+      if (!data.error && typeof data.text === "string" && Number.isInteger(data.start) &&
+          Number.isInteger(data.end) && data.start >= 0 && data.end >= data.start && data.end <= field.value.length) {
+        field.focus();
+        field.setRangeText(data.text, data.start, data.end, "select");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      updateFormatToolbar();
+      return;
+    }
     if (data.type === "dialogueColorStatus") {
       $("graph-character-status").textContent = data.error || "Character color applied.";
       $("graph-apply-character-color").disabled = !fresh;

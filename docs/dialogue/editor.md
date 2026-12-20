@@ -447,7 +447,16 @@ connection editor or **+ Choice** to prepare a new route.
 The arrow and remove buttons operate on non-final lines. The last line owns the
 section's ending or choices, so it stays in place. Existing character expressions
 and shared speech settings must be resolved in source before changing a speaker
-that uses them. Rich markup can be edited as authored text.
+that uses them.
+
+For a script with `@text rich`, select prose in an existing line or the
+new-line composer. The formatting toolbar applies emphasis, thought,
+underline, strikethrough, highlight and whisper to the draft. Select a
+formatted fragment and click the same style again to remove it. The
+selection stays active so you can combine styles. Authored placeholders
+such as `%{name}`, escapes and balanced marks are preserved. Formatting
+also leaves the draft available for further editing before you review
+and apply it to source.
 
 Use **Duplicate** on a line to insert a copy immediately before it, including
 its authored speaker, voice, expression, timing and events. The original line

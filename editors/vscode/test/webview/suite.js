@@ -312,6 +312,7 @@ async function run() {
     assert.equal(await evaluate("!document.getElementById('flow-pane').hidden && !document.getElementById('dialogue-panel').hidden"), true, "new dialogue opens with graph and dialogue together");
     await evaluate("document.querySelector('[data-edit-line=welcome]').click()");
     assert.equal(await evaluate("document.querySelector('[data-graph-tab=write]').getAttribute('aria-pressed')"), "true");
+    assert.equal(await evaluate("document.getElementById('writing-format-toolbar').hidden"), true, "plain dialogue has no rich formatting toolbar");
     assert.equal(await evaluate("document.activeElement === document.querySelector('.writing-line textarea')"), true, "edit action focuses the same line");
     await evaluate("document.getElementById('expand-dialogue').click()");
     assert.equal(await evaluate("document.getElementById('flow-pane').hidden"), true, "dialogue can expand");
@@ -324,6 +325,26 @@ async function run() {
     await waitFor(() => evaluate("!document.getElementById('graph-proposal').hidden"), "visual writing edit review");
     await screenshot("dialogue-visual-writing");
     await evaluate("document.getElementById('graph-cancel').click(); document.querySelector('.writing-row-actions button:nth-child(2)').click(); document.getElementById('flow-reader').click()");
+    const richWritingUri = "file:///rich-writing.tdialogue";
+    await load(dialoguePreviewHtml(panel.webview, richWritingUri, { ...writingDialogue, richText: true }), "Dialogue Preview");
+    await evaluate("document.querySelector('[data-edit-line=welcome]').click()");
+    await evaluate(`(() => {
+      const input = document.querySelector(".writing-line textarea");
+      input.focus(); input.setSelectionRange(0, 7); input.dispatchEvent(new Event("select", { bubbles: true }));
+      document.querySelector('[data-writing-format="emphasis"]').click();
+    })()`);
+    const formatRequest = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && message.uri === richWritingUri), "draft formatting request");
+    await evaluate(`(() => {
+      const input = document.querySelector(".writing-line textarea");
+      input.value = "New draft"; input.dispatchEvent(new Event("input", { bubbles:true }));
+      input.setSelectionRange(0,3); input.dispatchEvent(new Event("select", { bubbles:true }));
+      document.querySelector('[data-writing-format="emphasis"]').click();
+    })()`);
+    const currentFormat = await waitFor(() => messages.find(message => message.command === "dialogueFormatDraft" && message.uri === richWritingUri && message.request !== formatRequest.request), "new formatting request");
+    await panel.webview.postMessage({ type: "dialogueFormatDraft", uri: richWritingUri, request: formatRequest.request, start: 0, end: 7, text: "[em]Welcome[/em]" });
+    await panel.webview.postMessage({ type: "dialogueFormatDraft", uri: richWritingUri, request: currentFormat.request, start: 0, end: 3, text: "[em]New[/em]" });
+    await waitFor(() => evaluate("document.querySelector('.writing-line textarea').value === '[em]New[/em] draft'"), "stale format response ignored and latest draft formatted");
+    assert.equal(await evaluate("document.querySelector('.writing-line textarea').selectionEnd - document.querySelector('.writing-line textarea').selectionStart"), 12, "formatted fragment stays selected");
     await load(dialoguePreviewHtml(panel.webview, "file:///map.tdialogue", mapDialogue), "Dialogue Preview");
     assert.equal(await evaluate("!document.getElementById('flow-pane').hidden && !document.getElementById('dialogue-panel').hidden"), true, "new dialogue opens with graph and reader");
     await focusDialogue();
