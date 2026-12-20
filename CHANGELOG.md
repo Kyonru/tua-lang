@@ -18,6 +18,12 @@ language or editor behavior, and migration notes call out those changes.
   reuse language-specific recording associations from Localization Explorer.
   The line inspectors include a compact audio transport and direct cue selection.
 
+- Edit dialogue document settings, typed imports and placeholder bindings in
+  Flow, with project starter defaults shown alongside authored values. Set
+  custom chatter profiles and hold/fade hints on individual lines.
+  Open document settings directly from the dialogue panel, expand property
+  groups on demand, and recover drafts when source declarations change.
+
 - Author public dialogue entries and document identities in Flow. Navigate
   qualified connections directly between dialogues, rename linked entries
   through shared refactoring, and repair unresolved routes with source diagnostics.

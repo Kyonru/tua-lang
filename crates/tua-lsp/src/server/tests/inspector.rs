@@ -764,6 +764,113 @@ fn dialogue_control_proposals_check_context_and_action_payload_without_mutating_
 }
 
 #[test]
+fn dialogue_header_proposals_check_contracts_and_binding_types() {
+    let project = TempProject::new("dialogue-header-authoring");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n[dialogue]\ncontext = 'story'\n",
+    );
+    project.write("src/story.tua", "return Dialogue.context({ facts = Save.shape(Save.record({ name = Save.string('Ada'), ready = Save.boolean(false) })), locals = Save.shape(Save.record({ visits = Save.number(0) })) })\n");
+    project.write("src/alternate.tua", "return require('story')\n");
+    let source = "@dialogue 1\n@context \"story\"\n@bind name context.name\n[start]\n// @id hello\n: Hello, %{name}. (end)\n@timing hold 2 fade 0.25\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    let request = |id, edit| json!({"jsonrpc":"2.0","id":id,"method":"tua/dialogueGraphEdit","params":{"textDocument":{"uri":uri},"documentVersion":1,"edit":edit}});
+    server.send(request(
+        2,
+        json!({"kind":"setBinding","name":"ready","path":"context.ready","fallback":false}),
+    ));
+    let result = response_with_id(server.output(), 2);
+    assert!(
+        result["result"]["proposedText"]
+            .as_str()
+            .is_some_and(|text| text.contains("@bind ready context.ready default false")),
+        "{result}"
+    );
+    server.send(request(
+        3,
+        json!({"kind":"setBinding","name":"name","path":"context.missing"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 3)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        4,
+        json!({"kind":"setContractModule","contract":"context","module":"missing"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 4)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        5,
+        json!({"kind":"setBinding","name":"ready","path":"context.ready","fallback":"wrong"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 5)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        6,
+        json!({"kind":"setContractModule","contract":"context","module":"alternate"}),
+    ));
+    let result = response_with_id(server.output(), 6);
+    assert!(
+        result["result"]["proposedText"]
+            .as_str()
+            .is_some_and(|text| text.contains("@context \"alternate\"")),
+        "{result}"
+    );
+    server.send(request(
+        7,
+        json!({"kind":"setBinding","name":"name","path":null}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 7)["error"]["code"],
+        -32602
+    );
+    server.send(json!({"jsonrpc":"2.0","id":8,"method":"tua/dialoguePreview","params":{"textDocument":{"uri":uri}}}));
+    let result = response_with_id(server.output(), 8);
+    let preview = &result["result"]["preview"];
+    assert_eq!(preview["authoringSettings"]["context"], "story", "{result}");
+    assert_eq!(preview["authoringSettings"]["defaults"]["context"], "story");
+    assert_eq!(
+        preview["authoringSettings"]["bindings"][0]["path"],
+        "context.name"
+    );
+    assert_eq!(
+        preview["sections"][0]["lines"][0]["presentation"]["timing"],
+        json!({"hold":2.0,"fade":0.25})
+    );
+    server.send(request(
+        9,
+        json!({"kind":"setContractModule","contract":"actions","module":"missing"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 9)["error"]["code"],
+        -32602
+    );
+    server.send(request(
+        10,
+        json!({"kind":"setContractModule","contract":"events","module":"story"}),
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 10)["error"]["code"],
+        -32602
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn dialogue_choice_rule_proposals_validate_types_and_expose_authored_expressions() {
     let project = TempProject::new("dialogue-choice-rules");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

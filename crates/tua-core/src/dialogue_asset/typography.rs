@@ -87,8 +87,10 @@ mod tests {
     #[test]
     fn resolves_document_character_and_project_fonts_with_stable_keys() {
         let document = super::super::parse_dialogue_source("scene.tdialogue", "@dialogue 1\n@document story\n@characters Cast \"characters\"\n[start]\n// @id hello\nCast.Guide: Hello (end)\n").unwrap();
-        let mut config = DialogueAuthoringConfig::default();
-        config.font = "base.ttf".into();
+        let mut config = DialogueAuthoringConfig {
+            font: "base.ttf".into(),
+            ..Default::default()
+        };
         config
             .document_fonts
             .insert("story".into(), "story.ttf".into());

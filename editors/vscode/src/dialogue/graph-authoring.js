@@ -3,7 +3,7 @@
 function graphAuthoringHtml(readerHtml, outlineHtml) {
   return `<section id="dialogue-graph-tools" class="graph-tools" aria-label="Dialogue section">
     <div class="dialogue-panel-chrome">
-    <div class="graph-tool-header"><strong id="graph-panel-title">Dialogue</strong><strong id="graph-selected" hidden></strong><div class="dialogue-panel-actions"><button id="graph-back-to-map" type="button">Map</button><button id="expand-dialogue" type="button" aria-pressed="false">Expand</button><button id="close-dialogue" type="button" aria-label="Collapse dialogue panel" title="Collapse dialogue panel">×</button></div></div>
+    <div class="graph-tool-header"><strong id="graph-panel-title">Dialogue</strong><strong id="graph-selected" hidden></strong><div class="dialogue-panel-actions"><button id="graph-document-tab" type="button" data-graph-tab="document" aria-controls="graph-document-panel" aria-pressed="false" aria-label="Document settings" title="Document settings">Document</button><button id="graph-back-to-map" type="button">Map</button><button id="expand-dialogue" type="button" aria-pressed="false">Expand</button><button id="close-dialogue" type="button" aria-label="Collapse dialogue panel" title="Collapse dialogue panel">×</button></div></div>
     <div class="graph-tool-tabs" role="group" aria-label="Dialogue section tools">
       <button type="button" data-graph-tab="read" aria-pressed="true">Read</button>
       <button type="button" data-graph-tab="write" aria-pressed="false">Write</button>
@@ -17,6 +17,7 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
         <button id="writing-new-section" type="button">+ Section</button>
         <details class="writing-section-menu"><summary>More</summary><div><button id="writing-characters" type="button">Characters…</button><button id="writing-entry-open" type="button">Entry &amp; document…</button><button id="writing-rename-section" type="button">Rename section…</button><button id="writing-duplicate-section" type="button">Duplicate section…</button><button id="writing-remove-section" type="button">Remove section…</button><button id="writing-enable-rich" type="button">Enable rich text…</button></div></details>
       </div>
+      <div id="graph-edit-status" role="status" aria-live="polite" class="meta"></div>
     </div>
     ${outlineHtml}
     <div id="graph-read-panel"><main id="conversation-reader">${readerHtml}</main></div>
@@ -104,18 +105,24 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
           <div class="writing-choice-actions"><button id="writing-choice-insert" class="writing-save" type="button">Review choice</button></div>
         </div>
       </div>
-      <details class="writing-entry-settings" id="writing-entry-settings">
-        <summary>Entry &amp; document <span id="writing-entry-status" class="meta"></span></summary>
-        <div class="writing-control-fields">
+    </div>
+    <div class="graph-tool-section" id="graph-document-panel" hidden>
+      <section class="writing-entry-settings" id="writing-entry-settings" aria-label="Document identity and entry">
+        <div class="writing-document-group">
+          <div class="writing-routes-heading"><h3>Identity</h3><button id="writing-project-setup" type="button" aria-label="Open project dialogue setup">Project setup…</button></div>
           <div id="writing-document-create" class="writing-control-fields">
             <label>Document ID <input id="writing-document-id" maxlength="128" placeholder="story.harbor"></label>
             <button type="button" id="writing-document-review">Review document ID</button>
           </div>
           <div id="writing-document-existing" class="writing-routes-heading" hidden><span id="writing-document-name"></span><button type="button" id="writing-document-rename">Rename ID…</button></div>
-          <div class="writing-routes-heading"><strong id="writing-entry-name"></strong><button type="button" id="writing-entry-toggle"></button></div>
+        </div>
+        <div class="writing-document-group">
+          <h3>Selected section entry</h3>
+          <div class="writing-entry-row"><div><strong id="writing-entry-name"></strong><small id="writing-entry-status" class="meta"></small></div><button type="button" id="writing-entry-toggle"></button></div>
           <p class="meta" id="writing-entry-hint"></p>
         </div>
-      </details>
+      </section>
+      <div id="writing-document-settings" class="writing-document-settings" hidden></div>
     </div>
     <div class="graph-tool-section" id="graph-source-panel" hidden>
       <label>Action <select id="graph-operation">
@@ -177,7 +184,6 @@ function graphAuthoringHtml(readerHtml, outlineHtml) {
       </div>
       <p id="graph-character-empty" class="meta">Select a section with a character from an editable shared module.</p>
     </div>
-      <div id="graph-edit-status" role="status" aria-live="polite" class="meta"></div>
       <div id="graph-proposal" hidden>
         <h3>Proposed source change</h3>
         <div class="graph-proposal-grid"><div><strong>Current source</strong><pre id="graph-before"></pre></div><div><strong>Proposed source</strong><pre id="graph-after"></pre></div></div>
@@ -193,6 +199,7 @@ const AUTHORING_STYLES = `
 .graph-tool-header strong { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 .graph-tool-header button { font-size: 11px; padding: 4px 7px; background: transparent; }
 .dialogue-panel-actions { display: flex; gap: 2px; align-items: center; }
+#graph-document-tab[aria-pressed=true] { background: var(--dialogue-raised); color: var(--dialogue-link); border-color: var(--vscode-contrastActiveBorder,transparent); }
 #close-dialogue { font-size: 17px; line-height: 1; min-width: 26px; }
 #graph-read-panel main { padding: 18px 16px 24px; overflow: visible; }
 .graph-tools > .section-list { margin: 12px 16px 0; }
@@ -288,8 +295,20 @@ const AUTHORING_STYLES = `
 .writing-recording-fields .meta, .writing-voice-fields .meta, .writing-presentation-fields .meta { overflow-wrap: anywhere; }
 .writing-voice-fields .meta:empty, .writing-recording-path:empty { display: none; }
 .writing-presentation-fields > .writing-presentation-issue { grid-column: 1/-1; }
+.writing-delivery-options { grid-column: 1/-1; display: grid; gap: 8px; border-top: 1px solid var(--dialogue-rule); padding-top: 10px; }
+.writing-delivery-options > strong { font-size: 12px; }
+.writing-delivery-options > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; min-height: 28px; cursor: pointer; font-weight: 550; font-size: 12px; list-style: none; }
+.writing-delivery-options > summary::-webkit-details-marker { display: none; }
+.writing-delivery-options > summary::after { content: ""; width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin-right: 4px; }
+.writing-delivery-options[open] > summary::after { transform: rotate(225deg); }
+.writing-delivery-options[open] > .writing-delivery-fields { margin-top: 8px; }
+.writing-delivery-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 10px; }
+.writing-delivery-fields .writing-full-field { grid-column: 1/-1; }
+.writing-delivery-options .writing-delivery-toggle { display: flex; align-items: center; gap: 6px; color: var(--dialogue-text); }
+.writing-delivery-options .writing-delivery-toggle input { flex: none; width: 14px; height: 14px; padding: 0; margin: 0 3px 0 0; accent-color: var(--dialogue-accent); }
+.writing-presentation-fields [aria-invalid=true], .writing-document-settings [aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); }
 @container (max-width: 285px) { .writing-voice-settings, .writing-presentation-fields { grid-template-columns: minmax(0,1fr); } }
-@container (max-width: 215px) { .writing-voice-cue { grid-template-columns: minmax(0,1fr); } }
+@container (max-width: 215px) { .writing-voice-cue, .writing-delivery-fields { grid-template-columns: minmax(0,1fr); } }
 
 #graph-toggle-tools[aria-expanded=true] { color: var(--dialogue-link); background: var(--dialogue-raised); }
 .graph-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -416,11 +435,43 @@ const AUTHORING_STYLES = `
 .writing-choice-meta { margin: 0; font-size: 11px; color: var(--dialogue-muted); }
 .writing-choice-editor, .writing-choice-new-section { display: grid; min-width: 0; gap: 8px; padding: 10px; background: var(--dialogue-paper); border-radius: 4px; }
 .writing-choice-new-section { padding: 0; }
-.writing-entry-settings { margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--dialogue-rule); }
-.writing-entry-settings > summary { cursor: pointer; font-size: 12px; }
-.writing-entry-settings > summary .meta { margin-left: 6px; }
-.writing-entry-settings > .writing-control-fields { margin-top: 8px; }
-.writing-entry-settings button { justify-self: start; }
+#graph-document-panel { gap: 12px; }
+.dialogue-only #graph-document-panel { max-width: 760px; margin-inline: auto; }
+.writing-entry-settings, .writing-document-settings { display: grid; gap: 12px; min-width: 0; }
+.writing-entry-settings .writing-document-group { padding: 0 0 12px; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-entry-settings #writing-document-name { font-weight: 550; overflow-wrap: anywhere; min-width: 0; }
+.writing-entry-row { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.writing-entry-row > div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.writing-document-group { display: grid; gap: 8px; min-width: 0; }
+.writing-document-group > h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.writing-document-group > .meta { margin: 0; }
+.writing-document-disclosure { min-width: 0; border-bottom: 1px solid var(--dialogue-rule); }
+.writing-document-disclosure > summary, .writing-document-row > summary { display: flex; align-items: center; gap: 8px; list-style: none; min-height: 30px; padding: 6px 2px; cursor: pointer; }
+.writing-document-disclosure > summary::-webkit-details-marker, .writing-document-row > summary::-webkit-details-marker { display: none; }
+.writing-document-disclosure > summary::before, .writing-document-row > summary::before { content: ""; width: 6px; height: 6px; flex: none; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); color: var(--dialogue-muted); margin: 0 3px 0 1px; }
+.writing-document-disclosure[open] > summary::before, .writing-document-row[open] > summary::before { transform: rotate(45deg); translate: 0 -2px; }
+.writing-document-disclosure > summary strong { font-size: 13px; font-weight: 600; }
+.writing-document-disclosure > summary .meta { margin-left: auto; min-width: 0; overflow-wrap: anywhere; text-align: right; font-size: 11px; }
+.writing-document-disclosure > summary:hover, .writing-document-row > summary:hover { color: var(--dialogue-link); }
+.writing-document-disclosure > .writing-document-group { padding: 6px 0 12px; gap: 10px; }
+.writing-document-row { display: grid; gap: 6px; min-width: 0; }
+.writing-document-row + .writing-document-row { padding-top: 8px; border-top: 1px solid var(--dialogue-rule); }
+.writing-document-row summary { cursor: pointer; overflow-wrap: anywhere; font-size: 12px; }
+.writing-document-row[open] > .writing-control-fields { margin: 2px 0 8px; }
+.writing-document-row .writing-conflict { grid-column: auto; overflow-wrap: anywhere; }
+.writing-document-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.writing-document-actions button { font-size: 12px; }
+.writing-document-actions button:disabled { color: var(--vscode-disabledForeground); }
+.writing-document-actions .writing-save:not(:disabled) { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.writing-document-row > label { min-width: 0; }
+.writing-module-field { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 6px; }
+.writing-module-field .writing-save { min-height: 30px; background: var(--dialogue-raised); color: var(--dialogue-text); }
+.writing-module-field .writing-save:not(:disabled) { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.writing-module-field .writing-save:disabled { color: var(--vscode-disabledForeground); }
+.writing-module-secondary { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; }
+.writing-module-secondary > .meta { flex: 1 1 90px; overflow-wrap: anywhere; }
+.writing-module-secondary .writing-document-actions { margin-left: auto; }
+.writing-document-row textarea { field-sizing: content; min-height: 30px; max-height: 120px; resize: vertical; font-family: var(--vscode-font-family); }
 .writing-choice-rules { border-top: 1px solid var(--dialogue-rule); padding-top: 8px; }
 .writing-choice-rules > summary, .writing-condition-builder > summary { cursor: pointer; font-size: 12px; color: var(--vscode-foreground); }
 .writing-choice-rule-fields, .writing-condition-builder-fields { display: grid; min-width: 0; gap: 8px; margin-top: 8px; }
@@ -434,7 +485,8 @@ const AUTHORING_STYLES = `
 #writing-control-payload { font-family: var(--vscode-editor-font-family); }
 .writing-choice-editor textarea { font: 13px/1.5 var(--vscode-font-family); field-sizing: content; min-height: 34px; max-height: 160px; resize: vertical; }
 .graph-organization { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 8px; }
-#graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 16px; font-size: 12px; }
+#graph-edit-status { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 8px 16px; font-size: 12px; border-bottom: 1px solid var(--dialogue-rule); background: var(--dialogue-paper); max-height: 100px; overflow-y: auto; }
+#graph-edit-status[data-tone=error] { color: var(--vscode-errorForeground); }
 #graph-edit-status:empty { display: none; }
 #graph-proposal { position: sticky; bottom: 0; z-index: 1; padding: 12px 16px; border-top: 1px solid var(--dialogue-accent); background: var(--dialogue-paper); }
 .graph-proposal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
@@ -455,7 +507,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, onLayoutChange) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let rows = new Map(initialLayout.map(row => [row.key, row]));
@@ -491,7 +543,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   const formatButtons = [...document.querySelectorAll("[data-writing-format]")];
   const prior = vscode.getState()?.dialogueGraphTools;
   let toolsOpen = false;
-  let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character"].includes(prior.tab) ? prior.tab : "read";
+  let activeTab = prior?.uri === uri && prior.workspace === true && ["read", "write", "source", "layout", "character", "document"].includes(prior.tab) ? prior.tab : "read";
+  let proposalOrigin;
   const storedDrafts = vscode.getState()?.dialogueWritingDrafts;
   const drafts = new Map(storedDrafts?.uri === uri ? storedDrafts.rows : []);
   creatingSection = drafts.has("section:new");
@@ -695,9 +748,11 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     vscode.setState({ ...vscode.getState(), dialogueGraphTools: { uri, workspace: true, tab: activeTab } });
   }
   function selectToolTab(tab) {
+    const changed = activeTab !== tab;
     activeTab = tab;
-    $("graph-panel-title").hidden = tab !== "read";
-    $("graph-selected").hidden = tab === "read";
+    $("graph-panel-title").textContent = tab === "document" ? "Settings" : "Dialogue";
+    $("graph-panel-title").hidden = tab !== "read" && tab !== "document";
+    $("graph-selected").hidden = tab === "read" || tab === "document";
     $("writing-section-actions").hidden = tab !== "write";
     for (const button of document.querySelectorAll("[data-graph-tab]")) {
       const selected = button.dataset.graphTab === tab;
@@ -706,6 +761,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     saveTools();
     if (initialized && toolsOpen && tab === "write") renderWriting();
+    if (initialized && tab === "document") renderEntrySettings();
+    if (changed && tab === "document") $("dialogue-panel").scrollTop = 0;
     if (initialized && tab !== "character" && library.busy) cancelCastPage();
     if (initialized && tab === "character") {
       renderCastManager();
@@ -726,6 +783,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     toolsOpen = event.detail;
     $("graph-toggle-tools").setAttribute("aria-expanded", String(toolsOpen && activeTab === "write"));
     if (changed && initialized && toolsOpen && activeTab === "write") renderWriting();
+    if (changed && initialized && toolsOpen && activeTab === "document") renderEntrySettings();
     if (changed && initialized && !toolsOpen && library.busy) cancelCastPage();
     if (!toolsOpen) stopVoiceAudio();
     if (changed && initialized && toolsOpen && activeTab === "character" && library.open && library.next === 0 && !library.busy) requestCastPage(true);
@@ -777,13 +835,25 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     const row = { ...rows.get(key), key, ...patch };
     rows.set(key, row);
   }
+  function setEditPanelsInert(inert) {
+    for (const id of ["graph-write-panel", "graph-character-panel", "graph-document-panel"]) $(id).inert = inert;
+  }
+  function setProposalStatus(message, tone = "") {
+    const status = $("graph-edit-status");
+    status.textContent = message;
+    status.dataset.tone = tone;
+  }
+  function restoreProposalFocus() {
+    if (proposalOrigin?.isConnected && !proposalOrigin.closest("[hidden], [inert]")) proposalOrigin.focus({ preventScroll: true });
+    proposalOrigin = undefined;
+  }
   function clearProposal() {
     if (pending) discardResponse = true;
     proposal = undefined;
     $("graph-proposal").hidden = true;
     $("graph-apply").disabled = true;
-    $("graph-write-panel").inert = !fresh || pending;
-    $("graph-character-panel").inert = !fresh || pending;
+    setEditPanelsInert(!fresh || pending);
+    if (!pending) setProposalStatus("");
     updateFormatToolbar();
   }
   function updateProposeEnabled() {
@@ -796,12 +866,12 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   function proposeEdit(edit) {
     if (!fresh || pending) return;
     clearProposal();
+    proposalOrigin = document.activeElement;
     pending = true;
     discardResponse = false;
     updateProposeEnabled();
-    $("graph-write-panel").inert = true;
-    $("graph-character-panel").inert = true;
-    $("graph-edit-status").textContent = "Validating source edit…";
+    setEditPanelsInert(true);
+    setProposalStatus("Validating source edit…");
     vscode.postMessage({ command: "dialogueGraphPropose", uri, edit });
   }
   function writingOptions(select, speaker) {
@@ -1267,17 +1337,27 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
 
   function normalizedPresentation(presentation) {
     return { expression: presentation?.expression ?? null, speech: presentation?.speech ?? null,
-      ...(presentation && Object.hasOwn(presentation, "voice") ? { voice: presentation.voice ?? null } : {}) };
+      ...(presentation && Object.hasOwn(presentation, "voice") ? { voice: presentation.voice ?? null } : {}),
+      ...(presentation && Object.hasOwn(presentation, "timing") ? { timing: presentation.timing ?? null } : {}) };
   }
   function samePresentation(left, right) {
-    return JSON.stringify({ ...normalizedPresentation(left), voice: left?.voice ?? null }) ===
-      JSON.stringify({ ...normalizedPresentation(right), voice: right?.voice ?? null });
+    const a = normalizedPresentation(left);
+    const b = normalizedPresentation(right);
+    function sameRecord(x, y) {
+      if (x === y) return true;
+      if (!x || !y || typeof x !== "object" || typeof y !== "object") return false;
+      return Object.keys(x).length === Object.keys(y).length && Object.keys(x).every(key => Object.hasOwn(y, key) && x[key] === y[key]);
+    }
+    return a.expression === b.expression && sameRecord(a.speech, b.speech) &&
+      sameRecord(a.voice ?? null, b.voice ?? null) && sameRecord(a.timing ?? null, b.timing ?? null);
   }
   function createPresentationEditor(speaker, initial, onChange, lineId, authoredVoice) {
     let value = normalizedPresentation(initial);
     const voiceEditor = Object.hasOwn(value, "voice") ? createVoiceEditor(value.voice, lineId, authoredVoice, onChange) : undefined;
     let custom = typeof value.speech === "object" && value.speech ? value.speech : undefined;
+    let lastTiming = value.timing;
     let lastPortraitKey;
+    let lastOptionsKey;
     const element = document.createElement("details");
     element.className = "writing-presentation";
     const summary = document.createElement("summary");
@@ -1316,56 +1396,157 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     const warning = document.createElement("p");
     warning.className = "writing-presentation-issue";
     warning.setAttribute("role", "status");
+    warning.id = "writing-delivery-issue-" + (++voiceEditorSerial);
     const speechLabel = labeledControl("Chatter", speech);
     speechLabel.append(profileSummary);
-    fields.append(card, labeledControl("Expression", expression), speechLabel, warning);
+    const customGroup = document.createElement("details");
+    customGroup.className = "writing-delivery-options";
+    const customTitle = document.createElement("summary");
+    customTitle.textContent = "Chatter profile parameters";
+    const customFields = document.createElement("div");
+    customFields.className = "writing-delivery-fields";
+    const sampleSet = document.createElement("input");
+    sampleSet.setAttribute("aria-label", "Chatter sample set");
+    sampleSet.placeholder = "e.g. guide.chatter";
+    const sampleLabel = labeledControl("Sample set", sampleSet);
+    sampleLabel.className = "writing-full-field";
+    customFields.append(sampleLabel);
+    const profileNumbers = {};
+    for (const [key, label, min, max] of [["pitchMin", "Minimum pitch", 0.25, 4], ["pitchMax", "Maximum pitch", 0.25, 4], ["variation", "Variation", 0, 1], ["gain", "Gain", 0, 1], ["minCueInterval", "Cue interval (s)", 0, 60]]) {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = min;
+      input.max = max;
+      input.step = "any";
+      input.setAttribute("aria-label", label);
+      profileNumbers[key] = input;
+      customFields.append(labeledControl(label, input));
+    }
+    const cadence = document.createElement("select");
+    setOptions(cadence, [{ value: "character", label: "Character" }, { value: "word", label: "Word" }]);
+    customFields.append(labeledControl("Cadence", cadence));
+    const rangeHint = document.createElement("small");
+    rangeHint.className = "meta writing-full-field";
+    rangeHint.textContent = "Pitch 0.25–4 · Variation and gain 0–1 · Interval 0–60 s";
+    customFields.append(rangeHint);
+    customGroup.append(customTitle, customFields);
+    const timingGroup = document.createElement("div");
+    timingGroup.className = "writing-delivery-options";
+    const timingEnabled = document.createElement("input");
+    timingEnabled.type = "checkbox";
+    timingEnabled.setAttribute("aria-label", "Set line timing hints");
+    const timingLabel = document.createElement("label");
+    timingLabel.className = "writing-delivery-toggle";
+    timingLabel.append(timingEnabled, "Set line timing hints");
+    const timingFields = document.createElement("div");
+    timingFields.className = "writing-delivery-fields";
+    const hold = document.createElement("input");
+    const fade = document.createElement("input");
+    for (const [input, label] of [[hold, "Hold (s)"], [fade, "Fade (s)"]]) {
+      input.type = "number";
+      input.min = "0";
+      input.step = "any";
+      input.setAttribute("aria-label", label);
+      timingFields.append(labeledControl(label, input));
+    }
+    const timingHint = document.createElement("small");
+    timingHint.className = "meta";
+    timingHint.textContent = "Optional hints in seconds for your game’s renderer.";
+    timingGroup.append(timingLabel, timingFields, timingHint);
+    timingGroup.hidden = !Object.hasOwn(value, "timing");
+    for (const control of [expression, speech, sampleSet, ...Object.values(profileNumbers), cadence, hold, fade]) control.setAttribute("aria-describedby", warning.id);
+    fields.append(card, labeledControl("Expression", expression), speechLabel, timingGroup, customGroup, warning);
     element.append(summary, fields);
 
     function character() { return speakerDetails.get(speaker.value); }
     function selectedExpression() {
       return character()?.expressions?.find(item => item.name === value.expression);
     }
+    function invalidSampleSet(profile) {
+      return !profile.sampleSet || new TextEncoder().encode(profile.sampleSet).length > 256 || /[\x00-\x1f\x7f]/.test(profile.sampleSet);
+    }
+    function invalidProfileNumber(profile, key, input) {
+      return !Number.isFinite(profile[key]) || profile[key] < Number(input.min) || profile[key] > Number(input.max);
+    }
     function issue() {
       const problems = [];
       if (value.expression && !selectedExpression()) problems.push("Choose an expression declared by this speaker, or use the default.");
       if (value.speech === "character" && !character()?.speechProfile?.compatible) problems.push("Choose a typed character profile, silence or no preference.");
+      if (value.speech && typeof value.speech === "object") {
+        const profile = value.speech;
+        if (invalidSampleSet(profile)) problems.push("Enter a valid sample set ID.");
+        if (Object.entries(profileNumbers).some(([key, input]) => invalidProfileNumber(profile, key, input))) problems.push("Use the supported numeric ranges for chatter.");
+        if (profile.pitchMin > profile.pitchMax) problems.push("Minimum pitch must not exceed maximum pitch.");
+      }
+      if (value.timing && ![value.timing.hold, value.timing.fade].every(seconds => Number.isFinite(seconds) && seconds >= 0)) problems.push("Enter finite nonnegative hold and fade durations.");
       return problems.join(" ");
+    }
+    function refreshValidity() {
+      const profile = value.speech && typeof value.speech === "object" ? value.speech : undefined;
+      const invalidSample = !!profile && invalidSampleSet(profile);
+      sampleSet.setAttribute("aria-invalid", String(invalidSample));
+      for (const [key, input] of Object.entries(profileNumbers)) {
+        const invalid = !!profile && (invalidProfileNumber(profile, key, input) || ((key === "pitchMin" || key === "pitchMax") && profile.pitchMin > profile.pitchMax));
+        input.setAttribute("aria-invalid", String(invalid));
+      }
+      expression.setAttribute("aria-invalid", String(!!value.expression && !selectedExpression()));
+      speech.setAttribute("aria-invalid", String(value.speech === "character" && !character()?.speechProfile?.compatible));
+      for (const [key, input] of [["hold", hold], ["fade", fade]]) input.setAttribute("aria-invalid", String(!!value.timing && (!Number.isFinite(value.timing[key]) || value.timing[key] < 0)));
+      if (profile && (invalidSample || Object.values(profileNumbers).some(input => input.getAttribute("aria-invalid") === "true"))) customGroup.open = true;
     }
     function refresh() {
       const details = character();
       const currentExpression = selectedExpression();
       const mode = value.speech && typeof value.speech === "object" ? "custom" : value.speech || "";
-      tag.textContent = [value.expression, mode === "character" ? "Character chatter" : mode === "off" ? "Silent" : mode === "custom" ? "Speech override" : ""].filter(Boolean).join(" · ");
+      const timingText = value.timing && Number.isFinite(value.timing.hold) && Number.isFinite(value.timing.fade) ? `${value.timing.hold}s hold / ${value.timing.fade}s fade` : value.timing ? "Timing" : "";
+      tag.textContent = [value.expression, mode === "character" ? "Character chatter" : mode === "off" ? "Silent" : mode === "custom" ? "Speech override" : "", timingText].filter(Boolean).join(" · ");
       tag.title = tag.textContent;
       warning.textContent = issue();
       if (!element.open || element.closest("[hidden]")) return;
-      const expressionOptions = [{ value: "", label: "Default portrait" },
-        ...(details?.expressions || []).map(item => ({ value: item.name, label: item.name }))];
-      if (value.expression && !currentExpression) expressionOptions.push({ value: value.expression, label: value.expression + " (unavailable)" });
-      const speechOptions = [{ value: "", label: "No preference" }, { value: "off", label: "Silent" }];
-      if (details?.speechProfile?.compatible || value.speech === "character") {
-        speechOptions.push({ value: "character", label: details?.speechProfile?.compatible ? "Character profile" : "Character profile (unavailable)" });
+      const optionsKey = JSON.stringify([speaker.value, currentExpression ? null : value.expression, value.speech === "character" && !details?.speechProfile?.compatible]);
+      if (lastOptionsKey !== optionsKey) {
+        lastOptionsKey = optionsKey;
+        const expressionOptions = [{ value: "", label: "Default portrait" },
+          ...(details?.expressions || []).map(item => ({ value: item.name, label: item.name }))];
+        if (value.expression && !currentExpression) expressionOptions.push({ value: value.expression, label: value.expression + " (unavailable)" });
+        const speechOptions = [{ value: "", label: "No preference" }, { value: "off", label: "Silent" }];
+        if (details?.speechProfile?.compatible || value.speech === "character") {
+          speechOptions.push({ value: "character", label: details?.speechProfile?.compatible ? "Character profile" : "Character profile (unavailable)" });
+        }
+        speechOptions.push({ value: "custom", label: "Custom profile" });
+        setOptions(expression, expressionOptions);
+        setOptions(speech, speechOptions);
       }
-      if (custom) speechOptions.push({ value: "custom", label: "Authored override" });
-      setOptions(expression, expressionOptions);
       expression.value = value.expression || "";
-      setOptions(speech, speechOptions);
       speech.value = mode;
-      const profile = mode === "custom" ? value.speech : details?.speechProfile;
+      customGroup.hidden = mode !== "custom";
+      refreshValidity();
+      timingEnabled.checked = !!value.timing;
+      timingFields.hidden = !value.timing;
+      if (value.timing) {
+        if (document.activeElement !== hold) hold.value = value.timing.hold ?? "";
+        if (document.activeElement !== fade) fade.value = value.timing.fade ?? "";
+      }
+      if (mode === "custom") {
+        if (document.activeElement !== sampleSet) sampleSet.value = value.speech.sampleSet || "";
+        for (const [key, input] of Object.entries(profileNumbers)) if (document.activeElement !== input) input.value = value.speech[key] ?? "";
+        cadence.value = value.speech.cadence;
+      }
+      const profile = mode === "custom" ? value.speech : mode === "character" ? details?.speechProfile : undefined;
       profileSummary.textContent = profile?.sampleSet || profile?.cadence
         ? [profile.sampleSet, profile.cadence].filter(Boolean).join(" · ")
-        : details?.speechProfile?.compatible ? "Shared typed speech profile" : details?.speechProfile ? "Shared profile is not compatible" : "";
+        : profile?.compatible ? "Shared typed speech profile" : profile ? "Shared profile is not compatible" : "";
+      const asset = value.expression ? currentExpression?.portrait : details?.portrait;
+      const key = JSON.stringify([speaker.value, value.expression, asset]);
+      if (lastPortraitKey === key) return;
+      lastPortraitKey = key;
       setWritingIdentity(face, speaker.value);
       name.textContent = details?.name || speaker.value || "Narration";
       const accent = /^#[0-9a-f]{6}$/i.test(details?.color || "") ? details.color : "";
       color.textContent = accent;
       color.style.setProperty("--character-color", accent || "transparent");
-      const asset = value.expression ? currentExpression?.portrait : details?.portrait;
       portraitId.textContent = [asset, currentExpression?.animation].filter(Boolean).join(" · ") || "No resolved portrait";
       portrait.alt = name.textContent + (value.expression ? " · " + value.expression : "");
-      const key = JSON.stringify([speaker.value, value.expression, asset]);
-      if (lastPortraitKey === key) return;
-      lastPortraitKey = key;
       portrait.dataset.request = "";
       portrait.hidden = true;
       face.hidden = false;
@@ -1389,7 +1570,26 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       onChange();
     };
     speech.onchange = () => {
+      if (speech.value === "custom") custom ||= { sampleSet: "", pitchMin: 1, pitchMax: 1, variation: 0, gain: 1, minCueInterval: 0, cadence: "character" };
       value.speech = speech.value === "custom" ? custom : speech.value || null;
+      if (speech.value === "custom") customGroup.open = true;
+      refresh();
+      onChange();
+    };
+    for (const control of [sampleSet, ...Object.values(profileNumbers), cadence]) control.oninput = () => {
+      custom = { sampleSet: sampleSet.value, ...Object.fromEntries(Object.entries(profileNumbers).map(([key, input]) => [key, Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null])), cadence: cadence.value };
+      value.speech = custom;
+      refresh();
+      onChange();
+    };
+    timingEnabled.onchange = () => {
+      if (value.timing) lastTiming = value.timing;
+      value.timing = timingEnabled.checked ? lastTiming || { hold: 0, fade: 0 } : null;
+      refresh();
+      onChange();
+    };
+    for (const input of [hold, fade]) input.oninput = () => {
+      value.timing = { hold: Number.isFinite(hold.valueAsNumber) ? hold.valueAsNumber : null, fade: Number.isFinite(fade.valueAsNumber) ? fade.valueAsNumber : null };
       refresh();
       onChange();
     };
@@ -1402,6 +1602,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
         voiceEditor?.reset(next?.voice);
         value = normalizedPresentation(next);
         custom = value.speech && typeof value.speech === "object" ? value.speech : undefined;
+        lastTiming = value.timing;
+        customGroup.open = false;
         lastPortraitKey = undefined;
         refresh();
       },
@@ -2040,7 +2242,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       item.append(heading, members, action);
       item.onclick = () => {
         if (cast.alias) {
-          $("graph-edit-status").textContent = "Already available in the speaker picker as " + cast.alias + ".";
+          setProposalStatus("Already available in the speaker picker as " + cast.alias + ".");
           return;
         }
         drafts.set("cast:import", { module: cast.module, alias: defaultCastAlias() });
@@ -2117,6 +2319,312 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     const draft = drafts.get("cast:import");
     if (draft) proposeEdit({ kind: "importCast", module: draft.module, alias: draft.alias.trim() });
   };
+  const savedDisclosures = vscode.getState()?.dialogueDocumentDisclosures;
+  const documentDisclosures = new Map(savedDisclosures?.uri === uri ? savedDisclosures.rows : []);
+  function rememberDocumentDisclosure(detail, key, open = false) {
+    detail.open = documentDisclosures.get(key) ?? open;
+    detail.addEventListener("toggle", () => {
+      documentDisclosures.set(key, detail.open);
+      vscode.setState({ ...vscode.getState(), dialogueDocumentDisclosures: { uri, rows: [...documentDisclosures] } });
+    });
+  }
+  function renderDocumentSettings() {
+    const container = $("writing-document-settings");
+    if (!settings || container.childElementCount || activeTab !== "document") return;
+    container.hidden = false;
+    const defaults = settings.defaults || {};
+    const groupSummaries = new Map();
+    function updateDraftSummaries() {
+      for (const [key, { meta, value }] of groupSummaries) {
+        const count = [...drafts.keys()].filter(id => id.startsWith("header:" + key + ":")).length;
+        meta.textContent = value + (count ? ` · ${count} ${count === 1 ? "draft" : "drafts"}` : "");
+      }
+    }
+    function group(title, hint, value, key) {
+      const detail = document.createElement("details");
+      detail.className = "writing-document-disclosure";
+      const summary = document.createElement("summary");
+      const heading = document.createElement("strong");
+      heading.textContent = title;
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = value;
+      groupSummaries.set(key, { meta, value });
+      summary.append(heading, meta);
+      const block = document.createElement("div");
+      block.className = "writing-document-group";
+      if (hint) {
+        const description = document.createElement("p");
+        description.className = "meta";
+        description.textContent = hint;
+        block.append(description);
+      }
+      detail.append(summary, block);
+      rememberDocumentDisclosure(detail, "group:" + key, [...drafts.keys()].some(id => id.startsWith("header:" + key)));
+      container.append(detail);
+      return block;
+    }
+    function actions(review, remove) {
+      const row = document.createElement("div");
+      row.className = "writing-document-actions";
+      review.className = "writing-save";
+      row.append(...(remove ? [remove, review] : [review]));
+      return row;
+    }
+    function disclosure(label, key, open = false) {
+      const detail = document.createElement("details");
+      detail.className = "writing-document-row";
+      const summary = document.createElement("summary");
+      summary.textContent = label;
+      const content = document.createElement("div");
+      content.className = "writing-control-fields";
+      detail.append(summary, content);
+      rememberDocumentDisclosure(detail, key, open);
+      return { detail, content };
+    }
+    function moduleRow(label, original, starter, command) {
+      const row = document.createElement("div");
+      row.className = "writing-document-row";
+      const key = "header:" + command.kind + ":" + (command.contract || command.alias || command.id);
+      const saved = drafts.get(key);
+      let baseline = saved ? saved.original : original;
+      const property = command.kind === "setLocalSpeaker" ? "name" : "module";
+      const input = document.createElement(property === "name" ? "textarea" : "input");
+      if (property === "name") input.rows = 1;
+      input.value = saved?.value ?? original ?? "";
+      input.setAttribute("aria-label", label);
+      input.placeholder = property === "name" ? "Display name" : "No module";
+      const submittedValue = () => input.value.trim() ? (property === "name" ? input.value : input.value.trim()) : null;
+      const submit = value => proposeEdit({ ...command, [property]: value });
+      const review = writingButton("Review", "Review " + label, () => submit(submittedValue()));
+      const remove = original ? writingButton("Remove…", "Remove " + label, () => submit(null)) : undefined;
+      const useStarter = starter && starter !== original ? writingButton("Use project value", "Use project " + label, () => { input.value = starter; changed(); }) : undefined;
+      const rowActions = document.createElement("div");
+      rowActions.className = "writing-document-actions";
+      const issue = document.createElement("small");
+      issue.className = "writing-presentation-issue";
+      issue.setAttribute("role", "status");
+      issue.id = "writing-" + key.replaceAll(":", "-");
+      input.setAttribute("aria-describedby", issue.id);
+      const conflict = document.createElement("small");
+      conflict.className = "writing-conflict";
+      conflict.textContent = "Source changed while editing. Current value: " + (original || "None");
+      const reset = writingButton("Reset draft", "Reset " + label + " draft", () => {
+        baseline = original;
+        input.value = original || "";
+        changed();
+        input.focus();
+      });
+      function refreshDraft() {
+        const dirty = submittedValue() !== (original || null);
+        let problem = "";
+        if (dirty && !submittedValue()) problem = "Enter a value or choose Remove.";
+        else if (dirty && property === "module" && !/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(submittedValue())) problem = "Use an extensionless project module name.";
+        else if (dirty && property === "name" && /[\r\n]/.test(submittedValue())) problem = "Use a one-line display name.";
+        issue.textContent = problem;
+        const invalid = !!problem;
+        input.setAttribute("aria-invalid", String(!!invalid));
+        review.disabled = !dirty || invalid;
+        reset.hidden = !dirty;
+        rowActions.hidden = !dirty && !remove && !useStarter;
+        if (useStarter) useStarter.disabled = submittedValue() === starter;
+        conflict.hidden = !dirty || baseline === original;
+        return dirty;
+      }
+      function changed() {
+        if (refreshDraft()) drafts.set(key, { original: baseline, value: input.value });
+        else drafts.delete(key);
+        saveDrafts();
+        updateDraftSummaries();
+        clearProposal();
+      }
+      input.oninput = changed;
+      refreshDraft();
+      const field = document.createElement("div");
+      field.className = "writing-module-field";
+      review.className = "writing-save";
+      field.append(labeledControl(label, input), review);
+      row.append(field, conflict, issue);
+      const secondary = document.createElement("div");
+      secondary.className = "writing-module-secondary";
+      if (starter !== undefined) {
+        const meta = document.createElement("small");
+        meta.className = "meta";
+        meta.textContent = "Project starter: " + (starter || "None");
+        secondary.append(meta);
+        if (useStarter) rowActions.append(useStarter);
+      }
+      rowActions.append(reset);
+      if (remove) rowActions.append(remove);
+      secondary.append(rowActions);
+      row.append(secondary);
+      return row;
+    }
+    const mode = group("Text mode", "Project starter: " + (defaults.richText ? "Rich text" : "Plain text"), richText ? "Rich text" : "Plain text", "mode");
+    mode.append(writingButton(richText ? "Review plain text" : "Enable rich text…", richText ? "Disable rich text" : "Enable rich text", () => proposeEdit({ kind: richText ? "disableRichText" : "enableRichText" })));
+    const modules = group("Typed modules", "Project starter values apply when creating dialogues. Each existing file owns its imports.", [settings.context, settings.actions, settings.events].filter(Boolean).length + " of 3", "setContractModule");
+    for (const [contract, label] of [["context", "Context module"], ["actions", "Actions module"], ["events", "Events module"]]) {
+      modules.append(moduleRow(label, settings[contract], defaults[contract], { kind: "setContractModule", contract }));
+    }
+    const castGroup = group("Shared casts", "Project starter: " + (defaults.characters ? defaults.characterAlias + " · " + defaults.characters : "None"), authoringCasts.length + " imported", "setCastModule");
+    for (const cast of authoringCasts) {
+      const item = disclosure(cast.alias + " · " + cast.module, "cast:" + cast.alias, drafts.has("header:setCastModule:" + cast.alias));
+      item.content.append(moduleRow("Cast module " + cast.alias, cast.module, undefined, { kind: "setCastModule", alias: cast.alias }));
+      castGroup.append(item.detail);
+    }
+    castGroup.append(writingButton("Browse characters…", "Browse and import shared characters", () => {
+      selectToolTab("character");
+      openPanel();
+    }));
+    const locals = authoringSpeakers.filter(speaker => speaker.local);
+    if (locals.length) {
+      const localGroup = group("Local speakers", "", String(locals.length), "setLocalSpeaker");
+      for (const speaker of locals) {
+        const item = disclosure(speaker.name + " · " + speaker.id, "speaker:" + speaker.id, drafts.has("header:setLocalSpeaker:" + speaker.id));
+        item.content.append(moduleRow("Local speaker " + speaker.id, speaker.name, undefined, { kind: "setLocalSpeaker", id: speaker.id }));
+        localGroup.append(item.detail);
+      }
+    }
+    const bindings = group("Text bindings", "Use named placeholders such as %{name} in dialogue text. Optional fields need a typed default.", String(settings.bindings?.length || 0), "binding");
+    const contextFields = contracts.contextFields || [];
+    function sameBinding(a, b) { return a.name === b.name && a.path === b.path && a.fallback === b.fallback; }
+    function bindingEditor(binding) {
+      const original = binding || { name: "", path: "", fallback: null };
+      const key = "header:binding:" + original.name;
+      const saved = drafts.get(key);
+      let baseline = saved?.original ?? original;
+      const draft = saved?.value ?? original;
+      const item = disclosure(binding ? "%{" + binding.name + "} · " + binding.path : "Add binding", "binding:" + original.name, !!saved);
+      function populate() {
+        if (item.content.childElementCount) return;
+        const name = document.createElement("input");
+        name.placeholder = "name";
+        name.value = draft.name;
+        name.readOnly = !!binding;
+        name.setAttribute("aria-label", binding ? "Binding name " + binding.name : "New binding name");
+        const path = document.createElement("select");
+        path.setAttribute("aria-label", binding ? "Binding field " + binding.name : "New binding field");
+        const options = [{ value: "", label: "Choose a typed field…" }, ...contextFields.map(field => ({ value: field.path, label: field.path + " · " + field.type + (field.optional ? " (optional)" : "") }))];
+        for (const value of [original.path, draft.path]) {
+          if (value && !options.some(option => option.value === value)) options.push({ value, label: value + " (unavailable)" });
+        }
+        setOptions(path, options);
+        path.value = draft.path;
+        const kind = document.createElement("select");
+        setOptions(kind, [{ value: "none", label: "No default" }, { value: "string", label: "Text" }, { value: "number", label: "Number" }, { value: "boolean", label: "Boolean" }]);
+        kind.setAttribute("aria-label", binding ? "Binding default type " + binding.name : "New binding default type");
+        kind.value = draft.kind || (draft.fallback === null ? "none" : typeof draft.fallback);
+        let fallback;
+        let fallbackRaw = "", fallbackDisplay = "";
+        const fallbackLabel = document.createElement("label");
+        const fieldHint = document.createElement("small");
+        fieldHint.className = "meta";
+        const issue = document.createElement("p");
+        issue.className = "writing-presentation-issue";
+        issue.setAttribute("role", "status");
+        issue.id = "writing-binding-issue-" + (binding ? "existing-" + binding.name : "new");
+        const conflict = document.createElement("small");
+        conflict.className = "writing-conflict";
+        conflict.textContent = "Source binding changed while editing. Review your draft or reset it to the current source.";
+        let touched = !!binding || !!saved;
+        function mountFallback(raw) {
+          if (kind.value === "boolean") {
+            fallback = document.createElement("select");
+            setOptions(fallback, [{ value: "", label: "Choose a value…" }, { value: "true", label: "True" }, { value: "false", label: "False" }]);
+          } else if (kind.value === "number") {
+            fallback = document.createElement("input");
+            fallback.type = "number";
+            fallback.step = "any";
+          } else {
+            fallback = document.createElement("textarea");
+            fallback.rows = 1;
+          }
+          fallback.setAttribute("aria-label", binding ? "Binding default " + binding.name : "New binding default");
+          fallback.setAttribute("aria-describedby", issue.id);
+          fallback.value = raw;
+          fallbackRaw = raw;
+          fallbackDisplay = fallback.value;
+          fallback.oninput = () => {
+            fallbackRaw = fallbackDisplay = fallback.value;
+            update();
+          };
+          fallbackLabel.replaceChildren("Default value", fallback);
+        }
+        mountFallback(draft.raw ?? (draft.fallback === null ? "" : String(draft.fallback)));
+        function read() {
+          const field = contextFields.find(field => field.path === path.value);
+          const type = kind.value;
+          const raw = fallback.value === fallbackDisplay ? fallbackRaw : fallback.value;
+          const value = type === "none" ? null : type === "number" ? Number(raw) : type === "boolean" ? raw === "true" : raw;
+          const scalarType = field?.type?.replace(/\?$/, "");
+          let problem = "", invalid;
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name.value)) { problem = "Use a simple binding name."; invalid = name; }
+          else if (!binding && settings.bindings?.some(item => item.name === name.value)) { problem = "This binding already exists."; invalid = name; }
+          else if (!field) { problem = "Choose a checked context or locals field."; invalid = path; }
+          else if (field.optional && type === "none") { problem = "This optional field needs a default."; invalid = kind; }
+          else if (type !== "none" && ["string", "number", "boolean"].includes(scalarType) && type !== scalarType) { problem = "Choose a " + (scalarType === "string" ? "text" : scalarType) + " default for this field."; invalid = kind; }
+          else if (type === "number" && (!raw.trim() || !Number.isFinite(value))) { problem = "Enter a finite number."; invalid = fallback; }
+          else if (type === "boolean" && !["true", "false"].includes(raw)) { problem = "Choose true or false."; invalid = fallback; }
+          return { value: { name: name.value, path: path.value, fallback: value }, problem, invalid, field, raw };
+        }
+        const review = writingButton("Review binding", binding ? "Review binding " + binding.name : "Review new binding", () => proposeEdit({ kind: "setBinding", ...read().value }));
+        const remove = binding ? writingButton("Remove…", "Remove binding " + binding.name, () => proposeEdit({ kind: "setBinding", name: binding.name, path: null })) : undefined;
+        const reset = writingButton("Reset draft", binding ? "Reset binding " + binding.name + " draft" : "Reset new binding draft", () => {
+          baseline = original;
+          name.value = original.name;
+          path.value = original.path;
+          kind.value = original.fallback === null ? "none" : typeof original.fallback;
+          mountFallback(original.fallback === null ? "" : String(original.fallback));
+          touched = !!binding;
+          drafts.delete(key);
+          saveDrafts();
+          updateDraftSummaries();
+          clearProposal();
+          update(false);
+          (binding ? path : name).focus();
+        });
+        for (const input of [name, path, kind]) input.setAttribute("aria-describedby", issue.id);
+        function update(save = true) {
+          if (save) touched = true;
+          const { value, problem, invalid, field, raw } = read();
+          fallbackLabel.hidden = kind.value === "none";
+          const changed = !sameBinding(value, original);
+          issue.textContent = touched ? problem : "";
+          fieldHint.textContent = field ? (field.optional ? "Optional field · Default required" : "Required field · Default optional") : "Select a scalar field from your context module.";
+          for (const control of [name, path, kind, fallback]) control.setAttribute("aria-invalid", String(touched && control === invalid));
+          review.disabled = !changed || !!problem;
+          reset.hidden = !changed && !problem || !touched;
+          conflict.hidden = sameBinding(baseline, original);
+          if (save) {
+            if (changed || problem) drafts.set(key, { original: baseline, value: { ...value, kind: kind.value, raw } });
+            else drafts.delete(key);
+            saveDrafts();
+            updateDraftSummaries();
+            clearProposal();
+          }
+        }
+        name.oninput = path.oninput = () => update();
+        kind.oninput = () => { mountFallback(fallback.value); update(); };
+        const rowActions = actions(review, remove);
+        rowActions.prepend(reset);
+        if (!binding) item.content.append(labeledControl("Placeholder", name));
+        item.content.append(labeledControl("Field", path), fieldHint, labeledControl("Default type", kind), fallbackLabel, conflict, issue, rowActions);
+        update(false);
+      }
+      item.detail.addEventListener("toggle", () => { if (item.detail.open) populate(); });
+      if (item.detail.open) populate();
+      return item.detail;
+    }
+    for (const binding of settings.bindings || []) bindings.append(bindingEditor(binding));
+    if (contextFields.length) bindings.append(bindingEditor());
+    else {
+      const hint = document.createElement("p");
+      hint.className = "meta";
+      hint.textContent = "Import a typed context module to add bindings.";
+      bindings.append(hint);
+    }
+    updateDraftSummaries();
+  }
   function renderEntrySettings() {
     const current = section();
     if (!current) return;
@@ -2133,10 +2641,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("writing-entry-hint").textContent = current.linked ? "Referenced by a qualified route. Redirect incoming connections before making this entry private." :
       !documentId ? "Assign a document ID to connect from other dialogue files." :
       selected === 0 ? "The first section is always a public entry." : current.entry ? documentId + "#" + current.label : "Only public entries can be selected from other dialogues.";
+    renderDocumentSettings();
   }
-  const entrySettings = $("writing-entry-settings");
-  entrySettings.open = vscode.getState()?.dialogueEntrySettings?.uri === uri && vscode.getState()?.dialogueEntrySettings?.open === true;
-  entrySettings.addEventListener("toggle", () => vscode.setState({ ...vscode.getState(), dialogueEntrySettings: { uri, open: entrySettings.open } }));
   $("writing-document-id").oninput = () => {
     drafts.set("document:id", $("writing-document-id").value);
     saveDrafts();
@@ -2144,6 +2650,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     clearProposal();
   };
   $("writing-document-review").onclick = () => proposeEdit({ kind: "setDocumentId", id: $("writing-document-id").value.trim() });
+  $("writing-project-setup").onclick = () => vscode.postMessage({ command: "dialogueOpenSetup", uri });
   $("writing-entry-toggle").onclick = () => proposeEdit({ kind: "setEntry", section: section().label, public: !section().entry });
   $("writing-document-rename").onclick = () => {
     if (fresh) vscode.postMessage({ command: "dialogueRename", uri, documentId: true });
@@ -2196,7 +2703,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       $("writing-speaker").value = drafts.get(addKey).speaker;
       if (lines.some(line => line.id === drafts.get(addKey).before)) $("writing-before").value = drafts.get(addKey).before;
     }
-    const newPresentation = { ...(lines.some(line => Object.hasOwn(line.presentation || {}, "voice")) ? { voice: null } : {}), ...drafts.get(addKey)?.presentation };
+    const newPresentation = { ...(lines.some(line => Object.hasOwn(line.presentation || {}, "voice")) ? { voice: null } : {}), ...(lines.some(line => Object.hasOwn(line.presentation || {}, "timing")) ? { timing: null } : {}), ...drafts.get(addKey)?.presentation };
     newLinePresentation = lines.some(line => line.presentation !== undefined)
       ? createPresentationEditor($("writing-speaker"), newPresentation, saveNewLine)
       : undefined;
@@ -2396,9 +2903,8 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   };
   $("writing-entry-open").onclick = () => {
     $("writing-entry-open").closest("details").open = false;
-    $("writing-entry-settings").open = true;
-    $("writing-entry-settings").scrollIntoView({ block: "nearest" });
-    $("writing-entry-settings").querySelector("summary").focus();
+    selectToolTab("document");
+    $("graph-document-tab").focus();
   };
   $("writing-rename-section").onclick = () => {
     if (section()?.linked && fresh) {
@@ -2522,6 +3028,7 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     })));
     configureOperation();
     if (toolsOpen && activeTab === "write") renderWriting();
+    if (activeTab === "document") renderEntrySettings();
   }
   setOptions($("graph-target"), destinationOptions());
   $("graph-character").addEventListener("change", loadCharacter);
@@ -2569,12 +3076,12 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
   $("graph-apply").addEventListener("click", () => {
     if (!fresh || !proposal) return;
     $("graph-apply").disabled = true;
-    $("graph-write-panel").inert = true;
-    $("graph-character-panel").inert = true;
+    setEditPanelsInert(true);
+    setProposalStatus("Applying source edit…");
     vscode.postMessage({ command: "dialogueGraphApply", uri, proposal });
     updateFormatToolbar();
   });
-  $("graph-cancel").addEventListener("click", () => { clearProposal(); $("graph-edit-status").textContent = ""; });
+  $("graph-cancel").addEventListener("click", () => { clearProposal(); restoreProposalFocus(); });
   document.addEventListener("dialogue-preview-freshness", event => {
     if (fresh === event.detail) return;
     fresh = event.detail;
@@ -2591,13 +3098,12 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
       clearProposal();
       $("graph-propose").disabled = true;
       $("graph-apply-character-color").disabled = true;
-      $("graph-edit-status").textContent = "Updating dialogue source…";
+      setProposalStatus("Updating dialogue source…");
     } else {
-      $("graph-write-panel").inert = pending;
-      $("graph-character-panel").inert = pending;
+      setEditPanelsInert(pending);
       $("graph-apply-character-color").disabled = false;
       if (toolsOpen && library.open && activeTab === "character") requestCastPage(true);
-      $("graph-edit-status").textContent = "";
+      setProposalStatus("");
       updateProposeEnabled();
     }
   });
@@ -2706,6 +3212,13 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     if (data.type === "dialogueGraphApplied") {
       const edit = data.edit;
+      if (["setContractModule", "setCastModule", "setLocalSpeaker"].includes(edit?.kind)) {
+        if (drafts.delete("header:" + edit.kind + ":" + (edit.contract || edit.alias || edit.id))) saveDrafts();
+      }
+      if (edit?.kind === "setBinding") {
+        const existing = settings?.bindings?.some(binding => binding.name === edit.name);
+        if (drafts.delete("header:binding:" + (existing ? edit.name : ""))) saveDrafts();
+      }
       if (edit?.kind === "importCast" && drafts.delete("cast:import")) saveDrafts();
       if (edit?.kind === "addLocalSpeaker" && drafts.delete("cast:local")) saveDrafts();
       if (edit?.kind === "setDocumentId" && drafts.delete("document:id")) saveDrafts();
@@ -2766,22 +3279,25 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     }
     if (data.type !== "dialogueGraphProposal") return;
     pending = false;
-    $("graph-write-panel").inert = !fresh;
-    $("graph-character-panel").inert = !fresh;
+    setEditPanelsInert(!fresh);
     updateProposeEnabled();
     if (discardResponse) {
       discardResponse = false;
-      $("graph-edit-status").textContent = "Selection changed. Review the edit again.";
+      setProposalStatus("Selection changed. Review the edit again.");
       return;
     }
-    $("graph-edit-status").textContent = data.error || "Review the source change, then apply it.";
-    if (!data.id || !fresh) return;
+    setProposalStatus(data.error || "Review the source change, then apply it.", data.error ? "error" : "");
+    if (!data.id || !fresh) {
+      restoreProposalFocus();
+      return;
+    }
     proposal = data.id;
     $("graph-before").textContent = data.before;
     $("graph-after").textContent = data.after;
     $("graph-proposal").hidden = false;
     $("graph-apply").disabled = false;
     $("graph-proposal").scrollIntoView({ block: "nearest" });
+    $("graph-apply").focus({ preventScroll: true });
   });
   initialized = true;
   renderCastManager();

@@ -45,12 +45,11 @@ async function verifyDialogueEntryAuthoring(mainPath) {
         !!document.querySelector(".dialogue-node");
     })()`, "current dialogue graph");
   }
-  async function write(document, index) {
+  async function write(document, index, tab = "write") {
     await ready(document);
     await evaluate('if (document.getElementById("dialogue-panel").hidden) document.getElementById("graph-toggle-tools").click()');
-    await click('[data-graph-tab="write"]');
+    await click('[data-graph-tab="' + tab + '"]');
     if (index !== undefined) await set("#section-picker", String(index));
-    await evaluate('document.getElementById("writing-entry-settings").open = true');
   }
   async function review(selector, predicate) {
     let requestedAt = 0;
@@ -90,14 +89,14 @@ async function verifyDialogueEntryAuthoring(mainPath) {
     } finally { page.dispose(); }
   }
   try {
-    await write(tower, 1);
+    await write(tower, 1, "document");
     assert.equal(await evaluate('document.getElementById("writing-entry-status").textContent'), "Private");
     assert(await evaluate('document.querySelector(".flow-issues").textContent.includes("unreachable")'));
     await set("#writing-document-id", "tower");
     await apply(tower, "#writing-document-review", /@document tower/);
-    await write(tower, 1);
+    await write(tower, 1, "document");
     await apply(tower, "#writing-entry-toggle", /@entry arrival/);
-    await write(tower, 1);
+    await write(tower, 1, "document");
     assert.equal(await evaluate('document.getElementById("writing-entry-status").textContent'), "Public");
     assert(await evaluate('!document.querySelector(".flow-issues")'));
     await capture("dialogue-public-entry.png");
@@ -118,10 +117,11 @@ async function verifyDialogueEntryAuthoring(mainPath) {
     await click(".node-route[data-external-flow]");
     await ready(tower);
     await wait('document.getElementById("section-picker").value === "1"', "named destination opened in Flow");
-    await write(tower, 1);
+    await write(tower, 1, "document");
     await review("#writing-entry-toggle", 'document.getElementById("graph-edit-status").textContent.includes("public entry") && document.getElementById("graph-proposal").hidden');
     assert(tower.getText().includes("@entry arrival"));
 
+    await click('[data-graph-tab="write"]');
     await click("#writing-rename-section");
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === tower.uri.toString() &&
       vscode.window.activeTextEditor.selection.active.line === tower.positionAt(tower.getText().indexOf("[arrival]") + 1).line, "linked rename opened on source");

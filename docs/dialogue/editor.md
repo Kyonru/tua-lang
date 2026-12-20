@@ -462,26 +462,33 @@ or compatible external entry, or choose **New section…** and enter a
 label and opening line. **Review choice** proposes the reply and new
 section together, so neither is created before you apply the source edit.
 The line reorder and remove buttons operate on non-final lines. The last line owns the
-section's ending or choices, so it stays in place. Existing character expressions
-and shared speech settings must be resolved in source before changing a speaker
-that uses them.
+section's ending or choices, so it stays in place. Choose compatible expression
+and shared speech settings when changing a speaker that uses them.
 
 The **+ Line**, **+ Choice** and **+ Section** actions stay accessible while
-scrolling. Section operations and **Entry & document** are available under
-**More**. Select **Expand** to give the writer the full panel width.
+scrolling. Section operations are available under **More**. Open **Document**
+from the panel header or **More → Entry & document…** to edit document and
+entry settings. Select **Expand** to give the writer the full panel width.
 
 Open **Character & delivery** in an existing or new line to inspect the
 selected speaker, display color, portrait asset and available expressions.
 Select an expression or choose **Default portrait**. The portrait preview
 loads supported project-local raster assets through the existing portrait
 mapping. The chatter picker offers no preference, silence, a compatible
-shared character profile, or an existing authored custom override.
+shared character profile, or **Custom profile**. Expand **Chatter profile
+parameters** to edit the sample set ID, pitch range, variation, gain, cue
+interval and cadence.
+Use the shared profile whenever several lines should use the same voice.
+
+Enable **Set line timing hints** to author hold and fade durations in seconds.
+Clear the checkbox to remove the timing directive. These are optional hints
+for the game's presentation adapter.
 
 Changing a speaker retains the chosen expression and chatter settings. If
 the new speaker cannot provide either, the line highlights the incompatible
 setting and prevents source review until you select a compatible value.
 Review applies the speaker, text and presentation together, preserving IDs,
-timing, events and other attached metadata.
+unchanged timing, events and other attached metadata.
 
 Open **Recorded voice** to choose or type a logical voice cue, source
 recording locale, fallback policy, and whether recorded speech mixes with
@@ -540,6 +547,36 @@ source conflicts before applying the draft. Section creation opens an inline
 composer. Renaming and removal use the existing source proposals. All applied edits support normal
 editor undo and redo.
 
+### Edit document settings
+
+Open **Document** in the panel header to manage the current script.
+Changes use the same source review and Apply workflow as dialogue lines.
+The document inspector groups the settings into collapsible sections while
+keeping document identity and the selected section's entry visible.
+
+| Setting | Authoring action |
+| --- | --- |
+| Document ID and section entry | Assign or rename the document ID and expose the selected section to other scripts. |
+| Text mode | Enable rich text or return to plain text once existing prose is compatible. |
+| Typed modules | Change or remove context, actions and events imports using extensionless project module names. |
+| Shared casts | Review the module behind an existing alias or browse compatible casts. |
+| Local speakers | Edit display names and remove unused speakers. |
+| Text bindings | Select a checked scalar field and, when needed, a string, number or boolean default. |
+
+The inspector displays the project starter defaults alongside the document's
+authored declarations. **Use project value** fills a module field for review.
+Existing scripts have their own explicit declarations. **Project setup…** opens
+the project-wide settings for future scripts. Document and character font
+inheritance is configured separately through **Fonts…**.
+
+To add a placeholder, expand **Add binding**, enter its name, select a typed
+field, and review the proposal. Use `%{name}` in your dialogue text. A binding
+can be edited or removed from its own disclosure. Default values use text,
+number or boolean controls depending on the selected type. **Reset draft**
+restores the currently authored value. The compiler checks imports,
+dependent speakers, placeholders, field types and defaults before applying
+changes. Repair dependent references before removing declarations they use.
+
 ### Arrange connections
 
 Drag a connection line or its numbered badge to adjust its routing. Click
@@ -597,7 +634,7 @@ or executes a game module.
 ### Connect conversations across files
 
 Open the destination dialogue in Flow, select the desired section and open
-**Entry & document** in Write.
+**Document** in the panel header.
 
 1. Give the dialogue a unique **Document ID** if it has none, then review and
    apply the header edit.

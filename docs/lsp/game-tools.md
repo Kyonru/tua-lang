@@ -202,6 +202,11 @@ whole-script formatting. Flow-label renames update their qualified references in
 renames can update configured catalogs and recognized typed localization calls
 as described above. Range and on-type script formatting remain disabled.
 
+The Flow writer uses compiler-validated proposals for document imports,
+typed placeholder bindings, line timing, chatter and voice metadata. See
+[document settings](../dialogue/editor.md#edit-document-settings) and the
+[visual writing workflow](../dialogue/editor.md#write-dialogue-in-flow).
+
 The [Dialogue Project](../dialogue/editor.md#explore-the-dialogue-project) view maps
 file groups and their routes, supports search and opens shared typed contracts.
 [Playtest Dialogue](../dialogue/editor.md#playtest-the-conversation) runs the

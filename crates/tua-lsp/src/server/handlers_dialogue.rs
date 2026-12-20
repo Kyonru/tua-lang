@@ -334,7 +334,12 @@ impl LspServer {
                     return Err(format!("Dialogue document ID '{id}' already exists"));
                 }
             }
-            if let GraphEdit::ImportCast { module, .. } = &edit {
+            if let GraphEdit::ImportCast { module, alias }
+            | GraphEdit::SetCastModule {
+                module: Some(module),
+                alias,
+            } = &edit
+            {
                 use tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastQuery;
                 let cancellation = tokens
                     .luau
@@ -355,10 +360,20 @@ impl LspServer {
                     .casts
                     .first()
                     .ok_or("Choose a project module with compatible character exports")?;
-                if let Some(alias) = &cast.alias {
-                    return Err(format!("This cast is already imported as {alias}"));
+                if let Some(existing) = &cast.alias {
+                    if matches!(edit, GraphEdit::ImportCast { .. }) || existing != alias {
+                        return Err(format!("This cast is already imported as {existing}"));
+                    }
                 }
             }
+            let checked_header = matches!(
+                &edit,
+                GraphEdit::SetContractModule { .. }
+                    | GraphEdit::SetCastModule { .. }
+                    | GraphEdit::SetBinding { .. }
+                    | GraphEdit::SetLocalSpeaker { .. }
+                    | GraphEdit::DisableRichText
+            );
             let checked_flow = match &edit {
                 GraphEdit::AddControlSection { label, .. } => Some((label.clone(), None)),
                 GraphEdit::EditControlSection { section, .. } => Some((section.clone(), None)),
@@ -437,6 +452,35 @@ impl LspServer {
             let updated =
                 tua_core::dialogue_asset::parse_dialogue_source(&document.path, &proposed.text)
                     .map_err(|_| "Invalid dialogue proposal")?;
+            if checked_header {
+                let cancellation = tokens
+                    .luau
+                    .as_ref()
+                    .ok_or("Could not allocate header validation")?;
+                let diagnostics = self
+                    .analysis
+                    .dialogue_proposal_diagnostics(&document.path, &proposed.text, cancellation)
+                    .map_err(|error| error.to_string())?;
+                let prior = self
+                    .analysis
+                    .luau_analysis(&document.path, &[], cancellation)
+                    .map_err(|error| error.to_string())?;
+                let mut prior = self.analysis.adopted_diagnostics_for_analysis(&prior);
+                for error in diagnostics.into_iter().filter(|error| {
+                    error.file == document.path
+                        && error.severity == tua_core::DiagnosticSeverity::Error
+                }) {
+                    if let Some(index) = prior.iter().position(|previous| {
+                        previous.file == error.file
+                            && previous.severity == error.severity
+                            && previous.message == error.message
+                    }) {
+                        prior.swap_remove(index);
+                    } else {
+                        return Err(error.message);
+                    }
+                }
+            }
             if let Some((label, choice_id)) = checked_flow {
                 let cancellation = tokens
                     .luau
@@ -1235,6 +1279,10 @@ impl LspServer {
                         "contextFields": facts.contracts.context_fields.iter().filter(|field| field.scalar).map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>(),
                         "actions": facts.contracts.actions.iter().map(|(name,action)| json!({"name":name,"fields":action.fields.iter().map(|field| json!({"path":field.path,"type":field.type_label,"optional":field.optional})).collect::<Vec<_>>() })).collect::<Vec<_>>()
                     });
+                    if let Some(workspace) = self.analysis.luau_workspace_for_path(&request.path) {
+                        let defaults = &workspace.config().dialogue;
+                        output["authoringSettings"]["defaults"] = json!({"context":defaults.context,"actions":defaults.actions,"events":defaults.events,"characters":defaults.characters,"characterAlias":defaults.character_alias,"richText":defaults.rich_text});
+                    }
                     output["localization"] = json!(localized);
                     output["projectEntries"] = json!(entries);
                     if let Some(routes) = output["routes"].as_array_mut() {

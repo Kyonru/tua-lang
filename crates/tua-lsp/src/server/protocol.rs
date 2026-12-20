@@ -1426,6 +1426,20 @@ pub(super) fn lsp_dialogue_preview_from_core(
         "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
         "documentIdRange": preview.document.document_id.as_ref().map(|id| lsp_range_for_source(source, id.span)),
         "richText": preview.document.rich_text,
+        "authoringSettings": {
+            "context": preview.document.context.as_ref().map(|import| &import.module.value),
+            "actions": preview.document.actions.as_ref().map(|import| &import.module.value),
+            "events": preview.document.events.as_ref().map(|import| &import.module.value),
+            "bindings": preview.document.bindings.iter().map(|binding| {
+                use tua_core::dialogue_asset::DialogueLiteral;
+                let fallback = binding.fallback.as_ref().map(|value| match value {
+                    DialogueLiteral::String(value) => json!(value),
+                    DialogueLiteral::Number(value) => json!(value.parse::<f64>().ok()),
+                    DialogueLiteral::Boolean(value) => json!(value),
+                });
+                json!({"name":binding.name.value,"path":binding.path.value,"fallback":fallback})
+            }).collect::<Vec<_>>()
+        },
         "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
             "label": section.label.value,
             "entry": section_index == 0 || preview.document.external_entries.iter().any(|entry| entry.value == section.label.value),
@@ -1449,6 +1463,7 @@ pub(super) fn lsp_dialogue_preview_from_core(
                     "expression": line.expression.as_ref().map(|name| &name.value),
                     "speech": line.speech.as_ref().map(tua_core::dialogue_asset::DialogueSpeech::authored_value),
                     "voice": line.voice,
+                    "timing": line.timing.as_ref().map(|timing| json!({"hold":timing.hold.parse::<f64>().ok(),"fade":timing.fade.parse::<f64>().ok()})),
                 },
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({

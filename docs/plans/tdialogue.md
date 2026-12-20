@@ -184,7 +184,7 @@ capture native editor evidence for visible workflows.
 
 ## Visual authoring expansion (A7–A12)
 
-Status: A7–A9 in progress; A10–A12 planned. A1–A6 provide the foundation, including the section map,
+Status: A7 in progress; A8–A9 implemented; A10–A12 planned. A1–A6 provide the foundation, including the section map,
 source-edit proposals, shared project contracts, playtest and localization.
 Flow is now the default opening view for a new preview. The project setting
 and restored Read preference still apply.
@@ -349,13 +349,22 @@ Invalid or incomplete drafts display their issues and remain editable.
   cues on demand, accepts host-defined identifiers, shows and reuses locale
   recording associations from Localization Explorer, and loads bounded local
   audio for explicit audition. Cue and locale metadata remain source-owned.
-- [ ] Edit document identity, external entries, rich mode, shared module
+- [x] Edit document identity, external entries, rich mode, shared module
   imports, typed bindings and other supported header settings. Expose project
   defaults through Dialogue Setup and distinguish inherited values from
-  document overrides.
-- [ ] Set utterance timing, speech mode, voice and expression from the
+  document overrides. The document inspector displays starter defaults
+  independently of explicit script declarations and checks dependent contracts
+  before applying changes. Existing font controls display inherited fonts.
+- [x] Set utterance timing, speech mode, voice and expression from the
   selected line. Reuse existing character and audio definitions;
   see [characters and audio](../dialogue/characters-and-audio.md).
+
+The native authoring replay edits two conversations using a shared cast and
+voice cue, auditions recordings, reuses a locale-specific recording across
+documents and checks custom chatter and timing edits. It also validates
+document mode, typed module errors and binding changes. The core regression
+checks cover metadata preservation and CRLF source, and the LSP tests check
+typed header proposals against project contracts.
 
 Acceptance: author two conversations using an existing cast and audio cues,
 including locale-specific voice associations. Static metadata and actual

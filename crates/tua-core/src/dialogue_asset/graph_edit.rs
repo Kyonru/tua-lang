@@ -28,6 +28,24 @@ pub enum GraphEdit {
         step: ControlStep,
     },
     EnableRichText,
+    DisableRichText,
+    SetContractModule {
+        contract: String,
+        module: Option<String>,
+    },
+    SetCastModule {
+        alias: String,
+        module: Option<String>,
+    },
+    SetBinding {
+        name: String,
+        path: Option<String>,
+        fallback: Option<serde_json::Value>,
+    },
+    SetLocalSpeaker {
+        id: String,
+        name: Option<String>,
+    },
     ImportCast {
         module: String,
         alias: String,
@@ -221,6 +239,80 @@ fn validate_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn quoted_header_value(value: &str) -> String {
+    let mut quoted = String::from("\"");
+    for character in value.chars() {
+        match character {
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            '\\' | '"' | '{' | '}' | '[' | ']' => {
+                quoted.push('\\');
+                quoted.push(character);
+            }
+            _ => quoted.push(character),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn header_patch(
+    source: &str,
+    document: &DialogueSource,
+    existing: Option<usize>,
+    directive: Option<String>,
+    newline: &str,
+) -> Result<Option<Patch>, String> {
+    match (existing, directive) {
+        (Some(line), Some(directive)) => {
+            let range = line_range(source, line)?;
+            let start = range.start + source[range.clone()].len()
+                - source[range.clone()].trim_start().len();
+            let end = range.start + source[range.clone()].trim_end().len();
+            Ok(Some(Patch {
+                range: start..end,
+                text: directive,
+            }))
+        }
+        (Some(line), None) => remove_line(source, line).map(Some),
+        (None, Some(directive)) => {
+            let first = document
+                .sections
+                .first()
+                .ok_or("Dialogue needs a section")?;
+            let at = line_range(source, first.label.span.start.line)?.start;
+            Ok(Some(insert(at, format!("{directive}{newline}"))))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+fn header_module(module: Option<String>, prefix: &str) -> Result<Option<String>, String> {
+    module
+        .map(|module| {
+            if !super::valid_module_name(&module) {
+                return Err("Choose an extensionless project module name".into());
+            }
+            Ok(format!("{prefix} \"{module}\""))
+        })
+        .transpose()
+}
+
+fn text_fields(document: &DialogueSource) -> impl Iterator<Item = &super::DialogueText> {
+    document
+        .sections
+        .iter()
+        .flat_map(|section| &section.lines)
+        .flat_map(|line| {
+            std::iter::once(&line.text).chain(
+                line.choices
+                    .iter()
+                    .flat_map(|choice| std::iter::once(&choice.text).chain(choice.reason.iter())),
+            )
+        })
+}
+
 fn section_end(
     source: &str,
     document: &DialogueSource,
@@ -260,14 +352,34 @@ pub struct LinePresentation {
     pub speech: Option<serde_json::Value>,
     /// Omission preserves the existing cue for older visual editor clients;
     /// an explicit null removes it.
-    #[serde(default, deserialize_with = "present_voice")]
+    #[serde(default, deserialize_with = "present_metadata")]
     pub voice: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present_metadata")]
+    pub timing: Option<serde_json::Value>,
 }
 
-fn present_voice<'de, D: serde::Deserializer<'de>>(
+fn present_metadata<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<serde_json::Value>, D::Error> {
     serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+fn timing_directive(timing: &serde_json::Value) -> Result<String, String> {
+    let duration = |key| {
+        timing
+            .get(key)
+            .and_then(serde_json::Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .ok_or("Hold and fade must be finite nonnegative seconds")
+    };
+    if timing.as_object().is_none_or(|fields| fields.len() != 2) {
+        return Err("Specify both hold and fade durations".into());
+    }
+    Ok(format!(
+        "@timing hold {} fade {}",
+        duration("hold")?,
+        duration("fade")?
+    ))
 }
 
 fn voice_directive(voice: &serde_json::Value) -> Result<String, String> {
@@ -337,6 +449,24 @@ fn write_presentation_patches(
             match (line.voice_span, directive) {
                 (Some(span), Some(directive)) => patches.push(replace(source, span, directive)?),
                 (Some(span), None) => patches.push(remove_line(source, span.start.line)?),
+                (None, Some(directive)) => additions.push(directive),
+                (None, None) => {}
+            }
+        }
+    }
+    if let Some(requested) = &presentation.timing {
+        let timing = (!requested.is_null()).then_some(requested);
+        let old = line
+            .timing
+            .as_ref()
+            .map(|timing| format!("@timing hold {} fade {}", timing.hold, timing.fade));
+        let directive = timing.map(timing_directive).transpose()?;
+        if old != directive {
+            match (&line.timing, directive) {
+                (Some(timing), Some(directive)) => {
+                    patches.push(replace(source, timing.span, directive)?)
+                }
+                (Some(timing), None) => patches.push(remove_line(source, timing.span.start.line)?),
                 (None, Some(directive)) => additions.push(directive),
                 (None, None) => {}
             }
@@ -801,6 +931,7 @@ pub fn propose(
         "\n"
     };
     let mut patches = Vec::new();
+    let disabling_rich = matches!(edit, GraphEdit::DisableRichText);
     match edit {
         GraphEdit::AddSection { label, text } => {
             validate_label(document, &label)?;
@@ -860,6 +991,110 @@ pub fn propose(
                 patches.push(insert(at, format!("@text rich{newline}")));
             }
         }
+        GraphEdit::DisableRichText => {
+            if document.rich_text {
+                let header = source
+                    .lines()
+                    .position(|line| line.trim() == "@text rich")
+                    .ok_or("Missing rich-text header")?
+                    + 1;
+                patches.push(remove_line(source, header)?);
+            }
+        }
+        GraphEdit::SetContractModule { contract, module } => {
+            let existing = match contract.as_str() {
+                "context" => &document.context,
+                "actions" => &document.actions,
+                "events" => &document.events,
+                _ => return Err("Choose context, actions or events".into()),
+            };
+            let directive = header_module(module, &format!("@{contract}"))?;
+            patches.extend(header_patch(
+                source,
+                document,
+                existing
+                    .as_ref()
+                    .map(|import| import.module.span.start.line),
+                directive,
+                newline,
+            )?);
+        }
+        GraphEdit::SetCastModule { alias, module } => {
+            let existing = document
+                .imports
+                .iter()
+                .find(|import| import.alias.value == alias)
+                .ok_or("Cast alias no longer exists")?;
+            let directive = header_module(module, &format!("@characters {alias}"))?;
+            patches.extend(header_patch(
+                source,
+                document,
+                Some(existing.module.span.start.line),
+                directive,
+                newline,
+            )?);
+        }
+        GraphEdit::SetBinding {
+            name,
+            path,
+            fallback,
+        } => {
+            if !super::identifier(&name) || name.contains(['.', '-']) {
+                return Err("Use a simple binding identifier".into());
+            }
+            let existing = document
+                .bindings
+                .iter()
+                .find(|binding| binding.name.value == name);
+            let directive = path
+                .map(|path| {
+                    if !super::identifier(&path) || path.contains('-') {
+                        return Err("Choose a typed context or locals field".into());
+                    }
+                    let mut directive = format!("@bind {name} {path}");
+                    if let Some(fallback) = fallback {
+                        let literal = match fallback {
+                            serde_json::Value::String(value) => quoted_header_value(&value),
+                            serde_json::Value::Number(_) | serde_json::Value::Bool(_) => {
+                                fallback.to_string()
+                            }
+                            _ => {
+                                return Err("Use a string, finite number or boolean default".into())
+                            }
+                        };
+                        directive.push_str(&format!(" default {literal}"));
+                    }
+                    Ok::<_, String>(directive)
+                })
+                .transpose()?;
+            patches.extend(header_patch(
+                source,
+                document,
+                existing.map(|binding| binding.name.span.start.line),
+                directive,
+                newline,
+            )?);
+        }
+        GraphEdit::SetLocalSpeaker { id, name } => {
+            let existing = document
+                .speakers
+                .iter()
+                .find(|speaker| speaker.id.value == id)
+                .ok_or("Local speaker no longer exists")?;
+            let directive = name
+                .map(|name| {
+                    validate_text(&name)?;
+                    Ok::<_, String>(format!("@character {id} {}", quoted_header_value(&name)))
+                })
+                .transpose()?;
+            patches.extend(header_patch(
+                source,
+                document,
+                Some(existing.span.start.line),
+                directive,
+                newline,
+            )?);
+        }
         GraphEdit::ImportCast { module, alias } => {
             if !super::valid_module_name(&module)
                 || !super::identifier(&alias)
@@ -885,19 +1120,13 @@ pub fn propose(
                 return Err("Use a valid speaker identifier".into());
             }
             validate_text(&name)?;
-            let mut quoted = String::new();
-            for character in name.chars() {
-                if matches!(character, '\\' | '"' | '{' | '}' | '[' | ']') {
-                    quoted.push('\\');
-                }
-                quoted.push(character);
-            }
+            let quoted = quoted_header_value(&name);
             let first = document
                 .sections
                 .first()
                 .ok_or("Dialogue needs a section")?;
             let at = line_range(source, first.label.span.start.line)?.start;
-            patches.push(insert(at, format!("@character {id} \"{quoted}\"{newline}")));
+            patches.push(insert(at, format!("@character {id} {quoted}{newline}")));
         }
         GraphEdit::SetDocumentId { id } => {
             if document.document_id.is_some() {
@@ -1068,6 +1297,10 @@ pub fn propose(
                 }
                 if let Some(voice) = presentation.voice.filter(|value| !value.is_null()) {
                     authored.push_str(&voice_directive(&voice)?);
+                    authored.push_str(newline);
+                }
+                if let Some(timing) = presentation.timing.filter(|value| !value.is_null()) {
+                    authored.push_str(&timing_directive(&timing)?);
                     authored.push_str(newline);
                 }
             }
@@ -1471,12 +1704,19 @@ pub fn propose(
         }
     }
     let proposed = apply_patches(path, source, patches)?;
-    parse_dialogue_source(path, &proposed.text).map_err(|errors| {
+    let updated = parse_dialogue_source(path, &proposed.text).map_err(|errors| {
         errors
             .first()
             .map(|error| error.message.clone())
             .unwrap_or_else(|| "Proposed dialogue is invalid".into())
     })?;
+    if disabling_rich
+        && !text_fields(document)
+            .map(|field| &field.value)
+            .eq(text_fields(&updated).map(|field| &field.value))
+    {
+        return Err("Normalize rich text and percent escapes before disabling rich mode".into());
+    }
     Ok(proposed)
 }
 
@@ -1517,6 +1757,7 @@ mod tests {
                     expression: Some("worried".into()),
                     speech: Some(serde_json::json!("off")),
                     voice: None,
+                    timing: None,
                 }),
             },
         );
@@ -1554,6 +1795,7 @@ mod tests {
                     expression: Some("happy".into()),
                     speech: Some(serde_json::json!("character")),
                     voice: None,
+                    timing: None,
                 }),
             },
         );
@@ -1561,6 +1803,101 @@ mod tests {
             "Cast.Guide: Another line.\r\n@expression happy\r\n@speech character\r\n// @id last"
         ));
         assert!(added.ends_with(": Bye. (end)"));
+    }
+
+    #[test]
+    fn header_edits_preserve_comments_and_validate_literal_values() {
+        let source = "@dialogue 1\r\n@context \"story\"\r\n// binding note\r\n@bind name context.name default \"Guest\"\r\n@character Guide \"Guide\"\r\n[start]\r\n// @id hello\r\nGuide: Hello, %{name}. (end)";
+        let updated = edit(
+            source,
+            GraphEdit::SetBinding {
+                name: "name".into(),
+                path: Some("context.nickname".into()),
+                fallback: Some(serde_json::json!("A \"friend\" [guest]")),
+            },
+        );
+        assert!(updated.contains("// binding note\r\n@bind name context.nickname default \"A \\\"friend\\\" \\[guest\\]\"\r\n"));
+        let updated = edit(
+            &updated,
+            GraphEdit::SetLocalSpeaker {
+                id: "Guide".into(),
+                name: Some("Harbor guide".into()),
+            },
+        );
+        let updated = edit(
+            &updated,
+            GraphEdit::SetContractModule {
+                contract: "context".into(),
+                module: Some("story.new".into()),
+            },
+        );
+        assert!(updated.contains("@context \"story.new\"\r\n"));
+        assert!(updated.contains("@character Guide \"Harbor guide\"\r\n"));
+        assert!(updated.ends_with("Guide: Hello, %{name}. (end)"));
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &updated,
+            GraphEdit::SetBinding {
+                name: "name".into(),
+                path: Some("context.name\n@document bad".into()),
+                fallback: None
+            },
+            &BTreeSet::new()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn timing_edits_add_replace_and_clear_without_touching_events() {
+        let source =
+            "@dialogue 1\r\n[start]\r\n// @id hello\r\n: Hello. (end)\r\n@event shown 0 pulse";
+        let operation = |timing| GraphEdit::WriteLine {
+            section: "start".into(),
+            id: "hello".into(),
+            speaker: None,
+            text: "Hello.".into(),
+            presentation: Some(LinePresentation {
+                timing,
+                ..Default::default()
+            }),
+        };
+        let added = edit(
+            source,
+            operation(Some(serde_json::json!({"hold":2.5,"fade":0.25}))),
+        );
+        assert!(added.contains("@timing hold 2.5 fade 0.25\r\n@event"));
+        assert_eq!(edit(&added, operation(None)), added);
+        let updated = edit(
+            &added,
+            operation(Some(serde_json::json!({"hold":0,"fade":1}))),
+        );
+        assert!(updated.contains("@timing hold 0 fade 1\r\n@event"));
+        assert_eq!(
+            edit(&updated, operation(Some(serde_json::Value::Null))),
+            source
+        );
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            source,
+            operation(Some(serde_json::json!({"hold":-1,"fade":0}))),
+            &BTreeSet::new()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rich_mode_can_be_disabled_if_text_keeps_its_meaning() {
+        let plain = "@dialogue 1\n[start]\n// @id hi\n: Hello (end)";
+        let rich = edit(plain, GraphEdit::EnableRichText);
+        assert_eq!(edit(&rich, GraphEdit::DisableRichText), plain);
+        let marked = rich.replace("Hello", "[em]Hello[/em]");
+        assert!(propose(
+            Path::new("scene.tdialogue"),
+            &marked,
+            GraphEdit::DisableRichText,
+            &BTreeSet::new()
+        )
+        .is_err());
     }
 
     #[test]
@@ -1575,6 +1912,7 @@ mod tests {
                 expression: None,
                 speech: None,
                 voice,
+                timing: None,
             }),
         };
         assert_eq!(edit(source, operation(None)), source);
@@ -1610,6 +1948,7 @@ mod tests {
                     expression: Some("happy".into()),
                     speech: None,
                     voice: None,
+                    timing: None,
                 }),
             },
             &BTreeSet::new(),

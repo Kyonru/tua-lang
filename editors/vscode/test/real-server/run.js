@@ -164,6 +164,12 @@ function createProject(workspacePath) {
     if (process.env.TUA_REAL_SERVER_SUITE === "dialogue-voice-authoring") {
       fs.writeFileSync(configPath, fs.readFileSync(configPath, "utf8").replace('target = "lua51"', 'target = "love11-luajit"'));
       fs.writeFileSync(path.join(sourcePath, "voice-cues.tua"), 'return audioSystem({ cues = { typed_greeting = { source = love.audio.newSource("guide.wav", "static") } } })\n');
+      const scene = path.join(sourcePath, "scene.tdialogue");
+      fs.writeFileSync(scene, fs.readFileSync(scene, "utf8").replace('@character Guide "Guide"', '@characters Cast "voice_cast"').replace(/^Guide:/m, 'Cast.Guide:'));
+      fs.writeFileSync(path.join(sourcePath, "voice_cast.tua"), 'return { Guide = { name = "Guide", speech = Dialogue.speechProfile({ sampleSet = "guide.chatter", pitchMin = 0.9, pitchMax = 1.1, variation = 0, gain = 0.8, minCueInterval = 0.05, cadence = "character" }) } }\n');
+      fs.writeFileSync(path.join(sourcePath, "story_alias.tua"), 'return require("story")\n');
+      fs.writeFileSync(path.join(sourcePath, "arrival.tdialogue"), '@dialogue 1\n@characters Cast "voice_cast"\n[start]\n// @id arrival.hello\nCast.Guide: Welcome aboard. (end)\n');
+      fs.appendFileSync(configPath, '\n[dialogue]\ncharacters = "voice_cast"\ncontext = "story"\n');
     }
     return { mainPath };
   }

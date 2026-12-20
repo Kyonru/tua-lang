@@ -365,6 +365,10 @@ mappings and locale recording associations. It does not evaluate game audio
 code. See [Write dialogue in Flow](editor.md#write-dialogue-in-flow) for the
 recording workflow.
 
+**Character & delivery** also offers a custom chatter profile and optional hold
+and fade timing hints. The profile exposes the same bounded fields described
+above. See [utterance metadata](syntax/metadata.md) for timing semantics.
+
 ### Adapter responsibilities
 
 Profiles are descriptors in this slice: they do not automatically configure

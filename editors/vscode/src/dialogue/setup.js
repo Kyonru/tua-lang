@@ -417,10 +417,10 @@ function registerDialogueSetup({ getClient, getServerCommand }) {
     }
   }
 
-  const command = vscode.commands.registerCommand(COMMANDS.setupDialogue, async () => {
+  const command = vscode.commands.registerCommand(COMMANDS.setupDialogue, async requestedUri => {
     if (panel) { panel.reveal(); return; }
     const folders = vscode.workspace.workspaceFolders || [];
-    const active = vscode.window.activeTextEditor?.document.uri;
+    const active = requestedUri instanceof vscode.Uri ? requestedUri : vscode.window.activeTextEditor?.document.uri;
     let uri = active && vscode.workspace.getWorkspaceFolder(active) ? active : undefined;
     if (!uri && folders.length) {
       const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();

@@ -576,6 +576,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         if (message.command === "dialogueVoiceAudition") return voiceRecordingAction(message);
         if (message.command === "dialogueVoiceReuse") return voiceRecordingAction(message, true);
         if (message.command === "dialogueVoiceLocalization") return vscode.commands.executeCommand(COMMANDS.showLocalizationExplorer, document.uri);
+        if (message.command === "dialogueOpenSetup") return vscode.commands.executeCommand(COMMANDS.setupDialogue, document.uri);
         if (message.command === "dialogueGraphApply") return applyGraphEdit(message.proposal);
         if (message.command === "dialogueColorApply") return applyCharacterColor(message.speaker, message.color);
         if (message.command === "mockDraft" || message.command === "applyMock") {

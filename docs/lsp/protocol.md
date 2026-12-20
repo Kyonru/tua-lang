@@ -265,6 +265,20 @@ header. Existing identities are renamed through standard LSP Rename.
 `setEntry` takes `section` and a boolean `public` to add or remove an explicit
 entry declaration. The first section remains public. Proposals preserve
 pre-existing unresolved routes while rejecting newly broken destinations.
+Document header operations also accept the following fields:
+
+| `kind` | Fields |
+| --- | --- |
+| `enableRichText`, `disableRichText` | No additional fields. Existing text must remain compatible with the selected mode. |
+| `setContractModule` | `contract` (`context`, `actions`, or `events`), `module` (extensionless module name or null to remove) |
+| `setCastModule` | Existing `alias`, `module` (module name or null) |
+| `setLocalSpeaker` | Existing `id`, `name` (display name or null) |
+| `setBinding` | `name`, `path` (scalar context/locals path or null to remove), optional `fallback` (scalar JSON value or null) |
+
+Header proposals check the affected dialogue against the typed project
+contracts and reject newly introduced errors. `authoringSettings` returns
+authored module names and bindings, together with `defaults` from the project
+starter configuration. An absent module means the file has no such import.
 The preview exposes `documentIdRange`, section `entry`, `linked` and
 `unreachable` facts, and `flowIssues` containing conservative reachability
 diagnostics. Qualified routes include the resolved external URI, label and
@@ -303,8 +317,10 @@ project identities. The editor rechecks the proposal before applying it.
 `expression` (name or null for the default portrait) and `speech` (null,
 `"character"`, `"off"`, or a bounded authored profile object). An optional
 `voice` field accepts the validated voice JSON record (cue, sourceLocale,
-fallback, optional mixSpeech), or null to clear it. Omitting voice preserves
-any existing recording directive for compatibility. The compiler
+fallback, optional mixSpeech), or null to clear it. The optional `timing` field
+accepts finite nonnegative `hold` and `fade` durations in seconds, or null to
+remove the timing directive. Omitting either field preserves the existing
+directive for compatibility. The compiler
 validates expression and shared-profile availability against the selected
 speaker; absent presentation preserves the legacy editing behavior. Each
 preview line includes its authored `presentation`. Use a complete presentation
