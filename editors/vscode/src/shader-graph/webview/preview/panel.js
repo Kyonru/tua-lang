@@ -8,6 +8,7 @@ const { make } = require("../inspector");
 const { SPRITES, LABELS } = require("./sprites");
 const { resolveInputs, zero, luaCalls, uniqueName, toHex, fromHex } = require("./test-sets");
 const { createImages, imageStatus } = require("./images");
+const { sampleFor, sampleImage } = require("./sample-images");
 const { PREVIEW, userMacros } = require("./defines");
 const { placement, quadFrom } = require("./love-state");
 const { pitfalls } = require("./controller");
@@ -143,14 +144,19 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
     for (const field of quadFields) field.value = "";
     applyQuad();
   }
+  // The picker's choice for a sample image. Project paths have an extension.
+  const SAMPLE = "sample:";
+
   // Fill a picker with project images, keeping `current` selected.
-  async function fillPicker(picker, current, empty) {
+  // `sample` adds a built-in image above the empty choice.
+  async function fillPicker(picker, current, empty, sample) {
     const choices = await images.list();
     picker.replaceChildren();
+    if (sample) picker.add(new Option("Sample " + sample.name, SAMPLE));
     if (empty) picker.add(new Option(empty, ""));
     else if (!current) picker.add(new Option("Choose an image…", ""));
     for (const choice of choices) picker.add(new Option(choice, choice));
-    if (current && !choices.includes(current)) picker.add(new Option(current + " (missing)", current));
+    if (current && current !== SAMPLE && !choices.includes(current)) picker.add(new Option(current + " (missing)", current));
     picker.value = current || "";
   }
 
@@ -344,14 +350,18 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       inputs: Object.fromEntries(resolved.map(input => [input.name, input.value])),
       motions: Object.fromEntries(resolved.filter(input => input.motion).map(input => [input.name, input.motion])),
       screenInputs: Object.fromEntries(resolved.filter(input => input.screen).map(input => [input.name, input.screen])),
-      images: Object.fromEntries(chosen.map(input => [input.name, images.get(input.path)?.bitmap])),
+      images: Object.fromEntries(chosen.map(input => [input.name, input.sample ? sampleImage(document, input.name) : images.get(input.path)?.bitmap])),
     });
     return resolved;
   }
 
-  // Image inputs and the project image the active set chose for each.
+  // Image inputs and the project image the active set chose for each. An empty
+  // path is white, and no choice is a sample when the name suggests one.
   function imageList() {
-    return imageInputs.map(input => ({ ...input, path: activeSet().values[input.name]?.image || "" }));
+    return imageInputs.map(input => {
+      const path = activeSet().values[input.name]?.image;
+      return { ...input, path: path || "", sample: path === undefined ? sampleFor(input.name) : undefined };
+    });
   }
 
   // Literal shader:send values only change with game code, so ask again
@@ -406,6 +416,7 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       remove,
       button("Reset to zero", () => {
         for (const input of inputList) activeSet().values[input.name] = zero(input.type);
+        for (const input of imageInputs) activeSet().values[input.name] = { image: "" };
         save();
         renderInputs();
       }, "Reset every value to zero, as LÖVE reads them before the game sends any"),
@@ -592,15 +603,20 @@ function createPreviewPanel({ document, body, tab, previews, jump, send, lineOf 
       const picker = make("select");
       picker.setAttribute("aria-label", input.name + " image");
       picker.dataset.image = input.name;
-      const note = make("small", imageStatus(input.path, images.get(input.path)), "preview-origin");
+      const note = make("small", undefined, "preview-origin");
+      const describe = () => {
+        const { path, sample } = imageList().find(item => item.name === input.name);
+        note.textContent = imageStatus(path, images.get(path), sample);
+      };
+      describe();
       picker.onchange = () => {
-        if (picker.value) activeSet().values[input.name] = { image: picker.value };
-        else delete activeSet().values[input.name];
-        note.textContent = imageStatus(picker.value, images.get(picker.value));
+        if (picker.value === SAMPLE) delete activeSet().values[input.name];
+        else activeSet().values[input.name] = { image: picker.value };
+        describe();
         apply();
         save();
       };
-      fillPicker(picker, input.path, "White (LÖVE default)");
+      fillPicker(picker, input.sample ? SAMPLE : input.path, "White (LÖVE default)", sampleFor(input.name));
       const line = row(input.name + " · Image", picker);
       line.append(note);
       inputs.append(line);

@@ -25,9 +25,10 @@ Use the palette to find typed operations and **Presets** to start with a complet
 
 *Browse and inspect a preset before inserting a draft or replacing the document. Click to see the full-size dialog.*
 
-Choose **Presets** to browse 36 LÖVE templates. Search by name, category,
+Choose **Presets** to browse 44 LÖVE templates. Search by name, category,
 or control. Try **Wave**, **Outline**, **Hit Flash**, **Water Shimmer**,
-**Voronoi Energy**, or the five **SDF** shapes. Inspect the GLSL before
+**Voronoi Energy**, **CRT Screen**, **Normal Map Light**, or the five **SDF**
+shapes. Inspect the GLSL before
 applying it. Opening the picker and changing the selection leave the file
 untouched. Editing the shader in another view closes the preview.
 
@@ -84,6 +85,41 @@ shader. Update time before drawing.
 shader:send("noiseTexture", noiseImage)
 shader:send("time", love.timer.getTime())
 ```
+
+### Light, blur and screen effects
+
+| Preset | What it does | Good to know |
+| --- | --- | --- |
+| **Blur** | Softens in both directions | Radius is in screen pixels. It looks best up to about 8. |
+| **Directional Blur** | Blurs along Direction | For a wide blur, draw across to a Canvas, then draw that Canvas down. |
+| **CRT Screen** | Curve, scanlines and soft edges | Use it on a Canvas that fills the screen. Lines fade out when they are too thin to draw. |
+| **Light Rays** | Streaks from the bright parts | Origin is the point the light comes from. Raise Threshold to use only the brightest parts. |
+| **Four Colors** | Four colors by brightness | Change the four colors for your own handheld look. |
+| **Normal Map Light** | Lights the sprite from Light Position | Needs a normal map. |
+| **Image Distort** | Moves pixels by a second image | Needs a distortion map. |
+| **Image Palette** | Picks colors by brightness | Needs a palette image, dark on the left. |
+
+A preset cannot draw outside the sprite. Leave clear space around it for
+**Blur** and **Light Rays**, or use them on a Canvas.
+
+The last three need a second image. Send it once after loading the shader:
+
+```lua
+shader:send("normalTexture", love.graphics.newImage("player_normal.png"))
+shader:send("distortTexture", shockwaveCanvas)
+shader:send("paletteTexture", love.graphics.newImage("palettes.png"))
+```
+
+- **Normal map**: green points up. If your map has green pointing down, set the
+  second number of **Bump** to `-1.0`.
+- **Distortion map**: red moves left and right, green moves up and down. Half
+  red and half green means no movement, and alpha sets how strong it is. You can
+  draw shockwaves to a Canvas and send that.
+- **Palette**: each row of the image is one palette. **Row** goes from 0 at the
+  top to 1 at the bottom. Use nearest filtering to keep hard color steps.
+
+Previews show a sample image until you choose one. See
+[Test runtime inputs](workspace.md#test-runtime-inputs).
 
 ## Built-in operations and extern inputs
 

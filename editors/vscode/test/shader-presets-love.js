@@ -39,12 +39,13 @@ async function run() {
       .split(/\r?\n/).filter(row => /^P\d+,M7,/.test(row));
     const ids = [];
     let publicSpecs = 0;
+    let added = 0;
     for (const { op, source, symbol, helper } of templates) {
       const id = op.id.slice(7);
       ids.push(id);
       const row = inventory.find(row => row.split(",")[5] === op.title);
-      assert(row, id);
-      const spec = row.match(/Public controls (.*?) \| Graph/);
+      // Presets past P36 have no reference row. Their images are still checked.
+      const spec = row?.match(/Public controls (.*?) \| Graph/);
       if (spec) {
         publicSpecs++;
         for (const field of spec[1].split(/, (?=[A-Z])/)) {
@@ -56,7 +57,8 @@ async function run() {
           if (type !== "image") assert.deepEqual(port.default.split(" ").map(Number), values.map(Number), field);
         }
       }
-      assert.equal(source.includes("extern number time;"), /,Both animated,|,Feather animated only,/.test(row), id);
+      if (row) assert.equal(source.includes("extern number time;"), /,Both animated,|,Feather animated only,/.test(row), id);
+      else added++;
       const graph = await open("fixture.glsl", fixture);
       const full = await graph.edit({ action: "replacePreset", preset: op.id });
       assert.equal(full.oldText, fixture);
@@ -77,8 +79,10 @@ async function run() {
       }
     }
     assert.equal(publicSpecs, 9);
-    assert.equal(new Set(ids).size, 36);
-    assert.equal(inventory.length, ids.length);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(inventory.length, 36);
+    assert.equal(ids.length, 36 + added, "every inventory preset exists");
+    assert.equal(added, 8);
     const reflection = fs.readFileSync(path.resolve(__dirname, "../../../examples/features/src/assets/preset-layers.glsl"), "utf8");
     const graph = await open("reflection.glsl", reflection);
     const wave = templates.find(t => t.op.id === "sample:wave");

@@ -169,6 +169,8 @@ results.
 - Finish the open check of the
   [Shader Graph preview plan](docs/plans/shader-graph-preview.md#m14h--qualify):
   a real GPU hang, on a spare machine.
+- Follow the [Shader Graph recipes plan](docs/plans/shader-graph-recipes.md) to
+  support sprite sheets, hint when a shader ignores `setColor`, and add bloom.
 
 ### Connect Terminal Agents To Live Editor Debugging
 

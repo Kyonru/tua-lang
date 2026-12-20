@@ -64,8 +64,9 @@ function createImages(send, onChange) {
   return { list, get, receive, forget };
 }
 
-// A one-line explanation for an image entry, or nothing when it is ready.
-function imageStatus(path, entry) {
+// A one-line explanation of what an Image input draws.
+function imageStatus(path, entry, sample) {
+  if (!path && sample) return "Sample " + sample.name + " · LÖVE draws white until sent";
   if (!path) return "White · LÖVE's default for an unsent image";
   if (!entry || entry.loading) return "Loading " + path + "…";
   if (entry.missing) return "Missing: " + path + " · using white";

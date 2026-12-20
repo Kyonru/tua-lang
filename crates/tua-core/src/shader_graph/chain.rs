@@ -655,13 +655,15 @@ impl Planner<'_> {
                 }
             } else {
                 match input.default {
-                    "time" | "noiseTexture" if op.id.starts_with("sample:") => templates::bind(
-                        self.source,
-                        self.graph,
-                        self.owner.unwrap(),
-                        input,
-                        &mut self.definitions,
-                    )?,
+                    _ if op.id.starts_with("sample:") && templates::binds(input) => {
+                        templates::bind(
+                            self.source,
+                            self.graph,
+                            self.owner.unwrap(),
+                            input,
+                            &mut self.definitions,
+                        )?
+                    }
                     "sprite" | "position" => inputs[1].clone(),
                     "matrix" => inputs[0].clone(),
                     "black" => "vec4(0.0, 0.0, 0.0, 1.0)".into(),

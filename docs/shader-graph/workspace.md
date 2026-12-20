@@ -258,7 +258,12 @@ shows which one it used:
 
 LÖVE reads 0 for an input until your game sends it, so a sample can look
 different from the running game. Choose **Reset to zero** to see what LÖVE
-draws before any `shader:send`. An unsent Image is white, as in LÖVE.
+draws before any `shader:send`.
+
+An unsent Image is white in LÖVE. When the name suggests a normal map, a
+distortion map, a palette or noise, the preview draws a sample image instead.
+Choose a project image to replace it, or **White** to see what LÖVE draws.
+
 Every `vec3` and `vec4` input has a color swatch beside its numbers. Alpha
 stays a number.
 

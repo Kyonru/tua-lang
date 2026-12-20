@@ -471,13 +471,21 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
           return shown.version === String(doc.version) && ["ready", "unavailable"].includes(shown.state);
         }, name + " inputs", 20000).catch(() => undefined);
         const values = await shownInputs();
+        // Image inputs draw a project image here, so both sides read one file.
+        const textures = await run('return [...document.querySelectorAll("#preview-body select[data-image]")].map(item => item.dataset.image)');
+        for (const texture of textures) {
+          await waitFor(() => run(`return [...(document.querySelector('[aria-label="${texture} image"]')?.options || [])].some(o => o.value === "player.png")`),
+            "project images listed for " + texture);
+          await choose(texture + " image", "player.png");
+        }
+        const images = Object.fromEntries(textures.map(texture => [texture, player]));
         let want;
         try {
-          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values });
+          want = lovePixels(love, text, width, grid, true, blend, { sprite: player, values, images });
           const white = !varies(want);
           if (white) {
             onWhite.push(name);
-            want = lovePixels(love, text, width, grid, true, blend, { values });
+            want = lovePixels(love, text, width, grid, true, blend, { values, images });
             // Subtracting from a cleared Canvas leaves nothing, in LÖVE too.
             if (!varies(want) && blend !== "subtract") flat.push(name);
           }
@@ -537,8 +545,36 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
         client.child?.kill();
         fs.rmSync(root, { recursive: true, force: true });
       }
-      assert.equal(templates.length, 36, "the preset catalog");
+      assert.equal(templates.length, 44, "the preset catalog");
       for (const template of templates) await compare("preset " + template.op.id.slice(7), template.source);
+      // Without a choice, an image input draws a sample that fits its name.
+      const picked = async (title, name, sample) => {
+        await replace(doc, doc.getText(), templates.find(t => t.op.title === title).source);
+        const input = name + " image";
+        await waitFor(() => has(`[aria-label="${input}"]`), input);
+        const shown = () => run(`const item = document.querySelector('[aria-label="${input}"]');
+          return [item.selectedOptions[0]?.text, item.closest(".preview-row").querySelector(".preview-origin").textContent]`);
+        await waitFor(() => run(`return document.querySelector('[aria-label="${input}"]').options.length > 2`), "choices for " + input);
+        await choose(input, "sample:");
+        assert.deepEqual(await shown(), ["Sample " + sample, "Sample " + sample + " · LÖVE draws white until sent"]);
+        await waitFor(async () => (await status()).version === String(doc.version) && (await status()).state === "ready", title + " with a sample");
+        const before = (await panelPixels(grid)).values;
+        assert(varies(before), title + " shows something");
+        await screenshot("preset-" + name);
+        await choose(input, "");
+        await waitFor(async () => String((await panelPixels(grid)).values) !== String(before), title + " with white");
+        assert.deepEqual(await shown(), ["White (LÖVE default)", "White · LÖVE's default for an unsent image"]);
+      };
+      await choose("Sprite", "sample");
+      await picked("Normal Map Light", "normalTexture", "normal map");
+      await picked("Image Distort", "distortTexture", "distortion map");
+      await picked("Image Palette", "paletteTexture", "palette");
+      for (const title of ["Blur", "CRT Screen", "Four Colors", "Light Rays"]) {
+        await replace(doc, doc.getText(), templates.find(t => t.op.title === title).source);
+        await waitFor(async () => (await status()).version === String(doc.version) && (await status()).state === "ready", title);
+        await screenshot("preset-" + title.toLowerCase().replaceAll(" ", "-"));
+      }
+      console.log("SHADER_PREVIEW_SAMPLES passed sample images, white and eight new presets");
       // The advice for a cross-stage precision refusal must produce a shader
       // that links and matches stock LÖVE.
       const precision = refused.find(item => item.includes("used in both stages with different precision"));
@@ -554,6 +590,7 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await choose("Sprite", "square");
       await replace(doc, doc.getText(), SOURCE);
       await doc.save();
+      await waitFor(() => has('[aria-label="New test set"]'), "test sets of the restored shader");
       await click('[aria-label="New test set"]');
       assert.deepEqual(mismatched, [], "previews that differ from stock LÖVE");
       assert.deepEqual(flat, [], "comparisons of a single color, which prove nothing");

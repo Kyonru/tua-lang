@@ -47,6 +47,12 @@ fn default_arg(p: &Port) -> String {
     }
 }
 
+/// Whether a preset input reads an extern the game sends: the clock, or an
+/// image other than the sprite.
+pub(super) fn binds(p: &Port) -> bool {
+    p.default == "time" || (p.ty == "Image" && p.default != "sprite")
+}
+
 pub(super) fn bind(
     source: &str,
     graph: &ShaderGraph,
@@ -86,7 +92,7 @@ pub(super) fn bind(
         }
         return Ok(name.into());
     }
-    Err("The preset needs an unshadowed time (float) or noiseTexture (Image) above this function.")
+    Err("The preset needs its time (float) or Image extern above this function, with no other use of the name.")
 }
 
 impl Template {
@@ -204,7 +210,7 @@ fn template(
     };
     let mut defs = Definitions::default();
     for p in &item.op.inputs {
-        if matches!(p.default, "time" | "noiseTexture") {
+        if binds(p) {
             bind("", &graph, 0, p, &mut defs).unwrap();
         }
     }
@@ -298,7 +304,7 @@ pub(super) fn edit(
         _ => return Err("Choose a matching shader stage."),
     };
     for p in &item.op.inputs {
-        if matches!(p.default, "time" | "noiseTexture") {
+        if binds(p) {
             bind(source, &graph, owner, p, &mut defs)?;
         }
     }
@@ -477,6 +483,92 @@ return tuaHitFlash(Texel(tex, uv), lineColor, mask);"#),
             r#"vec2 q = tuaWaterNoiseUV(uv, clockTime, noiseWidth, spriteWidth, speed);
 vec4 noiseColor = Texel(noiseMap, q);
 return Texel(tex, tuaWaterDisplaceV2(uv, noiseColor, strength));"#),
+        template("sample:blur", "Blur", "Effect", "Soften in both directions. Radius is in screen pixels.",
+            "tex:Image,uv:vec2=uv,radius:float=4.0",
+            r#"vec2 stride = fwidth(uv) * max(radius, 0.0) * 0.5;
+vec4 sum = vec4(0.0);
+float total = 0.0;
+for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+        vec2 offset = vec2(float(x), float(y));
+        float weight = exp(-0.5 * dot(offset, offset));
+        vec4 color = Texel(tex, uv + offset * stride);
+        sum += vec4(color.rgb * color.a, color.a) * weight;
+        total += weight;
+    }
+}
+return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / total);"#),
+        template("sample:directional-blur", "Directional Blur", "Effect", "Blur along one direction. Draw once across and once down for a wide blur.",
+            "tex:Image,uv:vec2=uv,direction:vec2=1.0 0.0,radius:float=8.0",
+            r#"vec2 axis = direction / max(length(direction), 0.0001);
+vec2 stride = fwidth(uv) * axis * max(radius, 0.0) * 0.25;
+vec4 sum = vec4(0.0);
+float total = 0.0;
+for (int i = -4; i <= 4; i++) {
+    float offset = float(i);
+    float weight = exp(-0.125 * offset * offset);
+    vec4 color = Texel(tex, uv + offset * stride);
+    sum += vec4(color.rgb * color.a, color.a) * weight;
+    total += weight;
+}
+return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / total);"#),
+        template("sample:crt-screen", "CRT Screen", "Effect", "Curve a picture and draw scanlines, like an old television. Best on a full-screen Canvas.",
+            "tex:Image,uv:vec2=uv,curvature:float=0.12,lines:float=80.0,lineStrength:float=0.35,edgeSoftness:float=0.03",
+            r#"vec2 p = uv * 2.0 - 1.0;
+p += p * p.yx * p.yx * curvature;
+vec2 curved = p * 0.5 + 0.5;
+vec2 inside = smoothstep(vec2(0.0), vec2(max(edgeSoftness, 0.0001)), 1.0 - abs(p));
+float visible = 1.0 - smoothstep(0.35, 0.5, fwidth(uv.y) * lines);
+float gap = 0.5 + 0.5 * cos(fract(curved.y * lines) * 6.2831853);
+vec4 color = Texel(tex, curved);
+return vec4(color.rgb * (1.0 - lineStrength * gap * visible), color.a * inside.x * inside.y);"#),
+        template("sample:normal-map-light", "Normal Map Light", "Effect", "Light a sprite with a normal map. Send normalTexture from LÖVE. Set the second Bump value to -1 for maps with green pointing down.",
+            "tex:Image,uv:vec2=uv,normalMap:Image=normalTexture,lightPosition:vec2=0.3 0.25,lightHeight:float=0.3,lightRadius:float=0.9,lightColor:vec4=1.0 0.9 0.7 1.0,ambient:float=0.3,shine:float=0.5,bump:vec2=1.0 1.0",
+            r#"vec4 base = Texel(tex, uv);
+vec3 map = Texel(normalMap, uv).rgb * 2.0 - 1.0;
+vec3 normal = normalize(vec3(map.x * bump.x, -map.y * bump.y, max(map.z, 0.0) + 0.0001));
+vec2 toLight = lightPosition - uv;
+vec3 direction = normalize(vec3(toLight, max(lightHeight, 0.0001)));
+float fade = 1.0 - smoothstep(0.0, max(lightRadius, 0.0001), length(toLight));
+float diffuse = max(dot(normal, direction), 0.0);
+vec3 halfway = normalize(direction + vec3(0.0, 0.0, 1.0));
+float glint = pow(max(dot(normal, halfway), 0.0), 24.0) * shine;
+vec3 light = lightColor.rgb * fade;
+return vec4(base.rgb * (ambient + light * diffuse) + light * glint, base.a);"#),
+        template("sample:image-distort", "Image Distort", "Effect", "Move pixels by the red and green of a second image. Send distortTexture from LÖVE. Half red and half green means no movement.",
+            "tex:Image,uv:vec2=uv,distortMap:Image=distortTexture,strength:float=0.06",
+            r#"vec4 push = Texel(distortMap, uv);
+return Texel(tex, uv + (push.rg * 2.0 - 1.0) * push.a * strength);"#),
+        template("sample:image-palette", "Image Palette", "Color", "Pick colors from an image by brightness, dark on the left. Send paletteTexture from LÖVE. Row chooses a palette from top to bottom.",
+            "tex:Image,uv:vec2=uv,paletteMap:Image=paletteTexture,row:float=0.5,strength:float=1.0",
+            r#"vec4 base = Texel(tex, uv);
+float bright = clamp(dot(base.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+vec4 color = Texel(paletteMap, vec2(mix(0.002, 0.998, bright), row));
+return tuaHitFlash(base, color, strength);"#),
+        template("sample:four-colors", "Four Colors", "Color", "Show only four colors by brightness, like an old handheld.",
+            "tex:Image,uv:vec2=uv,darkest:vec4=0.06 0.22 0.06 1.0,dark:vec4=0.19 0.38 0.19 1.0,light:vec4=0.55 0.67 0.06 1.0,lightest:vec4=0.78 0.86 0.35 1.0",
+            r#"vec4 base = Texel(tex, uv);
+float bright = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+vec3 color = mix(darkest.rgb, dark.rgb, step(0.25, bright));
+color = mix(color, light.rgb, step(0.5, bright));
+color = mix(color, lightest.rgb, step(0.75, bright));
+return vec4(color, base.a);"#),
+        template("sample:light-rays", "Light Rays", "Effect", "Stretch the bright parts of a sprite away from a point.",
+            "tex:Image,uv:vec2=uv,origin:vec2=0.5 0.1,reach:float=0.7,decay:float=0.94,strength:float=1.5,threshold:float=0.4",
+            r#"vec4 base = Texel(tex, uv);
+vec2 stride = (origin - uv) * reach / 24.0;
+vec2 p = uv;
+float weight = strength / 24.0;
+vec3 rays = vec3(0.0);
+for (int i = 0; i < 24; i++) {
+    p += stride;
+    vec4 color = Texel(tex, p);
+    float bright = dot(color.rgb, vec3(0.299, 0.587, 0.114)) * color.a;
+    rays += color.rgb * smoothstep(min(threshold, 0.999), 1.0, bright) * weight;
+    weight *= decay;
+}
+float alpha = max(base.a, min(max(rays.r, max(rays.g, rays.b)), 1.0));
+return vec4((base.rgb * base.a + rays) / max(alpha, 0.0001), alpha);"#),
     ]
 }
 
@@ -560,14 +652,15 @@ pub(super) fn instance(
             }
             return wires::checked_patch(source, n.bytes.clone(), name.clone());
         }
-        if port.default == "noiseTexture"
+        if port.ty == "Image"
+            && binds(port)
             && n.kind == "identifier"
-            && &source[n.bytes.clone()] != "noiseTexture"
+            && &source[n.bytes.clone()] != port.default
         {
             let mut defs = Definitions::default();
             let name = bind(source, graph, owner, port, &mut defs)?;
             if !defs.code.is_empty() {
-                return Err("Restore the noiseTexture Image declaration before resetting.");
+                return Err("Restore the preset's Image declaration before resetting.");
             }
             edits.push((n.bytes.clone(), name));
         }

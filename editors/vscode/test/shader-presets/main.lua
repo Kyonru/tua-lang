@@ -35,7 +35,9 @@ end
 
 local function render(shader, canvas, sprite, noise, time)
     if shader:hasUniform("time") then shader:send("time", time) end
-    if shader:hasUniform("noiseTexture") then shader:send("noiseTexture", noise) end
+    for _, name in ipairs({"noiseTexture", "normalTexture", "distortTexture", "paletteTexture"}) do
+        if shader:hasUniform(name) then shader:send(name, noise) end
+    end
     love.graphics.setCanvas(canvas)
     love.graphics.clear()
     love.graphics.setShader(shader)
@@ -115,7 +117,8 @@ local function check(id)
         end
         return
     end
-    local widths = id == "halftone-dots" and {32, 64, 256} or {32, 64}
+    -- Dots and scanlines are visible only where they are wide enough.
+    local widths = id == "halftone-dots" and {32, 64, 256} or id == "crt-screen" and {32, 512} or {32, 64}
     for _, w in ipairs(widths) do
         local h = w / 2
         local canvas = love.graphics.newCanvas(w, h)

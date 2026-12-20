@@ -436,3 +436,26 @@ test("a moving input belongs to a number, is saved, and copies as Lua", () => {
   assert.equal(lua({ motion: "loop", from: 1, to: 4, seconds: 2, curve: "quadout" }, "int"),
     "math.floor(1 + 3 * Tween.easing.quadout(love.timer.getTime() / 2 % 1) + 0.5)");
 });
+
+test("an unsent image gets a sample that fits its name", () => {
+  const { SIZE, sampleFor, samplePixels } = require("../../src/shader-graph/webview/preview/sample-images");
+  const { imageStatus } = require("../../src/shader-graph/webview/preview/images");
+  const names = Object.fromEntries(["normalTexture", "u_normalMap", "distortTexture", "displacement_map", "paletteTexture", "lut", "noiseTexture", "mask", "lutein"]
+    .map(name => [name, sampleFor(name)?.name]));
+  assert.deepEqual(names, { normalTexture: "normal map", u_normalMap: "normal map", distortTexture: "distortion map",
+    displacement_map: "distortion map", paletteTexture: "palette", lut: "palette", noiseTexture: "noise", mask: undefined, lutein: undefined });
+  const at = (name, x, y) => {
+    const bytes = samplePixels(sampleFor(name));
+    return [...bytes.slice((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4)];
+  };
+  assert.deepEqual(at("normal", 0, 0), [128, 128, 255, 255], "flat outside the bump");
+  const [, up] = at("normal", SIZE / 2, SIZE / 4);
+  assert(up > 160, "green points up on the upper half");
+  assert(at("distort", 0, 0).slice(0, 2).every(value => Math.abs(value - 127.5) < 1), "no movement in the corner");
+  const brightness = [0, 32, 64, 96, 127].map(x => at("palette", x, 5)).map(([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b);
+  assert.deepEqual(brightness, [...brightness].sort((a, b) => a - b), "a palette runs from dark to light");
+  assert(new Set(samplePixels(sampleFor("noise"))).size > 60, "noise has many levels");
+  assert.equal(imageStatus("", undefined, sampleFor("noise")), "Sample noise · LÖVE draws white until sent");
+  assert.equal(imageStatus("", undefined), "White · LÖVE's default for an unsent image");
+  assert.deepEqual(cleanTestSets({ sets: [{ name: "A", values: { noise: { image: "" } } }] }).testSets.sets[0].values, { noise: { image: "" } }, "white is a choice");
+});

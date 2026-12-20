@@ -7,6 +7,9 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 const STAGES: &str = "extern number time;
 extern Image noiseTexture;
+extern Image normalTexture;
+extern Image distortTexture;
+extern Image paletteTexture;
 vec4 effect(vec4 tint, Image image, vec2 uv, vec2 screen) { return tint; }
 vec4 position(mat4 transformProjection, vec4 vertex) { return transformProjection * vertex; }";
 

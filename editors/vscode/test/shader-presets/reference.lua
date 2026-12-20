@@ -357,4 +357,105 @@ ref["texture-noise-water"] = function(u, v, time, sample, w, h, noiseAt)
     return sample(u + 0.1 * (n[1] - 0.7071*n[3] - 0.5), v + 0.1 * (n[2] - 0.7071*n[3] - 0.5))
 end
 
+-- Gaussian weights over points `reach` pixels apart, with color weighted by
+-- alpha so clear pixels do not darken the edges.
+local function blurred(sample, points)
+    local sum, total = {0, 0, 0, 0}, 0
+    for _, point in ipairs(points) do
+        local c = sample(point[1], point[2])
+        for i = 1, 3 do
+            sum[i] = sum[i] + c[i] * c[4] * point[3]
+        end
+        sum[4] = sum[4] + c[4] * point[3]
+        total = total + point[3]
+    end
+    for i = 1, 3 do
+        sum[i] = sum[i] / math.max(sum[4], 0.0001)
+    end
+    sum[4] = sum[4] / total
+    return sum
+end
+ref.blur = function(u, v, t, sample, w, h)
+    local points = {}
+    for x = -2, 2 do
+        for y = -2, 2 do
+            points[#points + 1] = {u + 2 * x / w, v + 2 * y / h, math.exp(-(x * x + y * y) / 2)}
+        end
+    end
+    return blurred(sample, points)
+end
+ref["directional-blur"] = function(u, v, t, sample, w)
+    local points = {}
+    for i = -4, 4 do
+        points[#points + 1] = {u + 2 * i / w, v, math.exp(-i * i / 8)}
+    end
+    return blurred(sample, points)
+end
+ref["crt-screen"] = function(u, v, t, sample, w, h)
+    local x, y = 2 * u - 1, 2 * v - 1
+    local a, b = x * (1 + 0.12 * y * y), y * (1 + 0.12 * x * x)
+    local c = sample((a + 1) / 2, (b + 1) / 2)
+    local visible = 1 - smooth((80 / h - 0.35) / 0.15)
+    local beam = 1 - 0.35 * visible * cos(math.pi * 80 * (b + 1) / 2)^2
+    for i = 1, 3 do
+        c[i] = c[i] * beam
+    end
+    c[4] = c[4] * smooth((1 - abs(a)) / 0.03) * smooth((1 - abs(b)) / 0.03)
+    return c
+end
+ref["normal-map-light"] = function(u, v, t, sample, w, h, mapAt)
+    local function unit(x, y, z)
+        local n = sqrt(x * x + y * y + z * z)
+        return x / n, y / n, z / n
+    end
+    local m = mapAt(u, v)
+    local nx, ny, nz = unit(2 * m[1] - 1, 1 - 2 * m[2], math.max(2 * m[3] - 1, 0) + 0.0001)
+    local lx, ly, lz = unit(0.3 - u, 0.25 - v, 0.3)
+    local hx, hy, hz = unit(lx, ly, lz + 1)
+    local fade = 1 - smooth(length(0.3 - u, 0.25 - v) / 0.9)
+    local diffuse = math.max(nx * lx + ny * ly + nz * lz, 0)
+    local glint = 0.5 * math.max(nx * hx + ny * hy + nz * hz, 0)^24
+    local c = sample(u, v)
+    for i, light in ipairs({1, 0.9, 0.7}) do
+        c[i] = c[i] * (0.3 + light * fade * diffuse) + light * fade * glint
+    end
+    return c
+end
+ref["image-distort"] = function(u, v, t, sample, w, h, mapAt)
+    local m = mapAt(u, v)
+    return sample(u + 0.06 * (2 * m[1] - 1), v + 0.06 * (2 * m[2] - 1))
+end
+local function brightness(c)
+    return 0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3]
+end
+ref["image-palette"] = function(u, v, t, sample, w, h, mapAt)
+    local c = sample(u, v)
+    local color = mapAt(0.002 + 0.996 * brightness(c), 0.5)
+    return {color[1], color[2], color[3], c[4]}
+end
+ref["four-colors"] = function(u, v, t, sample)
+    local c = sample(u, v)
+    local colors = {{0.06, 0.22, 0.06}, {0.19, 0.38, 0.19}, {0.55, 0.67, 0.06}, {0.78, 0.86, 0.35}}
+    local color = colors[math.min(3, floor(4 * brightness(c))) + 1]
+    return {color[1], color[2], color[3], c[4]}
+end
+ref["light-rays"] = function(u, v, t, sample)
+    local rays = {0, 0, 0}
+    for i = 1, 24 do
+        local part = 0.7 * i / 24
+        local c = sample(u + (0.5 - u) * part, v + (0.1 - v) * part)
+        local amount = smooth((brightness(c) * c[4] - 0.4) / 0.6) * 0.94^(i - 1) * 1.5 / 24
+        for k = 1, 3 do
+            rays[k] = rays[k] + c[k] * amount
+        end
+    end
+    local base = sample(u, v)
+    local alpha = math.max(base[4], math.min(math.max(rays[1], rays[2], rays[3]), 1))
+    local c = {0, 0, 0, alpha}
+    for i = 1, 3 do
+        c[i] = (base[i] * base[4] + rays[i]) / math.max(alpha, 0.0001)
+    end
+    return c
+end
+
 return ref

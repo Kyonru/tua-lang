@@ -286,6 +286,14 @@ function draftSections(node, version, pending, canConnect, actions) {
   return groups;
 }
 
+// Images a preset reads besides the sprite, by the extern the game sends.
+const BOUND_IMAGES = {
+  noiseTexture: { label: "Noise texture", variable: "noiseImage" },
+  normalTexture: { label: "Normal map", variable: "normalImage" },
+  distortTexture: { label: "Distortion map", variable: "distortImage" },
+  paletteTexture: { label: "Palette", variable: "paletteImage" },
+};
+
 // A preset instance edits the same tokens as Controls. Bind images by
 // declaration ID so scope and type are checked again in the current snapshot.
 function presetSection(node, graph, actions) {
@@ -298,7 +306,8 @@ function presetSection(node, graph, actions) {
   for (const [index, port] of recipe.op.inputs.entries()) {
     const arg = args[index];
     if (!arg || (!recipe.controls.has(port.label) && port.type !== "Image")) continue;
-    const name = port.default === "noiseTexture" ? "Noise texture" : port.type === "Image" ? "Sprite"
+    const bound = port.type === "Image" && BOUND_IMAGES[port.default];
+    const name = port.type === "Image" ? bound?.label || "Sprite"
       : port.label[0].toUpperCase() + port.label.slice(1).replace(/([a-z])([A-Z])/g, "$1 $2");
     const row = make("div", undefined, "preset-field");
     const label = make("span", name);
@@ -316,9 +325,9 @@ function presetSection(node, graph, actions) {
       field.disabled = field.options.length < 2 || arg.kind !== "identifier";
       field.onchange = () => actions.send("presetImage", { preset: recipe.op.id, port: port.id, from: field.value });
       row.append(field);
-      if (port.default === "noiseTexture") {
+      if (bound) {
         resettable ||= arg.label !== port.default;
-        row.append(make("code", 'shader:send("' + arg.label + '", noiseImage)'));
+        row.append(make("code", 'shader:send("' + arg.label + '", ' + bound.variable + ")"));
       }
     } else if (arg.control?.parts.length && arg.control.parts.length === (port.components || 1) && arg.control.ty === port.type) {
       const { tokens } = arg.control;

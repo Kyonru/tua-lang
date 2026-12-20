@@ -255,7 +255,10 @@ pub(super) fn check_identifier(graph: &ShaderGraph, name: &str) -> Result<(), &'
 pub(super) fn check_result_name(graph: &ShaderGraph, name: &str) -> Result<(), &'static str> {
     check_identifier(graph, name)?;
     if name.starts_with("tua")
-        || matches!(name, "time" | "noiseTexture")
+        || matches!(
+            name,
+            "time" | "noiseTexture" | "normalTexture" | "distortTexture" | "paletteTexture"
+        )
         || (1..=4).any(|arity| super::ports::signature(name, arity).is_some())
     {
         return Err("Choose a result name distinct from shader inputs and functions.");
