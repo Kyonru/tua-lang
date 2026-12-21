@@ -70,6 +70,7 @@ contain a value.
 | `tua.console.runtimeLevel` | Initial `Log` minimum for new managed games; `project` preserves the project default |
 | `tua.console.reveal` | Reveal the Game Console on `launch` (default), `error`, or `manual` opening |
 | `tua.console.liveOutput` | Use a temporary line-buffered Run/Dev launcher; enabled by default |
+| `tua.console.printSource` | Capture source links for ordinary print calls in temporary Run/Dev launches; off by default |
 | `tua.log.verbosity` | Show `off`, `error`, `info`, `debug`, or `trace` server logs |
 | `tua.format.*` | Override formatter settings from `tua.toml` |
 | `tua.diagnostics.*` | Override individual diagnostic, inline-ignore, and accepted-global settings |

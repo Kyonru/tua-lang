@@ -212,6 +212,12 @@
           "default": true,
           "description": "Use a temporary development launcher for line-buffered game output during managed Run and Dev sessions."
         },
+        "tua.console.printSource": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Capture source links for ordinary print calls in temporary managed Run and Dev launchers. Adds development-only call-site metadata and respects project print overrides."
+        },
         "tua.console.runtimeLevel": {
           "type": "string",
           "enum": ["project", "trace", "debug", "info", "warn", "error"],

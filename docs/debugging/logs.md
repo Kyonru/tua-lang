@@ -66,7 +66,9 @@ Recognized messages identify named nil values, unexpected argument types,
 missing modules, resource and shader failures, launch problems, and failed
 assertions. If a verified source excerpt contains a nil initialization, the
 explanation cites that line. Busted comparisons show expected and actual
-values. The LÖVE API reference opens offline for relevant API errors. Open the source or a mapped caller, inspect relevant diagnostics and
+values. The LÖVE API reference opens offline for relevant API errors.
+
+Open the source or a mapped caller, inspect relevant diagnostics and
 available code actions, or open Run and Debug during a debug session. Use
 **Copy error context** to collect the failure and recent output for sharing.
 The editor agent can also request the selected failure through its existing
@@ -76,15 +78,24 @@ Keep `emit_maps = true` to map generated Lua traceback locations back to
 `.tua` or `.luau`. If source changed after the captured run, the source details
 warn you and offer to open the current file. Builds record fingerprints of the
 authored source and generated Lua, allowing the console to compare the current
-source with the version associated with the run. During Dev hot reload, each verified loaded module carries a source-map
-revision identifier. Old and new closures can report different authored lines
+source with the version associated with the run. During Dev hot reload, each
+verified loaded module carries a source-map revision identifier. Old and new closures can report different authored lines
 in the same module. The console warns when the current file differs from the
 captured revision. Unverified chunks and revisions outside the bounded
 session history retain their generated locations.
 
-Ordinary `print` messages have
-no automatic call-site metadata. Tagged `Log` entries, mapped traceback
-frames and debugger metadata can provide a location.
+By default, ordinary `print` messages have no automatic call-site metadata.
+Tagged `Log` entries, mapped traceback frames and debugger metadata can
+provide a location.
+
+Enable **Tua › Console: Print Source** (`tua.console.printSource`) to capture
+source links from ordinary `print()` calls in new managed Run and Dev sessions
+using the temporary launcher. The bootstrap forwards the original arguments
+to `print`, preserves multiline output and rethrows print errors. The
+console leaves partial, nested, failed or oversized print captures unlinked
+when attribution is uncertain. Project print replacements continue to work
+and may produce unlinked output. The setting is off by default and applies
+only to managed temporary development launches.
 
 The managed development launcher enables line-buffered stdout so prints
 become visible while a game is running. It uses a temporary copy of the build's

@@ -1,7 +1,7 @@
 "use strict";
 
 const childProcess = require("child_process");
-const { createHash, randomInt } = require("node:crypto");
+const { createHash, randomInt, randomBytes } = require("node:crypto");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
@@ -14,6 +14,7 @@ const {
 const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/source-maps");
 const { runtimeOutputLocation, captureSourceStamps, sourceStampFor, retainStableSourceMaps } = require("../workspace/runtime-output-location");
 const { OutputLines } = require("../workspace/output-lines");
+const { PrintCapture } = require("../workspace/print-capture");
 const { DevSourceMaps } = require("../workspace/dev-source-maps");
 const { parseStructuredLog } = require("../workspace/structured-log");
 const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
@@ -492,7 +493,8 @@ class LoveProjectTerminal {
     try {
       this.replayLauncher = this.replay ? createReplayLauncher(this.outputDirectory, this.replayInputPath, this.replay.recording) : undefined;
       launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory);
-      const liveOutput = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd)).get("console.liveOutput", true);
+      const settings = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd));
+      const liveOutput = settings.get("console.liveOutput", true);
       if (liveOutput && !launchDirectory && fs.existsSync(path.join(this.outputDirectory, "main.lua"))) {
         try {
           this.consoleLauncher = createConsoleLauncher(this.outputDirectory);
@@ -500,6 +502,12 @@ class LoveProjectTerminal {
         } catch (error) {
           this.writeLine(`[tua] Live console launch unavailable: ${formatError(error)}. Running the original build.`);
         }
+      }
+      const mirrored = launchDirectory && !this.capture && !this.replayLauncher;
+      if (mirrored && settings.get("console.printSource", false)) {
+        this.printToken = randomBytes(12).toString("hex");
+        this.outputLines.stdout = new PrintCapture(this.printToken, (line, location) =>
+          this.writeProcessLine(line, "stdout", location || {}));
       }
       launchDirectory ||= this.outputDirectory;
     } catch (error) {
@@ -510,7 +518,7 @@ class LoveProjectTerminal {
     if (this.finished || this.stopped) return 1;
     const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], {
       onStart: () => this.activity?.update(this.session, "running"),
-      env: { ...process.env, ...runtimeLogEnvironment(this.cwd), ...(this.kind === "dev" ? { TUA_DEV_SOURCE_MAPS: "1" } : {}) },
+      env: { ...process.env, ...runtimeLogEnvironment(this.cwd), ...(this.kind === "dev" ? { TUA_DEV_SOURCE_MAPS: "1" } : {}), TUA_CONSOLE_PRINT_TOKEN: this.printToken || "" },
     });
 
     if (!this.finished) {
@@ -597,8 +605,9 @@ class LoveProjectTerminal {
     this.activity?.line(this.session, line);
     this.writeTerminalLine(line);
     const record = parseStructuredLog(line);
-    const maps = this.devSourceMaps?.mapsFor(line, this.sourceMaps) || this.sourceMaps;
-    const location = runtimeOutputLocation(line, this.cwd, maps, undefined, undefined, record);
+    const mapInput = metadata.source ? line + " " + metadata.source : line;
+    const maps = this.devSourceMaps?.mapsFor(mapInput, this.sourceMaps) || this.sourceMaps;
+    const location = runtimeOutputLocation(line, this.cwd, maps, metadata.source, metadata.line, record);
     const mapped = record !== undefined ? (location && record?.source ?
       `${location.path}:${location.line + 1} (generated ${record.source}:${record.line})` : undefined) :
       maps.length ? remapTracebackLine(line, maps) : undefined;

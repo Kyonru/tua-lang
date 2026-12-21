@@ -4,7 +4,7 @@ icon: lucide/terminal
 
 # Runtime logging and Game Console plan
 
-**Status: L1–L6 implemented. Qualification results and remaining follow-ups are recorded below.** Make it easy to run a Tua game, find its output, understand
+**Status: L1–L6 implemented and follow-ups completed. Qualification results are recorded below.** Make it easy to run a Tua game, find its output, understand
 a failure and navigate to the exact authored code responsible. The first
 deliverable is a better debugging workflow for ordinary Lua and LÖVE programs,
 including projects that never import a logging helper.
@@ -174,7 +174,7 @@ Restart available.
   and an error screen that stays open. Preserve application handlers and
   normal game behavior. Qualify the development launch path for capturing
   uncaught failures before proposing any extra runtime instrumentation.
-- [ ] Retain source-map and revision identity per run/reload segment to resolve
+- [x] Retain source-map and revision identity per run/reload segment to resolve
   captured locations correctly after source edits or debug snapshot removal.
   Use the existing exact source-map resolver. Ordinary stdout provides text
   with limited call-site data. Show location when the runtime tag, debugger
@@ -238,12 +238,7 @@ also captures the panel in dark, light and high-contrast themes.
 
 The underlying capture and retention logic has focused unit coverage for
 split UTF-8, fragmented lines, duplicate counts, session filters, traceback
-frames, debug adapter output and process lifecycle. Remaining qualification
-includes exact revision identity across overlapping hot reloads, custom error
-handlers, external log files, full input/accessibility and burst performance
-coverage. Plain print call-site instrumentation is deferred. The detail
-explanations use recognized error text and the available mapped source excerpt;
-more specific causal analysis and a dedicated agent action can be added later.
+frames, debug adapter output and process lifecycle. Later qualification is recorded under L6 and its completed follow-ups.
 
 ### L4 — Optional structured game logging
 
@@ -408,7 +403,7 @@ covers this conservative reconciliation, interleaved duplicate collapse, and
 missing or late debugger stack responses. The native reload test confirmed
 both an older cached closure and a newly reloaded closure map to their
 respective authored revisions. The console bounds revision-map history
-to 128 maps and 16 MiB of encoded map contents per session.
+to 128 maps and 16 MiB of map contents per session.
 
 Real Busted output is captured with mapped assertion and error locations,
 and the custom LÖVE error-handler fixture verifies that an application-owned
@@ -425,7 +420,12 @@ The inspector names the values or functions identified by Lua error messages,
 offers concrete guards and initialization checks, cites verified nil
 declarations, and explains Busted comparisons. It reuses existing Problems,
 code actions and the offline LÖVE API reference.
-Remaining follow-up: opt-in print call-site instrumentation. The runtime now observes Lua searchers during Dev so modules first required
+Optional plain-print source capture uses a per-launch token and byte-delimited
+metadata around the original print call in managed Run and Dev launchers.
+Native qualification covers argument conversion, multiline output, partial
+writes, caught print errors, application overrides, a versioned module and
+the disabled setting. The game build and packaged runtime are unaffected.
+Debug sessions continue to use the debugger's own source metadata. The runtime now observes Lua searchers during Dev so modules first required
 from `love.load` or later callbacks are tracked before their first edit.
 
 #### Performance baselines and budgets
@@ -480,6 +480,12 @@ measurements.
 These local baselines are practical regression targets; measure again on the
 same host when changing capture, serialization or rendering. Hardware,
 runtime sinks, scheduling and frame timing affect results.
+
+After the six follow-up fixes, the native 11,011-message trial recorded
+140.2 ms p95 burst-to-visible latency, 17.3 ms input latency, 200.1 ms
+filter latency and 10.1 ms scrolling latency. Host heap grew by 14.8 MiB,
+renderer JavaScript heap was 1.3 MiB, and 19 rows were instantiated.
+All measured editor performance budgets remained satisfied.
 
 Reproduce the measurements from the repository root.
 

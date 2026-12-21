@@ -136,6 +136,48 @@ function createProject(workspacePath) {
   const configPath = path.join(workspacePath, "tua.toml");
 
   fs.mkdirSync(sourcePath, { recursive: true });
+  if (process.env.TUA_REAL_SERVER_SUITE === "game-console-print") {
+    fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
+    fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
+  t.window.width = 320
+  t.window.height = 180
+  t.modules.audio = false
+end
+`);
+    fs.writeFileSync(path.join(sourcePath, "print_probe.tua"), `print("PRINT_MODULE")
+return {}
+`);
+    fs.writeFileSync(mainPath, `function love.load()
+  require("print_probe")
+  local conversions = 0
+  local value = setmetatable({}, {
+    __tostring = function()
+      conversions += 1
+      return "converted"
+    end,
+  })
+  print("PRINT_ARGS", value, 42)
+  print("PRINT_COUNT", conversions)
+  print("PRINT_MULTILINE\\nSECOND_LINE")
+  io.write("partial ")
+  print("PRINT_AFTER_PARTIAL")
+  local bad = setmetatable({}, {
+    __tostring = function()
+      error("PRINT_EXPECTED_ERROR")
+    end,
+  })
+  local ok, reason = pcall(print, bad)
+  print("PRINT_CAUGHT", ok, string.find(tostring(reason), "PRINT_EXPECTED_ERROR", 1, true) ~= nil)
+  local globals: any = _G
+  globals.print = function(message)
+    io.write("CUSTOM_OUTPUT ", tostring(message), "\\n")
+    io.stdout:flush()
+  end
+  print("PROJECT_OVERRIDE")
+end
+`);
+    return { mainPath, configPath };
+  }
   if (process.env.TUA_REAL_SERVER_SUITE === "game-console-benchmark") {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
     fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)

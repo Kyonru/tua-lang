@@ -25,6 +25,7 @@ async function run() {
   if (selectedSuite === "game-console-benchmark") return require("./game-console-benchmark").verifyConsoleBenchmark(fixtures.mainPath);
   if (selectedSuite === "game-console-capture") return require("./game-console-capture").verifyConsoleCapture(fixtures.mainPath);
   if (selectedSuite === "game-console-accessibility") return require("./game-console-accessibility").verifyConsoleAccessibility(fixtures.mainPath);
+  if (selectedSuite === "game-console-print") return require("./game-console-print").verifyPrintSources(fixtures.mainPath);
   if (selectedSuite === "game-console") return require("./game-console").verifyGameConsole(fixtures.mainPath);
   if (selectedSuite === "game-console-files") return require("./game-console-files").verifySavedConsole(fixtures.mainPath);
   if (selectedSuite === "dialogue-workflow") return require("./dialogue-workflow").verifyDialogueWorkflow(fixtures.mainPath);
