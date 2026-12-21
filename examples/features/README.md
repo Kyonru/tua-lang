@@ -26,6 +26,10 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/screens.tua` demonstrates an independent scene stack, typed destination
+  arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
+  for the playable native LÖVE example.
+
 - `src/level_authoring.tua` samples a world-space corner from a generated level.
   The level importer reads the small PGM height map and manifest under `maps/`.
   See the [Level Authoring guide](../../docs/levels/index.md).

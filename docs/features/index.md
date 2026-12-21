@@ -26,6 +26,7 @@ runtime modules when used.
 | I want to… | Feature |
 | --- | --- |
 | Map player input | [Input](../input.md) |
+| Organize menus, gameplay and pause overlays | [Screens](../screens.md) |
 | Send typed events between systems | [Signals](../signals.md) |
 | Share observable state | [State Stores](../stores.md) |
 | Persist typed game data | [Typed Save Contracts](../save-contracts.md) |

@@ -5,6 +5,7 @@
   "stores.md": ["src/store.tua"],
   "save-contracts.md": ["src/save_contracts.tua"],
   "state-machines.md": ["src/state_machine.tua"],
+  "screens.md": ["src/screens.tua"],
   "input.md": ["src/input.tua"],
   "tweening.md": ["src/tweening.tua"],
   "experimental-3d/index.md": ["src/box_picking.tua"],

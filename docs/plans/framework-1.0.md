@@ -169,19 +169,50 @@ others still run.
 
 ## F1 · Scenes {#f1-scenes-and-lifecycle}
 
+**Implementation in progress.** The initial `Screens` runtime, native Luau
+contract, [guide](../screens.md) and `examples/screens` are available. The
+first slice owns cleanup functions for individual visits. Evaluate a standalone
+F0 scope when the resource manager shares that ownership need.
+
+### Initial qualification
+
+- The headless lifecycle fixture exercises 100 visits, typed destination
+  arguments, independent stacks, overlay dispatch, repeated initialization,
+  restart, failed initialization/entry, cleanup errors and recovery.
+- The fixture also checks that one press acts in one scene, whether the change
+  comes from a forwarded event, a host callback or `update`. It checks `reset`
+  order and recovery, and that finished scenes can be collected.
+- The native LÖVE smoke example and its packaged `.love` archive passed on
+  macOS. The smoke path pauses gameplay, restarts 100 times and verifies that
+  active visit counts return to zero.
+- CLI and native LSP regression tests cover optional runtime bundling, explicit
+  imports, local shadowing, runtime replacement, entry argument diagnostics,
+  stack method completion and hover. Installed-editor and multi-platform
+  qualification remain open.
+- A disposable `tua dev` replay modified the active scene module's `update`
+  hook while LÖVE was running. The changed method executed on the original
+  scene table, with the entry count remaining one.
+- Initial LuaJIT dispatch measurement in native LÖVE 11.5 on macOS used five
+  alternating trials of one million no-allocation updates after warm-up. Median
+  direct callback time was 8.337 ms and managed stack dispatch was 81.271 ms
+  (approximately 73 ns extra per update). With GC stopped, both measured
+  0.016 KiB heap growth. This is a synthetic dispatch measurement. Representative
+  gameplay frame budgets and longer editor sessions still need qualification.
+
 **References:** [HUMP Gamestate](https://hump.readthedocs.io/en/latest/gamestate.html)
 for scenes as plain tables, and [the libGDX life cycle](https://libgdx.com/wiki/app/the-life-cycle)
 for application events and disposal.
 
-| Proposed operation | Purpose |
+| Operation | Purpose |
 | --- | --- |
 | `switch(scene, ...)` | Replace the active scene. The arguments are checked against its `enter` hook. |
+| `reset(scene, ...)` | Leave every scene and enter this one, such as quitting to the title from a pause menu |
 | `push(scene, ...)` | Pause the current scene and open another above it |
-| `pop(...)` | Close the top scene and return to the one below |
+| `pop()` | Close the top scene and return to the one below |
 | `current()` | Read the top scene |
 | `update(dt)` and `draw()` | Run the scenes that should update and draw |
 
-| Proposed hook | When it runs |
+| Hook | When it runs |
 | --- | --- |
 | `init` | Once, before the first visit |
 | `enter` and `leave` | At the start and end of each visit |

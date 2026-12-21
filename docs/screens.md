@@ -1,0 +1,263 @@
+---
+icon: lucide/layers
+---
+
+# Screens and scene management
+
+Use `Screens` to organize a game into independent screens, such as a title
+menu, playing area, pause overlay and game-over screen. A screen is a plain
+table of optional callbacks. The stack manages visits and their cleanup while
+your game controls LÖVE callbacks, rendering and simulation.
+
+Inspired by [HUMP Gamestate](https://hump.readthedocs.io/en/latest/gamestate.html),
+Screens works independently of other Tua helpers and Scene3D. The runtime is
+bundled when referenced. Plain Lua projects can use `require("tuascreens")`.
+
+## Start with one screen
+
+```luau
+local screens = Screens.new()
+
+local title: Screen<> = {
+  draw = function()
+    love.graphics.print("Press Enter to play", 32, 32)
+  end,
+}
+
+function love.load()
+  screens:switch(title)
+end
+
+function love.update(dt: number)
+  screens:update(dt)
+end
+
+function love.draw()
+  screens:draw()
+end
+
+function love.quit()
+  screens:close()
+end
+```
+
+`Screen<>` describes a screen without entry arguments. Give a screen typed
+parameters with `Screen<T...>`, such as `Screen<string, number>`. Tua checks
+arguments passed to `switch` and `push` against the destination's entry hook.
+Plain tables with typed callbacks also work. The screen contract is a read-only
+view of those callbacks, so you can retain your own mutable game state separately.
+
+## Switch, push and pop
+
+| Method | Result |
+| --- | --- |
+| `switch(screen, ...)` | Replace the top visit or enter the first screen. Switching to the current screen restarts its visit. |
+| `reset(screen, ...)` | Leave every visit from the top down and enter this screen, such as quitting to the title from a pause menu. |
+| `push(screen, ...)` | Pause the top visit and place a fresh screen above it. |
+| `pop()` | Leave the top visit and resume the previous one, if present. |
+| `current()` | Return the current screen table or nil. |
+| `depth()` | Return the number of active visits. |
+| `destroy(screen)` | Dispose an initialized, inactive screen. It can initialize again on a subsequent visit. |
+| `close()` | Leave all visits and destroy initialized screens in reverse initialization order. |
+
+An empty stack can update and draw safely. Each stack owns its own visits and
+initialization history. Use a separate screen table per independent instance
+if its callbacks share mutable state. A single stack permits one active visit
+of a given screen table at a time.
+
+`switch` replaces only the top screen. When a pause menu covers the game,
+`switch(title)` leaves the game open under the title. Use `reset(title)` to
+leave both. `reset(game, round)` also restarts a game that is already open
+below. Covered screens leave without resuming first.
+
+## Create a pause overlay
+
+```luau
+local screens = Screens.new()
+local title: Screen<> = {
+  draw = function()
+    love.graphics.print("Title", 32, 32)
+  end,
+}
+
+local pause: Screen<> = {
+  drawBelow = true,
+  draw = function()
+    love.graphics.setColor(0, 0, 0, 0.65)
+    love.graphics.rectangle("fill", 0, 0, love.graphics.getDimensions())
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.print("Paused — Escape to resume, Q to quit", 32, 32)
+  end,
+  keypressed = function(key: string)
+    if key == "escape" then
+      screens:pop()
+    elseif key == "q" then
+      screens:reset(title)
+    end
+  end,
+}
+
+local game: Screen<number> = {
+  enter = function(_visit: ScreenVisit, round: number)
+    print("Playing round", round)
+  end,
+  keypressed = function(key: string)
+    if key == "escape" then
+      screens:push(pause)
+    end
+  end,
+}
+
+function love.load()
+  screens:switch(game, 1)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  if not repeated then
+    screens:keypressed(key, scancode, repeated)
+  end
+end
+
+function love.update(dt: number)
+  screens:update(dt)
+end
+
+function love.draw()
+  screens:draw()
+end
+
+function love.quit()
+  screens:close()
+end
+```
+
+By default only the top screen updates, draws and receives forwarded events.
+Set the following properties to allow the screen immediately below it to
+participate. Several adjacent overlays can opt in to the same behavior.
+
+| Property | Dispatch order |
+| --- | --- |
+| `drawBelow = true` | Bottom to top, including the visible game beneath a pause menu. |
+| `updateBelow = true` | Bottom to top, including background simulation. |
+| `inputBelow = true` | Top to bottom, including events such as focus and resize. |
+
+Transitions requested inside update, draw or event callbacks take effect
+immediately and stop that dispatch before another screen receives it. Return
+from the callback after requesting a change if it uses visit-owned resources.
+When gameplay is paused, its `update` is not called. The stack does not
+accumulate elapsed time for covered screens.
+
+### One press acts in one screen
+
+A change ends the current frame for the stack. If the change happens before
+`screens:update(dt)`, such as in a key event, that one call does nothing. The
+new or resumed screen first updates in the next frame, so the press that opened
+it does not also count as `controls:pressed(...)` there. Text typed by that key
+press is not sent to the new screen either.
+
+Poll [Input](input.md) players in the host `love.update`, before the stack
+updates. A player polled inside a screen misses the frames when that screen does
+not run, and can report an old press as a new one.
+
+```luau
+local screens = Screens.new()
+local controls = input({ controls = { fire = { "key:return" } } })
+
+function love.update(dt: number)
+  controls:update()
+  screens:update(dt)
+end
+```
+
+In a test without LÖVE, call `update` once after a change before checking what
+the new screen's own `update` does.
+
+## Lifecycle and cleanup
+
+| Callback | Called when |
+| --- | --- |
+| `init()` | Before the first visit, once per screen initialization and stack. |
+| `enter(visit, ...)` | A new visit begins, with the destination arguments. |
+| `pause(visit)` | A screen is about to be covered by a pushed screen. |
+| `resume(visit)` | The covering screen leaves, or a push rolls back. |
+| `leave(visit)` | A successful visit ends, before its cleanup functions run. |
+| `destroy()` | The inactive screen is explicitly destroyed or its stack closes. |
+
+Register visit-owned cleanup in `enter`. A visit calls its cleanup functions
+in reverse registration order, including when entry fails partway through.
+
+```luau
+local scores = store({ score = 0 })
+local game: Screen<> = {
+  enter = function(visit: ScreenVisit)
+    visit:defer(scores:watch("score", function(value)
+      print("Score", value)
+    end))
+  end,
+}
+```
+
+This example unregisters the watcher on each exit. For a shared texture, sound,
+or game world, register cleanup with whichever owner acquired it. Use pause and
+resume callbacks to pause and resume audio or time sources when desired.
+
+`visit:isClosed()` reports whether cleanup has started. Register cleanup while
+the visit is open. A closed visit rejects new registrations. All registered
+cleanup functions are attempted even when a callback raises an error. Closing
+the stack twice is safe, and a closed stack rejects subsequent transitions.
+
+### Hook order and failure recovery
+
+- A switch to a different screen initializes and enters the destination before
+  leaving the current screen. During preparation, `current()` still identifies
+  the old top visit. If destination entry fails, its cleanup runs and the
+  original visit stays active. After successful entry, an old-screen leave or
+  cleanup error still completes the switch before the error is reported.
+- A push pauses the previous screen, then initializes and enters the destination.
+  If initialization or entry fails, the previous screen resumes.
+- A reset enters the destination first, like a switch, then leaves the open
+  visits from the top down. If entry fails, the stack stays as it was. When the
+  destination is already open, every visit leaves first, and a failed entry
+  leaves the stack empty.
+- Popping a screen leaves and cleans it up, then resumes the previous screen.
+- Switching to the current screen is a restart. Leave and clean up its original
+  visit before entering again. If entry fails, the stack resumes the screen
+  below or becomes empty.
+- A successful initialization lasts until `destroy` or `close`. The stack holds
+  a screen that has a `destroy` hook until then. Other screens can be collected
+  once they leave and your game no longer uses them. If you build screens with a
+  `destroy` hook for each visit, call `destroy(screen)` after they leave. A failed
+  `init` attempts `destroy` so it can be retried. A failed `enter` closes that
+  visit's cleanup functions without calling `leave`.
+- Lifecycle and cleanup errors are reported to the caller after the required
+  cleanup and recovery attempts. Transition requests and event dispatch from
+  within lifecycle hooks or cleanup functions raise an error. Callbacks must
+  finish synchronously.
+
+## Forward LÖVE events
+
+The stack offers `keypressed`, `keyreleased`, `mousepressed`, `mousereleased`,
+`mousemoved`, `wheelmoved`, `textinput`, `focus` and `resize`. Use the same
+arguments supplied by LÖVE. Forward the callbacks your game uses, and handle
+other events directly in the host. Screen callbacks are plain functions and
+receive the corresponding event arguments without an implicit `self` argument.
+
+The stack retains original screen tables and looks up callbacks on dispatch.
+When [hot reload](hot-reload.md) preserves a module table and replaces a callback,
+subsequent dispatch can use the new function without entering a new visit.
+Factory closures and private local state follow the existing hot-reload rules.
+Save plain gameplay data with [typed save contracts](save-contracts.md) and
+enter the appropriate screen after loading it.
+
+## Try the example
+
+Run [the Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/screens)
+to try a title menu, timed round, translucent pause overlay, restart and game-over
+screen. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
+demonstrates a small typed stack without LÖVE rendering.
+
+```sh
+cd examples/screens
+tua build
+love build
+```

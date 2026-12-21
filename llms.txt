@@ -247,6 +247,19 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   payloads are forbidden, false is valid. Drains defer new entries, return
   zero when nested, and stop on clear; callbacks must not yield.
 
+- `Screens.new()` creates an independent screen stack. Typed plain scene tables
+  use `Screen<>` or `Screen<Args...>` with optional `enter(visit, ...)`, `init`,
+  `leave`, `pause`, `resume`, `destroy`, `update(dt)`, and `draw` hooks. Use
+  `stack:switch(screen, ...)` to replace the top, `reset(screen, ...)` to replace
+  the whole stack (quit to title from a pause overlay), `push`, `pop`, `current`,
+  `depth`, `destroy`, `close`, and explicitly delegate LÖVE update/draw and
+  supported input callbacks. A change skips the rest of that frame's update; poll
+  `input` players in the host update.
+  The top updates and draws by default; `drawBelow`, `updateBelow`, `inputBelow`
+  enable underlying screens. Use `visit:defer(cleanup)` for reverse-order cleanup
+  on exit or failed entry. Transitions stop dispatch; lifecycle hooks cannot
+  transition recursively. Runtime `tuascreens` is bundled only when referenced.
+
 - `Readonly<T>` is a built-in deep read-only view of records and collections.
   Mutable inputs are accepted; nested reads/iteration retain read-only payload
   types. Writes, standard table mutation, and mutable parameter escapes fail.

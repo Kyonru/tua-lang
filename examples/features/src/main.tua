@@ -103,6 +103,7 @@ local Polymorphism = require("polymorphism")
 local Sprites = require("sprites")
 local Signals = require("signals")
 local StateMachine = require("state_machine")
+local ScreenExample = require("screens")
 local Store = require("store")
 local Input = require("input")
 local Generics = require("generics")
@@ -126,6 +127,7 @@ local SaveContracts = require("save_contracts")
 local Logging = require("logging")
 
 return {
+  screens = ScreenExample,
   boundedQueue = BoundedQueue,
   readonly = Readonly,
   types = Types,

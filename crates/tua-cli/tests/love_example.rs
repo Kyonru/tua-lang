@@ -8,6 +8,44 @@ mod support;
 use support::{copy_dir_all, example_root, love_executable, tua, wait_for_child_output, TempDir};
 
 #[test]
+fn screens_example_packages_and_optionally_runs_with_love() {
+    let temp = TempDir::new("screens-example");
+    fs::create_dir(temp.path().join("src")).unwrap();
+    fs::write(
+        temp.path().join("tua.toml"),
+        include_str!("../../../examples/screens/tua.toml"),
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("src/main.tua"),
+        include_str!("../../../examples/screens/src/main.tua"),
+    )
+    .unwrap();
+    let output = tua()
+        .args(["package", "--target", "love", "--name", "screens"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(temp.path().join("build/tuascreens.lua").is_file());
+    let package = temp.path().join("dist/screens.love");
+    assert!(package.is_file());
+
+    if let Some(love) = love_executable() {
+        let child = Command::new(love)
+            .arg(package)
+            .env("TUA_SCREENS_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(10));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Screens native smoke passed"));
+    }
+}
+
+#[test]
 fn love_minimal_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-minimal");
     let example = example_root("love-minimal");

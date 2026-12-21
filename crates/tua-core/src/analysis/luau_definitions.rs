@@ -1092,6 +1092,9 @@ const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
 const BOUNDED_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.d.luau");
 
+const SCREENS_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuascreens.contract.d.luau");
+
 // The relational Save slots are resolved by the native schema operations;
 // the ordinary methods and issue fields are the trusted Save runtime API.
 // No per-edit legacy type inference or Lua execution.
@@ -1433,6 +1436,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::BOUNDED_QUEUE.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::SCREENS.runtime,
+        &[crate::builtin_module::SCREENS.name],
+        true,
+    ));
     modules.extend(
         GAME_MODULE_CATALOGS
             .iter()
@@ -1476,6 +1484,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         }
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
+        "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
         }
@@ -1495,6 +1504,8 @@ fn append_qualified_game_definitions(
 ) -> Result<(), String> {
     source.push_str(&generate_object_pool_definition()?);
     source.push_str(BOUNDED_QUEUE_DEFINITION);
+    source.push('\n');
+    source.push_str(SCREENS_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');

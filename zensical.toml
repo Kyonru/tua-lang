@@ -57,6 +57,7 @@ nav = [
     { "State Stores" = "stores.md" },
     { "Typed Save Contracts" = "save-contracts.md" },
     { "State Machines" = "state-machines.md" },
+    { "Screens" = "screens.md" },
     { "Input" = "input.md" },
     { "Tweening" = "tweening.md" },
     { "Camera" = "camera.md" },

@@ -6,6 +6,12 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add the optional `Screens` module for independent typed scene stacks,
+  destination arguments, pause overlays, visit-owned cleanup and explicit
+  LÖVE callback forwarding. `reset` replaces the whole stack, and the press that
+  changes a screen does not act again in the next one. Include a playable scene
+  lifecycle example.
+
 - Check every call of a generic function that takes a record with an optional
   callback. After one correct call, a later call in the same file could pass
   arguments of the wrong type without an error.

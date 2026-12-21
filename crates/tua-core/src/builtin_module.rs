@@ -143,6 +143,14 @@ pub(crate) const BOUNDED_QUEUE: BuiltinModule = BuiltinModule {
     documentation: "Create a typed FIFO with `BoundedQueue.new(capacity, initial)`. Push rejects overflow without evicting existing items; pop releases retained references.",
 };
 
+pub(crate) const SCREENS: BuiltinModule = BuiltinModule {
+    name: "Screens",
+    runtime: "tuascreens",
+    source: include_str!("../../../vendor/runtime/tuascreens.lua"),
+    summary: "independent screen stacks and visit lifecycle",
+    documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw and input, and register visit cleanup with `visit:defer`.",
+};
+
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const MODULES: &[BuiltinModule] = &[
@@ -157,6 +165,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     AUDIO_DESIGN,
     DIALOGUE,
     BOUNDED_QUEUE,
+    SCREENS,
     SHOVE,
     PGM,
 ];

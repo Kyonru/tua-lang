@@ -1,0 +1,22 @@
+-- Feature: optional screen stacks, typed enter arguments and visit cleanup.
+local screens = Screens.new()
+local active = 0
+local level: Screen<string> = {
+  enter = function(visit: ScreenVisit, name: string)
+    assert(name == "harbor")
+    active += 1
+    visit:defer(function()
+      active -= 1
+    end)
+  end,
+}
+local pause: Screen<> = { drawBelow = true }
+
+screens:switch(level, "harbor")
+screens:push(pause)
+assert(screens:depth() == 2 and active == 1)
+screens:pop()
+screens:close()
+assert(active == 0)
+
+return { active = active }
