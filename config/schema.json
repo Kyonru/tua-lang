@@ -5,7 +5,9 @@
       "path": "language",
       "type": "string",
       "default": "luau",
-      "enum": ["luau"],
+      "enum": [
+        "luau"
+      ],
       "template": false,
       "description": "Typed source language. Luau is the default for both .tua and .luau. Ordinary .lua files use stock Lua."
     },
@@ -84,6 +86,101 @@
         "luacats"
       ],
       "description": "Controls annotation-preserving Lua emission."
+    },
+    {
+      "path": "dialogue.directory",
+      "type": "string",
+      "default": "dialogue",
+      "template": false,
+      "description": "Source-relative directory suggested for newly created dialogue scripts."
+    },
+    {
+      "path": "dialogue.characters",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Optional extensionless shared character module imported by new dialogue scripts."
+    },
+    {
+      "path": "dialogue.character_alias",
+      "type": "string",
+      "default": "Cast",
+      "template": false,
+      "description": "Alias for the shared character module in new dialogue scripts."
+    },
+    {
+      "path": "dialogue.context",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Optional extensionless typed context module imported by new dialogue scripts."
+    },
+    {
+      "path": "dialogue.actions",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Optional extensionless typed action registry imported by new dialogue scripts."
+    },
+    {
+      "path": "dialogue.events",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Optional extensionless typed event registry imported by new dialogue scripts."
+    },
+    {
+      "path": "dialogue.rich_text",
+      "type": "boolean",
+      "default": true,
+      "template": false,
+      "description": "Enable rich text in newly created dialogue scripts."
+    },
+    {
+      "path": "dialogue.font",
+      "type": "string",
+      "default": "",
+      "template": false,
+      "description": "Default dialogue font asset relative to the project source directory."
+    },
+    {
+      "path": "dialogue.document_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by document identity or project-relative dialogue path."
+    },
+    {
+      "path": "dialogue.character_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by shared or document-local character identity."
+    },
+    {
+      "path": "dialogue.style_fonts",
+      "type": "string-map",
+      "default": {},
+      "template": false,
+      "description": "Font overrides by rich-text style name."
+    },
+    {
+      "path": "dialogue.preview_view",
+      "type": "string",
+      "default": "flow",
+      "template": false,
+      "description": "Initial dialogue workspace layout: flow opens graph and dialogue together; read opens expanded dialogue.",
+      "enum": [
+        "read",
+        "flow"
+      ]
+    },
+    {
+      "path": "dialogue.export_directory",
+      "type": "string",
+      "default": "dialogue-exports",
+      "template": false,
+      "description": "Project-relative directory suggested for dialogue exports."
     },
     {
       "path": "i18n.enabled",

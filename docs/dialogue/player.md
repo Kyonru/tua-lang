@@ -70,6 +70,27 @@ must be strings in structured documents, including `""` when empty. The runtime
 validates and copies these fields. Negative/nonfinite update times and nonboolean
 reveal flags are errors.
 
+## Linked dialogue documents
+
+Use [qualified targets](syntax/flow.md#connect-dialogue-files) to connect project
+dialogue assets. Construct a player from the starting document in the usual
+way, using its shared context, action or event definition when applicable.
+The runtime loads the linked fragments at construction, validates their
+identities and contract compatibility, and follows their routes within the
+same player. It supports cycles and bounds linked conversations to 128
+documents and 8,192 runtime nodes.
+
+The starting document retains its existing node IDs. Nodes in another
+document use `documentId#nodeId` within the session, including generated
+internal node IDs. `snapshot().documentId` identifies the active authored
+document, and stable action and event records use their originating document
+ID. Context, locals, locale, generation and visit state continue across
+transitions. Restart from the starting document with `player:start()`.
+
+The checkpoint identifies the starting document and includes the linked graph
+signature, so a fresh player constructed from the same root can restore a
+position in another document. See the [checkpoint compatibility rules](checkpoints-and-history.md#compatibility-and-limits).
+
 ## Conversations and temporary messages
 
 The same player can support a story conversation, a radio message during combat,
@@ -112,7 +133,7 @@ Use an authored wait when flow should pause before another label:
 
 A wait occupies its own label, with one explicit target and a finite duration from
 0 to 86,400 seconds. It cannot share the label with utterances, branches or actions.
-Scripts containing waits emit schema 9, or schema 10 when they also declare audio metadata. Earlier scripts keep their previous schema
+Scripts containing waits emit schema 9, schema 10 when they also declare audio metadata, or schema 11 when they link other dialogue files. Earlier scripts keep their previous schema
 selection; older replacement runtimes must add schema-9 support to run wait scripts.
 Typed documents can use `{ kind = "wait", duration = 0.5, next = "greeting" }`.
 

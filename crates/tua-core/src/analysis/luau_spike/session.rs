@@ -65,6 +65,11 @@ unsafe extern "C" {
     fn tua_luau_scan_requires(input: *const c_char, length: usize) -> *mut c_char;
     fn tua_luau_scan_inline_scope(input: *const c_char, length: usize) -> *mut c_char;
     fn tua_luau_parse_config(input: *const c_char, length: usize) -> *mut c_char;
+    fn tua_luau_dialogue_playtest(
+        input: *const c_char,
+        length: usize,
+        cancellation: *mut c_void,
+    ) -> *mut c_char;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -162,6 +167,42 @@ impl LuauCancellation {
     pub fn is_cancelled(&self) -> bool {
         self.0.requested.load(Ordering::Acquire)
     }
+}
+
+/// Run compiler-generated dialogue data and the trusted playtest harness only.
+pub(crate) fn run_dialogue_playtest(
+    source: &str,
+    cancellation: &LuauCancellation,
+) -> Result<serde_json::Value, LuauError> {
+    if cancellation.is_cancelled() {
+        return Err(LuauError::Cancelled);
+    }
+    let ptr = unsafe {
+        tua_luau_dialogue_playtest(
+            source.as_ptr().cast(),
+            source.len(),
+            cancellation.0.native.0.as_ptr(),
+        )
+    };
+    let response = NonNull::new(ptr)
+        .map(OwnedResponse)
+        .ok_or_else(|| transport("Dialogue playtest VM returned no response"))?;
+    let bytes = unsafe { CStr::from_ptr(response.0.as_ptr()) }.to_bytes();
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(transport("Dialogue playtest response exceeds its limit"));
+    }
+    if cancellation.is_cancelled() {
+        return Err(LuauError::Cancelled);
+    }
+    let response: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| transport(error.to_string()))?;
+    if let Some(error) = response.get("error").and_then(serde_json::Value::as_str) {
+        return Err(invalid(error));
+    }
+    response
+        .get("result")
+        .cloned()
+        .ok_or_else(|| transport("Dialogue playtest VM returned an invalid response"))
 }
 
 /// Upstream positions are zero-based line and UTF-8 byte column pairs. Do not
@@ -794,6 +835,9 @@ pub struct LuauAnalysis {
     /// Actual authored global writes across the admitted source snapshot,
     /// cached by exact source text during native preflight.
     pub project_global_writes: BTreeSet<String>,
+    /// Built-in helper names that the project's own sources, not its tests,
+    /// define as globals. They are dynamic project values in every file.
+    pub project_owned_helpers: BTreeSet<String>,
     /// Lexer-owned authored line comments potentially containing directives.
     pub inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     pub asset_loaders: Vec<super::super::luau_assets::LuauAssetLoaderFact>,
@@ -866,6 +910,8 @@ struct WireAnalysis {
     vector_fusions: LuauVectorFusions,
     #[serde(default)]
     project_global_writes: BTreeSet<String>,
+    #[serde(default)]
+    project_owned_helpers: BTreeSet<String>,
     #[serde(default)]
     inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     #[serde(default)]
@@ -1103,6 +1149,8 @@ pub struct LuauHostEnvironment {
     pub globals: BTreeSet<String>,
     pub members: BTreeMap<String, BTreeSet<String>>,
     pub preferred_game_modules: BTreeSet<String>,
+    /// Helper names that a project global of the same name replaces.
+    pub builtin_helpers: BTreeSet<String>,
     pub unavailable_globals: BTreeSet<String>,
     pub augmentations: BTreeMap<String, String>,
     pub fresh_table_alias: Option<String>,
@@ -1950,6 +1998,7 @@ impl LuauSession {
             math_helpers: result.math_helpers,
             vector_fusions: result.vector_fusions,
             project_global_writes: result.project_global_writes,
+            project_owned_helpers: result.project_owned_helpers,
             inline_ignore_comments: result.inline_ignore_comments,
             asset_loaders: result.asset_loaders,
             asset_project_loaders: result.asset_project_loaders,
@@ -2232,7 +2281,7 @@ fn prepare_inputs(
         let projection = projections.get(&path).copied();
         let old = prior.and_then(|state| state.modules.get(&path));
         let generated_data = input.settings.generated_data.get(&path);
-        let associated_lua = !path.extension().is_some_and(|suffix| suffix == "lua")
+        let associated_lua = path.extension().is_none_or(|suffix| suffix != "lua")
             && input.snapshot.file(&path).map(|file| file.kind()) == Some(VfsSourceKind::Lua);
         let unchanged = old.is_some_and(|old| {
             associated_lua == old.associated_lua
@@ -2940,10 +2989,9 @@ fn validate_result(
         .iter()
         .any(|query| query.operation == Some(LuauEditorOperation::AssetProject));
     let asset_project_allowed = input.queries.is_empty() || asset_project_requested;
-    if (result.asset_project_complete || result.asset_project_coverage_complete)
-        && !asset_project_allowed
-        || result.asset_project_coverage_complete && !result.asset_project_complete
-    {
+    let invalid_project = result.asset_project_complete && !asset_project_allowed;
+    let invalid_coverage = result.asset_project_coverage_complete && !result.asset_project_complete;
+    if invalid_project || invalid_coverage {
         return Err(transport("inconsistent asset project coverage facts"));
     }
     let mut asset_count = 0usize;

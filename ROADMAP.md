@@ -20,6 +20,16 @@ workflow pages under `docs/`. Completed work belongs in
 - Fix correctness or responsiveness regressions before expanding language
   syntax.
 
+### Complete The 1.0.0 Game Framework Foundation
+
+- Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through cleanup
+  scopes, fixed-step simulation, timers, scenes, typed resources, and integrated
+  game/release qualification.
+- Preserve optional runtime inclusion, ordinary LÖVE workflows, typed editor
+  assistance, explicit resource ownership and measured runtime performance.
+  Establish stable API contracts with playable examples and cross-platform
+  release evidence.
+
 ### Deepen Everyday LOVE Workflows
 
 - Harden asset path navigation and diagnostics across realistic project roots.
@@ -147,24 +157,39 @@ results.
 
 ## Next
 
-### Expand Typed Dialogue Authoring
+### Expand Dialogue Into A Visual Authoring Workspace
 
-- Follow the [consolidated dialogue implementation plan](docs/plans/tdialogue.md),
-  which includes the initial workstream's remaining items and the expanded scope.
-- M0 contracts/evidence and M1 catalog-backed localization are implemented,
-  including independent locales, translation coverage and source extraction.
-  Next: typed context, conditions, declared actions and richer presentation.
-- Finish with cancellable voice/waits, safe checkpoints/history, authoring tools,
-  three interchangeable LÖVE presentations and consuming-game qualification.
-- Preserve renderer independence, imported typing, existing version-one scripts
-  and opt-in runtime inclusion; reuse existing Tua helpers rather than duplicating
-  localization, audio, saves or queues. This is planned work, not released support.
+- Follow [A7–A12 of the dialogue plan](docs/plans/tdialogue.md#visual-authoring-expansion-a7a12)
+  to create and edit conversations, choices, and flow steps directly in Flow.
+  Reuse shared casts, audio cues, project settings and typed contracts.
+- Keep text and visual editing synchronized through shared source proposals,
+  then qualify the writing-to-playtest-to-localization workflow in native
+  editor sessions and a realistic game project.
 
 ### Add Two-Way Shader Graph Editing
 
 - Follow the [Shader Graph plan](docs/plans/shader-graph.md) to edit the same
   LÖVE shader in text and graph views in VS Code. Qualify unsaved edits,
   undo and redo, macro inlining, and the existing build and package workflow.
+- Follow the [Shader Graph authoring plan](docs/plans/shader-graph-authoring.md)
+  to add selection and clipboard workflows, expose parameters, expand reusable
+  subgraphs and verify the behavior of each preset against Feather Studio.
+  Track Feather workflows, nodes and presets in the
+  [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
+- Finish the open check of the
+  [Shader Graph preview plan](docs/plans/shader-graph-preview.md#m14h--qualify):
+  a real GPU hang, on a spare machine.
+- Follow the [Shader Graph recipes plan](docs/plans/shader-graph-recipes.md) to
+  support sprite sheets, hint when a shader ignores `setColor`, and add bloom.
+
+### Improve Game Console And Runtime Logging
+
+- Follow the [runtime logging and Game Console plan](docs/plans/runtime-logging.md)
+  to capture ordinary prints, warnings, debugger output and runtime failures in
+  a searchable bottom-panel console with source navigation, stack frames and
+  actionable error details.
+- Qualify Run, Dev, Debug and multiplayer output before expanding the optional
+  structured logger, file retention and screen overlay.
 
 ### Connect Terminal Agents To Live Editor Debugging
 
@@ -249,6 +274,16 @@ results rather than maintaining a second parser.
 
 ## Later
 
+### Expand The Framework Beyond 1.0.0
+
+- Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),
+  starting with 2D collision and physics, then prefabs and level integration.
+  Target headless, high-performance layout helpers for 1.1 or later, with
+  game-owned drawing and interaction. General UI widgets are deferred.
+- Evaluate networking, particle authoring, tilemaps, visual scene authoring,
+  advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes
+  and the library ecosystem against concrete game workflows and measured costs.
+
 ### Revisit Storage And Extensibility With Evidence
 
 - Compact generated LOVE data only if measured compile time, binary size, or
@@ -257,10 +292,10 @@ results rather than maintaining a second parser.
   tables and mixins before proposing syntax or implicit lifecycle changes.
 - Abstract classes/methods and multiple inheritance remain deferred design
   questions; require use cases beyond single inheritance and protocol contracts.
-- Explore typed physics/contact ownership and checked optional configuration
-  schemas only against larger ports; investigate numeric units/nominal numeric
-  aliases if repeated angle, force, or dimension mistakes justify them. These
-  are evidence-gathering proposals from the porting audit, not commitments.
+- Follow the post-1.0 framework plan for typed 2D physics/contact ownership. Explore
+  checked optional configuration schemas against larger ports and investigate
+  numeric units/nominal numeric aliases if repeated angle, force, or dimension
+  mistakes justify them.
 - Keep executable third-party plugins out until ownership, ordering, security,
   and performance contracts can be made stable.
 

@@ -37,6 +37,8 @@ fn reads_love_validation_results() {
         ShaderValidationOutcome::Invalid(vec![ShaderError {
             stage: Some(ShaderStage::Pixel),
             line: Some(4),
+            validator: "LÖVE",
+            raw: "ERROR: 0:4: '=' :  cannot convert from ' const float' to ' temp 3-component vector of float'".into(),
             message: "cannot convert from 'const float' to 'temp 3-component vector of float'"
                 .to_owned(),
         }])
@@ -46,6 +48,9 @@ fn reads_love_validation_results() {
         ShaderValidationOutcome::Invalid(vec![ShaderError {
             stage: Some(ShaderStage::Pixel),
             line: Some(4),
+            validator: "LÖVE",
+            raw: "ERROR: 0:4: '=' :  cannot convert from ' const int' to ' temp mediump float'"
+                .into(),
             message: "cannot convert from 'const int' to 'temp mediump float'".to_owned(),
         }])
     );
@@ -84,6 +89,8 @@ fn reports_validator_failures_and_unknown_messages() {
         ShaderValidationOutcome::Invalid(vec![ShaderError {
             stage: Some(ShaderStage::Vertex),
             line: None,
+            validator: "LÖVE",
+            raw: "Error validating vertex shader:\nsomething unexpected".into(),
             message: "Error validating vertex shader: something unexpected".to_owned(),
         }])
     );
@@ -280,6 +287,8 @@ fn validation_expands_includes_and_maps_errors_back_to_the_included_file() {
         &[ShaderValidationOutcome::Invalid(vec![ShaderError {
             stage: Some(ShaderStage::Pixel),
             line: Some(1),
+            validator: "LÖVE",
+            raw: "ERROR: 0:1: bad value".into(),
             message: "bad value".into(),
         }])],
     );

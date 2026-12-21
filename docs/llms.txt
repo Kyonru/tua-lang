@@ -247,6 +247,32 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   payloads are forbidden, false is valid. Drains defer new entries, return
   zero when nested, and stop on clear; callbacks must not yield.
 
+- `Screens.new()` creates an independent screen stack. Typed plain scene tables
+  use `Screen<>` or `Screen<Args...>` with optional `enter(visit, ...)`, `init`,
+  `leave`, `pause`, `resume`, `destroy`, `update(dt)`, and `draw` hooks. Use
+  `stack:switch(screen, ...)` to replace the top, `reset(screen, ...)` to replace
+  the whole stack (quit to title from a pause overlay), `push`, `pop`, `current`,
+  `depth`, `destroy`, `close`, and explicitly delegate LÖVE update/draw and
+  supported input callbacks. A change skips the rest of that frame's update; poll
+  `input` players in the host update.
+  The top updates and draws by default; `drawBelow`, `updateBelow`, `inputBelow`
+  enable underlying screens. `resize` reaches every open screen; `focus` and other
+  events go to the top. Use `visit:defer(cleanup)` for reverse-order cleanup
+  on exit or failed entry; `visit:child()` returns a `Scope` that closes with
+  the visit, and a visit has no `close`. Transitions stop dispatch; lifecycle
+  hooks cannot transition recursively. Runtime `tuascreens` is bundled only when
+  referenced.
+
+- `Scope.new()` creates an opt-in cleanup owner. `scope:defer(cleanup)`
+  registers a function, which may return values. `scope:close()` runs each
+  cleanup once, last added first; a failing cleanup does not stop the rest, and
+  close then raises one error with every message. Closing twice does nothing;
+  adding after close is an error. `scope:child()` creates a scope its parent
+  closes; a child closed early leaves its parent. `scope:isClosed()` reports
+  whether closing started. Closing never saves: call a save binding's `flush()`
+  first. Register one cleanup per owner (a whole ECS world or pool, not each
+  entity). Runtime `tuascope` is bundled only when referenced.
+
 - `Readonly<T>` is a built-in deep read-only view of records and collections.
   Mutable inputs are accepted; nested reads/iteration retain read-only payload
   types. Writes, standard table mutation, and mutable parameter escapes fail.
@@ -261,12 +287,12 @@ their runtime imports only when referenced; local bindings take precedence.
 Explicit `require("tuadialogue")` / `require("tuaboundedqueue")` remain supported.
 The host owns rendering, input and timing. Text IDs must be project-unique.
 Share characters using ordinary .tua exports with a required string `name` field.
-Dialogue editor queries complete file-local label references in choices, waits,
+Dialogue editor queries complete local labels and compatible project entries in choices, waits,
 branches, action outcomes, fallback directives and header `@entry label` declarations. Hover and definition follow
 unique labels; incomplete targets and unsaved label edits are supported. Duplicate
 labels are ambiguous, and prose/comments/action payloads are not flow references.
 Repeatable `@entry label` headers declare additional host-started reachability roots;
-they do not change the default entry or emitted gameplay data. Unknown/duplicate
+they do not change the default entry. Unknown/duplicate
 entries are errors. TL5012 warns about sections unreachable from the first section
 and declared roots, pruning only context-free constant conditions; dynamic routes
 remain possible. Warnings never eliminate emitted code.
@@ -275,11 +301,17 @@ locale entries and recognized typed literal localization uses in the same projec
 Rename accepts a new final key segment and rejects duplicate IDs, destination
 conflicts and malformed dialogue sources. Computed keys and arbitrary host strings
 are not inferred references. Prose, flow/document/action identity stay unchanged.
-Flow-label references and rename use strict parser facts in the current script,
-including choice/wait/branch/action/fallback targets. Rename accepts full dotted or
-hyphenated labels and rejects malformed scripts, duplicate/conflicting labels and
-reserved else/endif names. Prose, IDs, JSON, other scripts, host entry strings and
-saved checkpoints stay unchanged; migrate external entry references separately.
+Use a project-unique @document ID and document#entry targets to link assets
+(schema 11). Default and explicit @entry labels are public. Each connected file
+must declare matching context, action and event module names and equivalent
+bindings; character imports may differ. Compilation resolves document identities
+to canonical runtime modules, and the player loads linked data at construction.
+Context and locals survive transitions; snapshot().documentId identifies the
+active document, with foreign node IDs qualified by their document identity.
+Checkpoints retain the root identity and linked graph signature. Flow-label
+and document-ID rename update qualified references across project files, reject
+malformed or conflicting sources, and preserve prose and payloads. Host strings
+and existing checkpoints require explicit migration.
 The experimental VS Code Preview Dialogue command shows compiler-backed authored
 sections, text and choice/fallback/wait/branch/action routes with source links.
 It refreshes unsaved edits and clears invalid source. Apply mock context applies
@@ -320,7 +352,11 @@ Typed @action/@emit name and top-level JSON key completion uses the cursor prefi
 and replaces the full token, preserving quotes and dotted/hyphenated names. Hover
 uses the full token; imported contract changes refresh queries. Nested keys, JSON
 value strings and prose are not contract-key completion sites.
-Graph preview remains planned. `tua fmt` includes .tdialogue
+The editor provides authored Read/Flow previews, a project dialogue graph and
+Playtest Dialogue. Playtesting uses the bundled player with mock context, locals,
+actions and simulated time; static translations and voice cue metadata are visible.
+Each session is bounded and independent; project code and actual host effects are
+never executed. `tua fmt` includes .tdialogue
 scripts with a dedicated full-document formatter: align structural lines at column
 zero, normalize structural whitespace/blank lines and configured line endings,
 preserve prose spacing, escapes, JSON payloads, IDs and metadata order. Explicit

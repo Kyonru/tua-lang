@@ -1,0 +1,30 @@
+{
+  "compilerVersion": "tua 1.0.0-alpha",
+  "loveVersion": "LOVE 11.5 (Mysterious Mysteries)",
+  "images": [
+    {
+      "file": "game-console-failure.png",
+      "width": 791,
+      "height": 842,
+      "sha256": "934523ac5e451b039364e6957e73165edef2e0b974489b24047b75af35f5db77"
+    },
+    {
+      "file": "game-console-event.png",
+      "width": 791,
+      "height": 842,
+      "sha256": "d57c8756090df5087b5f908fde590c8751dc2d2f38a75cd25d2ab35b3aa00e88"
+    },
+    {
+      "file": "game-console-saved-log.png",
+      "width": 791,
+      "height": 842,
+      "sha256": "30f0e406328417b2026c975473b9792cea194b1a6f4ebbe77518e8b56724b0cc"
+    },
+    {
+      "file": "game-log-overlay.png",
+      "width": 720,
+      "height": 240,
+      "sha256": "293fa6405e710cc49e7cbe87bcd17c2981f706d97a1363e58195ef7a3094edfb"
+    }
+  ]
+}

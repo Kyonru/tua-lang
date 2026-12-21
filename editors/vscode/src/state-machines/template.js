@@ -3,7 +3,6 @@
 const { escapeHtml, jsonForHtml, webviewDocument } = require("../shared/webview");
 
 const { restoreGraphState } = require("./selection");
-const { createGraphViewport } = require("../shared/graph-viewport");
 
 const GRAPH_LAYOUT = {
   columnWidth: 320,
@@ -11,7 +10,10 @@ const GRAPH_LAYOUT = {
   nodeWidth: 158,
   paddingX: 88,
   paddingY: 64,
-  routeGap: 28,
+  routeGap: 32,
+  portGap: 28,
+  laneGap: 16,
+  labelWidth: 150,
   rowHeight: 148,
 };
 
@@ -21,124 +23,66 @@ function statePastelHue(index) {
   return (210 + index * 137.508) % 360;
 }
 
-function connectionRoutes(edges, depth) {
-  const routes = edges.map((edge) => {
+function connectionRoutes(edges, depth, portGap = 28) {
+  const routes = edges.map(edge => {
     const sourceDepth = depth.get(edge.source) || 0;
     const targetDepth = depth.get(edge.target) || 0;
-    let kind = "forward";
-
-    if (edge.source === edge.target) {
-      kind = "loop";
-    } else if (sourceDepth === targetDepth) {
-      kind = "vertical";
-    } else if (targetDepth < sourceDepth) {
-      kind = "backward";
-    } else if (targetDepth - sourceDepth > 1) {
-      kind = "longForward";
-    }
-
-    return {
-      kind,
-      lane: 0,
-      loopIndex: 0,
-      offset: 0,
-      sourceDepth,
-      targetDepth,
-    };
+    const kind = edge.source === edge.target ? "loop" : sourceDepth === targetDepth ? "vertical" :
+      targetDepth < sourceDepth ? "backward" : targetDepth - sourceDepth > 1 ? "longForward" : "forward";
+    return { kind, sourceDepth, targetDepth };
   });
-  const pairGroups = new Map();
-  const loopCounts = new Map();
-
-  for (const [index, edge] of edges.entries()) {
-    if (edge.source === edge.target) {
-      const loopIndex = loopCounts.get(edge.source) || 0;
-      routes[index].loopIndex = loopIndex;
-      loopCounts.set(edge.source, loopIndex + 1);
-      continue;
-    }
-
-    const pair = [edge.source, edge.target].sort();
-    const key = pair[0] + "\u0000" + pair[1];
-    const group = pairGroups.get(key) || [];
-    group.push(index);
-    pairGroups.set(key, group);
-  }
-
-  for (const group of pairGroups.values()) {
-    group.sort((leftIndex, rightIndex) => {
-      const left = edges[leftIndex];
-      const right = edges[rightIndex];
-      const leftDirection = left.source + "\u0000" + left.target;
-      const rightDirection = right.source + "\u0000" + right.target;
-      return leftDirection.localeCompare(rightDirection) ||
-        left.transition.event.localeCompare(right.transition.event) ||
-        leftIndex - rightIndex;
-    });
-
-    const spacing = Math.min(36, 120 / Math.max(1, group.length - 1));
-    for (const [laneIndex, edgeIndex] of group.entries()) {
-      routes[edgeIndex].offset = (laneIndex - (group.length - 1) / 2) * spacing;
-    }
-  }
-
-  for (const kind of ["longForward", "backward"]) {
-    const indices = routes
-      .map((route, index) => ({ index, route }))
-      .filter((entry) => entry.route.kind === kind)
-      .map((entry) => entry.index)
-      .sort((left, right) => {
-        const leftEdge = edges[left];
-        const rightEdge = edges[right];
-        return leftEdge.source.localeCompare(rightEdge.source) ||
-          leftEdge.target.localeCompare(rightEdge.target) ||
-          leftEdge.transition.event.localeCompare(rightEdge.transition.event);
-      });
-    indices.forEach((edgeIndex, lane) => {
-      routes[edgeIndex].lane = lane;
-    });
-  }
-
-  const verticalLanes = new Map();
-  for (const [index, route] of routes.entries()) {
-    if (route.kind !== "vertical") continue;
-    const lane = verticalLanes.get(route.sourceDepth) || 0;
-    route.lane = Math.floor(lane / 2);
-    route.side = lane % 2 === 0 ? "right" : "left";
-    verticalLanes.set(route.sourceDepth, lane + 1);
-  }
-
-  // Edges may share a node and direction without sharing an arrowhead. Give
-  // each endpoint a stable port within the node instead of clamping several
-  // routes to the same +/-20px position when the graph becomes crowded.
+  const maxDepth = Math.max(0, ...depth.values());
+  const sameColumnCounts = new Map();
   const ports = new Map();
-  for (const [index, edge] of edges.entries()) {
-    const route = routes[index];
-    if (route.kind === "loop") continue;
-    const sourceSide = route.kind === "backward" ? "left" :
-      route.kind === "vertical" ? route.side : "right";
-    const targetSide = route.kind === "backward" ? "right" :
-      route.kind === "vertical" ? route.side : "left";
-    for (const [key, property] of [
-      [edge.source + "\u0000" + sourceSide + "\u0000source", "sourceOffset"],
-      [edge.target + "\u0000" + targetSide + "\u0000target", "targetOffset"],
-    ]) {
-      const group = ports.get(key) || [];
-      group.push({ index, property, edge });
-      ports.set(key, group);
+  const addPort = (name, side, index, endpoint) => {
+    const key = JSON.stringify([name, side]);
+    const group = ports.get(key) || [];
+    group.push({ index, endpoint });
+    ports.set(key, group);
+  };
+
+  for (const [index, route] of routes.entries()) {
+    const edge = edges[index];
+    let sourceSide = route.kind === "backward" ? "left" : "right";
+    let targetSide = route.kind === "backward" ? "right" : "left";
+    if (route.kind === "loop" || route.kind === "vertical") {
+      const count = sameColumnCounts.get(route.sourceDepth) || 0;
+      // Prefer the outer edge of the graph for loops; alternate within an
+      // interior column so heavily connected states can use both sides.
+      sourceSide = route.sourceDepth === maxDepth ? "right" :
+        route.sourceDepth === 0 ? "left" : count % 2 === 0 ? "right" : "left";
+      targetSide = sourceSide;
+      sameColumnCounts.set(route.sourceDepth, count + 1);
     }
-  }
-  for (const group of ports.values()) {
-    group.sort((left, right) =>
-      left.edge.source.localeCompare(right.edge.source) ||
-      left.edge.target.localeCompare(right.edge.target) ||
-      left.edge.transition.event.localeCompare(right.edge.transition.event) ||
-      left.index - right.index);
-    const spacing = Math.min(12, 48 / Math.max(1, group.length - 1));
-    group.forEach(({ index, property }, position) => {
-      routes[index][property] = (position - (group.length - 1) / 2) * spacing;
-    });
+    route.sourceSide = sourceSide;
+    route.targetSide = targetSide;
+    route.sourceGap = route.sourceDepth - (sourceSide === "left" ? 1 : 0);
+    route.targetGap = route.targetDepth - (targetSide === "left" ? 1 : 0);
+    route.sourceBank = sourceSide === "right" ? "left" : "right";
+    // A same-column connection travels across the lane between its two
+    // distinct vertical tracks, giving even self-transitions an event label.
+    route.targetBank = sourceSide === targetSide
+      ? (route.sourceBank === "left" ? "right" : "left")
+      : targetSide === "left" ? "right" : "left";
+    route.band = route.kind === "forward" ? "local" :
+      route.kind === "backward" ? "bottom" : "top";
+    addPort(edge.source, sourceSide, index, "source");
+    addPort(edge.target, targetSide, index, "target");
   }
 
+  for (const group of ports.values()) {
+    group.sort((left, right) => {
+      const a = edges[left.index];
+      const b = edges[right.index];
+      const other = (edge, endpoint) => endpoint === "source" ? edge.target : edge.source;
+      return other(a, left.endpoint).localeCompare(other(b, right.endpoint)) ||
+        a.transition.event.localeCompare(b.transition.event) || left.index - right.index ||
+        left.endpoint.localeCompare(right.endpoint);
+    });
+    group.forEach(({ index, endpoint }, position) => {
+      routes[index][endpoint + "Offset"] = (position - (group.length - 1) / 2) * portGap;
+    });
+  }
   return routes;
 }
 
@@ -209,56 +153,142 @@ function stateLayout(machine, edges, config) {
     column.forEach((name, row) => rowOrder.set(name, row));
   }
 
-  const routes = connectionRoutes(edges, depth);
-  const topLaneCount = routes.filter((route) => route.kind === "longForward").length;
-  const bottomLaneCount = routes.filter((route) => route.kind === "backward").length;
-  const topReserve = topLaneCount > 0 ? 24 + topLaneCount * config.routeGap : 0;
-  const bottomReserve =
-    bottomLaneCount > 0 ? 24 + bottomLaneCount * config.routeGap : 0;
-  const maxRows = Math.max(1, ...Array.from(columns.values(), (column) => column.length));
-  const maxDepth = Math.max(0, ...columns.keys());
-  const stateBandHeight = Math.max(
-    300,
-    (maxRows - 1) * config.rowHeight + config.nodeHeight,
-  );
-  const height =
-    topReserve + config.paddingY + stateBandHeight + config.paddingY + bottomReserve;
-  const width = Math.max(
-    700,
-    config.paddingX * 2 + maxDepth * config.columnWidth + config.nodeWidth,
-  );
-  const states = [];
+  const routes = connectionRoutes(edges, depth, config.portGap);
+  const maxDepth = Math.max(0, ...columns.keys(), ...depth.values());
+  const heights = new Map(names.map(name => [name, config.nodeHeight]));
+  routes.forEach((route, index) => {
+    route.labelWidth = Math.min(config.labelWidth, Math.max(60, edges[index].transition.event.length * 7 + 18));
+    for (const endpoint of ["source", "target"]) {
+      const name = edges[index][endpoint];
+      if (heights.has(name)) {
+        heights.set(name, Math.max(heights.get(name), 2 * Math.abs(route[endpoint + "Offset"]) + 32));
+      }
+    }
+  });
+  const topRoutes = routes.filter(route => route.band === "top");
+  const bottomRoutes = routes.filter(route => route.band === "bottom");
+  const topReserve = topRoutes.length ? 24 + topRoutes.length * config.routeGap : 0;
+  const bottomReserve = bottomRoutes.length ? 24 + bottomRoutes.length * config.routeGap : 0;
 
-  for (const [columnDepth, column] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
-    const columnHeight = (column.length - 1) * config.rowHeight + config.nodeHeight;
-    const startY =
-      topReserve + config.paddingY + Math.max(0, (stateBandHeight - columnHeight) / 2);
-
-    for (const [row, name] of column.entries()) {
-      const source = stateByName.get(name);
-      states.push({
-        name,
-        colorIndex: colorIndexByName.get(name),
-        depth: columnDepth,
-        initial: name === machine.initial,
-        wildcard: name === "*",
-        range: source?.range,
-        incoming: edges.filter((edge) => edge.target === name).length,
-        outgoing: edges.filter((edge) => edge.source === name).length,
-        x: config.paddingX + columnDepth * config.columnWidth,
-        y: startY + row * config.rowHeight,
+  // Allocate unique vertical tracks in each inter-column gap. The center of
+  // every gap is reserved for a full-width event label and horizontal route.
+  const gaps = new Map();
+  for (let depth = -1; depth <= maxDepth; depth++) {
+    gaps.set(depth, { left: [], right: [], local: [], labelWidth: 0 });
+  }
+  routes.forEach((route, index) => {
+    for (const endpoint of ["source", "target"]) {
+      gaps.get(route[endpoint + "Gap"])[route[endpoint + "Bank"]].push({ route, endpoint, index });
+      const gap = gaps.get(route[endpoint + "Gap"]);
+      gap.labelWidth = Math.max(gap.labelWidth, route.labelWidth);
+    }
+    if (route.band === "local") gaps.get(route.sourceGap).local.push({ route, index });
+  });
+  let x = 0;
+  const columnX = new Map();
+  for (const [gapIndex, gap] of gaps) {
+    const trackCount = gap.left.length + gap.right.length;
+    const outer = gapIndex === -1 || gapIndex === maxDepth;
+    const defaultWidth = outer ? config.paddingX : config.columnWidth - config.nodeWidth;
+    const width = trackCount ? Math.max(defaultWidth, gap.labelWidth + 24 + trackCount * config.laneGap) : defaultWidth;
+    gap.x = x;
+    gap.width = width;
+    gap.center = x + (width + (gap.left.length - gap.right.length) * config.laneGap) / 2;
+    for (const bank of ["left", "right"]) {
+      gap[bank].forEach(({ route, endpoint }, index) => {
+        route[endpoint + "X"] = bank === "left"
+          ? x + 12 + index * config.laneGap
+          : x + width - 12 - index * config.laneGap;
       });
+    }
+    x += width;
+    if (gapIndex < maxDepth) {
+      columnX.set(gapIndex + 1, x);
+      x += config.nodeWidth;
     }
   }
 
+  const rowGap = config.rowHeight - config.nodeHeight;
+  const columnHeight = column => column.reduce((sum, name) => sum + heights.get(name), 0) + (column.length - 1) * rowGap;
+  const stateBandHeight = Math.max(180, ...Array.from(columns.values(), columnHeight));
+  const states = [];
+  for (const [columnDepth, column] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
+    let y = topReserve + config.paddingY + Math.max(0, (stateBandHeight - columnHeight(column)) / 2);
+    for (const name of column) {
+      const height = heights.get(name);
+      states.push({
+        name, colorIndex: colorIndexByName.get(name), depth: columnDepth,
+        initial: name === machine.initial, wildcard: name === "*",
+        range: stateByName.get(name)?.range,
+        incoming: edges.filter(edge => edge.target === name).length,
+        outgoing: edges.filter(edge => edge.source === name).length,
+        x: columnX.get(columnDepth), y, height,
+      });
+      y += height + rowGap;
+    }
+  }
+
+  const positions = new Map(states.map(state => [state.name, state]));
+  // Ports on opposing cards may align horizontally. Give each unrelated
+  // endpoint in a gap a separate Y, including routes which cross the gap.
+  for (const gap of gaps.values()) {
+    const occupied = [];
+    for (const { route, endpoint, index } of [...gap.left, ...gap.right]) {
+      const state = positions.get(edges[index][endpoint]);
+      if (!state) continue;
+      const center = state.y + state.height / 2;
+      let offset = route[endpoint + "Offset"];
+      while (occupied.some(port => port.index !== index && Math.abs(port.y - center - offset) < 4)) offset += 4;
+      route[endpoint + "Offset"] = offset;
+      route[endpoint + "Y"] = center + offset;
+      occupied.push({ y: center + offset, index });
+    }
+  }
+
+  let bottom = topReserve + config.paddingY + stateBandHeight;
+  for (const gap of gaps.values()) {
+    const local = gap.local.filter(({ route }) => Number.isFinite(route.sourceY) && Number.isFinite(route.targetY));
+    const ideal = route => (route.sourceY + route.targetY) / 2;
+    local.sort((a, b) => ideal(a.route) - ideal(b.route) || a.index - b.index);
+    let previous = -Infinity;
+    const endpoints = [...gap.left, ...gap.right];
+    for (const { route, index } of local) {
+      let y = Math.max(ideal(route), previous + config.routeGap);
+      // Far-bank stubs cross the label strip. Keep them out of the full
+      // label height as well as keeping unrelated horizontal paths separate.
+      while (endpoints.some(port => {
+        if (port.index === index) return false;
+        const bank = port.route[port.endpoint + "Bank"];
+        const side = port.route[port.endpoint + "Side"];
+        return Math.abs(port.route[port.endpoint + "Y"] - y) < (bank === side ? 16 : 4);
+      })) y += 4;
+      route.labelY = y;
+      route.labelX = gap.center;
+      previous = y;
+      bottom = Math.max(bottom, y + config.routeGap);
+    }
+  }
+
+  const labelCenter = route => {
+    const low = Math.min(route.sourceX, route.targetX);
+    const high = Math.max(route.sourceX, route.targetX);
+    const middle = (low + high) / 2;
+    const candidates = [...gaps.values()].filter(gap => gap.labelWidth >= route.labelWidth &&
+      gap.center >= low + route.labelWidth / 2 && gap.center <= high - route.labelWidth / 2);
+    return candidates.sort((a, b) => Math.abs(a.center - middle) - Math.abs(b.center - middle))[0]?.center ?? middle;
+  };
+  topRoutes.forEach((route, lane) => {
+    route.labelY = 24 + lane * config.routeGap;
+    route.labelX = labelCenter(route);
+  });
+  bottomRoutes.forEach((route, lane) => {
+    route.labelY = bottom + config.paddingY + lane * config.routeGap;
+    route.labelX = labelCenter(route);
+  });
   return {
-    bottomReserve,
-    height,
-    maxDepth,
-    routes,
-    states,
-    topReserve,
-    width,
+    bottomReserve, topReserve, maxDepth, routes, states,
+    width: Math.max(700, x),
+    height: bottom + config.paddingY + bottomReserve,
   };
 }
 
@@ -282,106 +312,27 @@ function orthogonalPath(points, radius = 10) {
       y: corner.y + Math.sign(next.y - corner.y) * bend,
     };
     path += " L " + before.x + " " + before.y;
-    path += " Q " + corner.x + " " + corner.y + " " + after.x + " " + after.y;
+    if (bend > 0) path += " Q " + corner.x + " " + corner.y + " " + after.x + " " + after.y;
   }
 
   const last = points.at(-1);
   return path + " L " + last.x + " " + last.y;
 }
 
-function connectionGeometry(edge, route, source, target, layout, canvas, config) {
-  const sourceOffset = route.sourceOffset || 0;
-  const targetOffset = route.targetOffset || 0;
-  let labelX;
-  let labelY;
-  let pathData;
-  let points;
-
-  if (route.kind === "loop") {
-    const side = route.sourceDepth <= layout.maxDepth / 2 ? "left" : "right";
-    const direction = side === "left" ? -1 : 1;
-    const edgeX = side === "left" ? source.left : source.right;
-    const outerX = edgeX + direction * (48 + route.loopIndex * 18);
-    const anchorSpread = Math.min(14, route.loopIndex * 4);
-    const startY = source.centerY - 16 - anchorSpread;
-    const endY = source.centerY + 16 + anchorSpread;
-    points = [
-      { x: edgeX, y: startY },
-      { x: outerX, y: startY },
-      { x: outerX, y: endY },
-      { x: edgeX, y: endY },
-    ];
-    pathData = orthogonalPath(points);
-    labelX = edgeX + direction * 110;
-    labelY = source.top + 12 + route.loopIndex * 26;
-  } else if (route.kind === "longForward") {
-    const corridorY = 24 + route.lane * config.routeGap;
-    const start = { x: source.right, y: source.centerY + sourceOffset };
-    const end = { x: target.left, y: target.centerY + targetOffset };
-    points = [
-      start,
-      { x: start.x + 32, y: start.y },
-      { x: start.x + 32, y: corridorY },
-      { x: end.x - 32, y: corridorY },
-      { x: end.x - 32, y: end.y },
-      end,
-    ];
-    pathData = orthogonalPath(points);
-    labelX = (start.x + end.x) / 2;
-    labelY = corridorY;
-  } else if (route.kind === "backward") {
-    // CSS may stretch the canvas beyond the graph. Keep return routes in
-    // the reserved layout corridor rather than below the visible graph.
-    const corridorY = Math.min(layout.height, canvas.height) - 24 - route.lane * config.routeGap;
-    const start = { x: source.left, y: source.centerY + sourceOffset };
-    const end = { x: target.right, y: target.centerY + targetOffset };
-    points = [
-      start,
-      { x: start.x - 32, y: start.y },
-      { x: start.x - 32, y: corridorY },
-      { x: end.x + 32, y: corridorY },
-      { x: end.x + 32, y: end.y },
-      end,
-    ];
-    pathData = orthogonalPath(points);
-    labelX = (start.x + end.x) / 2;
-    labelY = corridorY;
-  } else if (route.kind === "vertical") {
-    const side = route.side || "right";
-    const direction = side === "left" ? -1 : 1;
-    const startX = side === "left" ? source.left : source.right;
-    const endX = side === "left" ? target.left : target.right;
-    const corridorX =
-      (side === "left"
-        ? Math.min(source.left, target.left)
-        : Math.max(source.right, target.right)) +
-      direction * (36 + route.lane * 18);
-    const start = { x: startX, y: source.centerY + sourceOffset };
-    const end = { x: endX, y: target.centerY + targetOffset };
-    points = [
-      start,
-      { x: corridorX, y: start.y },
-      { x: corridorX, y: end.y },
-      end,
-    ];
-    pathData = orthogonalPath(points);
-    labelX = corridorX;
-    labelY = (start.y + end.y) / 2;
-  } else {
-    const offset = route.offset;
-    const x1 = source.right;
-    const y1 = source.centerY + sourceOffset;
-    const x2 = target.left;
-    const y2 = target.centerY + targetOffset;
-    const bend = Math.max(56, Math.abs(x2 - x1) * 0.44);
-    pathData = "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " +
-      (y1 + offset) + ", " + (x2 - bend) + " " + (y2 + offset) +
-      ", " + x2 + " " + y2;
-    labelX = (x1 + x2) / 2;
-    labelY = (y1 + y2) / 2 + offset * 0.72;
-  }
-
-  return { labelX, labelY, pathData, points };
+function connectionGeometry(edge, route, source, target) {
+  const start = { x: route.sourceSide === "left" ? source.left : source.right,
+    y: source.centerY + route.sourceOffset };
+  const end = { x: route.targetSide === "left" ? target.left : target.right,
+    y: target.centerY + route.targetOffset };
+  const points = [
+    start,
+    { x: route.sourceX, y: start.y },
+    { x: route.sourceX, y: route.labelY },
+    { x: route.targetX, y: route.labelY },
+    { x: route.targetX, y: end.y },
+    end,
+  ];
+  return { labelX: route.labelX, labelY: route.labelY, pathData: orthogonalPath(points), points };
 }
 
   return { statePastelHue, connectionRoutes, stateLayout, orthogonalPath, connectionGeometry };
@@ -404,7 +355,7 @@ function stateMachinePreviewErrorHtml(webview, source, message) {
   );
 }
 
-function stateMachinePreviewHtml(webview, viewModel) {
+function stateMachinePreviewHtml(webview, viewModel, assets) {
   const data = jsonForHtml(viewModel);
   const body = `
     <header class="toolbar">
@@ -425,7 +376,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
       <section class="graph-panel" aria-label="State transition graph">
         <div class="graph-legend">
           <span><i class="legend-dot initial"></i>Initial state</span>
-          <span><i class="legend-line"></i>Transition event</span>
+          <span><i class="legend-line"></i>Event · source color</span>
           <span><i class="legend-dot wildcard"></i>Any state</span>
           <span id="runtime-status" class="runtime-status" role="status" aria-live="polite" hidden></span>
           <div class="graph-zoom" role="group" aria-label="Graph zoom">
@@ -436,17 +387,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
           </div>
         </div>
         <div id="graph-scroll" class="graph-scroll" tabindex="0" role="region" aria-label="State transition graph; drag to pan, pinch or Control and wheel to zoom, plus and minus keys to zoom">
-          <div id="graph" class="graph">
-            <svg id="connections" class="connections" aria-hidden="true">
-              <defs>
-                <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
-                  <path d="M 0 0 L 8 4 L 0 8 z"></path>
-                </marker>
-              </defs>
-            </svg>
-            <div id="nodes" class="nodes"></div>
-            <div id="edge-labels" class="edge-labels"></div>
-          </div>
+          <div id="graph" class="graph"></div>
         </div>
       </section>
       <aside id="inspector" class="inspector" aria-live="polite"></aside>
@@ -457,11 +398,6 @@ function stateMachinePreviewHtml(webview, viewModel) {
     const picker = document.getElementById("machine-picker");
     const summary = document.getElementById("summary");
     const graph = document.getElementById("graph");
-    const graphScroll = document.getElementById("graph-scroll");
-    const createGraphViewport = (${createGraphViewport.toString()});
-    const nodes = document.getElementById("nodes");
-    const connections = document.getElementById("connections");
-    const edgeLabels = document.getElementById("edge-labels");
     const inspector = document.getElementById("inspector");
     const runtimeStatus = document.getElementById("runtime-status");
     let liveRuntime = preview.runtime;
@@ -469,18 +405,24 @@ function stateMachinePreviewHtml(webview, viewModel) {
     const restored = restoreGraphState(preview, vscode.getState());
     let machineIndex = restored.machineIndex;
     let selection = restored.selection;
-    let routeElements = [];
+    let graphNodes = [];
     let positionedNodes = new Map();
     let renderedEdges = [];
     let renderedLayout;
-    const viewport = createGraphViewport(graphScroll, graph, {
-      initialScale: restored.scale,
-      onScale: (scale) => {
-        document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
-        if (renderedLayout) requestAnimationFrame(drawConnections);
-        if (renderedLayout) requestAnimationFrame(saveState);
+    const savedCamera = vscode.getState()?.camera;
+    const initialCamera = vscode.getState()?.source === preview.source &&
+      vscode.getState()?.machine === preview.machines[machineIndex]?.name &&
+      Number.isFinite(savedCamera?.x) && Number.isFinite(savedCamera?.y)
+      ? { x: savedCamera.x, y: savedCamera.y, zoom: restored.scale }
+      : { x: -restored.left, y: -restored.top, zoom: restored.scale };
+    const viewport = window.tuaMountPreviewGraph(graph, {
+      viewport: initialCamera,
+      onViewportChange: camera => {
+        document.getElementById("zoom-level").textContent = Math.round(camera.zoom * 100) + "%";
       },
+      onViewportEnd: saveState,
     });
+    document.getElementById("zoom-level").textContent = Math.round(restored.scale * 100) + "%";
     document.getElementById("zoom-in").addEventListener("click", () => viewport.zoom(viewport.scale() * 1.2));
     document.getElementById("zoom-out").addEventListener("click", () => viewport.zoom(viewport.scale() / 1.2));
     document.getElementById("zoom-fit").addEventListener("click", () => viewport.fit());
@@ -499,15 +441,13 @@ function stateMachinePreviewHtml(webview, viewModel) {
     picker.addEventListener("change", () => {
       machineIndex = Number(picker.value) || 0;
       selection = { kind: "machine" };
-      graphScroll.scrollLeft = 0;
-      graphScroll.scrollTop = 0;
+      viewport.resetPosition();
       render();
       saveState();
     });
     document.getElementById("reload").addEventListener("click", () => {
       vscode.postMessage({ command: "reload" });
     });
-    window.addEventListener("resize", debounce(() => requestAnimationFrame(drawConnections), 80));
     window.addEventListener("message", (event) => {
       if (event.data?.command !== "tua/liveStateMachine") return;
       liveRuntime = event.data.runtime;
@@ -515,13 +455,8 @@ function stateMachinePreviewHtml(webview, viewModel) {
     });
     setInterval(updateLiveState, 1000);
 
-    graphScroll.addEventListener("scroll", debounce(saveState, 100));
     window.addEventListener("beforeunload", saveState);
     render();
-    requestAnimationFrame(() => {
-      graphScroll.scrollLeft = restored.left;
-      graphScroll.scrollTop = restored.top;
-    });
 
     function saveState() {
       const machine = currentMachine();
@@ -530,25 +465,23 @@ function stateMachinePreviewHtml(webview, viewModel) {
       vscode.setState({
         source: preview.source, machine: machine.name,
         selection: transition ? { ...selection, event: transition.event, to: transition.to } : selection,
-        left: graphScroll.scrollLeft, top: graphScroll.scrollTop, scale: viewport.scale(),
+        left: Math.max(0, -viewport.camera().x), top: Math.max(0, -viewport.camera().y), scale: viewport.scale(), camera: viewport.camera(),
       });
     }
 
     function select(next) {
       const fromInspector = inspector.contains(document.activeElement);
       selection = next;
+      const selectedRoute = next.kind === "transition" && renderedEdges.find(edge =>
+        edge.transition.id === next.id && edge.source === next.source);
       for (const [name, entry] of positionedNodes) {
         const selected = selection.kind === "state" && selection.name === name;
         entry.element.classList.toggle("selected", selected);
         entry.element.setAttribute("aria-pressed", String(selected));
+        entry.element.classList.toggle("route-endpoint", Boolean(selectedRoute &&
+          (selectedRoute.source === name || selectedRoute.target === name)));
       }
-      for (const { edge, path, label } of routeElements) {
-        const selected = selection.kind === "transition" &&
-          selection.id === edge.transition.id && selection.source === edge.source;
-        path.classList.toggle("selected", selected);
-        label.classList.toggle("selected", selected);
-        label.setAttribute("aria-pressed", String(selected));
-      }
+      drawConnections();
       renderInspector(currentMachine());
       if (fromInspector) inspector.querySelector(".source-button, .source-link")?.focus();
       saveState();
@@ -566,19 +499,18 @@ function stateMachinePreviewHtml(webview, viewModel) {
       renderGraph(machine);
       updateLiveState();
       renderInspector(machine);
-      requestAnimationFrame(drawConnections);
+      drawConnections();
     }
 
     function renderGraph(machine) {
-      nodes.replaceChildren();
-      edgeLabels.replaceChildren();
-      clearConnectionPaths();
+      graphNodes = [];
       positionedNodes = new Map();
       renderedEdges = expandedEdges(machine);
 
       const layout = stateLayout(machine, renderedEdges, graphLayoutConfig);
       renderedLayout = layout;
-      viewport.setSize(layout.width, layout.height);
+      const selectedRoute = selection.kind === "transition" && renderedEdges.find(edge =>
+        edge.transition.id === selection.id && edge.source === selection.source);
 
       for (const state of layout.states) {
         const button = document.createElement("button");
@@ -587,11 +519,14 @@ function stateMachinePreviewHtml(webview, viewModel) {
         button.className = "state-node" +
           (state.initial ? " initial" : "") +
           (state.wildcard ? " wildcard" : "") +
+          (selectedRoute && (selectedRoute.source === state.name || selectedRoute.target === state.name) ? " route-endpoint" : "") +
           (selected ? " selected" : "");
-        button.style.left = state.x + "px";
-        button.style.top = state.y + "px";
         if (!state.wildcard) {
-          button.style.setProperty("--state-hue", statePastelHue(state.colorIndex) + "deg");
+          const hue = statePastelHue(state.colorIndex) + "deg";
+          const name = "--state-wire-" + state.colorIndex;
+          button.style.setProperty("--state-hue", hue);
+          graph.style.setProperty(name, "color-mix(in srgb, hsl(" + hue + " 68% 54%) 78%, var(--text))");
+          graph.style.setProperty(name + "-dim", "color-mix(in srgb, var(" + name + ") 35%, var(--canvas))");
         }
         button.dataset.state = state.name;
         button.setAttribute("aria-pressed", String(selected));
@@ -616,7 +551,7 @@ function stateMachinePreviewHtml(webview, viewModel) {
         }
 
         positionedNodes.set(state.name, { element: button, state });
-        nodes.append(button);
+        graphNodes.push({ id: state.name, type: "card", position: { x: state.x, y: state.y }, width: graphLayoutConfig.nodeWidth, height: state.height, data: { element: button } });
       }
     }
 
@@ -656,97 +591,51 @@ function stateMachinePreviewHtml(webview, viewModel) {
     }
 
     function drawConnections() {
-      routeElements = [];
-      clearConnectionPaths();
-      edgeLabels.replaceChildren();
-      const graphRect = graph.getBoundingClientRect();
-      connections.setAttribute("viewBox", "0 0 " + graph.clientWidth + " " + graph.clientHeight);
-      connections.setAttribute("width", graph.clientWidth);
-      connections.setAttribute("height", graph.clientHeight);
-
+      const graphEdges = [];
+      const rectangle = state => ({
+        left: state.x, top: state.y,
+        right: state.x + graphLayoutConfig.nodeWidth, bottom: state.y + state.height,
+        centerX: state.x + graphLayoutConfig.nodeWidth / 2,
+        centerY: state.y + state.height / 2,
+      });
       for (const [edgeIndex, edge] of renderedEdges.entries()) {
-        const sourceEntry = positionedNodes.get(edge.source);
-        const targetEntry = positionedNodes.get(edge.target);
-        if (!sourceEntry || !targetEntry) continue;
-
-        const sourceRect = sourceEntry.element.getBoundingClientRect();
-        const targetRect = targetEntry.element.getBoundingClientRect();
+        const source = positionedNodes.get(edge.source);
+        const target = positionedNodes.get(edge.target);
+        if (!source || !target) continue;
         const route = renderedLayout.routes[edgeIndex];
-        const source = relativeRect(sourceRect, graphRect);
-        const target = relativeRect(targetRect, graphRect);
         const selected = selection.kind === "transition" &&
-          selection.id === edge.transition.id &&
-          selection.source === edge.source;
+          selection.id === edge.transition.id && selection.source === edge.source;
+        const related = selection.kind === "state" &&
+          (selection.name === edge.source || selection.name === edge.target);
+        const dimmed = selection.kind !== "machine" && !selected && !related;
+        const colorName = source.state.wildcard ? "--state-wire-neutral" : "--state-wire-" + source.state.colorIndex;
+        const color = "var(" + colorName + ")";
+        const markerColor = "var(" + colorName + (dimmed ? "-dim" : "") + ")";
+        const classes = (selected ? " selected" : "") + (related ? " related" : "") + (dimmed ? " dimmed" : "");
         const geometry = connectionGeometry(
-          edge,
-          route,
-          source,
-          target,
-          renderedLayout,
-          { height: graph.clientHeight, width: graph.clientWidth },
-          graphLayoutConfig,
+          edge, route, rectangle(source.state), rectangle(target.state), renderedLayout,
+          { height: renderedLayout.height, width: renderedLayout.width }, graphLayoutConfig,
         );
-
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", geometry.pathData);
-        path.setAttribute(
-          "class",
-          "connection" +
-            (edge.wildcard ? " wildcard" : "") +
-            (selected ? " selected" : ""),
-        );
-        path.setAttribute("marker-end", "url(#arrow)");
-        connections.append(path);
-        const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        hit.setAttribute("d", geometry.pathData);
-        hit.setAttribute("class", "connection-hit");
-        hit.setAttribute("aria-label", edge.transition.event + ": " + edge.source + " to " + edge.target);
-        hit.addEventListener("mouseenter", () => path.classList.add("hovered"));
-        hit.addEventListener("mouseleave", () => path.classList.remove("hovered"));
-        hit.addEventListener("click", () => select({ kind: "transition", id: edge.transition.id, source: edge.source }));
-        hit.addEventListener("dblclick", () => openLocation(edge.transition.selectionRange));
-        connections.append(hit);
-
-        const label = document.createElement("button");
-        label.type = "button";
-        label.className = "edge-label" +
-          (route.kind === "loop" ? " loop" : "") +
-          (selected ? " selected" : "");
-        label.textContent = edge.transition.event;
-        label.setAttribute("aria-pressed", String(selected));
-        label.style.left = geometry.labelX + "px";
-        label.style.top = geometry.labelY + "px";
-        label.title = edge.source + " → " + edge.target;
-        label.addEventListener("click", () => {
-          select({ kind: "transition", id: edge.transition.id, source: edge.source });
+        graphEdges.push({
+          id: JSON.stringify([edge.transition.id, edge.source, edgeIndex]),
+          type: "preview", source: edge.source, target: edge.target,
+          markerEnd: { ...viewport.arrow, color: markerColor },
+          data: {
+            path: geometry.pathData,
+            className: "connection" + (edge.wildcard ? " wildcard" : "") + classes,
+            style: { "--route-color": color, "--route-label-width": route.labelWidth + "px" },
+            title: edge.transition.event + ": " + edge.source + " to " + edge.target,
+            label: {
+              className: "edge-label" + classes,
+              text: edge.transition.event, title: edge.source + " → " + edge.target,
+              x: geometry.labelX, y: geometry.labelY, selected,
+            },
+            onClick: () => select({ kind: "transition", id: edge.transition.id, source: edge.source }),
+            onDoubleClick: () => openLocation(edge.transition.selectionRange),
+          },
         });
-        label.addEventListener("dblclick", () => openLocation(edge.transition.selectionRange));
-        label.addEventListener("mouseenter", () => path.classList.add("hovered"));
-        label.addEventListener("mouseleave", () => path.classList.remove("hovered"));
-        edgeLabels.append(label);
-        routeElements.push({ edge, path, label });
       }
-    }
-
-    function relativeRect(rect, graphRect) {
-      const scale = viewport.scale();
-      const coordinate = (value) => Math.round(value / scale * 1000) / 1000;
-      const left = coordinate(rect.left - graphRect.left);
-      const top = coordinate(rect.top - graphRect.top);
-      return {
-        bottom: coordinate(rect.bottom - graphRect.top),
-        centerX: coordinate(rect.left + rect.width / 2 - graphRect.left),
-        centerY: coordinate(rect.top + rect.height / 2 - graphRect.top),
-        left,
-        right: coordinate(rect.right - graphRect.left),
-        top,
-      };
-    }
-
-    function clearConnectionPaths() {
-      for (const path of connections.querySelectorAll("path.connection, path.connection-hit")) {
-        path.remove();
-      }
+      viewport.update(graphNodes, graphEdges, { x: 0, y: 0, width: renderedLayout.width, height: renderedLayout.height });
     }
 
     function renderInspector(machine) {
@@ -887,24 +776,17 @@ function stateMachinePreviewHtml(webview, viewModel) {
       return node;
     }
 
-    function debounce(callback, delay) {
-      let timer;
-      return () => {
-        clearTimeout(timer);
-        timer = setTimeout(callback, delay);
-      };
-    }
   `;
 
-  return previewDocument(webview, body, script);
+  return previewDocument(webview, body, script, assets);
 }
 
-function previewDocument(webview, body, script) {
+function previewDocument(webview, body, script, assets) {
   return webviewDocument(webview, {
     title: "Tua State Machine Preview",
     body,
     styles: STYLES,
-    script,
+    script, assets,
   });
 }
 
@@ -934,6 +816,9 @@ const STYLES = `
 
   body {
     margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
     color: var(--text);
     background: var(--canvas);
     -webkit-font-smoothing: antialiased;
@@ -946,6 +831,7 @@ const STYLES = `
   }
 
   .toolbar {
+    flex: none;
     min-height: 58px;
     display: flex;
     align-items: center;
@@ -1017,12 +903,14 @@ const STYLES = `
   .icon-button:active { transform: scale(.97); }
 
   .workspace {
-    min-height: calc(100vh - 59px);
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-rows: minmax(0, 1fr);
   }
 
-  .graph-panel { min-width: 0; display: grid; grid-template-rows: auto 1fr; }
+  .graph-panel { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
   .graph-legend {
     min-height: 38px;
     display: flex;
@@ -1054,37 +942,31 @@ const STYLES = `
   .legend-line { width: 18px; height: 1px; background: var(--muted); }
 
   .graph-scroll {
-    min-height: 420px;
-    overflow: auto;
+    min-height: 0;
+    overflow: hidden;
     background: var(--canvas);
     touch-action: none;
     cursor: grab;
   }
-  .graph-scroll.is-panning { cursor: grabbing; }
-  .graph { position: relative; }
-  .connections, .nodes, .edge-labels { position: absolute; inset: 0; }
-  .connections { overflow: visible; pointer-events: none; }
+  .graph {
+    position: relative; width: 100%; height: 100%;
+    --state-wire-neutral: var(--muted);
+    --state-wire-neutral-dim: color-mix(in srgb, var(--muted) 35%, var(--canvas));
+  }
   .connection {
     fill: none;
-    stroke: color-mix(in srgb, var(--muted) 72%, transparent);
-    stroke-width: 1.5;
+    stroke: var(--route-color, var(--muted));
+    stroke-width: 1.8;
     vector-effect: non-scaling-stroke;
   }
   .connection.wildcard { stroke-dasharray: 5 4; }
   .connection-hit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
-  .connection.hovered, .connection.selected {
-    stroke: var(--accent);
-    stroke-width: 2;
-  }
-  #arrow path {
-    fill: color-mix(in srgb, var(--muted) 72%, transparent);
-    fill: context-stroke;
-  }
-
+  .connection.dimmed { opacity: .35; }
+  .connection.related, .connection.selected, .connection.hovered { opacity: 1; stroke-width: 3; }
   .state-node {
     --state-pastel: hsl(var(--state-hue, 210deg) 72% 82%);
-    --state-pastel-border: hsl(var(--state-hue, 210deg) 54% 62%);
-    position: absolute;
+    --state-wire: color-mix(in srgb, hsl(var(--state-hue, 210deg) 68% 54%) 78%, var(--text));
+    position: static;
     width: var(--node-width);
     min-height: var(--node-height);
     display: grid;
@@ -1093,25 +975,28 @@ const STYLES = `
     padding: 10px 12px;
     color: var(--text);
     text-align: left;
-    background: color-mix(in srgb, var(--state-pastel) 42%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--state-pastel-border) 58%, var(--border));
+    background: color-mix(in srgb, var(--state-pastel) 24%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--state-wire) 52%, var(--border));
+    box-shadow: inset 3px 0 0 var(--state-wire);
     border-radius: 6px;
     cursor: pointer;
   }
   .state-node:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   .state-node.initial {
-    box-shadow: inset 3px 0 0 var(--accent);
+    border-color: var(--state-wire);
   }
   .state-node.wildcard {
     color: var(--muted);
     background: var(--surface);
     border-color: var(--border);
     border-style: dashed;
+    box-shadow: none;
   }
   .state-node.selected {
     outline: 1px solid var(--accent);
     outline-offset: 1px;
   }
+  .state-node.route-endpoint { border-color: var(--accent); outline: 1px dashed var(--accent); }
   .state-node.live-current { outline: 3px solid var(--vscode-debugIcon-startForeground, var(--vscode-focusBorder)); outline-offset: 3px; }
   .state-name {
     font-size: 14px;
@@ -1126,12 +1011,12 @@ const STYLES = `
     position: absolute;
     z-index: 2;
     min-height: 24px;
-    max-width: 150px;
+    max-width: var(--route-label-width, 150px);
     transform: translate(-50%, -50%);
     padding: 2px 7px;
     color: var(--text);
     background: var(--raised);
-    border: 1px solid var(--border);
+    border: 1px solid var(--route-color, var(--border));
     border-radius: 999px;
     font-size: 11px;
     font-weight: 500;
@@ -1140,12 +1025,17 @@ const STYLES = `
     white-space: nowrap;
     cursor: pointer;
   }
-  .edge-label:hover, .edge-label.selected { border-color: var(--accent); }
-  .edge-label.selected { background: var(--accent-soft); }
-  .edge-label.loop { max-width: 96px; }
+  .edge-label.dimmed { border-color: var(--border); color: var(--muted); }
+  .edge-label:hover, .edge-label:focus-visible, .edge-label.selected, .edge-label.related {
+    color: var(--text);
+    border-color: var(--route-color, var(--accent));
+  }
+  .edge-label.selected { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
 
   .inspector {
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
     border-left: 1px solid var(--border);
     background: var(--surface);
   }
@@ -1276,17 +1166,17 @@ const STYLES = `
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 760px) {
+    body { height: auto; min-height: 100vh; }
     .toolbar { align-items: start; }
     .toolbar-actions { flex-wrap: wrap; }
-    .workspace { grid-template-columns: 1fr; }
-    .inspector { border-left: 0; border-top: 1px solid var(--border); }
-    .graph-scroll { min-height: 360px; }
+    .workspace { flex: none; grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    .inspector { overflow-y: visible; border-left: 0; border-top: 1px solid var(--border); }
+    .graph-scroll, .graph { min-height: 360px; }
   }
 
   @media (prefers-color-scheme: dark) {
     .state-node {
-      background: color-mix(in srgb, var(--state-pastel) 26%, var(--surface));
-      border-color: color-mix(in srgb, var(--state-pastel-border) 48%, var(--border));
+      background: color-mix(in srgb, var(--state-pastel) 15%, var(--surface));
     }
   }
 

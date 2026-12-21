@@ -13,10 +13,9 @@ generated Lua and uses the same runtime and libraries.
 
 ```mermaid
 flowchart LR
-  Source["Luau source (.tua or .luau)"] --> Tua[Tua checks and builds]
-  Tua --> Output[Generated .lua files]
-  Lua[Existing .lua modules and assets] --> Output
-  Output --> Runtime[Stock LÖVE or LuaJIT]
+  Source["Luau source"] --> Tua["Tua build"]
+  Tua --> Output["Lua game"]
+  Lua["Lua + assets"] --> Output
 ```
 
 !!! tip "Fastest way to try Tua"
@@ -26,34 +25,51 @@ flowchart LR
     Cargo, or a separate Tua installation. Continue with the
     [Quickstart](quickstart.md) to build and run the project.
 
-## Start Here
+## Start here
 
-| Your goal | Read this |
-| --- | --- |
-| Install Tua and choose an editor or CLI setup | [Installation](installation.md) |
-| Create and run a first project in VS Code | [Quickstart](quickstart.md) |
-| Debug a LÖVE game from the authored Luau source | [Debugging](debugging.md) |
-| Find game logs and jump from errors to source | [Game logs and runtime errors](debugging.md#find-game-logs-and-runtime-errors) |
-| Learn Lua values, tables, loops, and method calls | [Lua Basics](lua-basics.md) |
-| Learn Luau by building a small LÖVE project | [Learn Luau with Tua](learn.md) |
-| Use Luau alongside an existing Lua codebase | [Lua Interop](lua-interop.md) |
-| Model data and share type-safe module APIs | [Typing](typing.md) and [Modules And Imports](modules.md) |
-| Use prototypes, composition, and structural method contracts | [Objects and prototypes](classes.md) |
-| Write API comments and understand annotations | [Comments And Documentation](comments.md) |
-| Fix missing suggestions, formatting, imports, or run failures | [Troubleshooting](troubleshooting.md) |
-| Run typed unit tests | [Testing Tua](testing.md) |
-| Ship a game to players | [Packaging Games](packaging.md) |
-| Paint scenery, sample terrain heights or import an LDtk route | [Level authoring](level-authoring.md) |
-| Generate typed modules from source assets | [Asset Pipelines](asset-pipelines.md) |
-| Look up Luau syntax and runtime support | [Luau in Tua](language.md) |
-| Animate sprites from a sprite sheet | [Sprites And Animation](sprites.md) |
-| Move things with vectors, interpolation, and colors | [Vectors And Game Math](vectors.md) |
-| Decouple game systems with typed events | [Signals](signals.md) |
-| Define typed keyboard, mouse, or gamepad controls | [Input](input.md) |
-| Build a managed LÖVE audio graph | [Audio Systems](audio.md) |
-| Translate game text with checked keys | [Localization](localization.md) |
-| Write and style branching conversations | [Dialogue](dialogue/index.md) and [Dialect and Semantics](dialogue/dialect.md) |
-| Look up commands, build output, and diagnostics | [CLI](cli.md) and [Diagnostic Codes](luahelper-code-matrix.md) |
+<div class="grid cards" markdown>
+
+-   :lucide-rocket: **Build your first project**
+
+    ---
+
+    [Installation](installation.md) · [Quickstart](quickstart.md)
+
+    Learn the language with [Lua basics](lua-basics.md) or build a
+    small LÖVE project in [Learn Luau with Tua](learn.md).
+
+-   :lucide-folder-code: **Bring an existing Lua project**
+
+    ---
+
+    [Lua interop](lua-interop.md) · [Modules](modules.md)
+
+    Model your data with [typing](typing.md), [objects and prototypes](classes.md)
+    and [API comments](comments.md).
+
+-   :lucide-gamepad-2: **Make a game**
+
+    ---
+
+    [Build an arena game](tutorials/arena-game/index.md) · [Build a 3D courtyard](tutorials/courtyard-3d/index.md)
+
+    Create visual effects with [Shader Graph](shader-graph/index.md),
+    or write a [branching conversation](dialogue/index.md).
+
+-   :lucide-wrench: **Develop, test and ship**
+
+    ---
+
+    [Debugging](debugging.md) · [Testing](testing.md) · [Packaging](packaging.md)
+
+    Find [game logs](debugging/logs.md), import [authored levels](level-authoring.md)
+    and [assets](asset-pipelines.md), or [troubleshoot](troubleshooting.md) the editor.
+
+</div>
+
+Use the [features overview](features/index.md), [language index](language.md)
+and [tooling overview](tooling/index.md) when you need an exact API, command
+or diagnostic.
 
 ## From Luau to Lua {#from-tua-to-lua}
 
@@ -126,6 +142,7 @@ configuration and editor support, and builds include their Lua runtimes when use
 
 | Task | Guide |
 | --- | --- |
+| Make and preview shader effects | [Shader Graph](shader-graph/index.md) |
 | Animate a sprite sheet | [Sprites And Animation](sprites.md) |
 | Move and interpolate values | [Vectors And Game Math](vectors.md), [Tweening](tweening.md) |
 | Generate seeded maps, routes, visibility, and noise | [Procedural Game Helpers](roguelike.md) |
@@ -140,11 +157,17 @@ configuration and editor support, and builds include their Lua runtimes when use
 | Reuse frequently allocated objects | [Object Pooling](object-pooling.md) |
 | Manage sound effects, buses, and music | [Audio Systems](audio.md) |
 | Translate menus and game text | [Localization](localization.md) |
+| Write branching conversations | [Dialogue](dialogue/index.md) |
+| Draw and move actors in 3D | [Experimental 3D](experimental-3d/index.md) |
+| Paint and import terrain or scenery | [Level authoring](levels/index.md) |
+| Draw at a fixed logical resolution | [Virtual resolution and layers](shove.md) |
+| Drain bounded event queues | [Bounded Queues](bounded-queues.md) |
 
 ## Tooling References
 
 Use [Configuration](configuration.md) for `tua.toml`, [CLI](cli.md) for commands,
-and [Language Server](lsp.md) for editor features and settings. Formatting and
+and [Language Server](lsp.md) for editor features and settings. Look up
+diagnostic meanings in [Diagnostic Codes](luahelper-code-matrix.md). Formatting and
 lint rules have separate guides: [Formatter](formatter.md) and [Linter](linter.md).
 [Hot Reload](hot-reload.md) explains which edits can preserve running state.
 [Releases](releases.md) covers checksums and compatibility.

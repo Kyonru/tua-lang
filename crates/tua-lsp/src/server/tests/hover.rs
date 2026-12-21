@@ -1200,6 +1200,7 @@ fn dialogue_shared_characters_have_editor_queries_and_safe_formatting() {
     server.send(open);
     server.send(hover_request(2, &uri, source, "Cast.Guide"));
     assert_hover_contains(server.output(), 2, "name: string");
+    assert_hover_contains(server.output(), 2, "Display name: Guide");
     server.send(completion_request(3, &uri, source, "Cast."));
     assert_completion_labels(server.output(), 3, ["Guide"]);
     let completion = completion_with_label(server.output(), 3, "Guide");
@@ -1288,6 +1289,8 @@ fn dialogue_flow_targets_use_full_utf16_ranges_and_unsaved_labels() {
     assert_eq!(edit["range"]["end"], json!({"line":5,"character":33}));
     server.send(hover_request(3, &uri, source, "finish.good-end"));
     assert_hover_contains(server.output(), 3, "dialogue label: finish.good-end");
+    assert_hover_contains(server.output(), 3, "Opening line");
+    assert_hover_contains(server.output(), 3, "Done");
     server.send(definition_request(4, &uri, source, "finish.good-end", 3));
     let result = &response_with_id(server.output(), 4)["result"];
     assert!(result.to_string().contains("scene.tdialogue"), "{result}");
@@ -1414,6 +1417,40 @@ fn dialogue_flow_rename_uses_unsaved_targets_and_utf16_ranges() {
     server.send(did_change(&uri, source, 3));
     server.send(rename_request(6, &uri, source, "target:start", 9, "next"));
     assert!(response_with_id(server.output(), 6)["result"]["changes"].is_object());
+}
+
+#[test]
+fn dialogue_directive_completion_and_hover_use_source_owned_ranges() {
+    let project = TempProject::new("dialogue-directive-completion");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = "@dialogue 1\n@context \"story\"\n[start]\n  @branch context.ready [target:yes] [else:no]\n";
+    project.write("src/scene.tdialogue", source);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    server.send(completion_request(2, &uri, source, "@br"));
+    assert_completion_labels(server.output(), 2, ["@branch"]);
+    let item = completion_with_label(server.output(), 2, "@branch");
+    assert_eq!(item["textEdit"]["newText"], "@branch");
+    assert_eq!(
+        item["textEdit"]["range"]["start"],
+        lsp_position_with_offset(source, "@branch", 0)
+    );
+    assert_eq!(
+        item["textEdit"]["range"]["end"],
+        lsp_position_with_offset(source, "@branch", 7)
+    );
+    server.send(hover_request(3, &uri, source, "@branch"));
+    assert_hover_contains(server.output(), 3, "[else:no]");
+    let changed = "@dialogue 1\n[start]\n// @id greeting\n: Hello (end)\n@event revealed 0 pulse\n";
+    server.send(did_change(&uri, changed, 2));
+    server.send(completion_request(4, &uri, changed, "rev"));
+    assert_completion_labels(server.output(), 4, ["revealed"]);
+    server.send(hover_request(5, &uri, changed, "revealed"));
+    assert_hover_contains(server.output(), 5, "full-reveal");
 }
 
 #[test]

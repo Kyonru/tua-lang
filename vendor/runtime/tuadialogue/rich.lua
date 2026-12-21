@@ -186,7 +186,7 @@ local function metadata(stack)
   return result
 end
 
-function Rich.resolve(compiled, args, selected)
+function Rich.resolve(compiled, args, selected, font, styleFonts)
   local locale, variant
   if selected then
     assert(
@@ -266,6 +266,18 @@ function Rich.resolve(compiled, args, selected)
     if first <= last then
       local run = copy(chunk.metadata)
       run.firstCluster, run.lastCluster = first, last
+      if font or styleFonts then
+        local selectedFont = font
+        if styleFonts then
+          for _, style in ipairs(run.styles) do
+            selectedFont = styleFonts[style] or selectedFont
+          end
+        end
+        if selectedFont then
+          run.font = selectedFont
+          run.startByte, run.endByte = units[first].startByte, units[last].endByte
+        end
+      end
       runs[#runs + 1] = run
     end
   end

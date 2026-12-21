@@ -1,12 +1,45 @@
 use serde_json::json;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use tua_core::analysis::luau_dialogue_contracts::LuauDialogueField;
 use tua_core::dialogue_asset::{
-    mock::DialogueMockContext, mock_text::DialogueMockTextArguments, parse_dialogue_source,
+    mock::{default_mock, DialogueMockContext},
+    mock_text::DialogueMockTextArguments,
+    parse_dialogue_source,
 };
 
 fn plain_source(text: &str) -> String {
     format!("@dialogue 1\n[start]\n// @id greeting\n: {text} (end)\n")
+}
+
+#[test]
+fn mock_templates_include_nested_fields_and_unbound_arguments() {
+    let source = "@dialogue 1\n@context \"context\"\n@bind name context.player.name\n[start]\n// @id greeting\n: Hello %{name}, %{coins}. %%{literal} (end)\n";
+    let document = parse_dialogue_source("scene.tdialogue", source).unwrap();
+    let field = |path: &str, type_label: &str, optional| LuauDialogueField {
+        path: path.into(),
+        type_label: type_label.into(),
+        optional,
+        scalar: true,
+        origin: None,
+    };
+    let fields = [
+        field("context.player.name", "string", false),
+        field("context.player.level", "number", true),
+        field("locals.visited", "boolean", false),
+    ];
+    let preview = default_mock(&document, &fields, false);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&preview).unwrap(),
+        json!({"context":{"player":{"name":null,"level":null}},"locals":{"visited":null},"args":{"coins":null}})
+    );
+    let playtest = default_mock(&document, &fields, true);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&playtest).unwrap(),
+        json!({"context":{"player":{"name":"","level":null}},"locals":{"visited":false},"args":{"coins":null}})
+    );
+    assert!(DialogueMockContext::parse(&preview).is_ok());
+    assert!(DialogueMockContext::parse(&playtest).is_ok());
 }
 
 #[test]
@@ -70,22 +103,19 @@ fn mock_text_uses_emitted_plain_templates_and_never_reinterprets_values() {
 
 #[test]
 fn mock_text_checks_arguments_and_output_limits() {
-    for input in [
-        r#"{"args":{"x":null}}"#,
-        r#"{"args":{"x":{}}}"#,
-        r#"{"args":{"x":[]}}"#,
-    ] {
+    for input in [r#"{"args":{"x":{}}}"#, r#"{"args":{"x":[]}}"#] {
         assert!(DialogueMockContext::parse(input).is_err());
     }
     let document = parse_dialogue_source("scene.tdialogue", &plain_source("%{missing}")).unwrap();
-    let args =
-        DialogueMockTextArguments::resolve(&document, &DialogueMockContext::parse("{}").unwrap())
-            .unwrap();
-    let error = args
-        .format(&document.sections[0].lines[0].text)
-        .unwrap_err();
-    assert_eq!(error.span.start.line, 4);
-    assert_eq!(error.message, "missing or invalid dialogue argument");
+    for input in ["{}", r#"{"args":{"missing":null}}"#] {
+        let facts = DialogueMockContext::parse(input).unwrap();
+        let args = DialogueMockTextArguments::resolve(&document, &facts).unwrap();
+        let error = args
+            .format(&document.sections[0].lines[0].text)
+            .unwrap_err();
+        assert_eq!(error.span.start.line, 4);
+        assert_eq!(error.message, "missing or invalid dialogue argument");
+    }
     let document =
         parse_dialogue_source("scene.tdialogue", &plain_source("%{large}%{large}%{large}"))
             .unwrap();

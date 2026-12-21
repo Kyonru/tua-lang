@@ -4,11 +4,29 @@ local combat = Log.scope("combat")
 
 local function enableFileLogging()
   -- Call from love.load; this file lives in the LOVE save directory.
-  Log.configure({ file = { path = "logs/game.log", bufferBytes = 8192 } })
+  Log.configure({
+    file = {
+      path = "logs/game.jsonl",
+      format = "jsonl",
+      bufferBytes = 8192,
+      maxBytes = 1024 * 1024,
+      maxFiles = 3,
+    },
+  })
 end
 
 local function enableScreenLogging()
-  Log.configure({ console = false, screen = { lines = 8, maxBytes = 512 } })
+  Log.configure({
+    console = false,
+    screen = { lines = 8, maxBytes = 512, colors = true, timestamps = true },
+  })
+end
+
+local function enableCombinedLogging()
+  Log.configure({
+    file = { path = "logs/tester.jsonl", format = "jsonl", maxBytes = 1024 * 1024, maxFiles = 3 },
+    screen = { lines = 8, timestamps = true },
+  })
 end
 
 local function drawScreenLog()
@@ -18,14 +36,31 @@ end
 
 local function reportDamage(amount: number)
   combat.info("damage", amount)
+  combat.event("info", "combat.damage", {
+    amount = amount,
+    heavy = amount > 10,
+  })
   if amount > 10 then
     combat.warn("heavy hit", amount)
   end
 end
 
+local function setCombatDebug(enabled: boolean)
+  if enabled then
+    Log.setScopeLevel("combat", "debug")
+  else
+    Log.setScopeLevel("combat")
+  end
+  if combat.isEnabled("debug") then
+    combat.debug("combat debugging enabled")
+  end
+end
+
 return {
+  setCombatDebug = setCombatDebug,
   reportDamage = reportDamage,
   enableFileLogging = enableFileLogging,
   enableScreenLogging = enableScreenLogging,
+  enableCombinedLogging = enableCombinedLogging,
   drawScreenLog = drawScreenLog,
 }

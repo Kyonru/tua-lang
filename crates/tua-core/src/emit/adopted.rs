@@ -59,24 +59,7 @@ fn helper_runtime(workspace: &ProjectWorkspace, name: &str) -> Option<&'static s
 }
 
 fn known_game_helper(name: &str) -> bool {
-    [
-        crate::vector::CONSTRUCTOR_NAME,
-        crate::signal::CONSTRUCTOR_NAME,
-        crate::store::CONSTRUCTOR_NAME,
-        crate::ecs::MODULE_NAME,
-        crate::ecs::PREFERRED_MODULE_NAME,
-        crate::object_pool::CONSTRUCTOR_NAME,
-        crate::state_machine::CONSTRUCTOR_NAME,
-        crate::input::CONSTRUCTOR_NAME,
-        crate::audio::CONSTRUCTOR_NAME,
-        crate::sprite::HELPER_NAME,
-        crate::save::MODULE_NAME,
-        crate::i18n::MODULE_NAME,
-    ]
-    .contains(&name)
-        || crate::builtin_module::MODULES
-            .iter()
-            .any(|module| module.name == name)
+    crate::builtin_module::game_helper_names().any(|helper| helper == name)
 }
 
 struct QualifiedLuauModule {
@@ -174,6 +157,9 @@ fn qualify_luau_target(
                 .split_once('.')
                 .is_some_and(|(root, _)| project_global_writes.contains(root))
     };
+    // A project global of the same name is the project's own value in every
+    // file, so it is neither a loader nor an implicit import.
+    let project_owned = |name: &str| analysis.analysis.project_owned_helpers.contains(name);
     // Only the source graph's qualified stock BrineVector contract may
     // elide vector allocations or the actual host constructor invocation.
     // Known runtime-loader/global replacements keep ordinary Lua operators.
@@ -479,9 +465,7 @@ fn qualify_luau_target(
         let Some(kind) = crate::asset::loader_kind(&usage.name) else {
             continue;
         };
-        // A user-authored global replacement is not an implicit loader.
-        // Upstream checks its normal function type; do not inject a wrapper.
-        if reassigned(&usage.name) {
+        if project_owned(&usage.name) {
             continue;
         }
         if target.love_version.is_none() {
@@ -532,6 +516,9 @@ fn qualify_luau_target(
         .iter()
         .filter(|usage| !usage.type_only && known_game_helper(&usage.name))
     {
+        if project_owned(&usage.name) {
+            continue;
+        }
         let Some(runtime) = helper_runtime(workspace, &usage.name) else {
             errors.push(diagnostic(
                 path,
@@ -676,3 +663,6 @@ pub fn validate_emitted_lua51(path: &Path, source: &str) -> Result<(), Vec<Diagn
     })?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

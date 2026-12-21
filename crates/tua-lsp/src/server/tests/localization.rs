@@ -297,6 +297,8 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     project.write("src/main.tua", "return I18n.t('shop.hello')");
     let source = "@dialogue 1\n[start]\n// @id shop.hello\n: é🦆 Hello (end)\n";
     project.write("src/scene.tdialogue", source);
+    let metadata = json!({"schemaVersion":1,"associations":{"shop.hello":{"en":{"cue":"guide.hello","path":"src/guide.wav"}}},"reviewed":{"shop.hello":{"en":"Hello"}}});
+    project.write("dialogue-localization.json", &metadata.to_string());
     project.write("src/other/tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
     project.write("src/other/src/en.lua", catalog);
     let other_source = source.replace(" (end)", "") + "// @id shop.welcome\n: Nested (end)\n";
@@ -319,8 +321,39 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     assert_eq!(prepared["range"]["end"], json!({"line":2,"character":17}));
     server.send(rename_request(3, &uri, source, "shop.hello", 6, "welcome"));
     let edits = &response_with_id(server.output(), 3)["result"]["changes"];
-    assert_eq!(edits.as_object().unwrap().len(), 3);
+    assert_eq!(edits.as_object().unwrap().len(), 4);
     assert_eq!(edits[&uri][0]["newText"], "shop.welcome");
+    let metadata_uri = project.uri_for("dialogue-localization.json");
+    let renamed: Value =
+        serde_json::from_str(edits[&metadata_uri][0]["newText"].as_str().unwrap()).unwrap();
+    assert_eq!(renamed["reviewed"]["shop.welcome"]["en"], "Hello");
+    assert_eq!(
+        renamed["associations"]["shop.welcome"]["en"]["cue"],
+        "guide.hello"
+    );
+    assert!(renamed["associations"].get("shop.hello").is_none());
+    let mut dirty = metadata.clone();
+    dirty["reviewed"]["shop.hello"]["en"] = json!("Unsaved review");
+    let mut overlay = rename_request(6, &uri, source, "shop.hello", 6, "welcome");
+    overlay["params"]["dialogueMetadata"] =
+        json!({"uri":metadata_uri,"version":4,"source":dirty.to_string()});
+    server.send(overlay.clone());
+    let changes = response_with_id(server.output(), 6)["result"]["documentChanges"]
+        .as_array()
+        .unwrap();
+    let metadata_edit = changes
+        .iter()
+        .find(|change| change["textDocument"]["uri"] == metadata_uri)
+        .unwrap();
+    assert_eq!(metadata_edit["textDocument"]["version"], 4);
+    let renamed: Value =
+        serde_json::from_str(metadata_edit["edits"][0]["newText"].as_str().unwrap()).unwrap();
+    assert_eq!(renamed["reviewed"]["shop.welcome"]["en"], "Unsaved review");
+    dirty["reviewed"]["shop.welcome"] = json!({"en":"Conflict"});
+    overlay["id"] = json!(7);
+    overlay["params"]["dialogueMetadata"]["source"] = json!(dirty.to_string());
+    server.send(overlay);
+    assert!(response_with_id(server.output(), 7)["error"].is_object());
     server.send(references_request(4, &uri, source, "shop.hello", 6, true));
     assert_eq!(
         response_with_id(server.output(), 4)["result"]
@@ -338,4 +371,120 @@ fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     ));
     server.send(rename_request(5, &uri, source, "shop.hello", 6, "welcome"));
     assert!(response_with_id(server.output(), 5)["result"].is_null());
+}
+
+#[test]
+fn localization_computed_namespaces_are_read_only_in_catalog_and_exports() {
+    let project = TempProject::new("computed-catalog");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
+    let source = "@dialogue 1\n[start]\n// @id nested.hello\n: Hello\n// @id nested.missing\n: Missing\n// @id safe\n: Safe (end)\n";
+    project.write("src/scene.tdialogue", source);
+    project.write("src/en.lua", "local key = 'hello'\nreturn { en = { nested = { hello = 'Old', [key] = 'Actual' }, safe = 'Safe' } }\n");
+    let uri = project.uri_for("src/scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(
+        json!({"jsonrpc":"2.0","id":2,"method":"tua/localizationCatalog","params":{"uri":uri}}),
+    );
+    let result = response_with_id(server.output(), 2)["result"].clone();
+    let rows = result["rows"].as_array().unwrap();
+    for key in ["nested.hello", "nested.missing"] {
+        let cell = &rows.iter().find(|row| row["key"] == key).unwrap()["cells"][0];
+        assert_eq!(cell["editable"], false, "{cell}");
+        assert_eq!(cell["status"], "dynamic");
+        assert!(cell["exact"].is_null());
+    }
+    assert_eq!(
+        rows.iter().find(|row| row["key"] == "safe").unwrap()["cells"][0]["editable"],
+        true
+    );
+    server.send(json!({"jsonrpc":"2.0","id":3,"method":"tua/localizationEdit","params":{"uri":uri,"changes":[{"key":"nested.hello","locale":"en","expectedSource":"Hello","expected":"Old","value":"New"}]}}));
+    assert!(response_with_id(server.output(), 3)["error"].is_object());
+    server.send(json!({"jsonrpc":"2.0","id":4,"method":"tua/dialogueProduction","params":{"uri":uri,"locale":"en"}}));
+    let production = response_with_id(server.output(), 4)["result"]["production"].clone();
+    let row = production["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "nested.hello")
+        .unwrap();
+    assert_eq!(row["translations"]["en"]["dynamic"], true);
+    assert_eq!(row["translations"]["en"]["editable"], false);
+    server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/localizationEdit","params":{"uri":uri,"changes":[{"key":"safe","locale":"en","expectedSource":"Safe","expected":"Safe","value":"Updated"}]}}));
+    assert!(
+        response_with_id(server.output(), 5)["result"]["files"][0]["proposedText"]
+            .as_str()
+            .unwrap()
+            .contains("Updated")
+    );
+}
+
+#[test]
+fn dialogue_production_and_translation_proposals_keep_source_and_catalog_conflicts() {
+    let project = TempProject::new("dialogue-production");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n");
+    let scene = "@dialogue 1\n@document welcome\n@character Guide \"Guide\"\n[start]\n// @id harbor.hello\nGuide: Hello, %{name}.\n@voice {\"cue\":\"guide.hello\",\"sourceLocale\":\"en\",\"fallback\":\"source\"}\n// @id harbor.next\n-> Continue [target:other#start]\n";
+    let other = "@dialogue 1\n@document other\n[start]\n// @id harbor.done\n: Goodbye (end)\n";
+    let en = "return { en = { harbor = { hello = 'Old %{name}.', next = 'Continue', done = 'Goodbye' }, dynamic = function() return 'later' end } }\n";
+    let fr =
+        "return { fr = { -- Keep this comment\n  dynamic = function() return 'calculé' end\n} }\n";
+    project.write("src/scene.tdialogue", scene);
+    project.write("src/other.tdialogue", other);
+    project.write("src/locales/en.lua", en);
+    project.write("src/locales/fr.lua", fr);
+    let uri = project.uri_for("src/scene.tdialogue");
+    let fr_uri = project.uri_for("src/locales/fr.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, scene));
+    let page = |id, filter: &str| json!({"jsonrpc":"2.0","id":id,"method":"tua/localizationCatalog","params":{"uri":uri,"filter":filter,"locale":"fr","dialogueOnly":true}});
+    server.send(page(2, "missing"));
+    let missing = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(missing["total"], 3, "{missing}");
+    assert_eq!(missing["progress"][1]["translated"], 0);
+    server.send(page(3, "changed"));
+    assert_eq!(
+        response_with_id(server.output(), 3)["result"]["rows"][0]["key"],
+        "harbor.hello"
+    );
+    let request = |id, expected: Value, value: &str| json!({"jsonrpc":"2.0","id":id,"method":"tua/localizationEdit","params":{"uri":uri,"changes":[{"key":"harbor.hello","locale":"fr","expectedSource":"Hello, %{name}.","expected":expected,"value":value}]}});
+    server.send(request(4, Value::Null, "Salut, %{name}."));
+    let proposal = &response_with_id(server.output(), 4)["result"]["files"][0];
+    assert_eq!(proposal["source"], fr, "{proposal}");
+    let edited = proposal["proposedText"].as_str().unwrap().to_owned();
+    assert!(
+        edited.contains("Keep this comment")
+            && edited.contains("calculé")
+            && edited.contains("Salut, %{name}.")
+    );
+    let mut open = did_open(&fr_uri, &edited);
+    open["params"]["textDocument"]["languageId"] = json!("lua");
+    server.send(open);
+    server.send(request(5, Value::Null, "Obsolete %{name}."));
+    assert!(response_with_id(server.output(), 5)["error"].is_object());
+    server.send(request(6, json!("Salut, %{name}."), "Missing placeholder"));
+    assert!(response_with_id(server.output(), 6)["error"].is_object());
+    server.send(json!({"jsonrpc":"2.0","id":7,"method":"tua/dialogueProduction","params":{"uri":uri,"fileUri":uri,"locale":"fr"}}));
+    let production = &response_with_id(server.output(), 7)["result"]["production"];
+    assert_eq!(
+        production["rows"].as_array().unwrap().len(),
+        2,
+        "{production}"
+    );
+    assert_eq!(production["rows"][0]["voice"]["cue"], "guide.hello");
+    assert_eq!(
+        production["rows"][0]["translations"]["fr"]["exact"],
+        "Salut, %{name}."
+    );
+    assert_eq!(production["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(production["nodes"][1]["external"], true);
+    assert_eq!(production["edges"][0]["to"], "other.tdialogue#start");
+    server.send(json!({"jsonrpc":"2.0","id":8,"method":"tua/localizationCatalog","params":{"uri":uri,"filter":"changed","locale":"fr","reviewed":{"harbor.done":{"fr":"Old goodbye"}}}}));
+    let reviewed = &response_with_id(server.output(), 8)["result"]["rows"];
+    assert!(reviewed
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["key"] == "harbor.done"));
 }

@@ -11,7 +11,11 @@ const { createDebugSnapshot } = require("./debug-snapshot");
 const { COMMANDS } = require("../constants");
 const { projectLayoutForWorkspaceRoot } = require("../editor/project-layout");
 const { loadSourceMapsFromDirectory, sourceMapPathForGeneratedPath } = require("../editor/source-maps");
-const { runtimeOutputLocation } = require("../workspace/runtime-output-location");
+const { captureSourceStamps } = require("../workspace/runtime-output-location");
+const { captureDebugOutput } = require("../workspace/debug-output");
+const { OutputLines } = require("../workspace/output-lines");
+const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
+const { CONSOLE_BOOTSTRAP } = require("../inspector/launcher");
 const { formatError } = require("../shared/errors");
 const { DEBUGGER_EXTENSION_ID, DEBUGGER_EXTENSION_IDS } = require("./debugger-extensions");
 const {
@@ -23,7 +27,7 @@ const {
 const DEBUGGER_TYPE = "lua-local";
 const TUA_LAUNCH_PROPERTY = "tuaProject";
 const DEBUG_BOOTSTRAP =
-  'if os.getenv("LOCAL_LUA_DEBUGGER_VSCODE") == "1" then require("lldebugger").start(); function love.errorhandler(message) error(message, 2) end end\n';
+  CONSOLE_BOOTSTRAP + '; if os.getenv("LOCAL_LUA_DEBUGGER_VSCODE") == "1" then require("lldebugger").start(); function love.errorhandler(message) error(message, 2) end end\n';
 
 function registerLoveProjectDebugger({ appendOutputLine, getClient, getServerCommand, activity, inspector }) {
   const preparedOutputs = new Set();
@@ -33,31 +37,25 @@ function registerLoveProjectDebugger({ appendOutputLine, getClient, getServerCom
   const startDisposable = vscode.debug.onDidStartDebugSession?.((session) => {
     for (const prepared of preparedOutputs) {
       if (debugSessionTargetsOutput(session, prepared.outputDirectory) && prepared.activitySession) {
-        prepared.activitySession.stop = () => vscode.debug.stopDebugging(session);
+        prepared.activitySession.stop = () => { prepared.stopped = true; return vscode.debug.stopDebugging(session); };
         activity?.update(prepared.activitySession, "running");
       }
     }
   }) || { dispose() {} };
   const trackerDisposable = vscode.debug.registerDebugAdapterTrackerFactory?.(DEBUGGER_TYPE, {
     createDebugAdapterTracker(session) {
-      return { onDidSendMessage(message) {
-        if (message.type !== "event" || message.event !== "output" || typeof message.body?.output !== "string") return;
-        for (const prepared of preparedOutputs) {
-          if (!debugSessionTargetsOutput(session, prepared.outputDirectory)) continue;
-          for (const line of message.body.output.split(/\r?\n/)) {
-            const source = message.body.source?.path;
-            const location = runtimeOutputLocation(line, prepared.activitySession?.cwd || prepared.outputDirectory,
-              prepared.sourceMaps, source, message.body.line);
-            activity?.output(prepared.activitySession, line, { location, stream: message.body.category });
-          }
-        }
-      } };
+      const prepared = [...preparedOutputs].find(item => debugSessionTargetsOutput(session, item.outputDirectory));
+      if (!prepared) return undefined;
+      const capture = prepared.capture = captureDebugOutput(activity, prepared, session,
+        prepared.activitySession?.cwd || prepared.outputDirectory, prepared.sourceMaps, prepared.sourceStamps);
+      return { onDidSendMessage: capture.message };
     },
   }) || { dispose() {} };
   const terminationDisposable = vscode.debug.onDidTerminateDebugSession((session) => {
     for (const prepared of preparedOutputs) {
       if (debugSessionTargetsOutput(session, prepared.outputDirectory)) {
-        activity?.finish(prepared.activitySession, 0);
+        prepared.capture?.flush();
+        activity?.finish(prepared.activitySession, prepared.exitCode, prepared.stopped);
         disposePreparedOutput(preparedOutputs, prepared);
       }
     }
@@ -333,6 +331,7 @@ async function buildAndPrepareLoveDebugProject({
     activitySession,
     outputDirectory: snapshot.outputDirectory,
     sourceMaps,
+    sourceStamps: captureSourceStamps(sourceMaps, layout.configDirectory),
     dispose: snapshot.dispose,
   };
   preparedOutputs.add(pendingOutput);
@@ -397,9 +396,11 @@ function createLoveDebugConfiguration({ layout, loveCommand, overrides = {} }) {
   const extraScriptRoots = Array.isArray(overrides.scriptRoots)
     ? overrides.scriptRoots.filter((root) => root !== layout.outputDirectory)
     : [];
+  const runtimeEnv = runtimeLogEnvironment(layout.configDirectory);
   const configuration = {
     ...defaults,
     ...overrides,
+    ...(Object.keys(runtimeEnv).length ? { env: { ...runtimeEnv, ...overrides.env } } : {}),
     type: DEBUGGER_TYPE,
     request: "launch",
     program: {
@@ -570,16 +571,16 @@ function runBuildCommand({ appendOutputLine, cwd, tuaCommand, signal }) {
 
   return new Promise((resolve) => {
     let settled = false;
-    let stdout = "";
-    let stderr = "";
+    const stdout = new OutputLines(line => appendOutputLine?.(line));
+    const stderr = new OutputLines(line => appendOutputLine?.(line));
     const settle = (code) => {
       if (settled) {
         return;
       }
       settled = true;
       signal?.removeEventListener("abort", abort);
-      flushBufferedLines(stdout, appendOutputLine);
-      flushBufferedLines(stderr, appendOutputLine);
+      stdout.finish();
+      stderr.finish();
       resolve(code);
     };
     let child;
@@ -600,40 +601,11 @@ function runBuildCommand({ appendOutputLine, cwd, tuaCommand, signal }) {
 
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    child.stdout.on("data", (chunk) => {
-      const result = consumeLines(stdout, chunk, appendOutputLine);
-      stdout = result;
-    });
-    child.stderr.on("data", (chunk) => {
-      const result = consumeLines(stderr, chunk, appendOutputLine);
-      stderr = result;
-    });
-    child.once("error", (error) => {
-      appendOutputLine?.(`[tua] ${tuaCommand} failed: ${formatError(error)}`);
-      settle(1);
-    });
-    child.once("exit", (code, signal) => settle(signal ? 1 : Number.isInteger(code) ? code : 1));
+    child.stdout.on("data", chunk => stdout.write(chunk));
+    child.stderr.on("data", chunk => stderr.write(chunk));
+    child.once("error", error => appendOutputLine?.(`[tua] ${tuaCommand} failed: ${formatError(error)}`));
+    child.once("close", (code, signal) => settle(signal ? 1 : Number.isInteger(code) ? code : 1));
   });
-}
-
-function consumeLines(buffer, chunk, appendOutputLine) {
-  const normalized = `${buffer}${chunk.toString("utf8")}`
-    .replace(/\r\n/gu, "\n")
-    .replace(/\r/gu, "\n");
-  const lines = normalized.split("\n");
-  const remainder = lines.pop() || "";
-
-  for (const line of lines) {
-    appendOutputLine?.(line);
-  }
-
-  return remainder;
-}
-
-function flushBufferedLines(buffer, appendOutputLine) {
-  if (buffer) {
-    appendOutputLine?.(buffer);
-  }
 }
 
 function quoteCommandArg(value) {

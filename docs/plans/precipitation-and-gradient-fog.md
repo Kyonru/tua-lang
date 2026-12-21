@@ -1,3 +1,7 @@
+---
+icon: lucide/cloud-rain
+---
+
 # Precipitation rendering, then gradient fog
 
 Proposed implementation sequence for Tua Scene3D. Windmill Lane is the integration fixture. The first milestone ends with a measured renderer decision. Fog work starts after that decision, including if the current renderer wins.

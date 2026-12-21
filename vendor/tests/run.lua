@@ -17,7 +17,9 @@ for _, name in ipairs({
   "dialogue_test",
   "save_migrations_test",
   "log_test",
+  "log_event_test",
   "log_file_test",
+  "log_rotation_test",
   "log_screen_test",
 }) do
   local ok, err = pcall(require, name)

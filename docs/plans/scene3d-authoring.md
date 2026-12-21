@@ -1,3 +1,7 @@
+---
+icon: lucide/map
+---
+
 # Authoring a second 3D scene in Tua
 
 The release exercise is to make another street corner with original assets. Place a car, rotate the sun, add a tree, bend a road, and move a wired pole. The author should be able to predict the result from the public API and editor view. City remains a demanding integration example. A fresh street corner keeps regressions runnable without Unity or the game repository.

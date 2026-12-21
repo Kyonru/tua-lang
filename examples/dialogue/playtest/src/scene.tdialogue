@@ -1,0 +1,34 @@
+@dialogue 1
+@document playtest.harbor
+@character Guide "Guide"
+@context "story"
+@actions "actions"
+@events "events"
+@bind name context.name
+@bind visits locals.visits
+[gate]
+@branch context.open [target:greeting] [else:closed]
+[greeting]
+// @id play.hello
+Guide: Hello, %{name}. Visits: %{visits}.
+@voice {"cue":"harbor.greeting","sourceLocale":"en","fallback":"source"}
+@emit shown 0 greeting [id:play.greeting.event] {"phase":"shown"}
+// @id play.buy
+-> Follow the guide. [target:delay]
+@enabled locals.visits > 0
+// @id play.reason.buy
+@reason Visit once first.
+// @id play.leave
+-> Leave. [target:closed]
+@visible context.open
+@fallback closed
+[delay]
+@wait 0.5 [target:remember]
+[remember]
+@action remember [id:play.remember] [success:done] [failure:closed] {"topic":"harbor"}
+[done]
+// @id play.done
+: Welcome aboard. (end)
+[closed]
+// @id play.closed
+: Come back later. (end)

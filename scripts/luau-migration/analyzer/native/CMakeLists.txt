@@ -24,6 +24,7 @@ set(TUA_CONTEXT_TYPE_UTILS "${TUA_CONTEXT_DIR}/Analysis/src/TypeUtils.cpp")
 set(TUA_ORIGINAL_FRONTEND "${TUA_PINNED_LUAU}/Analysis/src/Frontend.cpp")
 set(TUA_CONTEXT_FRONTEND "${TUA_CONTEXT_DIR}/Analysis/src/Frontend.cpp")
 set(TUA_CONTEXT_GENERATOR "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintGenerator.cpp")
+set(TUA_CONTEXT_SUBTYPING "${TUA_CONTEXT_DIR}/Analysis/src/Subtyping.cpp")
 file(SHA256 "${TUA_ORIGINAL_PARSER}" original_parser_sha)
 file(SHA256 "${TUA_CONTEXT_PARSER}" context_parser_sha)
 file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
@@ -100,6 +101,10 @@ endif()
 file(SHA256 "${TUA_CONTEXT_GENERATOR}" contextual_generator_sha)
 if(NOT contextual_generator_sha STREQUAL "665ed133a57048825e1d14f0dd35605148638e0cc0317510dd6cb309b14628d3")
     message(FATAL_ERROR "Pinned contextual record callback preparation differs; use build_native.py")
+endif()
+file(SHA256 "${TUA_CONTEXT_SUBTYPING}" context_subtyping_sha)
+if(NOT context_subtyping_sha STREQUAL "7926e812187ec954a93c97335b83fc743ac4b92bd3071744d10ff24c80e1cc7f")
+    message(FATAL_ERROR "Pinned union result cache preparation differs; use build_native.py")
 endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -187,7 +192,7 @@ set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "
     "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp"
     DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
 target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}" "${TUA_CONTEXT_TYPE_FUNCTIONS}" "${TUA_CONTEXT_TYPE_UTILS}" "${TUA_CONTEXT_FRONTEND}"
-    "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
+    "${TUA_CONTEXT_SUBTYPING}"
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
     "${TUA_CONTEXT_GENERATOR}")
 target_include_directories(Luau.Analysis BEFORE PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")

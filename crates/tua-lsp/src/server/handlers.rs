@@ -338,6 +338,7 @@ impl LspServer {
         matches!(
             method,
             "tua/moduleGraph"
+                | "tua/dialogueProject"
                 | "workspace/symbol"
                 | "workspace/willRenameFiles"
                 | "tua/signalGraph"
@@ -376,6 +377,29 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if request == RequestKind::DialogueProject {
+            return self.dialogue_project_response(id, &message, tokens);
+        }
+        if request == RequestKind::DialogueGraphEdit {
+            return self.dialogue_graph_edit_response(id, &message, tokens);
+        }
+        if request == RequestKind::DialogueFormatDraft {
+            return self.dialogue_format_draft_response(id, &message);
+        }
+        if request == RequestKind::DialogueSetup {
+            return super::handlers_dialogue_setup::dialogue_setup_response(id, &message["params"]);
+        }
+        if matches!(
+            request,
+            RequestKind::ShaderGraph | RequestKind::ShaderGraphEdit
+        ) {
+            return self.shader_graph_response(
+                id,
+                &message["params"],
+                request == RequestKind::ShaderGraphEdit,
+            );
+        }
+
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
@@ -413,8 +437,15 @@ impl LspServer {
             };
             return response(id, result);
         }
-        if request == RequestKind::LocalizationCatalog {
-            return self.localization_catalog_response(id, &message);
+        match request {
+            RequestKind::LocalizationCatalog => {
+                return self.localization_catalog_response(id, &message)
+            }
+            RequestKind::LocalizationEdit => return self.localization_edit_response(id, &message),
+            RequestKind::DialogueProduction => {
+                return self.dialogue_production_response(id, &message)
+            }
+            _ => {}
         }
         if let Some(result) =
             self.documentation_annotation_response(&id, &message, request, cancelled)
@@ -553,6 +584,12 @@ impl LspServer {
                     .unwrap_or(Value::Null),
             ),
             RequestKind::ProjectLayout => response(id, self.project_layout_response(&message)),
+            RequestKind::DialogueSetup
+            | RequestKind::DialogueGraphEdit
+            | RequestKind::DialogueFormatDraft
+            | RequestKind::DialogueProject => {
+                unreachable!("handled before document routing")
+            }
             RequestKind::CacheStats => response(id, self.cache_stats_response()),
             RequestKind::Health => response(id, self.health_response()),
             RequestKind::ResetCompletionStats => {
@@ -578,21 +615,29 @@ impl LspServer {
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "items": []}),
             ),
+            RequestKind::DialoguePlaytest => response(id, Value::Null),
             RequestKind::DialoguePreview => response(
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "preview": null}),
             ),
+            RequestKind::DialogueColors | RequestKind::DialogueColorEdit => {
+                response(id, Value::Null)
+            }
             RequestKind::ExplainType => response(
                 id,
                 json!({"analysisRevision": null, "documentVersion": null, "explanation": null}),
             ),
             RequestKind::AssetInventory => self.retained_asset_inventory_response(&message, tokens),
             RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
+            RequestKind::LocalizationEdit | RequestKind::DialogueProduction => {
+                unreachable!("handled before document routing")
+            }
             RequestKind::ModuleGraph => self.retained_module_graph_response(id, tokens),
             RequestKind::EcsGraph | RequestKind::ObjectPoolGraph => self
                 .retained_game_graph_response(id, request == RequestKind::ObjectPoolGraph, tokens),
             RequestKind::AudioGraph => self.retained_audio_graph_response(id, tokens),
             RequestKind::SignalGraph => self.retained_signal_graph_response(id, tokens),
+            RequestKind::ShaderGraph | RequestKind::ShaderGraphEdit => unreachable!(),
             RequestKind::PrepareCallHierarchy
             | RequestKind::IncomingCalls
             | RequestKind::OutgoingCalls => response(id, json!([])),
@@ -661,6 +706,13 @@ impl LspServer {
                 RequestKind::ExplainType => self.adopted_type_explanation_response(message, tokens),
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
+                RequestKind::DialoguePlaytest => self.adopted_dialogue_playtest(message, tokens),
+                RequestKind::DialogueColors | RequestKind::DialogueColorEdit => self
+                    .adopted_dialogue_colors(
+                        message,
+                        tokens,
+                        request == RequestKind::DialogueColorEdit,
+                    ),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
                 RequestKind::LocalInlineCompletion => response(
                     id,
@@ -2073,21 +2125,29 @@ impl LspServer {
             .extension()
             .is_some_and(|extension| extension == "tdialogue")
         {
-            let actions = if kinds.is_empty()
+            let selection = tua_core::AssistRange {
+                start: range.start,
+                end: range.end,
+            };
+            let mut actions = if kinds.is_empty()
                 || kinds.contains(&tua_core::AssistKind::RefactorDialogueText)
             {
                 tua_core::dialogue_asset::editor::selection_actions(
                     &document.path,
                     document.source,
-                    tua_core::AssistRange {
-                        start: range.start,
-                        end: range.end,
-                    },
+                    selection,
                 )
                 .unwrap_or_default()
             } else {
                 Vec::new()
             };
+            if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+                actions.extend(self.analysis.dialogue_quick_fixes(
+                    &document.path,
+                    document.source,
+                    selection,
+                ));
+            }
             return response(
                 id,
                 json!(actions
@@ -4608,6 +4668,7 @@ impl LspServer {
         if let Err(error) = self.analysis.collect_luau_game_graphs(
             LuauEditorOperation::SignalGraph,
             cancellation,
+            None,
             |analysis| graph.events.extend(analysis.signal_catalog.graph().events),
         ) {
             return adopted_error(id, error);
@@ -4676,7 +4737,7 @@ impl LspServer {
         };
         if let Err(error) =
             self.analysis
-                .collect_luau_game_graphs(operation, cancellation, |analysis| {
+                .collect_luau_game_graphs(operation, cancellation, None, |analysis| {
                     if pool {
                         let graph = analysis.object_pool_graph;
                         pools.pools.extend(graph.pools);
@@ -4759,6 +4820,7 @@ impl LspServer {
         if let Err(error) = self.analysis.collect_luau_game_graphs(
             LuauEditorOperation::AudioGraph,
             cancellation,
+            None,
             |analysis| graph.systems.extend(analysis.audio_graph.systems),
         ) {
             return adopted_error(id, error);
@@ -5649,7 +5711,8 @@ fn lsp_completion_array(
     let replacement_span = uri
         .ends_with(".tdialogue")
         .then(|| {
-            tua_core::dialogue_asset::flow::replacement_span(source, position)
+            tua_core::dialogue_asset::directives::replacement_span(source, position)
+                .or_else(|| tua_core::dialogue_asset::flow::replacement_span(source, position))
                 .or_else(|| {
                     tua_core::dialogue_asset::placeholders::replacement_span(source, position)
                 })

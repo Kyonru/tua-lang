@@ -519,9 +519,12 @@ async function verifyNativeRun(root) {
     await waitFor(() => started() === "started\n", "stock LÖVE start with configured arguments", 15000);
     await vscode.commands.executeCommand("tua.console.open");
     const line = position(main, "logger.info", "").line + 1;
-    await waitFor(() => browser.evaluate(`Array.from(document.querySelectorAll('.monaco-list-row'))
-      .some(row => row.getAttribute('aria-label')?.includes('NATIVE_LUAU_RUN') &&
-        row.getAttribute('aria-label')?.includes('main.luau:${line}'))`), "the mapped Game Console log", 15000);
+    const consoleView = await require("./suite/graph-previews").previewContext(port, "Tua Game Console");
+    try {
+      await waitFor(() => consoleView.browser.evaluate(`Array.from(document.querySelectorAll('.row'))
+        .some(row => row.getAttribute('aria-label')?.includes('NATIVE_LUAU_RUN') &&
+          row.getAttribute('aria-label')?.includes('main.luau:${line}'))`, consoleView.context), "the mapped Game Console log", 15000);
+    } finally { consoleView.browser.dispose(); }
     await vscode.commands.executeCommand("tua.restartLoveProject");
     await waitFor(() => started() === "started\nstarted\n", "stock LÖVE restart with the original configuration", 15000);
     assert.equal(await vscode.commands.executeCommand("tua.stopLoveProject"), true);

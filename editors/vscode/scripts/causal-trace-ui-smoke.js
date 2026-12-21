@@ -104,7 +104,7 @@ end
     const port = server.address().port;
     await new Promise(resolve => server.close(resolve));
     await require("@vscode/test-electron").runTests({
-      extensionDevelopmentPath: extension, extensionTestsPath: __filename, vscodeExecutablePath: executable,
+      extensionDevelopmentPath: [extension, path.join(extension, "themes")], extensionTestsPath: __filename, vscodeExecutablePath: executable,
       extensionTestsEnv: { TUA_CAUSAL_PORT: String(port), TUA_CAUSAL_SCREENSHOT: process.env.TUA_CAUSAL_SCREENSHOT || path.join(os.tmpdir(), "tua-causal-view.png") },
       launchArgs: [project, "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
         `--user-data-dir=${user}`, `--extensions-dir=${temp}/extensions`, `--remote-debugging-port=${port}`],

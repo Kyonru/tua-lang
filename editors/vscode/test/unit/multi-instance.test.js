@@ -90,6 +90,20 @@ test("one build starts independent players with literal arguments and isolated l
   assert(!sessions[2].lines.includes('["--host","two words","$(literal)"]'));
 });
 
+test("managed players receive the selected runtime log minimum", async t => {
+  const original = vscodeMock.workspace.getConfiguration;
+  vscodeMock.workspace.getConfiguration = () => ({
+    get: (key, fallback) => key === "console.runtimeLevel" ? "debug" : fallback,
+  });
+  t.after(() => { vscodeMock.workspace.getConfiguration = original; });
+  const { terminal, sessions } = fixture(t, [
+    { name: "Host", args: [] }, { name: "Client", args: [] },
+  ], "console.log(process.env.TUA_LOG_LEVEL)");
+  await terminal.run();
+  assert(sessions[1].lines.includes("debug"));
+  assert(sessions[2].lines.includes("debug"));
+});
+
 test("closing one player leaves the other running; group stop closes the rest", async t => {
   const { terminal, sessions } = fixture(t, [
     { name: "Host", args: [] }, { name: "Client", args: [] },

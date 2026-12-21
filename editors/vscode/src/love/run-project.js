@@ -1,7 +1,7 @@
 "use strict";
 
 const childProcess = require("child_process");
-const { createHash, randomInt } = require("node:crypto");
+const { createHash, randomInt, randomBytes } = require("node:crypto");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
@@ -12,11 +12,17 @@ const {
   projectLayoutForWorkspaceRoot,
 } = require("../editor/project-layout");
 const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/source-maps");
-const { runtimeOutputLocation } = require("../workspace/runtime-output-location");
+const { runtimeOutputLocation, captureSourceStamps, sourceStampFor, retainStableSourceMaps } = require("../workspace/runtime-output-location");
+const { OutputLines } = require("../workspace/output-lines");
+const { PrintCapture } = require("../workspace/print-capture");
+const { DevSourceMaps } = require("../workspace/dev-source-maps");
+const { parseStructuredLog } = require("../workspace/structured-log");
+const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
 const { formatError } = require("../shared/errors");
 const { ProfileCapture } = require("../profiler/capture");
 const { exportCpuProfile, showProfile } = require("../profiler/view");
 const { createReplayLauncher } = require("../profiler/launcher");
+const { createConsoleLauncher } = require("../inspector/launcher");
 
 const TASK_TYPE = "tua";
 const TASK_NAME = "Run LOVE Project";
@@ -124,7 +130,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       return undefined;
     }
 
-    const layout = await activeProjectLayout(options.getClient);
+    const layout = options.projectRoot ? await projectLayoutForWorkspaceRoot(options.projectRoot, options.getClient) : await activeProjectLayout(options.getClient);
     if (shuttingDown) return undefined;
     if (!layout) {
       vscode.window.showWarningMessage(projectSelectionMessage("running"));
@@ -202,6 +208,13 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
     const task = createLoveProjectTask({
       onCreateTerminal(terminal) {
         terminals.add(terminal);
+        const session = terminal.session;
+        if (session && options.profileDuration === undefined && !options.replayInput) {
+          session.restart = async () => {
+            if (session.active) await session.stop?.();
+            return runLoveProject({ ...options, instances, projectRoot: layout.configDirectory, restart: false });
+          };
+        }
         terminal.onDidClose(() => terminals.delete(terminal));
         if (shuttingDown) void terminal.close();
       },
@@ -400,8 +413,10 @@ class LoveProjectTerminal {
     this.title = title;
     this.kind = kind;
     this.finished = false;
-    this.lineBuffers = { stdout: "", stderr: "" };
+    this.outputLines = Object.fromEntries(["stdout", "stderr"].map(stream => [stream, new OutputLines(line => this.writeProcessLine(line, stream))]));
     this.sourceMaps = [];
+    this.sourceStamps = new Map();
+    this.devSourceMaps = kind === "dev" ? new DevSourceMaps(cwd, outputDirectory) : undefined;
     this.activity = activity;
     this.inspector = inspector;
     this.capture = capture;
@@ -447,7 +462,8 @@ class LoveProjectTerminal {
     }
 
     if (this.instances) {
-      await this.runInstances();
+      const code = await this.runInstances();
+      if (!this.finished) this.finish(code);
       return;
     }
     await this.runGame();
@@ -466,7 +482,8 @@ class LoveProjectTerminal {
       child.onDidWrite(text => this.writeEmitter.fire(`[${this.instances[index].name}] ${text}`));
     }
     const codes = await Promise.all(this.children.map(child => child.runGame()));
-    if (!this.finished) this.finish(codes.find(code => code !== 0) || 0);
+    if (this.children.every(child => child.stopped)) this.stopped = true;
+    return codes.find((code, index) => code !== 0 && !this.children[index].stopped) || 0;
   }
 
   async runGame() {
@@ -475,14 +492,34 @@ class LoveProjectTerminal {
     let launchDirectory;
     try {
       this.replayLauncher = this.replay ? createReplayLauncher(this.outputDirectory, this.replayInputPath, this.replay.recording) : undefined;
-      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory) || this.outputDirectory;
+      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory);
+      const settings = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd));
+      const liveOutput = settings.get("console.liveOutput", true);
+      if (liveOutput && !launchDirectory && fs.existsSync(path.join(this.outputDirectory, "main.lua"))) {
+        try {
+          this.consoleLauncher = createConsoleLauncher(this.outputDirectory);
+          launchDirectory = this.consoleLauncher.directory;
+        } catch (error) {
+          this.writeLine(`[tua] Live console launch unavailable: ${formatError(error)}. Running the original build.`);
+        }
+      }
+      const mirrored = launchDirectory && !this.capture && !this.replayLauncher;
+      if (mirrored && settings.get("console.printSource", false)) {
+        this.printToken = randomBytes(12).toString("hex");
+        this.outputLines.stdout = new PrintCapture(this.printToken, (line, location) =>
+          this.writeProcessLine(line, "stdout", location || {}));
+      }
+      launchDirectory ||= this.outputDirectory;
     } catch (error) {
       this.writeLine(`[tua] Performance capture could not start: ${formatError(error)}`);
       this.finish(1);
       return 1;
     }
     if (this.finished || this.stopped) return 1;
-    const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], { onStart: () => this.activity?.update(this.session, "running") });
+    const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], {
+      onStart: () => this.activity?.update(this.session, "running"),
+      env: { ...process.env, ...runtimeLogEnvironment(this.cwd), ...(this.kind === "dev" ? { TUA_DEV_SOURCE_MAPS: "1" } : {}), TUA_CONSOLE_PRINT_TOKEN: this.printToken || "" },
+    });
 
     if (!this.finished) {
       this.finish(loveCode);
@@ -490,7 +527,7 @@ class LoveProjectTerminal {
     return loveCode;
   }
 
-  runProcess(command, args, { onStart } = {}) {
+  runProcess(command, args, { onStart, env = process.env } = {}) {
     this.writeLine(`$ ${formatCommand(command, args)}`);
 
     return this.processCompletion = new Promise((resolve) => {
@@ -513,7 +550,7 @@ class LoveProjectTerminal {
       try {
         child = childProcess.spawn(command, args, {
           cwd: this.cwd,
-          env: process.env,
+          env,
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
           detached: process.platform !== "win32",
@@ -534,10 +571,10 @@ class LoveProjectTerminal {
         if (hint) {
           this.writeLine(`[tua] ${hint}`);
         }
-        settle(1);
       });
-      child.once("exit", (code, signal) => {
+      child.once("close", (code, signal) => {
         if (signal) {
+          if (this.session) this.session.signal = signal;
           settle(1);
           return;
         }
@@ -552,28 +589,51 @@ class LoveProjectTerminal {
       return;
     }
 
-    const normalized = chunk.toString("utf8").replace(/\r\n/gu, "\n").replace(/\r/gu, "\n");
-    const lines = `${this.lineBuffers[stream]}${normalized}`.split("\n");
-    this.lineBuffers[stream] = lines.pop() || "";
-
-    for (const line of lines) {
-      this.writeProcessLine(line, stream);
-    }
+    this.outputLines[stream].write(chunk);
   }
 
   flushOutputLine() {
-    for (const stream of ["stdout", "stderr"]) {
-      if (this.lineBuffers[stream]) this.writeProcessLine(this.lineBuffers[stream], stream);
-      this.lineBuffers[stream] = "";
-    }
+    for (const reader of Object.values(this.outputLines)) reader.finish();
   }
 
-  writeProcessLine(line, stream = "stdout") {
+  writeProcessLine(line, stream = "stdout", metadata = {}) {
+    if (stream === "stdout" && this.devSourceMaps?.accept(line)) return;
+    if (this.kind === "dev" && stream === "stdout") {
+      const applying = line.match(/^\[tua dev\] applying source generation (\d+)$/);
+      if (applying && Number(applying[1]) > (this.devMapGeneration || 0)) this.suspendDevSourceMaps();
+    }
     this.activity?.line(this.session, line);
     this.writeTerminalLine(line);
-    const mapped = this.sourceMaps.length ? remapTracebackLine(line, this.sourceMaps) : undefined;
-    this.activity?.output(this.session, line, { stream, location: runtimeOutputLocation(line, this.cwd, this.sourceMaps) });
+    const record = parseStructuredLog(line);
+    const mapInput = metadata.source ? line + " " + metadata.source : line;
+    const maps = this.devSourceMaps?.mapsFor(mapInput, this.sourceMaps) || this.sourceMaps;
+    const location = runtimeOutputLocation(line, this.cwd, maps, metadata.source, metadata.line, record);
+    const mapped = record !== undefined ? (location && record?.source ?
+      `${location.path}:${location.line + 1} (generated ${record.source}:${record.line})` : undefined) :
+      maps.length ? remapTracebackLine(line, maps) : undefined;
+    this.activity?.output(this.session, line, { stream, location, record,
+      sourceStamp: sourceStampFor(location, this.sourceStamps),
+      module: this.session?.phase === "building" ? "build" : undefined, ...metadata });
     if (mapped) for (const mappedLine of mapped.split("\n")) this.writeLine(`[tua] ${mappedLine}`, false);
+  }
+
+  suspendDevSourceMaps() {
+    this.devTrustedMaps ??= this.sourceMaps;
+    this.sourceMaps = [];
+    this.sourceStamps = new Map();
+  }
+
+  reconcileDevSourceMaps(generation) {
+    const previous = this.devTrustedMaps || this.sourceMaps;
+    const fresh = this.loadSourceMaps();
+    const stable = retainStableSourceMaps(previous, fresh);
+    this.devTrustedMaps = stable;
+    this.sourceMaps = stable;
+    if (generation !== undefined) this.devMapGeneration = generation;
+    if ((stable.length < previous.length || stable.length < fresh.length) && !this.devMapWarning) {
+      this.devMapWarning = true;
+      this.writeLine("[tua] Dev modules without a verified revision retain their generated locations.");
+    }
   }
 
   loadSourceMaps() {
@@ -585,8 +645,10 @@ class LoveProjectTerminal {
         );
       }
 
+      this.sourceStamps = captureSourceStamps(maps, this.cwd);
       return maps;
     } catch (error) {
+      this.sourceStamps = new Map();
       this.writeLine(`[tua] Could not load source maps: ${formatError(error)}`);
       return [];
     }
@@ -632,6 +694,7 @@ class LoveProjectTerminal {
     this.finished = true;
     this.capture?.finish();
     this.replayLauncher?.dispose();
+    this.consoleLauncher?.dispose();
     this.activity?.finish(this.session, code, this.stopped);
     this.closeEmitter.fire(code);
     this.closeEmitter.dispose();

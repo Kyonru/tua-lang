@@ -187,7 +187,7 @@ pub(super) fn validate_selection_ranges(
     let lines = AuthoredLines::new(source);
     if ranges.len() > 256
         || ranges.iter().any(|range| {
-            !nonempty_span(&lines, *range) || !(range.start <= cursor && cursor <= range.end)
+            !(nonempty_span(&lines, *range) && range.start <= cursor && cursor <= range.end)
         })
         || ranges
             .windows(2)

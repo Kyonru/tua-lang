@@ -1,3 +1,7 @@
+---
+icon: lucide/boxes
+---
+
 # Exploring prefabs and programmable objects in Tua
 
 **Status — exploration.** Can a game author define a crate, pressure plate or enemy once, place several copies with different settings, and understand who owns each copy’s state and resources? Start with ordinary typed modules. Use the prototype to decide whether Tua needs a shared lifecycle helper. The 3D release can proceed independently.

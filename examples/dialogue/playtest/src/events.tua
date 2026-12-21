@@ -1,0 +1,3 @@
+return Dialogue.events({
+  greeting = Save.shape(Save.record({ phase = Save.string("") })),
+})

@@ -1,0 +1,56 @@
+#subgraph-editor {
+  width: min(92vw, 620px);
+  max-width: 92vw;
+  max-height: 88vh;
+}
+#subgraph-editor h2 { margin: 0; }
+#subgraph-editor h3, .subgraph-form label { color: var(--vscode-descriptionForeground); font-size: 12px; }
+#subgraph-editor pre, .subgraph-form textarea {
+  font: 12px/1.5 var(--vscode-editor-font-family);
+  padding: 10px;
+  background: var(--vscode-editor-background);
+  overflow: auto;
+}
+#subgraph-editor pre { max-height: 26vh; }
+.subgraph-form textarea { min-height: 145px; resize: vertical; }
+.subgraph-form, .subgraph-form label, .signature-row { display: grid; min-width: 0; gap: 8px; }
+.subgraph-form label { gap: 4px; }
+.subgraph-form :is(input, select, textarea) { width: 100%; min-width: 0; }
+.signature-row {
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  border-top: 1px solid var(--vscode-panel-border);
+  padding-top: 10px;
+}
+.signature-row .replace-arguments:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.signature-row .replace-arguments[hidden] { display: none; }
+.signature-row .replace-arguments input { width: auto; }
+@media (max-width: 490px) { .signature-row { grid-template-columns: 1fr 1fr; } }
+#subgraph-editor .controls { display: flex; gap: 6px; justify-content: flex-end; }
+#subgraph-editor .primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+#subgraph-path:not([hidden]) {
+  display: flex;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  z-index: 4;
+  overflow-x: auto;
+  white-space: nowrap;
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+}
+#viewport:has(#palette:not([hidden], .picker)) #subgraph-path {
+  left: calc(var(--palette-width) + 10px);
+  max-width: calc(100% - var(--palette-width) - 20px);
+}
+#subgraph-path button { color: var(--vscode-textLink-foreground); background: transparent; border: 0; }
+.node .out[title] { max-width: 82px; overflow: hidden; white-space: nowrap; }

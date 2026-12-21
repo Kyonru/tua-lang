@@ -49,7 +49,7 @@ function fixture(sendRequest) {
       tabGroups: { all: [] },
       activeTextEditor: { document },
       createWebviewPanel() {
-        panel = { visible: true, webview: { cspSource: "test", onDidReceiveMessage(handler) { panel.receive = handler; } }, onDidDispose(handler) { panel.dispose = handler; }, onDidChangeViewState(handler) { panel.reveal = handler; } };
+        panel = { visible: true, webview: { cspSource: "test", postMessage() { return Promise.resolve(true); }, onDidReceiveMessage(handler) { panel.receive = handler; } }, onDidDispose(handler) { panel.dispose = handler; }, onDidChangeViewState(handler) { panel.reveal = handler; } };
         return panel;
       },
     },
@@ -145,6 +145,25 @@ test("mock input is explicit, remains a draft during refresh and can be cleared"
   await f.show();
   assert.equal(requests[4].mockContext, undefined);
   assert.doesNotMatch(f.panel().webview.html, /&quot;coins&quot;:2/);
+  f.panel().dispose();
+});
+
+test("source-derived mock template refreshes until the user edits the draft", async () => {
+  let defaultMock = JSON.stringify({ context: { coins: null }, locals: {}, args: {} }, null, 2);
+  const f = fixture(async document => ({
+    documentVersion: document.version,
+    preview: { ...preview, defaultMock },
+  }));
+  await f.show();
+  assert.match(f.panel().webview.html, /&quot;coins&quot;: null/);
+  defaultMock = JSON.stringify({ context: { coins: null, unlocked: null }, locals: {}, args: {} }, null, 2);
+  await f.panel().receive({ command: "reload" });
+  assert.match(f.panel().webview.html, /&quot;unlocked&quot;: null/);
+  const draft = '{"context":{"coins":12}}';
+  await f.panel().receive({ command: "mockDraft", uri: f.document.uri.toString(), text: draft });
+  defaultMock = JSON.stringify({ context: { coins: null, unlocked: null, score: null }, locals: {}, args: {} }, null, 2);
+  await f.panel().receive({ command: "reload" });
+  assert.match(f.panel().webview.html, /<textarea id="mock-context"[^>]*>\{&quot;context&quot;:\{&quot;coins&quot;:12\}\}<\/textarea>/);
   f.panel().dispose();
 });
 
@@ -252,10 +271,12 @@ test("disk events ignore unrelated files and preserve dirty buffer authority", a
   assert.equal(calls, 1);
   assert.match(f.panel().webview.html, /Hello %/);
   f.document.isDirty = false;
+  const prior = f.panel().webview.html;
   f.disk("change");
-  assert.doesNotMatch(f.panel().webview.html, /Hello %/);
+  assert.equal(f.panel().webview.html, prior, "keep the active Reader/Flow document during refresh");
   await new Promise(resolve => setTimeout(resolve, 220));
   assert.equal(calls, 2);
+  assert.equal(f.panel().webview.html, prior, "an equal preview must not replace the webview");
   f.panel().dispose();
 });
 
@@ -308,7 +329,7 @@ test("a closed buffer is reopened and disposal rejects its pending load", async 
 });
 
 
-test("reader keeps speaker placement consistent and rejects ambiguous or missing destinations", () => {
+test("reader keeps speaker identity consistent and rejects ambiguous or missing destinations", () => {
   const f = fixture();
   const model = {
     sections: [
@@ -327,8 +348,8 @@ test("reader keeps speaker placement consistent and rejects ambiguous or missing
     ],
   };
   const html = f.dialoguePreviewHtml({ cspSource: "test" }, f.document.uri.toString(), model);
-  assert.equal((html.match(/class="bubble side-0 speaker-0"/g) || []).length, 2);
-  assert.equal((html.match(/class="bubble side-1 speaker-1"/g) || []).length, 1);
+  assert.equal((html.match(/class="dialogue-turn speaker-0"/g) || []).length, 2);
+  assert.equal((html.match(/class="dialogue-turn speaker-1"/g) || []).length, 1);
   assert.match(html, /Ambiguous destination/);
   assert.match(html, /Missing destination/);
   assert.equal((html.match(/data-follow="0"/g) || []).length, 1);

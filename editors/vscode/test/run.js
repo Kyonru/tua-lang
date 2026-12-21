@@ -18,8 +18,9 @@ async function main() {
   const logPath = path.join(tempRoot, "lsp-events.jsonl");
 
   const fixtures = createWorkspaceFixtures(workspaceOne, workspaceTwo);
+  const testSetup = ["setup", "all"].includes(process.env.TUA_TEST_SUITE || "all");
   let debugPort;
-  if (["workspace-ui", "run-options", "all"].includes(process.env.TUA_TEST_SUITE || "all")) {
+  if (testSetup || ["workspace-ui", "run-options"].includes(process.env.TUA_TEST_SUITE)) {
     const server = net.createServer();
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     debugPort = server.address().port;
@@ -47,7 +48,9 @@ async function main() {
 
   try {
     await runTests({
-      extensionDevelopmentPath,
+      extensionDevelopmentPath: process.env.TUA_TEST_SUITE === "workspace-ui"
+        ? [extensionDevelopmentPath, path.join(extensionDevelopmentPath, "themes")]
+        : extensionDevelopmentPath,
       extensionTestsPath,
       extensionTestsEnv: {
         TUA_SERVER_PATH: serverPath,
@@ -59,7 +62,7 @@ async function main() {
       launchArgs: [
         workspacePath,
         ...(debugPort ? [`--remote-debugging-port=${debugPort}`, "--skip-welcome", "--skip-release-notes"] : []),
-        "--disable-extensions",
+        ...(testSetup ? [] : ["--disable-extensions"]),
         "--disable-workspace-trust",
         `--user-data-dir=${path.join(tempRoot, "user-data")}`,
         `--extensions-dir=${path.join(tempRoot, "extensions")}`,

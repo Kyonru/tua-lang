@@ -4,16 +4,22 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod actions;
+pub mod assists;
 pub mod contracts;
+pub mod directives;
 pub mod editor;
 pub mod expressions;
 pub mod flow;
+pub mod graph_edit;
 mod media;
 pub mod mock;
 pub mod mock_text;
 pub mod paths;
 pub mod placeholders;
+pub mod playtest;
 pub mod preview;
+pub mod production;
+pub mod project;
 mod reachability;
 pub mod voice;
 mod waits;
@@ -24,6 +30,7 @@ mod conditions;
 mod context;
 mod events;
 pub mod rich_text;
+pub mod typography;
 pub use conditions::{Branch, Condition, ConditionKind};
 pub use context::{DialogueBinding, DialogueLiteral};
 #[cfg(test)]
@@ -60,7 +67,9 @@ pub struct DialogueSpeaker {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogueChoice {
     pub visible: Option<Condition>,
+    pub visible_expression_span: Option<SourceSpan>,
     pub enabled: Option<Condition>,
+    pub enabled_expression_span: Option<SourceSpan>,
     pub reason: Option<DialogueText>,
     pub text: DialogueText,
     pub target: DialogueName,
@@ -87,7 +96,9 @@ pub struct DialogueTiming {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogueLine {
     pub voice: Option<serde_json::Value>,
+    pub voice_span: Option<SourceSpan>,
     pub speech: Option<DialogueSpeech>,
+    pub speech_span: Option<SourceSpan>,
     pub expression: Option<DialogueName>,
     pub fallback: Option<DialogueName>,
     pub events: Vec<DialogueEvent>,
@@ -105,6 +116,21 @@ pub struct DialogueSection {
     pub branch: Option<Branch>,
     pub label: DialogueName,
     pub lines: Vec<DialogueLine>,
+}
+
+impl DialogueSection {
+    /// Stable source identity for editor graph layout.
+    pub fn layout_key(&self) -> String {
+        self.lines
+            .first()
+            .map(|line| format!("line:{}", line.text.id.value))
+            .or_else(|| {
+                self.action
+                    .as_ref()
+                    .map(|action| format!("action:{}", action.id.value))
+            })
+            .unwrap_or_else(|| format!("label:{}", self.label.value))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -177,10 +203,7 @@ pub(crate) fn character_import(
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("character module must be quoted")?;
-        if !module
-            .split('.')
-            .all(|part| identifier(part) && !part.contains('-'))
-        {
+        if !valid_module_name(module) {
             return Err("character module must be an extensionless project module name");
         }
         let prefix = raw.chars().count() - raw.trim_start().chars().count();
@@ -278,6 +301,14 @@ fn parser_for(path: &Path) -> Parser<'_> {
     }
 }
 
+fn parser_before_line<'a>(path: &'a Path, source: &str, line: usize) -> Parser<'a> {
+    let mut parser = parser_for(path);
+    for (index, raw) in source.lines().take(line.saturating_sub(1)).enumerate() {
+        parser.line(index + 1, raw);
+    }
+    parser
+}
+
 /// Parse header declarations with the real grammar while the text body is incomplete.
 /// Invalid/ambiguous headers are not suitable for authoring suggestions.
 pub(crate) fn binding_declarations(path: &Path, source: &str) -> Option<Vec<DialogueBinding>> {
@@ -305,12 +336,25 @@ fn span(line: usize, column: usize, width: usize) -> SourceSpan {
     }
 }
 
-fn identifier(value: &str) -> bool {
+pub(crate) fn identifier(value: &str) -> bool {
     let mut chars = value.chars();
     chars
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+pub(crate) fn valid_target(value: &str) -> bool {
+    identifier(value)
+        || value
+            .split_once('#')
+            .is_some_and(|(document, label)| identifier(document) && flow::valid_label(label))
+}
+
+pub(crate) fn valid_module_name(value: &str) -> bool {
+    value
+        .split('.')
+        .all(|part| identifier(part) && !part.contains('-'))
 }
 
 fn take_word(value: &str) -> (&str, &str) {
@@ -352,6 +396,21 @@ impl Parser<'_> {
                 at,
                 "expected an identifier starting with a letter or underscore",
             );
+            return None;
+        }
+        Some(DialogueName {
+            value: value.into(),
+            span: at,
+        })
+    }
+
+    fn target(&mut self, value: &str, at: SourceSpan) -> Option<DialogueName> {
+        if !valid_target(value) {
+            self.error(at, "expected a label or document#entry target");
+            return None;
+        }
+        if value.contains('#') && self.document.document_id.is_none() {
+            self.error(at, "cross-file targets require an @document ID");
             return None;
         }
         Some(DialogueName {
@@ -586,6 +645,7 @@ impl Parser<'_> {
     }
 
     fn event(&mut self, rest: &str, at: SourceSpan, typed: bool) {
+        let arguments = rest;
         let (anchor, rest) = take_word(rest);
         let (delay, rest) = take_word(rest);
         let (name, payload) = take_word(rest);
@@ -594,7 +654,19 @@ impl Parser<'_> {
                 self.error(at, "event ID needs a closing ]");
                 return;
             };
-            let Some(id) = self.name(id, at) else {
+            let offset = id.as_ptr() as usize - arguments.as_ptr() as usize;
+            let id_at = span(
+                at.start.line,
+                at.start.column
+                    + if typed {
+                        "@emit ".len()
+                    } else {
+                        "@event ".len()
+                    }
+                    + arguments[..offset].chars().count(),
+                id.chars().count(),
+            );
+            let Some(id) = self.name(id, id_at) else {
                 return;
             };
             (Some(id), payload.trim_start())
@@ -723,7 +795,7 @@ impl Parser<'_> {
         kind: rich_text::FieldKind,
     ) -> Option<DialogueText> {
         let Some(id) = self.pending_id.take() else {
-            self.error(at, "line or choice needs an explicit `// @id identifier`");
+            self.error(at, assists::MISSING_TEXT_ID);
             return None;
         };
         let (value, rich) = if self.document.rich_text {
@@ -879,7 +951,9 @@ impl Parser<'_> {
         }
         section.lines.push(DialogueLine {
             voice: None,
+            voice_span: None,
             speech: None,
+            speech_span: None,
             expression: None,
             fallback: None,
             events: Vec::new(),
@@ -907,7 +981,7 @@ impl Parser<'_> {
             at.start.column + 3 + value.chars().count() + 9,
             target.chars().count(),
         );
-        let Some(target) = self.name(target, target_at) else {
+        let Some(target) = self.target(target, target_at) else {
             self.abandon_id();
             return;
         };
@@ -935,7 +1009,9 @@ impl Parser<'_> {
             text,
             target,
             visible: None,
+            visible_expression_span: None,
             enabled: None,
+            enabled_expression_span: None,
             reason: None,
         });
     }
@@ -992,7 +1068,8 @@ impl Parser<'_> {
         }
         for section in &self.document.sections {
             if let Some(wait) = &section.wait {
-                if !labels.contains(wait.target.value.as_str()) {
+                if !wait.target.value.contains('#') && !labels.contains(wait.target.value.as_str())
+                {
                     errors.push((
                         wait.target.span,
                         format!("unknown wait target `{}`", wait.target.value),
@@ -1001,7 +1078,7 @@ impl Parser<'_> {
             }
             if let Some(branch) = &section.branch {
                 for target in [&branch.yes, &branch.no] {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((target.span, format!("unknown target `{}`", target.value)));
                     }
                 }
@@ -1017,7 +1094,7 @@ impl Parser<'_> {
                     ));
                 }
                 for target in [&action.success, &action.failure] {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((
                             target.span,
                             format!("unknown action target `{}`", target.value),
@@ -1056,7 +1133,7 @@ impl Parser<'_> {
                     }
                 }
                 if let Some(target) = &line.fallback {
-                    if !labels.contains(target.value.as_str()) {
+                    if !target.value.contains('#') && !labels.contains(target.value.as_str()) {
                         errors.push((
                             target.span,
                             format!("unknown fallback target `{}`", target.value),
@@ -1091,7 +1168,9 @@ impl Parser<'_> {
                     }
                 }
                 for choice in &line.choices {
-                    if !labels.contains(choice.target.value.as_str()) {
+                    if !choice.target.value.contains('#')
+                        && !labels.contains(choice.target.value.as_str())
+                    {
                         errors.push((
                             choice.target.span,
                             format!("unknown target `{}`", choice.target.value),

@@ -113,7 +113,7 @@ pub(crate) fn project_dialogue_source(
             };
             if let Some(import) = document.imports.first() {
                 let span = import.module.span;
-                append("type __TuaCharacterView = { read name: string, read nameKey: string?, read portrait: string? }", span)?;
+                append("type __TuaCharacterView = { read name: string, read nameKey: string?, read portrait: string?, read font: string? }", span)?;
                 append("local function __tuaCharacterView(character: __TuaCharacterView): __TuaCharacterView", span)?;
                 append("  return character", span)?;
                 append("end", span)?;
@@ -184,6 +184,9 @@ impl DialogueProjection {
         &self,
         path: &Path,
         keys: &BTreeMap<String, String>,
+        links: &BTreeMap<String, String>,
+        config: &crate::config::DialogueAuthoringConfig,
+        project_root: &Path,
     ) -> Result<LuaEmission, Vec<Diagnostic>> {
         for import in self
             .document
@@ -213,9 +216,26 @@ impl DialogueProjection {
                 .with_code(DiagnosticCode::LINT_MISSING_REQUIRE)]);
             }
         }
-        Ok(crate::emit::emit_dialogue_document(
+        for route in
+            crate::dialogue_asset::preview::DialoguePreview::new(self.document.clone()).routes
+        {
+            if let Some((id, _)) = route.target.value.split_once('#') {
+                if !links.contains_key(id) {
+                    return Err(vec![domain_error(
+                        path,
+                        route.target.span,
+                        format!("Unresolved dialogue link `{id}`"),
+                    )]);
+                }
+            }
+        }
+        let document_key =
+            dialogue_asset::typography::document_key(&self.document, path, project_root);
+        Ok(crate::emit::dialogue::emit_dialogue_with_typography(
             &self.document,
             |literal| keys[literal].clone(),
+            links,
+            Some((config, &document_key)),
         ))
     }
 }

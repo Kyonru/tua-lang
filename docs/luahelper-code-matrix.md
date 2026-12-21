@@ -104,7 +104,7 @@ compiler also used `TL0002` for invalid compound-assignment syntax and
 | `TL2018` | A read uniform has no traced send in the project. | Opt-in `[shaders] warn_unsent = true`; escaped shaders, dynamic loads, and initialized uniforms are excluded. |
 | `TL2019` | A literal `ShaderScan:load_shader` path includes the configured source-root directory and will not exist at that path in the built game. | Checked for scanner instances created by `ShaderScan.new()` when the source file exists; use the suggested build-relative path. |
 | `TL2017` | A shader lacks both `effect` and `position` entry points. | Checked without an external validator; macro-generated and unsupported sources stay conservative. |
-| `TL2014` | A sent uniform is declared but never read, so the GLSL compiler removes it and LOVE reports it missing. | Always enabled for locals initialized from a shader asset. |
+| `TL2014` | A sent uniform is declared but never read, so the GLSL compiler removes it and LOVE reports it missing. | A direct positive `shader:hasUniform("name")` guard covers the same local and name in the then branch. |
 | `TL2009` | A statically indexed asset has no known source reference. | Asset Explorer analysis; hint. |
 | `TL2010` | Completed compiler output failed the final Lua 5.1 safety validation. | Always enabled; blocks emission. |
 
@@ -233,7 +233,7 @@ command. Direct-call-only and project-policy rules (`TL4031`, `TL4070` through
 `TL4074`) remain opt-in. Inline ignore behavior remains controlled by project
 or editor configuration.
 
-See [Configuration](configuration.md#diagnostics) for every setting and its
+See [Configuration](configuration/diagnostics.md#diagnostics) for every setting and its
 VS Code override.
 
 ## Suppress A Diagnostic

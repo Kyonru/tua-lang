@@ -1,0 +1,77 @@
+#graph-find:not([hidden]) {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 12;
+  width: min(370px, calc(100% - 16px));
+  padding: 6px;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-contrastBorder, var(--vscode-widget-border, var(--vscode-panel-border)));
+  border-radius: 8px;
+  box-shadow: 0 5px 16px var(--vscode-widget-shadow);
+  font-size: 12px;
+  container-type: inline-size;
+}
+#graph-find .find-bar, #graph-find .find-footer, #graph-find button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#graph-find button {
+  min-height: 26px;
+  justify-content: center;
+  color: inherit;
+  border-radius: 4px;
+  background: transparent;
+  padding: 3px;
+}
+#graph-find button[hidden] { display: none; }
+#graph-find button:hover:not(:disabled) { background: var(--vscode-list-hoverBackground); }
+#graph-find button:disabled { opacity: .45; }
+#find-query { min-width: 0; flex: 1; height: 28px; border-radius: 4px; padding-inline: 7px; }
+#find-count, #find-results small, #find-help {
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+#find-count { padding-inline: 5px; white-space: nowrap; }
+#find-results:not(:empty) { margin-top: 6px; }
+#find-results button {
+  width: 100%;
+  gap: 9px;
+  padding-inline: 7px;
+  justify-content: space-between;
+}
+#find-results button[aria-current=true] {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+}
+#find-results button[aria-current=true] small { color: inherit; }
+#find-results small { max-width: 48%; flex-shrink: 0; }
+#find-results :is(span, small), #find-help { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#graph-find .find-footer { margin: 4px 3px 0 5px; justify-content: space-between; min-height: 21px; }
+#graph-find #find-source { color: var(--vscode-textLink-foreground); padding-inline: 5px; }
+#graph-find #find-source .tool-icon { width: 13px; }
+#graph .react-flow__node[data-find=other] { opacity: .36; }
+#graph .react-flow__node[data-find=match] > .node {
+  outline: 2px dashed var(--vscode-editor-findMatchHighlightBorder, var(--vscode-focusBorder));
+  outline-offset: 3px;
+}
+#graph .react-flow__node[data-find=active] > .node {
+  outline: 3px solid var(--vscode-focusBorder);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
+}
+@container (max-width: 265px) {
+  #graph-find .find-bar { flex-wrap: wrap; }
+  #find-query { flex-basis: 100%; }
+  #find-count { margin-right: auto; }
+  #find-help, #find-source span { display: none; }
+  #graph-find .find-footer { margin: 0 0 0 auto; min-height: 0; justify-content: end; }
+}
+@media (max-height: 490px) {
+  #find-results button[aria-current=false], #find-help { display: none; }
+  #graph-find .find-footer { min-height: 0; margin-top: 0; justify-content: end; }
+}

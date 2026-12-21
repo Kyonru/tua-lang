@@ -1,0 +1,36 @@
+local scene = require("scene")
+local story = require("story")
+local options = {
+  locale = "fr",
+  resolve = I18n.dialogue,
+  resolveTemplate = I18n.dialogueTemplate,
+  history = { capacity = 128 },
+  handlers = {
+    remember = function(payload: { topic: string }): boolean
+      assert(payload.topic == "harbor")
+      return false
+    end,
+  },
+}
+local player = story.new(scene, { name = "Ada", open = true }, options)
+player:start()
+local greeting = player:snapshot()
+assert(greeting.node and greeting.node.text == "Bonjour, Ada. Visites : 0.")
+assert(greeting.node.voice and greeting.node.voice.cue == "harbor.greeting")
+assert(#player:update(0, false) == 1)
+assert(player:advance())
+local choice = player:snapshot().node
+assert(choice and choice.options[1].enabled == false)
+assert(not player:choose("play.buy"))
+player:setLocals({ visits = 1 })
+assert(player:choose("play.buy"))
+player:update(0.25, false)
+local wait = player:snapshot().wait
+assert(wait and wait.remaining == 0.25)
+player:update(0.25, false)
+assert(player:snapshot().state == "awaiting_action")
+assert(player:runAction())
+local result = player:snapshot().node
+assert(result and result.text == "Revenez plus tard.")
+player:dispose()
+print("Dialogue playtest runtime fixture passed")

@@ -37,12 +37,12 @@
   "categories": [
     "Programming Languages",
     "Snippets",
-    "Themes",
     "Testing"
   ],
   "activationEvents": [
     "onCommand:tua.initProject",
     "onCommand:tua.setup.agentTools",
+    "onCommand:tua.setup.dialogue",
     "onCommand:tua.debugLoveProject",
     "onCommand:tua.tests.createForFunction",
     "onDebugResolve:lua-local",
@@ -52,11 +52,12 @@
     "workspaceContains:**/tua.toml",
     "workspaceContains:**/*.tua",
     "workspaceContains:**/*.luau",
-    "onLanguage:tdialogue"
+    "onLanguage:tdialogue",
+    "onCustomEditor:tua.shaderGraph"
   ],
   "scripts": {
-    "build": "esbuild src/extension.js --bundle --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
-    "build:dev": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js",
+    "build": "esbuild src/extension.js --bundle --alias:jsonc-parser=jsonc-parser/lib/esm/main.js --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
+    "build:dev": "esbuild src/extension.js --bundle --alias:jsonc-parser=jsonc-parser/lib/esm/main.js --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
     "stage:server": "node scripts/stage-server.js",
     "clean:server": "node scripts/stage-server.js --clean",
     "check": "node ../../scripts/sync-version.js --check && node ../../scripts/generate-config-schema.js --check && node ../../scripts/generate-annotation-guide.js --check && node scripts/check-js.js && node --test test/unit/*.test.js scripts/representative-diagnostics-compare.test.js scripts/inline-editor-replay.test.js scripts/lsp-editor-profile.test.js && node scripts/syntax-grammar-check.js && node scripts/manifest-check.js && node scripts/theme-check.js && node scripts/launch-config-check.js && node scripts/ollama-completion-check.js && node scripts/activation-smoke.js",
@@ -71,7 +72,9 @@
     "bench:profiler": "node scripts/love-profiler-benchmark.js",
     "test:procedural": "node scripts/procedural-preview-e2e.js",
     "screenshots:readme": "npm run build && node scripts/readme-screenshots.js && npm run screenshots:readme:check",
-    "screenshots:readme:check": "node scripts/readme-screenshot-artifacts.js"
+    "screenshots:readme:check": "node scripts/readme-screenshot-artifacts.js",
+    "build:theme": "cd themes && vsce package --no-dependencies --out ../dist/indigo-carbon.vsix",
+    "build:graph": "node scripts/build-shader-graph.js"
   },
   "contributes": {
     "languageModelTools": [
@@ -203,6 +206,41 @@
             "verbose"
           ],
           "description": "Controls Tua language-server trace messages. Changes apply without restarting when supported by the server."
+        },
+        "tua.console.liveOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use a temporary development launcher for line-buffered game output during managed Run and Dev sessions."
+        },
+        "tua.console.printSource": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Capture source links for ordinary print calls in temporary managed Run and Dev launchers. Adds development-only call-site metadata and respects project print overrides."
+        },
+        "tua.console.runtimeLevel": {
+          "type": "string",
+          "enum": [
+            "project",
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "default": "project",
+          "scope": "resource",
+          "description": "Default Log level for new managed game launches. Project code and explicit scope levels can override it."
+        },
+        "tua.console.reveal": {
+          "type": "string",
+          "enum": [
+            "launch",
+            "error",
+            "manual"
+          ],
+          "default": "launch",
+          "description": "When to automatically reveal the Tua Game Console during managed game sessions."
         },
         "tua.log.verbosity": {
           "type": "string",
@@ -866,7 +904,24 @@
         }
       }
     },
+    "customEditors": [
+      {
+        "viewType": "tua.shaderGraph",
+        "displayName": "Shader Graph",
+        "selector": [
+          {
+            "filenamePattern": "*.glsl"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
     "commands": [
+      {
+        "command": "tua.openShaderGraph",
+        "title": "Open Shader Graph",
+        "category": "Tua"
+      },
       {
         "command": "tua.tests.refresh",
         "title": "Refresh Unit Tests",
@@ -1088,6 +1143,23 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "tua.dialogue.playtest",
+        "title": "Playtest Dialogue",
+        "category": "Tua",
+        "icon": "$(play)"
+      },
+      {
+        "command": "tua.dialogue.project",
+        "title": "Show Dialogue Project",
+        "category": "Tua",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "tua.dialogue.createContract",
+        "title": "Create Dialogue Contract",
+        "category": "Tua"
+      },
+      {
         "command": "tua.previewBehaviorTree",
         "title": "Preview Behavior Tree",
         "category": "Tua",
@@ -1157,6 +1229,12 @@
         "icon": "$(globe)"
       },
       {
+        "command": "tua.dialogue.export",
+        "title": "Export Dialogue",
+        "category": "Tua",
+        "icon": "$(export)"
+      },
+      {
         "command": "tua.showEcsExplorer",
         "title": "Show ECS Explorer",
         "category": "Tua",
@@ -1211,13 +1289,18 @@
         "category": "Tua"
       },
       {
+        "command": "tua.setup.dialogue",
+        "title": "Dialogue Setup",
+        "category": "Tua"
+      },
+      {
         "command": "tua.setup.agentTools",
         "title": "Set Up Agent Tools",
         "category": "Tua"
       },
       {
         "command": "tua.setup.applyTheme",
-        "title": "Use Indigo Carbon Theme",
+        "title": "Install or Use Indigo Carbon Theme",
         "category": "Tua"
       },
       {
@@ -1347,6 +1430,27 @@
         "title": "Open Game Console",
         "category": "Tua",
         "icon": "$(output)"
+      },
+      {
+        "command": "tua.console.openLog",
+        "title": "Open Log File",
+        "category": "Tua",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "tua.console.export",
+        "title": "Export Filtered Game Console Log",
+        "category": "Tua"
+      },
+      {
+        "command": "tua.console.exportSession",
+        "title": "Export Selected Game Session",
+        "category": "Tua"
+      },
+      {
+        "command": "tua.console.exportSelected",
+        "title": "Export Selected Game Console Message",
+        "category": "Tua"
       },
       {
         "command": "tua.console.clear",
@@ -1716,7 +1820,9 @@
         {
           "id": "tua.console",
           "name": "Game Console",
-          "when": "tua.hasProject"
+          "type": "webview",
+          "icon": "assets/logo.svg",
+          "when": "tua.hasProject || tua.hasSavedLog"
         }
       ]
     },
@@ -1796,6 +1902,21 @@
           "command": "tua.run.stopSelected",
           "when": "editorLangId == tua && config.tua.editor.toolbarMode == compact && tua.selectedRunActive",
           "group": "navigation@48"
+        },
+        {
+          "command": "tua.previewDialogue",
+          "when": "resourceLangId == tdialogue",
+          "group": "navigation@9"
+        },
+        {
+          "command": "tua.dialogue.project",
+          "when": "resourceLangId == tdialogue",
+          "group": "navigation@9.1"
+        },
+        {
+          "command": "tua.dialogue.playtest",
+          "when": "resourceLangId == tdialogue",
+          "group": "navigation@9.2"
         },
         {
           "command": "tua.dialogue.format.emphasis",
@@ -2084,6 +2205,11 @@
       ],
       "editor/context": [
         {
+          "command": "tua.openShaderGraph",
+          "when": "resourceExtname =~ /[.](glsl|tua|luau)$/",
+          "group": "navigation"
+        },
+        {
           "command": "tua.tests.createForFunction",
           "when": "editorLangId == tua",
           "group": "tua@1"
@@ -2163,31 +2289,6 @@
         {
           "command": "tua.packageGame",
           "when": "view == tua.run && workspaceFolderCount > 0",
-          "group": "navigation@4"
-        },
-        {
-          "command": "tua.console.level",
-          "when": "view == tua.console",
-          "group": "navigation@0"
-        },
-        {
-          "command": "tua.console.module",
-          "when": "view == tua.console",
-          "group": "navigation@1"
-        },
-        {
-          "command": "tua.console.session",
-          "when": "view == tua.console",
-          "group": "navigation@2"
-        },
-        {
-          "command": "tua.console.clear",
-          "when": "view == tua.console",
-          "group": "navigation@3"
-        },
-        {
-          "command": "tua.activity.stop",
-          "when": "view == tua.console && tua.hasActiveSession",
           "group": "navigation@4"
         },
         {
@@ -2281,11 +2382,6 @@
           "command": "tua.run.configuration",
           "when": "view == tua.run && viewItem == tuaRunConfiguration",
           "group": "inline"
-        },
-        {
-          "command": "tua.console.copy",
-          "when": "view == tua.console && viewItem == tuaConsoleEntry",
-          "group": "navigation"
         },
         {
           "command": "tua.checks.fix",
@@ -2470,6 +2566,18 @@
       {
         "language": "tua",
         "path": "./snippets/tua.code-snippets"
+      },
+      {
+        "language": "tua",
+        "path": "./snippets/dialogue-contracts.json"
+      },
+      {
+        "language": "tua-luau",
+        "path": "./snippets/dialogue-contracts.json"
+      },
+      {
+        "language": "tdialogue",
+        "path": "./snippets/tdialogue.code-snippets"
       }
     ],
     "iconThemes": [
@@ -2504,13 +2612,6 @@
         "icon": "$(tools)"
       }
     ],
-    "themes": [
-      {
-        "label": "Indigo Carbon HC",
-        "uiTheme": "vs-dark",
-        "path": "./themes/indigo-carbon.json"
-      }
-    ],
     "walkthroughs": [
       {
         "id": "tua.setup",
@@ -2520,7 +2621,7 @@
           {
             "id": "theme",
             "title": "Choose your editor theme",
-            "description": "Indigo Carbon uses quiet panels, an active tab matching the editor, and four repeating colors for Tua property chains. Your current theme stays selected until you choose another.\n[Use Indigo Carbon](command:tua.setup.applyTheme)\n[Browse Color Themes](command:workbench.action.selectTheme)\n[Restore Previous Theme](command:tua.setup.restoreTheme)",
+            "description": "Indigo Carbon is an optional dark theme. Choose Install Only to add it to Color Theme, or Install and Use to switch to it. If already installed, the button selects it.\n[Install or Use Indigo Carbon](command:tua.setup.applyTheme)\n[Browse Color Themes](command:workbench.action.selectTheme)\n[Restore Previous Theme](command:tua.setup.restoreTheme)",
             "media": {
               "image": "assets/setup/theme.svg",
               "altText": "Indigo Carbon preview: an active main.tua tab matching the editor, quiet borders, and blue, teal, peach, and lavender property accesses."
@@ -2573,6 +2674,17 @@
             },
             "completionEvents": [
               "onCommand:tua.setup.installDebugger"
+            ]
+          },
+          {
+            "id": "dialogue",
+            "title": "Configure dialogue authoring",
+            "description": "Set up dialogue sources, shared modules, localization, previews, exports and optional multilingual spell checking.\n[Open Dialogue Setup](command:tua.setup.dialogue)",
+            "media": {
+              "markdown": "assets/setup/dialogue.md"
+            },
+            "completionEvents": [
+              "onCommand:tua.setup.dialogue"
             ]
           },
           {
@@ -2633,18 +2745,23 @@
     "@vscode/debugadapter-testsupport": "1.68.0",
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "4.1.1",
+    "@xyflow/react": "12.10.2",
     "esbuild": "0.28.2",
+    "jsonc-parser": "3.3.1",
     "ovsx": "1.4.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
     "vscode-languageclient": "10.1.2",
     "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.3.2"
+    "vscode-textmate": "^9.3.2",
+    "yazl": "2.5.1"
   },
   "overrides": {
     "@vscode/vsce": "$@vscode/vsce",
     "@azure/identity": "4.14.1",
     "uuid": "11.1.1",
     "qs": "6.17.1",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.13",
     "vscode-languageclient": {
       "minimatch": "6.2.3"
     }

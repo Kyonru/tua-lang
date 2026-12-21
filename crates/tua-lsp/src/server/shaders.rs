@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, Instant};
-use tua_core::shader_validation::{validation_diagnostics, ShaderValidator};
+use tua_core::shader_validation::{validation_reports, ShaderValidator};
 
 const DEBOUNCE: Duration = Duration::from_millis(500);
 
@@ -19,6 +19,7 @@ pub(super) struct ShaderState {
     busy: bool,
     observed_revision: u64,
     diagnostics: BTreeMap<String, Vec<Value>>,
+    diagnostics_generation: u64,
     last_note: Option<String>,
     native_cancel: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
@@ -100,12 +101,21 @@ impl ShaderWorker {
                             outcomes
                         };
                     let mut diagnostics = BTreeMap::<String, Vec<Value>>::new();
-                    for diagnostic in validation_diagnostics(requests, &outcomes) {
+                    for (diagnostic, target, error) in validation_reports(requests, &outcomes) {
                         if let Some(adopted) = adopted
                             .as_ref()
                             .filter(|batch| batch.owns(&diagnostic.file))
                         {
-                            if let Some((uri, value)) = adopted.diagnostic(diagnostic) {
+                            if let Some((uri, mut value)) = adopted.diagnostic(diagnostic) {
+                                if let Some(error) = error {
+                                    value["data"]["shader"] = json!({
+                                        "validator": error.validator,
+                                        "stage": error.stage.map(|stage| stage.label()),
+                                        "target": target.as_str(),
+                                        "raw": error.raw,
+                                        "message": error.message,
+                                    });
+                                }
                                 diagnostics.entry(uri).or_default().push(value);
                             }
                             continue;
@@ -238,7 +248,14 @@ impl LspServer {
             .cloned()
     }
 
-    pub(super) fn finish_shaders(&mut self, result: ShaderResult) -> Vec<Value> {
+    pub(super) fn current_shader_diagnostics(&self, uri: &str) -> Vec<Value> {
+        if self.shaders.generation != self.shaders.diagnostics_generation {
+            return Vec::new();
+        }
+        self.shader_diagnostics(uri).collect()
+    }
+
+    pub(super) fn finish_shaders(&mut self, mut result: ShaderResult) -> Vec<Value> {
         self.shaders.busy = false;
         {
             self.shaders.native_cancel = None;
@@ -257,6 +274,18 @@ impl LspServer {
             }
         }
         self.shaders.last_note = result.note;
+        self.shaders.diagnostics_generation = result.generation;
+        // A new overlay clears graph markers while validation is pending.
+        // Republish identical errors when they also apply to the new version.
+        for (uri, diagnostics) in &mut result.diagnostics {
+            if let Some(version) = self.document_versions.get(uri) {
+                for diagnostic in diagnostics {
+                    if let Some(shader) = diagnostic.pointer_mut("/data/shader") {
+                        shader["documentVersion"] = json!(version);
+                    }
+                }
+            }
+        }
         let old = std::mem::replace(&mut self.shaders.diagnostics, result.diagnostics);
         let paths: std::collections::BTreeSet<_> = old
             .keys()

@@ -1,0 +1,14 @@
+-- The draw call supplies the sprite. The second texture and clock are uniforms.
+local shader = love.graphics.newShader("assets/controls.glsl")
+local sprite = love.graphics.newImage("assets/player.png")
+local detail = love.graphics.newImage("assets/detail.png")
+shader:send("noiseMap", detail)
+
+local function draw()
+  shader:send("time", love.timer.getTime())
+  love.graphics.setShader(shader)
+  love.graphics.draw(sprite, 20, 20, 0, 0.5, 0.5)
+  love.graphics.setShader()
+end
+
+return { draw = draw }

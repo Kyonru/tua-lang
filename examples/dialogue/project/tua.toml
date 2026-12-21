@@ -1,0 +1,5 @@
+language = "luau"
+source = "src"
+out = "build"
+main = "main.tua"
+target = "lua51"

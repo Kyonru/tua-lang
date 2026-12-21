@@ -92,7 +92,7 @@ pub(crate) const SHADER_SCAN: BuiltinModule = BuiltinModule {
     runtime: "tuashaderscan",
     source: include_str!("../../../vendor/runtime/tuashaderscan.lua"),
     summary: "shader iteration helpers",
-    documentation: "Load and hot reload named shaders with `ShaderScan.new()`, `scanner:load_shader(name, path)`, and `scanner:update(dt)`. Use `scanner:preload(entries, on_progress?, on_complete?)` for one compile per update and `ShaderScan.safe_send` for optional uniforms.",
+    documentation: "Load and hot reload named shaders with `ShaderScan.new()`, `scanner:load_shader(name, path)`, and `scanner:update(dt)`. Use `scanner:preload(entries, on_progress?, on_complete?)` for one compile per update and `ShaderScan.safe_send` for optional uniforms. Pass `Log.scope(\"shaders\")` to `ShaderScan.new` for scoped diagnostics.",
 };
 
 pub(crate) const ROT: BuiltinModule = BuiltinModule {
@@ -116,7 +116,7 @@ pub(crate) const LOG: BuiltinModule = BuiltinModule {
     runtime: "tualog",
     source: include_str!("../../../vendor/runtime/tualog.lua"),
     summary: "opt-in game logging",
-    documentation: "Write filterable messages with `Log.info(...)`, `Log.warn(...)`, or `Log.error(...)`; use `Log.scope(\"combat\")` to name a subsystem. Debug and trace messages require `Log.setLevel`.",
+    documentation: "Write filterable messages with `Log.info(...)`, `Log.warn(...)`, or `Log.error(...)`; use `Log.scope(\"combat\")` to name a subsystem. Use `Log.setLevel` or `Log.setScopeLevel` to filter levels, and `Log.event(level, name, fields)` for structured events.",
 };
 
 pub(crate) const AUDIO_DESIGN: BuiltinModule = BuiltinModule {
@@ -143,6 +143,22 @@ pub(crate) const BOUNDED_QUEUE: BuiltinModule = BuiltinModule {
     documentation: "Create a typed FIFO with `BoundedQueue.new(capacity, initial)`. Push rejects overflow without evicting existing items; pop releases retained references.",
 };
 
+pub(crate) const SCOPE: BuiltinModule = BuiltinModule {
+    name: "Scope",
+    runtime: "tuascope",
+    source: include_str!("../../../vendor/runtime/tuascope.lua"),
+    summary: "cleanup that runs once, last added first",
+    documentation: "Create a cleanup owner with `Scope.new()`. Register cleanup functions with `scope:defer`, create owned scopes with `scope:child()`, and run every cleanup once, last added first, with `scope:close()`. A failing cleanup does not stop the others; closing does not save.",
+};
+
+pub(crate) const SCREENS: BuiltinModule = BuiltinModule {
+    name: "Screens",
+    runtime: "tuascreens",
+    source: include_str!("../../../vendor/runtime/tuascreens.lua"),
+    summary: "independent screen stacks and visit lifecycle",
+    documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw and input, and register visit cleanup with `visit:defer`.",
+};
+
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const MODULES: &[BuiltinModule] = &[
@@ -157,6 +173,8 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     AUDIO_DESIGN,
     DIALOGUE,
     BOUNDED_QUEUE,
+    SCOPE,
+    SCREENS,
     SHOVE,
     PGM,
 ];
@@ -179,6 +197,36 @@ pub(crate) fn preferred_names(
             .into_iter()
             .flatten(),
         )
+}
+
+/// Every global that Tua supplies without a `require`, whether or not the
+/// project's configuration enables it. A project global of the same name wins.
+pub(crate) fn helper_names() -> impl Iterator<Item = &'static str> {
+    game_helper_names().chain(
+        crate::asset::IMPLICIT_ASSET_LOADERS
+            .iter()
+            .map(|kind| kind.name()),
+    )
+}
+
+/// The helpers that need a bundled runtime module.
+pub(crate) fn game_helper_names() -> impl Iterator<Item = &'static str> {
+    [
+        crate::vector::CONSTRUCTOR_NAME,
+        crate::signal::CONSTRUCTOR_NAME,
+        crate::store::CONSTRUCTOR_NAME,
+        crate::ecs::MODULE_NAME,
+        crate::ecs::PREFERRED_MODULE_NAME,
+        crate::object_pool::CONSTRUCTOR_NAME,
+        crate::state_machine::CONSTRUCTOR_NAME,
+        crate::input::CONSTRUCTOR_NAME,
+        crate::audio::CONSTRUCTOR_NAME,
+        crate::sprite::HELPER_NAME,
+        crate::save::MODULE_NAME,
+        crate::i18n::MODULE_NAME,
+    ]
+    .into_iter()
+    .chain(MODULES.iter().map(|module| module.name))
 }
 
 pub(crate) fn module(name: &str) -> Option<&'static BuiltinModule> {

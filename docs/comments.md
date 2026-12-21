@@ -121,7 +121,7 @@ without their full LuaLS type checking behavior. In particular, use Tua's ignore
 directives instead of expecting `---@diagnostic disable` to suppress a Tua
 diagnostic.
 
-The [LuaDoc reference](lua-interop.md#luadoc-support) owns the complete supported
+The [LuaDoc reference](lua-interop/contracts.md#luadoc-support) owns the complete supported
 tag list and type forms. [Luau typing](typing.md) explains declaration annotations.
 
 ## Use The Extension
@@ -156,7 +156,7 @@ descriptions directly when the signature changes.
 
 To include type comments in generated Lua, set `[emit].annotation_mode =
 "luacats"`. This separate output option does not control whether the editor
-reads your source comments. See [annotation-preserving emission](lua-interop.md#preserve-types-for-lua-tools).
+reads your source comments. See [annotation-preserving emission](lua-interop/modules.md#preserve-types-for-lua-tools).
 
 The [annotation guide](annotations.md) lists every recognized tag and its actual
 effect. In VS Code, **Tua: Open Annotation Guide (Offline)** opens the bundled

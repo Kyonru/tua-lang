@@ -35,6 +35,60 @@ def command(tua, project, out, name, args, expected=0):
     assert result.returncode == expected, result
 
 
+def guarded_send_checks(tua, out):
+    project = out / "guards"
+    src = project / "src"
+    src.mkdir(parents=True)
+    (project / "tua.toml").write_text(CONFIG)
+    (src / "optional.glsl").write_text(SHADER.replace('#include "assets/params.glsl"', PARAMS)
+        .replace(" * tint * time", ""))
+    main = src / "main.luau"
+    main.write_text('''local fx = love.graphics.newShader("optional.glsl")
+local other = love.graphics.newShader("optional.glsl")
+if fx:hasUniform("time") then
+    fx:send("time", love.timer.getTime())
+    other:send("time", 1) -- warn
+    fx:sendColor("tint", { 1, 1, 1, 1 }) -- warn
+    do
+        local fx = other
+        fx:send("time", 1) -- warn
+    end
+    local function _taskLater()
+        fx:send("time", 2) -- warn
+    end
+    fx = other
+    fx:send("time", 3) -- warn
+else
+    fx:send("time", 4) -- warn
+end
+if fx:hasUniform("tint") then
+    fx:sendColor("tint", { 1, 1, 1, 1 })
+end
+if fx:hasUniform("time") or fx:hasUniform("tint") then
+    fx:send("time", 5) -- warn
+end
+fx:send("time", 6) -- warn
+''')
+    command(tua, project, out, "guards", ["check"])
+    messages = (out / "guards.stderr").read_text() + (out / "guards.stdout").read_text()
+    expected = [i for i, line in enumerate(main.read_text().splitlines(), 1) if "-- warn" in line]
+    assert messages.count("TL2014") == len(expected), messages
+    for line in expected:
+        assert any(f"main.luau:{line}:" in msg and "TL2014" in msg for msg in messages.splitlines()), messages
+
+    main.write_text('''local fx = love.graphics.newShader("optional.glsl")
+if fx:hasUniform("time") then
+    fx:send("time", false)
+end
+if fx:hasUniform("typo") then
+    fx:send("typo", 1)
+end
+''')
+    command(tua, project, out, "guard-errors", ["check"], expected=1)
+    errors = (out / "guard-errors.stderr").read_text() + (out / "guard-errors.stdout").read_text()
+    assert "TL2014" not in errors and "TL2015" in errors and "TL2013" in errors, errors
+
+
 def api_checks(tua, project, out, source):
     api = Session(tua, project, "api", out)
     path = "src/main.tua"
@@ -182,6 +236,7 @@ def main():
     command(tua, project, out, "format-check", ["fmt", "--check"])
     command(tua, project, out, "check", ["check"])
     source = main.read_text()
+    guarded_send_checks(tua, out)
     api_checks(tua, project, out, source)
     mcp_checks(tua, project, out, source)
     lsp_checks(tua, project, out, source)

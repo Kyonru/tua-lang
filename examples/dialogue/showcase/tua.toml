@@ -3,3 +3,6 @@ source = "src"
 out = "build"
 main = "main.tua"
 target = "love11-luajit"
+
+[dialogue.style_fonts]
+radio = "assets/fonts/spacemono.ttf"

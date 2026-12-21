@@ -1,0 +1,198 @@
+.decoration-label { width: min(330px, 90vw); padding: 16px; border-radius: 8px; }
+.decoration-label form { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.decoration-label label { width: 100%; font-weight: 600; }
+.decoration-label input { margin: 10px 0; width: 100%; }
+.decoration-label button:first-of-type { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.shader-frame {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--vscode-focusBorder);
+  border-radius: 10px;
+}
+.frame-title {
+  display: flex;
+  align-items: center;
+  margin: 3px;
+  padding: 0 4px;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+  pointer-events: auto;
+}
+.shader-frame button {
+  background: transparent;
+  color: var(--vscode-editor-foreground);
+  height: 30px;
+  padding: 0 7px;
+  touch-action: none;
+}
+.shader-frame button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.shader-frame .frame-move {
+  flex: 1;
+  cursor: grab;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.shader-frame .frame-resize {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  color: var(--vscode-focusBorder);
+  cursor: nwse-resize;
+  pointer-events: auto;
+  height: 24px;
+}
+#graph .wire-bend {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  cursor: move;
+  border: 3px solid var(--vscode-focusBorder);
+  border-radius: 50%;
+  background: var(--vscode-editor-background);
+}
+#graph .wire-bend:hover, #graph .wire-bend:focus-visible { background: var(--vscode-focusBorder); }
+.reroute {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  border: 1px solid var(--vscode-focusBorder);
+  background: var(--vscode-editorWidget-background);
+  height: 24px;
+  border-radius: 6px;
+}
+.reroute button, .reroute-menu button {
+  background: transparent;
+  color: var(--vscode-editor-foreground);
+  text-align: left;
+}
+.reroute button:hover, .reroute-menu button:hover { background: var(--vscode-list-hoverBackground); }
+.reroute .route-jump {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reroute .route-uses { padding: 1px 5px 4px; color: var(--vscode-textLink-foreground); }
+.reroute-menu { width: min(320px, 88vw); max-height: 80vh; border-radius: 8px; overflow-wrap: anywhere; }
+.reroute-menu h2 { margin: 0 0 10px; font-size: 15px; }
+.reroute-menu h3 { margin: 10px 6px 3px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.reroute-menu button { display: block; width: 100%; padding: 7px; }
+.reroute-menu .rename-route { margin-top: 10px; border-top: 1px solid var(--vscode-panel-border); }
+.reroute-menu .restore-route { color: var(--vscode-textLink-foreground); }
+
+.stage-region {
+  --stage: var(--vscode-charts-blue, #549fe4);
+  position: absolute;
+  pointer-events: none;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--stage) 48%, transparent);
+  background: color-mix(in srgb, var(--stage) 4%, transparent);
+}
+.stage-region[data-stage="pixel"] { --stage: var(--vscode-charts-purple, #ab80e6); }
+.stage-heading {
+  transform-origin: top left;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 16px;
+  border-radius: 15px 0 12px 0;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--stage) 13%, var(--vscode-editor-background));
+  box-shadow: inset 4px 0 var(--stage);
+}
+.stage-heading strong { font-size: 18px; }
+.stage-heading code, .stage-heading span { color: var(--vscode-descriptionForeground); font-size: 13px; }
+.stage-heading button { color: inherit; background: transparent; border-color: transparent; font-size: 14px; }
+.stage-heading button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.stage-heading button:focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+.stage-heading[data-compact] { padding: 2px 7px; gap: 5px; border-radius: 6px; }
+.stage-heading[data-compact] strong { font-size: 14px; }
+.stage-heading[data-compact] button { font-size: 13px; padding: 2px 5px; min-height: 0; }
+
+#graph .stage-wire .react-flow__edge-path {
+  stroke-dasharray: 7 4;
+  vector-effect: non-scaling-stroke;
+}
+.stage-region.stage-drop-target {
+  border-color: var(--vscode-focusBorder);
+  border-width: 2px;
+  background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
+}
+.stage-diagnostics {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vscode-inputValidation-errorBackground, var(--vscode-errorForeground));
+  color: var(--vscode-errorForeground);
+  border: 1px solid var(--vscode-errorForeground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.stage-picker-hint {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+.stage-wire-badge {
+  color: var(--vscode-textLink-foreground);
+  font-weight: 500;
+}
+.inspect-stage-wire > h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.varying-actions { margin-top: 4px; }
+.varying-diagnostics {
+  margin: 4px 0;
+  padding-left: 16px;
+  color: var(--vscode-errorForeground);
+  font-size: 11px;
+}
+.varying-diagnostics button { padding: 1px 5px; font-size: 11px; }
+.stage-preview {
+  display: grid;
+  gap: 6px;
+  max-height: 150px;
+  overflow: auto;
+  font-size: 11px;
+}
+.stage-preview-part {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: var(--vscode-textCodeBlock-background);
+}
+.stage-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.stage-preview-head button { padding: 1px 4px; font-size: 10px; }
+.stage-preview pre { margin: 2px 0 0; font-size: 11px; white-space: pre-wrap; }
+@media (forced-colors: active) {
+  .stage-region { border: 2px solid CanvasText; }
+  .stage-region.stage-drop-target { border-color: Highlight; }
+  #graph .stage-wire .react-flow__edge-path { stroke: CanvasText; stroke-width: 2.5; }
+  #graph .stage-wire.picked-wire .react-flow__edge-path { stroke: Highlight; stroke-width: 4; }
+  .stage-diagnostics { border: 1px solid Highlight; color: CanvasText; background: Canvas; }
+}

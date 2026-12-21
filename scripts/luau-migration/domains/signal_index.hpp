@@ -159,12 +159,13 @@ class Extractor
 public:
     using Resolve = std::function<const ModuleFacts*(const std::string&)>;
     Extractor(std::string module, const std::string& source,
-        const std::map<std::string, std::string>& edges, Resolve resolve, bool allowIncomplete)
+        const std::map<std::string, std::string>& edges, Resolve resolve, bool allowIncomplete, bool globalFactory)
         : module(std::move(module))
         , source(source)
         , edges(edges)
         , resolve(std::move(resolve))
         , allowIncomplete(allowIncomplete)
+        , factoryEnabled(globalFactory)
     {
     }
 
@@ -212,6 +213,7 @@ private:
     const std::map<std::string, std::string>& edges;
     Resolve resolve;
     bool allowIncomplete;
+    bool factoryEnabled;
     ModuleFacts facts;
     std::map<const AstLocal*, Value> bindings;
     std::map<std::string, Value> namedBindings;
@@ -220,7 +222,6 @@ private:
     std::map<std::string, std::string> exportedTypes;
     std::set<const AstExpr*> seen;
     std::map<const AstExpr*, Value> expressionCache;
-    bool factoryEnabled = true;
     bool requireEnabled = true;
     bool recovering = false;
     std::set<Position> missingArgumentClosers;
@@ -717,6 +718,12 @@ public:
     {
         allowIncomplete = request.value("allowIncomplete", false);
         bundledSignalModule = request.value("bundledSignalModule", std::string{});
+        // Cached extractions of every module depend on who owns this name.
+        if (const bool available = !request.value("signalGlobalOwned", false); available != globalFactory)
+        {
+            globalFactory = available;
+            modules.clear();
+        }
         scanned = reused = moduleCycles = 0;
         scannedModules.clear();
         done.clear();
@@ -749,6 +756,7 @@ private:
     std::map<std::string, signal_index::CachedModule> modules;
     std::set<std::string> active, done;
     bool allowIncomplete = false;
+    bool globalFactory = true;
     std::string bundledSignalModule;
 
     const Facts* resolve(const std::string& module)
@@ -783,7 +791,7 @@ private:
         else
         {
             signal_index::Extractor extract(module, sources.at(module), edges[module],
-                [&](const std::string& dependency) { return resolve(dependency); }, allowIncomplete);
+                [&](const std::string& dependency) { return resolve(dependency); }, allowIncomplete, globalFactory);
             auto facts = extract.run();
             if (bundled)
                 facts.exported = {signal_index::Value::RuntimeModule};

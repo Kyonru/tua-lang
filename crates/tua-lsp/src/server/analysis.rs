@@ -719,6 +719,35 @@ impl AnalysisHost {
         self.core.luau_localization_catalog(workspace)
     }
 
+    pub(super) fn localization_proposals(
+        &self,
+        workspace: &tua_core::ProjectWorkspace,
+        changes: &[tua_core::TranslationChange],
+    ) -> Result<Vec<tua_core::TranslationProposal>, tua_core::analysis::luau_spike::LuauError> {
+        self.core.luau_translation_proposals(workspace, changes)
+    }
+
+    pub(super) fn dialogue_production(
+        &self,
+        workspace: &tua_core::ProjectWorkspace,
+        selected: Option<&Path>,
+        locale: Option<&str>,
+    ) -> Result<
+        tua_core::dialogue_asset::production::DialogueProduction,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        let project = self.core.luau_dialogue_project(workspace)?;
+        let catalog = self.core.luau_localization_catalog(workspace)?;
+        project
+            .production(
+                workspace.primary_source_root(),
+                selected,
+                locale,
+                catalog.as_deref(),
+            )
+            .map_err(tua_core::analysis::luau_spike::LuauError::InvalidInput)
+    }
+
     pub(super) fn adopted_i18n_references(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -1072,6 +1101,100 @@ impl AnalysisHost {
         Ok(result)
     }
 
+    pub(super) fn dialogue_quick_fixes(
+        &self,
+        path: &Path,
+        source: &str,
+        selection: tua_core::AssistRange,
+    ) -> Vec<tua_core::Assist> {
+        tua_core::dialogue_asset::assists::quick_fixes(path, source, selection, || {
+            self.dialogue_text_ids(path, source)
+        })
+    }
+
+    pub(super) fn dialogue_text_ids(&self, path: &Path, source: &str) -> Option<BTreeSet<String>> {
+        use tua_core::dialogue_asset::assists::text_ids;
+        let mut reserved = text_ids(source).map(str::to_owned).collect::<BTreeSet<_>>();
+        let Some(workspace) = self.luau_workspace_for_path(path) else {
+            return Some(reserved);
+        };
+        let inputs = self.luau_inputs.get(workspace.root())?;
+        let paths = inputs
+            .paths
+            .iter()
+            .cloned()
+            .chain(self.core.file_paths())
+            .collect::<BTreeSet<_>>();
+        for other in paths {
+            if other == path
+                || other
+                    .extension()
+                    .is_none_or(|extension| extension != "tdialogue")
+                || self.owning_workspace(&other).map(ProjectWorkspace::root)
+                    != Some(workspace.root())
+                || workspace.is_ignored(&other)
+                || !workspace
+                    .source_roots()
+                    .iter()
+                    .any(|root| other.starts_with(root))
+            {
+                continue;
+            }
+            // A missing capture cannot establish project-unique text IDs.
+            let text = self.luau_source_text(&other)?;
+            reserved.extend(text_ids(text).map(str::to_owned));
+        }
+        Some(reserved)
+    }
+
+    pub(super) fn dialogue_project(
+        &self,
+        path: &Path,
+    ) -> Result<
+        std::sync::Arc<tua_core::dialogue_asset::project::DialogueProject>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            tua_core::analysis::luau_spike::LuauError::InvalidInput(
+                "Dialogue project is outside the captured workspace".into(),
+            )
+        })?;
+        self.core.luau_dialogue_project(workspace)
+    }
+
+    pub(super) fn dialogue_playtest_plan(
+        &self,
+        path: &Path,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::dialogue_asset::playtest::PlaytestPlan,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            LuauError::InvalidInput("Open a dialogue inside its Tua project".into())
+        })?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing captured Luau workspace inputs".into())
+        })?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.luau_dialogue_playtest_plan(
+            workspace,
+            path,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            cancellation,
+        )
+    }
+
     pub(super) fn luau_dialogue_facts(
         &self,
         path: &Path,
@@ -1112,6 +1235,76 @@ impl AnalysisHost {
             definitions,
             effective,
             Some(cancellation),
+        )
+    }
+
+    pub(super) fn dialogue_character_casts(
+        &self,
+        path: &Path,
+        query: tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastQuery<'_>,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::analysis::luau_dialogue_contracts::LuauDialogueCastPage,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("Open a dialogue inside its project".into()))?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing captured Luau workspace inputs".into())
+        })?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.luau_dialogue_casts(
+            workspace,
+            path,
+            query,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            Some(cancellation),
+        )
+    }
+
+    pub(super) fn dialogue_proposal_diagnostics(
+        &self,
+        path: &Path,
+        source: &str,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<Diagnostic>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("Open an adopted dialogue project".into()))?;
+        let inputs = self
+            .luau_inputs
+            .get(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("Missing captured project inputs".into()))?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_dialogue_proposal_diagnostics(
+            workspace,
+            path,
+            source,
+            definitions,
+            effective,
+            cancellation,
         )
     }
 
@@ -1246,6 +1439,7 @@ impl AnalysisHost {
         &self,
         operation: tua_core::analysis::luau_spike::LuauEditorOperation,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+        workspace_root: Option<&Path>,
         mut collect: impl FnMut(tua_core::analysis::luau_spike::LuauAnalysis),
     ) -> Result<(), LuauError> {
         use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
@@ -1263,6 +1457,9 @@ impl AnalysisHost {
         };
         for inputs in self.luau_inputs.values() {
             let workspace = &inputs.workspace;
+            if workspace_root.is_some_and(|root| root != workspace.root()) {
+                continue;
+            }
             let output_roots = workspace.analysis_output_roots();
             let admitted = |path: &&PathBuf| {
                 !workspace.is_ignored(path)
@@ -2340,6 +2537,11 @@ impl AnalysisHost {
         self.refresh_luau_inputs(false);
     }
 
+    pub(super) fn shader_graph_include_source(&self, path: &Path) -> Option<String> {
+        let source = self.core.shader_validation_source(path)?;
+        (source.len() <= 128 * 1024).then(|| source.to_owned())
+    }
+
     pub(super) fn document_text(&self, uri: &str) -> Option<&str> {
         self.documents
             .get(uri)
@@ -2571,9 +2773,9 @@ impl AnalysisHost {
                         continue;
                     }
                     if adopted {
-                        if !self
+                        if self
                             .luau_workspace_for_path(&path)
-                            .is_some_and(|owner| owner.root() == workspace.root())
+                            .is_none_or(|owner| owner.root() != workspace.root())
                         {
                             continue;
                         }

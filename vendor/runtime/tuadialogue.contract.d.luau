@@ -1,8 +1,11 @@
--- Trusted Dialogue runtime contract; source SHA-256: 358a19c546f6837c09a79eade58c2e999af310d7fc73158c240d39c7b0f7da69
+-- Trusted Dialogue runtime contract; source SHA-256: d8c16c7607ab703f84f529ce2e7f60a5509c01a4b870cd26d29753ad8d98de58
 export type DialogueRichRun = {
   firstCluster: number,
   lastCluster: number,
   emphasis: boolean,
+  font: string?,
+  startByte: number?,
+  endByte: number?,
   styles: { string },
   rate: number?,
   pronunciation: string?,
@@ -42,6 +45,7 @@ export type DialogueInstruction = {
 }
 export type DialogueCondition = { DialogueInstruction }
 export type DialogueOption = {
+  font: string?,
   richText: string?,
   richReason: string?,
   id: string,
@@ -53,6 +57,7 @@ export type DialogueOption = {
   reasonId: string?,
 }
 export type DialogueChoiceView = {
+  font: string?,
   presentation: DialogueRichPresentation?,
   reasonPresentation: DialogueRichPresentation?,
   id: string,
@@ -132,6 +137,7 @@ export type DialogueVoiceView = {
 export type DialogueExpression = { read portrait: string, read animation: string? }
 export type DialogueNode = Readonly<
   {
+    font: string?,
     speech: (DialogueSpeechProfile | "off")?,
     voice: DialogueVoice?,
     richText: string?,
@@ -148,7 +154,7 @@ export type DialogueNode = Readonly<
     fade: number?,
     events: { DialogueDocumentEvent }?,
   }
-  | { kind: "choice", options: { DialogueOption }, fallback: string? }
+  | { kind: "choice", font: string?, options: { DialogueOption }, fallback: string? }
   | { kind: "branch", condition: DialogueCondition, yes: string, no: string }
   | { kind: "end" }
   | { kind: "wait", duration: number, next: string, source: DialogueEventSource? }
@@ -156,7 +162,7 @@ export type DialogueNode = Readonly<
 >
 export type DialogueBinding = { name: string, path: string, fallback: (string | number | boolean)? }
 export type DialogueDocument =
-  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read documentId: string?, read entry: string, read nodes: { [string]: DialogueNode } }>
+  Readonly<{ read actions: { read kind: "actions" }?, read events: { read kind: "events" }?, read context: { read kind: "context" }?, read bindings: { DialogueBinding }?, read schemaVersion: number?, read font: string?, read styleFonts: { [string]: string }?, read documentId: string?, read links: { [string]: string }?, read entry: string, read nodes: { [string]: DialogueNode } }>
 export type DialogueArguments = { [string]: string | number | boolean }
 export type DialogueResolver = (
   key: string,
@@ -188,6 +194,7 @@ export type DialogueCheckpoint = {
   fired: { number },
 }
 export type DialogueHistoryEntry = {
+  font: string?,
   id: number,
   kind: "line" | "choice",
   documentId: string?,
@@ -208,8 +215,9 @@ export type DialogueHistory = {
 }
 export type DialogueHistoryOptions = Readonly<{ capacity: number, maxBytes: number? }>
 export type DialogueOptions =
-  Readonly<{ history: DialogueHistoryOptions?, checkpointVersion: string?, checkpointEffects: ("reject" | "settled")?, transitionBudget: number?, locale: string?, args: DialogueArguments?, resolve: DialogueResolver?, resolveTemplate: DialogueTemplateResolver? }>
+  Readonly<{ font: string?, styleFonts: { [string]: string }?, history: DialogueHistoryOptions?, checkpointVersion: string?, checkpointEffects: ("reject" | "settled")?, transitionBudget: number?, locale: string?, args: DialogueArguments?, resolve: DialogueResolver?, resolveTemplate: DialogueTemplateResolver? }>
 export type DialoguePresentationNode = {
+  font: string?,
   speech: (DialogueSpeechProfile | "off")?,
   voice: DialogueVoiceView?,
   presentation: DialogueRichPresentation?,

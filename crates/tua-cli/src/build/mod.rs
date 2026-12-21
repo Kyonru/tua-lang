@@ -573,7 +573,10 @@ fn build_project_files(
     let in_place_models = in_place && has_model_pipelines(workspace.config());
     for unit in units {
         match unit {
-            SourceUnit::Compiled { source_path, .. } => {
+            SourceUnit::Compiled {
+                source_path,
+                source,
+            } => {
                 if workspace.source_classification(&source_path)
                     == tua_core::ProjectSourceKind::Typed
                 {
@@ -631,6 +634,8 @@ fn build_project_files(
                                     &source_path,
                                     &output_path,
                                     &emission.provenance,
+                                    &source,
+                                    &output,
                                 ) {
                                     diagnostics.push(diagnostic);
                                 } else {

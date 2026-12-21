@@ -137,7 +137,7 @@ test("dialogue source rows render and navigate without embedding catalog text as
     }],
   } } });
   const details = get("details").children;
-  assert.equal(details[0].textContent, "Dialogue source: Hello <tag>");
+  assert.equal(details[1].textContent, "Hello <tag>");
   const button = details.find(item => item.textContent === "Open dialogue source");
   button.listeners.click();
   assert.equal(messages.at(-1).command, "openLocation");

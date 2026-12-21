@@ -59,8 +59,52 @@ Cast.Captain: All aboard! (end)
 `src/dialogue/characters.tua`, use `@characters Cast "dialogue.characters"`.
 
 In the updated extension, typing `Cast.` at a speaker position suggests character
-exports. Hover shows their types and comments; go-to-definition opens the typed
+exports. Hover shows their types and declaration details, including literal
+display names and portrait IDs when available; go-to-definition opens the typed
 module. These features also work with unsaved character edits.
+
+In Flow, open **Characters…** in Write to browse compatible project casts, import
+them under a script-local alias and add local speakers. The cast browser uses the
+same typed export facts as source completion, including unsaved edits and
+re-exports. See [visual character authoring](editor.md#reuse-characters-from-the-project).
+
+### Assign a character font
+
+Set `font` to a source-relative font asset in the shared character definition.
+Every dialogue line spoken by that character inherits the font.
+
+```tua
+return {
+  Guide = { name = "Mara", font = "assets/fonts/lora.ttf" },
+  Robot = { name = "Beacon", font = "assets/fonts/spacemono.ttf" },
+}
+```
+
+Use **Flow → Fonts… → Character** to set a project-level override for a shared
+character, or choose **Inherit font** to use its authored font again. A character
+font overrides the dialogue and project defaults. Named rich styles can override
+it for a span of text. See [font assignment and caching](presentation.md#assign-fonts).
+### Choose editor character colors
+
+Add an optional literal `color` string using the `#RRGGBB` format in a shared
+character module. For example:
+
+```lua
+return {
+  Guide = { name = "Mara", color = "#d3a96e" },
+  Courier = { name = "Ivo", color = "#6eaebc" },
+}
+```
+
+The editor underlines each character's speaker token with the authored accent
+and uses that color in the Flow map and Reader. Speaker text remains readable
+in the current editor theme. A missing or invalid color uses the existing
+automatic preview accents.
+
+Open the dialogue panel's **Character** tab to choose a color
+for an imported character whose initializer the compiler can locate. Apply
+it to update the actual module with an undoable editor edit. Colors are
+editor presentation metadata. The game uses its own character rendering.
 
 ### Read character metadata in your renderer
 
@@ -139,6 +183,12 @@ Nonempty-string constraints validate at construction. Dynamic Lua documents also
 validate there and reject unknown names rather than silently falling back. The selected portrait and animation strings are copied into each
 player; later edits to the shared record or a returned snapshot cannot change an
 existing player. No sprite timer or GPU resource is stored in the shared cast.
+
+In the visual editor, open a line's **Character & delivery** disclosure to
+select an expression from the checked shared cast. The inspector displays
+the resolved portrait asset and optional animation identifier. Supported
+local images appear when mapped in the preview settings. The same controls
+are available when creating a line.
 
 Expression name completion works while typing a directive. Hover shows its metadata
 type; go-to-definition opens the owning character declaration, including re-exports.
@@ -275,7 +325,7 @@ a complete JSON profile to override the shared one:
 Each directive follows its utterance before choices and occurs at most once per line.
 Omission means no speech preference; metadata never carries over from another line.
 Explicit selection preserves earlier scripts' schema selection. Scripts with either
-audio directive emit schema 10, which also supports prior waits, rich text, actions
+audio directive emit schema 10 (schema 11 with cross-file routes), which also supports prior waits, rich text, actions
 and expressions. Older replacement runtimes need schema-10 support for these scripts.
 
 Typed line records accept `speech = profile`, `speech = "off"`, and
@@ -308,6 +358,16 @@ A missing recording does not by itself suppress available chatter. `@speech off`
 always requests no chatter; it does not disable a separately declared recorded cue.
 Rich `[pronounce="hint"]…[/pronounce]` runs provide existing pronunciation metadata;
 hints are not synthesized or interpreted as commands by the core.
+
+In the visual writer, open **Recorded voice** to author these fields and
+browse existing cue IDs. Audio audition uses explicit project-local asset
+mappings and locale recording associations. It does not evaluate game audio
+code. See [Write dialogue in Flow](editor.md#write-dialogue-in-flow) for the
+recording workflow.
+
+**Character & delivery** also offers a custom chatter profile and optional hold
+and fade timing hints. The profile exposes the same bounded fields described
+above. See [utterance metadata](syntax/metadata.md) for timing semantics.
 
 ### Adapter responsibilities
 

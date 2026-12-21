@@ -38,7 +38,7 @@ function registerRunActivity() {
     if (!latest) { status.hide(); logs.hide(); return; }
     status.text = `$(${sessionIcon(latest)}) Tua: ${latest.label}`;
     status.tooltip = `${latest.title || latest.kind} · ${latest.cwd}\nClick for affected modules and diagnostics`;
-    status.backgroundColor = ["failed", "previous", "reloadFailed", "runtimeFailed"].includes(latest.phase) ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+    status.backgroundColor = ["failed", "previous", "reloadFailed", "runtimeFailed", "runtimeError", "exception", "unknown", "testFailed"].includes(latest.phase) ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
     status.show();
     logs.show();
   };
@@ -76,7 +76,7 @@ function registerRunActivity() {
 
 function sessionIcon(session) {
   if (session.phase === "building" || session.phase === "reloading") return "sync~spin";
-  if (["failed", "previous", "reloadFailed", "runtimeFailed"].includes(session.phase)) return "warning";
+  if (["failed", "previous", "reloadFailed", "runtimeFailed", "runtimeError", "exception", "unknown", "testFailed"].includes(session.phase)) return "warning";
   if (session.active) return "debug-start";
   return session.phase === "stopped" ? "debug-stop" : "pass";
 }

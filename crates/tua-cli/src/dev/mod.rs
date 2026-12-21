@@ -19,6 +19,7 @@ use crate::watch::run_watch_with_hook;
 pub(crate) const RUNTIME_FILE: &str = "tuahotreload.lua";
 const SIGNAL_FILE: &str = ".tuahotreload";
 const HOOK: &str = "require(\"tuahotreload\").install()";
+const PREPARE_HOOK: &str = "require(\"tuahotreload\").prepare(); ";
 
 pub(crate) fn run_dev(
     cwd: impl AsRef<Path>,
@@ -120,6 +121,23 @@ fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
         ));
     }
     let source = fs::read_to_string(&main)?;
+    // Keep line numbers intact, including a copied Lua entry with a shebang.
+    let prefix_offset = if source.starts_with("#!") {
+        source.find('\n').map_or(source.len(), |index| index + 1)
+    } else if source.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let source = if source[prefix_offset..].starts_with(PREPARE_HOOK) {
+        source
+    } else {
+        format!(
+            "{}{PREPARE_HOOK}{}",
+            &source[..prefix_offset],
+            &source[prefix_offset..]
+        )
+    };
     let code = if source.lines().any(|line| line.trim() == HOOK) {
         source
     } else {
@@ -254,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn output_gets_the_runtime_and_one_install_hook() {
+    fn output_gets_the_runtime_and_one_of_each_hook_without_shifting_lines() {
         let out = temp_dir("prepare");
         let guard = OutputGuard::for_root(&out);
         let main = out.join("main.lua");
@@ -265,7 +283,7 @@ mod tests {
         prepare_output(&guard, &out).unwrap();
 
         let main = fs::read_to_string(out.join("main.lua")).unwrap();
-        assert_eq!(main, format!("print('hi')\n{HOOK}\n"));
+        assert_eq!(main, format!("{PREPARE_HOOK}print('hi')\n{HOOK}\n"));
         assert_eq!(
             fs::read_to_string(out.join(RUNTIME_FILE)).unwrap(),
             tuahotreload_runtime_source()

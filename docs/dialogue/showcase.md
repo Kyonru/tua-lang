@@ -64,7 +64,7 @@ privacy and external effects remain the game's responsibility.
 | Need | Start with |
 | --- | --- |
 | Plain conversations | `snapshot.node.text`, explicit `advance`/`choose`; [basics](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/basics) |
-| Custom styled text | `presenter.tua`: semantic run names, owned fonts, portrait layouts, wrapping and scroll metrics |
+| Custom styled text | `presenter.tua` and `font_cache.tua`: semantic run names, cached fonts, portrait layouts, wrapping and scroll metrics |
 | Chatter or recorded voice | `audio.tua` plus an injected backend; [focused audio example](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/audio) |
 | Non-pausing messages | A separate player; optionally borrow the bounded host queue |
 | Headless testing | `controller.tua` with fake backends, executed by `tests/controller.lua` |

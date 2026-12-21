@@ -452,6 +452,135 @@ fn adopted_luau_uses_unsaved_dependency_and_incomplete_member_recovery() {
 }
 
 #[test]
+fn project_global_replaces_builtin_editor_facts_across_unsaved_edits() {
+    let project = TempProject::new("adopted-owned-helper");
+    project.write("tua.toml", CONFIG);
+    project.write("src/vendor.lua", "return {}\n");
+    project.write("src/main.tua", "return {}\n");
+    let scene = "local view = Camera.new()\nCamera.\nreturn view\n";
+    let complete = "local view = Camera.new()\nview.mine = true\nreturn view\n";
+    project.write("src/scene.tua", scene);
+    let uri = project.uri_for("src/scene.tua");
+    let main = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, scene));
+    server.send_without_drain(did_open(&main, "return {}\n"));
+
+    let mut version = 2;
+    for (step, source, builtin) in [
+        (0, "return {}\n", true),
+        (1, "Camera = require(\"./vendor\")\n", false),
+        (
+            2,
+            "local Camera = require(\"./vendor\")\nreturn Camera\n",
+            true,
+        ),
+        (3, "function Camera() end\n", false),
+    ] {
+        let id = 10 + step * 10;
+        server.send_without_drain(did_change(&main, source, version));
+        server.send_without_drain(did_change(&uri, scene, version));
+        server.send_without_drain(completion_request(id, &uri, scene, "\nCamera."));
+        server.send_without_drain(did_change(&uri, complete, version + 1));
+        server.send_without_drain(hover_after(id + 1, &uri, complete, "= Came"));
+        server.send_without_drain(semantic_tokens_request(id + 2, &uri));
+        server.send_without_drain(pull(id + 3, &uri));
+        version += 2;
+
+        let members = native_items(server.output(), id);
+        assert_eq!(
+            members.iter().any(|item| item["label"] == "new"),
+            builtin,
+            "{source}: {members:?}"
+        );
+        let hover = &response_with_id(server.output(), id + 1)["result"];
+        assert_eq!(
+            hover.to_string().contains("Camera: any"),
+            !builtin,
+            "{source}: {hover}"
+        );
+        let reply = response_with_id(server.output(), id + 2);
+        assert!(
+            decoded_semantic_tokens(complete, reply)
+                .iter()
+                .any(|token| token.text == "Camera" && token.default_library == builtin),
+            "{source}: {reply}"
+        );
+        let diagnostics = &response_with_id(server.output(), id + 3)["result"]["items"];
+        assert_eq!(
+            diagnostics
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["severity"] == 1),
+            builtin,
+            "{source}: {diagnostics}"
+        );
+    }
+}
+
+#[test]
+fn repeated_generic_calls_check_optional_callbacks_every_time() {
+    let project = TempProject::new("adopted-repeated-generic-calls");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+type Page<A...> = { read enter: ((boolean, A...) -> ())?, read below: Page<A...>? }
+type Field<T> = { read set: ((T) -> ())? }
+local function open<A...>(_page: Page<A...>, ...: A...) end
+local function assign<T>(_field: Field<T>, _value: T) end
+local page = {
+    enter = function(_first: boolean, level: number)
+        print(level)
+    end,
+}
+local typed: Page<number> = page
+local field = {
+    set = function(value: number)
+        print(value)
+    end,
+}
+open(page, 1)
+open(page, 2)
+open(typed, 3)
+assign(field, 4)
+open(page, "bad")
+open(page)
+open(typed, "bad")
+assign(field, "bad")
+local function later()
+    open(page, true)
+end
+return later
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        pull(2, &uri),
+    ]);
+    let lines = response_with_id(&output, 2)["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["severity"] == 1)
+        .map(|item| item["range"]["start"]["line"].as_u64().unwrap() as usize)
+        .map(|line| source.lines().nth(line).unwrap().trim())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        lines.into_iter().collect::<Vec<_>>(),
+        [
+            "assign(field, \"bad\")",
+            "open(page)",
+            "open(page, \"bad\")",
+            "open(page, true)",
+            "open(typed, \"bad\")",
+        ]
+    );
+}
+
+#[test]
 fn adopted_luau_config_overlay_changes_aliases_without_disk_write() {
     let project = TempProject::new("adopted-config-overlay");
     project.write("tua.toml", CONFIG);

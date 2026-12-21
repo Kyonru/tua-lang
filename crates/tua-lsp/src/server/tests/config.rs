@@ -177,3 +177,52 @@ fn adopted_project_configuration_reports_overlay_errors_and_offers_schema_edits(
         saved
     );
 }
+
+#[test]
+fn dialogue_setup_proposes_config_and_generates_a_starter() {
+    let source = "# Keep this comment\nsource = 'src'\n[dialogue]\npreview_view = 'read' # keep\n";
+    let output = run_messages(vec![json!({
+        "jsonrpc": "2.0",
+        "id": 21,
+        "method": "tua/dialogueSetup",
+        "params": {"configText": source}
+    })]);
+    let inspected = &response_with_id(&output, 21)["result"];
+    assert_eq!(
+        inspected["explicitFields"],
+        json!(["source", "dialogue.preview_view"])
+    );
+    let mut values = inspected["values"].clone();
+    assert_eq!(values["dialogue"]["directory"], "dialogue");
+    values["dialogue"]["preview_view"] = json!("flow");
+    values["dialogue"]["characters"] = json!("cast");
+    let output = run_messages(vec![json!({
+        "jsonrpc": "2.0",
+        "id": 22,
+        "method": "tua/dialogueSetup",
+        "params": {"configText": source, "values": values, "starterId": "harbor.welcome"}
+    })]);
+    let result = &response_with_id(&output, 22)["result"];
+    let proposed = result["proposedText"].as_str().unwrap();
+    assert!(proposed.contains("# Keep this comment"));
+    assert!(proposed.contains("# keep"));
+    assert_eq!(
+        tua_core::config::parse_config(proposed)
+            .unwrap()
+            .dialogue
+            .preview_view,
+        "flow"
+    );
+    assert!(result["starterSource"]
+        .as_str()
+        .unwrap()
+        .contains("@characters Cast \"cast\""));
+    values["dialogue"]["directory"] = json!("../escape");
+    let output = run_messages(vec![json!({
+        "jsonrpc": "2.0",
+        "id": 23,
+        "method": "tua/dialogueSetup",
+        "params": {"configText": source, "values": values}
+    })]);
+    assert_eq!(response_with_id(&output, 23)["error"]["code"], -32602);
+}

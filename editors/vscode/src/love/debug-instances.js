@@ -2,7 +2,8 @@
 const { randomUUID } = require("node:crypto");
 const vscode = require("vscode");
 const { loadSourceMapsFromDirectory } = require("../editor/source-maps");
-const { runtimeOutputLocation } = require("../workspace/runtime-output-location");
+const { captureSourceStamps } = require("../workspace/runtime-output-location");
+const { captureDebugOutput } = require("../workspace/debug-output");
 const { createDebugSnapshot } = require("./debug-snapshot");
 
 function registerDebugInstanceGroups({ activity, appendOutputLine, build, prepare, configuration, scriptFiles, inspector }) {
@@ -25,17 +26,9 @@ function registerDebugInstanceGroups({ activity, appendOutputLine, build, prepar
       createDebugAdapterTracker(session) {
         const player = find(session);
         if (!player) return undefined;
-        return { onDidSendMessage(message) {
-          if (message.type !== "event") return;
-          if (message.event === "exited") player.exitCode = message.body?.exitCode || 0;
-          if (message.event !== "output" || typeof message.body?.output !== "string") return;
-          for (const line of message.body.output.split(/\r?\n/)) {
-            const source = message.body.source?.path;
-            const location = runtimeOutputLocation(line, player.group.layout.configDirectory,
-              player.group.sourceMaps, source, message.body.line);
-            activity?.output(player.activitySession, line, { location, stream: message.body.category });
-          }
-        } };
+        player.capture ||= captureDebugOutput(activity, player, session,
+          player.group.layout.configDirectory, player.group.sourceMaps, player.group.sourceStamps);
+        return { onDidSendMessage: player.capture.message };
       },
     }),
   ].filter(Boolean);
@@ -44,7 +37,8 @@ function registerDebugInstanceGroups({ activity, appendOutputLine, build, prepar
     if (player.done) return;
     player.done = true;
     players.delete(player.id);
-    activity?.finish(player.activitySession, player.exitCode || 0, player.stopped || player.group.cancelled);
+    player.capture?.flush();
+    activity?.finish(player.activitySession, player.exitCode, player.stopped || player.group.cancelled);
     finishGroup(player.group);
   }
 
@@ -53,7 +47,7 @@ function registerDebugInstanceGroups({ activity, appendOutputLine, build, prepar
     group.finished = true;
     group.snapshot?.dispose();
     groups.delete(group);
-    const code = group.failed ? 1 : group.players.find(player => player.exitCode)?.exitCode || 0;
+    const code = group.failed ? 1 : group.players.find(player => player.exitCode)?.exitCode ?? (group.players.every(player => player.exitCode === 0) ? 0 : undefined);
     activity?.finish(group.activitySession, code, group.cancelled && !group.failed);
   }
 
@@ -89,6 +83,7 @@ function registerDebugInstanceGroups({ activity, appendOutputLine, build, prepar
         group.sourceMaps = [];
         output(`[tua] Could not load traceback source maps: ${error.message}`);
       }
+      group.sourceStamps = captureSourceStamps(group.sourceMaps, layout.configDirectory);
       const debugLayout = { ...layout, outputDirectory: group.snapshot.outputDirectory };
       prepare(debugLayout.outputDirectory);
       const files = scriptFiles(debugLayout.outputDirectory);

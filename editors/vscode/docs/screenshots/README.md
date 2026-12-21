@@ -38,3 +38,10 @@ Run `npm run screenshots:readme:check` here, or
 image set, dimensions, README references, and manifest hashes. It cannot identify
 clipped controls, unreadable text, or an outdated feature; visual review remains
 part of release preparation in `skills/tua-release-prep/SKILL.md`.
+
+The separate [Shader Graph documentation gallery](../shader-graph-gallery.md)
+captures the actual shader editor and renders feature-tour effects with LÖVE.
+
+The same five images are mirrored to `docs/assets/editor/` when the default
+gallery is regenerated. The headless check compares the docs images with
+the capture manifest, so the public guide and extension README stay in sync.

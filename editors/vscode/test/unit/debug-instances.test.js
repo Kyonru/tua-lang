@@ -9,7 +9,7 @@ const { ActivityStore } = require("../../src/workspace/activity-store");
 let state;
 const vscode = {
   Uri: { file: fsPath => ({ fsPath }) },
-  workspace: { getWorkspaceFolder: () => undefined },
+  workspace: { getWorkspaceFolder: () => undefined, getConfiguration: () => ({ get: (_key, fallback) => state.runtimeLevel || fallback }) },
   window: { showErrorMessage: message => state.errors.push(message) },
   debug: {
     onDidStartDebugSession: fn => { state.start = fn; return { dispose() {} }; },
@@ -30,6 +30,7 @@ Module._load = function(id, ...args) { return id === "vscode" ? vscode : origina
 const { registerDebugInstanceGroups } = require("../../src/love/debug-instances");
 const { prepareLoveDebugOutput, createLoveDebugConfiguration, debuggerScriptFiles } = require("../../src/love/debug-project");
 const { loadSourceMapForGeneratedPath } = require("../../src/editor/source-maps");
+const { captureDebugOutput } = require("../../src/workspace/debug-output");
 Module._load = original;
 
 function fixture(t, build) {
@@ -64,15 +65,41 @@ test("debug players build once, retain source maps, and release their snapshot o
   assert.equal(loadSourceMapForGeneratedPath(path.join(result.outputDirectory, "main.lua")).sourcePath, path.join(root, "src/main.tua"));
   const output = [];
   activity.events.on("output", event => output.push(event));
-  state.trackers.createDebugAdapterTracker(host).onDidSendMessage({ type: "event", event: "output", body: { output: "host-only" } });
+  const tracker = state.trackers.createDebugAdapterTracker(host);
+  tracker.onDidSendMessage({ type: "event", event: "output", body: { output: "host-only\n" } });
   assert.equal(output.length, 1);
   assert.equal(output[0].session.title, "Players: Host");
+  const structured = "[tua-log:v1] " + JSON.stringify({
+    v: 1, sequence: 1, level: "debug", scope: "combat", event: "enemy.spawned",
+    fields: { position: { x: 12.5 }, message: "hello 雪" }, source: "main.lua", line: 1,
+  });
+  const chunk = text => tracker.onDidSendMessage({ type: "event", event: "output", body: {
+    category: "stdout", output: text,
+  } });
+  chunk(structured.slice(0, 21));
+  assert.equal(output.length, 1);
+  chunk(structured.slice(21) + "\n");
+  assert.equal(output.length, 2);
+  assert.equal(output[1].session.title, "Players: Host");
+  assert.equal(output[1].options.record.event, "enemy.spawned");
+  assert.equal(output[1].options.record.fields.position.x, 12.5);
+  assert.equal(output[1].options.record.fields.message, "hello 雪");
+  assert.deepEqual(output[1].options.location, { path: path.join(root, "src/main.tua"), line: 0, character: 0 });
   state.end(host);
   assert(fs.existsSync(path.join(result.outputDirectory, "conf.lua")), "peer still needs the bootstrap");
   assert(activity.sessions.find(s => s.title === "Players: Client").active);
   state.end(client);
   assert(!fs.existsSync(result.outputDirectory));
   assert(activity.sessions.every(s => !s.active));
+});
+
+test("managed debugger launches inherit the runtime log preference and preserve explicit environment", async t => {
+  const { options } = fixture(t);
+  assert.equal(createLoveDebugConfiguration(options).env, undefined);
+  state.runtimeLevel = "debug";
+  assert.equal(createLoveDebugConfiguration(options).env.TUA_LOG_LEVEL, "debug");
+  const overridden = createLoveDebugConfiguration({ ...options, overrides: { env: { TUA_LOG_LEVEL: "warn", OTHER: "value" } } });
+  assert.deepEqual(overridden.env, { TUA_LOG_LEVEL: "warn", OTHER: "value" });
 });
 
 test("player stop is independent; group stop closes all remaining debugger sessions", async t => {
@@ -114,4 +141,42 @@ test("a failed build never prepares or launches a debugger", async t => {
   assert.equal(await feature.start(options), undefined);
   assert.equal(state.sessions.length, 0);
   assert.equal(activity.sessions[0].exitCode, 1);
+});
+
+test("debug exceptions remain usable without stack support and late frames cannot attach to a newer stop", async () => {
+  const activity = new ActivityStore();
+  const session = activity.begin({ kind: "debug", cwd: "/game" });
+  activity.update(session, "running");
+  const output = [];
+  activity.events.on("output", event => output.push(event));
+  const owner = { activitySession: session };
+  const stop = handler => handler.message({ type: "event", event: "stopped",
+    body: { reason: "exception", threadId: 1, text: "attempt to index nil" } });
+  const unsupported = captureDebugOutput(activity, owner, { id: "unsupported" }, "/game", [], new Map());
+  stop(unsupported);
+  assert.equal(session.phase, "exception");
+  assert.equal(output.at(-1).options.failure, "exception");
+  assert.equal(output.at(-1).options.frames, undefined);
+
+  let resolveFirst;
+  const requests = [];
+  const debug = {
+    id: "debug",
+    customRequest() {
+      return new Promise(resolve => requests.push(resolve));
+    },
+  };
+  const tracker = captureDebugOutput(activity, owner, debug, "/game", [], new Map());
+  stop(tracker);
+  await Promise.resolve();
+  resolveFirst = requests[0];
+  tracker.message({ type: "event", event: "continued" });
+  stop(tracker);
+  await Promise.resolve();
+  resolveFirst({ stackFrames: [{ name: "old frame", line: 1 }] });
+  requests[1]({ stackFrames: [{ name: "current frame", line: 1 }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(output.filter(event => event.options.frames).length, 1);
+  assert.equal(output.at(-1).options.frames[0].text, "current frame");
+  activity.dispose();
 });

@@ -67,7 +67,12 @@ fn discover_project_inputs(
     let mut excluded = excluded.to_vec();
     let metadata = workspace.root().join(".tua");
     let distribution = workspace.root().join("dist");
-    excluded.extend([metadata.as_path(), distribution.as_path()]);
+    let shader_layouts = workspace.root().join("shader-graphs");
+    excluded.extend([
+        metadata.as_path(),
+        distribution.as_path(),
+        shader_layouts.as_path(),
+    ]);
     if !include_tests {
         if let Some(root) = &test_root {
             excluded.push(root);
@@ -93,6 +98,7 @@ fn discover_project_inputs(
     files.retain(|file| {
         !workspace.is_type_library_path(&file.path)
             && (include_tests || workspace.is_production_path(&file.path))
+            && !is_shader_layout(&file.path)
             && !workspace.is_ignored(&file.path)
     });
     files.retain(|file| {
@@ -290,4 +296,10 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 pub(crate) fn io_diagnostic(path: &Path, source: io::Error) -> Diagnostic {
     Diagnostic::error(path, 1, 1, source.to_string()).with_code(DiagnosticCode::EMIT_IO)
+}
+
+pub(crate) fn is_shader_layout(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("tuashader"))
 }

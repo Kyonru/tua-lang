@@ -38,6 +38,11 @@ Run **Tua: Set Up Tua** to see optional companion extensions for debugging,
 shader highlighting, and file icons. Opening setup installs nothing. The flame
 hot-reload action is included with Tua and needs LÖVE, not another extension.
 
+Indigo Carbon is a separate, optional color theme. Run **Tua: Install or Use
+Indigo Carbon Theme** and choose **Install Only** to add it to the theme
+picker without switching, or **Install and Use** to select it immediately.
+Press Escape to leave your profile unchanged.
+
 To connect a coding agent, follow [External API and MCP](external-api-bridge.md).
 Supported editor agents can discover Tua's analysis server and build/run/debug
 tools. For terminal agents, run **Tua: Set Up Agent Tools** to register a client

@@ -8,6 +8,41 @@ mod support;
 use support::{copy_dir_all, example_root, love_executable, tua, wait_for_child_output, TempDir};
 
 #[test]
+fn screens_example_packages_and_optionally_runs_with_love() {
+    let temp = TempDir::new("screens-example");
+    copy_dir_all(&example_root("screens"), temp.path()).unwrap();
+    let output = tua()
+        .args(["package", "--target", "love", "--name", "screens"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    for file in [
+        "tuascreens.lua",
+        "tuascope.lua",
+        "flow.lua",
+        "screens/game.lua",
+    ] {
+        assert!(temp.path().join("build").join(file).is_file(), "{file}");
+    }
+    let package = temp.path().join("dist/screens.love");
+    assert!(package.is_file());
+
+    if let Some(love) = love_executable() {
+        let child = Command::new(love)
+            .arg(package)
+            .env("TUA_SCREENS_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(10));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Screens native smoke passed"));
+    }
+}
+
+#[test]
 fn love_minimal_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-minimal");
     let example = example_root("love-minimal");

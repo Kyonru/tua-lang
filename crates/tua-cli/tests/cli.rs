@@ -3395,6 +3395,71 @@ return Project
 }
 
 #[test]
+fn build_uses_a_project_global_instead_of_the_helper_of_the_same_name() {
+    let temp = TempDir::new("project-global-helper-names");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\nout = 'build'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/thing.lua"),
+        "return {\n    new = function()\n        return { mine = \"project\" }\n    end,\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/other.tua"),
+        r#"local function mine(): string
+    local view = Camera.new()
+    local bus = signal.new()
+    return view.mine .. bus.mine
+end
+return mine
+"#,
+    )
+    .unwrap();
+    let main = root.join("src/main.tua");
+    let build = |source: &str| {
+        fs::write(&main, source).unwrap();
+        tua().arg("build").current_dir(root).output().unwrap()
+    };
+    let emitted = || fs::read_to_string(root.join("build/other.lua")).unwrap();
+
+    // Build order and the cache must both follow a change in another file.
+    for _ in 0..2 {
+        let output = build(
+            "Camera = require(\"thing\")\nsignal = require(\"thing\")\nlocal mine = require(\"other\")\nassert(mine() == \"projectproject\")\n",
+        );
+        assert!(output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            diagnostics.contains("main.tua:1:1 warning TL4038: built-in global `Camera`"),
+            "{diagnostics}"
+        );
+        assert!(!emitted().contains("require(\"tua"), "{}", emitted());
+        assert!(!root.join("build/tuacamera.lua").exists());
+        if let Some(lua) = working_lua_runtime() {
+            let run = Command::new(lua)
+                .args(["-e", "package.path = './?.lua'; dofile('main.lua')"])
+                .current_dir(root.join("build"))
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{run:?}");
+        }
+
+        let output = build("local mine = require(\"other\")\nprint(mine)\n");
+        assert!(
+            !output.status.success(),
+            "the built-in camera has no `mine`"
+        );
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(diagnostics.contains("other.tua"), "{diagnostics}");
+    }
+}
+
+#[test]
 fn build_qualifies_defining_stock_writes_and_checks_actual_reads() {
     let temp = TempDir::new("qualify-stock-write-targets");
     let root = temp.path();
@@ -10633,5 +10698,45 @@ assert(not pcall(level.path, level, "missing"))
             .status()
             .unwrap()
             .success());
+    }
+}
+
+#[test]
+fn shader_graph_layout_does_not_change_built_shader_or_love_archive() {
+    let shader = include_bytes!("../../../examples/features/src/assets/wave.glsl");
+    for (source, output) in [(".", "."), ("src", "build")] {
+        let temp = TempDir::new("shader-layout-package");
+        let src = temp.path().join(source);
+        let out = temp.path().join(output);
+        fs::create_dir_all(src.join("assets")).unwrap();
+        fs::write(
+            temp.path().join("tua.toml"),
+            format!("source = {source:?}\nout = {output:?}\nmain = \"main.luau\"\n"),
+        )
+        .unwrap();
+        fs::write(src.join("main.luau"), "return {}\n").unwrap();
+        fs::write(src.join("assets/wave.glsl"), shader).unwrap();
+        let package = || {
+            let result = tua()
+                .args(["package", "--name", "Wave"])
+                .current_dir(temp.path())
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            fs::read(temp.path().join("dist/Wave.love")).unwrap()
+        };
+        let baseline = package();
+        let directory = temp.path().join("shader-graphs/assets");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("wave.glsl.tuashader"),
+            r#"{"version":1,"positions":{},"collapsed":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(package(), baseline);
+        assert_eq!(fs::read(out.join("assets/wave.glsl")).unwrap(), shader);
+        assert!(!stored_zip_names(&baseline)
+            .iter()
+            .any(|name| name.contains("shader-graphs")));
     }
 }

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-19T06:29:10.300Z",
+  "compilerVersion": "tua 1.0.0-alpha",
+  "extensionVersion": "1.0.0-alpha",
+  "loveVersion": "LOVE 11.5 (Mysterious Mysteries)",
+  "bundleSha256": "9f4b93c3e19a45301eeca3b631ce4740991d81c19c976d0b7222325b1d9cd156",
+  "images": [
+    {
+      "file": "graph-wave.png",
+      "width": 1440,
+      "height": 960,
+      "sha256": "faa54161c0489f9eca0d3a2940bb73549a04de140da84cb4a679308ec57ea018"
+    },
+    {
+      "file": "graph-preview.png",
+      "width": 1440,
+      "height": 960,
+      "sha256": "3512207e300847ae060729171f5bf96965e53928001683d8276c8ad76e3d4947"
+    },
+    {
+      "file": "graph-palette.png",
+      "width": 269,
+      "height": 580,
+      "sha256": "fed7816fbb65adf2c8a1d90756c355b3d1cbbb7920402679296c177395857211"
+    },
+    {
+      "file": "graph-node-card.png",
+      "width": 248,
+      "height": 155,
+      "sha256": "3a9d3ffedb117c7c560c67bc8d32b7713b32330f34bf039e80fd2c1cf7ef7787"
+    },
+    {
+      "file": "graph-node-example.png",
+      "width": 380,
+      "height": 358,
+      "sha256": "bb3765776cd0aa5106357744d71e97606ee208657304fdab95fd0a6e96511190"
+    },
+    {
+      "file": "graph-connect.png",
+      "width": 430,
+      "height": 588,
+      "sha256": "6a260884bca3e9ceb0528e682c9ba7010c370195d09b957c5aac8de39df91b97"
+    },
+    {
+      "file": "graph-presets.png",
+      "width": 840,
+      "height": 604,
+      "sha256": "1987a6f4890dc5803b0ec9688cf48b8cae4b53cafe6d22bcc439efc4d24627b8"
+    },
+    {
+      "file": "graph-controls.png",
+      "width": 319,
+      "height": 817,
+      "sha256": "9a136a4fc09f7c3f1f318dc5c1df378c44fe8c88d2a4d145fc1dd2e0c12c159f"
+    },
+    {
+      "file": "graph-stage-review.png",
+      "width": 510,
+      "height": 314,
+      "sha256": "dfcafa1a489f403a0bad88a081f8d91770c1b4dec36bbf8f031f2b411e549e31"
+    },
+    {
+      "file": "graph-stage-wire.png",
+      "width": 494,
+      "height": 792,
+      "sha256": "f73081facd6df737256bebf434672c603ea2415a95c235ac41f7716245fd977a"
+    },
+    {
+      "file": "graph-draft.png",
+      "width": 224,
+      "height": 159,
+      "sha256": "334a198eb7ef53253be8392764fd473236422c3b618c33e1233720ecc3b7363d"
+    },
+    {
+      "file": "graph-find.png",
+      "width": 390,
+      "height": 176,
+      "sha256": "c5d278b2750ee8f8e4069c60edf38d3e534494570d27bd9afcd1badc3e457b19"
+    },
+    {
+      "file": "wave.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "68e36991cdee206c9e1059add5407b3d454ab1064a88f1223100ce79154e50a9"
+    },
+    {
+      "file": "astronaut.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "0f1742256a19bb776c86157708ef8f288ab1536ba606356478c959552df21ed3"
+    },
+    {
+      "file": "eclipse.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "9823643bd3495094ec67605936b4d3df32bed333e9b4e5fb66594309b40085ef"
+    },
+    {
+      "file": "screen-print.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "90543318c66a18e3e95fc002fb5a1c7b59f71d5a976d6031f5713c21f234f98c"
+    },
+    {
+      "file": "color-tiles.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "d65cccac4704e48c9b4b170ce86fb9dd808ae0b944ec08f1e8d4caeec209de84"
+    },
+    {
+      "file": "billboard.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "583bce217e118aca3c52be50ebf3d65367004cdc88c0b36414d6d90523c92711"
+    },
+    {
+      "file": "color-layers.png",
+      "width": 384,
+      "height": 384,
+      "sha256": "12148d240ffd6ddbe2d8bb112525703ea5c00f50edfd10af5454d10e87c17bec"
+    }
+  ]
+}

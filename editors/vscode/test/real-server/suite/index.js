@@ -6,6 +6,7 @@ const path = require("path");
 const vscode = require("vscode");
 const { previewContext, verifyGraphPreviews } = require("./graph-previews");
 
+const { verifyShaderGraph } = require("./shader-graph");
 const { verifySourceFormatting } = require("./source-formatting");
 const { verifyDialogueFormatting } = require("./dialogue-formatting");
 const { verifyDialogueAuthoring } = require("./dialogue-authoring");
@@ -21,12 +22,43 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
-  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
+  if (selectedSuite === "game-console-benchmark") return require("./game-console-benchmark").verifyConsoleBenchmark(fixtures.mainPath);
+  if (selectedSuite === "game-console-capture") return require("./game-console-capture").verifyConsoleCapture(fixtures.mainPath);
+  if (selectedSuite === "game-console-accessibility") return require("./game-console-accessibility").verifyConsoleAccessibility(fixtures.mainPath);
+  if (selectedSuite === "game-console-print") return require("./game-console-print").verifyPrintSources(fixtures.mainPath);
+  if (selectedSuite === "game-console") return require("./game-console").verifyGameConsole(fixtures.mainPath);
+  if (selectedSuite === "game-console-files") return require("./game-console-files").verifySavedConsole(fixtures.mainPath);
+  if (selectedSuite === "dialogue-workflow") return require("./dialogue-workflow").verifyDialogueWorkflow(fixtures.mainPath);
+  if (selectedSuite === "dialogue-localization") return require("./dialogue-localization").verifyDialogueLocalization(fixtures.mainPath);
+  if (selectedSuite === "dialogue-playtest") return require("./dialogue-playtest").verifyDialoguePlaytest(fixtures.mainPath);
+  if (selectedSuite === "dialogue-project") return require("./dialogue-project").verifyDialogueProject(fixtures.mainPath);
+  if (selectedSuite === "dialogue-graph-edit") return require("./dialogue-graph-edit").verifyDialogueGraphEdit(fixtures.mainPath);
+  if (selectedSuite === "dialogue-voice-authoring") return require("./dialogue-voice-authoring").verifyDialogueVoiceAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-cast-authoring") return require("./dialogue-cast-authoring").verifyDialogueCastAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-entry-authoring") return require("./dialogue-entry-authoring").verifyDialogueEntryAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-control-authoring") return require("./dialogue-control-authoring").verifyDialogueControlAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-setup") return require("./dialogue-setup").verifyDialogueSetup(fixtures.mainPath);
+  if (selectedSuite === "dialogue-authoring") return verifyDialogueAuthoring(fixtures.mainPath);
+  if (selectedSuite === "dialogue-reader") return verifyDialoguePreview(fixtures.mainPath);
+  if (selectedSuite === "shader-stages") return require("./shader-stages")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-rewire") return require("./shader-rewire")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-organization") return require("./shader-organization")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-discovery") return require("./shader-discovery")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-validation") return require("./shader-validation")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-typing") return require("./shader-typing")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-notes") return require("./shader-notes")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-find") return require("./shader-find")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-preview") return require("./shader-preview")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-qualify") return require("./shader-qualify")(fixtures, require("./shader-graph"));
+  if (selectedSuite === "shader-authoring") return require("./shader-astronaut")(fixtures, require("./shader-graph"));
+  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "shader-graph", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
+  if (selectedSuite === "all" || selectedSuite === "shader-graph") await verifyShaderGraph(fixtures);
+  if (selectedSuite === "shader-graph") return;
   if (selectedSuite === "all" || selectedSuite === "source-formatting") {
     await verifySourceFormatting(fixtures.mainPath);
   }
   if (selectedSuite === "source-formatting") return;
-  if (selectedSuite !== "intelligence") {
+  if (selectedSuite === "dialogue-preview" || selectedSuite === "dialogue-formatting") {
     await verifyDialogueFormatting(fixtures.mainPath);
     if (selectedSuite === "dialogue-formatting") return;
     await verifyDialogueAuthoring(fixtures.mainPath);

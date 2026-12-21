@@ -123,12 +123,333 @@ pub struct LuauI18nCatalog {
 }
 
 impl LuauI18nCatalog {
+    /// Only literal catalog values cross into the isolated dialogue player.
+    pub(crate) fn dialogue_playtest_catalog(
+        &self,
+        keys: &BTreeSet<String>,
+    ) -> crate::dialogue_asset::playtest::PlaytestCatalog {
+        use crate::i18n::CatalogValue;
+        let mut entries = BTreeMap::<String, BTreeMap<String, serde_json::Value>>::new();
+        let mut unavailable = BTreeSet::new();
+        for key in keys {
+            if self.index.duplicate_keys.contains(key) {
+                unavailable.insert(key.clone());
+                continue;
+            }
+            if self
+                .config
+                .catalogs
+                .iter()
+                .any(|catalog| self.index.ambiguous_translation(key, &catalog.locale))
+            {
+                unavailable.insert(key.clone());
+            }
+            if let Some(locales) = self.index.entries.get(key) {
+                for (locale, entry) in locales {
+                    let value = match &entry.value {
+                        CatalogValue::Text(text) => serde_json::json!(text),
+                        CatalogValue::Plural(forms) => serde_json::json!(forms),
+                        _ => {
+                            unavailable.insert(key.clone());
+                            continue;
+                        }
+                    };
+                    entries
+                        .entry(locale.clone())
+                        .or_default()
+                        .insert(key.clone(), value);
+                }
+            }
+        }
+        crate::dialogue_asset::playtest::PlaytestCatalog {
+            enabled: true,
+            default_locale: self.config.default_locale.clone(),
+            fallback_locale: self.config.fallback_locale.clone(),
+            locales: self
+                .config
+                .catalogs
+                .iter()
+                .map(|catalog| catalog.locale.clone())
+                .collect(),
+            entries,
+            unavailable,
+        }
+    }
+
+    /// Literal localized templates for the authored reader. Source identities and
+    /// ranges remain in the original preview. Plural entries show their other
+    /// form explicitly; the runtime playtest performs actual plural selection.
+    pub fn dialogue_reader_locale(
+        &self,
+        document: &crate::dialogue_asset::DialogueSource,
+        requested: Option<&str>,
+        mock: Option<&crate::dialogue_asset::mock::DialogueMockContext>,
+    ) -> serde_json::Value {
+        use crate::dialogue_asset::{
+            mock_text::DialogueMockTextArguments,
+            preview::{rich_run_bytes, rich_runs},
+            rich_text, DialogueText,
+        };
+        use serde_json::json;
+        let locale = requested.unwrap_or(&self.config.default_locale);
+        let locales: Vec<_> = self
+            .config
+            .catalogs
+            .iter()
+            .map(|catalog| &catalog.locale)
+            .collect();
+        let args = mock.and_then(|facts| DialogueMockTextArguments::resolve(document, facts).ok());
+        let mut fields = BTreeMap::new();
+        let mut bytes = 0usize;
+        let mut truncated = false;
+        let mut add = |source: &DialogueText| {
+            if fields.len() == 4096 || bytes >= 1024 * 1024 {
+                truncated = true;
+                return;
+            }
+            let key = &source.id.value;
+            if self.index.duplicate_keys.contains(key) {
+                return;
+            }
+            let Some(entry) = self
+                .index
+                .resolved_entry(key, locale, &self.config.fallback_locale)
+            else {
+                return;
+            };
+            let (template, plural) = match &entry.value {
+                CatalogValue::Text(text) => (text, false),
+                CatalogValue::Plural(forms) => match forms.get("other") {
+                    Some(text) => (text, true),
+                    None => return,
+                },
+                _ => return,
+            };
+            if template.len() > 65536 {
+                truncated = true;
+                return;
+            }
+            let mut translated = source.clone();
+            translated.value = template.clone();
+            if let Some(rich) = &mut translated.rich {
+                let Ok(parsed) = rich_text::parse(template, rich.kind) else {
+                    return;
+                };
+                rich.source = template.clone();
+                translated.value = parsed.plain_template;
+            }
+            let formatted = args.as_ref().and_then(|args| args.format(&translated).ok());
+            let runs = rich_runs(&translated, formatted.as_ref().and(args.as_ref()));
+            let value = formatted.as_ref().unwrap_or(&translated.value);
+            let size =
+                key.len() + value.len() + runs.as_ref().map_or(0, |runs| rich_run_bytes(runs));
+            if size > (1024 * 1024usize).saturating_sub(bytes) {
+                truncated = true;
+                return;
+            }
+            bytes += size;
+            fields.insert(
+                key.clone(),
+                json!({"value":value,"rich":runs,"locale":entry.locale,"plural":plural}),
+            );
+        };
+        if !locale.is_empty() && locales.iter().any(|candidate| candidate.as_str() == locale) {
+            for section in &document.sections {
+                for line in &section.lines {
+                    add(&line.text);
+                    for choice in &line.choices {
+                        add(&choice.text);
+                        if let Some(reason) = &choice.reason {
+                            add(reason);
+                        }
+                    }
+                }
+            }
+        }
+        json!({"locale":locale,"locales":locales,"fields":fields,"truncated":truncated})
+    }
+
+    pub fn translation_proposals(
+        &self,
+        source_root: &Path,
+        snapshot: &VfsSnapshot,
+        changes: &[crate::TranslationChange],
+    ) -> Result<Vec<crate::TranslationProposal>, String> {
+        use crate::TranslationValue;
+        if changes.is_empty() || changes.len() > 2048 {
+            return Err("Submit between 1 and 2,048 translation changes".into());
+        }
+        let mut proposals = BTreeMap::<PathBuf, crate::TranslationProposal>::new();
+        let mut seen = BTreeSet::new();
+        for change in changes {
+            let key = &change.key;
+            let locale = &change.locale;
+            if !seen.insert((key, locale))
+                || self.index.duplicate_keys.contains(key)
+                || self
+                    .dialogue_id_counts
+                    .get(key)
+                    .is_some_and(|count| *count != 1)
+            {
+                return Err(format!(
+                    "Duplicate or ambiguous translation identity: {key} ({locale})"
+                ));
+            }
+            if key.len() > 1024
+                || key
+                    .split('.')
+                    .any(|part| part.is_empty() || part == "_formats")
+            {
+                return Err(format!("Invalid translation key: {key}"));
+            }
+            let catalog = self
+                .config
+                .catalogs
+                .iter()
+                .find(|catalog| catalog.locale == *locale)
+                .ok_or_else(|| format!("Unknown locale: {locale}"))?;
+            if self.index.ambiguous_translation(key, locale) {
+                return Err(format!(
+                    "Computed or ambiguous catalog namespace: {key} ({locale})"
+                ));
+            }
+            let entries = self
+                .index
+                .entries
+                .get(key)
+                .ok_or_else(|| format!("Unknown translation key: {key}"))?;
+            let authored = self.index.dialogue_sources.get(key);
+            let source_text = authored.and_then(|entry| match &entry.value {
+                CatalogValue::Text(text) => Some(text),
+                _ => None,
+            });
+            if source_text != change.expected_source.as_ref()
+                || (authored.is_some() && self.invalid_dialogue)
+            {
+                return Err(format!("Authored dialogue changed or is invalid: {key}"));
+            }
+            let exact = entries.get(locale);
+            let actual = exact.and_then(|entry| TranslationValue::from_catalog(&entry.value));
+            if (exact.is_some() && actual.is_none()) || actual != change.expected {
+                return Err(format!(
+                    "Translation changed or is dynamic: {key} ({locale})"
+                ));
+            }
+            if let TranslationValue::Plural(forms) = &change.value {
+                if !forms.contains_key("other")
+                    || forms.keys().any(|key| {
+                        !matches!(
+                            key.as_str(),
+                            "zero" | "one" | "two" | "few" | "many" | "other"
+                        )
+                    })
+                {
+                    return Err(format!(
+                        "Plural translation {key} needs valid categories including other"
+                    ));
+                }
+            }
+            let expected = authored.or_else(|| {
+                self.index
+                    .resolved_entry(key, locale, &self.config.fallback_locale)
+            });
+            let expected = expected.map(|entry| &entry.placeholders);
+            let mut generic_names = BTreeSet::new();
+            for text in change.value.texts() {
+                if text.len() > 65536 {
+                    return Err(format!("Translation exceeds 64 KiB: {key}"));
+                }
+                if authored.is_some() {
+                    let plain = if let Some(kind) = self.index.rich_dialogue.get(key) {
+                        crate::dialogue_asset::rich_text::parse(text, *kind)
+                            .map_err(|error| {
+                                format!("Invalid rich translation {key}: {}", error.message)
+                            })?
+                            .plain_template
+                    } else {
+                        text.to_owned()
+                    };
+                    let names = crate::i18n::dialogue_placeholders(&plain)?;
+                    if expected.is_some_and(|expected| *expected != names) {
+                        return Err(format!("Placeholder mismatch in {key}"));
+                    }
+                } else {
+                    generic_names.extend(crate::i18n::placeholders(text));
+                }
+            }
+            if authored.is_none() {
+                if matches!(change.value, TranslationValue::Plural(_)) {
+                    generic_names.insert("count".into());
+                }
+                if expected.is_some_and(|expected| *expected != generic_names) {
+                    return Err(format!("Placeholder mismatch in {key}"));
+                }
+            }
+            let path = normalize_path(source_root.join(&catalog.path));
+            if !path.starts_with(source_root) {
+                return Err("Catalog path outside source root".into());
+            }
+            let proposed = proposals.entry(path.clone()).or_insert_with(|| {
+                let source = snapshot.source(&path).unwrap_or_default().to_owned();
+                crate::TranslationProposal {
+                    path: path.clone(),
+                    proposed: source.clone(),
+                    source,
+                }
+            });
+            if proposed.source.is_empty() {
+                return Err(format!("Catalog unavailable: {locale}"));
+            }
+            proposed.proposed =
+                crate::i18n::edit::apply_translation(&path, &proposed.proposed, change)?;
+        }
+        Ok(proposals.into_values().collect())
+    }
+
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         self.index.diagnostics.values().flatten().cloned().collect()
     }
 
     pub fn page(&self, search: &str, offset: usize, limit: usize) -> LocalizationPage {
         self.index.page(&self.config, search, offset, limit)
+    }
+
+    pub fn workspace_page(
+        &self,
+        search: &str,
+        offset: usize,
+        limit: usize,
+        options: &crate::LocalizationOptions,
+    ) -> LocalizationPage {
+        self.index
+            .filtered_page(&self.config, search, offset, limit, options)
+    }
+
+    pub fn locales(&self) -> Vec<String> {
+        self.config
+            .catalogs
+            .iter()
+            .map(|catalog| catalog.locale.clone())
+            .collect()
+    }
+
+    pub fn production_translation(&self, key: &str, locale: &str) -> serde_json::Value {
+        let exact = self
+            .index
+            .entries
+            .get(key)
+            .and_then(|entries| entries.get(locale));
+        if self.index.ambiguous_translation(key, locale) {
+            return serde_json::json!({"exact":null,"value":null,"resolvedLocale":null,"dynamic":true,"editable":false});
+        }
+        let resolved = self
+            .index
+            .resolved_entry(key, locale, &self.config.fallback_locale);
+        serde_json::json!({"exact":exact.and_then(|entry| crate::TranslationValue::from_catalog(&entry.value)),
+            "value":resolved.and_then(|entry| crate::TranslationValue::from_catalog(&entry.value)),
+            "resolvedLocale":resolved.map(|entry| &entry.locale),
+            "dynamic":resolved.is_some_and(|entry| crate::TranslationValue::from_catalog(&entry.value).is_none()),
+            "editable":self.index.editable_translation(key, locale)})
     }
 
     pub(crate) fn entry(&self, key: &str, selected: Option<&str>) -> Option<&CatalogEntry> {
@@ -445,6 +766,11 @@ impl LuauI18nCatalog {
     fn renameable(&self, key: &str) -> bool {
         self.index.entries.contains_key(key)
             && !self.index.duplicate_keys.contains(key)
+            && !self
+                .config
+                .catalogs
+                .iter()
+                .any(|catalog| self.index.ambiguous_translation(key, &catalog.locale))
             && !self.invalid_dialogue
             && self.dialogue_id_counts.get(key).copied().unwrap_or(0) <= 1
     }
@@ -507,10 +833,7 @@ impl LuauI18nCatalog {
         if !self.renameable(key) || !crate::is_valid_rename_identifier(new_leaf) {
             return None;
         }
-        let new_key = key.rsplit_once('.').map_or_else(
-            || new_leaf.to_owned(),
-            |(parent, _)| format!("{parent}.{new_leaf}"),
-        );
+        let new_key = Self::renamed_key(key, new_leaf);
         if new_key != key && self.index.entries.contains_key(&new_key) {
             return None;
         }
@@ -583,13 +906,90 @@ impl LuauI18nCatalog {
         Some(crate::RenameEdit { edits })
     }
 
+    fn renamed_key(key: &str, leaf: &str) -> String {
+        key.rsplit_once('.')
+            .map_or_else(|| leaf.to_owned(), |(parent, _)| format!("{parent}.{leaf}"))
+    }
+
+    /// The editor metadata is keyed by the same authored dialogue identity as
+    /// the catalog and source refactoring. Preserve unrelated metadata.
+    pub fn rename_dialogue_metadata(
+        &self,
+        key: &str,
+        new_leaf: &str,
+        source: &str,
+    ) -> Result<Option<String>, String> {
+        if !self.index.dialogue_sources.contains_key(key) {
+            return Ok(None);
+        }
+        let new_key = Self::renamed_key(key, new_leaf);
+        if new_key == key {
+            return Ok(None);
+        }
+        let mut metadata: serde_json::Value = serde_json::from_str(source)
+            .map_err(|error| format!("Invalid dialogue-localization.json: {error}"))?;
+        if metadata
+            .get("schemaVersion")
+            .and_then(serde_json::Value::as_u64)
+            != Some(1)
+        {
+            return Err("Invalid dialogue-localization.json schema".into());
+        }
+        let mut changed = false;
+        for name in ["associations", "reviewed"] {
+            let Some(value) = metadata.get_mut(name) else {
+                if name == "reviewed" {
+                    continue;
+                }
+                return Err("Missing dialogue localization associations".into());
+            };
+            let records = value
+                .as_object_mut()
+                .ok_or("Invalid dialogue localization records")?;
+            if records.contains_key(&new_key) {
+                return Err(format!(
+                    "Dialogue localization metadata already contains '{new_key}'"
+                ));
+            }
+            if let Some(record) = records.remove(key) {
+                records.insert(new_key.clone(), record);
+                changed = true;
+            }
+        }
+        if changed {
+            Ok(Some(
+                serde_json::to_string_pretty(&metadata).map_err(|error| error.to_string())? + "\n",
+            ))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn has_dialogue_source(&self, key: &str) -> bool {
+        self.index.dialogue_sources.contains_key(key)
+    }
+
+    /// Literal and dynamic catalog entries reserve their identities even when
+    /// the original dialogue source was removed or temporarily unavailable.
+    pub fn catalog_keys(&self) -> impl Iterator<Item = &str> {
+        self.index
+            .entries
+            .iter()
+            .filter(|(_, entries)| !entries.is_empty())
+            .map(|(key, _)| key.as_str())
+    }
+
     pub fn missing_key_edit(
         &self,
         snapshot: &VfsSnapshot,
         source_root: &Path,
         key: &str,
     ) -> Option<crate::TextEdit> {
-        if self.index.entries.contains_key(key) {
+        if self.index.entries.contains_key(key)
+            || self
+                .index
+                .ambiguous_translation(key, &self.config.fallback_locale)
+        {
             return None;
         }
         let catalog = self
@@ -604,7 +1004,7 @@ impl LuauI18nCatalog {
     }
 }
 
-fn plain_catalog(path: &Path, source: &str) -> Option<ParsedSource> {
+pub(crate) fn plain_catalog(path: &Path, source: &str) -> Option<ParsedSource> {
     // This is the existing restricted literal-table parser's data input,
     // not LuaCATS extraction and not the legacy project language checker.
     (source.len() <= 1_048_576)
@@ -804,6 +1204,9 @@ impl LuauI18nCatalogCache {
             index
                 .duplicate_keys
                 .extend(file.index.duplicate_keys.iter().cloned());
+            index
+                .ambiguous_namespaces
+                .extend(file.index.ambiguous_namespaces.clone());
         }
         let mut dialogue_id_counts = BTreeMap::new();
         let mut invalid_dialogue = false;
@@ -862,6 +1265,24 @@ impl super::AnalysisHost {
             .entry(workspace.root().to_path_buf())
             .or_default()
             .localization_catalog(self.revision, &snapshot, workspace, &modules)
+    }
+
+    pub fn luau_translation_proposals(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        changes: &[crate::TranslationChange],
+    ) -> Result<Vec<crate::TranslationProposal>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let catalog = self
+            .luau_localization_catalog(workspace)?
+            .ok_or_else(|| LuauError::InvalidInput("Localization is disabled".into()))?;
+        catalog
+            .translation_proposals(
+                workspace.primary_source_root(),
+                &self.vfs.snapshot(),
+                changes,
+            )
+            .map_err(LuauError::InvalidInput)
     }
 
     pub fn luau_i18n_references(

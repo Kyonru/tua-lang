@@ -1112,15 +1112,16 @@ pub(super) fn validate_and_remap(
                 | LuauQueryDetails::AssetProject {}
                 | LuauQueryDetails::Inspect {},
             ) => {}
-            Some(LuauQueryDetails::DialogueRegistry { facts }) => {
+            Some(LuauQueryDetails::DialogueRegistry { facts })
                 if !facts.validate(input.snapshot, |path| {
                     input.source_paths.iter().any(|source| source == path)
-                }) {
-                    return Err(transport(
-                        "invalid dialogue registry origin or contract bound",
-                    ));
-                }
+                }) =>
+            {
+                return Err(transport(
+                    "invalid dialogue registry origin or contract bound",
+                ));
             }
+            Some(LuauQueryDetails::DialogueRegistry { .. }) => {}
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::ExplainType { fact }) => {
                 if let Some(value) = fact.as_mut() {

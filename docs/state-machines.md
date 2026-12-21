@@ -95,19 +95,32 @@ generated built-in schema. Definition on an event method such as `light:warn()`
 or a callback key such as `onenterred` returns to the source event or state
 string from which Tua derived it.
 
+**Feature tour.** The tour declares events, callbacks and a checked state machine. Open
+[`state_machine.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/state_machine.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
+
 ## Preview The Graph
+
+[![State Machine Preview showing title, playing and over connected by play and crash events](assets/editor/state-machine.png)](assets/editor/state-machine.png)
+
+*The static State Machine Preview draws the declared states and event routes. Click the screenshot for its original size.*
 
 Enable `tua.preview.enabled`, then run **Tua: Preview State Machine** from a
 Tua file, or follow **Preview `<name>` State Machine** directly from the
 machine's hover. The compiler-backed preview shows the initial state, all
 statically derived states, event routes, multi-source transitions, wildcard
-transitions, cycles, and self-transitions. Selecting a state or route opens a
-source-linked inspector; double-clicking it jumps to the declaration.
+transitions, cycles, and self-transitions. Parallel routes use separate ports
+and routing lanes. The arrow and event label use the color of their source
+state, with dashed arrows for wildcard routes.
+
+Selecting a state emphasizes its incoming and outgoing events. Selecting an
+event emphasizes the route and both endpoint states. The source-linked inspector
+shows the selected declaration, and double-clicking a state or event opens its source.
 
 Drag empty canvas space to pan; pinch or use Control/Command + wheel to zoom.
-Zoom in, Zoom out, and Fit also have keyboard shortcuts: `+`, `-`, and `0`
-when the canvas has focus. Select a route in the inspector to highlight its
-edge when transitions overlap.
+Use `+` and `-` to zoom or `0` to reset to 100% when the canvas has focus.
+Choose **Fit** to see the graph. Dense diagrams can still contain crossings,
+so use the inspector or select an event label to follow a route.
 
 The visible preview follows edits; a hidden preview catches up when reopened. It
 can switch between multiple machines in one

@@ -39,6 +39,9 @@ game ends `tua dev`.
 | A source that builds to `main.lua` or `conf.lua` | Restarts, since its top-level code sets the game up. |
 | A file with errors | Keeps running the last good build; `tua dev` prints the diagnostics. |
 
+Modules first required in `love.load` or during gameplay are tracked when the
+Lua file is loaded, so their first edit can reload immediately.
+
 A module reload runs the new file and copies its functions into the table the
 game already has. Code that holds the module table and objects that look up
 methods on its preserved prototypes use the updated functions. Values already in the
@@ -95,11 +98,11 @@ callbacks use LOVE's normal error screen.
 ## How It Works
 
 After each error-free build, `tua dev` writes `tuahotreload.lua` into the
-output, appends `require("tuahotreload").install()` to the end of
+output, adds a same-line preparation hook and appends `require("tuahotreload").install()` to the end of
 `main.lua`, and rewrites `.tuahotreload`. The game checks that file a few
 times a second and compares each loaded module's source with what it last
 loaded. The signal also carries the full shader dependency map, so a game
-that misses an intermediate generation still detects shader edits. Because the hook is appended, source-map line numbers stay correct.
+that misses an intermediate generation still detects shader edits. Both hooks preserve existing source-map line numbers.
 
 `tua build` and `tua package` regenerate `main.lua` without the hook, so a
 leftover `tuahotreload.lua` in the output is never loaded, and packages never

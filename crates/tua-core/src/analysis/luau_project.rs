@@ -72,6 +72,9 @@ pub struct LuauProjectAnalysis {
     dialogue_projections:
         Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
+    dialogue_links: Arc<BTreeMap<PathBuf, BTreeMap<String, String>>>,
+    dialogue_config: crate::config::DialogueAuthoringConfig,
+    project_root: PathBuf,
     pub(super) stock_only_sources: Arc<BTreeSet<PathBuf>>,
     pub shader_catalog: Arc<LuauShaderCatalog>,
     pub i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
@@ -114,7 +117,14 @@ impl LuauProjectAnalysis {
                 )
             })
             .collect();
-        projection.runtime_emission(path, &keys)
+        let empty = BTreeMap::new();
+        projection.runtime_emission(
+            path,
+            &keys,
+            self.dialogue_links.get(path).unwrap_or(&empty),
+            &self.dialogue_config,
+            &self.project_root,
+        )
     }
 
     /// Exact links from the already-resolved authored require facts.
@@ -519,6 +529,7 @@ struct ResolvedRevision {
     dialogue_projections:
         Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
+    dialogue_links: Arc<BTreeMap<PathBuf, BTreeMap<String, String>>>,
     rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     recoverable_lua_syntax: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
@@ -592,6 +603,7 @@ pub(super) struct ProjectSession {
     source_catalog: SourceCatalog,
     i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
     dialogue_voice: super::luau_dialogue_contracts::DialogueVoiceIndex,
+    dialogue_project_cache: Option<(u64, Arc<crate::dialogue_asset::project::DialogueProject>)>,
     host_catalog: Option<(String, LuauHostModules)>,
     member_usage: member_usage::MemberUsageIndex,
     prepared_host: Option<PreparedHostInput>,
@@ -668,6 +680,31 @@ impl ProjectSession {
 
     pub(super) fn health(&self) -> Option<&LuauSessionHealth> {
         self.health.as_ref()
+    }
+
+    pub(super) fn dialogue_project(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+    ) -> Result<Arc<crate::dialogue_asset::project::DialogueProject>, LuauError> {
+        self.accept_scan_revision(revision)?;
+        if let Some((cached_revision, project)) = &self.dialogue_project_cache {
+            if *cached_revision == revision {
+                return Ok(project.clone());
+            }
+        }
+        let plan = self.source_catalog.prepare(snapshot, workspace, modules)?;
+        let project = Arc::new(crate::dialogue_asset::project::DialogueProject::new(
+            plan.dialogues
+                .into_iter()
+                .map(|(path, projection)| (path, projection.document.clone()))
+                .collect(),
+            plan.rejected_dialogues,
+        ));
+        self.dialogue_project_cache = Some((revision, project.clone()));
+        Ok(project)
     }
 
     pub(super) fn dialogue_voice_facts(
@@ -1409,6 +1446,7 @@ impl ProjectSession {
                 generated_data: Arc::new(plan.generated_data),
                 dialogue_projections: Arc::new(plan.dialogues),
                 dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
+                dialogue_links: Arc::new(plan.dialogue_links),
                 stock_only_sources: Arc::new(
                     plan.rejected_lua
                         .keys()
@@ -1700,6 +1738,9 @@ impl ProjectSession {
                 )
                 .map(str::to_owned)
                 .collect(),
+                builtin_helpers: crate::builtin_module::helper_names()
+                    .map(str::to_owned)
+                    .collect(),
                 unavailable_globals: [
                     "buffer",
                     "vector",
@@ -1893,6 +1934,9 @@ impl ProjectSession {
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
             dialogue_projections: Arc::clone(&resolved.dialogue_projections),
             dialogue_diagnostics: Arc::clone(&resolved.dialogue_diagnostics),
+            dialogue_links: Arc::clone(&resolved.dialogue_links),
+            dialogue_config: request.workspace.config().dialogue.clone(),
+            project_root: request.workspace.root().to_path_buf(),
             stock_only_sources: Arc::clone(&resolved.stock_only_sources),
             shader_catalog: Arc::clone(&resolved.shader_catalog),
             i18n_catalog: resolved.i18n_catalog.clone(),

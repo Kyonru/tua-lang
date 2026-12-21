@@ -61,6 +61,14 @@ pub struct LuauDialogueExpression {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LuauDialogueSpeechProfile {
+    pub compatible: bool,
+    pub sample_set: Option<String>,
+    pub cadence: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LuauDialogueCharacter {
     #[serde(rename = "type")]
     pub type_label: String,
@@ -68,7 +76,13 @@ pub struct LuauDialogueCharacter {
     pub name: Option<String>,
     pub name_key: Option<String>,
     pub portrait: Option<String>,
+    pub font: Option<String>,
+    pub color: Option<String>,
+    pub color_origin: Option<LuauDialogueOrigin>,
+    pub color_table_origin: Option<LuauDialogueOrigin>,
     pub expressions: BTreeMap<String, LuauDialogueExpression>,
+    #[serde(default)]
+    pub speech_profile: Option<LuauDialogueSpeechProfile>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -111,6 +125,17 @@ fn hover(token: &str, detail: &str, span: SourceSpan, context: &str) -> Hover {
         documentation: None,
         context: vec![context.into()],
     }
+}
+
+// The indented code block keeps authored strings literal in Markdown hovers.
+fn hover_literal(text: &str) -> String {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = normalized.chars();
+    let mut excerpt: String = chars.by_ref().take(240).collect();
+    if chars.next().is_some() {
+        excerpt.push('…');
+    }
+    excerpt
 }
 
 fn valid_fields(fields: &[LuauDialogueField]) -> bool {
@@ -200,6 +225,16 @@ impl LuauDialogueContracts {
                     && valid_value(&character.name)
                     && valid_value(&character.name_key)
                     && valid_value(&character.portrait)
+                    && valid_value(&character.font)
+                    && valid_value(&character.color)
+                    && character.color_origin.as_ref().is_none_or(&valid_origin)
+                    && character
+                        .color_table_origin
+                        .as_ref()
+                        .is_none_or(&valid_origin)
+                    && character.speech_profile.as_ref().is_none_or(|profile| {
+                        valid_value(&profile.sample_set) && valid_value(&profile.cadence)
+                    })
                     && character.expressions.len() <= MAX_REGISTRIES
                     && character.expressions.iter().all(|(name, expression)| {
                         valid_name(name)
@@ -399,12 +434,44 @@ impl LuauDialogueContracts {
             if labels.next().is_some() {
                 return None;
             }
-            return Some(hover(
+            let mut value = hover(
                 "dialogue label",
                 &name.value,
                 name.span,
                 &format!("Defined on line {}", label.span.start.line),
-            ));
+            );
+            if let Some(section) = dialogue_asset::parse_dialogue_source(path, source)
+                .ok()
+                .and_then(|document| {
+                    document
+                        .sections
+                        .into_iter()
+                        .find(|section| section.label.value == name.value)
+                })
+            {
+                if let Some(line) = section.lines.first() {
+                    let speaker = line
+                        .speaker
+                        .as_ref()
+                        .map_or("", |speaker| speaker.value.as_str());
+                    let excerpt = hover_literal(&line.text.value);
+                    value.documentation = Some(if speaker.is_empty() {
+                        format!("Opening line\n\n    {excerpt}")
+                    } else {
+                        format!("Opening line\n\n    {speaker}: {excerpt}")
+                    });
+                } else if let Some(wait) = section.wait {
+                    value.context.push(format!(
+                        "Wait {} seconds; destination: {}",
+                        wait.duration, wait.target.value
+                    ));
+                } else if let Some(action) = section.action {
+                    value.context.push(format!("Action: {}", action.name.value));
+                } else if section.branch.is_some() {
+                    value.context.push("Conditional branch".into());
+                }
+            }
+            return Some(value);
         }
         if let Some(name) = placeholders::name_at(source, position) {
             let binding = dialogue_asset::binding_declarations(path, source)?
@@ -594,6 +661,31 @@ impl DialogueVoiceIndex {
     }
 }
 
+/// A bounded page of checked project casts. Module and member identities are
+/// the same ones used by authored @characters imports.
+#[derive(Clone, Debug, Serialize)]
+pub struct LuauDialogueCast {
+    pub module: String,
+    pub alias: Option<String>,
+    pub characters: BTreeMap<String, LuauDialogueCharacter>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauDialogueCastPage {
+    pub casts: Vec<LuauDialogueCast>,
+    pub total: usize,
+    pub scanned: usize,
+    pub next_offset: Option<usize>,
+    pub unavailable: usize,
+}
+
+pub struct LuauDialogueCastQuery<'a> {
+    pub offset: usize,
+    /// An exact authored module for import validation. None scans the project.
+    pub module: Option<&'a str>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LuauDialogueEditorFacts {
     pub contracts: LuauDialogueContracts,
@@ -718,22 +810,57 @@ impl LuauDialogueEditorFacts {
                 .get(&target.character)?
                 .expressions
                 .get(&target.name.value)?;
-            return Some(hover(
+            let mut value = hover(
                 &target.name.value,
                 &format!("expression: {}", expression.type_label),
                 target.name.span,
                 "Authored character expression; static source declaration",
-            ));
+            );
+            let details = [
+                ("Portrait", expression.portrait.as_deref()),
+                ("Animation", expression.animation.as_deref()),
+            ]
+            .into_iter()
+            .filter_map(|(label, field)| {
+                field.map(|text| format!("    {label}: {}", hover_literal(text)))
+            })
+            .collect::<Vec<_>>();
+            if !details.is_empty() {
+                value.documentation = Some(details.join("\n"));
+            }
+            return Some(value);
         }
         let (token, span) = dialogue_asset::speaker_token(source, position, false)?;
         let (alias, name) = token.split_once('.')?;
         let character = self.characters.get(alias)?.get(name)?;
-        Some(hover(
+        let mut value = hover(
             &token,
             &format!("character: {}", character.type_label),
             span,
             "Authored character module; no runtime execution",
-        ))
+        );
+        let details = [
+            ("Display name", character.name.as_deref()),
+            ("Localization key", character.name_key.as_deref()),
+            ("Font", character.font.as_deref()),
+            ("Portrait", character.portrait.as_deref()),
+            (
+                "Editor color",
+                character
+                    .color
+                    .as_deref()
+                    .filter(|color| valid_editor_color(color)),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(label, field)| {
+            field.map(|text| format!("    {label}: {}", hover_literal(text)))
+        })
+        .collect::<Vec<_>>();
+        if !details.is_empty() {
+            value.documentation = Some(details.join("\n"));
+        }
+        Some(value)
     }
 
     pub fn definition<'a>(
@@ -887,6 +1014,13 @@ impl LuauDialogueEditorFacts {
                         .and_then(|name| value.expressions.get(&name.value));
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: value.name.clone(),
+                        font: value.font.clone(),
+                        color: value
+                            .color
+                            .clone()
+                            .filter(|color| valid_editor_color(color)),
+                        editable_color: value.color_origin.is_some()
+                            || value.color_table_origin.is_some(),
                         portrait: expression
                             .and_then(|shape| shape.portrait.clone())
                             .or_else(|| value.portrait.clone()),
@@ -907,6 +1041,9 @@ impl LuauDialogueEditorFacts {
                     };
                     dialogue_asset::preview::DialoguePreviewCharacter {
                         name: Some(value.name.clone()),
+                        font: None,
+                        color: None,
+                        editable_color: false,
                         portrait: None,
                         expression: None,
                     }
@@ -915,6 +1052,70 @@ impl LuauDialogueEditorFacts {
             }
         }
         Some(preview)
+    }
+}
+
+pub fn valid_editor_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+impl LuauDialogueEditorFacts {
+    pub fn color_edit<'a>(
+        &self,
+        speaker: &str,
+        color: &str,
+        source: impl Fn(&Path) -> Option<&'a str>,
+    ) -> Option<TextEdit> {
+        if !valid_editor_color(color) {
+            return None;
+        }
+        let (alias, member) = speaker.split_once('.')?;
+        let character = self.characters.get(alias)?.get(member)?;
+        let (origin, insert) = character
+            .color_origin
+            .as_ref()
+            .map(|origin| (origin, false))
+            .or_else(|| {
+                character
+                    .color_table_origin
+                    .as_ref()
+                    .map(|origin| (origin, true))
+            })?;
+        let text = source(&origin.module)?;
+        let mut span = origin.span.to_source_span(text)?;
+        let start = crate::source_text::byte_for_position(text, span.start)?;
+        let new_text = if insert {
+            if text.as_bytes().get(start) != Some(&b'{') {
+                return None;
+            }
+            span.start.column += 1;
+            span.end = span.start;
+            // Follow the indentation of an existing multiline table.
+            let tail = text[start + 1..].trim_start_matches([' ', '\t']);
+            if let Some(rest) = tail
+                .strip_prefix("\r\n")
+                .or_else(|| tail.strip_prefix('\n'))
+            {
+                let newline = if tail.starts_with("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                let indentation = &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()];
+                format!("{newline}{indentation}color = \"{color}\",")
+            } else {
+                format!(" color = \"{color}\",")
+            }
+        } else {
+            format!("\"{color}\"")
+        };
+        Some(TextEdit {
+            path: origin.module.clone(),
+            span,
+            new_text,
+        })
     }
 }
 

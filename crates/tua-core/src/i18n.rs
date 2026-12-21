@@ -37,8 +37,12 @@ pub(crate) struct CatalogIndex {
     pub entries: BTreeMap<String, BTreeMap<String, CatalogEntry>>,
     pub diagnostics: BTreeMap<PathBuf, Vec<Diagnostic>>,
     pub duplicate_keys: BTreeSet<String>,
+    // A computed or repeated namespace key can shadow an otherwise literal
+    // entry. Keep the unsafe prefixes per locale, including absent leaves.
+    pub(crate) ambiguous_namespaces: BTreeMap<String, BTreeSet<String>>,
     pub dialogue_sources: BTreeMap<String, CatalogEntry>,
     pub rich_dialogue: BTreeMap<String, crate::dialogue_asset::rich_text::FieldKind>,
+    pub dialogue_details: BTreeMap<String, DialogueLocalizationDetails>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,6 +54,29 @@ pub struct LocalizationCell {
     pub placeholders: Vec<String>,
     pub path: Option<PathBuf>,
     pub span: Option<SourceSpan>,
+    pub exact: Option<TranslationValue>,
+    pub editable: bool,
+    pub resolved_locale: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogueLocalizationDetails {
+    pub document_id: Option<String>,
+    pub section: String,
+    pub kind: &'static str,
+    pub speaker: Option<String>,
+    pub expression: Option<String>,
+    pub voice: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocaleProgress {
+    pub locale: String,
+    pub total: usize,
+    pub translated: usize,
+    pub dynamic: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,6 +84,8 @@ pub struct LocalizationRow {
     pub key: String,
     pub source: Option<LocalizationCell>,
     pub cells: Vec<LocalizationCell>,
+    pub source_changed: bool,
+    pub dialogue: Option<DialogueLocalizationDetails>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -65,12 +94,67 @@ pub struct LocalizationPage {
     pub locales: Vec<String>,
     pub total: usize,
     pub rows: Vec<LocalizationRow>,
+    pub progress: Vec<LocaleProgress>,
 }
 
 mod dialogue;
+pub(crate) mod edit;
 pub(crate) use dialogue::dialogue_placeholders;
+pub use edit::{TranslationChange, TranslationProposal, TranslationValue};
+
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LocalizationOptions {
+    pub filter: String,
+    pub locale: Option<String>,
+    pub dialogue_only: bool,
+    pub reviewed: BTreeMap<String, BTreeMap<String, String>>,
+}
 
 impl CatalogIndex {
+    pub(crate) fn ambiguous_translation(&self, key: &str, locale: &str) -> bool {
+        self.ambiguous_namespaces
+            .get(locale)
+            .is_some_and(|prefixes| {
+                prefixes.contains("")
+                    || prefixes.contains(key)
+                    || key
+                        .match_indices('.')
+                        .any(|(index, _)| prefixes.contains(&key[..index]))
+            })
+    }
+
+    pub(crate) fn editable_translation(&self, key: &str, locale: &str) -> bool {
+        !self.duplicate_keys.contains(key)
+            && !self.ambiguous_translation(key, locale)
+            && self
+                .entries
+                .get(key)
+                .and_then(|entries| entries.get(locale))
+                .is_none_or(|entry| TranslationValue::from_catalog(&entry.value).is_some())
+    }
+
+    fn check_table_keys(&mut self, locale: &str, prefix: &str, table: &TableConstructor) {
+        let ambiguous = self
+            .ambiguous_namespaces
+            .entry(locale.to_owned())
+            .or_default();
+        let mut seen = BTreeSet::new();
+        for field in table.fields().iter() {
+            if let Some((name, _, _)) = field_key(field) {
+                if !seen.insert(name.clone()) {
+                    ambiguous.insert(if prefix.is_empty() {
+                        name
+                    } else {
+                        format!("{prefix}.{name}")
+                    });
+                }
+            } else if !matches!(field, Field::NoKey(_)) {
+                ambiguous.insert(prefix.to_owned());
+            }
+        }
+    }
+
     pub(crate) fn page(
         &self,
         config: &crate::I18nConfig,
@@ -78,12 +162,66 @@ impl CatalogIndex {
         offset: usize,
         limit: usize,
     ) -> crate::LocalizationPage {
+        self.filtered_page(
+            config,
+            search,
+            offset,
+            limit,
+            &LocalizationOptions::default(),
+        )
+    }
+
+    pub(crate) fn source_changed(
+        &self,
+        config: &I18nConfig,
+        key: &str,
+        options: &LocalizationOptions,
+    ) -> bool {
+        let Some(source) = self.dialogue_sources.get(key) else {
+            return false;
+        };
+        let CatalogValue::Text(source_text) = &source.value else {
+            return false;
+        };
+        let reviewed = options.reviewed.get(key);
+        let default_drift = self
+            .entries
+            .get(key)
+            .and_then(|entries| entries.get(&config.default_locale))
+            .is_some_and(|entry| {
+                matches!(&entry.value, CatalogValue::Text(_)) && source.value != entry.value
+            });
+        config
+            .catalogs
+            .iter()
+            .filter(|catalog| {
+                options
+                    .locale
+                    .as_ref()
+                    .is_none_or(|selected| selected == &catalog.locale)
+            })
+            .any(|catalog| {
+                reviewed
+                    .and_then(|by_locale| by_locale.get(&catalog.locale))
+                    .map_or(default_drift, |text| text != source_text)
+            })
+    }
+
+    pub(crate) fn filtered_page(
+        &self,
+        config: &I18nConfig,
+        search: &str,
+        offset: usize,
+        limit: usize,
+        options: &LocalizationOptions,
+    ) -> crate::LocalizationPage {
         if !config.enabled {
             return crate::LocalizationPage {
                 enabled: false,
                 locales: Vec::new(),
                 total: 0,
                 rows: Vec::new(),
+                progress: Vec::new(),
             };
         }
         let locales = config
@@ -100,7 +238,50 @@ impl CatalogIndex {
         let matching = self
             .entries
             .iter()
-            .filter(|(key, _)| key.to_lowercase().contains(&search))
+            .filter(|(key, _)| {
+                key.to_lowercase().contains(&search)
+                    && (!options.dialogue_only || self.dialogue_sources.contains_key(*key))
+            })
+            .collect::<Vec<_>>();
+        let progress = locales
+            .iter()
+            .map(|locale| {
+                let mut translated = 0;
+                let mut dynamic = 0;
+                for (key, entries) in &matching {
+                    if self.ambiguous_translation(key, locale) {
+                        dynamic += 1;
+                        continue;
+                    }
+                    match entries.get(locale).map(|entry| &entry.value) {
+                        Some(CatalogValue::Dynamic) => dynamic += 1,
+                        Some(_) => translated += 1,
+                        None => {}
+                    }
+                }
+                LocaleProgress {
+                    locale: locale.clone(),
+                    total: matching.len(),
+                    translated,
+                    dynamic,
+                }
+            })
+            .collect();
+        let matching = matching
+            .into_iter()
+            .filter(|(key, entries)| match options.filter.as_str() {
+                "missing" => locales
+                    .iter()
+                    .filter(|locale| {
+                        options
+                            .locale
+                            .as_ref()
+                            .is_none_or(|selected| selected == *locale)
+                    })
+                    .any(|locale| !entries.contains_key(locale)),
+                "changed" => self.source_changed(config, key, options),
+                _ => true,
+            })
             .collect::<Vec<_>>();
         let total = matching.len();
         let rows = matching
@@ -112,8 +293,14 @@ impl CatalogIndex {
                     .iter()
                     .map(|locale| {
                         let exact = entries.get(locale);
-                        let resolved = self.resolved_entry(key, locale, &config.fallback_locale);
+                        let ambiguous = self.ambiguous_translation(key, locale);
+                        let resolved = if ambiguous {
+                            exact
+                        } else {
+                            self.resolved_entry(key, locale, &config.fallback_locale)
+                        };
                         let status = match (exact, resolved) {
+                            _ if ambiguous => "dynamic",
                             (Some(entry), _)
                                 if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
                             {
@@ -154,6 +341,10 @@ impl CatalogIndex {
                             }),
                             path: resolved.map(|entry| entry.path.clone()),
                             span: resolved.map(|entry| entry.span),
+                            exact: exact
+                                .and_then(|entry| TranslationValue::from_catalog(&entry.value)),
+                            editable: self.editable_translation(key, locale),
+                            resolved_locale: resolved.map(|entry| entry.locale.clone()),
                         }
                     })
                     .collect();
@@ -173,8 +364,13 @@ impl CatalogIndex {
                             placeholders: source.placeholders.iter().cloned().collect(),
                             path: Some(source.path.clone()),
                             span: Some(source.span),
+                            exact: None,
+                            editable: false,
+                            resolved_locale: None,
                         }),
                     cells,
+                    source_changed: self.source_changed(config, key, options),
+                    dialogue: self.dialogue_details.get(key).cloned(),
                 }
             })
             .collect();
@@ -183,6 +379,7 @@ impl CatalogIndex {
             locales,
             total,
             rows,
+            progress,
         }
     }
 
@@ -195,6 +392,10 @@ impl CatalogIndex {
         parsed: Option<&ParsedSource>,
     ) {
         let Some(parsed) = parsed else {
+            self.ambiguous_namespaces
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(String::new());
             self.diagnostics.entry(path.clone()).or_default().push(
                 Diagnostic::error(
                     &path,
@@ -226,6 +427,25 @@ impl CatalogIndex {
             self.bad_shape(&path, "i18n catalog must return a literal table");
             return;
         };
+        // A computed root field can replace the entire locale table. Repeated
+        // locale keys have the same effect.
+        if root
+            .fields()
+            .iter()
+            .any(|field| field_key(field).is_none() && !matches!(field, Field::NoKey(_)))
+            || root
+                .fields()
+                .iter()
+                .filter_map(field_key)
+                .filter(|(name, _, _)| name == locale)
+                .count()
+                > 1
+        {
+            self.ambiguous_namespaces
+                .entry(locale.to_owned())
+                .or_default()
+                .insert(String::new());
+        }
         let mut found_root = false;
         for field in root.fields().iter() {
             let Some((name, _, value)) = field_key(field) else {
@@ -272,6 +492,7 @@ impl CatalogIndex {
             }
             return;
         }
+        self.check_table_keys(locale, prefix, table);
         for field in table.fields().iter() {
             let Some((name, span, value)) = field_key(field) else {
                 continue;
@@ -286,6 +507,20 @@ impl CatalogIndex {
             };
             match value {
                 Expression::TableConstructor(child) if plural_table(child) => {
+                    self.check_table_keys(locale, &key, child);
+                    if child
+                        .fields()
+                        .iter()
+                        .filter_map(field_key)
+                        .any(|(form, _, _)| {
+                            self.ambiguous_translation(&format!("{key}.{form}"), locale)
+                        })
+                    {
+                        self.ambiguous_namespaces
+                            .entry(locale.to_owned())
+                            .or_default()
+                            .insert(key.clone());
+                    }
                     let mut forms = BTreeMap::new();
                     let mut all_literal = true;
                     let mut has_other = false;
@@ -369,6 +604,11 @@ impl CatalogIndex {
         span: SourceSpan,
         value: CatalogValue,
     ) {
+        let value = if self.ambiguous_translation(&key, locale) {
+            CatalogValue::Dynamic
+        } else {
+            value
+        };
         let placeholders = match &value {
             CatalogValue::Text(text) => placeholders(text),
             CatalogValue::Dialogue(lines) => {

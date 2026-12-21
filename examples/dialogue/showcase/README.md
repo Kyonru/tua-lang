@@ -17,7 +17,8 @@ combinations; none of its adapters are required to start.
 
 ## Preview the scripts in the editor
 
-Open a `.tdialogue` file and run **Tua: Preview Dialogue**. The reader shows authored
+Open a `.tdialogue` file and click **Preview Dialogue** in the editor toolbar.
+The reader shows authored
 branches, common rich styles, and character expressions without starting LÖVE.
 Its styling is independent of the seven in-game presentations below.
 
@@ -41,7 +42,9 @@ workspace folder:
 }
 ```
 
-See [preview behavior and limits](../../../docs/dialogue/editor.md#preview-the-authored-conversation).
+The shared character module defines editor accent colors. Open **Flow → Edit
+graph** to arrange sections, edit source-backed routes, or change character
+colors. See [preview behavior and limits](../../../docs/dialogue/editor.md#preview-the-authored-conversation).
 
 ## Seven presentations, one conversation
 
@@ -267,3 +270,5 @@ the source replay and frame selected for each checked-in screenshot.
 See [DESIGN.md](DESIGN.md) for visual decisions and reference interpretation.
 Font licenses and provenance live in [src/assets/fonts/README.md](src/assets/fonts/README.md).
 Portraits use Lisa Wischofsky’s CC0 Lorelei style via DiceBear, with the original slate-and-sage backgrounds preserved. See [portrait provenance](src/assets/portraits/README.md). No reference-game artwork is redistributed.
+
+Typography uses `font_cache.tua` to reuse LÖVE fonts by path and size. The project maps the `radio` rich-text style to Space Mono. The presenter uses resolved font metadata for line runs and base choice fonts.

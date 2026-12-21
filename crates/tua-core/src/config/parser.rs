@@ -83,6 +83,8 @@ fn parse_config_inner(input: &str) -> Result<ProjectConfig, ConfigParseError> {
 
     let config: ProjectConfig =
         toml::from_str(input).map_err(|error| parse_error(input, error.span(), error.message()))?;
+    super::dialogue_setup::validate_defaults(&config.dialogue)
+        .map_err(|message| parse_error(input, None, message))?;
     if config.language == crate::ProjectLanguage::Luau
         && (config.extension.is_empty()
             || matches!(config.extension.as_str(), "lua" | "tdialogue")
@@ -601,33 +603,17 @@ fn closest_name<'a>(name: &str, candidates: Vec<&'a str>) -> Option<&'a str> {
     let name_len = name.chars().count();
     let (candidate, distance) = candidates
         .into_iter()
-        .map(|candidate| (candidate, edit_distance(name, candidate)))
+        .map(|candidate| {
+            (
+                candidate,
+                crate::source_text::edit_distance(name, candidate),
+            )
+        })
         .min_by_key(|(candidate, distance)| (*distance, *candidate))?;
     let candidate_len = candidate.chars().count();
     let longest = name_len.max(candidate_len);
 
     (distance <= 2 && distance.saturating_mul(3) <= longest).then_some(candidate)
-}
-
-fn edit_distance(left: &str, right: &str) -> usize {
-    let right = right.chars().collect::<Vec<_>>();
-    let mut previous = (0..=right.len()).collect::<Vec<_>>();
-
-    for (left_index, left_char) in left.chars().enumerate() {
-        let mut current = Vec::with_capacity(right.len() + 1);
-        current.push(left_index + 1);
-
-        for (right_index, right_char) in right.iter().enumerate() {
-            let substitution = previous[right_index] + usize::from(left_char != *right_char);
-            let insertion = current[right_index] + 1;
-            let deletion = previous[right_index + 1] + 1;
-            current.push(substitution.min(insertion).min(deletion));
-        }
-
-        previous = current;
-    }
-
-    previous[right.len()]
 }
 
 fn join_path(prefix: &str, name: &str) -> String {
@@ -694,9 +680,12 @@ mod tests {
 
     #[test]
     fn edit_distance_handles_insertions_deletions_and_substitutions() {
-        assert_eq!(edit_distance("missing_requirez", "missing_requires"), 1);
-        assert_eq!(edit_distance("format", "form"), 2);
-        assert_eq!(edit_distance("source", "target"), 5);
+        assert_eq!(
+            crate::source_text::edit_distance("missing_requirez", "missing_requires"),
+            1
+        );
+        assert_eq!(crate::source_text::edit_distance("format", "form"), 2);
+        assert_eq!(crate::source_text::edit_distance("source", "target"), 5);
     }
 
     #[test]

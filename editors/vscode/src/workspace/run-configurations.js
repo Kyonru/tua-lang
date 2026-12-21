@@ -63,7 +63,7 @@ function registerRunConfigurations(context, activity) {
       }
       return vscode.tasks.executeTask(matches[0]);
     }
-    await vscode.commands.executeCommand("tua.console.open");
+    if (vscode.workspace.getConfiguration("tua").get("console.reveal", "launch") === "launch") await vscode.commands.executeCommand("tua.console.open");
     return vscode.commands.executeCommand(MODES[configuration.mode], { console: true, title: configuration.name, configurationName: configuration.name, ...(configuration.instances ? { instances: configuration.instances } : {}), ...(configuration.mode === "package" ? { target: configuration.packageTarget } : {}) });
   };
   refresh();

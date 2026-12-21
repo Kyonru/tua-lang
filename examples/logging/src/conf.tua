@@ -1,0 +1,8 @@
+function love.conf(t)
+  t.identity = "tua-logging-example"
+  t.window.title = "Tua — Game Console example"
+  t.window.width = 720
+  t.window.height = 460
+  t.window.resizable = true
+  t.modules.audio = false
+end

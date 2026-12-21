@@ -1,0 +1,515 @@
+---
+icon: lucide/flag
+---
+
+# Tua 1.0.0 framework roadmap
+
+**Status — planned.** Tua already has typed helpers for input, animation, audio,
+saves, dialogue, shaders and more. The 1.0 work adds the parts that connect them
+over the life of a game: starting a screen, loading its assets, running its
+simulation, and cleaning up when the player leaves.
+
+Tua stays a set of optional helpers for stock LÖVE 11.x and LuaJIT. A game can
+use one of them, all of them or none. The names and signatures below are
+proposals. Working examples decide the final API. See the
+[feature guides](../features/index.md) for what Tua supports today.
+
+## What 1.0 includes
+
+Version 1.0 is a promise that the APIs it ships will stay stable. These are the
+only new helpers it needs. Work on the compiler, editor and releases continues in
+the repository's `ROADMAP.md`.
+
+| ID | Milestone | Needs | What you can play |
+| --- | --- | --- | --- |
+| F0 | [Cleanup scopes](#f0-cleanup-scopes) | Nothing | Leave a level and return with nothing left running |
+| F4 | [Fixed-step simulation](#f4-fixed-step-simulation) | Nothing | The same jump at 30 and 144 frames per second |
+| F2 | [Timers](#f2-timers-and-scheduling) | Nothing | Timed enemy waves and cooldowns |
+| F1 | [Scenes](#f1-scenes-and-lifecycle) | F0 | Title, gameplay, pause and game-over screens |
+| F3 | [Typed resources](#f3-typed-resources) | F0 | A loading screen, and levels that share assets |
+| F7 | [Integration and release](#f7-integration-and-release-qualification) | F0–F4 | A complete packaged game |
+
+The rows are in build order, and the sections below follow the IDs. The IDs stay
+fixed because the post-1.0 roadmap continues the same numbering. F4 and F2 come
+early because they are small and useful on their own.
+
+Collision (F5) and prefabs (F6) are the first additions after 1.0. Collision
+alone means a 2D solver, typed layers and a `love.physics` integration, and a
+game can ship without it. Both are in the
+[post-1.0 roadmap](framework-beyond-1.0.md).
+
+Each milestone must work without the others. When two of them meet, such as a
+timer owned by a scene, the one that lands second adds the connection and its
+test.
+
+## First steps
+
+- [x] Fix global names in typed projects, described in [Names](#names). Each new
+  helper adds a built-in name, so this comes first.
+- [x] Prototype a cleanup scope and compare the code before and after. The
+  prototype used a copy of arena checkpoint 08, as the F0 acceptance asks,
+  rather than `examples/tutorials/enemy-wave`.
+- [x] Record what the prototype removed, and choose a helper or a documented
+  pattern to start with. The [result](#f0-prototype-result) chose a helper:
+  [`Scope`](../scope.md) shipped, and each `Screens` visit owns one. Confirm it
+  when F3 holds shared assets.
+- [ ] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`, the
+  only example that also blends poses between ticks.
+
+## Rules for every milestone
+
+- **Optional:** the runtime is bundled only when a project uses it. Plain Lua
+  callers can import it, and a compatible project module can replace it. Debug
+  tools are off unless the developer turns them on.
+- **Explicit:** the game decides when things start, update and stop. Several
+  independent stacks, clocks and timer groups can exist at once.
+- **Plain:** use ordinary typed tables, functions and methods. Module names use
+  PascalCase and factory functions use lower camel case, as they do today.
+- **Compatible:** existing helpers keep their current API and behavior.
+- **Compiler-owned types:** completion, hover, diagnostics and navigation come
+  from the shared compiler. Tua never runs project code to find types.
+- **Measured:** compare frame time, memory, allocations and the number of live
+  resources with the same feature written by hand in Lua. Reuse buffers and limit
+  work per frame where the measurements call for it.
+
+A milestone is done when it has:
+
+1. A small runnable example and a guide page.
+2. Tests on emitted Lua for normal use, errors and an unused helper.
+3. Checked completion, hover and diagnostics in the editor.
+4. A working hot reload and a working package.
+5. Recorded measurements.
+6. A final review of its API.
+
+The acceptance notes below list only what each milestone adds to that.
+
+## Names {#names}
+
+New built-in names must not break existing games. A typed project can assign
+`Timer = require("hump.timer")` today, and must still build when `Timer` becomes
+a built-in. The [module guide](../lua-interop/modules.md#project-globals)
+describes the rule: the project's own global is used in every file.
+
+- [x] Make a project's own global win for every built-in name, with a regression
+  test for the assignment and for its use in another file.
+- [ ] Check each new name against that test before it ships. The test reads the
+  list of helper names, and a second test fails if a declared helper is missing
+  from that list.
+
+A `local Timer = require(...)` already works, and plain Lua projects are not
+affected.
+
+Scene3D already has `SceneWorld`, `SceneCharacter` and other types that start
+with `Scene`. Give the scene stack a module name that does not look like part of
+Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
+`Assets` and `FixedStep`.
+
+## How the new parts fit existing helpers
+
+| New part | Existing helper | How they relate |
+| --- | --- | --- |
+| Scenes | [State machines](../state-machines.md) | A state machine names states and the events between them. A scene stack owns what each screen draws, updates and cleans up. Keep a state machine for flow inside one scene, or for a small game with one screen flow. |
+| Timers | [Tween](../tweening.md) `:delay` and `:after` | Use Tween to change numbers over time. Use a timer to call a function later. |
+| Timers | [HUMP timers](../lua-interop/migration.md#keep-existing-timers-and-engine-services) | Games that use HUMP keep it. Tua already types that library. |
+| Resource preloading | [ShaderScan preloading](../shaders.md#preload-shaders-for-a-loading-screen) | Shaders keep loading through ShaderScan. A loading screen shows one progress value for both. |
+| Resource preloading | [Bounded queues](../bounded-queues.md) | Try a bounded queue first: set its capacity to the number of assets, and drain one at a time until the frame's time is spent. |
+| Fixed step | [Input](../input.md) and [input replay](../debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. F4 decides which tick receives a press. |
+
+## F0 · Cleanup scopes {#f0-cleanup-scopes}
+
+**Shipped.** [`Scope`](../scope.md) is available, and each `Screens` visit owns
+one. F3 still has to confirm it for shared assets.
+
+Leaving a screen means stopping everything it started. Each helper already has a
+way to do that, but no two are quite alike:
+
+| Helper | How you stop it today |
+| --- | --- |
+| State stores and audio events | Call the function that `subscribe`, `watch` or `audio:on` returned |
+| Signals | `bus:off(name, handler)`, or `bus:clear()` for all of them |
+| Tween | `tween:stop()` |
+| Audio voices | `voice:stop()` |
+| ECS and object pools | `world:clear()` and `pool:clear()` |
+| Dialogue players and save bindings | `:dispose()` |
+| LÖVE objects and Scene3D worlds | `:release()` |
+
+Nine example projects write their own `dispose` or `release` function. Five of
+them add a flag so a second call does nothing. A scope would collect these calls
+in one place:
+
+```luau
+local scope = Scope.new()
+scope:defer(store:watch("score", refreshScore))
+scope:defer(function()
+  events:off("player.hit", onHit)
+end)
+scope:close()
+```
+
+The [prefab exploration](programmable-objects.md) sets the test for a shared
+helper: ship one only if several examples repeat the same error-prone cleanup.
+If the prototype does not remove real code, start with the pattern. F1 needs
+something that owns a visit, and F3 needs something that holds shared assets. If
+both end up writing the same owner, that settles it in favor of the helper.
+
+Decide and document:
+
+- Cleanup order. Last added, first cleaned up is the expected default.
+- What happens when one cleanup fails. The rest should still run, and the error
+  should still be reported.
+- What happens when a scope closes twice, or gains an entry after it closed.
+- Whether a scope can own another scope.
+- Saves. `dispose()` on a save binding does not write unsaved changes, so a scope
+  must not suggest that closing it saves the game. Call `flush()` first.
+
+Objects that need no cleanup should not register anything. An ECS world is one
+entry, not one per entity.
+
+**Acceptance:** replace the hand-written cleanup in a copy of the last arena
+checkpoint, which has an ECS world, a pool, audio, tweens, a save binding and
+LÖVE objects. Add one signal handler and one store watcher. Enter and leave 100
+times, and check that entity, pooled object, voice, handler and image counts
+return to where they started. Fail one cleanup on purpose and check that the
+others still run.
+
+### Prototype result {#f0-prototype-result}
+
+A prototype `Scope` replaced the hand-written cleanup in a copy of arena
+checkpoint 08. Each module takes a scope and registers its cleanup where it
+acquires the resource. An `Arena.new(scope)` function builds the whole arena,
+including one signal handler and one store watcher on game-wide services.
+
+| | Before | With a scope |
+| --- | --- | --- |
+| Lines in the six modules with cleanup | 833 | 800 |
+| `dispose` functions | 6 | 0 |
+| Lines mentioning a `disposed` flag | 37 | 0 |
+| Checks for use after cleanup | part of those 37 | 20, as `scope:isClosed()` |
+| Enter and leave again | not possible; cleanup only on quit | 100 times |
+| One cleanup fails | the rest of `love.quit` is skipped | the rest run; the error is reported |
+
+- `main.tua`, a new `arena.tua` and a new `hub.tua` add 61 lines between them.
+  They build the arena in a function that returns its parts, hold the
+  game-wide bus and store, and add the handler and watcher the acceptance asks
+  for. The whole game is slightly longer; the gain is in what the scope
+  removes, not in length.
+- 100 visits took about 7 ms each, including loading images, fonts, sounds and
+  the dialogue. Image, font, canvas, texture memory, playing source and handler
+  counts returned to their start after every visit, including visit 50, where a
+  cleanup failed on purpose. Lua memory stayed at about 900 KB.
+- Removing an image release, the signal `off`, the store unsubscribe or the
+  audio `stopBus` makes the check fail at the first visit. LÖVE also frees an
+  image when the collector finds it, so the check reads graphics counts before
+  collecting.
+- The checkpoint's six headless suites, five LÖVE replays and two-process save
+  check pass on the scope version.
+
+Decisions the prototype settled:
+
+- Cleanups run last added first, so registering next to each acquisition
+  releases audio templates after their voices stop.
+- A failing cleanup does not stop the others. All errors are reported together
+  after the last cleanup.
+- Closing twice does nothing. Adding to a closed scope is an error, as with
+  `ScreenVisit`.
+- `scope:child()` creates a scope that its parent closes.
+- Closing a scope never saves. The arena calls `progress.save()` before closing,
+  and the save binding's cleanup only disposes it.
+
+Findings for the API:
+
+- A cleanup must be allowed to return values. `() -> ()` rejected a cleanup that
+  only raises an error.
+- A store's `watch` returns an unsubscribe function that can be registered
+  directly. A signal handler needs a wrapper that calls `off` with the event
+  name.
+- The scope replaces the flags and the hand-ordered quit list, and adds the
+  error isolation that list lacked. It does not remove the checks that make a
+  module ignore calls after cleanup.
+- A child closed before its parent stays in the parent's list until the parent
+  closes. A shipped version should remove it.
+
+`ScreenVisit` from F1 already has the same rules under `visit:defer`. F3 has
+not started. The prototype removes real, error-prone code and F1 already
+needed the same owner, so the recommendation is to ship `Scope` as a built-in
+helper, make each screen visit one, and confirm the choice when F3 holds shared
+assets. The prototype calls the method `add`; the built-in should call it
+`defer`, as Screens does, so the Screens API stays unchanged.
+
+### Shipped
+
+[`Scope`](../scope.md) follows the decisions above. Its cleanup type is
+`() -> ...any`, and a child closed early leaves its parent. Each `Screens` visit
+owns a scope that its stack closes. `visit:child()` returns a `Scope` for code
+that takes one, and a visit has no `close`, so a screen cannot end its own
+visit. The arena tutorial keeps its hand-written cleanup; the prototype copy
+under `internal/f0-scope` is not shipped.
+
+Measured with LÖVE 11.5's LuaJIT, 20,000 scopes of eight empty cleanups each:
+registering and closing costs about 95 ns and 37 bytes per cleanup. A
+hand-written list costs about 25 ns and 17 bytes, or 28 ns with `pcall`. That
+is about 10 µs for a level with 100 cleanups, paid when it ends, not every
+frame. Keeping the cleanups in the scope table itself saved memory but no time,
+so the runtime keeps a separate list.
+
+## F1 · Scenes {#f1-scenes-and-lifecycle}
+
+**Implementation in progress.** The initial `Screens` runtime, native Luau
+contract, [guide](../screens.md) and `examples/screens` are available. Each
+visit owns an F0 [`Scope`](../scope.md) that its stack closes.
+
+### Initial qualification
+
+- The headless lifecycle fixture exercises 100 visits, typed destination
+  arguments, independent stacks, overlay dispatch, repeated initialization,
+  restart, failed initialization/entry, cleanup errors and recovery.
+- The fixture also checks that one press acts in one scene, whether the change
+  comes from a forwarded event, a host callback or `update`. It checks `reset`
+  order and recovery, and that finished scenes can be collected.
+- The native LÖVE smoke example and its packaged `.love` archive passed on
+  macOS. The smoke path pauses gameplay, restarts 100 times and verifies that
+  active visit counts return to zero.
+- CLI and native LSP regression tests cover optional runtime bundling, explicit
+  imports, local shadowing, runtime replacement, entry argument diagnostics,
+  stack method completion and hover. Installed-editor and multi-platform
+  qualification remain open.
+- `examples/screens` builds four transitions in game code: blob, fade, slide
+  and wipe. They draw a picture of the stack taken before each change, so
+  `Screens` needs no transition API.
+- A disposable `tua dev` replay modified the active scene module's `update`
+  hook while LÖVE was running. The changed method executed on the original
+  scene table, with the entry count remaining one.
+- Initial LuaJIT dispatch measurement in native LÖVE 11.5 on macOS used five
+  alternating trials of one million no-allocation updates after warm-up. Median
+  direct callback time was 8.337 ms and managed stack dispatch was 81.271 ms
+  (approximately 73 ns extra per update). With GC stopped, both measured
+  0.016 KiB heap growth. This is a synthetic dispatch measurement. Representative
+  gameplay frame budgets and longer editor sessions still need qualification.
+
+**References:** [HUMP Gamestate](https://hump.readthedocs.io/en/latest/gamestate.html)
+for scenes as plain tables, and [the libGDX life cycle](https://libgdx.com/wiki/app/the-life-cycle)
+for application events and disposal.
+
+| Operation | Purpose |
+| --- | --- |
+| `switch(scene, ...)` | Replace the active scene. The arguments are checked against its `enter` hook. |
+| `reset(scene, ...)` | Leave every scene and enter this one, such as quitting to the title from a pause menu |
+| `push(scene, ...)` | Pause the current scene and open another above it |
+| `pop()` | Close the top scene and return to the one below |
+| `current()` | Read the top scene |
+| `update(dt)` and `draw()` | Run the scenes that should update and draw |
+
+| Hook | When it runs |
+| --- | --- |
+| `init` | Once, before the first visit |
+| `enter` and `leave` | At the start and end of each visit |
+| `pause` and `resume` | When a scene opens above this one, and when it closes |
+| `destroy` | Once, when the scene is no longer needed |
+
+Each visit gets its own cleanup scope, which closes after `leave`. Assets shared
+by the whole game belong to the game, not to a visit.
+
+The game calls the stack from its own LÖVE callbacks. Registering callbacks
+automatically can be an option, but not a requirement.
+
+### Input and time
+
+- The top scene receives input and updates. Scenes below it do neither unless
+  they ask to.
+- Scenes below still draw when the top scene is an overlay, such as a pause menu.
+- A window resize reaches every open scene. Focus changes go to the top scene,
+  so a game that pauses on lost focus does not try to pause twice.
+- Keep polling input while a scene is paused. Otherwise an old press can appear
+  as a new one on resume.
+- The press that changes the scene must not also act in the next scene. This
+  must hold when the change comes from `love.update` and from events such as
+  `love.keypressed`.
+- Paused time is never added up and replayed on resume.
+- Decide what happens to a scene's sounds while it is paused. Audio buses can
+  already pause and resume, so a scene may only need to name its bus.
+
+### Hot reload
+
+`tua dev` already copies new functions into a module's existing table. A stack
+that keeps each scene's table, and looks up its hooks on every call, can pick up
+an edited scene without leaving it. Check that a reload does not run `enter`
+again. Scenes built by a factory function keep their old functions until they
+are created again, so document that difference.
+
+### Saves
+
+Save plain data, such as the level name and score, through
+[save contracts](../save-contracts.md). To load a game, read that data and switch
+to the right scene with it. Do not save the stack itself.
+
+Decide and document the order of hooks during a change, what happens when a hook
+fails, changes requested inside a hook, using one scene twice in a stack, and
+quitting. Consider transition effects built on Tween after the basics work.
+
+**Acceptance:** build a new example with title, gameplay, a see-through pause
+menu and game over. Restart and pause it repeatedly, and check hook order,
+cleanup counts, input presses and recovery from a failed `enter`. Edit a scene
+during play. Run two stacks at once.
+
+Leave the [arena tutorial](../tutorials/arena-game/playable-loop.md) on its state
+machine. It has one screen flow and says that it needs no scene framework.
+
+## F2 · Timers {#f2-timers-and-scheduling}
+
+**Reference:** [HUMP Timer](https://hump.readthedocs.io/en/latest/timer.html).
+
+Start with `Timer.new()`, `after`, `every`, `during`, `update`, `clear`, pause
+and resume. `after`, `every` and `during` return a handle that can cancel the
+work. Each group advances only when the game updates it, so gameplay timers can
+stop while menu timers continue. Tween groups already work this way, so a scene
+can advance or stop both together.
+
+Decide and document:
+
+- The order of callbacks that are due at the same time.
+- Adding and cancelling timers inside a callback.
+- How many times `every` runs after a long frame, with a fixed limit.
+- Zero, negative and invalid delays.
+- Slow motion. Passing a smaller `dt` may be enough without a separate setting.
+- What happens to the other timers when a callback fails.
+
+Later, test `script` and `wait` for sequences written as one function. Add them
+only if wave spawning or a cutscene reads better that way.
+
+Start with a simple list. Measure it with a realistic number of timers before
+trying anything more complex.
+
+**Acceptance:** spawn waves, run cooldowns, and pause gameplay while a menu keeps
+animating. Test long frames, cancelling during a callback and callbacks that add
+more timers. Measure empty, normal and very large groups.
+
+## F3 · Typed resources {#f3-typed-resources}
+
+**References:** [Cargo](https://github.com/bjornbytes/cargo) for loading a
+directory on demand, [a Cargo type generator](https://gist.github.com/Kyonru/3999bbd9ff788dd45f7d9ab302bedb08)
+for typed asset trees, and [libGDX AssetManager](https://libgdx.com/wiki/managing-your-assets)
+for sharing and loading queues.
+
+This milestone is where Tua can offer the most. The compiler already knows a
+project's [asset paths and loader types](../language/love.md), so a whole asset
+folder can have types without a generation step:
+
+```luau
+local assets = Assets.new("assets")
+local player = assets.sprites.player
+local titleFont = assets.fonts.title(24)
+local jump = assets.sounds.jump
+```
+
+Completion lists the folder's files, and Go to Definition opens the asset.
+Decide how to name files that share a name, files whose names are not Lua
+identifiers, and assets that need a value, such as a font size. The same file
+loaded with two different values, or by two different loaders, is two assets. A
+game can add its own typed loader, or a processor that changes an asset after it
+loads. Both run only in the game and never while Tua checks the project.
+
+Build it in three steps. Each one is useful without the next.
+
+1. **Typed access.** Load an asset on first use and reuse it. Report a missing
+   file in the editor.
+2. **Shared ownership.** A cleanup scope holds the assets it uses. An asset is
+   released when the last scope that holds it closes. Define what happens to code
+   that keeps an asset without holding it, to sounds that play more than once at
+   a time, and to shaders with their own values.
+3. **Loading screens.** Preload a named group with progress, retry, cancel and an
+   optional time limit per frame. One slow file can still take longer than the
+   limit, so report which file it was.
+
+Reuse the [asset pipelines](../asset-pipelines.md) and
+[hot reload](../hot-reload.md). Keep the working asset when an edit is invalid,
+and let the game know when an asset is replaced. Show loaded assets and what
+holds them in the [Runtime Inspector](../debugging/inspector.md). Study loading
+on a background thread separately. The list of files in a package must match the
+list the compiler used.
+
+**Acceptance:** two scenes share a texture and a font, play the same sound
+independently, and close in either order. A second level loads behind a progress
+bar. Test missing files, unclear names, several font sizes, cancelling, a failed
+loader, recovery after an invalid edit and a packaged build. Measure repeated access, the first load, the slowest
+loading frame, and the CPU and GPU memory that stays in use.
+
+## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
+
+**Reference:** [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/)
+
+Four example projects already write this loop by hand, all at 120 ticks per
+second. They differ in the details that are easy to get wrong:
+
+| Example | Longest frame it simulates | A press between ticks | Smooth drawing |
+| --- | --- | --- | --- |
+| Arena tutorial | 0.25 s | Uses held input | No |
+| Relay room | 0.1 s | Kept for the next tick | No |
+| Windward run | 0.1 s | Kept for the next tick | No |
+| Salvage yard | 0.1 s | Reads held keys on each tick | Blends the last two poses |
+
+A helper can settle these choices once:
+
+```luau
+local simulation = FixedStep.new(120)
+
+function love.update(dt: number)
+  controls:update()
+  simulation:update(dt, stepGame)
+end
+```
+
+Provide the tick rate, a tick count, the simulated time, a limit on catch-up work,
+the fraction between two ticks for drawing, reset and pause. Decide on slow motion
+together with F2. Report time that was skipped, so a slow game is easy to
+diagnose. The game still stores its own previous poses. Normal variable-step
+games keep working unchanged.
+
+Keep a press until the next tick runs, because some frames run no tick at all.
+Deliver it to one tick only, even when a frame runs several.
+
+Physics, gameplay timers, ECS systems and behavior trees that affect the result
+run inside a tick. Cameras, menus and visual effects run once per frame, outside
+it.
+
+A fixed step makes a simulation easier to repeat, but does not guarantee it.
+Input, random numbers and game state matter too.
+
+**Acceptance:** replay the same input at 30, 60, 120 and 144 frames per second and
+with uneven frames and stalls. At 144, some frames run no tick at 120 ticks per
+second. Compare the results tick by tick within a stated tolerance. Check presses
+on frames with no tick and with several, and after a pause. Check that drawing
+between ticks looks smooth, and that a scene change leaves no leftover time. Move
+the four examples to the helper only if each one gets simpler and plays the same.
+
+## F7 · Integration and release {#f7-integration-and-release-qualification}
+
+- [ ] Provide a small starting template, and one complete 2D game with several
+  scenes, a loading screen, pause, restart, levels, enemies, audio, dialogue,
+  saves and packaging. It can use its own small collision module, as the arena
+  tutorial does.
+- [ ] Include an example that calls the new helpers from plain Lua, and one that
+  uses a single helper.
+- [ ] Play that game through repeated restarts, scene changes and level loads, and
+  check that nothing is left behind.
+- [ ] Replace the "Before 1.0" part of the
+  [compatibility policy](../releases.md#compatibility-policy). Cover the language,
+  helper APIs, configuration, save files and matching tool versions. Say which
+  features stay experimental, and keep the upgrade instructions.
+- [ ] Check the compiler, formatter, language server, source maps, logs, profiler,
+  tests, hot reload and the installed VS Code and VSCodium extensions.
+- [ ] Build release packages for Windows, macOS and Linux. Install each on a clean
+  system and start the game from the package. List the supported systems and any
+  limits that remain.
+- [ ] Publish guides, examples, measurements and editor screenshots. Check their
+  links and navigation, and that search finds them.
+
+Follow the [release process](../releases.md) and the
+[verification guide](../architecture.md#verification).
+
+## After 1.0
+
+The [post-1.0 roadmap](framework-beyond-1.0.md) starts with collision and prefabs,
+followed by layout helpers and other optional areas. General UI widgets are not
+planned. [Virtual resolution and layers](../shove.md) already support games that
+draw their own interface. The [experimental 3D roadmap](3d-support.md) continues
+separately and does not hold back 1.0.

@@ -1405,6 +1405,7 @@ pub(super) fn lsp_dialogue_preview_from_core(
     use tua_core::dialogue_asset::preview::DialogueRouteKind;
     let sections = &preview.document.sections;
     let mut rich_budget = 1024 * 1024usize;
+    let mut notification_budget = 4 * 1024 * 1024usize;
     let routes = preview
         .routes
         .iter()
@@ -1422,31 +1423,87 @@ pub(super) fn lsp_dialogue_preview_from_core(
             "target": route.target.value, "range": lsp_range_for_source(source, route.target.span)})
         })
         .collect::<Vec<_>>();
-    json!({
-        "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
-        "sections": sections.iter().enumerate().map(|(section_index, section)| json!({
-            "label": section.label.value,
-            "range": lsp_range_for_source(source, section.label.span),
-            "wait": section.wait.as_ref().map(|wait| &wait.duration),
-            "action": section.action.as_ref().map(|action| &action.name.value),
-            "lines": section.lines.iter().enumerate().map(|(line_index, line)| json!({
+    let section_values = sections.iter().enumerate().map(|(section_index, section)| {
+        let lines = section.lines.iter().enumerate().map(|(line_index, line)| {
+                // The directive occupies one source line. Four bytes per
+                // scalar column conservatively bounds UTF-8 without scanning
+                // the full source again for every notification.
+                let cost = line.events.iter().map(|event| event.span.end.column.saturating_sub(event.span.start.column).saturating_mul(4).saturating_add(256)).fold(0usize, usize::saturating_add);
+                let notifications = if cost <= notification_budget {
+                    notification_budget -= cost;
+                    Some(line.events.iter().map(|event| json!({
+                        "kind":if event.data.is_some() { "typed" } else { "legacy" },
+                        "name":event.name,"id":event.id.as_ref().map(|id| &id.value),"anchor":event.anchor,"delay":event.delay,
+                        "payload":event.data.clone().unwrap_or_else(|| json!(event.payload)),"range":lsp_range_for_source(source, event.span)
+                    })).collect::<Vec<_>>())
+                } else { None };
+                json!({
                 "character": preview.characters.get(&(section_index, line_index)),
                 "id": line.text.id.value,
                 "text": line.text.value,
+                "authored": tua_core::dialogue_asset::preview::authored_text(source, line.text.span),
                 "rich": lsp_dialogue_rich_runs(&line.text, &mut rich_budget),
                 "range": lsp_range_for_source(source, line.text.span),
                 "speaker": line.speaker.as_ref().map(|speaker| &speaker.value),
+                "speakerRange": line.speaker.as_ref().map(|speaker| lsp_range_for_source(source, speaker.span)),
+                "presentation": {
+                    "expression": line.expression.as_ref().map(|name| &name.value),
+                    "speech": line.speech.as_ref().map(tua_core::dialogue_asset::DialogueSpeech::authored_value),
+                    "voice": line.voice,
+                    "timing": line.timing.as_ref().map(|timing| json!({"hold":timing.hold.parse::<f64>().ok(),"fade":timing.fade.parse::<f64>().ok()})),
+                },
+                "events": notifications,
+                "eventCount": line.events.len(),
                 "end": line.end,
                 "choices": line.choices.iter().map(|choice| json!({
+                    "id": choice.text.id.value,
+                    "reasonId": choice.reason.as_ref().map(|reason| &reason.id.value),
                     "text": choice.text.value,
+                    "authored": tua_core::dialogue_asset::preview::authored_text(source, choice.text.span),
                     "rich": lsp_dialogue_rich_runs(&choice.text, &mut rich_budget),
                     "richReason": choice.reason.as_ref().and_then(|reason| lsp_dialogue_rich_runs(reason, &mut rich_budget)),
                     "visibleCondition": choice.visible.is_some(),
                     "enabledCondition": choice.enabled.is_some(),
+                    "visibleExpression": choice.visible_expression_span.and_then(|span| tua_core::dialogue_asset::preview::authored_text(source, span)),
+                    "enabledExpression": choice.enabled_expression_span.and_then(|span| tua_core::dialogue_asset::preview::authored_text(source, span)),
+                    "reasonAuthored": choice.reason.as_ref().and_then(|reason| tua_core::dialogue_asset::preview::authored_text(source, reason.span)),
+                    "fallback": line.fallback.as_ref().map(|target| &target.value),
                     "reason": choice.reason.as_ref().map(|reason| &reason.value),
                 })).collect::<Vec<_>>()
-            })).collect::<Vec<_>>()
-        })).collect::<Vec<_>>(),
+            })}).collect::<Vec<_>>();
+        json!({
+            "label": section.label.value,
+            "entry": section_index == 0 || preview.document.external_entries.iter().any(|entry| entry.value == section.label.value),
+            "layoutKey": section.layout_key(),
+            "range": lsp_range_for_source(source, section.label.span),
+            "wait": section.wait.as_ref().map(|wait| &wait.duration),
+            "action": section.action.as_ref().map(|action| &action.name.value),
+            "control": section.wait.as_ref().map(|wait| json!({"kind":"wait","duration":wait.duration,"target":wait.target.value}))
+                .or_else(|| section.branch.as_ref().map(|branch| json!({"kind":"branch","condition":tua_core::dialogue_asset::preview::authored_text(source,branch.expression_span),"yes":branch.yes.value,"no":branch.no.value})))
+                .or_else(|| section.action.as_ref().map(|action| json!({"kind":"action","name":action.name.value,"id":action.id.value,"success":action.success.value,"failure":action.failure.value,"payload":action.payload,"range":lsp_range_for_source(source, action.span)}))),
+            "lines": lines,
+        })
+    }).collect::<Vec<_>>();
+
+    json!({
+        "documentId": preview.document.document_id.as_ref().map(|id| &id.value),
+        "documentIdRange": preview.document.document_id.as_ref().map(|id| lsp_range_for_source(source, id.span)),
+        "richText": preview.document.rich_text,
+        "authoringSettings": {
+            "context": preview.document.context.as_ref().map(|import| &import.module.value),
+            "actions": preview.document.actions.as_ref().map(|import| &import.module.value),
+            "events": preview.document.events.as_ref().map(|import| &import.module.value),
+            "bindings": preview.document.bindings.iter().map(|binding| {
+                use tua_core::dialogue_asset::DialogueLiteral;
+                let fallback = binding.fallback.as_ref().map(|value| match value {
+                    DialogueLiteral::String(value) => json!(value),
+                    DialogueLiteral::Number(value) => json!(value.parse::<f64>().ok()),
+                    DialogueLiteral::Boolean(value) => json!(value),
+                });
+                json!({"name":binding.name.value,"path":binding.path.value,"fallback":fallback})
+            }).collect::<Vec<_>>()
+        },
+        "sections": section_values,
         "routes": routes,
     })
 }

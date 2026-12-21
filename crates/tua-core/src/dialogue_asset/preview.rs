@@ -284,9 +284,27 @@ pub fn rich_runs(
     text: &super::DialogueText,
     args: Option<&super::mock_text::DialogueMockTextArguments>,
 ) -> Option<Vec<DialoguePreviewRun>> {
-    use super::rich_text::{Mark, TokenKind};
     let rich = text.rich.as_ref()?;
     let template = super::rich_text::parse(&rich.source, rich.kind).ok()?;
+    template_runs(template, args)
+}
+
+/// Render an unsaved authored field with the same parser and presentation
+/// facts used for dialogue previews. No context or host code is evaluated.
+pub fn draft_rich_runs(
+    text: &str,
+    kind: super::rich_text::FieldKind,
+) -> Result<Vec<DialoguePreviewRun>, String> {
+    let template = super::rich_text::parse(text, kind).map_err(|error| error.message.to_owned())?;
+    template_runs(template, None)
+        .ok_or_else(|| "Draft presentation exceeds its preview limit".into())
+}
+
+fn template_runs(
+    template: super::rich_text::Template,
+    args: Option<&super::mock_text::DialogueMockTextArguments>,
+) -> Option<Vec<DialoguePreviewRun>> {
+    use super::rich_text::{Mark, TokenKind};
     let mut marks = Vec::new();
     let mut runs = Vec::new();
     let mut bytes = 0usize;
@@ -337,6 +355,10 @@ pub fn rich_runs(
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct DialoguePreviewCharacter {
     pub name: Option<String>,
+    pub font: Option<String>,
+    pub color: Option<String>,
+    #[serde(rename = "editableColor")]
+    pub editable_color: bool,
     pub portrait: Option<String>,
     pub expression: Option<String>,
 }
@@ -349,4 +371,11 @@ pub fn rich_run_bytes(runs: &[DialoguePreviewRun]) -> usize {
                 + run.annotation.as_ref().map_or(0, String::len)
         })
         .sum()
+}
+
+/// The exact authored field text, including literal escape syntax.
+pub fn authored_text(source: &str, span: crate::SourceSpan) -> Option<&str> {
+    let start = crate::source_text::byte_for_position(source, span.start)?;
+    let end = crate::source_text::byte_for_position(source, span.end)?;
+    source.get(start..end)
 }

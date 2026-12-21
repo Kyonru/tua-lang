@@ -13,7 +13,9 @@ examples require LÖVE 11.5 and run with `love build` from the scenario director
 | --- | --- |
 | [first-conversation](first-conversation/README.md) | Start here: one question, two replies, immediate text and keyboard input (LÖVE) |
 | [basics](basics/README.md) | Lines, choices, shared characters and timed events |
+| [playtest](playtest/README.md) | Editor simulation and headless runtime parity for locale, waits, locals and action outcomes |
 | [context](context/README.md) | Typed facts and placeholder bindings |
+| [project](project/README.md) | Cross-file routes, common typed contracts and linked checkpoints |
 | [conditions](conditions/README.md) | Conditional choices and local state |
 | [localization](localization/README.md) | Catalogs and per-player languages |
 | [expressions](expressions/README.md) | Character expressions and media descriptions |

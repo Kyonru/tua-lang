@@ -1,0 +1,28 @@
+nav = [
+  { "Plans" = [
+    { "Overview" = "plans/index.md" },
+    { "Framework 1.0.0" = "plans/framework-1.0.md" },
+    { "Beyond 1.0.0" = "plans/framework-beyond-1.0.md" },
+    { "Dialogue" = "plans/tdialogue.md" },
+    { "Game Console and logging" = "plans/runtime-logging.md" },
+    { "Shader Graph" = [
+      { "Overview" = "plans/shader-graph.md" },
+      { "Authoring" = "plans/shader-graph-authoring.md" },
+      { "Directives" = "plans/shader-graph-directives.md" },
+      { "Preview" = "plans/shader-graph-preview.md" },
+      { "Recipes" = "plans/shader-graph-recipes.md" },
+    ] },
+    { "Scene3D" = [
+      { "Overview" = "plans/3d-support.md" },
+      { "Authoring" = "plans/scene3d-authoring.md" },
+      { "Bridge session" = "plans/scene3d-bridge-session.md" },
+      { "Evaluation" = "plans/scene3d-evaluation.md" },
+      { "Lighting" = "plans/scene3d-lighting.md" },
+      { "Street rendering" = "plans/street-rendering-comparison.md" },
+      { "Precipitation and fog" = "plans/precipitation-and-gradient-fog.md" },
+    ] },
+    { "Prefabs and programmable objects" = "plans/programmable-objects.md" },
+    { "Tutorials" = "plans/tutorials.md" },
+    { "Luau migration status" = "plans/luau-migration-status.md" },
+  ] },
+]

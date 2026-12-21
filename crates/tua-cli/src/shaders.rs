@@ -111,8 +111,13 @@ impl LoveShaderValidator {
             } else {
                 command.clone()
             };
-            match Command::new(command)
-                .arg(&directory.0)
+            let mut validator = Command::new(command);
+            validator.arg(&directory.0);
+            // AppKit can block on a window restoration prompt after an earlier
+            // validator was killed. This disposable process has no UI to restore.
+            #[cfg(target_os = "macos")]
+            validator.args(["-ApplePersistenceIgnoreState", "YES"]);
+            match validator
                 .current_dir(&directory.0)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -256,6 +261,17 @@ mod tests {
         fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         (directory, LoveShaderValidator::new(Some(&path)))
+    }
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn isolated_validator_skips_appkit_window_restoration() {
+        let (_fake, validator) = fake(
+            r#"
+[ -f "$1/main.lua" ] && [ "$2" = "-ApplePersistenceIgnoreState" ] && [ "$3" = YES ] || exit 1
+printf 'READY 11.5.0\n'
+"#,
+        );
+        assert_eq!(validator.start().unwrap().version, "11.5.0");
     }
     #[test]
     fn batches_reuse_isolated_process_and_cleanup() {

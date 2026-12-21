@@ -1,0 +1,12 @@
+-- Uncovers the new screen from left to right with a scissor rectangle.
+local wipe = { duration = 0.4 }
+
+function wipe.draw(before: Canvas, after: Canvas, progress: number)
+  local width, height = love.graphics.getDimensions()
+  love.graphics.draw(before)
+  love.graphics.setScissor(0, 0, math.ceil(width * progress), height)
+  love.graphics.draw(after)
+  love.graphics.setScissor()
+end
+
+return wipe

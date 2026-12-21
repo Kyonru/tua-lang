@@ -1,0 +1,43 @@
+-- A renderer-owned cache. Fonts are allocated at most once per path and size.
+local function new()
+  local fonts: { [string]: { [number]: { font: Font? } } } = {}
+  local disposed = false
+  local function get(path: string, size: number, fallback: Font?): Font
+    assert(not disposed, "dialogue fonts already disposed")
+    local sizes = fonts[path]
+    if not sizes then
+      sizes = {}
+      fonts[path] = sizes
+    end
+    local entry = sizes[size]
+    if not entry then
+      local ok, loaded = pcall(function()
+        return love.graphics.newFont(path, size)
+      end)
+      entry = { font = if ok then loaded :: Font else nil }
+      sizes[size] = entry
+    end
+    local font = entry.font or fallback
+    if font then
+      return font
+    end
+    error("Could not load font: " .. path)
+  end
+  local function dispose()
+    if disposed then
+      return
+    end
+    disposed = true
+    for _, sizes in pairs(fonts) do
+      for _, entry in pairs(sizes) do
+        if entry.font then
+          entry.font:release()
+        end
+      end
+    end
+    fonts = {}
+  end
+  return { get = get, dispose = dispose }
+end
+
+return { new = new }

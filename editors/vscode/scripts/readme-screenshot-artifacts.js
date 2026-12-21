@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
+const docsGallery = path.resolve(__dirname, "../../../docs/assets/editor");
 const NAMES = ["workspace", "state-machine", "sprite-animation", "module-graph", "runtime-inspector"];
 const hash = data => crypto.createHash("sha256").update(data).digest("hex");
 function inspect(directory, readme) {
@@ -23,10 +24,24 @@ function verify(directory, readme) {
   assert.deepEqual(inspect(directory, readme), manifest.images, "Images differ from the completed capture; regenerate the gallery");
   return manifest;
 }
-module.exports = { NAMES, hash, inspect, verify };
+function copyDocsGallery(directory) {
+  fs.mkdirSync(docsGallery, { recursive: true });
+  for (const name of NAMES) {
+    const file = name + ".png";
+    fs.copyFileSync(path.join(directory, file), path.join(docsGallery, file));
+  }
+}
+function verifyDocsGallery(manifest) {
+  for (const image of manifest.images) {
+    const file = path.join(docsGallery, image.file);
+    assert.equal(hash(fs.readFileSync(file)), image.sha256, image.file + ": docs gallery differs from the editor capture");
+  }
+}
+module.exports = { NAMES, hash, inspect, verify, copyDocsGallery, verifyDocsGallery };
 if (require.main === module) {
   const extension = path.resolve(__dirname, "..");
   const directory = process.env.TUA_CAPTURE_OUTPUT || path.join(extension, "docs/screenshots");
   const manifest = verify(directory, fs.readFileSync(path.join(extension, "README.md"), "utf8"));
+  if (!process.env.TUA_CAPTURE_OUTPUT) verifyDocsGallery(manifest);
   console.log(`Verified ${manifest.images.length} README screenshots captured ${manifest.capturedAt} (extension ${manifest.extensionVersion}, ${manifest.compilerVersion}). Visual review is still required.`);
 }

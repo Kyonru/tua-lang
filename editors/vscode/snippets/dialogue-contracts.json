@@ -1,0 +1,45 @@
+{
+  "Dialogue characters": {
+    "prefix": "dialogue-characters",
+    "description": "Shared dialogue character records",
+    "body": [
+      "return {",
+      "  Guide = {",
+      "    name = \"Guide\",",
+      "    color = \"#467da8\",",
+      "  },",
+      "}"
+    ]
+  },
+  "Dialogue context": {
+    "prefix": "dialogue-context",
+    "description": "Typed conversation facts and local state",
+    "body": [
+      "return Dialogue.context({",
+      "  facts = Save.shape(Save.record({ name = Save.string(\"Guest\") })),",
+      "  locals = Save.shape(Save.record({ visited = Save.boolean(false) })),",
+      "})"
+    ]
+  },
+  "Dialogue actions": {
+    "prefix": "dialogue-actions",
+    "description": "Typed host action registry",
+    "body": [
+      "return Dialogue.actions({",
+      "  remember = {",
+      "    payload = Save.shape(Save.record({ topic = Save.string(\"\") })),",
+      "    effect = \"presentation\",",
+      "  },",
+      "})"
+    ]
+  },
+  "Dialogue events": {
+    "prefix": "dialogue-events",
+    "description": "Typed timed event payloads",
+    "body": [
+      "return Dialogue.events({",
+      "  signal = Save.shape(Save.record({ phase = Save.string(\"\") })),",
+      "})"
+    ]
+  }
+}

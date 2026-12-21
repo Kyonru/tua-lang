@@ -27,12 +27,12 @@ uses the same world contract as inference.
 
 | I have… | Look up… |
 | --- | --- |
-| A world or a placement | [Place, transform, remove and query objects](#sceneworld) · [Query filters](records.md#scenequeryfilter) · [Ray hits](records.md#scenehit) |
-| A camera or a draw callback | [Camera](#scenecamera) · [Frame submissions](#sceneframe) · [Fog profile](records.md#scenefogprofile) · [Screen passes](#screen-passes) |
-| A player or a pickup | [Character movement, sensors and projectile targets](#movement-and-queries) · [Motion results](records.md#scenecapsulemotion) |
+| A world or a placement | [Place, transform, remove and query objects](#sceneworld) · [Query filters](records/queries.md#scenequeryfilter) · [Ray hits](records/queries.md#scenehit) |
+| A camera or a draw callback | [Camera](#scenecamera) · [Frame submissions](#sceneframe) · [Fog profile](records/rendering.md#scenefogprofile) · [Screen passes](#screen-passes) |
+| A player or a pickup | [Character movement, sensors and projectile targets](#movement-and-queries) · [Motion results](records/queries.md#scenecapsulemotion) |
 | Ground or water | [Height samples, waves and wake emitters](#terrain-and-water) |
-| Art to place or animate | [Painting and batches](#billboards-and-painting) · [Models and playback](#models-and-playback) · [Daylight materials](records.md#scenedaylightmaterial) |
-| A particle effect | [Emitter and field handles](#particles) · [CPU burst layers](records.md#sceneparticlelayer) · [GPU field options](records.md#sceneparticlefieldoptions) |
+| Art to place or animate | [Painting and batches](#billboards-and-painting) · [Models and playback](#models-and-playback) · [Daylight materials](records/rendering.md#scenedaylightmaterial) |
+| A particle effect | [Emitter and field handles](#particles) · [CPU burst layers](records/rendering.md#sceneparticlelayer) · [GPU field options](records/rendering.md#sceneparticlefieldoptions) |
 | A source asset or map | [Importer options and generated APIs](#asset-pipelines-and-authored-levels) |
 
 ## Module factories
@@ -72,21 +72,21 @@ Retain the placement handle to move or remove it. Releasing a world invalidates 
 | `addModel(asset: SceneModelAsset\|SceneStaticModel, pose: SceneMeshPose, overrides?: { SceneDaylightMaterial })` | [`SceneModelInstance`](#scenemodelinstance) | Place a shared asset in a daylight world. |
 | `remove(instance: SceneInstance\|SceneModelInstance)` | — | Remove one placement from drawing and queries. |
 | `release()` | — | Dispose of world-owned resources. |
-| `supportCapsule(shape: SceneCapsule, maxDrop: number, maxSlopeAngle: number?, filter: SceneQueryFilter?)` | [`SceneCapsuleSupport?`](records.md#scenecapsulesupport) | Walkable support and downward gap, or nil. |
+| `supportCapsule(shape: SceneCapsule, maxDrop: number, maxSlopeAngle: number?, filter: SceneQueryFilter?)` | [`SceneCapsuleSupport?`](records/queries.md#scenecapsulesupport) | Walkable support and downward gap, or nil. |
 | `canResizeCapsule(shape: SceneCapsule, height: number, filter: SceneQueryFilter?)` | `boolean` | Test clearance while keeping the feet fixed. |
-| `moveCapsule(shape: SceneCapsule, delta: ScenePoint, filter: SceneQueryFilter?, groundFollow: SceneGroundFollow?)` | [`SceneCapsuleMotion`](records.md#scenecapsulemotion) | Return resolved movement without changing the input shape. |
-| `overlapCapsule(shape: SceneCapsule, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records.md#scenecapsulecontact) | Deepest penetration, or nil when clear. |
-| `sweepSphere(center: ScenePoint, radius: number, delta: ScenePoint, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records.md#scenecapsulecontact) | First blocker along delta, or nil. |
-| `overlapSphere(center: ScenePoint, radius: number, filter: SceneQueryFilter?)` | [`{ SceneCapsuleContact }`](records.md#scenecapsulecontact) | All penetrating contacts in placement order; empty array when clear. |
+| `moveCapsule(shape: SceneCapsule, delta: ScenePoint, filter: SceneQueryFilter?, groundFollow: SceneGroundFollow?)` | [`SceneCapsuleMotion`](records/queries.md#scenecapsulemotion) | Return resolved movement without changing the input shape. |
+| `overlapCapsule(shape: SceneCapsule, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records/queries.md#scenecapsulecontact) | Deepest penetration, or nil when clear. |
+| `sweepSphere(center: ScenePoint, radius: number, delta: ScenePoint, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records/queries.md#scenecapsulecontact) | First blocker along delta, or nil. |
+| `overlapSphere(center: ScenePoint, radius: number, filter: SceneQueryFilter?)` | [`{ SceneCapsuleContact }`](records/queries.md#scenecapsulecontact) | All penetrating contacts in placement order; empty array when clear. |
 | `monitorSphere(radius: number, filter: SceneQueryFilter?)` | [`SceneSphereMonitor`](#scenespheremonitor) | Poll the returned monitor after moving the observer. |
 | `routeCapsule(shape: SceneCapsule, points: { ScenePoint }, links: { { number } }, startId: number, goalId: number, filter: SceneQueryFilter?)` | `{ number }?` | Shortest clear path on supplied links, including both endpoint IDs; nil if disconnected. |
-| `sweepCapsule(shape: SceneCapsule, delta: ScenePoint, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records.md#scenecapsulecontact) | First blocker along delta, or nil. |
+| `sweepCapsule(shape: SceneCapsule, delta: ScenePoint, filter: SceneQueryFilter?)` | [`SceneCapsuleContact?`](records/queries.md#scenecapsulecontact) | First blocker along delta, or nil. |
 | `addCharacter(spec: SceneCharacterSpec)` | [`SceneCharacter`](#scenecharacter) | Register an upright capsule at its feet. |
 | `addTerrain(field: SceneHeightfield, material: SceneMaterial?, collision: SceneCollisionPlacement?)` | [`SceneInstance`](records.md#opaque-handles) | Register the sampled field for drawing and queries. |
 | `addBox(spec: SceneSolidPlacement)` | [`ScenePrimitiveInstance`](#sceneprimitiveinstance) | Place a box centered on its bounds. |
 | `addPlane(spec: ScenePlanePlacement)` | [`ScenePrimitiveInstance`](#sceneprimitiveinstance) | Place a finite local X/Z rectangle. |
 | `addRamp(spec: SceneSolidPlacement)` | [`ScenePrimitiveInstance`](#sceneprimitiveinstance) | Place a wedge rising along local +X. |
-| `raycast(ray: SceneRay, maxDistance: SceneRayDistance, filter: SceneQueryFilter?)` | [`SceneHit?`](records.md#scenehit) | Nearest included hit within the inclusive distance; nil on miss. |
+| `raycast(ray: SceneRay, maxDistance: SceneRayDistance, filter: SceneQueryFilter?)` | [`SceneHit?`](records/queries.md#scenehit) | Nearest included hit within the inclusive distance; nil on miss. |
 | `draw(camera: SceneCamera, mode?: "wireframe"\|"solid", submit: fun?(frame: SceneFrame), target: Canvas?, depthTarget: Canvas?)` | `number?` | With a depth attachment, returns the perspective near distance or orthographic far distance. Otherwise nil. |
 
 ### ScenePrimitiveInstance
@@ -121,12 +121,12 @@ Set the viewport before picking. A frame is valid only inside the solid draw cal
 | --- | --- | --- |
 | `setFog(profile: SceneFogProfile?)` | — | snapshot a three-stop distance palette, or disable it |
 | `sphereVisible(center: ScenePoint, radius: number, maxDepth: number?)` | `boolean` | Test a conservative sphere against this view and optional depth limit. |
-| `project(position: ScenePoint)` | [`SceneProjection`](records.md#sceneprojection) | Screen coordinates and forward depth. Behind the perspective eye, x and y are absent. |
+| `project(position: ScenePoint)` | [`SceneProjection`](records/rendering.md#sceneprojection) | Screen coordinates and forward depth. Behind the perspective eye, x and y are absent. |
 | `setFovY(radians: number)` | — | Change perspective lens immediately for drawing and picking. |
 | `lookAt(eye: ScenePoint, target: ScenePoint)` | — | Aim from eye toward target in world space. |
 | `setProjectionOffset(x: number, y: number)` | — | offset from the viewport center in logical pixels |
 | `setViewport(x: number, y: number, width: number, height: number)` | — | Set logical origin and dimensions. |
-| `screenRay(x: number, y: number)` | [`SceneRay`](records.md#sceneray) | Ray through the given logical pixel. |
+| `screenRay(x: number, y: number)` | [`SceneRay`](records/queries.md#sceneray) | Ray through the given logical pixel. |
 
 ### SceneFrame
 
@@ -155,9 +155,9 @@ character handle. Tua erases annotations from emitted Lua.
 
 | Member | Returns | Behavior |
 | --- | --- | --- |
-| `shape()` | [`SceneCapsule`](records.md#scenecapsule) | Return a snapshot of the capsule. |
-| `move(delta: ScenePoint, grounded: boolean?, filter: SceneQueryFilter?)` | [`SceneCapsuleMotion`](records.md#scenecapsulemotion) | Commit motion to the collider and return contacts. |
-| `support(maxDrop: number, filter: SceneQueryFilter?)` | [`SceneCapsuleSupport?`](records.md#scenecapsulesupport) | Walkable support below the feet, or nil. |
+| `shape()` | [`SceneCapsule`](records/queries.md#scenecapsule) | Return a snapshot of the capsule. |
+| `move(delta: ScenePoint, grounded: boolean?, filter: SceneQueryFilter?)` | [`SceneCapsuleMotion`](records/queries.md#scenecapsulemotion) | Commit motion to the collider and return contacts. |
+| `support(maxDrop: number, filter: SceneQueryFilter?)` | [`SceneCapsuleSupport?`](records/queries.md#scenecapsulesupport) | Walkable support below the feet, or nil. |
 | `tryHeight(height: number, filter: SceneQueryFilter?)` | `boolean` | Resize at the feet if clearance permits. Returns success. |
 
 ### SceneSphereMonitor
@@ -173,8 +173,8 @@ character handle. Tua erases annotations from emitted Lua.
 | `setCapsule(id: number, feet: ScenePoint, radius: number, height: number)` | — | Insert or update a rounded target by ID. |
 | `setCylinder(id: number, base: ScenePoint, radius: number, height: number)` | — | Insert or update a flat-ended target by ID. |
 | `remove(id: number)` | — | Unregister the ID. |
-| `castSphere(start: ScenePoint, finish: ScenePoint, radius: number)` | [`SceneSegmentHit?`](records.md#scenesegmenthit) | First swept-sphere contact in the index; nil on miss. |
-| `castSegment(start: ScenePoint, finish: ScenePoint)` | [`SceneSegmentHit?`](records.md#scenesegmenthit) | First segment contact in the index; nil on miss. |
+| `castSphere(start: ScenePoint, finish: ScenePoint, radius: number)` | [`SceneSegmentHit?`](records/queries.md#scenesegmenthit) | First swept-sphere contact in the index; nil on miss. |
+| `castSegment(start: ScenePoint, finish: ScenePoint)` | [`SceneSegmentHit?`](records/queries.md#scenesegmenthit) | First segment contact in the index; nil on miss. |
 
 ## Terrain and water
 
@@ -260,8 +260,8 @@ Load a generated model once. Static draws share geometry. Animated instances kee
 
 | Member | Returns | Behavior |
 | --- | --- | --- |
-| `bounds()` | [`SceneModelBounds`](records.md#scenemodelbounds) | Model-space extrema of indexed vertices. |
-| `fitBox(box: SceneModelBox)` | [`SceneMeshPose`](records.md#scenemeshpose) | Pose fitting the model bounds to a box. |
+| `bounds()` | [`SceneModelBounds`](records/models.md#scenemodelbounds) | Model-space extrema of indexed vertices. |
+| `fitBox(box: SceneModelBox)` | [`SceneMeshPose`](records/models.md#scenemeshpose) | Pose fitting the model bounds to a box. |
 | `draw(frame: SceneFrame, pose: SceneMeshPose, material: SceneRampMaterial?)` | — | Submit the shared asset at the supplied pose. |
 | `release()` | — | Release owned resources. |
 

@@ -1,0 +1,3 @@
+return {
+  Guide = { name = "Mara", color = "#467da8" },
+}

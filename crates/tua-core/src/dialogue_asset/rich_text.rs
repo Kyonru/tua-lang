@@ -428,13 +428,18 @@ pub(crate) fn authoring_field(
     source: &str,
     line_number: usize,
 ) -> Option<(&str, usize, FieldKind)> {
-    let mut significant = source
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"));
-    if significant.next()?.trim() != "@dialogue 1" || significant.next()?.trim() != "@text rich" {
+    if !rich_enabled(source) {
         return None;
     }
     text_field(source, line_number)
+}
+
+pub(super) fn rich_enabled(source: &str) -> bool {
+    let mut significant = source
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"));
+    significant.next().map(str::trim) == Some("@dialogue 1")
+        && significant.next().map(str::trim) == Some("@text rich")
 }
 
 /// Prose boundaries shared by plain and rich placeholder authoring queries.

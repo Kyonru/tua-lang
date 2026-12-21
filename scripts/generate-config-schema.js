@@ -6,7 +6,7 @@ const path = require("path");
 const repoRoot = path.resolve(__dirname, "..");
 const schemaPath = path.join(repoRoot, "config", "schema.json");
 const packagePath = path.join(repoRoot, "editors", "vscode", "package.json");
-const docsPath = path.join(repoRoot, "docs", "configuration.md");
+const docsPath = path.join(repoRoot, "docs", "configuration", "schema.md");
 const templateDir = path.join(repoRoot, "config", "templates");
 const defaultTemplatePath = path.join(templateDir, "default.toml");
 const minimalTemplatePath = path.join(templateDir, "minimal.toml");
@@ -200,7 +200,7 @@ function replaceGeneratedBlock(contents, generated) {
   const endIndex = contents.indexOf(end);
 
   if (startIndex < 0 || endIndex < startIndex) {
-    throw new Error("docs/configuration.md is missing config schema generation markers");
+    throw new Error("docs/configuration/schema.md is missing config schema generation markers");
   }
 
   return `${contents.slice(0, startIndex)}${generated}${contents.slice(endIndex + end.length)}`;

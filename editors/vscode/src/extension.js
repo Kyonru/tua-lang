@@ -2,9 +2,11 @@
 
 const { checkServerCommand } = require("./health/server-probe");
 
+const { registerShaderGraph } = require("./shader-graph");
 const { synchronizeShaderDocuments } = require("./shader-documents");
 const { synchronizeLuaDocuments } = require("./lua-documents");
 let shaderDocuments;
+let shaderGraphs;
 let luaDocuments;
 
 const childProcess = require("child_process");
@@ -39,6 +41,10 @@ const { registerWorkspaceSidebar } = require("./workspace/sidebar");
 const { registerSignalDevex } = require("./signals");
 const { registerStateMachineDevex } = require("./state-machines");
 const { registerDialogueFormatting } = require("./dialogue/formatting");
+const { registerDialogueSetup, editDialogueFonts } = require("./dialogue/setup");
+const { registerDialoguePlaytest } = require("./dialogue/playtest");
+const { registerDialogueProject } = require("./dialogue/project");
+const { registerDialogueColors } = require("./dialogue/colors");
 const { registerDialoguePreview } = require("./dialogue/preview");
 const { registerBehaviorTreePreview } = require("./behavior-trees/preview");
 const { registerProceduralPreview } = require("./procedural/preview");
@@ -47,6 +53,8 @@ const { isTuaDocument } = require("./shared/documents");
 const { formatError } = require("./shared/errors");
 
 let client;
+let dialogueColors;
+let dialogueProject;
 let editorDevex;
 let loveDevex;
 let extensionContext;
@@ -85,7 +93,7 @@ async function activate(context) {
   const runActivity = registerRunActivity();
   context.subscriptions.push(runActivity);
   context.subscriptions.push(registerRunConfigurations(context, runActivity.store));
-  const gameConsole = registerGameConsole(runActivity.store);
+  const gameConsole = registerGameConsole(runActivity.store, () => client);
   context.subscriptions.push(gameConsole);
   context.subscriptions.push(registerEditorAgentTools(runActivity.store, gameConsole.buffer));
   const runtimeInspector = registerRuntimeInspector(context, runActivity.store);
@@ -104,13 +112,20 @@ async function activate(context) {
   context.subscriptions.push(
     registerStateMachineDevex({
       configurationTarget,
+      extensionUri: context.extensionUri,
       getClient: () => client,
       inspector: runtimeInspector.sessions,
       isTuaDocument,
     }),
   );
   context.subscriptions.push(registerDialogueFormatting());
-  context.subscriptions.push(registerDialoguePreview({ configurationTarget, getClient: () => client }));
+  context.subscriptions.push(registerDialogueSetup({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));
+  dialogueColors = registerDialogueColors(() => client);
+  context.subscriptions.push(dialogueColors);
+  dialogueProject = registerDialogueProject({ getClient: () => client, extensionUri: context.extensionUri });
+  context.subscriptions.push(dialogueProject);
+  context.subscriptions.push(registerDialoguePlaytest(() => client));
+  context.subscriptions.push(registerDialoguePreview({ configurationTarget, editFonts: (uri, typography, speakers) => editDialogueFonts(uri, typography, speakers, () => client), getClient: () => client, extensionUri: context.extensionUri, workspaceState: context.workspaceState, onPreview: (document, response) => dialogueColors?.acceptPreview(document, response) }));
   context.subscriptions.push(registerBehaviorTreePreview({
     configurationTarget,
     getClient: () => client,
@@ -120,12 +135,14 @@ async function activate(context) {
     configurationTarget,
     getServerCommand: () => currentServerInfo?.command || configuredServerPath(context),
   }));
-  context.subscriptions.push(registerSignalDevex({ getClient: () => client }));
-  context.subscriptions.push(registerModuleDevex({ getClient: () => client }));
+  context.subscriptions.push(registerSignalDevex({ getClient: () => client, extensionUri: context.extensionUri }));
+  context.subscriptions.push(registerModuleDevex({ getClient: () => client, extensionUri: context.extensionUri }));
   context.subscriptions.push(registerEcsDevex({ getClient: () => client }));
   context.subscriptions.push(registerObjectPoolDevex({ getClient: () => client }));
   context.subscriptions.push(registerAudioDevex({ getClient: () => client, getServerCommand: () => currentServerInfo?.command || configuredServerPath(context) }));
   context.subscriptions.push(registerLocalizationExplorer({ getClient: () => client }));
+  shaderGraphs = registerShaderGraph(context, { getClient: () => client });
+  context.subscriptions.push(shaderGraphs);
   context.subscriptions.push(registerServerHealthFeature({ getClient: () => client }));
   context.subscriptions.push(await registerProjectContext());
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(handleConfigurationChange));
@@ -349,6 +366,7 @@ async function startLanguageServer() {
       fileEvents: [
         vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,tdialogue}"),
         vscode.workspace.createFileSystemWatcher("**/tua.toml"),
+        vscode.workspace.createFileSystemWatcher("**/*.{glsl,vert,frag,vs,fs}"),
       ],
     },
   };
@@ -359,6 +377,9 @@ async function startLanguageServer() {
     await client.start();
     shaderDocuments = synchronizeShaderDocuments(vscode, client, (message) => outputChannel.appendLine(message));
     luaDocuments = synchronizeLuaDocuments(vscode, client, (message) => outputChannel.appendLine(message));
+    shaderGraphs?.refresh();
+    dialogueColors?.refresh();
+    dialogueProject?.refresh();
     currentServerInfo.state = "running";
     setServerStatus("running", serverDetail(serverCommand, cwd, preflight.version));
     void loveDevex?.refreshAssets?.();

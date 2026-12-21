@@ -142,6 +142,9 @@ struct SemanticVisitor : AstVisitor
             for (const auto& fact : facts.at("globalUses"))
                 if (fact.value("write", false))
                     builtins.erase(fact.at("name").get<std::string>());
+        if (facts.contains("projectOwnedHelpers"))
+            for (const auto& name : facts.at("projectOwnedHelpers"))
+                builtins.erase(name.get<std::string>());
         if (facts.contains("importBindings"))
             for (const auto& fact : facts.at("importBindings"))
             {

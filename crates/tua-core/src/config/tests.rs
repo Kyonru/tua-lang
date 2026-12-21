@@ -76,6 +76,7 @@ fn default_config_matches_spec() {
             jit: JitConfig::default(),
             scene3d: Scene3dConfig { enabled: false },
             ecs: EcsConfig::default(),
+            dialogue: DialogueAuthoringConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
             diagnostics: DiagnosticsConfig::default(),
@@ -349,6 +350,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
                 enabled: true,
                 backend: "tiny-ecs".to_owned(),
             },
+            dialogue: DialogueAuthoringConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
             diagnostics: DiagnosticsConfig {

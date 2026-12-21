@@ -2,12 +2,15 @@
 
 const fs = require("fs");
 const path = require("path");
+const os = require("node:os");
 const { execFile } = require("child_process");
 const vscode = require("vscode");
 const { isPathInside, projectLayoutForWorkspaceRoot } = require("../editor/project-layout");
 const { normalizeInstances } = require("../workspace/run-options");
 const { HotReloadInstancesTerminal } = require("./hot-reload-instances");
 const { COMMANDS } = require("../constants");
+const { testArguments } = require("../testing/model");
+const { projectSourcePath } = require("../workspace/console-buffer");
 const {
   LoveProjectTerminal,
   activeProjectLayout,
@@ -59,7 +62,23 @@ class TuaCommandTerminal extends LoveProjectTerminal {
   }
 
   async run() {
-    const code = await this.runProcess(this.tuaCommand, this.tuaArgs);
+    let code;
+    if (this.tuaArgs[0] === "test") {
+      const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "tua-console-test-"));
+      try {
+        const reportPath = path.join(temporary, "results.json");
+        const settings = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd));
+        const args = [...this.tuaArgs, ...testArguments({}, reportPath, settings).slice(1)];
+        code = await this.runProcess(this.tuaCommand, args, {
+          onStart: () => this.activity?.update(this.session, "running"),
+        });
+        if (!this.stopped) await this.reportTestFailures(reportPath);
+      } finally {
+        fs.rmSync(temporary, { recursive: true, force: true });
+      }
+    } else {
+      code = await this.runProcess(this.tuaCommand, this.tuaArgs);
+    }
     if (!this.finished) {
       this.finish(code);
       if (this.onComplete) {
@@ -69,7 +88,32 @@ class TuaCommandTerminal extends LoveProjectTerminal {
     }
   }
 
+  async reportTestFailures(reportPath) {
+    try {
+      if ((await fs.promises.stat(reportPath)).size > 32 * 1024 * 1024) return;
+      const report = JSON.parse(await fs.promises.readFile(reportPath, "utf8"));
+      if (report.version !== 1 || !report.completed || !Array.isArray(report.tests)) return;
+      for (const result of report.tests) {
+        if (!["failed", "errored"].includes(result.status) || typeof result.name !== "string") continue;
+        const file = typeof result.file === "string" ? projectSourcePath(path.resolve(this.cwd, result.file), this.cwd) : undefined;
+        const location = file && isPathInside(this.cwd, file) && Number.isInteger(result.line) && result.line > 0
+          ? { path: file, line: result.line - 1, character: 0 } : undefined;
+        this.activity?.output(this.session, result.name + (typeof result.message === "string" ? "\n" + result.message : ""), {
+          stream: "test", module: "test", severity: "error", failure: "test", location,
+        });
+      }
+    } catch {
+      // The CLI's retained text and exit status still describe unavailable reports.
+    }
+  }
+
   writeProcessLine(line, stream) {
+    if (this.tuaArgs[0] === "test") {
+      super.writeProcessLine(line, stream, {
+        module: "test", severity: /^(?:error:|Failure ->|Error ->)/i.test(line) ? "error" : "info",
+      });
+      return;
+    }
     if (this.tuaArgs[0] === "package" && stream !== "stderr") {
       const artifact = packagedArtifactFromLine(line, this.cwd);
       if (artifact) this.packageArtifacts.push(artifact);
@@ -188,9 +232,9 @@ async function runTuaTask({ appendOutputLine, getClient, getServerCommand, activ
   try { instances = instances === undefined ? undefined : normalizeInstances(instances); }
   catch (error) { vscode.window.showErrorMessage(error.message); return undefined; }
   const tuaArgs = args();
-  // Inspector-enabled single-player dev runs use the same editor-owned watcher
-  // as multiplayer so the shim launches only the game, never the compiler.
-  if (tuaArgs[0] === "dev" && instances === undefined && inspector?.enabled()) {
+  // Keep the compiler watcher separate so each managed game receives the
+  // same console launch configuration and its own output stream.
+  if (tuaArgs[0] === "dev" && instances === undefined) {
     instances = [{ name: "Game", args: [] }];
     tuaArgs.splice(0, tuaArgs.length, "dev", "--no-launch");
   }
@@ -214,7 +258,18 @@ async function runTuaTask({ appendOutputLine, getClient, getServerCommand, activ
     vscode.TaskScope.Workspace,
     taskName,
     "Tua",
-    new vscode.CustomExecution(async () => instances ? new HotReloadInstancesTerminal(options) : new TuaCommandTerminal(options)),
+    new vscode.CustomExecution(async () => {
+      const terminal = instances ? new HotReloadInstancesTerminal(options) : new TuaCommandTerminal(options);
+      const session = terminal.session;
+      if (session && options.kind === "dev") {
+        session.restart = async () => {
+          if (session.active) await session.stop?.();
+          return runTuaTask({ appendOutputLine, getClient, getServerCommand, activity, action, taskName,
+            args: () => [...tuaArgs], showConsole, instances, configurationName, inspector, layout, onComplete });
+        };
+      }
+      return terminal;
+    }),
     [],
   );
   task.detail = `tua ${options.tuaArgs.join(" ")} in ${layout.configDirectory}`;

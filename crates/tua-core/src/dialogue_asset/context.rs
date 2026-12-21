@@ -21,10 +21,7 @@ pub(super) fn context_import(raw: &str, number: usize) -> Option<Result<Characte
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("expected `@context \"project.module\"`")?;
-        if !value
-            .split('.')
-            .all(|part| identifier(part) && !part.contains('-'))
-        {
+        if !valid_module_name(value) {
             return Err("context module must be an extensionless project module name".into());
         }
         let column = raw

@@ -1,0 +1,10 @@
+-- Pushes the old screen out to the right while the new one follows it in.
+local slide = { duration = 0.5 }
+
+function slide.draw(before: Canvas, after: Canvas, progress: number)
+  local width = love.graphics.getWidth()
+  love.graphics.draw(before, width * progress, 0)
+  love.graphics.draw(after, width * (progress - 1), 0)
+end
+
+return slide

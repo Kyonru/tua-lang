@@ -2,6 +2,8 @@
 
 const COMMANDS = {
   openSetup: "tua.openSetup",
+  setupDialogue: "tua.setup.dialogue",
+  newDialogue: "tua.dialogue.new",
   setupAgentTools: "tua.setup.agentTools",
   setupApplyTheme: "tua.setup.applyTheme",
   setupRestoreTheme: "tua.setup.restoreTheme",
@@ -59,6 +61,9 @@ const COMMANDS = {
   previewStateMachine: "tua.previewStateMachine",
   reloadStateMachinePreview: "tua.previewStateMachine.reload",
   previewDialogue: "tua.previewDialogue",
+  playtestDialogue: "tua.dialogue.playtest",
+  showDialogueProject: "tua.dialogue.project",
+  createDialogueContract: "tua.dialogue.createContract",
   previewBehaviorTree: "tua.previewBehaviorTree",
   previewProceduralMap: "tua.previewProceduralMap",
   refreshAssets: "tua.assets.refresh",
@@ -74,6 +79,7 @@ const COMMANDS = {
   showObjectPoolExplorer: "tua.showObjectPoolExplorer",
   showAudioExplorer: "tua.showAudioExplorer",
   showLocalizationExplorer: "tua.showLocalizationExplorer",
+  exportDialogue: "tua.dialogue.export",
   whyModuleIncluded: "tua.whyModuleIncluded",
   organizeImports: "tua.source.organizeImports",
   sortImports: "tua.source.sortImports",

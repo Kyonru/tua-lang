@@ -1,0 +1,25 @@
+.react-flow {
+  --xy-edge-stroke-default: var(--vscode-descriptionForeground);
+  --xy-edge-stroke-selected-default: var(--vscode-focusBorder);
+  --xy-background-color-default: var(--vscode-editor-background);
+}
+.react-flow__handle { visibility: hidden; pointer-events: none; }
+.dialogue-editable .react-flow__node-dialogue .react-flow__handle {
+  visibility: visible; pointer-events: auto; width: 12px; height: 12px;
+  background: var(--vscode-editor-background); border: 2px solid var(--vscode-descriptionForeground); opacity: .55;
+}
+.dialogue-editable .react-flow__node-dialogue .react-flow__handle:hover, .dialogue-editable .react-flow__node-dialogue .react-flow__handle:focus-visible { background: var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); opacity: 1; }
+.dialogue-editable .react-flow__node-dialogue { cursor: grab; }
+.dialogue-editable .react-flow__node-dialogue.dragging { cursor: grabbing; }
+.react-flow__node-dialogueGroup { pointer-events: none; }
+.dialogue-graph-group {
+  width: 100%; height: 100%; border: 1px dashed var(--vscode-panel-border);
+  border-radius: 10px; background: color-mix(in srgb, var(--vscode-editor-background) 94%, var(--vscode-foreground));
+}
+.dialogue-graph-group span { display: block; padding: 7px 12px; font-weight: 600; color: var(--vscode-descriptionForeground); }
+.preview-card-content { width: 100%; height: 100%; }
+.preview-card-content > button { position: static; width: 100%; height: 100%; }
+.react-flow__edge .connection-hit { fill: none; stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.react-flow__edge-path.selected { stroke: var(--vscode-focusBorder); stroke-width: 3px; }
+.react-flow__attribution { background: var(--vscode-editor-background); }
+.react-flow__attribution a { color: var(--vscode-descriptionForeground); }

@@ -83,6 +83,37 @@ inline Scalar category(TypeId type)
     return Scalar::Invalid;
 }
 
+inline bool validSpeechProfile(TypeId value)
+{
+    value = follow(value);
+    const auto record = get<TableType>(value);
+    const auto sampleSet = property(value, "sampleSet");
+    if (!record || record->indexer || !sampleSet || isOptional(follow(*sampleSet)) || category(*sampleSet) != Scalar::String)
+        return false;
+    const std::set<std::string> fields{"sampleSet", "pitchMin", "pitchMax", "variation", "gain", "minCueInterval", "cadence"};
+    if (!std::all_of(record->props.begin(), record->props.end(), [&](const auto& field) { return fields.count(field.first); }))
+        return false;
+    for (auto name : {"pitchMin", "pitchMax", "variation", "gain", "minCueInterval"})
+    {
+        const auto number = property(value, name);
+        if (!number || isOptional(follow(*number)) || category(*number) != Scalar::Number)
+            return false;
+    }
+    const auto cadence = property(value, "cadence");
+    if (!cadence || isOptional(follow(*cadence)))
+        return false;
+    std::function<bool(TypeId)> validCadence = [&](TypeId type) {
+        type = follow(type);
+        if (const auto alternatives = get<UnionType>(type))
+            return std::all_of(alternatives->options.begin(), alternatives->options.end(), validCadence);
+        if (const auto singleton = get<SingletonType>(type))
+            if (const auto word = get<StringSingleton>(singleton))
+                return word->value == "character" || word->value == "word";
+        return false;
+    };
+    return validCadence(*cadence);
+}
+
 struct ResolvedPath
 {
     TypeId type;
@@ -387,35 +418,6 @@ class DocumentCheck
             });
     }
 
-    bool validSpeech(TypeId value)
-    {
-        value = follow(value);
-        const auto record = get<TableType>(value);
-        if (!record || record->indexer || !requiredString(value, "sampleSet"))
-            return false;
-        const std::set<std::string> fields{"sampleSet", "pitchMin", "pitchMax", "variation", "gain", "minCueInterval", "cadence"};
-        if (!std::all_of(record->props.begin(), record->props.end(), [&](const auto& field) { return fields.count(field.first); }))
-            return false;
-        for (auto name : {"pitchMin", "pitchMax", "variation", "gain", "minCueInterval"})
-        {
-            const auto number = property(value, name);
-            if (!number || isOptional(follow(*number)) || category(*number) != Scalar::Number)
-                return false;
-        }
-        const auto cadence = property(value, "cadence");
-        if (!cadence || isOptional(follow(*cadence)))
-            return false;
-        std::function<bool(TypeId)> validCadence = [&](TypeId type) {
-            type = follow(type);
-            if (const auto alternatives = get<UnionType>(type))
-                return std::all_of(alternatives->options.begin(), alternatives->options.end(), validCadence);
-            if (const auto singleton = get<SingletonType>(type))
-                if (const auto word = get<StringSingleton>(singleton))
-                    return word->value == "character" || word->value == "word";
-            return false;
-        };
-        return validCadence(*cadence);
-    }
 
     void characters(AstExpr* node)
     {
@@ -436,7 +438,7 @@ class DocumentCheck
                     // before assert's ordinary nil elimination, so optional or
                     // wrongly typed profiles do not acquire a static guarantee.
                     const auto original = actual(assertion->args.data[0]);
-                    if (!original || !validSpeech(*original))
+                    if (!original || !validSpeechProfile(*original))
                         report(speech, "Dialogue character needs a required typed speech profile; use Dialogue.speechProfile");
                 }
     }

@@ -9,6 +9,17 @@ state shape from the initial table, so reads, replacements, updates,
 subscriptions, and keyed watchers receive completion and type checking without
 a generic annotation or package install.
 
+```mermaid
+flowchart LR
+    Input["Game action"] --> Update["game:update(...)"]
+    Update --> State["Store state"]
+    State --> Subscribers["Subscribers"]
+    State --> Watchers["Watchers of changed fields"]
+```
+
+The runtime owns the current table and notifies listeners after a change.
+Game code reads and changes the same explicit store.
+
 === "Luau source"
 
     ```tua
@@ -48,6 +59,10 @@ a generic annotation or package install.
     `store` is a constructor. Put an instance in a normal module and share it
     with `require`, or construct isolated stores for tests, previews, save
     slots, replay simulations, and separate game worlds.
+
+**Feature tour.** The tour creates and updates an observable game state. Open
+[`store.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/store.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
 
 ## Store API
 

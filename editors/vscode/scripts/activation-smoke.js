@@ -83,16 +83,12 @@ function assertConnectionRouting() {
     ]),
   );
 
-  assert.deepStrictEqual(
-    routes.map((route) => route.offset),
-    [0, 36, -36, 0, 0, 0],
-    "parallel and reciprocal transitions should occupy distinct stable lanes",
-  );
-  assert.deepStrictEqual(
-    routes.map((route) => route.loopIndex),
-    [0, 0, 0, 0, 1, 0],
-    "multiple self-transitions should expand into separate loops",
-  );
+  assert.notStrictEqual(routes[0].sourceOffset, routes[2].sourceOffset,
+    "parallel transitions should have separate source ports");
+  assert.notStrictEqual(routes[0].targetOffset, routes[2].targetOffset,
+    "parallel transitions should have separate destination ports");
+  assert.notStrictEqual(routes[3].sourceOffset, routes[4].sourceOffset,
+    "multiple self-transitions should have separate source ports");
   assert.deepStrictEqual(
     routes.map((route) => route.kind),
     ["forward", "backward", "forward", "loop", "loop", "longForward"],
@@ -109,6 +105,7 @@ function assertConnectionRouting() {
     edge("running", "paused", "pause"),
     edge("paused", "idle", "restart"),
     edge("paused", "paused", "wait"),
+    edge("paused", "paused", "tick"),
   ];
   const layout = stateLayout(machine, layoutEdges, GRAPH_LAYOUT);
   const state = (name) => layout.states.find((candidate) => candidate.name === name);
@@ -128,7 +125,7 @@ function assertConnectionRouting() {
   const box = (name) => {
     const candidate = state(name);
     return {
-      centerY: candidate.y + GRAPH_LAYOUT.nodeHeight / 2,
+      centerY: candidate.y + candidate.height / 2,
       left: candidate.x,
       right: candidate.x + GRAPH_LAYOUT.nodeWidth,
       top: candidate.y,
@@ -144,7 +141,7 @@ function assertConnectionRouting() {
     GRAPH_LAYOUT,
   );
   const lowestStateEdge = Math.max(
-    ...layout.states.map((candidate) => candidate.y + GRAPH_LAYOUT.nodeHeight),
+    ...layout.states.map((candidate) => candidate.y + candidate.height),
   );
   assert(
     backwardGeometry.points[2].y > lowestStateEdge &&
@@ -166,8 +163,8 @@ function assertConnectionRouting() {
     "self-transitions should loop beside their state instead of behind nearby nodes",
   );
   const secondLoopGeometry = connectionGeometry(
-    layoutEdges[4],
-    { ...layout.routes[4], loopIndex: 1 },
+    layoutEdges[5],
+    layout.routes[5],
     box("paused"),
     box("paused"),
     layout,
@@ -247,8 +244,8 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      11,
-      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, shader and Lua dependency overlays, workspace graphs, audio, and localization",
+      14,
+      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, Shader Graph, shader and Lua dependency overlays, workspace graphs, dialogue project and playtest, audio, and localization",
     );
 
     assert.strictEqual(
@@ -1563,8 +1560,8 @@ async function smokeDebugLspLogging(mockServer, workspace) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      11,
-      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
+      14,
+      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, Shader Graph, shader/Lua overlays, workspace graph, dialogue project and playtest, audio workbench, and localization listeners",
     );
 
     await extension.deactivate();
@@ -2177,6 +2174,7 @@ function createMockState(workspace, options = {}) {
     TaskScope: {
       Workspace: 2,
     },
+    ThemeColor: class ThemeColor { constructor(id) { this.id = id; } },
     ThemeIcon: class ThemeIcon {
       constructor(id) {
         this.id = id;
@@ -2368,6 +2366,7 @@ function createMockState(workspace, options = {}) {
       },
     },
     window: {
+      registerCustomEditorProvider() { return { dispose() {} }; },
       get activeTextEditor() {
         return activeTextEditor?.document ? activeTextEditor : undefined;
       },
@@ -2394,6 +2393,7 @@ function createMockState(workspace, options = {}) {
           warn() {},
         };
       },
+      registerWebviewViewProvider() { return { dispose() {} }; },
       createTreeView(id, viewOptions) {
         const visibilityListeners = [];
         const view = {

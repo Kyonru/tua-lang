@@ -6,6 +6,7 @@ const { isStaleDocumentResponse } = require("../shared/documents");
 const { displayUriPath, openLocationMessage } = require("../shared/locations");
 const { ensureExperimentalPreviewEnabled } = require("../shared/preview-gate");
 const { createVisiblePreviewRefresh } = require("../shared/visible-preview-refresh");
+const { previewGraphAssets, previewGraphRoot } = require("../shared/preview-graph/assets");
 const {
   stateMachinePreviewErrorHtml,
   stateMachinePreviewHtml,
@@ -18,6 +19,7 @@ const REFRESH_DELAY_MS = 180;
 
 function registerStateMachinePreviewFeature({
   configurationTarget,
+  extensionUri,
   getClient,
   inspector,
   isTuaDocument,
@@ -56,7 +58,7 @@ function registerStateMachinePreviewFeature({
         return undefined;
       }
 
-      panel.webview.html = stateMachinePreviewHtml(panel.webview, viewModel);
+      panel.webview.html = stateMachinePreviewHtml(panel.webview, viewModel, previewGraphAssets(panel.webview, extensionUri));
       if (reveal) {
         panel.reveal?.(vscode.ViewColumn.Beside, false);
       }
@@ -118,7 +120,7 @@ function registerStateMachinePreviewFeature({
           return render({ reveal: true });
         }
         return openLocationMessage(message);
-      });
+      }, extensionUri);
       panel.onDidDispose?.(() => {
         panel = undefined;
         document = undefined;
@@ -166,7 +168,7 @@ function registerStateMachinePreviewFeature({
   });
 }
 
-function createPanel(onMessage) {
+function createPanel(onMessage, extensionUri) {
   const panel = vscode.window.createWebviewPanel(
     "tuaStateMachinePreview",
     "Tua State Machine Preview",
@@ -174,6 +176,7 @@ function createPanel(onMessage) {
     {
       enableScripts: true,
       retainContextWhenHidden: true,
+      localResourceRoots: extensionUri ? [previewGraphRoot(extensionUri)] : [],
     },
   );
 

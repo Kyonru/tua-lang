@@ -1,0 +1,104 @@
+{
+  "Dialogue document": {
+    "prefix": "dialogue-start",
+    "body": [
+      "@dialogue 1",
+      "@text rich",
+      "@document ${1:scene}",
+      "@character ${2:Guide} \"${3:Guide}\"",
+      "",
+      "[${4:start}]",
+      "// @id ${1}.hello",
+      "${2}: ${0:Welcome.} (end)"
+    ],
+    "description": "Create a complete rich-text dialogue document with a local character."
+  },
+  "Terminal section": {
+    "prefix": "dialogue-section",
+    "body": [
+      "[${1:section}]",
+      "// @id ${2:scene.line}",
+      ": ${0:Dialogue text} (end)"
+    ],
+    "description": "Add a section that ends after an acknowledged line."
+  },
+  "Choice": {
+    "prefix": "dialogue-choice",
+    "body": [
+      "// @id ${1:scene.choice}",
+      "-> ${2:Continue} [target:${0:next}]"
+    ],
+    "description": "Attach a choice with its text identity and destination to the preceding utterance."
+  },
+  "Conditional choice": {
+    "prefix": "dialogue-conditional-choice",
+    "body": [
+      "// @id ${1:scene.choice}",
+      "-> ${2:Continue} [target:${3:next}]",
+      "@enabled ${4:context.ready}",
+      "// @id ${1}.reason",
+      "@reason ${5:Not ready yet.}",
+      "@fallback ${0:unavailable}"
+    ],
+    "description": "Attach a conditional choice, disabled reason and fallback. Requires a typed context."
+  },
+  "Conditional branch": {
+    "prefix": "dialogue-branch",
+    "body": [
+      "[${1:decision}]",
+      "@branch ${2:context.ready} [target:${3:yes}] [else:${0:no}]"
+    ],
+    "description": "Create a branch-only section. Requires a typed context."
+  },
+  "Wait section": {
+    "prefix": "dialogue-wait",
+    "body": [
+      "[${1:waiting}]",
+      "@wait ${2:0.5} [target:${0:next}]"
+    ],
+    "description": "Create a timed transition section."
+  },
+  "Host action": {
+    "prefix": "dialogue-action",
+    "body": [
+      "[${1:action}]",
+      "@action ${2:purchase} [id:${3:scene.purchase}] [success:${4:done}] [failure:${5:failed}] {${0}}"
+    ],
+    "description": "Create an action-only section. Requires document identity and a typed action registry."
+  },
+  "Typed event": {
+    "prefix": "dialogue-event",
+    "body": [
+      "@emit ${1|shown,revealed|} ${2:0} ${3:reward} [id:${4:scene.reward}] {${0}}"
+    ],
+    "description": "Attach a typed notification. Requires document identity and a typed event registry."
+  },
+  "Local character": {
+    "prefix": "dialogue-character",
+    "body": [
+      "@character ${1:Guide} \"${0:Harbor guide}\""
+    ],
+    "description": "Declare a local speaker in the script header."
+  },
+  "Shared cast": {
+    "prefix": "dialogue-cast",
+    "body": [
+      "@characters ${1:Cast} \"${0:characters}\""
+    ],
+    "description": "Import a shared typed character module in the script header."
+  },
+  "Context binding": {
+    "prefix": "dialogue-bind",
+    "body": [
+      "@bind ${1:name} ${0:context.player.name}"
+    ],
+    "description": "Declare a named placeholder from a typed context or locals field."
+  },
+  "Voice cue": {
+    "prefix": "dialogue-voice",
+    "body": [
+      "@voice {\"cue\":\"${1:guide.hello}\",\"sourceLocale\":\"${2:en}\",\"fallback\":\"${3|silent,source|}\"}"
+    ],
+    "description": "Attach a recorded voice cue and locale fallback to the preceding utterance."
+  }
+}

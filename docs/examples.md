@@ -18,10 +18,12 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | --- | --- |
 | `love-minimal` | The smallest LOVE build/run example. |
 | `features` | Focused Luau and Tua tooling samples. |
+| `screens` | [Title, gameplay, pause and game-over screens](screens.md) in one file each, with typed navigation and visit cleanup. |
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |
 | `authored-level` | [Painted placements, PGM heights and LDtk paths](level-authoring.md) in a headless harbor example. |
+| `logging` | [Try game logs, runtime failures, rotating files and the on-screen overlay](debugging/logs.md#try-a-runtime-failure). |
 | `audio-system` | Audio buses, cues, music scenes, and analysis metadata. |
 | `dialogue/durable` | Typed local-action reconciliation with Save receipts and crash-window recovery tests. |
 | `dialogue/showcase` | [Seven interchangeable LÖVE presentations](dialogue/showcase.md), localized story, rich text, voice, bounded channels and presentation controls. |
@@ -55,15 +57,18 @@ Both run in repository CI.
 The [feature file index](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md)
 lists the language, game-helper, and Lua interop examples.
 
+Try the [Shader Graph guide](shader-graph/index.md) to edit a runnable wave effect,
+or browse the node reference for additional shader demos.
+
 For structural update contracts, start with `src/protocols.tua`: it
 demonstrates function-valued records and generic helpers, with assertions
 that run without LÖVE. `src/polymorphism.tua` demonstrates imported shared
-methods and typed adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
+methods and typed adapters; see the [migration guide](lua-interop/migration.md#migrate-singleton-tables-and-mixins).
 
 `src/timer_services.tua` binds an existing handle-based timer to a typed service
 with cancellation closures. `examples/type-libraries/hump/timer.lua` is a
 copyable declaration subset, not an executable example or bundled HUMP runtime.
-See [timer migration](lua-interop.md#keep-existing-timers-and-engine-services)
+See [timer migration](lua-interop/migration.md#keep-existing-timers-and-engine-services)
 for installation, supported methods and update ownership.
 
 ## `examples/linter`

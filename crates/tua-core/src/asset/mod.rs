@@ -2,9 +2,7 @@ mod inline_shaders;
 pub(crate) mod shader_includes;
 mod shader_uniforms;
 pub(crate) use inline_shaders::{inline_shader_call, map_position, InlineShader};
-#[cfg(test)]
-use shader_uniforms::shader_uniforms;
-pub(crate) use shader_uniforms::{ShaderSource, ShaderUniform};
+pub(crate) use shader_uniforms::{shader_uniforms, ShaderSource, ShaderUniform};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

@@ -26,20 +26,20 @@ function registerWorkspaceSidebar({ getClient }) {
     provider.noteFileEvent();
     scheduleRefresh();
   };
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,toml}");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,tdialogue,toml}");
   return vscode.Disposable.from(provider, view, watcher,
     { dispose: () => clearTimeout(refreshTimer) },
     watcher.onDidCreate(scheduleFileRefresh),
     watcher.onDidChange(scheduleFileRefresh),
     watcher.onDidDelete(scheduleFileRefresh),
     vscode.workspace.onDidChangeTextDocument(event => {
-      if (/\.(tua|luau|lua|toml)$/i.test(event.document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|tdialogue|toml)$/i.test(event.document.uri.path)) scheduleRefresh();
     }),
     vscode.workspace.onDidOpenTextDocument(document => {
-      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|tdialogue|toml)$/i.test(document.uri.path)) scheduleRefresh();
     }),
     vscode.workspace.onDidCloseTextDocument(document => {
-      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|tdialogue|toml)$/i.test(document.uri.path)) scheduleRefresh();
     }),
     vscode.commands.registerCommand("tua.workspace.open", () => vscode.commands.executeCommand("workbench.view.extension.tua")),
     vscode.commands.registerCommand("tua.workspace.refresh", refresh),
@@ -50,7 +50,7 @@ function registerWorkspaceSidebar({ getClient }) {
         return vscode.commands.executeCommand(command);
       })),
     vscode.workspace.onDidSaveTextDocument(document => {
-      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) refresh();
+      if (/\.(tua|luau|lua|tdialogue|toml)$/i.test(document.uri.path)) refresh();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(refresh),
   );
@@ -119,6 +119,7 @@ class WorkspaceTree {
       ...SECTIONS.map(([kind, label, icon, request, graphCommand]) => ({ id: kind, kind, label, icon, request, graphCommand })),
       { id: "pools", label: "Object pools", icon: "database", command: COMMANDS.showObjectPoolExplorer },
       { id: "audio", label: "Audio", icon: "unmute", command: COMMANDS.showAudioExplorer },
+      { id: "dialogue", label: "Dialogue", icon: "comment-discussion", command: COMMANDS.showDialogueProject },
       { id: "localization", label: "Localization", icon: "globe", command: COMMANDS.showLocalizationExplorer },
       { id: "setup", label: "Editor setup", icon: "settings-gear", command: COMMANDS.openSetup },
     ];
@@ -128,7 +129,7 @@ class WorkspaceTree {
       if (node.kind === "directory") {
         const entries = await vscode.workspace.fs.readDirectory(vscode.Uri.parse(node.uri));
         return entries.filter(([name, type]) => !(type & vscode.FileType.SymbolicLink) && !name.startsWith(".") &&
-          !["node_modules", "build", "dist", "target"].includes(name) && (type === vscode.FileType.Directory || /\.(tua|luau|lua|toml)$/i.test(name)))
+          !["node_modules", "build", "dist", "target"].includes(name) && (type === vscode.FileType.Directory || /\.(tua|luau|lua|tdialogue|toml)$/i.test(name)))
           .sort((a, b) => (b[1] === vscode.FileType.Directory) - (a[1] === vscode.FileType.Directory) || a[0].localeCompare(b[0], undefined, { numeric: true }))
           .map(([name, type]) => {
             const uri = vscode.Uri.joinPath(vscode.Uri.parse(node.uri), name).toString();

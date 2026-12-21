@@ -1,3 +1,7 @@
+---
+icon: lucide/messages-square
+---
+
 # Tua dialogue: implementation plan
 
 Status: M0–M10 complete. See the [M10 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M10.md)
@@ -8,6 +12,465 @@ versions do not identify the current development compiler or an assigned release
 The [dialogue guide](../dialogue/index.md) documents current behavior. Historical
 implementation and verification checkpoints are preserved at the end of this
 file; their old “pending” and branch-status statements are not the current backlog.
+
+## Dialogue authoring expansion
+
+Status as of 2026-12-19: the redesigned Reader and branching React Flow map and
+A1 text authoring, A2 setup and configuration, A3 visual authoring and A4 project
+integration, A5 stateful playtesting, and A6 localization and production exports
+are implemented and qualified.
+The following six workstreams are the agreed scope, informed by
+the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
+only checked items are implemented and qualified. The current feature contract
+remains in the [dialogue editor guide](../dialogue/editor.md).
+
+### A1 — Text authoring
+
+- [x] **Syntax highlighting.** Improve the existing TextMate grammar for light,
+  dark and high-contrast themes. Distinguish prose, speakers, section names,
+  text identities, choices, placeholders, directives, conditions, route tags,
+  JSON and rich-text markup. Preserve literal and escaped prose.
+- [x] **Autocomplete and snippets.** Add context-aware directive and argument
+  completion and reusable conversation, branch, action, event and character
+  templates. Preserve existing imported-type completion, incomplete-source
+  recovery and whole-token replacement.
+- [x] **Hover information.** Provide directive and argument help, examples,
+  resolved character details and destination excerpts alongside typed hovers.
+- [x] **Error checking and quick fixes.** Improve diagnostic explanations and
+  offer validated source edits for common errors such as missing text IDs and
+  mistyped targets. Check uniqueness and conflicts against unsaved project facts.
+
+Acceptance: representative scripts remain readable across existing light/dark
+themes. Complete and incomplete forms have grammar fixtures, protocol and native
+editor coverage. Code actions preserve prose, identities, and unrelated edits.
+
+**A1 verification (2026-12-19):** 767 core library tests passed (8 ignored),
+652 LSP tests passed, 481 extension tests passed, the optimized examples/features
+LSP smoke passed, and the native VS Code Dialogue formatting, authoring and
+preview suite passed using the freshly built compiler. Native source captures
+were reviewed in dark, light and high-contrast themes. The quick-fix tests include
+unsaved project ID conflicts, CRLF preservation and target-only replacement.
+Documentation and JSON/whitespace checks passed.
+
+### A2 — Setup and configuration
+
+- [x] **Dialogue Setup and visual configuration editor.** Discover the owning
+  `tua.toml`, configure dialogue sources, shared modules, localization, preview
+  defaults, export destinations and recommended extensions. Show inherited
+  settings and validate edits using the existing configuration schema.
+- [x] **Spell checking integration.** Recommend the optional VS Code Code Spell
+  Checker extension (`streetsidesoftware.code-spell-checker`) and let authors
+  choose supported language dictionary extensions. Enable `tdialogue` using
+  compatible CSpell settings, scope checking to authored prose and translations,
+  and support project vocabulary without overwriting existing dictionaries.
+  Reuse the extension's
+  [published language dictionary list](https://marketplace.visualstudio.com/items?itemName=streetsidesoftware.code-spell-checker)
+  and [file-type and language configuration](https://cspell.org/configuration/language-settings/).
+  Keep selected locales scoped to dialogue and translation files. Respect the
+  precedence of existing CSpell configuration files and editor settings, and
+  let the author install any additional dictionary from the extension catalog.
+
+Acceptance: setup works in a fresh and adopted project, preserves existing
+configurations, and lets authors select and remove language support. Test
+workspace-scoped settings, dictionary coexistence and missing extensions.
+
+Qualification: configuration round trips and starter generation run against the
+shared TOML and dialogue parsers. The native VS Code `dialogue-setup` suite exercises
+configuration preview and apply, fresh projects, locale catalog settings, CSpell
+imports, locale removal, and vocabulary preservation. With the optional Code
+Spell Checker and Spanish dictionary installed in the isolated host, it also
+checks real spelling diagnostics for dialogue and translated prose.
+
+### A3 — Visual authoring
+
+- [x] **Graph editing and organization.** Extend the existing React Flow map
+  with draggable sections, persistent positions, named groups, custom colors,
+  reset/automatic layout and source-backed creation, editing and removal of
+  sections and connections. Use previewed, validated source edits and undo/redo,
+  preserve comments and stable IDs, and reconcile text and graph changes.
+- [x] **Character colors.** Support author-defined colors in shared character
+  modules, with a color picker and consistent accents across source highlighting,
+  graph cards and previews. Preserve theme contrast and automatic fallbacks.
+
+Acceptance: layout changes persist across refresh/reopen with no semantic
+change; source and graph edits share one undoable document history. Conflicts,
+invalid source, disconnected sections, cycles and large maps remain inspectable.
+
+**A3 verification (2026-12-19):** Core and LSP tests cover graph proposals,
+project-wide text identities, source versions, character color metadata and
+owned character literal edits. The native VSCodium graph authoring suite
+exercises pointer dragging, layout persistence across reopening, groups, card
+colors, source proposals, undo/redo, character color editing and the actual
+source decoration. The showcase passes formatting and type checking.
+
+### A4 — Project integration
+
+- [x] **Project-wide dialogue graph.** Offer expandable file groups, section
+  search, source navigation, shared cast discovery and typed cross-file
+  transitions. Define document and entry identity, target syntax, import/emit
+  behavior, type compatibility, reachability, cross-file rename/references,
+  runtime transitions and checkpoint compatibility before expanding the dialect.
+- [x] **Typed contract tooling.** Improve discovery, creation commands and
+  reusable templates for the existing character, context, action and event
+  modules, using ordinary Tua declarations and shared type analysis.
+
+Acceptance: multiple independently authored files work across CLI, LSP, graph
+and emitted Lua, including dirty-buffer changes, duplicate local labels,
+missing/ambiguous documents, cycles and compatible saved conversations.
+
+**A4 verification (2026-12-19):** The linked dialogue example compiles and
+runs under stock Lua and LÖVE LuaJIT. It checks duplicate local labels, a cycle,
+shared typed facts/locals/actions/events, foreign event/action identity, and
+checkpoint restoration in another document. Core and protocol tests cover
+missing or ambiguous documents, private and incompatible entries, UTF-16
+qualified rename, and incomplete/unsaved target changes. The installed VSCodium
+VSIX exercises expandable groups, search, cast discovery, source navigation,
+dirty-buffer refresh and closed-file creation/deletion. Contract creation uses
+the shared source templates and refuses to replace an existing file.
+
+### A5 — Stateful playtesting
+
+- [x] **Interactive dialogue playtest.** Add a stateful session using the real
+  dialogue runtime semantics, configurable starting context, mock host action
+  outcomes, locale and voice-cue inspection, transcript/history and restart.
+  Keep the existing static walkthrough available. Use isolated, explicitly
+  simulated effects; authoring analysis must not execute game code.
+
+Acceptance: playtest behavior agrees with deterministic emitted-runtime fixtures
+for choices, conditions, locals, waits, actions, failure paths and localization.
+Preview sessions are independent, bounded, cancelable and clearly identify mock
+results and unimplemented host effects.
+
+Qualification: the compiler-owned isolated VM replays bounded session commands
+using the bundled player. Core tests cover cancellation and looping branches;
+protocol tests cover typed contexts, choices, waits, localized text, mock action
+settlement, linked entries and source locations. The harbor fixture passes in
+emitted Lua and LÖVE LuaJIT. The installed VSCodium VSIX exercises the same
+workflow, transcript, source invalidation and restart. Computed source metadata
+and actual host effects remain outside the isolated simulation.
+
+### A6 — Localization and production exports
+
+- [x] **Localization workspace.** Extend the existing Localization Explorer with
+  editable translations, missing/changed-text filters, progress, locale previews,
+  voice-asset associations and source links. Reuse the catalog engine and
+  preserve dynamic entries and translator edits.
+- [x] **Exports.** Add CSV and XLSX recording sheets, localization interchange
+  files, Mermaid and Graphviz DOT graphs, and SVG/PNG graph images. Reuse parsed
+  source identities and authored graph facts, offer project/file/locale scope,
+  and preserve source text, IDs and relevant voice metadata.
+
+Acceptance: recording and interchange files preserve stable identities and
+Unicode; export ordering is reproducible, spreadsheets safely encode authored
+text, and graph exports represent the same routes as the editor. Import or edit
+operations validate conflicts and preserve unrelated catalog entries.
+
+Qualification: the shared catalog engine proposes literal edits against captured
+source, exact values and placeholder contracts; tests exercise missing namespaces,
+plural edits, dynamic neighbors and stale conflicts. Production facts come from the
+same project route resolver and retain text IDs, source locations, locale values and
+voice cues. Recording and interchange formats have deterministic, formula-safe tests;
+the native editor verifies PNG rendering, translation creation, voice association
+removal and reviewed-source changes. The installed VSCodium VSIX exercises the
+localization workflow with real catalog buffers.
+
+Post-audit hardening (2026-12-19) preserves edits made during a save, rejects
+computed-key ambiguity, renames review and voice metadata atomically with text
+IDs, and aligns interchange size limits. Playtest session identity follows
+captured content and typed contracts, including authored text in projects
+without localization. Project spelling imports use portable paths. The default
+native test runner qualifies the authoring, setup, graph editing, linked project,
+Reader, formatting, playtest and localization workflows in isolated profiles.
+
+Each workstream updates its focused editor or feature guide and runnable examples
+where behavior changes. Follow the existing shared verification gate below and
+capture native editor evidence for visible workflows.
+
+## Visual authoring expansion (A7–A12)
+
+Status: A7 in progress; A8–A11 implemented; A12 planned. A1–A6 provide the foundation, including the section map,
+source-edit proposals, shared project contracts, playtest and localization.
+Flow is now the default opening view for a new preview. The project setting
+and restored Read preference still apply.
+
+### Design references
+
+- [Yarn Spinner Editor](https://yarnspinner.dev/editor) uses readable section
+  cards and a graph that follows the script. Retain Tua's section-level map
+  and its source navigation for the same convenient overview.
+- [articy:draft Flow](https://www.articy.com/en/adx_basics_flow2/) and
+  [dialogue editing](https://www.articy.com/help/ad3/Documents_EditingDialog.html)
+  make speaker selection and dialogue writing direct interactions. Use shared
+  character portraits, names and colors in Tua's searchable selectors, with
+  optional properties disclosed as needed.
+- [Dialogic 2](https://docs.dialogic.pro/introduction.html) presents ordered
+  events as editable blocks and supports editing the same timeline as text.
+  Apply the ordered editing pattern inside a Tua section, using the existing
+  dialect's attachment and flow rules.
+
+### Proposed workspace
+
+Use a single Flow workspace with an optional resizable section editor beside
+the canvas. On narrow panes, open the editor below or in place of the map
+with a clear return control.
+
+| Area | Interaction |
+| --- | --- |
+| Top bar | New dialogue, add section, search, fit, Read, Source, Playtest and export |
+| Flow canvas | Select a section, create a connected section from an output, connect or retarget routes, arrange and group cards |
+| Section editor | Write in ordered utterance and narration rows; add choices, reorder compatible content, set speaker and expand per-line properties |
+| Properties | Edit selected choices, conditions, waits, actions, events, media and dialogue settings with context-aware fields |
+| Project resources | Search existing casts, expressions, voice cues, configured assets, typed context fields, actions, events and compatible entries |
+
+Keep section cards compact. The selected section exposes full text, choices,
+and a terminal or outgoing-flow control. Use labelled route ports and
+different shapes or icons for wait, branch and action sections. Preserve the
+existing character color system and theme-aware contrast. Support keyboard
+creation, focus, navigation and reordering alongside pointer gestures.
+Common writing actions should require only a few interactions, with source
+diffs available and multi-file or destructive operations explicitly reviewed.
+
+### A7 — Visual writing and dialogue creation
+
+The unified workspace places the graph alongside a resizable section panel
+with Read, Write and flow-edit controls. The panel can expand or collapse.
+Native verification covers pointer and keyboard resizing, layout persistence,
+line editing from the screenplay, narrow panes, graph editing, source navigation
+and the project opening-layout preference.
+
+Initial implementation: the Flow **Write** tab edits authored lines and speakers,
+inserts lines, moves and removes non-final lines, retains drafts, and exposes
+section operations. New dialogue creation reuses saved Dialogue Setup settings.
+Section and line duplication use fresh text and event/action identities,
+preserve authored metadata, and retain the original section's flow when
+duplicating a line. **End here…** converts a choice-ending section to a
+terminal section with reviewed source edits. The rich-text toolbar in Write
+uses the same compiler formatting logic as the text editor. It formats
+existing-line and new-line drafts, preserves placeholders and escapes,
+and supports independently toggling nested styles. A native Flow creation
+replay confirms the saved starter folder, shared cast and rich-text defaults,
+and opens the newly created conversation map.
+Manual connector routing is available in Flow, with draggable segments,
+independent bend adjustment, keyboard controls and per-connection reset.
+
+Verification of the initial implementation: 810 core library tests passed
+(9 ignored), 662 LSP library tests passed, and 472 extension unit tests
+passed. The native VS Code webview suite exercises the writing panel and
+proposal review. The native VSCodium real-server graph suite adds a spoken
+line using an imported character, changes the text, and undoes both source
+edits. Dialogue-specific protocol tests also cover unused character discovery,
+invalid imported speakers and migrated graph layout identities.
+
+Duplication and ending edits were verified with 825 core library tests
+(9 ignored), 663 LSP library tests, 31 dialogue extension unit tests, and
+the native VSCodium graph suite. The native test applies section duplication,
+line duplication and the ending edit, then undoes all three to recover the
+original source. Core regressions cover CRLF, Unicode, rich markup, event and
+action identities, condition metadata and self-routes.
+
+Rich-text draft formatting passed 829 core library tests (9 ignored),
+664 LSP library tests, 31 dialogue extension unit tests, and native webview
+and real-server graph suites. The regressions cover partial placeholders,
+UTF-16 selections, nested style toggles, stale formatting responses,
+inserting formatted drafts, source review and undo.
+
+- [x] From Flow, create a dialogue using the existing Dialogue Setup starter
+  and project defaults, choose its name and destination, and open its map.
+- [ ] Create, rename, select, duplicate and remove sections with direct canvas
+  controls. Offer a complete valid starting section on creation and a clear
+  resolution path for references when removing content.
+- [x] Replace the source-operation dropdown as the primary writing interaction
+  with the section editor. Insert, edit, duplicate, reorder and remove spoken
+  lines and narration. Pick local speakers or already imported shared
+  characters, edit text and set an ending. Retain each line's text identity
+  and attached metadata when moving or editing it. Duplicates receive new
+  identities where required, including attached event and choice IDs.
+- [x] Support rich-text formatting and authored placeholders without losing
+  existing markup or escapes. Keep raw source navigation available.
+
+Acceptance: create and write a short multi-character conversation from an
+empty project without typing directives. The same file remains editable in
+the text editor, and source and visual operations share undo/redo.
+
+### A8 — Choices and flow construction
+
+Destination badges support dragging an existing route to another section
+card, with a temporary wire, target highlighting and a validated source
+proposal. Clicking the badge opens the existing connection editor, including
+the destination picker. Reconnection retains the authored choice identity and
+metadata and resets the changed route's manual layout.
+
+The Write panel supports inline choice editing, duplicate and reorder
+operations with condition metadata intact, and atomic creation of a new
+connected terminal section. Choice formatting shares the rich-text toolbar.
+Native VSCodium replay covers all of these operations, including reverting
+the five source transactions to the original conversation. Core regressions
+cover CRLF, stable choice and disabled-reason identities, conditions,
+fallback ownership, and a combined insertion at the end of a file.
+
+- [x] Add, edit, duplicate, reorder and remove choice rows under their owning
+  utterances. Select existing destinations or create a connected section
+  atomically. Draw, reconnect and remove graph edges using validated edits.
+- [x] Create and edit terminal, wait, conditional branch and host-action
+  sections, including both action outcomes and a branch's true/false routes.
+  Use only combinations supported by the
+  [flow dialect](../dialogue/syntax/flow.md). Write has a section composer and
+  editable control forms. Proposals use the actual typed checker in an isolated
+  analysis host and retain action identities and source comments.
+- [x] Edit choice visibility, availability, disabled explanations and
+  fallback routes. Build typed field comparisons, combine expressions and edit
+  the authored expression directly. Validate the proposed source against the
+  context, and keep disabled explanation identities stable for localization.
+- [x] Connect compatible entries across files, declare external entries, and
+  surface disconnected sections, missing targets and ambiguous references.
+  Write can create document identities and public entries, qualified card
+  routes open the destination in Flow, and linked renames reuse LSP Rename.
+  Compiler flow diagnostics identify repairable destinations and invalid source.
+
+Acceptance: visually construct a conversation with choices, a loop, a wait,
+a conditional path, an action with both outcomes and a cross-file transition.
+The shared parser, checker and emitted player agree with the authored map.
+Invalid or incomplete drafts display their issues and remain editable.
+
+### A9 — Shared characters, media and settings
+
+- [x] Assign fonts in Flow by project, dialogue, shared or local character, and
+  named rich-text style. Resolve font metadata for the game runtime and preview
+  the actual project font in Flow, Read and Playtest. Support code-assigned
+  document, node and player fonts. The showcase caches LÖVE font objects.
+- [x] Discover compatible character exports across the owning project's
+  indexed modules, including unsaved changes, and reuse existing cast aliases.
+  Browse bounded pages of checked casts, import existing modules, declare local
+  speakers and create shared character modules using the existing contract
+  template. Import proposals recheck the resolved character registry.
+- [x] Select expressions and inspect resolved portraits, display names,
+  chatter profiles and character colors. The collapsible line inspector uses
+  checked cast facts and supports new and existing lines. Speaker changes
+  retain dependent values and surface incompatible expression or speech
+  selections before applying a compiler-validated source proposal.
+- [x] Select authored voice cue IDs, source locale, fallback policy and mix
+  settings. The recording inspector discovers authored and checked audio
+  cues on demand, accepts host-defined identifiers, shows and reuses locale
+  recording associations from Localization Explorer, and loads bounded local
+  audio for explicit audition. Cue and locale metadata remain source-owned.
+- [x] Edit document identity, external entries, rich mode, shared module
+  imports, typed bindings and other supported header settings. Expose project
+  defaults through Dialogue Setup and distinguish inherited values from
+  document overrides. The document inspector displays starter defaults
+  independently of explicit script declarations and checks dependent contracts
+  before applying changes. Existing font controls display inherited fonts.
+- [x] Set utterance timing, speech mode, voice and expression from the
+  selected line. Reuse existing character and audio definitions;
+  see [characters and audio](../dialogue/characters-and-audio.md).
+
+The native authoring replay edits two conversations using a shared cast and
+voice cue, auditions recordings, reuses a locale-specific recording across
+documents and checks custom chatter and timing edits. It also validates
+document mode, typed module errors and binding changes. The core regression
+checks cover metadata preservation and CRLF source, and the LSP tests check
+typed header proposals against project contracts.
+
+Acceptance: author two conversations using an existing cast and audio cues,
+including locale-specific voice associations. Static metadata and actual
+runtime playback responsibilities follow the existing host contracts.
+Game-specific background music, sound effects and scene changes use declared
+typed events or actions where available.
+
+### A10 — Advanced steps, typed actions and events
+
+- [x] Provide a searchable step menu with dialogue, narration, choice, wait,
+  branch, action, and line-attached event controls. Explain which items can be
+  inserted at the selected location and how they connect to the next step.
+- [x] Select existing typed action/event definitions and edit supported payload
+  values using their types, including nested JSON where representable.
+  Provide validated JSON editing for advanced payloads.
+- [x] Edit notification timing, anchors, stable event/action IDs, conditions,
+  context/locals paths and binding defaults. Preserve timing and attachment
+  semantics during reorder, duplicate, and delete.
+- [x] Expose the currently supported rich-text presentation controls and
+  advanced metadata with progressive disclosure. Open unsupported or dynamic
+  properties at the relevant source location.
+
+Acceptance: author the supported constructs used by the showcase without
+hand-writing syntax, including asynchronous action routes and timed events.
+Host behavior remains simulated in Playtest using its existing bounded player.
+
+Qualification: the native control authoring replay creates wait and branch
+sections, typed asynchronous action routes, spoken endings with inserted text
+bindings, and legacy and typed timed notifications. It exercises nested payload
+fields, advanced JSON validation, definition navigation, explicit identity changes,
+event ordering, duplication, removal and undo. The shared compiler validates
+payloads and attachment semantics, and native narrow-inspector checks cover the
+step menu and typed forms. The existing presentation and binding-default editors
+remain available in Write and Document settings.
+
+### A11 — Authoring workflow and production integration
+
+- [x] Reuse project search, layout, groups and colors; add keyboard shortcuts,
+  accessible context menus, multi-selection and copy/paste of compatible
+  section or line content. Remap internal copied routes and validate references.
+- [x] Preview the authored or localized dialogue, start Playtest at the
+  selected compatible entry, and surface current diagnostics and source
+  navigation in the editor. Preserve draft text through refresh and conflicts.
+- [x] Connect changed text to localization review, voice association and
+  recording export through existing text identities and catalog workflows.
+  Keep translations, review and recording metadata when text is edited;
+  use explicit refactoring for identity changes.
+
+Acceptance: complete a writing, branching, playtest and localization workflow
+in one project, with no lost drafts, stale source navigation or orphaned
+metadata created by visual edits.
+
+Qualification: the native dialogue workflow replay uses the harbor playtest
+project to select, drag and color a branching section group, preserve mixed card
+colors when assigning a group, copy it with remapped
+routes and fresh IDs, paste line content in the same and another compatible
+script, preserve a draft across file changes, and start localized Playtest at
+the chosen section. It edits translated text, checks the retained review
+baseline and voice association, blocks removal of a protected translation
+identity, opens the matching localization review, and exports a recording sheet. The
+workflow also checks clipboard feedback, keyboard line selection, primary card
+selection and light and high-contrast themes.
+The shared clipboard proposal regression covers fresh identities, CRLF,
+internal route remapping and incompatible external destinations.
+
+### A12 — Qualification
+
+- [ ] Cover every supported visual operation in a shared core and protocol
+  regression matrix, including source ranges, project references, stable IDs,
+  comments, rich text, Unicode, CRLF and malformed or conflicting drafts.
+- [ ] Verify source-to-visual-to-source round trips, undo/redo, external edits
+  during pending proposals, dirty multi-file buffers, and asset/config changes.
+  Compare compiled behavior with the equivalent hand-authored scripts.
+- [ ] Exercise the complete workflow in an installed VSIX using the dialogue
+  showcase and a realistic large project. Measure editor-visible update and
+  typing latency independently of LSP request time.
+- [ ] Automate native editor screenshots for create, write, connect, resource
+  selection, advanced properties and playtest in light/dark themes,
+  narrow panes and high-contrast modes. Update the editor guide and runnable
+  examples with current capabilities and review the rendered documentation.
+
+### Implementation contract
+
+The existing `.tdialogue` source and ordinary Tua modules remain the
+authoritative game data. Extend the shared parser spans, typed queries and
+`GraphEdit` proposals in `tua-core` and the existing versioned LSP adapter.
+Use the current React Flow canvas and shared source-edit application path.
+The resolved authoring model should include stable identities, supported edit
+capabilities, source ranges and typed resource candidates. Keep layout in its
+existing workspace storage. Text edits apply through ordinary undoable editor
+transactions, with per-document versions and conflict checks for multi-file
+changes. Preserve unrelated source and metadata; revalidate against the current
+project before applying. Structural operations that temporarily need multiple
+changes should propose one valid transaction. Retain a local draft when a
+proposal cannot yet validate.
+
+Build on the current reader, localization and playtest services. Any new
+runtime syntax or semantic extension requires a separate dialect design and
+runtime qualification. Asset discovery and audition must honor project
+ownership, configured mappings, and the existing rule against executing
+game code during authoring. Start with A7's end-to-end writing workflow and
+deliver each subsequent phase with its own acceptance checks.
 
 ## Outcome
 

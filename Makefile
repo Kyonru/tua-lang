@@ -139,7 +139,7 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: dialogue-contract-drift-check
 dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
@@ -161,12 +161,13 @@ feature-examples-check: ## Check Features guide-to-example mappings and tour imp
 	node scripts/check-feature-examples.js
 
 .PHONY: docs
-docs: ## Serve the Zensical documentation site locally.
+docs: ## Serve local documentation with draft plans in navigation.
 	bash scripts/docs.sh serve
 
 .PHONY: docs-build
-docs-build: ## Build the Zensical documentation site.
+docs-build: ## Build and check the Zensical documentation site.
 	bash scripts/docs.sh build
+	python3 scripts/check-doc-navigation.py
 
 .PHONY: logo
 logo: ## Sync logo assets and render 256px PNGs for docs and the VS Code extension.
@@ -550,6 +551,21 @@ json-check: ## Validate tracked strict JSON metadata (excluding upstream editor 
 	node --test scripts/check-json.test.js
 	node scripts/check-json.js
 
+.PHONY: logging-docs-capture logging-docs-capture-check
+logging-docs-capture: ## Regenerate real logging console and overlay screenshots.
+	python3 scripts/capture-logging-docs.py
+
+logging-docs-capture-check: ## Verify logging screenshot dimensions and content hashes.
+	python3 scripts/capture-logging-docs.py --check
+
+.PHONY: shader-docs-capture shader-docs-capture-check
+shader-docs-capture: ## Regenerate real Shader Graph screenshots and shader effect PNGs (requires VS Code and LÖVE).
+	$(NPM) --prefix $(VSCODE_DIR) run build
+	node $(VSCODE_DIR)/scripts/shader-docs-capture.js
+
+shader-docs-capture-check: ## Verify Shader Graph documentation PNG sizes and capture hashes.
+	node $(VSCODE_DIR)/scripts/shader-docs-capture.js --check
+
 .PHONY: extension-screenshots extension-screenshots-check
 extension-screenshots: ## Capture README feature screenshots in a local graphical editor (requires staged server).
 	$(NPM) --prefix $(VSCODE_DIR) run screenshots:readme
@@ -586,6 +602,34 @@ extension-smoke: extension-install extension-open-example ## Install the extensi
 
 .PHONY: extension-smoke-features
 extension-smoke-features: extension-install extension-open-features ## Install the extension and open examples/features.
+
+.PHONY: shader-stages-test shader-stages-host-test shader-stages-playground
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
+shader-stages-test: luau-native
+shader-stages-test: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
+endif
+shader-stages-test: ## Run the fast Shader Graph stage wire checks: core edits, LSP contract and webview usability.
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-core --lib shader_graph::varyings
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) test -p tua-lsp --lib shader_graph_stage_wire
+	node --test $(VSCODE_DIR)/test/unit/shader-stages.test.js $(VSCODE_DIR)/test/unit/shader-stage-usability.test.js \
+		$(VSCODE_DIR)/test/unit/shader-stages-playground.test.js $(VSCODE_DIR)/test/unit/shader-toast.test.js
+
+shader-stages-host-test: extension-deps extension-server ## Walk through stage wires in real VS Code; LÖVE comparisons run when LOVE is installed.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	TUA_LOVE_BIN="$$(command -v $(LOVE) || true)" TUA_REAL_SERVER_SUITE=shader-stages node $(VSCODE_DIR)/test/real-server/run.js
+
+shader-stages-playground: extension-deps extension-server ## Open a stage wire playground (internal/) in a VS Code development window.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	CODE="$(CODE)" node $(VSCODE_DIR)/scripts/shader-stages-playground.js --open
+
+.PHONY: shader-preview-host-test shader-preview-playground
+shader-preview-host-test: extension-deps extension-server ## Check Shader Graph previews in real VS Code; the LÖVE comparison runs when LOVE is installed.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	TUA_LOVE_BIN="$$(command -v $(LOVE) || true)" TUA_REAL_SERVER_SUITE=shader-preview node $(VSCODE_DIR)/test/real-server/run.js
+
+shader-preview-playground: extension-deps extension-server ## Open a Shader Graph preview playground (internal/) in a VS Code development window.
+	$(NPM) --prefix $(VSCODE_DIR) run build:dev
+	CODE="$(CODE)" node $(VSCODE_DIR)/scripts/shader-preview-playground.js --open
 
 .PHONY: native-replay-tool-test
 native-replay-tool-test: ## Check the opt-in native replay tool without a graphics host.

@@ -30,11 +30,12 @@ end
 function History.capture(player, node, choice)
   return {
     kind = choice and "choice" or "line",
-    documentId = player.document.documentId,
+    documentId = player.document.nodes[player.current].documentId or player.document.documentId,
     nodeId = player.current,
     textId = choice and choice.id or node.textId,
     choiceId = choice and choice.id or nil,
     text = choice and choice.text or node.text,
+    font = choice and choice.font or node.font,
     speaker = node.speaker,
     speakerKey = node.speakerKey,
     locale = player.locale,

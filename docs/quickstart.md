@@ -88,6 +88,10 @@ inspection, and launch guidance.
 
 ## 4. Use The Editor
 
+[![Tua's workspace sidebar showing project files, run configurations and assets](assets/editor/workspace.png)](assets/editor/workspace.png)
+
+*The Tua workspace in VS Code, with run configurations, project files and asset navigation. Click the screenshot for its original size.*
+
 Normal VS Code editing is the primary Tua workflow. The extension provides
 diagnostics, formatting, completion, hover, signature help, navigation,
 rename, semantic highlighting, and inlay hints for both typed suffixes,
@@ -123,8 +127,8 @@ Merge this block with existing settings. Indentation and wrapping belong in
 must be corrected before it can be formatted.
 
 Normal completion and hover work without experimental features. Optional
-[local inline suggestions](lsp.md#deterministic-local-inline-completion) and
-[Ollama suggestions](lsp.md#local-ollama-inline-completion) have separate opt-in
+[local inline suggestions](lsp/inline-completion.md#deterministic-local-inline-completion) and
+[Ollama suggestions](lsp/inline-completion.md#local-ollama-inline-completion) have separate opt-in
 settings; you can explore them after the basic editing loop works.
 
 ## 5. Know The Project Model

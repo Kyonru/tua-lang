@@ -1,0 +1,10 @@
+-- Blends the new screen in over the old one.
+local fade = { duration = 0.6 }
+
+function fade.draw(before: Canvas, after: Canvas, progress: number)
+  love.graphics.draw(before)
+  love.graphics.setColor(1, 1, 1, progress)
+  love.graphics.draw(after)
+end
+
+return fade

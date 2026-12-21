@@ -6,6 +6,8 @@ icon: lucide/camera
 
 Continue from the project you built in [chapter 2](move-the-player.md).
 
+## Define the two camera views
+
 Create `src/view.tua`. Mouse deltas change yaw and pitch in both views. Movement
 uses horizontal forward and right vectors derived from yaw, so looking up
 leaves the movement direction on the ground.
@@ -87,6 +89,8 @@ capsule, which contains the target. On a wall hit, use a fraction just short of
 the contact. A very short orbit uses the first-person eye for that frame.
 Draw the cyan marker only when the follow camera has a usable orbit.
 
+## Connect mouse look and movement
+
 Replace `src/main.tua` to wire mouse look, view-relative movement and the view
 toggle into the existing controller.
 
@@ -145,6 +149,8 @@ function love.quit()
   yard.world:release()
 end
 ```
+
+## Try both views
 
 Run `tua check`, `tua build` and `tua dev`. Look with the **mouse**, walk with
 **WASD**, and press **Tab** while walking or just after pressing **Space**. The

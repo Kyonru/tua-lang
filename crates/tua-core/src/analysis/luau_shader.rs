@@ -89,6 +89,84 @@ pub struct LuauShaderSendFact {
     pub color: bool,
 }
 
+/// A plain literal a game sends with `Shader:send`, used to seed preview
+/// inputs. Expressions, variables and calls are never evaluated.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum LuauShaderSendLiteral {
+    Bool(bool),
+    Number(f64),
+    Vector(Vec<f64>),
+}
+
+impl LuauShaderSendFact {
+    /// The value argument after the uniform name when it is one number,
+    /// boolean, or table of up to four numbers. Anything else is `None`.
+    pub fn literal(&self, source: &str) -> Option<LuauShaderSendLiteral> {
+        let mut offset = 0;
+        for (index, line) in source.split_inclusive('\n').enumerate() {
+            if index == self.span.end.0 as usize {
+                offset += self.span.end.1 as usize;
+                break;
+            }
+            offset += line.len();
+        }
+        let rest = source.get(offset..)?.trim_start().strip_prefix(',')?;
+        let (value, rest) = send_literal(rest)?;
+        // The literal must be the whole argument.
+        matches!(rest.trim_start().chars().next(), Some(')' | ',')).then_some(value)
+    }
+}
+
+fn send_literal(text: &str) -> Option<(LuauShaderSendLiteral, &str)> {
+    let text = text.trim_start();
+    for (word, value) in [("true", true), ("false", false)] {
+        if let Some(rest) = text.strip_prefix(word) {
+            if !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+                return Some((LuauShaderSendLiteral::Bool(value), rest));
+            }
+        }
+    }
+    if let Some(mut rest) = text.strip_prefix('{') {
+        let mut values = Vec::new();
+        loop {
+            rest = rest.trim_start();
+            if let Some(after) = rest.strip_prefix('}') {
+                return (!values.is_empty())
+                    .then_some((LuauShaderSendLiteral::Vector(values), after));
+            }
+            let (value, after) = send_number(rest)?;
+            values.push(value);
+            if values.len() > 4 {
+                return None;
+            }
+            rest = after.trim_start();
+            if let Some(after) = rest.strip_prefix([',', ';']) {
+                rest = after;
+            } else if !rest.starts_with('}') {
+                return None;
+            }
+        }
+    }
+    let (value, rest) = send_number(text)?;
+    Some((LuauShaderSendLiteral::Number(value), rest))
+}
+
+fn send_number(text: &str) -> Option<(f64, &str)> {
+    let end = text
+        .char_indices()
+        .find(|&(i, c)| {
+            !(c.is_ascii_digit()
+                || c == '.'
+                || (c == '-' && (i == 0 || text[..i].ends_with(['e', 'E'])))
+                || (c == '+' && text[..i].ends_with(['e', 'E']))
+                || (matches!(c, 'e' | 'E') && i > 0))
+        })
+        .map_or(text.len(), |(i, _)| i);
+    let value = text[..end].parse::<f64>().ok().filter(|v| v.is_finite())?;
+    Some((value, &text[end..]))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ShaderModel {
     path: PathBuf,
@@ -362,6 +440,20 @@ impl LuauShaderCatalog {
                     && position <= (span.end.line, span.end.column)
             })
         })
+    }
+
+    /// Match the native shader receiver identity, including partially known send names.
+    pub fn sends_to(&self, send: &LuauShaderSendFact, path: &Path, name: &str) -> bool {
+        send.assets
+            .iter()
+            .any(|id| self.models.get(id).is_some_and(|m| m.path == path))
+            && send.name.as_deref().map_or_else(
+                || {
+                    name.starts_with(send.prefix.as_deref().unwrap_or_default())
+                        && name.ends_with(send.suffix.as_deref().unwrap_or_default())
+                },
+                |key| key == name,
+            )
     }
 
     fn uniforms<'a>(
@@ -948,6 +1040,47 @@ impl LuauShaderCatalog {
 mod tests {
     use super::super::luau_spike::LuauBytePosition;
     use super::*;
+
+    #[test]
+    fn send_literals_seed_numbers_bools_and_small_vectors_only() {
+        let literal = |call: &str| {
+            let source = format!("local fx = shader\r\n{call}\r\n");
+            let begin = source.find('"').unwrap();
+            let end = begin + source[begin + 1..].find('"').unwrap() + 2;
+            LuauShaderSendFact {
+                assets: Vec::new(),
+                name: None,
+                prefix: None,
+                suffix: None,
+                span: span(&source, begin, end),
+                color: false,
+            }
+            .literal(&source)
+        };
+        use LuauShaderSendLiteral::*;
+        assert_eq!(literal(r#"fx:send("time", 0)"#), Some(Number(0.0)));
+        assert_eq!(literal(r#"fx:send("speed", -1.5e-1)"#), Some(Number(-0.15)));
+        assert_eq!(literal(r#"fx:send("on" , true)"#), Some(Bool(true)));
+        assert_eq!(
+            literal(r#"fx:send("center", { 0.5, .25; 1 })"#),
+            Some(Vector(vec![0.5, 0.25, 1.0]))
+        );
+        assert_eq!(
+            literal(r#"fx:sendColor("tint", {1, 0, 0, 1}, {0, 1, 0, 1})"#),
+            Some(Vector(vec![1.0, 0.0, 0.0, 1.0]))
+        );
+        for call in [
+            r#"fx:send("time", t)"#,
+            r#"fx:send("time", 1 + t)"#,
+            r#"fx:send("time", trueish)"#,
+            r#"fx:send("center", {})"#,
+            r#"fx:send("center", {x, 1})"#,
+            r#"fx:send("matrix", {1, 2, 3, 4, 5})"#,
+            r#"fx:send("bad", 1e999)"#,
+        ] {
+            assert_eq!(literal(call), None, "{call}");
+        }
+    }
 
     fn span(source: &str, start: usize, end: usize) -> LuauSpan {
         let positions = SourcePositionIndex::new(source);

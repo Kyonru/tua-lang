@@ -17,6 +17,7 @@ pub enum ConditionKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Branch {
     pub condition: Condition,
+    pub expression_span: SourceSpan,
     pub yes: DialogueName,
     pub no: DialogueName,
 }
@@ -221,7 +222,7 @@ impl Parser<'_> {
                 yes_at.start.column + yes.chars().count() + 8,
                 no.chars().count(),
             );
-            let (Some(yes), Some(no)) = (self.name(yes, yes_at), self.name(no, no_at)) else {
+            let (Some(yes), Some(no)) = (self.target(yes, yes_at), self.target(no, no_at)) else {
                 return true;
             };
             let condition = match Expressions::parse(expression, rest_at) {
@@ -243,7 +244,16 @@ impl Parser<'_> {
                 self.error(at, "a branch must be the only content of its label");
                 return true;
             }
-            section.branch = Some(Branch { condition, yes, no });
+            section.branch = Some(Branch {
+                condition,
+                expression_span: span(
+                    rest_at.start.line,
+                    rest_at.start.column,
+                    expression.chars().count(),
+                ),
+                yes,
+                no,
+            });
             return true;
         }
         if directive == "@reason" {
@@ -269,7 +279,7 @@ impl Parser<'_> {
         }
         self.abandon_id();
         if directive == "@fallback" {
-            let Some(target) = self.name(rest, rest_at) else {
+            let Some(target) = self.target(rest, rest_at) else {
                 return true;
             };
             let line = self
@@ -298,15 +308,16 @@ impl Parser<'_> {
             .and_then(|s| s.lines.last_mut())
             .and_then(|l| l.choices.last_mut());
         if let Some(choice) = choice {
-            let slot = if directive == "@visible" {
-                &mut choice.visible
+            let (slot, expression_span) = if directive == "@visible" {
+                (&mut choice.visible, &mut choice.visible_expression_span)
             } else {
-                &mut choice.enabled
+                (&mut choice.enabled, &mut choice.enabled_expression_span)
             };
             if slot.is_some() {
                 self.error(at, "duplicate choice condition");
             } else {
                 *slot = Some(condition);
+                *expression_span = Some(rest_at);
             }
         } else {
             self.error(at, "choice condition must follow a choice");

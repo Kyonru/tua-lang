@@ -38,6 +38,18 @@ screen and world space.
     root under that name to replace the bundled one, or give it another name
     and `require` it.
 
+**Feature tour.** The tour creates and updates a camera following a player. Open
+[`camera.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/camera.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
+
+```mermaid
+flowchart LR
+    Player["Move player"] --> Target["Set camera target"]
+    Target --> Update["Advance camera"]
+    Update --> World["Draw attached world"]
+    World --> HUD["Detach and draw HUD"]
+```
+
 ## Follow A Player
 
 ```tua

@@ -33,9 +33,13 @@ assert.equal(debugBuildTask.script, "build:dev");
 assert.equal(debugBuildTask.path, "editors/vscode/");
 assert.equal(
   manifest.scripts?.["build:dev"],
-  "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js",
+  "esbuild src/extension.js --bundle --alias:jsonc-parser=jsonc-parser/lib/esm/main.js --platform=node --format=cjs --external:vscode --sourcemap --sources-content=true --outfile=dist/extension.js && npm run build:graph && npm run build:theme",
   "build:dev must produce a debuggable sourcemapped bundle",
 );
+assert.equal(manifest.scripts?.["build:graph"], "node scripts/build-shader-graph.js");
+assert.match(manifest.scripts.build, /&& npm run build:graph && npm run build:theme$/,
+  "production builds must include the shader webview and optional theme package");
+assert.match(manifest.scripts["build:theme"], /vsce package --no-dependencies --out \.\.\/dist\/indigo-carbon\.vsix$/);
 assert.equal(manifest.scripts?.["stage:server"], "node scripts/stage-server.js");
 assert.equal(manifest.scripts?.["clean:server"], "node scripts/stage-server.js --clean");
 
@@ -129,6 +133,7 @@ function smokeBuild() {
     esbuild.buildSync({
       absWorkingDir: extensionRoot,
       bundle: true,
+      alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
       entryPoints: ["src/extension.js"],
       external: ["vscode"],
       format: "cjs",

@@ -4,6 +4,7 @@
 -- build/assets, so this same path works in source and generated games.
 local shaders = ShaderScan.new()
 local elapsed = 0
+local player: Image? = nil
 
 -- Restore uniforms on the compiled candidate before it replaces the old shader.
 shaders.on_compiled = function(
@@ -12,32 +13,204 @@ shaders.on_compiled = function(
   replacement: Shader,
   previous: Shader | nil
 )
-  if name == "wave" then
+  if name == "wave" and replacement:hasUniform("time") then
     replacement:send("time", elapsed)
   end
 end
 
 local function load()
+  -- The wave offsets texture coordinates, so use an image with visible detail.
+  player = image "assets/player.png"
+  -- Run Open Shader Graph on this path to edit the saved shader alongside its source.
+  -- In the graph, try changing Texel to invalidPixel in GLSL. Inspect the error, then undo.
   shaders:load_shader("wave", "assets/wave.glsl")
+end
+
+-- Use the same ShaderScan slot and textured draw path for the masked hue shift.
+local function load_colors()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/color-layers.glsl")
+end
+
+-- Project the sprite and keep its mask and depth as independent outputs.
+local function load_billboard()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/billboard.glsl")
+end
+
+-- Seed each tile with its grid coordinates so its color stays still.
+local function load_tiles()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/color-tiles.glsl")
+end
+
+-- A procedural print uses the image quad for its UVs and time for its waves.
+local function load_print()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/screen-print.glsl")
+end
+
+-- The image quad supplies UVs. The shader draws the eclipse and moving satellite.
+local function load_eclipse()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/eclipse.glsl")
+end
+
+-- Built entirely in Shader Graph. Follow the Subtract Vec2 result named p.
+local function load_astronaut()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/astronaut.glsl")
+end
+
+-- Two instances share a helper. Edit the reflected wave independently.
+local function load_presets()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/preset-layers.glsl")
+end
+
+-- The first row of the sheet, one quad per frame, with 1px between frames.
+local frames: { Quad } = {}
+
+-- Swirl each frame around its own center. The shader needs the frame's quad.
+local function load_sheet()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/sprite-sheet.glsl")
+  for column = 0, 6 do
+    frames[column + 1] = love.graphics.newQuad(column * 129, 0, 128, 128, 902, 902)
+  end
+end
+
+local function draw_sheet()
+  local shader = shaders.s.wave
+  local texture = player
+  if not shader or not texture then
+    return
+  end
+  local quad = frames[math.floor(elapsed * 8) % #frames + 1]
+  local x, y, w, h = quad:getViewport()
+  local sheetW, sheetH = quad:getTextureDimensions()
+  shader:send("spriteQuad", { x / sheetW, y / sheetH, w / sheetW, h / sheetH })
+  love.graphics.setShader(shader)
+  local width, height = love.graphics.getDimensions()
+  local size = math.min(width, height)
+  love.graphics.draw(texture, quad, (width - size) / 2, (height - size) / 2, 0, size / w, size / h)
+  love.graphics.setShader()
+end
+
+-- Bloom draws the game to a Canvas, then uses one shader twice at half size:
+-- across to keep the bright parts, and down. The result is added on top.
+local canvases: { scene: Canvas, across: Canvas, down: Canvas }? = nil
+local astronaut: Quad? = nil
+
+local function load_bloom()
+  player = image "assets/player.png"
+  shaders:load_shader("wave", "assets/bloom.glsl")
+  astronaut = love.graphics.newQuad(129 * 5, 129, 128, 128, 902, 902)
+end
+
+local function draw_lights(width: number, height: number)
+  love.graphics.setColor(0.05, 0.06, 0.14)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  local size = math.min(width, height)
+  for index = 1, 6 do
+    local angle = elapsed * 0.6 + index * math.pi / 3
+    local x = width / 2 + math.cos(angle) * size * 0.4
+    local y = height / 2 + math.sin(angle) * size * 0.4
+    love.graphics.setColor(1, index / 6, 1 - index / 6)
+    love.graphics.circle("fill", x, y, size * 0.03)
+  end
+  love.graphics.setColor(1, 1, 1)
+  local texture, quad = player, astronaut
+  if texture and quad then
+    local scale = size * 0.5 / 128
+    love.graphics.draw(texture, quad, width / 2, height / 2, 0, scale, scale, 64, 64)
+  end
+end
+
+-- Keep the Canvases until the window changes size.
+local function bloom_canvases(width: number, height: number)
+  local kept = canvases
+  if kept and kept.scene:getWidth() == width and kept.scene:getHeight() == height then
+    return kept
+  end
+  local fresh = {
+    scene = love.graphics.newCanvas(width, height),
+    across = love.graphics.newCanvas(width / 2, height / 2),
+    down = love.graphics.newCanvas(width / 2, height / 2),
+  }
+  canvases = fresh
+  return fresh
+end
+
+-- Hold space to compare with the picture before the glow.
+local function draw_bloom()
+  local shader = shaders.s.wave
+  local width, height = love.graphics.getDimensions()
+  if not shader or love.keyboard.isDown("space") then
+    draw_lights(width, height)
+    return
+  end
+  local targets = bloom_canvases(width, height)
+  local scene, across, down = targets.scene, targets.across, targets.down
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas(scene)
+  love.graphics.clear(0, 0, 0, 1)
+  draw_lights(width, height)
+
+  love.graphics.reset()
+  love.graphics.setShader(shader)
+  shader:send("passDirection", { 1, 0 })
+  love.graphics.setCanvas(across)
+  love.graphics.draw(scene, 0, 0, 0, 0.5)
+  shader:send("passDirection", { 0, 1 })
+  love.graphics.setCanvas(down)
+  love.graphics.draw(across)
+  love.graphics.pop()
+
+  love.graphics.draw(scene)
+  love.graphics.setBlendMode("add")
+  love.graphics.draw(down, 0, 0, 0, 2)
+  love.graphics.setBlendMode("alpha")
 end
 
 local function update(dt: number)
   elapsed += dt
   shaders:update(dt)
   local wave = shaders.s.wave
-  if wave then
+  if wave and wave:hasUniform("time") then
     wave:send("time", elapsed)
   end
 end
 
 local function draw()
   local wave = shaders.s.wave
-  if not wave then
+  local texture = player
+  if not wave or not texture then
     return
   end
   love.graphics.setShader(wave)
-  love.graphics.rectangle("fill", 0, 0, 320, 180)
+  local width, height = love.graphics.getDimensions()
+  local size = math.min(width, height)
+  local scale = size / texture:getWidth()
+  love.graphics.draw(texture, (width - size) / 2, (height - size) / 2, 0, scale, scale)
   love.graphics.setShader()
 end
 
-return { shaders = shaders, load = load, update = update, draw = draw }
+return {
+  shaders = shaders,
+  load = load,
+  load_colors = load_colors,
+  load_billboard = load_billboard,
+  load_tiles = load_tiles,
+  load_print = load_print,
+  load_eclipse = load_eclipse,
+  load_astronaut = load_astronaut,
+  load_presets = load_presets,
+  load_sheet = load_sheet,
+  load_bloom = load_bloom,
+  update = update,
+  draw = draw,
+  draw_sheet = draw_sheet,
+  draw_bloom = draw_bloom,
+}

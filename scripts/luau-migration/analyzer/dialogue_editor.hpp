@@ -171,7 +171,7 @@ class RegistryFacts
     bool isCharacter(TypeId type)
     {
         const auto record = get<TableType>(follow(type));
-        return record && requiredString(type, "name") && optionalString(type, "nameKey") && optionalString(type, "portrait");
+        return record && requiredString(type, "name") && optionalString(type, "nameKey") && optionalString(type, "portrait") && optionalString(type, "font");
     }
 
     bool isExpression(TypeId type)
@@ -191,9 +191,29 @@ class RegistryFacts
         else if (auto record = get<TableType>(follow(type)); record)
             if (auto at = declaration(*record))
                 result["origin"] = origin(*at);
-        for (const auto key : {"name", "nameKey", "portrait"})
+        for (const auto key : {"name", "nameKey", "portrait", "color", "font"})
             if (auto value = literalField(type, key))
                 result[key] = *value;
+        if (auto record = get<TableType>(follow(type)))
+            if (auto table = authoredLiteral(*record))
+            {
+                if (auto value = field(table, "color"))
+                {
+                    if (tua_ecs_spike::literal(unwrapGroup(value)))
+                        result["colorOrigin"] = origin(Identity{record->definitionModuleName, unwrapGroup(value)->location});
+                }
+                else
+                    result["colorTableOrigin"] = origin(Identity{record->definitionModuleName, table->location});
+            }
+        if (auto speech = property(type, "speech"))
+        {
+            Json profile = {{"compatible", validSpeechProfile(*speech)}};
+            if (profile["compatible"] == true)
+                for (const auto key : {"sampleSet", "cadence"})
+                    if (auto value = literalField(*speech, key))
+                        profile[key] = *value;
+            result["speechProfile"] = std::move(profile);
+        }
         if (auto expressions = property(type, "expressions"))
             if (auto table = get<TableType>(follow(*expressions)); table && !table->indexer)
                 for (const auto& [name, item] : table->props)

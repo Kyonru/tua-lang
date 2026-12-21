@@ -1,3 +1,81 @@
+-- Run only the animated shader example with love build --wave.
+local waveDemo = false
+for _, option in ipairs(arg or {}) do
+  if option == "--astronaut" then
+    local astronaut = require("shaders")
+    love.load = astronaut.load_astronaut
+    love.update = astronaut.update
+    love.draw = astronaut.draw
+    return { shaders = astronaut }
+  end
+  if option == "--presets" then
+    local layers = require("shaders")
+    love.load = layers.load_presets
+    love.update = layers.update
+    love.draw = layers.draw
+    return { shaders = layers }
+  end
+  if option == "--eclipse" then
+    local eclipse = require("shaders")
+    love.load = eclipse.load_eclipse
+    love.update = eclipse.update
+    love.draw = eclipse.draw
+    return { shaders = eclipse }
+  end
+  if option == "--print" then
+    local poster = require("shaders")
+    love.load = poster.load_print
+    love.update = poster.update
+    love.draw = poster.draw
+    return { shaders = poster }
+  end
+  if option == "--tiles" then
+    local tiles = require("shaders")
+    love.load = tiles.load_tiles
+    love.update = tiles.update
+    love.draw = tiles.draw
+    return { shaders = tiles }
+  end
+  if option == "--billboard" then
+    local billboard = require("shaders")
+    love.load = billboard.load_billboard
+    love.update = billboard.update
+    love.draw = billboard.draw
+    return { shaders = billboard }
+  end
+  if option == "--sheet" then
+    local sheet = require("shaders")
+    love.load = sheet.load_sheet
+    love.update = sheet.update
+    love.draw = sheet.draw_sheet
+    return { shaders = sheet }
+  end
+  if option == "--bloom" then
+    local bloom = require("shaders")
+    love.load = bloom.load_bloom
+    love.update = bloom.update
+    love.draw = bloom.draw_bloom
+    return { shaders = bloom }
+  end
+  if option == "--colors" then
+    local colors = require("shaders")
+    love.load = colors.load_colors
+    love.update = colors.update
+    love.draw = colors.draw
+    return { shaders = colors }
+  end
+  if option == "--wave" then
+    waveDemo = true
+  end
+end
+if waveDemo then
+  local wave = require("shaders")
+  love.load = wave.load
+  love.update = wave.update
+  love.draw = wave.draw
+  return { shaders = wave }
+end
+
 local Dialogue = require("dialogue")
 local Types = require("types")
 local Functions = require("functions")
@@ -25,6 +103,8 @@ local Polymorphism = require("polymorphism")
 local Sprites = require("sprites")
 local Signals = require("signals")
 local StateMachine = require("state_machine")
+local ScreenExample = require("screens")
+local CleanupScope = require("cleanup_scope")
 local Store = require("store")
 local Input = require("input")
 local Generics = require("generics")
@@ -48,6 +128,8 @@ local SaveContracts = require("save_contracts")
 local Logging = require("logging")
 
 return {
+  screens = ScreenExample,
+  cleanupScope = CleanupScope,
   boundedQueue = BoundedQueue,
   readonly = Readonly,
   types = Types,

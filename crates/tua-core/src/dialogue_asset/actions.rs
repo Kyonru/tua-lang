@@ -73,8 +73,8 @@ impl Parser<'_> {
         let (Some(name), Some(id), Some(success), Some(failure)) = (
             self.name(name, name_span(name)),
             self.name(id, name_span(id)),
-            self.name(success, name_span(success)),
-            self.name(failure, name_span(failure)),
+            self.target(success, name_span(success)),
+            self.target(failure, name_span(failure)),
         ) else {
             return true;
         };

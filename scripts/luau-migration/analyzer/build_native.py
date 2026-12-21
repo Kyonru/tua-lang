@@ -31,6 +31,7 @@ from prepare_sequence_literal_context import prepare_sequence_literal_context  #
 from prepare_single_binding_iteration import prepare_single_binding_iteration  # noqa: E402
 from prepare_structural_diagnostic_fields import prepare_structural_diagnostic_fields  # noqa: E402
 from prepare_table_type_recovery import prepare_table_type_recovery  # noqa: E402
+from prepare_union_result_cache import prepare_union_result_cache  # noqa: E402
 
 
 
@@ -107,6 +108,7 @@ def main():
     prepare_table_type_recovery(luau, context)
     readonly = prepare_readonly(luau, context, work / "context-readonly")
     prepare_contextual_record_callbacks(readonly, context)
+    prepare_union_result_cache(readonly, context)
     options = [
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
         f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}", f"-DTUA_READONLY_DIR={readonly}",

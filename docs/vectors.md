@@ -46,6 +46,12 @@ vectors at runtime. Tua checks their fields, methods, and operators, and
 compiles whole vector expressions so they allocate once; see
 [Fused Arithmetic](#fused-arithmetic).
 
+**Feature tour.** The tour covers vector arithmetic and the optional game-math helpers.
+Open
+[`vectors.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/vectors.tua),
+[`game_math.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/game_math.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
+
 ## Create Vectors
 
 `vec2(x, y)` creates a vector, with signature
@@ -113,7 +119,7 @@ The compound forms `+=`, `-=`, `*=`, and `/=` work too.
     JIT off, as in LÖVE on Apple Silicon by default, vectors are plain tables,
     and LuaJIT ignores `__len` on tables, so `#v` returns `0`. `v.length` gives
     the right answer in both modes. The standard lint rules report `#v` as
-    [`TL4060`](linter.md#rules), and the editor offers `v.length` as a quick
+    [`TL4060`](linter/rules.md#rules), and the editor offers `v.length` as a quick
     fix.
 
 ### FFI And Table Vectors

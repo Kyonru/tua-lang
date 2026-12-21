@@ -34,6 +34,19 @@ composition and population iteration make ECS clearer.
 | Type components shared across modules | [Bind a component reader](#bind-a-component-reader) |
 | Inspect source structure or live state | [ECS Explorer](#ecs-explorer) |
 
+```mermaid
+flowchart LR
+    P1["Entity 1"] --> Pos["Position"]
+    P1 --> Vel["Velocity"]
+    P2["Entity 2"] --> Pos2["Position"]
+    Pos --> Query["Query: Position + Velocity"]
+    Vel --> Query
+    Query --> Move["Movement system"]
+```
+
+A movement query visits Entity 1 because it has both required components.
+Entity 2 has no Velocity, so it stays outside that query.
+
 ## Start With One Moving Entity
 
 === "Luau source"
@@ -112,6 +125,10 @@ and unused-import diagnostics. Go to Definition opens the authored type alias,
 and Find All References includes schema labels alongside type annotations.
 Unrelated strings and shadowed ECS modules do not count as type references.
 Typing `ECS component` also offers a complete starter snippet.
+
+**Feature tour.** The tour defines components, spawns entities and updates a query. Open
+[`ecs.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/ecs.tua).
+See the [build and run instructions](examples.md#examplesfeatures).
 
 ## ECS Explorer
 

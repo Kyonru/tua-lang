@@ -1,0 +1,21 @@
+@dialogue 1
+@document story.lighthouse
+@characters Cast "characters"
+@context "story"
+@actions "actions"
+@events "events"
+@bind name context.name
+@entry arrival
+[start]
+// @id lighthouse.start
+: The tower is quiet. (end)
+[arrival]
+@wait 0.5 [target:greeting]
+[greeting]
+// @id lighthouse.greeting
+Cast.Guide: The lantern is lit, %{name}.
+@emit shown 0 signal [id:lantern] {"phase":"lit"}
+// @id lighthouse.return
+-> Return to the harbor. [target:remember]
+[remember]
+@action remember [id:departure] [success:story.harbor#start] [failure:story.lighthouse#arrival] {"location":"lighthouse"}

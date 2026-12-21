@@ -8,6 +8,7 @@ const { registerInlineCompletion } = require("./inline-completion");
 const { registerSymbolCommands } = require("./symbols");
 const { registerTypeExplanation } = require("./type-explanation");
 const { registerUnitTestScaffold } = require("./unit-test-scaffold");
+const { renameWithLocalizationMetadata } = require("../localization/rename");
 
 function registerEditorDevex(options) {
   const generatedLua = registerGeneratedLuaCommand(options);
@@ -20,7 +21,11 @@ function registerEditorDevex(options) {
   const unitTestScaffold = registerUnitTestScaffold(options);
 
   return {
-    middleware: { ...inlayHints.middleware, ...hoverActions.middleware },
+    middleware: {
+      ...inlayHints.middleware,
+      ...hoverActions.middleware,
+      provideRenameEdits: (...args) => renameWithLocalizationMetadata(options.getClient, ...args),
+    },
     inlineCompletion,
     flushStats() {
       return inlineCompletion.flushLocalStats();

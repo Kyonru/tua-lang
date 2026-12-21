@@ -266,6 +266,8 @@ fn run_watch_with_options<W: Write, E: Write>(
             continue;
         }
 
+        write_stdout(stdout, &format!("changed {} file(s)", changes.len()))?;
+
         if pipeline_changed {
             let (next_session, outcome) = WatchBuildSession::start(cwd, loaded.clone())?;
             build_session = next_session;
@@ -286,8 +288,6 @@ fn run_watch_with_options<W: Write, E: Write>(
             }
             continue;
         }
-
-        write_stdout(stdout, &format!("changed {} file(s)", changes.len()))?;
 
         if changes.take_config_change(&layout.config_path) {
             match reload_watch(cwd, options) {

@@ -44,7 +44,19 @@ Remove the scoped fallback when an upstream client supports a patched matcher.
 Keep both file-pattern matching and VSIX packaging checks for dependency updates.
 
 `make docs-build` creates a Python virtual environment under `.venv/docs` and
-installs Zensical when it is not already available.
+installs the configured Zensical version when needed. `make docs` serves the
+local preview, including the Plans section and its draft routes. Published
+builds omit `docs/plans/` from navigation, routes, search and the sitemap.
+The preview navigation lives in `docs_support/plans-nav.toml`. Restart the
+preview after editing navigation. Its output stays under `target/docs-preview/`.
+While previewing, run `python3 scripts/check-doc-navigation.py --preview` to
+check plan routes, icons, overview links and search entries.
+
+In `zensical.toml`, each navigation group starts with a page named
+**Overview**. Every page in navigation declares an `icon` in its Markdown
+front matter. The section title opens its overview and the arrow expands its
+children. `make docs-build` checks both the configuration and the rendered
+sidebar, including icons and landing links.
 
 Specialized benchmark, extension, generated-catalog, and evaluation workflows
 are exposed through the corresponding Makefile targets.

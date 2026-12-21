@@ -3,12 +3,14 @@
 use std::path::Path;
 
 pub mod adopted;
-mod dialogue;
+pub(crate) mod dialogue;
 pub(crate) mod lowering;
 pub mod luau;
 
+pub(crate) use dialogue::emit_dialogue_document_with_reader;
 pub use dialogue::emit_dialogue_source;
-pub(crate) use dialogue::{emit_dialogue_document, emit_dialogue_document_with_reader};
+#[cfg(test)]
+pub(crate) use dialogue::emit_linked_dialogue_document;
 pub use lowering::{LoweringKind, LuaEmission, LuaLineProvenance};
 
 fn luacats_export_class_name(path: &Path) -> String {

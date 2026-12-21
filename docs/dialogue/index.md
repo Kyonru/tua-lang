@@ -7,6 +7,8 @@ icon: lucide/messages-square
 Write conversations in `.tdialogue` files and play them with the typed `Dialogue`
 builtin. Share character definitions between scenes, attach portraits, and schedule
 custom events while keeping your own renderer and input controls.
+[Playtest in the editor](editor.md#playtest-the-conversation) to exercise choices,
+local state and simulated host actions before integrating a scene into your game.
 
 **Availability:** Tua 0.12.0 and newer. Use matching compiler and extension
 versions so dialogue diagnostics, previews and emitted runtime support agree.
@@ -27,7 +29,7 @@ introducing optional capabilities.
 | Guide | Use it for |
 | --- | --- |
 | [Dialect and semantics](dialect.md) | All directives, structural tags, escapes, rich-text marks and named styles |
-| [Editor tools and previews](editor.md) | Formatting toolbar, completion, navigation, flow preview and inspection |
+| [Editor tools and previews](editor.md) | Formatting, completion, navigation, per-file and project flow maps, contract inspection |
 | [Player lifecycle and timing](player.md) | Creating players, progressing lines, waiting, suspension and skip policy |
 | [Text presentation and reveal](presentation.md) | Typewriter effects, grapheme clusters, rich runs and renderer responsibilities |
 | [Characters, portraits and audio](characters-and-audio.md) | Shared casts, expressions, portrait adapters, recorded voice and chatter |
@@ -146,7 +148,9 @@ lua main.lua
 
 The output shows `Ready?`, the two choice IDs and labels, then `Goodbye.`.
 The [runnable example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/basics)
-also demonstrates loops, shared characters and both event clocks.
+also demonstrates loops, shared characters and both event clocks. To split a
+conversation across files, see [qualified targets](syntax/flow.md#connect-dialogue-files)
+and the [linked dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/project).
 
 ## Build and import a script
 
@@ -187,7 +191,9 @@ validates that model and returns an ordinary Lua data module with per-line sourc
 provenance. The output is accepted by the same `Dialogue.new(document)` API.
 It imports shared character modules when declared; dialogue text is always emitted
 as escaped string data. Project-level character type validation uses the shared
-analysis snapshot, while the standalone emitter validates script syntax only.
+analysis snapshot. The standalone emitter validates script syntax and local
+flow. Qualified cross-file routes require project checking and emission to
+resolve the linked runtime modules.
 
 Diagnostics use `TL5012` and one-based Unicode scalar columns with exclusive
 range ends. Unknown references, duplicate IDs/declarations, incomplete flow and
@@ -198,3 +204,7 @@ execute dialogue text.
 See the [dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/basics)
 for the structured host and frontend development harness. The format is Tua-owned;
 compatibility with Love-Dialogue `.ld` files is not implied.
+
+**Feature tour.** The tour creates a typed dialogue player for headless use. Open
+[`dialogue.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/dialogue.tua).
+See the [build and run instructions](../examples.md#examplesfeatures).

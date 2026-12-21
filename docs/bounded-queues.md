@@ -16,6 +16,8 @@ limit on pending entries. Pick a capacity and a per-update drain budget based on
 the cost of processing one item. The queue reports overflow; it does not decide
 which game event is safe to drop.
 
+## Create a typed queue
+
 ```tua
 type DamageEvent = { target: number, amount: number }
 local initial: { DamageEvent } = {}
@@ -28,6 +30,8 @@ pending.drain(32, function(event)
   print(event.target, event.amount)
 end)
 ```
+
+## Limit work per frame
 
 For example, collision callbacks can enqueue damage and the update loop can
 apply only a bounded number of commands per frame:
@@ -58,6 +62,8 @@ queued commands and reports rejected new ones; a cosmetic effect queue might
 instead ignore a rejected particle request. The queue never silently evicts an
 older item.
 
+## API and payload types
+
 The dense initial array supplies the item type and is copied into the queue.
 Annotate an empty initial array; an untyped `{}` cannot infer a useful payload
 contract. Constructor arguments, payloads, nullable pops, and callback fields
@@ -77,6 +83,8 @@ finite integers; drain limits can be zero. Sparse initial arrays are unsupported
 Popping or pushing does not shift the remaining entries. Popped slots are cleared;
 `clear()` replaces storage, so capacity is a bound rather than a preallocation
 promise. Payload allocations remain the caller's responsibility.
+
+## Drains and reentrant callbacks
 
 A drain defers entries pushed by its visitor. Nested drains on the same queue
 return zero. A visitor can pop existing entries; newly pushed entries still wait

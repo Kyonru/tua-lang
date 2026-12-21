@@ -9,10 +9,12 @@ The native Getting Started walkthrough also appears on a fresh installation.
 All six steps are optional; opening setup does not change settings or install
 extensions.
 
-- **Theme:** choose the bundled Indigo Carbon theme, browse other themes, or
-  restore the previous theme. Its existing picker name, `Indigo Carbon HC`, is
-  retained for compatibility; it is registered as a dark theme, not a formal
-  high-contrast accessibility theme.
+- **Theme** — Run **Tua: Install or Use Indigo Carbon Theme**. Choose
+  **Install Only** to add **Indigo Carbon HC** to the color theme picker,
+  **Install and Use** to switch immediately, or Escape to cancel. The package
+  is available offline. Once installed, the command selects the theme.
+  **Tua: Restore Previous Theme** changes the selection and leaves Indigo
+  Carbon installed. You can remove it separately in Extensions.
 - **Layout:** move editor actions to the title bar, show the Command Center and
   sidebar/panel controls, and use the compact Tua Tools menu. Run
   **Tua: Restore Previous Layout** to undo the preset.
@@ -47,15 +49,16 @@ Setup uses no remote content. The optional debugger, icon, and shader tooling in
 extension registry only when you click their install buttons. The existing separately
 opted-in Ollama integration is unaffected.
 
-### Migrating from the personal theme extension
+### Upgrading from a bundled or personal theme
 
-Indigo Carbon now lives in this extension under `themes/indigo-carbon.json`.
-Its palette and Tua property-chain rules are preserved. Active tabs match the
-editor background; inactive tabs match the distinct tab bar background.
-Select **Indigo Carbon HC**, apply **Tua Layout** if desired, then uninstall
-`personal-local.indigo-carbon-local` to avoid duplicate theme entries. The old
-package's global layout defaults are intentionally not carried into Tua's
-configuration defaults. Language and workflow tools work with any theme.
+Earlier Tua versions registered Indigo Carbon automatically. If you used
+that copy, choose **Install and Use** once after updating Tua. Until then,
+VS Code may display its fallback theme. The picker name **Indigo Carbon HC**
+is unchanged. VS Code classifies it as a dark theme.
+
+If you also have `personal-local.indigo-carbon-local`, disable that older
+extension to avoid duplicate entries. The optional theme contributes colors
+only. It leaves your layout and file icons alone.
 
 ## Tua workspace
 

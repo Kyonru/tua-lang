@@ -1,3 +1,7 @@
+---
+icon: lucide/code-2
+---
+
 # Luau migration status
 
 Milestones M0–M8 completed at `fa0bbe8f`. The full engineering ledger,

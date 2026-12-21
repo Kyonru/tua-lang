@@ -4,7 +4,7 @@ const { EventEmitter } = require("node:events");
 const LABELS = {
   building: "Building", running: "Running", reloading: "Reload requested",
   reloaded: "Reloaded", failed: "Build failed", previous: "Build failed — running previous code",
-  reloadFailed: "Reload failed — inspect console", runtimeFailed: "Exited with errors", finished: "Finished", stopped: "Stopped",
+  reloadFailed: "Reload failed — inspect console", runtimeFailed: "Exited with errors", runtimeError: "Runtime failure", exception: "Paused on exception", unknown: "Ended — exit status unavailable", finished: "Finished", stopped: "Stopped", testFailed: "Tests failed", testPassed: "Tests passed",
 };
 
 class ActivityStore {
@@ -44,8 +44,9 @@ class ActivityStore {
   finish(session, code, stopped = false) {
     if (!session?.active) return;
     if (stopped) this.update(session, "stopped");
-    else if (code !== 0) this.update(session, ["building", "failed"].includes(session.phase) ? "failed" : "runtimeFailed");
-    else this.update(session, "finished");
+    else if (session.kind === "test" && code != null) this.update(session, code === 0 ? "testPassed" : "testFailed");
+    else if (session.phase === "runtimeError" || code != null && code !== 0) this.update(session, ["building", "failed"].includes(session.phase) ? "failed" : "runtimeFailed");
+    else this.update(session, code == null ? "unknown" : "finished");
     session.active = false;
     session.exitCode = code;
     session.ended = Date.now();
@@ -60,6 +61,7 @@ function devPhase(line) {
   if (line.startsWith("dev: started ")) return "running";
   if (line.startsWith("dev: sent reload ")) return "reloading";
   if (line.startsWith("[tua dev] reloaded ")) return "reloaded";
+  if (/^\[tua dev\] applying source generation \d+$/.test(line)) return "reloading";
   if (line === "dev: keeping the running game on its last good build") return "previous";
   if (line === "dev: fix the errors above to start the game") return "failed";
   if (/^\[tua dev\] .+ changed; restarting$/.test(line)) return "reloading";

@@ -6,6 +6,585 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add the optional `Scope` module. Register cleanup functions as a level, wave
+  or screen starts things, then close the scope once: cleanups run last added
+  first, a failing one does not stop the others, and child scopes close with
+  their parent. Each `Screens` visit now owns a scope, and `visit:child()`
+  returns one for code that takes a `Scope`.
+
+- Add the optional `Screens` module for independent typed scene stacks,
+  destination arguments, pause overlays, visit-owned cleanup and explicit
+  LÖVE callback forwarding. `reset` replaces the whole stack, and the press that
+  changes a screen does not act again in the next one. Include a playable scene
+  lifecycle example.
+
+- Check every call of a generic function that takes a record with an optional
+  callback. After one correct call, a later call in the same file could pass
+  arguments of the wrong type without an error.
+
+- Use a project's own global when it has the name of a built-in helper, such as
+  `Camera = require("lib.camera")`, in every file of a typed project. It
+  previously stopped the build with `TL2010`. Asset loaders such as `image` now
+  also stay available in projects that write computed names to `_G`.
+
+- Extend the dialogue authoring workflow with multi-selection, compatible
+  copy/paste, localized graph previews, selected-section playtest and direct
+  localization review with preserved recording and review metadata.
+- Add a searchable dialogue step menu, typed action and notification payload
+  editors, stable event/action identity editing and timed notification controls
+  with source navigation, reorder, duplication and undo.
+
+- Browse checked project casts in the dialogue writer, reuse imported aliases,
+  create local speakers and import shared characters through validated headers.
+
+- Select character expressions and chatter modes from the dialogue line
+  inspector, preview resolved local portraits, and validate dependent settings
+  when changing the speaker.
+
+- Author recorded voice cues, locales, fallback and chatter mixing in the
+  dialogue writer. Discover project cues, audition bounded local audio, and
+  reuse language-specific recording associations from Localization Explorer.
+  The line inspectors include a compact audio transport and direct cue selection.
+
+- Edit dialogue document settings, typed imports and placeholder bindings in
+  Flow, with project starter defaults shown alongside authored values. Set
+  custom chatter profiles and hold/fade hints on individual lines.
+  Open document settings directly from the dialogue panel, expand property
+  groups on demand, and recover drafts when source declarations change.
+
+- Author public dialogue entries and document identities in Flow. Navigate
+  qualified connections directly between dialogues, rename linked entries
+  through shared refactoring, and repair unresolved routes with source diagnostics.
+
+- Edit choice visibility, availability, localized disabled explanations and
+  shared fallback routes in Write, with a typed condition builder and checked
+  source proposals.
+
+- Create and edit terminal, wait, conditional branch and host-action sections
+  directly in the dialogue writer, with typed source proposal validation.
+
+- Assign dialogue fonts by project, document, character and rich-text style,
+  with editor previews and renderer-independent font metadata.
+
+- Display authored rich-text styles in Flow dialogue excerpts and choices.
+
+- Edit, format, reorder and duplicate choices in the visual writer, and
+  create a new connected dialogue section in the same source edit.
+
+- Format selected rich dialogue text in the visual writing panel, including
+  new-line drafts and independent nested-style toggles.
+
+- Combine the dialogue map, screenplay reader and visual writing tools into
+  one resizable workspace with a shared selected section and expandable panel.
+
+- Refine dialogue toolbars, speaker-colored writing rows and choice editing,
+  and fit entire conversations or locate a section at a readable scale.
+
+- Duplicate dialogue sections and lines with fresh identities and retained
+  metadata, and convert a section's outgoing choices into an ending.
+
+- Drag a dialogue connector's destination badge to another section or click
+  it to edit the connection, with validated source review and undo.
+
+- Improve automatic dialogue Flow routing with converging branch layout,
+  separate shortcut and return lanes, ordered incoming ports, and matching
+  route numbers at destinations.
+
+- Allow dialogue Flow connectors to be dragged, with independent bend
+  adjustment, keyboard controls, per-route reset and persistent routing.
+
+- Add the Flow section writing panel with local and imported speaker selection,
+  line editing, insertion, reordering and removal through compiler-validated
+  source proposals. Create another dialogue from saved project settings.
+
+- Open dialogue previews in Flow by default, with Read still available as a
+  project preference and restored view.
+
+- Keep dialogue translation drafts during asynchronous saves, reject ambiguous
+  computed catalog keys, and carry review and voice metadata through text-ID
+  renames. Preserve authored playtest text and content-based session revisions,
+  bound interchange exports, and use portable project spelling imports.
+
+- Extend Localization Explorer with editable literal translations, coverage and
+  reviewed-source filters, voice asset associations, recording-sheet exports,
+  conflict-checked JSON interchange, and Mermaid, DOT, SVG and PNG graph exports.
+
+- Redesign Dialogue Read as an interactive screenplay with aligned character
+  portraits, serif text, clickable numbered choices and a collapsible outline.
+
+- Add locale selection to the authored Dialogue reader and polish the playtest
+  layout with dedicated conversation, setup, live state and simulated effects tabs.
+
+- Add independent Dialogue Playtest panels using the bundled player with mock
+  context and locals, runtime choices, simulated time and action outcomes,
+  localized text, voice cue inspection, transcripts and source navigation.
+
+- Add a project-wide Dialogue graph with expandable file groups, section search,
+  typed contract discovery and reusable module templates. Link authored assets
+  with qualified `document#entry` targets, source navigation and project-wide
+  renames. Schema 11 preserves the same player across linked conversations.
+
+- Add editable Dialogue Flow maps with workspace-persistent card positions,
+  named groups, card colors and automatic layout. Preview and apply validated
+  section, line and route edits with ordinary editor undo and redo. Shared
+  character modules can define editor accent colors and edit them with a picker.
+
+- Add contextual Dialogue Write formatting, live compiler-parsed draft previews,
+  replayable wave and shake samples, and controls for named styles, pronunciation
+  and utterance timing. A compact formatted transcript opens editors and new-item
+  forms on demand, with persistent creation actions and per-item operation menus.
+
+- Add a Preview Dialogue button to the dialogue editor toolbar.
+
+- Add Dialogue Setup with section navigation and a persistent save bar to configure project sources, shared starter modules, localization, preview and export defaults, and optional multilingual Code Spell Checker integration with a separate project vocabulary.
+
+- Improve dialogue syntax highlighting across editor themes, add context-aware
+  directive and fixed-argument completion and help, dialogue authoring snippets,
+  and opening-line excerpts and character metadata in hovers. Offer quick fixes
+  for missing text identities and mistyped flow targets.
+
+- Reorganize the documentation around task-focused guides and dedicated
+  references for editor tooling, configuration, Lua interoperability,
+  debugging, audio, dialogue syntax, lint rules, asset pipelines and Scene3D
+  records. Preserve existing section bookmarks, add feature-tour links and
+  illustrate common workflows with diagrams and current editor captures.
+- Give every documentation section an icon and a clickable overview, with
+  independent controls to expand its child pages.
+
+- Refresh the Dialogue preview with a searchable section outline, character
+  accents and portrait badges, styled choices and condition results, compact
+  navigation, and a full-width branching Flow map with authored dialogue and
+  choice text on section cards, source links and an optional reader pane.
+
+- Use shared React Flow navigation and rendering in Dialogue, State Machine,
+  Module and Signal Graph previews, retaining source-linked cards, route
+  geometry and the selected viewport across refreshes.
+
+- Make state-machine connections easier to follow with separate ports and
+  routing lanes, source-state colors, and highlighted routes and endpoints.
+  Give dialogue routes separate ports and role colors, and emphasize selected
+  module dependencies and signal connections.
+
+- Add a dedicated Shader Graph feature guide, with runnable workflows, node and
+  stage references, real VS Code screenshots and LÖVE effect renders. The
+  Preview tab also keeps its rendered image visible when settings need to scroll.
+
+- Drag a vertex result to a matching pixel input. Review the GLSL changes before applying them and follow the named, dashed wire between stages.
+
+- Focus or fold Vertex and Pixel regions independently in a two-stage shader.
+
+- Edit Shader Graph connections in statements with conversions such as `float(steps)` or `mat3(a, b, c)`. `float` and `int` have cards whose input connects.
+- Connect macros such as `#define MIDDLE vec2(0.5, 0.5)` and `#define EASE(a, b, t) smoothstep(a, b, t)` in the Shader Graph. A function macro has a named input for each parameter. An input that the macro repeats or skips keeps its number field and takes no wire.
+- Edit Shader Graph connections around and inside `#ifdef` blocks, and in shaders with a macro that chooses a precision or has a definition in each branch. Cards in a block that the preview leaves out are dimmed and name the line that is off; turn its macro on under **Preview → Defines**.
+- Edit guarded LÖVE vertex and pixel functions as typed Shader Graph nodes. Syntax view retains the original guards. A stage block can also hold that stage's helpers, externs, varyings and constants.
+
+- Return to the visible Shader Graph when navigating back from GLSL, including when the text split is on the right.
+
+- Manage existing Shader Graph stage wires from the Inspector or Controls: follow endpoints even when a stage is folded, reuse an equivalent varying for a second consumer, preview renames, producer changes, and single-read replacements, and confirm removal once unused.
+
+- Extend cross-stage Shader Graph wires to `vec3` and `vec4` with explicit channels, make palette destination stages explicit, preview adding a standard `position()` entry on pixel-only shaders, and show vertex expression, declaration, pixel read, and diagnostics in **Code Preview** on a selected stage wire.
+
+- Preview rendered shader values in Shader Graph. **Pixel Color** shows the finished shader, and the eye button on any pixel-stage card previews its value, drawn with WebGL from the same GLES program LÖVE 11.5 compiles. Branch and loop values are labeled, and NaN or infinite values paint magenta. A **Preview** tab follows the selection or a pinned card and sets the sprite, tint, blend mode, filter, target, channel, `time` and runtime inputs without editing GLSL. Runtime inputs start from literal `shader:send` calls in game code, can be saved as named test sets in the layout file, and copy as Lua. Color inputs get a swatch, `Image` inputs and the sprite can use project images, values inside helper functions preview at their first call or a chosen call site, user `#ifdef` blocks can be previewed with checked defines (previews always define `TUA_PREVIEW`), and **Save image…** writes the exact pixels a LÖVE Canvas would hold. Drag a number sideways on a card, in Controls or in a preset to see previews follow before releasing writes one GLSL edit. Color swatches preview the same way while their picker is open. Previews are checked against stock LÖVE for every example shader, preset and blend mode.
+
+- Keep Shader Graph's stages, wires and previews in shaders that also use `#define`, `#ifdef` or other directives. Previously one `#define` beside `#ifdef VERTEX` or `#ifdef PIXEL` hid them all. The **Preview** tab explains when it cannot read a `position()`. When a directive keeps connections in GLSL, the inspector names its line. A `#` inside a comment no longer counts. Macros that stand for one number, such as `#define PI 3.14159`, leave connections editable: drag the macro to an input, or change its number in **Controls**.
+
+- Preview `position()` values in Shader Graph on a 16 × 16 mesh. **Vertex Position** shows the shape the shader makes, and selecting a stage wire shows its value at each vertex beside what the pixel stage reads. A **Mesh** setting in the **Preview** tab compares grids with a sprite's 4 corners.
+
+- See in Shader Graph's **Preview** tab why a shader can look different in the game. Notes name the line of a variable that is read before it has a value, an index past the end of an array, and a division by an input that is 0. **Set starting value** fixes the first kind.
+
+- Fix shaders for mobile and web from Shader Graph's **Preview** tab. **Fix for mobile and web…** writes out the whole-number conversions that desktop LÖVE makes by itself, such as `x * 2.0`. It shows each changed line and checks the result before you apply it, and the desktop picture stays the same.
+
+- Keep Shader Graph previews fast and safe for large shaders. Showing every value of a shader with nested helpers could take over 40 seconds to compile and now takes about two. Endless loops in `glsl3` shaders stop in previews too, and **Refresh now** recovers after a GPU reset. Shaders with only `position()` draw even when they declare attributes outside `#ifdef VERTEX`, and the **Preview** tab lets you choose which canvas of `void effect()` to see and explains inputs that a sprite cannot supply.
+
+- Type with less delay in GLSL while Shader Graph is open, mostly in large shaders, with several previews on screen, or in two splits. A thumbnail says **Updating…** only when its new picture takes longer than a moment.
+
+- Pick a color on more Shader Graph cards: `vec3(1.0)`, whole numbers such as `vec3(1, 0, 0)`, and a written color with a calculated alpha, such as `vec4(0.0, 0.0, 0.0, shade)`. Every `vec3` and `vec4` input in the **Preview** tab has a swatch too.
+
+- Keep a Shader Graph **Float Constant** on the canvas after you connect it. It is written as a variable instead of disappearing into the other card. Vector inputs are named after the components they fill, so `vec4(color.rgb, 1.0)` shows **XYZ** and **W** instead of **A** and **B**.
+
+- Make a number input move in the Shader Graph **Preview** tab: time, a sine wave, there and back, a loop or on and off, with the `Tween.easing` curves. **Copy as Lua** writes the same motion for your game.
+
+- Start from eight more Shader Graph presets: **Blur**, **Directional Blur**, **CRT Screen**, **Light Rays**, **Four Colors**, **Normal Map Light**, **Image Distort** and **Image Palette**. Previews draw a sample image for a normal map, distortion map, palette or noise input until you choose one.
+
+- Use Shader Graph effects on one frame of a sprite sheet with the **Sprite UV** and **Sheet UV** nodes. Add the **Sprite quad** parameter to see the Lua that sends the frame. Previews fill it in from **Scene → Quad**.
+
+- See in the Shader Graph **Preview** tab when a shader ignores `love.graphics.setColor`, and add the color with one click.
+
+- Add the **Card Foil**, **Film Grain**, **Tilt Shift**, **Sharpen** and **Color Blind View** Shader Graph presets.
+- Add the **Curved UV**, **Scanlines**, **Normal Light** and **Distortion UV** Shader Graph nodes, the parts of the CRT, light and distortion presets.
+- The Shader Graph Preview tab suggests `love_ScreenSize.xy` when the game sends a `vec2` that only holds the screen size.
+- Fix a Shader Graph removal preview that could refuse to apply ("Preview the removal again") when it opened right after another removal preview was cancelled.
+- Make bright parts of your game glow with the **Bloom** Shader Graph preset. The preview shows the finished glow or each draw, and **Copy as Lua** includes the Canvas code.
+- Fix false "ambiguous" type errors on LÖVE calls that leave out optional arguments, such as `setBlendMode("add")`, `newSpriteBatch(image)`, `newMesh(3)` and `setCanvas(canvas, 1)`. `newMesh(count, texture)` and `ImageData:encode(path)`, which LÖVE 11 no longer accepts, are now reported.
+
+- Show more shaders in Shader Graph previews, and show what they do right away. Previews start with a sample picture and sample input values instead of a white square and zeros; **Reset to zero** shows what LÖVE draws before the game sends anything. Shaders that only desktop LÖVE accepts, such as ones with whole numbers in `float` math, extern defaults or loops that end at an input, now draw with a note about mobile and web. `sampler2D` parameters, `void effect()` and shaders with only `position()` have previews too. The **Preview** tab says when a result is one color everywhere, marks the last picture while GLSL is incomplete and shows errors in place of the image. Cards use literal `shader:send` values before the tab opens.
+
+- Preview values inside Shader Graph helpers that both stages share. Opening a helper from a call shows that call on its cards and in the **Preview** tab, also through nested helpers. Helpers called inside `effect()`'s `return` now show their value instead of the no-value pattern.
+
+- Preview one frame of a sprite sheet, a chosen sprite size, and repeated or mirrored images with the new **Quad**, **Size** and **Wrap** settings in Shader Graph's **Preview** tab. They match `love.graphics.newQuad`, the draw's scale and `Image:setWrap`. Buttons in that tab also keep their text on one line in narrow panels.
+
+- Keep the Shader Graph Inspector's preset fields, their focus and an open color picker when the Inspector redraws for the same source. A late redraw could replace the field being edited. Pressing Enter on a card also moves into the Inspector again after Controls or Preview has been opened.
+
+- Keep a Shader Graph palette drag when an edit refreshes the graph between pressing a node and moving it. The drag used to be lost without a message.
+
+- Drag Shader Graph palette items onto the canvas with the pointer instead of the operating system's drag session, so drops work reliably in every editor host. The cursor shows whether a spot accepts the node, Escape cancels, and a drop that cannot land explains why. The palette now opens from an icon-only button.
+
+- Restyle Shader Graph dialogs to match the node cards: rounded, solid surfaces over a dimmed canvas, rounded controls, a secondary Cancel and one primary action per dialog.
+
+- Show Shader Graph messages as a dismissible toast at the bottom of the canvas instead of a toolbar row that pushed the graph down. Hover or focus keeps a message open; Escape or × dismisses it. Incomplete or partial graphs keep a short label in the toolbar and a toast that stays until the shader recovers. Each toast is marked as info, success, warning or error with its own icon and color, and errors are announced immediately. Toasts never block the canvas: clicks pass through everywhere except ×.
+
+- Make Shader Graph stage edits keyboard-complete: **Select wire** in Controls, announce the stage when arrow keys cross it, open the side panel for a review started while it is closed, and keep focus on **Apply**. Replacing one varying read now requires a value of exactly the varying's type, and a write such as `meshUV = pos.xy;` reopens as a traceable producer.
+
+- Pass a float or vec2 from a vertex shader to a compatible pixel input. Preview the three GLSL changes and undo them together.
+
+- Inspect varying declarations, vertex writes and pixel reads in Shader Graph Controls. Follow references in either direction as you edit GLSL.
+
+- Keep a new Inline Macro Here preview active if an older dialog finishes closing after a shader edit.
+
+- Preview and transfer selected Shader Graph consumers together. An invalid input stops the entire edit.
+
+- Swap two compatible shader inputs in one edit, with guards for expressions that may have side effects.
+
+- Replace a typed shader calculation in place with a preview of every mapped input and output.
+
+- Mark an output in Shader Graph and finish the connection at a distant input by keyboard or pointer.
+
+- Fold a long shader wire into named endpoints and jump between its producer and individual uses.
+
+- Bend individual Shader Graph wires with the pointer or keyboard and drop nodes on either segment.
+
+- Group Shader Graph cards in labeled, movable and resizable frames. Removing a frame keeps its cards.
+
+- Arrange, align and evenly space selected Shader Graph cards without moving other cards.
+
+- Open offline Shader Graph examples from the palette, Inspector or Presets.
+  See typed ports, units, valid stages and a GLSL expression without adding a node.
+
+- Search the Shader Graph palette and compatible connections by intent.
+  Type “linear interpolation” and press Tab to complete the query to Lerp.
+
+- Isolate a traced Shader Graph branch in one split with **I**. Show all
+  restores the selection, stepped wire and camera.
+
+- Restore each Shader Graph split’s pan and zoom when reopening a shader
+  in the same workspace and editor columns.
+
+- Show the validator, stage and affected targets on Shader Graph errors.
+  Copy raw compiler lines from the Inspector. Drafts with missing or stale
+  inputs show separate repair hints.
+
+- Keep Shader Graph labels and descriptions on ports, operations and linked
+  calls when editing a subgraph interface or adding an instance. Notes also
+  survive graph edits to local names, extern names and control values.
+
+- Preserve the selected Shader Graph call’s label and description when
+  detaching it. Private helpers inherit independent copies of node details,
+  including those in nested dependencies.
+
+- Keep saved Shader Graph labels and descriptions on extracted operations,
+  nested inputs and multiple results in the new subgraph.
+
+- Preserve custom labels and descriptions when duplicating Shader Graph
+  nodes or pasting them from the clipboard. Each copy can be edited independently.
+
+- Keep saved Shader Graph labels and descriptions when connecting drafts,
+  including upstream cards, named results and confirmed connection previews.
+
+- Rename local shader results, name numeric drafts and preview supported
+  extern renames from the Shader Graph Inspector.
+
+- Label Shader Graph cards and add searchable descriptions in the Inspector.
+  Click a card’s speech bubble to open its note. Project notes are saved in
+  the optional graph layout and leave shader source unchanged.
+
+- Find existing Shader Graph cards with Cmd/Ctrl+F. Cycle through matches,
+  open their GLSL ranges, or press Escape to restore the previous view.
+
+- Try the graph-authored `love build --astronaut` scene. Large graphs with named results arrange shared calculations in columns.
+
+- Start a pass-through fragment from an empty Shader Graph or its Fragment Output palette entry.
+
+- Name a draft result on its card and rename a saved local with its resolved reads in one undo step.
+
+- Wire vector components directly from drafts and calculations, including RGB and alpha from a sampled sprite. Added Lerp Vec3 and RGB + Alpha.
+
+- Shader Graph follows unchanged local vectors through parentheses and connects component reads to the calculation that produced them.
+
+- Try independent Wave instances in `love build --presets`.
+
+- Edit and reset a single preset instance in the Inspector, including vector, RGBA and texture inputs.
+
+- Place pixel presets as drafts, wrap a sample, preview Vertex Wave insertion or confirm before replacing unsaved GLSL.
+
+- Use scrolling noise for water presets, gate masked displacement by alpha and expose a separate noiseTexture image and both widths.
+
+- Animate Quaternion UV Rotate, Symmetry Kaleidoscope and Truchet Tiles with time. Checker Flash and Voronoi Energy now work without a time binding.
+
+- Build layered color, CIELAB, print, one-pixel circle and signed-distance presets from reusable graph operations.
+
+- Add screen-relative effects, typed UV controls and a Vertex Wave preset with a pass-through pixel stage.
+
+- Share typed shader preset recipes between standalone GLSL and layered calls. Wave now bends both axes, Posterize floors steps, and Hit Flash accepts RGBA.
+
+- Try the animated `love build --eclipse` example and edit the moon radius in Shader Graph.
+
+- Combine signed distances with independent union, intersection and A-minus-B outputs on hard and smooth Boolean nodes.
+
+- Add signed distance fields for lines, circles, rectangles and polygons, with filtered fill and strip masks.
+
+- Add eight Pixel Perfect masks for single pixels, grids, lines, circles and polygons.
+
+- Explore animated wave masks and dot spacing with the `love build --print` shader example.
+
+- Add monochrome and RGB halftone screens with separate channel orientations and preserved alpha.
+
+- Add six Pattern nodes with filtered wave bands, offset dots, spirals and whirls.
+
+- Add seven Noise nodes, including independent Truchet tile coordinates, variant indices and arc masks.
+
+- Try seeded sprite backgrounds and quaternion rotation with `love build --tiles` in the feature tour.
+
+- Edit numeric vector defaults directly on shader drafts and in the Inspector. Copy and paste keep the components together.
+
+- Add five seeded Random nodes with integer ranges, circle and sphere sampling, unit rotations and paired RGB and HSV outputs.
+
+- Add reflection, rotational symmetry and four tile patterns with independent coordinates, cell indices and centers.
+
+- Add eight quaternion nodes with degree conversions, separate angle and axis wires and shortest-path interpolation.
+
+- Add seven complex-number operations with signed vec2 values and guards at zero.
+
+- Keep catalog nodes such as Pixelate in their own palette family when a preset shares the helper name.
+
+- Keep sampler outputs connectable when the graph reloads an exact built-in shader helper with Image arguments.
+
+- Explore UV rotation, billboard projection and sprite opacity with `love build --billboard` in the feature tour.
+
+- Add seven Fake 3D nodes for projected sprites, parallax, depth lighting, shadows and atlas layers.
+
+- Add fifteen pixel effects including derivative-based outlines, water distortion and chromatic aberration.
+
+- Add six UV transforms with texture coordinate defaults and separate Flip X, Y and XY wires.
+
+- Multi-output color cards keep labels clear of their inputs and fold temporary output declarations in compact view.
+
+- Run the masked hue-shift example with `love build --colors` after building `examples/features`.
+
+- Add eleven Composite nodes for straight-alpha compositing, layer blends, masks, ramps and palette swaps.
+
+- Add Lab Convert, Lab Complementary, Lab Split Scheme and Lab Dual Scheme with independently connectable results.
+
+- Shader Graph adds eleven Color operations with typed inputs and reusable GLSL helpers.
+
+- Negative values work after compact subtraction in Controls and on cards.
+  Editing `uv.x-0.5` to use `-0.7` produces `uv.x- -0.7`.
+
+- Trace shortcuts keep working after clicking **Frame selected branch**.
+
+- Search from an output socket to choose any compatible operand by
+  keyboard, including **Subtract → B** and **Divide → B**. New operations
+  from the socket menu leave existing cards clear.
+
+- Copy and Duplicate keep folded UV channels wired to the shared shader
+  parameter, including when you select the parameter with its consumers.
+
+- Changing a subgraph control type requires explicit replacement for
+  each affected port before a preview can reset call-site overrides.
+
+- Run the built feature tour with `love build --wave` to see ShaderScan
+  animate a textured image and compare wave edits.
+
+- Framing a branch in a narrow Shader Graph split keeps Restore view
+  and the canvas tools clear of the palette buttons.
+
+- Left and Right follow visible Shader Graph wires through folded locals
+  and return along the same branch at a fork.
+
+- Moving a connected draft onto a GLSL wire keeps the original Screen
+  Size channel connected to its previous consumers.
+
+- Wire insertion checks the shader stage of retained inputs before
+  highlighting or changing a draft connection.
+
+- **Show uses**, Rename and Demote now recognize boolean externs used
+  directly in an `if` condition.
+
+- Shader Graph can rename or demote an exposed value used as a single
+  argument, such as `sin(level)`.
+
+- Shader Graph now applies rapid inline field edits in order and stops
+  queued changes when the underlying GLSL changes unexpectedly.
+
+- Rapid color choices in Shader Graph Controls now keep the final RGB
+  selection, preserving alpha and unchanged HDR channels.
+
+- Shader Graph stops tracing and reusing a helper output after a possible
+  write to its local, including writes through parentheses or vector fields.
+  Reading a component still allows the original vector to be connected.
+
+- Frame a selected Shader Graph branch with **F** or choose **Frame branch**
+  on Code Preview to follow a specific use of a value. **Shift+F** restores
+  the previous view.
+
+- Preview the operation and receiving input before dropping a Shader Graph
+  card onto a wire. Hold **Alt** (**Option** on macOS) while moving a canvas
+  card to keep its connections intact.
+
+- Select a Shader Graph card to highlight what feeds it and where its output
+  goes. Step through individual wires with `[` and `]` without moving the canvas.
+
+- Group Shader Graph Controls into collapsible runtime inputs, local defaults
+  and textures. Find bindings by name, type, value or line and use **Show uses**
+  to jump to individual GLSL references. The Controls panel stays visible in
+  narrow splits.
+
+- Drag a Shader Graph output to empty canvas to search compatible nodes
+  and connect the chosen input in one step. Escape cancels the picker.
+
+- Follow values through Shader Graph cards, sockets and wires with distinct
+  colors for scalar numbers, `vec2`, `vec3` and `vec4`. The palette and
+  Inspector use the same colors in dark, light and high-contrast themes.
+
+- Keep Shader Graph externs to the left of their consumers when a later
+  expression moves a local initializer into another column.
+
+- Drop Shader Parameters, LÖVE inputs and palette operations directly onto
+  compatible input sockets or their labels. Choose a channel when several
+  outputs fit. Each GLSL change takes one undo step.
+
+- Restore dragged Shader Graph cards when Escape, focus loss or a shader edit
+  cancels a drop. Releasing the pointer no longer saves an accidental move.
+
+- Skip the unread uniform warning (`TL2014`) for `send` and `sendColor`
+  guarded by a matching `Shader:hasUniform` check. Unknown names and
+  incompatible values still produce errors.
+
+- Drag named shader inputs, externs and uniforms from **Shader Parameters**
+  in the Shader Graph palette. Placing an input reuses its declaration and
+  leaves the GLSL untouched. The list follows unsaved edits and function scope.
+
+- Remove the blue boxes around Shader Graph palette rows and toolbar buttons
+  while retaining keyboard focus outlines and high-contrast borders.
+
+- Installing Tua no longer adds Indigo Carbon to the color theme picker. Use
+  **Tua: Install or Use Indigo Carbon Theme** to install it offline, with a
+  separate choice to switch themes. Existing users of the bundled theme can
+  choose **Install and Use** once after upgrading.
+
+- Keep the Shader Graph canvas and controls in sync with the VS Code theme
+  and improve wire contrast in light and high-contrast views.
+
+- Choose **Focus selection** in a zoomed-out Shader Graph to center the node
+  at 100%. Tight splits make room for the node by closing the docked palette
+  when you focus a selection or place a draft.
+
+- Hide connections that would create a cycle or carry a vertex-only or
+  fragment-only value through a chain into the wrong shader stage.
+
+- Keep the original channel connected to a draft’s former consumers after
+  a wire insertion. Refuse moves that could change that source.
+
+- Keep saved Shader Graph positions and collapsed nodes stable across
+  whitespace changes and edits to neighboring statements.
+
+- Keep distinct call arguments when creating a subgraph control. Choose
+  **Replace values** to apply its default to existing literals.
+
+- Catch reserved helper parameters, locals and LÖVE-provided names such as
+  `MainTex` before applying a Shader Graph edit.
+
+- Copy, duplicate and paste shader values such as `0.5f` and `0.5F` without
+  changing their original GLSL.
+
+- Tab between Shader Graph vector components without losing focus or
+  dropping rapid changes. A newer source edit stops the queued changes.
+
+- Fix reversed and small input ranges in Remap. Equal input bounds now
+  return the lower output endpoint (Out Min).
+
+- Keep arithmetic and vector channels grouped in Shader Graph Code Preview
+  so composed expressions match the connected GLSL.
+
+- Refuse a wire when an intervening write could change the value it carries.
+
+- Keep helper calls that can discard pixels or write output parameters when
+  using Shader Graph Delete or Cut.
+
+- Drag a Shader Graph node by its title onto a matching wire. Move a math
+  operation between branches in one undo step, or insert an existing draft
+  with its settings intact.
+
+- Drop **Sine**, **Cosine** and other matching palette nodes onto a shader
+  wire to connect both sides in one undo step. The chosen branch keeps its
+  local names and channels. Operations inserted on draft wires stay drafts.
+
+- Drop **Code Preview** from the Shader Graph palette onto a wire to see
+  the GLSL up to that point. Drag its header to inspect another branch.
+  You can also wire **In** and **Out** manually to pass through the same
+  type and channel. Removing the preview preserves the connection.
+
+- Keep macOS window restoration prompts from blocking Tua's temporary
+  LÖVE shader validator after an interrupted check.
+
+- Find LÖVE shader inputs by name, GLSL spelling or stage in the Shader Graph
+  palette. Wire width, height or both from one **Screen Size** card, and use
+  LÖVE's matrices and vertex attributes without creating externs.
+
+- Follow pixel shader coordinates from a single **vec2** card through
+  unchanged local names to their consumers. Drag **X**, **Y** or the whole
+  vector to an input. Expand **Locals** to wire the named values directly.
+
+- Simplify Shader Graph by showing local types and result names on cards.
+  The toolbar counts the displayed cards. **Syntax** keeps the full GLSL tree
+  available, including comments and declarations.
+
+- Keep the receiving node in view when wiring Split Vec2 from the Inspector.
+  Show the connected channel on the wire's destination and allow splits
+  on checked helper inputs.
+
+- Extract GLSL subgraphs with typed inputs and multiple results. Preview
+  custom functions and interface edits, add linked instances, follow nested
+  calls and detach a private helper chain while keeping externs shared.
+
+- Edit vectors, RGB, alpha, booleans and numeric masks in Shader Graph.
+  Resize **Inspector → Controls**, expose shared values as externs, preview
+  renames and demotions, and choose project images for game binding snippets.
+
+- Preview Shader Graph deletions, cuts and disconnections before editing GLSL.
+  Delete draft selections and wires directly.
+
+- Copy and duplicate wired Shader Graph selections as drafts. Repair missing
+  inputs when moving operations between functions or shaders.
+
+- Box-select Shader Graph nodes, extend selections with Shift and move a
+  group with the mouse or keyboard. Hold Space to pan.
+
+- Collapse sections in the Shader Graph Inspector, open port menus and reset
+  a node's position. Inspect source lines and diagnostics together, reset an
+  unapplied edit and edit draft float inputs.
+
+- Group Shader Graph tools by task and switch to compact icons in narrow
+  editor splits. Clear shader has a separate trash button and confirmation.
+  Filter the node palette by **Nodes** or **Effects** without losing your search.
+
+- Connect typed Shader Graph drafts, split and recombine vector channels,
+  share a computed result, and edit pixel and vertex inputs. Click a socket
+  or press Enter to find compatible ports and preview a conversion or blend.
+
+- Place Sine, Cosine and Float Constant drafts on the Shader Graph canvas,
+  edit values on the cards and wire them into the shared GLSL document.
+  Pin a Code Preview node or let it follow the selected expression.
+- Add Shader Graph in VS Code for editable LÖVE GLSL files. Open it from a
+  resolved shader path, edit alongside the source, inspect compiler diagnostics,
+  and preview an eligible macro expansion. Edit numbers and booleans on the
+  cards, then drag wires between matching ports to share a GLSL constant.
+  Search the node palette with Shift+A, drag operations onto float inputs,
+  and extract, edit, and reuse GLSL functions as subgraphs. Built-in cards
+  have named ports and inline numeric arguments. Simple extern declarations
+  appear once and feed their uses through wires. Preview 36 presets, apply a
+  pixel effect to a selected Texel, or replace the shader in one undoable edit.
+  Shared layout stays separate from game output.
+
 - Default to Luau for both `.tua` and `.luau` in projects and in standalone
   editing, checking, and formatting. Existing `language = "luau"` settings
   remain valid. Plain `.lua` files use stock Lua.

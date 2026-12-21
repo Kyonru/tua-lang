@@ -140,6 +140,50 @@ impl Generator {
                         }
                         functions.remove(1);
                     }
+                    if path == ["love", "graphics"] && item.label == "setBlendMode" {
+                        // As above: the one-argument form is the second form
+                        // without its optional alpha mode.
+                        if functions.len() != 2
+                            || functions[0].0.len() != 1
+                            || functions[1].0.len() != 2
+                            || functions[0].0[0] != functions[1].0[0]
+                            || !functions[1].0[1].ends_with(")?")
+                            || functions.iter().any(|(_, result)| result != "()")
+                        {
+                            return Err("Unexpected pinned setBlendMode catalog shape".into());
+                        }
+                        functions.remove(0);
+                    }
+                    if path == ["love", "graphics"] && item.label == "newMesh" {
+                        // Stock LÖVE 11.5 rejects the 0.9 (vertexcount,
+                        // texture, mode) form, and it made newMesh(3)
+                        // ambiguous.
+                        let old = functions.iter().position(|(params, _)| {
+                            params
+                                .get(1)
+                                .is_some_and(|param| param.starts_with("texture:"))
+                        });
+                        let (5, Some(old)) = (functions.len(), old) else {
+                            return Err("Unexpected pinned newMesh catalog shape".into());
+                        };
+                        functions.remove(old);
+                    }
+                    if path == ["love", "graphics"] && item.label == "setCanvas" {
+                        // LÖVE reads setCanvas(canvas, n) as a mipmap for a
+                        // 2D Canvas and as a slice otherwise. One form with
+                        // two optional numbers accepts both calls.
+                        let short = functions.iter().position(|(params, _)| {
+                            params == &["canvas: Canvas", "mipmap: (number)?"]
+                        });
+                        let long = functions.iter().position(|(params, _)| {
+                            params == &["canvas: Canvas", "slice: number", "mipmap: (number)?"]
+                        });
+                        let (Some(short), Some(long)) = (short, long) else {
+                            return Err("Unexpected pinned setCanvas catalog shape".into());
+                        };
+                        functions[long].0[1] = "slice: (number)?".into();
+                        functions.remove(short);
+                    }
                     if path == ["love", "image"] && item.label == "newImageData" {
                         // Stock LÖVE 11.5 accepts (w,h[,format[,bytes]]).
                         // The legacy RGBA-bytes-as-third-argument variant
@@ -277,6 +321,7 @@ impl Generator {
                         }
                         functions.truncate(1);
                     }
+                    drop_covered_overloads(&mut functions);
                     let types = functions
                         .into_iter()
                         .map(|(params, returns)| {
@@ -387,12 +432,39 @@ impl Generator {
                 }
                 // Table vertices are numeric component arrays, and the
                 // short one-argument variant is already the optional form.
-                signatures.remove(2);
-                signatures[0].0[0] = "vertices: { { number } }".into();
+                // Luau can't rule out that a Data object is such a table,
+                // so one form takes either. Stock LÖVE 11.5 also accepts a
+                // count after Data.
+                signatures.truncate(1);
+                signatures[0].0[0] = "vertices: { { number } } | Data".into();
             }
             if name == "Shader" && item.label == "send" {
                 qualify_shader_send_signatures(&mut signatures)?;
             }
+            if name == "ImageData" && item.label == "encode" {
+                // Stock LÖVE 11.5 reads the first argument as the format.
+                // The 0.9 encode(outFile[, format]) forms fail there.
+                if signatures.len() != 3
+                    || signatures[0].1 != "FileData"
+                    || signatures[1..].iter().any(|(_, returns)| returns != "()")
+                {
+                    return Err("Unexpected pinned ImageData:encode catalog shape".into());
+                }
+                signatures.truncate(1);
+            }
+            if name == "Mesh" && item.label == "getVertex" {
+                // Both forms take an index. One lists two results for a
+                // custom format, the other the default x, y, u, v, r, g, b,
+                // a. Luau can't tell them apart; keep the default format.
+                if signatures.len() != 2
+                    || signatures[0].0 != signatures[1].0
+                    || signatures[1].1.matches("number").count() != 8
+                {
+                    return Err("Unexpected pinned Mesh:getVertex catalog shape".into());
+                }
+                signatures.remove(0);
+            }
+            drop_covered_overloads(&mut signatures);
             for (params, returns) in signatures {
                 let params = if params.is_empty() {
                     String::new()
@@ -407,6 +479,117 @@ impl Generator {
         emitted.insert(name);
         Ok(())
     }
+}
+
+/// Luau rejects a call that more than one overload accepts as ambiguous. The
+/// LÖVE catalog lists short forms beside the long form that already accepts
+/// them, such as `setBlendMode(mode)` beside `setBlendMode(mode, alphamode?)`.
+/// Merge forms that differ only in one optional argument's type, then drop
+/// every form that another form with the same results fully accepts.
+fn drop_covered_overloads(functions: &mut Vec<(Vec<String>, String)>) {
+    loop {
+        let mut merged = None;
+        'search: for (a, first) in functions.iter().enumerate() {
+            for (b, second) in functions.iter().enumerate().skip(a + 1) {
+                if let Some(params) = merge_optional_argument(first, second) {
+                    merged = Some((a, b, params));
+                    break 'search;
+                }
+            }
+        }
+        let Some((a, b, params)) = merged else { break };
+        functions[a].0 = params;
+        functions.remove(b);
+    }
+    let mut index = 0;
+    while index < functions.len() {
+        let covered = functions.iter().enumerate().any(|(other, wider)| {
+            other != index
+                && overload_covers(wider, &functions[index])
+                && (other < index || !overload_covers(&functions[index], wider))
+        });
+        if covered {
+            functions.remove(index);
+        } else {
+            index += 1;
+        }
+    }
+}
+
+/// One parameter's type and how it may be left out.
+fn overload_parameter(param: &str) -> (&str, bool, bool) {
+    if let Some(ty) = param.strip_prefix("...: ") {
+        return (ty, true, true);
+    }
+    let ty = param.split_once(": ").map_or(param, |(_, ty)| ty);
+    match ty.strip_prefix('(').and_then(|ty| ty.strip_suffix(")?")) {
+        Some(inner) => (inner, true, false),
+        None => (ty, false, false),
+    }
+}
+
+fn overload_type_accepts(wider: &str, narrower: &str) -> bool {
+    wider == narrower
+        || crate::love_api_extra::type_supertypes()
+            .iter()
+            .any(|(child, parent)| *child == narrower && *parent == wider)
+}
+
+/// Whether `wider` accepts every argument list that `narrower` accepts.
+fn overload_covers(wider: &(Vec<String>, String), narrower: &(Vec<String>, String)) -> bool {
+    if wider.1 != narrower.1 {
+        return false;
+    }
+    let mut index = 0;
+    for param in &narrower.0 {
+        let (ty, optional, variadic) = overload_parameter(param);
+        let Some(other) = wider.0.get(index) else {
+            return false;
+        };
+        let (wide, wide_optional, wide_variadic) = overload_parameter(other);
+        if !overload_type_accepts(wide, ty)
+            || (optional && !wide_optional)
+            || (variadic && !wide_variadic)
+        {
+            return false;
+        }
+        // A variadic parameter takes every remaining argument.
+        if !wide_variadic {
+            index += 1;
+        }
+    }
+    wider.0[index..]
+        .iter()
+        .all(|param| overload_parameter(param).1)
+}
+
+/// `(a, b: X?)` and `(a, b: Y?)` become `(a, b: (X | Y)?)`.
+fn merge_optional_argument(
+    first: &(Vec<String>, String),
+    second: &(Vec<String>, String),
+) -> Option<Vec<String>> {
+    if first.1 != second.1 || first.0.len() != second.0.len() {
+        return None;
+    }
+    let mut differs = first
+        .0
+        .iter()
+        .zip(&second.0)
+        .enumerate()
+        .filter(|(_, (a, b))| overload_parameter(a) != overload_parameter(b));
+    let (index, (a, b)) = differs.next()?;
+    if differs.next().is_some() {
+        return None;
+    }
+    let ((left, true, false), (right, true, false)) =
+        (overload_parameter(a), overload_parameter(b))
+    else {
+        return None;
+    };
+    let name = a.split_once(": ").map_or("value", |(name, _)| name);
+    let mut params = first.0.clone();
+    params[index] = format!("{name}: ({left} | {right})?");
+    Some(params)
 }
 
 fn qualify_shader_send_signatures(
@@ -909,6 +1092,11 @@ const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
 const BOUNDED_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.d.luau");
 
+const SCOPE_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuascope.contract.d.luau");
+
+const SCREENS_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuascreens.contract.d.luau");
+
 // The relational Save slots are resolved by the native schema operations;
 // the ordinary methods and issue fields are the trusted Save runtime API.
 // No per-edit legacy type inference or Lua execution.
@@ -1250,6 +1438,16 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::BOUNDED_QUEUE.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::SCOPE.runtime,
+        &[crate::builtin_module::SCOPE.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::SCREENS.runtime,
+        &[crate::builtin_module::SCREENS.name],
+        true,
+    ));
     modules.extend(
         GAME_MODULE_CATALOGS
             .iter()
@@ -1293,6 +1491,8 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         }
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
+        "Scope" => Some(crate::builtin_module::SCOPE.runtime),
+        "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
         }
@@ -1312,6 +1512,10 @@ fn append_qualified_game_definitions(
 ) -> Result<(), String> {
     source.push_str(&generate_object_pool_definition()?);
     source.push_str(BOUNDED_QUEUE_DEFINITION);
+    source.push('\n');
+    source.push_str(SCOPE_DEFINITION);
+    source.push('\n');
+    source.push_str(SCREENS_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');
@@ -1863,7 +2067,16 @@ local grid = Rot.Map.generate(8, 8, "arena", rng)
 local visible = Rot.FOV.compute(8, 8, 2, 2, 3, function(px, py)
   return grid:get(px, py)
 end)
-Log.scope("game").info("hp", item.hp)
+local logger = Log.scope("game")
+logger.info("hp", item.hp)
+Log.setScopeLevel("game", "debug")
+if logger.isEnabled("debug") then
+  logger.event("debug", "item.health", { hp = item.hp, enabled = true })
+end
+Log.event("info", "game.ready")
+Log.setScopeLevel("game")
+local scan = ShaderScan.new(Log.scope("shaders"))
+scan:update(0)
 Log.configure({ screen = { lines = 6 } })
 local raster = PGM.decode("P2")
 local cue = AudioDesign.render({ waveform = "noise", duration = 0.1 })
@@ -1924,6 +2137,14 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
                 "Log.configure({ screen = { lines = 6 } })",
                 "Log.configure({ screen = { lines = false } })",
             )
+            .replace(
+                "logger.event(\"debug\", \"item.health\", { hp = item.hp, enabled = true })",
+                "logger.event(\"invalid\", \"item.health\", { hp = item.hp })",
+            )
+            .replace(
+                "Log.setScopeLevel(\"game\", \"debug\")",
+                "Log.setScopeLevel(\"game\", \"invalid\")",
+            )
             .replace("PGM.decode(\"P2\")", "PGM.decode(false)")
             .replace("waveform = \"noise\"", "waveform = \"invalid\"")
             .replace("fitMethod = \"aspect\"", "fitMethod = \"invalid\"")
@@ -1950,6 +2171,8 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
             "group:to",
             "Camera.new",
             "Log.configure",
+            "logger.event",
+            "Log.setScopeLevel",
             "PGM.decode",
             "AudioDesign.render",
             "Shove.setResolution",
@@ -2796,6 +3019,17 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         .unwrap();
         let source = r#"local canvas = love.graphics.newCanvas(16, 16)
 local canvasWithSettings = love.graphics.newCanvas(16, 16, { dpiscale = 1 })
+love.graphics.setBlendMode("add")
+love.graphics.setBlendMode("add", "premultiplied")
+local batch = love.graphics.newSpriteBatch(love.graphics.newImage(love.image.newImageData(1, 1)))
+local quads = love.graphics.newMesh(4)
+quads:setVertices(love.data.newByteData(128), 1, 2)
+quads:setVertex(1, 0, 0, 0, 0)
+local vx, vy, vu, vv = quads:getVertex(1)
+local encoded: FileData = love.image.newImageData(1, 1):encode("png")
+love.graphics.setCanvas(canvas, 1)
+love.graphics.points({ 0, 0 })
+print(batch, vx + vy + vu + vv, encoded)
 local pixels = love.image.newImageData(2, 2)
 local typedPixels = love.image.newImageData(2, 2, "rgba8", string.rep("\0", 16))
 local _, _, flags = love.window.getMode()

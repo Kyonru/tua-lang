@@ -26,6 +26,13 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/screens.tua` demonstrates an independent scene stack, typed destination
+  arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
+  for the playable native LÖVE example.
+
+- `src/cleanup_scope.tua` registers a signal handler and a store watcher in a
+  cleanup scope, ends a child scope early, then closes the rest in one call.
+
 - `src/level_authoring.tua` samples a world-space corner from a generated level.
   The level importer reads the small PGM height map and manifest under `maps/`.
   See the [Level Authoring guide](../../docs/levels/index.md).
@@ -205,6 +212,10 @@ diagnostics, `examples/love-minimal` for build/run and hot reload, and
 in `src/assets.tua` with `src/assets/wave.glsl`; the source-mapping and
 navigation samples are in `src/navigation.tua`.
 
+Open `src/assets/stage-link.glsl` in Shader Graph. Drag the green `vec2`
+output of `gradient` in Vertex to the `uv` input of `band` in Pixel. Review
+the varying and both uses. Apply the edit, then undo once to restore the file.
+
 The `assets/wave.glsl` sample is a compilable LÖVE pixel shader. With LÖVE
 installed, `tua check` validates it; see `[shaders]` in the configuration reference
 for desktop/GLES targets and disabling external compilation.
@@ -212,3 +223,161 @@ for desktop/GLES targets and disabling external compilation.
 The asset example includes a literal inline LÖVE shader. Its `tint` uniform
 supports completion, hover, definition, and value checking; `tua check` also
 compiles it when a shader validator is available.
+
+Run the animated wave on the player image from this directory with
+`tua build` followed by `love build --wave`. The flag starts the ShaderScan
+example on its own. Save edits to `src/assets/wave.glsl` and rebuild while
+the demo runs to watch the texture ripple change. Try changing `0.01` to
+`0.04` for a stronger wave.
+
+Run `tua build` and `love build --astronaut` for the graph-authored version
+of the reflection below. Open `src/assets/astronaut.glsl` in Shader Graph.
+Press **Cmd/Ctrl+F** and search for `Wave`. Step through the two matches
+with Enter, then press Escape to return. Search for `p` and click the result.
+In **Inspector → Node details**, enter `Sprite offset` as the display label
+and `Center the astronaut before cropping` as the description. Save details,
+then click the speech bubble to see the note. The GLSL still uses `p`.
+Follow the subtraction named `p` into **Length** and the **X** and **Y**
+wires into the sprite crop. In **GLSL variable**, rename `p` to `relativeUV`.
+Check the reads in the open shader, then undo to restore the declaration and
+every read. The **Sprite offset** label stays on the card.
+
+Run `tua build` and `love build --presets` to see two Wave instances share
+a helper. Open `src/assets/preset-layers.glsl` in Shader Graph. Change the
+second **strength** from 0.006 to 0.018 and rebuild. Only the reflection
+changes. **Reset instance** restores the selected call's recipe defaults.
+Use Undo to recover the example's custom settings.
+
+Run `tua build` and `love build --eclipse` for a solar eclipse and orbiting
+satellite. Open `src/assets/eclipse.glsl` in Shader Graph. Change the moon's
+**SDF Circle → Radius** from 0.268 to 0.18, save and rebuild to turn the
+crescent into a ring.
+
+Run `tua build` and `love build --print` for a moving screen-print sunset.
+Open `src/assets/screen-print.glsl` in Shader Graph. Try **Halftone Color →
+Scale** at 0.75 and 1.5. Save and rebuild to compare dot spacing. Follow
+**Ripple → Sine Waves** to change the motion of the sea.
+
+Run `tua build` and `love build --tiles` to see four rows of rotated sprites.
+Open `src/assets/color-tiles.glsl` in Shader Graph and follow **Cell Index**
+to **Random Color**. Try changing **Angle Deg** from 15 to 45, then save
+and rebuild to rotate the sprites without changing their backgrounds.
+
+Run `tua build` and `love build --billboard` to project the player sprite.
+Open `src/assets/billboard.glsl` in Shader Graph and follow the Mask wire
+from **Billboard UV** to **Sprite Texture Sample**. Try changing **Rotate
+UV → Angle** from 0.12 to 0.6, then save and rebuild for ShaderScan.
+
+Run `tua build` and `love build --sheet` to swirl one animated frame of a
+sprite sheet. Open `src/assets/sprite-sheet.glsl` in Shader Graph and follow
+**Sprite UV** to **Twirl UV** and **Sheet UV**. Try changing the `2.5` before
+**Sine**, then save and rebuild. `draw_sheet` in
+[shaders.tua](src/shaders.tua) sends the frame's quad.
+
+Run `tua build` and `love build --bloom` to see lights that glow. Hold
+**Space** to compare with the picture before the glow. Open
+`src/assets/bloom.glsl` in Shader Graph and change **Strength** on the
+**Bloom** card, then save and rebuild. `draw_bloom` in
+[shaders.tua](src/shaders.tua) has the Canvas code.
+
+Run `tua build` and `love build --colors` for a masked hue shift. Open
+[color-layers.glsl](src/assets/color-layers.glsl) from the second shader
+path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from
+`0.33333333` to `0.0`, or set **Effect Mix → Opacity** to `0.0`. Both edits
+restore the original image. Save and rebuild to reload the game shader.
+
+Follow the [Shader Graph guide](https://kyonru.github.io/tua-lang/shader-graph/) for a first edit.
+To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
+[shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
+number card. Drag the `20.0` output to the multiplier's **B** input to see how
+a shared constant appears in GLSL. Undo to restore independent values.
+With shader validation enabled, change `Texel` to `invalidPixel` in the text
+editor. Select the marked call to inspect the stage, use **Copy raw errors**,
+then undo. The marker clears without saving.
+Press **Shift+A** and drag `screen_coords` from **Shader Parameters**
+onto **Texel → UV** to replace just the `uv` argument. Undo once. Drop
+`screen_coords` on empty canvas to reveal **X**, **Y** and **vec2**.
+Search `extern` and drag `time` onto empty canvas to move its connected
+card without changing the shader.
+The **Extern** card for `time` supplies the wave calculation. Try selecting
+`0.01` and adding **Cosine** from the palette to edit its **Angle** input
+in place. Undo before continuing.
+Drag **Sine** onto empty canvas, set **Angle** to `0.5` and wire the result
+to **B** on the Multiply card that uses `0.01`. Press **P** on the new Sine
+card to pin a Code Preview showing `sin(0.5)`. Edit the angle in text and
+watch the snippet update. Undo both edits before continuing.
+Select `0.01`, press **Shift+A**, and add **Multiply**. Select that Multiply
+card and choose **Create subgraph** in the palette. Name it `tuaGain`, change
+its factor, then return to **All GLSL** and drag `tuaGain` onto `20.0`.
+
+Try [shader_controls.tua](src/shader_controls.tua) for a two-image draw.
+Open [controls.glsl](src/assets/controls.glsl) from the shader path. In
+**Inspector → Controls**, search for `offset vec2` and press Tab to move
+from X to Y. Search for `gain`, choose **Show 2 uses** and open each
+highlighted occurrence on the same line. Clear the search and expose
+`gain` as `amount`.
+Send `shader:send("amount", 0.125)` before drawing if you keep the change.
+Edit offset X and tint alpha, then demote `amount` to `0.125` and remove its
+send. The example uses `player.png` as its sprite and `detail.png` for
+`noiseMap`. Choose these in Controls to see the corresponding game calls.
+
+Open [selection.glsl](src/assets/selection.glsl) and copy Sine and Cosine
+from `helper` into `effect`. Connect `time` to Sine and replace the wave
+amplitude `0.01` with Cosine. Undo restores the original wave. The same
+`time` uniform works with the wave example.
+
+Open [love-inputs.glsl](src/assets/love-inputs.glsl) to trace the **Size**
+output of **Screen Size** to Divide. Load the file with
+`love.graphics.newShader("assets/love-inputs.glsl")` and draw a white rectangle
+with that shader. The gradient follows the current render target's size.
+LÖVE supplies the dimensions automatically.
+
+Open [stage-link.glsl](src/assets/stage-link.glsl) for a two-stage gradient.
+Choose **Controls → Varyings → Pass value…** and pass `gradient` to
+`band = uv`. Preview and apply, then draw a mesh with this shader to see
+the red and green channels change at different rates. It needs no uniforms.
+
+Open [typed-wires.glsl](src/assets/typed-wires.glsl) to try independent X and Y
+outputs. Click **Y**, choose **Connect · Vector 2** with the **X** input and
+undo. Choose **position** under **Subgraphs** to see the matrix and position
+inputs. Load this shader in place of `assets/wave.glsl` in the same example.
+It needs no uniforms.
+
+To layer a preset on top of the wave, select **Texel** and choose
+**Presets → Posterize → Apply to Texel**. Change **levels** on the new
+card and undo both edits. For a standalone preset, open
+[wave-preset.glsl](src/assets/wave-preset.glsl), choose **effect** from
+**Subgraphs**, and adjust **strength**. The example already sends `time`,
+so you can also load this file from [shaders.tua](src/shaders.tua).
+
+For a finished version, open [wave-subgraph.glsl](src/assets/wave-subgraph.glsl)
+with Shader Graph. Choose **Open ↗** on either `tuaGain` call and edit `0.75`.
+To run it in the same ShaderScan example, change the asset path in
+[shaders.tua](src/shaders.tua) to `assets/wave-subgraph.glsl`. Rebuild and restart with `love build --wave`.
+Compare `0.75` with `0.25` to see both the spacing and strength change.
+
+For two results, load [subgraphs.glsl](src/assets/subgraphs.glsl) in the
+same example. Click `signalA(x)`, Shift-click `cos(y)` and choose **… →
+Extract selection**. Name the helper `waves` and preview its return and
+`out` parameter. Apply, select the call and choose **Add linked instance**.
+Wire the new return to the blue channel of the final `vec4`. Use **Detach
+instance** on that second call, open its private helper and change the gain.
+The two calculations still share the `time` extern.
+
+Select **uv** in [subgraphs.glsl](src/assets/subgraphs.glsl). Use `[` and `]`
+to follow X into `signalA` and Y into **Cosine**. On the Y path, press **F**
+to frame that branch, then **Shift+F** to restore your view. Press **Escape**
+to see both paths. Drop **Code Preview** on the wire into **Cosine** and
+click **Frame branch** on the preview. Check that the preview still shows
+`uv.y` and the shader text is unchanged.
+
+To build a branch in the original [subgraphs.glsl](src/assets/subgraphs.glsl),
+drag **uv → X** onto empty canvas, type `sine` and press **Enter**. Wire
+the new draft into **Cosine → Angle** to get `cos(sin(uv.x))`. Undo once
+to restore `cos(y)`.
+
+Drag **Sine** from the palette over the wire into **Cosine**. Check for
+**Insert Sine → Cosine · Angle** and drop it to get `cos(sin(y))`. Drag
+that **Sine** card over the wire into `signalA` and hold **Alt** (**Option**
+on macOS) until you release. **Move only** keeps `cos(sin(y))` and
+`signalA(x)` unchanged.

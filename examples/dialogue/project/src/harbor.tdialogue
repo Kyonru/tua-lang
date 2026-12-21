@@ -1,0 +1,12 @@
+@dialogue 1
+@document story.harbor
+@characters Cast "characters"
+@context "story"
+@actions "actions"
+@events "events"
+@bind name context.name
+[start]
+// @id harbor.welcome
+Cast.Guide: Welcome, %{name}.
+// @id harbor.leave
+-> Follow the path. [target:story.lighthouse#arrival]
