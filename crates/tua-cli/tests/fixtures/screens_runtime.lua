@@ -305,6 +305,47 @@ local openMessage = select(2, pcall(flow.switch, flow, level))
 assert(openMessage:find("use reset", 1, true))
 flow:close()
 
+-- A resize reaches every open screen, bottom to top. Focus stays with the top
+-- screen, so a game that pauses on lost focus is not asked to pause twice.
+local window = Screens.new()
+local sizes = {}
+local function sized(name, extra)
+  local screen = extra or {}
+  screen.resize = screen.resize
+    or function(width, height)
+      sizes[#sizes + 1] = name .. " " .. width .. "x" .. height
+    end
+  return screen
+end
+local windowPause = sized("pause")
+local dialog = sized("dialog")
+local windowGame = sized("game", {
+  focus = function(focused)
+    if not focused then
+      window:push(windowPause)
+    end
+  end,
+})
+window:resize(1, 1)
+window:switch(windowGame)
+window:focus(false)
+window:focus(true)
+window:focus(false)
+assert(window:depth() == 2 and window:current() == windowPause)
+window:push(dialog)
+window:resize(800, 600)
+assert(table.concat(sizes, ",") == "game 800x600,pause 800x600,dialog 800x600")
+-- Screens that a resize callback closes are skipped, and the rest still hear it.
+sizes = {}
+windowGame.resize = function(width)
+  sizes[#sizes + 1] = "game " .. width
+  window:pop()
+end
+window:resize(640, 480)
+assert(window:current() == windowPause)
+assert(table.concat(sizes, ",") == "game 640,pause 640x480")
+window:close()
+
 -- Finished screens can be collected, unless a destroy hook still has to run.
 local churn = Screens.new()
 local collected = setmetatable({}, { __mode = "k" })

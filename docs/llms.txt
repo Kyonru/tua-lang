@@ -256,7 +256,8 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   supported input callbacks. A change skips the rest of that frame's update; poll
   `input` players in the host update.
   The top updates and draws by default; `drawBelow`, `updateBelow`, `inputBelow`
-  enable underlying screens. Use `visit:defer(cleanup)` for reverse-order cleanup
+  enable underlying screens. `resize` reaches every open screen; `focus` and other
+  events go to the top. Use `visit:defer(cleanup)` for reverse-order cleanup
   on exit or failed entry. Transitions stop dispatch; lifecycle hooks cannot
   transition recursively. Runtime `tuascreens` is bundled only when referenced.
 

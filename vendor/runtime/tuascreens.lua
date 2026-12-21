@@ -331,7 +331,6 @@ for _, name in ipairs({
   "mousemoved",
   "wheelmoved",
   "focus",
-  "resize",
 }) do
   Stack[name] = function(self, ...)
     event(self, name, ...)
@@ -346,6 +345,23 @@ end
 function Stack:textinput(...)
   if not self.skipText then
     event(self, "textinput", ...)
+  end
+end
+
+-- Every open screen shares the window, so covered screens hear about its size
+-- too. Copy the visits first: a callback that changes screens must not hide the
+-- resize from the ones that stay open.
+function Stack:resize(...)
+  assert(not self.changing, "cannot dispatch inside a lifecycle hook")
+  local open = {}
+  for index, visit in ipairs(self.visits) do
+    open[index] = visit
+  end
+  for _, visit in ipairs(open) do
+    local callback = not visit.closed and visit.screen.resize
+    if callback then
+      callback(...)
+    end
   end
 end
 

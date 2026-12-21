@@ -139,11 +139,22 @@ participate. Several adjacent overlays can opt in to the same behavior.
 | --- | --- |
 | `drawBelow = true` | Bottom to top, including the visible game beneath a pause menu. |
 | `updateBelow = true` | Bottom to top, including background simulation. |
-| `inputBelow = true` | Top to bottom, including events such as focus and resize. |
+| `inputBelow = true` | Top to bottom, for every forwarded event except `resize`. |
+
+`resize` always reaches every open screen, from bottom to top, because they
+share one window. A game under a pause menu can update its layout before it is
+drawn or resumed. A screen entered later should read the current size in
+`enter`.
+
+`focus` goes to the top screen, so a game that pauses when the window loses
+focus is not asked to pause again while the pause menu is open. If a screen
+tracks focus, for example to mute music, read `love.window.hasFocus()` in its
+`resume` hook, since it may have missed a change while it was covered.
 
 Transitions requested inside update, draw or event callbacks take effect
-immediately and stop that dispatch before another screen receives it. Return
-from the callback after requesting a change if it uses visit-owned resources.
+immediately and stop that dispatch before another screen receives it. A resize
+still reaches the other screens that remain open. Return from the callback after
+requesting a change if it uses visit-owned resources.
 When gameplay is paused, its `update` is not called. The stack does not
 accumulate elapsed time for covered screens.
 

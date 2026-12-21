@@ -230,6 +230,8 @@ automatically can be an option, but not a requirement.
 - The top scene receives input and updates. Scenes below it do neither unless
   they ask to.
 - Scenes below still draw when the top scene is an overlay, such as a pause menu.
+- A window resize reaches every open scene. Focus changes go to the top scene,
+  so a game that pauses on lost focus does not try to pause twice.
 - Keep polling input while a scene is paused. Otherwise an old press can appear
   as a new one on resume.
 - The press that changes the scene must not also act in the next scene. This
