@@ -61,11 +61,14 @@ test.
   tools are off unless the developer turns them on.
 - **Explicit:** the game decides when things start, update and stop. Several
   independent stacks, clocks and timer groups can exist at once.
+- **Plain:** use ordinary typed tables, functions and methods. Module names use
+  PascalCase and factory functions use lower camel case, as they do today.
 - **Compatible:** existing helpers keep their current API and behavior.
 - **Compiler-owned types:** completion, hover, diagnostics and navigation come
   from the shared compiler. Tua never runs project code to find types.
-- **Measured:** compare frame time, memory and allocations with the same feature
-  written by hand in Lua.
+- **Measured:** compare frame time, memory, allocations and the number of live
+  resources with the same feature written by hand in Lua. Reuse buffers and limit
+  work per frame where the measurements call for it.
 
 A milestone is done when it has:
 
@@ -74,6 +77,7 @@ A milestone is done when it has:
 3. Checked completion, hover and diagnostics in the editor.
 4. A working hot reload and a working package.
 5. Recorded measurements.
+6. A final review of its API.
 
 The acceptance notes below list only what each milestone adds to that.
 
@@ -279,8 +283,9 @@ local jump = assets.sounds.jump
 Completion lists the folder's files, and Go to Definition opens the asset.
 Decide how to name files that share a name, files whose names are not Lua
 identifiers, and assets that need a value, such as a font size. The same file
-loaded with two different values is two assets. A game can add its own typed
-loader, which runs only in the game and never while Tua checks the project.
+loaded with two different values, or by two different loaders, is two assets. A
+game can add its own typed loader, or a processor that changes an asset after it
+loads. Both run only in the game and never while Tua checks the project.
 
 Build it in three steps. Each one is useful without the next.
 
@@ -304,7 +309,7 @@ list the compiler used.
 **Acceptance:** two scenes share a texture and a font, play the same sound
 independently, and close in either order. A second level loads behind a progress
 bar. Test missing files, unclear names, several font sizes, cancelling, a failed
-loader and a packaged build. Measure repeated access, the first load, the slowest
+loader, recovery after an invalid edit and a packaged build. Measure repeated access, the first load, the slowest
 loading frame, and the CPU and GPU memory that stays in use.
 
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
@@ -341,14 +346,19 @@ games keep working unchanged.
 Keep a press until the next tick runs, because some frames run no tick at all.
 Deliver it to one tick only, even when a frame runs several.
 
+Physics, gameplay timers, ECS systems and behavior trees that affect the result
+run inside a tick. Cameras, menus and visual effects run once per frame, outside
+it.
+
 A fixed step makes a simulation easier to repeat, but does not guarantee it.
 Input, random numbers and game state matter too.
 
 **Acceptance:** replay the same input at 30, 60, 120 and 144 frames per second and
 with uneven frames and stalls. At 144, some frames run no tick at 120 ticks per
 second. Compare the results tick by tick within a stated tolerance. Check presses
-on frames with no tick and with several, and after a pause. Move the four examples
-to the helper only if each one gets simpler and plays the same.
+on frames with no tick and with several, and after a pause. Check that drawing
+between ticks looks smooth, and that a scene change leaves no leftover time. Move
+the four examples to the helper only if each one gets simpler and plays the same.
 
 ## F7 · Integration and release {#f7-integration-and-release-qualification}
 
@@ -369,7 +379,8 @@ to the helper only if each one gets simpler and plays the same.
 - [ ] Build release packages for Windows, macOS and Linux. Install each on a clean
   system and start the game from the package. List the supported systems and any
   limits that remain.
-- [ ] Publish guides, examples, measurements and editor screenshots.
+- [ ] Publish guides, examples, measurements and editor screenshots. Check their
+  links and navigation, and that search finds them.
 
 Follow the [release process](../releases.md) and the
 [verification guide](../architecture.md#verification).
