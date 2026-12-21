@@ -198,7 +198,6 @@ local function crash()
   local missing: any = nil
   print(missing.value)
 end
-require("reload_probe")
 function love.load(args)
   print("GAME_CONSOLE_READY", args[1])
   logger.info("loaded player", args[1])
@@ -219,6 +218,8 @@ function love.load(args)
   logger.error("handled error")
   if args[1] == "fail" then
     crash()
+  elseif args[1] == "reload" then
+    require("reload_probe")
   end
 end
 `);

@@ -39,6 +39,9 @@ game ends `tua dev`.
 | A source that builds to `main.lua` or `conf.lua` | Restarts, since its top-level code sets the game up. |
 | A file with errors | Keeps running the last good build; `tua dev` prints the diagnostics. |
 
+Modules first required in `love.load` or during gameplay are tracked when the
+Lua file is loaded, so their first edit can reload immediately.
+
 A module reload runs the new file and copies its functions into the table the
 game already has. Code that holds the module table and objects that look up
 methods on its preserved prototypes use the updated functions. Values already in the

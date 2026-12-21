@@ -24,8 +24,29 @@ enemy.hp = 7
 local updates = 0
 function love.update() updates = updates + 1 end
 
+-- The game's ordinary require can have been captured before install.
+local game_require = require
+local searchers = package.loaders or package.searchers
+local original_searchers = {}
+for index, searcher in ipairs(searchers) do
+  original_searchers[index] = searcher
+end
+table.insert(searchers, 1, function(name)
+  local path = name:gsub("%.", "/") .. ".lua"
+  if files[path] then
+    return assert(loadstring(files[path], "@" .. path))
+  end
+  return "\n\tno stub game file"
+end)
 local hot = require("tuahotreload")
 hot.install()
+files["game/lazy.lua"] = "return { speed = function() return 1 end }"
+function love.load()
+  game_require("game.lazy")
+end
+love.load()
+local lazy = package.loaded["game.lazy"]
+assert(lazy.speed() == 1)
 tick()
 assert(updates == 1, "the game's update still runs")
 
@@ -36,8 +57,11 @@ assert(updates == 11, "reassigned update is called through the wrapper")
 
 -- An edit swaps new functions into the same table and keeps its data.
 files["game/enemy.lua"] = "local M = { hp = 3 }\nfunction M.speed() return 2 end\nfunction M.damage(amount) M.hp = M.hp - amount return M.hp end\nreturn M\n"
+files["game/lazy.lua"] = "return { speed = function() return 2 end }"
 files[".tuahotreload"] = "2\n"
 tick()
+assert(package.loaded["game.lazy"] == lazy and lazy.speed() == 2,
+  "the first edit of a module required from love.load reloads its code")
 assert(package.loaded["game.enemy"] == enemy, "module identity is kept")
 assert(enemy.speed() == 2, "new function is used")
 assert(enemy.hp == 7, "existing data is kept")
@@ -171,3 +195,11 @@ files["main.lua"] = "-- main v2"
 files[".tuahotreload"] = "5\n"
 tick()
 assert(restarted, "main.lua changes restart the game")
+
+-- Other runtime tests install independent LOVE stubs.
+for index = #searchers, 1, -1 do
+  searchers[index] = nil
+end
+for index, searcher in ipairs(original_searchers) do
+  searchers[index] = searcher
+end

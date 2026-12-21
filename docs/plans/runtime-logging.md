@@ -409,10 +409,8 @@ output preserves its generated location after reloading.
 
 Remaining follow-ups include comprehensive screen-reader and keyboard
 qualification, custom application error handlers, opt-in print call-site
-instrumentation and more specific causal analysis. The native test also
-identified a separate hot-reload limitation: a module first required from
-`love.load` may be tracked only after the first change. The reload qualification
-uses a module required during initialization before the reload hook is installed.
+instrumentation and more specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
+from `love.load` or later callbacks are tracked before their first edit.
 
 #### Performance baselines and budgets
 

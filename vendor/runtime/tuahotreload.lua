@@ -79,6 +79,38 @@ local function track_loaded_modules()
   end
 end
 
+-- Observe the existing Lua searchers so even a require captured before install
+-- records modules loaded later. Keep searcher order, loader arguments and
+-- non-game loaders intact.
+local function track_searchers()
+  local searchers = package.loaders or package.searchers
+  for index, searcher in ipairs(searchers) do
+    searchers[index] = function(name)
+      local loader, extra = searcher(name)
+      if type(loader) ~= "function" or SKIP[name] then
+        return loader, extra
+      end
+      local info = debug.getinfo(loader, "S")
+      if info.source:sub(1, 1) ~= "@" then
+        return loader, extra
+      end
+      local path = module_path(name)
+      if info.source ~= "@" .. path then
+        return loader, extra
+      end
+      local source = read(path)
+      if not source then
+        return loader, extra
+      end
+      return function(...)
+        local result = loader(...)
+        tracked[name] = source
+        return result
+      end, extra
+    end
+  end
+end
+
 -- The signal is data, never Lua code. Paths are hex-encoded by the CLI.
 local function shader_dependencies(signal)
   local result = {}
@@ -356,6 +388,7 @@ function M.install()
   generation = read(SIGNAL)
   for path in pairs(shader_dependencies(generation)) do shader_sources[path] = read(path) end
   track_loaded_modules()
+  track_searchers()
   if getmetatable(love) == nil then
     wrap_callbacks()
   end

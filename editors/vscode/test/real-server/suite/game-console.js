@@ -40,6 +40,7 @@ async function verifyGameConsole(mainPath) {
   async function chooseSession(title) {
     await wait(`Array.from(document.getElementById("session").options).some(option => option.textContent.includes(${JSON.stringify(title)}))`, "session " + title);
     await evaluate(`(() => { const field = document.getElementById("session"); field.value = [...field.options].find(option => option.textContent.includes(${JSON.stringify(title)})).value; field.dispatchEvent(new Event("change")); })()`);
+    await wait(`document.getElementById("session").selectedOptions[0].textContent.includes(${JSON.stringify(title)}) && document.getElementById("stop").title === "Stop " + document.getElementById("session").selectedOptions[0].textContent.split(" · ")[0]`, "session controls updated for " + title);
   }
   try {
     const launched = await vscode.commands.executeCommand("tua.runLoveProject", {
