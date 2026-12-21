@@ -157,6 +157,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Typed Save Contracts](save-contracts.md)
 - [State Machines](state-machines.md)
 - [Screens and scene management](screens.md)
+- [Cleanup scopes](scope.md)
 - [Input](input.md)
 - [Tweening](tweening.md)
 - [Camera](camera.md)

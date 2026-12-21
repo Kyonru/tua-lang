@@ -258,8 +258,20 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   The top updates and draws by default; `drawBelow`, `updateBelow`, `inputBelow`
   enable underlying screens. `resize` reaches every open screen; `focus` and other
   events go to the top. Use `visit:defer(cleanup)` for reverse-order cleanup
-  on exit or failed entry. Transitions stop dispatch; lifecycle hooks cannot
-  transition recursively. Runtime `tuascreens` is bundled only when referenced.
+  on exit or failed entry; `visit:child()` returns a `Scope` that closes with
+  the visit, and a visit has no `close`. Transitions stop dispatch; lifecycle
+  hooks cannot transition recursively. Runtime `tuascreens` is bundled only when
+  referenced.
+
+- `Scope.new()` creates an opt-in cleanup owner. `scope:defer(cleanup)`
+  registers a function, which may return values. `scope:close()` runs each
+  cleanup once, last added first; a failing cleanup does not stop the rest, and
+  close then raises one error with every message. Closing twice does nothing;
+  adding after close is an error. `scope:child()` creates a scope its parent
+  closes; a child closed early leaves its parent. `scope:isClosed()` reports
+  whether closing started. Closing never saves: call a save binding's `flush()`
+  first. Register one cleanup per owner (a whole ECS world or pool, not each
+  entity). Runtime `tuascope` is bundled only when referenced.
 
 - `Readonly<T>` is a built-in deep read-only view of records and collections.
   Mutable inputs are accepted; nested reads/iteration retain read-only payload

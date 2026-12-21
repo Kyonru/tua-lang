@@ -1,6 +1,8 @@
 -- Analysis contract for tuascreens.lua.
+-- A visit owns a Scope that its stack closes, so it has no close method.
 export type ScreenVisit = {
-  defer: (self: ScreenVisit, cleanup: () -> ()) -> (),
+  defer: (self: ScreenVisit, cleanup: () -> ...any) -> (),
+  child: (self: ScreenVisit) -> Scope,
   isClosed: (self: ScreenVisit) -> boolean,
 }
 

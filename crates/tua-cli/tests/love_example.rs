@@ -17,7 +17,12 @@ fn screens_example_packages_and_optionally_runs_with_love() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    for file in ["tuascreens.lua", "flow.lua", "screens/game.lua"] {
+    for file in [
+        "tuascreens.lua",
+        "tuascope.lua",
+        "flow.lua",
+        "screens/game.lua",
+    ] {
         assert!(temp.path().join("build").join(file).is_file(), "{file}");
     }
     let package = temp.path().join("dist/screens.love");

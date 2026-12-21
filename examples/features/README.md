@@ -30,6 +30,9 @@ guides cannot silently omit an example.
   arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
   for the playable native LÖVE example.
 
+- `src/cleanup_scope.tua` registers a signal handler and a store watcher in a
+  cleanup scope, ends a child scope early, then closes the rest in one call.
+
 - `src/level_authoring.tua` samples a world-space corner from a generated level.
   The level importer reads the small PGM height map and manifest under `maps/`.
   See the [Level Authoring guide](../../docs/levels/index.md).

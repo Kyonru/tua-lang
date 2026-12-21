@@ -35,7 +35,7 @@ stack:reset(game, "harbor", "wrong")
 
     for (id, expected) in [
         (2, &["switch", "reset", "push", "pop", "close"][..]),
-        (3, &["defer", "isClosed"][..]),
+        (3, &["defer", "child", "isClosed"][..]),
     ] {
         let response = response_with_id(server.output(), id);
         let items = response["result"]["items"].as_array().unwrap();

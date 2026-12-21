@@ -6,6 +6,12 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add the optional `Scope` module. Register cleanup functions as a level, wave
+  or screen starts things, then close the scope once: cleanups run last added
+  first, a failing one does not stop the others, and child scopes close with
+  their parent. Each `Screens` visit now owns a scope, and `visit:child()`
+  returns one for code that takes a `Scope`.
+
 - Add the optional `Screens` module for independent typed scene stacks,
   destination arguments, pause overlays, visit-owned cleanup and explicit
   LÖVE callback forwarding. `reset` replaces the whole stack, and the press that

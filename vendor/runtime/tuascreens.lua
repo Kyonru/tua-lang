@@ -1,4 +1,5 @@
 ---Independent screen stacks with explicit lifecycle and visit-owned cleanup.
+local Scope = require("tuascope")
 local Screens = {}
 local Stack = {}
 Stack.__index = Stack
@@ -22,24 +23,25 @@ local function report(errors)
   end
 end
 
+-- Each visit owns a scope that only its stack closes. A screen can add to it
+-- and make child scopes for code that takes a Scope, but cannot end it early.
 function Visit:defer(cleanup)
-  assert(not self.closed, "screen visit is closed")
-  assert(type(cleanup) == "function", "expected a cleanup function")
-  self.cleanups[#self.cleanups + 1] = cleanup
+  assert(not self.scope:isClosed(), "screen visit is closed")
+  self.scope:defer(cleanup)
+end
+
+function Visit:child()
+  assert(not self.scope:isClosed(), "screen visit is closed")
+  return self.scope:child()
 end
 
 function Visit:isClosed()
-  return self.closed
+  return self.scope:isClosed()
 end
 
 local function closeVisit(visit, errors)
-  visit.closed = true
-  local cleanups = visit.cleanups
-  for index = #cleanups, 1, -1 do
-    local cleanup = cleanups[index]
-    cleanups[index] = nil
-    attempt(errors, cleanup)
-  end
+  local scope = visit.scope
+  attempt(errors, scope.close, scope)
   visit.screen = nil
 end
 
@@ -77,7 +79,7 @@ local function prepare(stack, screen, errors, ...)
     stack.initialized[screen] = "initialized"
   end
   retain(stack, screen)
-  local visit = setmetatable({ screen = screen, cleanups = {}, closed = false }, Visit)
+  local visit = setmetatable({ screen = screen, scope = Scope.new() }, Visit)
   if not attempt(errors, screen.enter, visit, ...) then
     closeVisit(visit, errors)
     return nil
@@ -358,7 +360,7 @@ function Stack:resize(...)
     open[index] = visit
   end
   for _, visit in ipairs(open) do
-    local callback = not visit.closed and visit.screen.resize
+    local callback = not visit.scope:isClosed() and visit.screen.resize
     if callback then
       callback(...)
     end

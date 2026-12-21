@@ -1,0 +1,33 @@
+-- Feature: cleanup scopes run each cleanup once, last added first.
+local events = signal()
+local score = store({ value = 0 })
+local log: { string } = {}
+
+local level = Scope.new()
+local onHit = events:on("hit", function(damage: number)
+  score:set({ value = score:get().value + damage })
+end)
+level:defer(function()
+  events:off("hit", onHit)
+  table.insert(log, "handler")
+end)
+level:defer(score:watch("value", function(value: number)
+  table.insert(log, `score {value}`)
+end))
+
+-- A child scope ends one part early; its parent would close it otherwise.
+local wave = level:child()
+wave:defer(function()
+  table.insert(log, "wave")
+end)
+
+events:emit("hit", 2)
+wave:close()
+level:close()
+events:emit("hit", 5)
+
+assert(score:get().value == 2)
+assert(table.concat(log, ",") == "score 2,wave,handler")
+assert(level:isClosed() and wave:isClosed())
+
+return { log = log }

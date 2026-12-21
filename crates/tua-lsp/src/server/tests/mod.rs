@@ -49,6 +49,7 @@ mod project_layout;
 mod recovery;
 mod save_contracts;
 mod scheduling;
+mod scope;
 mod screens;
 mod semantic_tokens;
 mod server_protocol;

@@ -378,4 +378,29 @@ assert(next(collected) == nil, "finished screens are still held")
 churn:close()
 assert(destroyed == 2)
 
+-- A visit hands out child scopes that close when the visit ends. A screen
+-- cannot close its visit early; only its stack ends it.
+local scoped = Screens.new()
+local resourcesClosed = 0
+local enteredVisit
+scoped:switch({
+  enter = function(visit)
+    enteredVisit = visit
+    assert(visit.close == nil, "a screen cannot close its visit")
+    local resources = visit:child()
+    resources:defer(function()
+      resourcesClosed = resourcesClosed + 1
+    end)
+    local early = visit:child()
+    early:close()
+    assert(early:isClosed() and not visit:isClosed())
+  end,
+})
+assert(resourcesClosed == 0)
+scoped:switch({})
+assert(resourcesClosed == 1 and enteredVisit:isClosed())
+local childOk, childMessage = pcall(enteredVisit.child, enteredVisit)
+assert(not childOk and childMessage:find("screen visit is closed", 1, true), childMessage)
+scoped:close()
+
 print("Screen lifecycle checks passed")

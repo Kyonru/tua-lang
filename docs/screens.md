@@ -378,6 +378,9 @@ canvases, so rapid changes do not create new ones.
 
 Register visit-owned cleanup in `enter`. A visit calls its cleanup functions
 in reverse registration order, including when entry fails partway through.
+Each visit owns a [cleanup scope](scope.md) that its stack closes, so the
+scope's rules apply. `visit:child()` returns a `Scope` for code that takes one,
+and it closes with the visit. A visit has no `close` method.
 
 ```luau
 local scores = store({ score = 0 })

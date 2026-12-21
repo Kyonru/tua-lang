@@ -46,11 +46,13 @@ test.
 
 - [x] Fix global names in typed projects, described in [Names](#names). Each new
   helper adds a built-in name, so this comes first.
-- [ ] Prototype a cleanup scope in a copy of `examples/tutorials/enemy-wave`,
-  which has two hand-written `dispose` functions and a `love.quit` that calls
-  them. Compare the code before and after.
-- [ ] Record what the prototype removed, and choose a helper or a documented
-  pattern to start with. Confirm the choice when F1 and F3 use it.
+- [x] Prototype a cleanup scope and compare the code before and after. The
+  prototype used a copy of arena checkpoint 08, as the F0 acceptance asks,
+  rather than `examples/tutorials/enemy-wave`.
+- [x] Record what the prototype removed, and choose a helper or a documented
+  pattern to start with. The [result](#f0-prototype-result) chose a helper:
+  [`Scope`](../scope.md) shipped, and each `Screens` visit owns one. Confirm it
+  when F3 holds shared assets.
 - [ ] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`, the
   only example that also blends poses between ticks.
 
@@ -115,6 +117,9 @@ Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
 
 ## F0 · Cleanup scopes {#f0-cleanup-scopes}
 
+**Shipped.** [`Scope`](../scope.md) is available, and each `Screens` visit owns
+one. F3 still has to confirm it for shared assets.
+
 Leaving a screen means stopping everything it started. Each helper already has a
 way to do that, but no two are quite alike:
 
@@ -134,8 +139,8 @@ in one place:
 
 ```luau
 local scope = Scope.new()
-scope:add(store:watch("score", refreshScore))
-scope:add(function()
+scope:defer(store:watch("score", refreshScore))
+scope:defer(function()
   events:off("player.hit", onHit)
 end)
 scope:close()
@@ -167,12 +172,91 @@ times, and check that entity, pooled object, voice, handler and image counts
 return to where they started. Fail one cleanup on purpose and check that the
 others still run.
 
+### Prototype result {#f0-prototype-result}
+
+A prototype `Scope` replaced the hand-written cleanup in a copy of arena
+checkpoint 08. Each module takes a scope and registers its cleanup where it
+acquires the resource. An `Arena.new(scope)` function builds the whole arena,
+including one signal handler and one store watcher on game-wide services.
+
+| | Before | With a scope |
+| --- | --- | --- |
+| Lines in the six modules with cleanup | 833 | 800 |
+| `dispose` functions | 6 | 0 |
+| Lines mentioning a `disposed` flag | 37 | 0 |
+| Checks for use after cleanup | part of those 37 | 20, as `scope:isClosed()` |
+| Enter and leave again | not possible; cleanup only on quit | 100 times |
+| One cleanup fails | the rest of `love.quit` is skipped | the rest run; the error is reported |
+
+- `main.tua`, a new `arena.tua` and a new `hub.tua` add 61 lines between them.
+  They build the arena in a function that returns its parts, hold the
+  game-wide bus and store, and add the handler and watcher the acceptance asks
+  for. The whole game is slightly longer; the gain is in what the scope
+  removes, not in length.
+- 100 visits took about 7 ms each, including loading images, fonts, sounds and
+  the dialogue. Image, font, canvas, texture memory, playing source and handler
+  counts returned to their start after every visit, including visit 50, where a
+  cleanup failed on purpose. Lua memory stayed at about 900 KB.
+- Removing an image release, the signal `off`, the store unsubscribe or the
+  audio `stopBus` makes the check fail at the first visit. LÖVE also frees an
+  image when the collector finds it, so the check reads graphics counts before
+  collecting.
+- The checkpoint's six headless suites, five LÖVE replays and two-process save
+  check pass on the scope version.
+
+Decisions the prototype settled:
+
+- Cleanups run last added first, so registering next to each acquisition
+  releases audio templates after their voices stop.
+- A failing cleanup does not stop the others. All errors are reported together
+  after the last cleanup.
+- Closing twice does nothing. Adding to a closed scope is an error, as with
+  `ScreenVisit`.
+- `scope:child()` creates a scope that its parent closes.
+- Closing a scope never saves. The arena calls `progress.save()` before closing,
+  and the save binding's cleanup only disposes it.
+
+Findings for the API:
+
+- A cleanup must be allowed to return values. `() -> ()` rejected a cleanup that
+  only raises an error.
+- A store's `watch` returns an unsubscribe function that can be registered
+  directly. A signal handler needs a wrapper that calls `off` with the event
+  name.
+- The scope replaces the flags and the hand-ordered quit list, and adds the
+  error isolation that list lacked. It does not remove the checks that make a
+  module ignore calls after cleanup.
+- A child closed before its parent stays in the parent's list until the parent
+  closes. A shipped version should remove it.
+
+`ScreenVisit` from F1 already has the same rules under `visit:defer`. F3 has
+not started. The prototype removes real, error-prone code and F1 already
+needed the same owner, so the recommendation is to ship `Scope` as a built-in
+helper, make each screen visit one, and confirm the choice when F3 holds shared
+assets. The prototype calls the method `add`; the built-in should call it
+`defer`, as Screens does, so the Screens API stays unchanged.
+
+### Shipped
+
+[`Scope`](../scope.md) follows the decisions above. Its cleanup type is
+`() -> ...any`, and a child closed early leaves its parent. Each `Screens` visit
+owns a scope that its stack closes. `visit:child()` returns a `Scope` for code
+that takes one, and a visit has no `close`, so a screen cannot end its own
+visit. The arena tutorial keeps its hand-written cleanup; the prototype copy
+under `internal/f0-scope` is not shipped.
+
+Measured with LÖVE 11.5's LuaJIT, 20,000 scopes of eight empty cleanups each:
+registering and closing costs about 95 ns and 37 bytes per cleanup. A
+hand-written list costs about 25 ns and 17 bytes, or 28 ns with `pcall`. That
+is about 10 µs for a level with 100 cleanups, paid when it ends, not every
+frame. Keeping the cleanups in the scope table itself saved memory but no time,
+so the runtime keeps a separate list.
+
 ## F1 · Scenes {#f1-scenes-and-lifecycle}
 
 **Implementation in progress.** The initial `Screens` runtime, native Luau
-contract, [guide](../screens.md) and `examples/screens` are available. The
-first slice owns cleanup functions for individual visits. Evaluate a standalone
-F0 scope when the resource manager shares that ownership need.
+contract, [guide](../screens.md) and `examples/screens` are available. Each
+visit owns an F0 [`Scope`](../scope.md) that its stack closes.
 
 ### Initial qualification
 

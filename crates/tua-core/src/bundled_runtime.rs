@@ -151,10 +151,17 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascope",
+        file_name: "tuascope.lua",
+        source: || include_str!("../../../vendor/runtime/tuascope.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuascreens",
         file_name: "tuascreens.lua",
         source: || include_str!("../../../vendor/runtime/tuascreens.lua"),
-        dependencies: &[],
+        dependencies: &["tuascope"],
         explicit_import: true,
     },
     BundledRuntime {

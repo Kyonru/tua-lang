@@ -1092,6 +1092,8 @@ const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
 const BOUNDED_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.d.luau");
 
+const SCOPE_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuascope.contract.d.luau");
+
 const SCREENS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuascreens.contract.d.luau");
 
@@ -1437,6 +1439,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         true,
     ));
     modules.push(game_runtime_interface(
+        crate::builtin_module::SCOPE.runtime,
+        &[crate::builtin_module::SCOPE.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::builtin_module::SCREENS.runtime,
         &[crate::builtin_module::SCREENS.name],
         true,
@@ -1484,6 +1491,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         }
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
+        "Scope" => Some(crate::builtin_module::SCOPE.runtime),
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
@@ -1504,6 +1512,8 @@ fn append_qualified_game_definitions(
 ) -> Result<(), String> {
     source.push_str(&generate_object_pool_definition()?);
     source.push_str(BOUNDED_QUEUE_DEFINITION);
+    source.push('\n');
+    source.push_str(SCOPE_DEFINITION);
     source.push('\n');
     source.push_str(SCREENS_DEFINITION);
     source.push('\n');
