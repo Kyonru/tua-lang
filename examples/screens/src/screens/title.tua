@@ -3,6 +3,7 @@ local ui = require("ui")
 
 local title: Screen<> = {
   draw = function()
+    ui.background(ui.colors.title)
     ui.heading("Screen stack")
     ui.hint("Enter to begin")
   end,

@@ -313,6 +313,58 @@ This layout also suits [hot reload](hot-reload.md). Saving a screen file or
 game. A reload resets a file's `local` variables, so keep data that should
 survive in a module table, such as `session.elapsed` in the example.
 
+## Add a transition
+
+A switch closes the old screen at once, so a transition cannot keep drawing it.
+Take a picture of the stack just before the change instead. Then draw the new
+screen over that picture, inside a mask, fade or slide.
+
+```luau title="src/fade.tua"
+local DURATION = 0.4
+
+local fade = {
+  progress = 1,
+  picture = nil :: Canvas?,
+}
+
+function fade.start(stack: ScreenStack)
+  local picture = love.graphics.newCanvas()
+  love.graphics.push("all")
+  love.graphics.setCanvas(picture)
+  love.graphics.clear(love.graphics.getBackgroundColor())
+  stack:draw()
+  love.graphics.pop()
+  fade.picture = picture
+  fade.progress = 0
+end
+
+function fade.update(dt: number)
+  fade.progress = math.min(1, fade.progress + dt / DURATION)
+end
+
+function fade.draw(stack: ScreenStack)
+  stack:draw()
+  local picture = fade.picture
+  if picture and fade.progress < 1 then
+    love.graphics.setColor(1, 1, 1, 1 - fade.progress)
+    love.graphics.draw(picture)
+    love.graphics.setColor(1, 1, 1)
+  end
+end
+
+return fade
+```
+
+Call `fade.start(stack)` right before `switch` or `reset`, for example in a
+`flow` module. Call `fade.update(dt)` and `fade.draw(stack)` in place of drawing
+the stack in `love.update` and `love.draw`. The screens need no transition
+code. The new screen updates and receives input while the transition plays.
+
+The example keeps the pictures in `transition.tua` and one effect per file in
+`src/transitions/`: a blob drawn with a stencil, a fade, a slide and a scissor
+wipe. `flow.tua` picks the effect for each change. The runner reuses two
+canvases, so rapid changes do not create new ones.
+
 ## Lifecycle and cleanup
 
 | Callback | Called when |

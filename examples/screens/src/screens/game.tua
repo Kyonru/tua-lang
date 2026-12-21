@@ -21,6 +21,7 @@ local game: Screen<number> = {
     end
   end,
   draw = function()
+    ui.background(ui.colors.game)
     ui.heading(`Round {session.round}`)
     ui.hint("Escape: pause   R: restart   Space: end round")
     love.graphics.print(string.format("Elapsed: %.2fs", session.elapsed), 32, 122)
@@ -33,7 +34,7 @@ local game: Screen<number> = {
     if key == "escape" then
       flow.pause()
     elseif key == "r" then
-      flow.play(session.round)
+      flow.restart(session.round)
     elseif key == "space" then
       flow.finish(session.round)
     end

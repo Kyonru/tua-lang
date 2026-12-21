@@ -11,11 +11,27 @@ Each gameplay visit registers its cleanup through `ScreenVisit.defer`.
 | `src/screens/` | One file per screen: title, game, pause and game over. |
 | `src/session.tua` | Round data shared by the screens. It survives a hot reload. |
 | `src/ui.tua` | Shared text styles. |
+| `src/transition.tua` | Plays a transition between two screens. |
+| `src/transitions/` | One file per effect: blob, fade, slide and wipe. |
 | `src/smoke.tua` | The automatic run described below. |
 
 Screens call `flow.play(1)` or `flow.pause()` and never require each other, so
 there is no module cycle. To add a screen, create its file, add it to `Routes`
 in `flow.tua` with a function that opens it, and register it in `main.tua`.
+`flow.tua` starts a transition before each change, and the screens need no
+transition code. `transition.tua` keeps a picture of the old screen and draws it
+with the new one. Each effect uses a different drawing technique:
+
+| Change | Effect | Technique |
+| --- | --- | --- |
+| Start a round | Blob | A stencil mask that grows from the centre |
+| End a round | Fade | Transparency |
+| Back to the title | Slide | Moving both pictures |
+| Restart a round | Wipe | A scissor rectangle |
+
+To add one, create a file in `src/transitions/` with a `duration` and a `draw`
+function, then pass it to `transition.start` in `flow.tua`.
+
 Run `tua dev` and edit `src/screens/game.tua` during a round to see it change
 without losing the round.
 

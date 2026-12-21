@@ -7,6 +7,7 @@ local gameOver: Screen<number> = {
     session.completedRound = completedRound
   end,
   draw = function()
+    ui.background(ui.colors.gameOver)
     ui.heading(`Round {session.completedRound} complete`)
     ui.hint("Enter: next round   Escape: title")
   end,

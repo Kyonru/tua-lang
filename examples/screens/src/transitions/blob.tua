@@ -1,0 +1,32 @@
+-- Reveals the new screen through a growing, wobbling blob drawn into the
+-- stencil buffer.
+local SEGMENTS = 15
+local WOBBLE = 50
+
+local blob = { duration = 0.8 }
+
+local function outline(progress: number): { number }
+  local width, height = love.graphics.getDimensions()
+  local radius = progress * math.sqrt(width * width + height * height) / 2
+  local points: { number } = {}
+  for index = 1, SEGMENTS do
+    local angle = index / SEGMENTS * math.pi * 2
+    local x, y = math.cos(angle), math.sin(angle)
+    local reach = radius + love.math.noise(x * 1.5 + progress, y * 1.5) * WOBBLE
+    table.insert(points, width / 2 + x * reach)
+    table.insert(points, height / 2 + y * reach)
+  end
+  return points
+end
+
+function blob.draw(before: Canvas, after: Canvas, progress: number)
+  love.graphics.draw(before)
+  love.graphics.stencil(function()
+    love.graphics.polygon("fill", outline(progress))
+  end, "replace", 1)
+  love.graphics.setStencilTest("equal", 1)
+  love.graphics.draw(after)
+  love.graphics.setStencilTest()
+end
+
+return blob

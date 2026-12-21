@@ -14,7 +14,7 @@ local pause: Screen<> = {
     if key == "escape" or key == "return" then
       flow.resume()
     elseif key == "r" then
-      flow.play(session.round)
+      flow.restart(session.round)
     elseif key == "t" then
       flow.toTitle()
     end

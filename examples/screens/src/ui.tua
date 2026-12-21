@@ -1,5 +1,17 @@
--- Text styles shared by the screens.
-local ui = {}
+-- Colours and text styles shared by the screens.
+local ui = {
+  colors = {
+    title = { 0.09, 0.13, 0.24 },
+    game = { 0.07, 0.17, 0.13 },
+    gameOver = { 0.24, 0.08, 0.13 },
+  },
+}
+
+-- Fill the whole screen. Overlays such as pause skip this, so the screen
+-- below them stays visible.
+function ui.background(color: { number })
+  love.graphics.clear(color[1], color[2], color[3])
+end
 
 function ui.heading(text: string)
   love.graphics.setColor(0.94, 0.94, 0.9)

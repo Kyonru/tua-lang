@@ -1,13 +1,13 @@
 -- Connects LÖVE to the game: it registers the screens and forwards callbacks.
 local flow = require("flow")
 local smoke = require("smoke")
+local transition = require("transition")
 
 local stack = flow.stack
 
 function love.load()
   love.window.setMode(640, 300)
   love.window.setTitle("Tua Screens")
-  love.graphics.setBackgroundColor(0.08, 0.12, 0.16)
   flow.start({
     title = require("screens.title"),
     game = require("screens.game"),
@@ -20,12 +20,13 @@ function love.update(dt: number)
   if smoke.enabled then
     smoke.step()
   else
+    transition.update(dt)
     stack:update(dt)
   end
 end
 
 function love.draw()
-  stack:draw()
+  transition.draw(stack)
 end
 
 function love.keypressed(key: string, scancode: string, repeated: boolean)

@@ -189,6 +189,9 @@ F0 scope when the resource manager shares that ownership need.
   imports, local shadowing, runtime replacement, entry argument diagnostics,
   stack method completion and hover. Installed-editor and multi-platform
   qualification remain open.
+- `examples/screens` builds four transitions in game code: blob, fade, slide
+  and wipe. They draw a picture of the stack taken before each change, so
+  `Screens` needs no transition API.
 - A disposable `tua dev` replay modified the active scene module's `update`
   hook while LÖVE was running. The changed method executed on the original
   scene table, with the entry count remaining one.

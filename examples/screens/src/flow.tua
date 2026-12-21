@@ -1,6 +1,12 @@
 -- The map of the game: the only file that knows which screen follows which.
 -- Screens call these functions instead of requiring each other. Title leads to
 -- the game and back again, so direct requires would form a cycle.
+local transition = require("transition")
+local blob = require("transitions.blob")
+local fade = require("transitions.fade")
+local slide = require("transitions.slide")
+local wipe = require("transitions.wipe")
+
 export type Routes = {
   title: Screen<>,
   game: Screen<number>,
@@ -27,10 +33,17 @@ end
 -- Reset instead of switch: the pause overlay can call this too, and the game is
 -- still open underneath it.
 function flow.toTitle()
+  transition.start(flow.stack, slide)
   flow.stack:reset(routes().title)
 end
 
 function flow.play(round: number)
+  transition.start(flow.stack, blob)
+  flow.stack:reset(routes().game, round)
+end
+
+function flow.restart(round: number)
+  transition.start(flow.stack, wipe)
   flow.stack:reset(routes().game, round)
 end
 
@@ -43,6 +56,7 @@ function flow.resume()
 end
 
 function flow.finish(round: number)
+  transition.start(flow.stack, fade)
   flow.stack:switch(routes().gameOver, round)
 end
 

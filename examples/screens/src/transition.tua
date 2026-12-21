@@ -1,0 +1,73 @@
+-- Plays a transition between two screens. flow.tua calls transition.start just
+-- before a change, which keeps a picture of the screen as it looks now. Each
+-- effect in transitions/ then draws that picture and the new screen.
+export type Effect = {
+  duration: number,
+  draw: (before: Canvas, after: Canvas, progress: number) -> (),
+}
+
+local transition = {
+  progress = 1,
+  effect = nil :: Effect?,
+  before = nil :: Canvas?,
+  after = nil :: Canvas?,
+}
+
+-- Reuse both canvases, so quick changes do not allocate new ones each time.
+local function canvas(current: Canvas?): Canvas
+  local width, height = love.graphics.getDimensions()
+  if current and current:getWidth() == width and current:getHeight() == height then
+    return current
+  end
+  return love.graphics.newCanvas(width, height)
+end
+
+local function paint(target: Canvas, stack: ScreenStack)
+  love.graphics.push("all")
+  love.graphics.reset()
+  love.graphics.setCanvas({ target, stencil = true })
+  love.graphics.clear(0, 0, 0)
+  stack:draw()
+  love.graphics.pop()
+end
+
+function transition.start(stack: ScreenStack, effect: Effect)
+  local before = canvas(transition.before)
+  paint(before, stack)
+  transition.before = before
+  transition.after = canvas(transition.after)
+  transition.effect = effect
+  transition.progress = 0
+end
+
+function transition.isPlaying(): boolean
+  return transition.effect ~= nil
+end
+
+function transition.update(dt: number)
+  local effect = transition.effect
+  if effect then
+    transition.progress = math.min(1, transition.progress + dt / effect.duration)
+    if transition.progress >= 1 then
+      transition.effect = nil
+    end
+  end
+end
+
+function transition.draw(stack: ScreenStack)
+  local effect, before, after = transition.effect, transition.before, transition.after
+  if not effect or not before or not after then
+    stack:draw()
+    return
+  end
+  -- The new screen goes to its own canvas, so it can move or fade as a whole,
+  -- and a screen that uses the stencil itself does not clash with an effect.
+  paint(after, stack)
+  love.graphics.push("all")
+  love.graphics.setColor(1, 1, 1)
+  local progress = transition.progress
+  effect.draw(before, after, progress * progress * (3 - 2 * progress))
+  love.graphics.pop()
+end
+
+return transition

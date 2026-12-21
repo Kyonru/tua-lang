@@ -2,6 +2,7 @@
 -- TUA_SCREENS_SMOKE=1. You can delete this file in your own game.
 local flow = require("flow")
 local session = require("session")
+local transition = require("transition")
 
 local stack = flow.stack
 local smoke = {
@@ -42,6 +43,10 @@ local function finish()
   assert(session.activeVisits == 0 and stack:current() == routes.gameOver)
   press("return")
   assert(session.round == 2 and session.activeVisits == 1)
+  -- Repeated changes reuse the transition's two canvases.
+  local before = transition.before
+  press("r")
+  assert(transition.isPlaying() and transition.before == before)
   stack:close()
   assert(session.activeVisits == 0)
 end
