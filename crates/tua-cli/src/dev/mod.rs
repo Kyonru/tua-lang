@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn output_gets_the_runtime_and_one_install_hook() {
+    fn output_gets_the_runtime_and_one_of_each_hook_without_shifting_lines() {
         let out = temp_dir("prepare");
         let guard = OutputGuard::for_root(&out);
         let main = out.join("main.lua");
@@ -283,7 +283,7 @@ mod tests {
         prepare_output(&guard, &out).unwrap();
 
         let main = fs::read_to_string(out.join("main.lua")).unwrap();
-        assert_eq!(main, format!("print('hi')\n{HOOK}\n"));
+        assert_eq!(main, format!("{PREPARE_HOOK}print('hi')\n{HOOK}\n"));
         assert_eq!(
             fs::read_to_string(out.join(RUNTIME_FILE)).unwrap(),
             tuahotreload_runtime_source()
