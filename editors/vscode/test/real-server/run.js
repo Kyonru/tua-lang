@@ -182,7 +182,7 @@ end
 `);
     return { mainPath, configPath };
   }
-  if (["game-console", "game-console-files"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
+  if (["game-console", "game-console-files", "game-console-capture"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
     fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
   t.window.width = 320
@@ -190,6 +190,21 @@ end
   t.modules.audio = false
 end
 `);
+    if (process.env.TUA_REAL_SERVER_SUITE === "game-console-capture") {
+      fs.appendFileSync(configPath, '\n[test]\nsource = "tests"\n');
+      const tests = path.join(workspacePath, "tests");
+      fs.mkdirSync(tests);
+      fs.writeFileSync(path.join(tests, "logging_spec.tua"), `describe("logging", function()
+  it("prints before a failing assertion", function()
+    print("TEST_OUTPUT_READY")
+    assert.equals(2, 1)
+  end)
+  it("reports an unexpected error", function()
+    error("TEST_UNEXPECTED")
+  end)
+end)
+`);
+    }
     fs.writeFileSync(path.join(sourcePath, "reload_probe.tua"), `Log.info("PROBE_INITIAL")
 local function run()
   Log.info("PROBE_CACHED")
@@ -219,7 +234,16 @@ function love.load(args)
   logger.event("debug", "filtered.event")
   logger.warn("fallback texture")
   logger.error("handled error")
-  if args[1] == "fail" then
+  if args[1] == "custom" then
+    love.errorhandler = function(message)
+      print("CUSTOM_HANDLER_RECEIVED")
+      print("Error: " .. debug.traceback(message, 2))
+      return function()
+        love.timer.sleep(0.01)
+      end
+    end
+    crash()
+  elseif args[1] == "fail" then
     crash()
   elseif args[1] == "reload" then
     local probe = require("reload_probe")

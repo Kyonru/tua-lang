@@ -75,6 +75,15 @@ to open the panel yourself. Independent commands in a shell retain their own
 output. Custom game error handlers must emit a failure or allow the debugger
 to report an exception for the console to capture it.
 
+### Inspect unit test output
+
+Run **Tua: Run Unit Tests** to capture Busted's output in the Game Console.
+Choose the test session, inspect the printed messages and select a failed
+assertion or unexpected test error. The structured failure uses the authored
+location from Tua's Busted report, including specs outside `src/`. Test
+Explorer also keeps its per-test result and output features. Running
+`tua test` directly in a shell displays the same mapped CLI report there.
+
 ## Try a runtime failure
 
 Open `examples/logging` from the repository in VS Code or VSCodium and run

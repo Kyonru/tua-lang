@@ -347,3 +347,31 @@ test("multi-root packaging asks which Tua project to build when no file is activ
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("structured Busted report emits located test failures and errors separately", async t => {
+  const { ActivityStore } = require("../../src/workspace/activity-store");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-test-console-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const report = path.join(root, "report.json");
+  fs.mkdirSync(path.join(root, "tests"));
+  const source = path.join(root, "tests", "game_spec.tua");
+  fs.writeFileSync(source, "print(1)\n");
+  fs.writeFileSync(report, JSON.stringify({ version: 1, completed: true, tests: [
+    { name: "fails", status: "failed", file: source, line: 1, message: "expected 2" },
+    { name: "errors", status: "errored", file: source, line: 1, message: "unexpected" },
+    { name: "passes", status: "passed", file: source, line: 1 },
+  ] }));
+  const activity = new ActivityStore();
+  t.after(() => activity.dispose());
+  const terminal = new TuaCommandTerminal({ activity, kind: "test", cwd: root, outputDirectory: path.join(root, "build"), tuaArgs: ["test"] });
+  const captured = [];
+  activity.events.on("output", entry => captured.push(entry));
+  await terminal.reportTestFailures(report);
+  assert.equal(captured.length, 2);
+  assert(captured.every(entry => entry.options.failure === "test" && entry.options.location.path === source));
+  terminal.finish(1);
+  assert.equal(terminal.session.label, "Tests failed");
+  const passing = activity.begin({ kind: "test" });
+  activity.finish(passing, 0);
+  assert.equal(passing.label, "Tests passed");
+});

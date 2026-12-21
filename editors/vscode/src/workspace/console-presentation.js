@@ -223,7 +223,7 @@ function initializeConsole(vscode) {
       else if (y + height > $("list").scrollTop + $("list").clientHeight) $("list").scrollTop = y + height - $("list").clientHeight;
     }
     $("message-text").textContent = records.get(id).rawText || records.get(id).text;
-    $("detail-title").textContent = records.get(id).failure ? "Runtime failure" : records.get(id).event ? "Event" : "Message";
+    $("detail-title").textContent = records.get(id).failure === "test" ? "Test failure" : records.get(id).failure ? "Runtime failure" : records.get(id).event ? "Event" : "Message";
     for (const section of ["source-context", "stack", "explanation", "raw-details", "event-fields"]) $(section).hidden = true;
     $("open-source").disabled = true;
     $("debug").hidden = true;
@@ -329,7 +329,7 @@ function initializeConsole(vscode) {
   });
   function renderDetail(data) {
     if (data.id !== selected) return;
-    $("detail-title").textContent = data.failure === "exception" ? "Debugger exception" : data.failure ? (data.module === "build" ? "Build failure" : "Runtime failure") : data.severity.toUpperCase() + (data.event ? " event" : " message");
+    $("detail-title").textContent = data.failure === "exception" ? "Debugger exception" : data.failure === "test" ? "Test failure" : data.failure ? (data.module === "build" ? "Build failure" : "Runtime failure") : data.severity.toUpperCase() + (data.event ? " event" : " message");
     const count = records.get(selected)?.count || 1;
     $("detail-meta").textContent = [data.module, data.sourceLabel, data.sequence ? "#" + data.sequence : "",
       count > 1 ? count + " occurrences" : "", data.truncated ? "Truncated" : ""].filter(Boolean).join(" · ");

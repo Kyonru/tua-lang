@@ -109,12 +109,14 @@ function registerGameConsole(store, getClient) {
       opened.add(session.id);
       if (!session.groupId && ["run", "dev", "debug"].includes(session.kind) && preference(session) === "launch") void show(true);
     }
-    if (["runtimeError", "runtimeFailed", "failed", "exception"].includes(session.phase) && !revealedFailures.has(session.id)) {
+    if (["runtimeError", "runtimeFailed", "failed", "exception", "testFailed"].includes(session.phase) && !revealedFailures.has(session.id)) {
+      const childFailure = buffer.entries.some(item => item.session.groupId === session.id && item.failure);
+      if (childFailure) revealedFailures.add(session.id);
       let entry = [...buffer.entries].reverse().find(item => item.session.id === session.id && item.failure);
-      if (!entry && session.phase !== "exception") {
-        entry = buffer.append(session, session.label + (session.signal ? " (" + session.signal + ")" : ""), { severity: "error", module: session.phase === "failed" ? "build" : "runtime", failure: "exit" });
+      if (!childFailure && !entry && session.phase !== "exception") {
+        entry = buffer.append(session, session.label + (session.signal ? " (" + session.signal + ")" : ""), { severity: "error", module: session.kind === "test" ? "test" : session.phase === "failed" ? "build" : "runtime", failure: session.kind === "test" ? "test" : "exit" });
       }
-      revealFailure(session, entry);
+      if (!childFailure) revealFailure(session, entry);
     }
     // Pruned sessions may still have retained messages, so prune only IDs
     // which are absent from both the activity store and the buffer.

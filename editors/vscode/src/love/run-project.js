@@ -481,7 +481,8 @@ class LoveProjectTerminal {
       child.onDidWrite(text => this.writeEmitter.fire(`[${this.instances[index].name}] ${text}`));
     }
     const codes = await Promise.all(this.children.map(child => child.runGame()));
-    return codes.find(code => code !== 0) || 0;
+    if (this.children.every(child => child.stopped)) this.stopped = true;
+    return codes.find((code, index) => code !== 0 && !this.children[index].stopped) || 0;
   }
 
   async runGame() {
@@ -587,7 +588,7 @@ class LoveProjectTerminal {
     for (const reader of Object.values(this.outputLines)) reader.finish();
   }
 
-  writeProcessLine(line, stream = "stdout") {
+  writeProcessLine(line, stream = "stdout", metadata = {}) {
     if (stream === "stdout" && this.devSourceMaps?.accept(line)) return;
     if (this.kind === "dev" && stream === "stdout") {
       const applying = line.match(/^\[tua dev\] applying source generation (\d+)$/);
@@ -603,7 +604,7 @@ class LoveProjectTerminal {
       maps.length ? remapTracebackLine(line, maps) : undefined;
     this.activity?.output(this.session, line, { stream, location, record,
       sourceStamp: sourceStampFor(location, this.sourceStamps),
-      module: this.session?.phase === "building" ? "build" : undefined });
+      module: this.session?.phase === "building" ? "build" : undefined, ...metadata });
     if (mapped) for (const mappedLine of mapped.split("\n")) this.writeLine(`[tua] ${mappedLine}`, false);
   }
 

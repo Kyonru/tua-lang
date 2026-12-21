@@ -154,7 +154,7 @@ Restart available.
 
 ### L1 — Reliable capture and session model
 
-- [ ] Inventory managed Run, Dev, Debug, multiplayer, Busted/CLI and direct
+- [x] Inventory managed Run, Dev, Debug, multiplayer, Busted/CLI and direct
   LÖVE launch behavior. Qualify the supported capture boundaries using real
   projects and hosts. External terminal launches retain their raw output; add
   saved-log inspection for those sessions in L5.
@@ -168,7 +168,7 @@ Restart available.
 - [x] Classify explicitly tagged entries, adapter and process metadata,
   known traceback formats and unclassified raw output. Group genuine
   traceback blocks without combining unrelated prints or concurrent instances.
-- [ ] Capture exits, signals, build/reload failures, debugger exception stops
+- [x] Capture exits, signals, build/reload failures, debugger exception stops
   and termination. Report unknown exit status accurately. Verify the LÖVE
   error-screen path in a real host, including project-defined error handlers
   and an error screen that stays open. Preserve application handlers and
@@ -410,9 +410,12 @@ both an older cached closure and a newly reloaded closure map to their
 respective authored revisions. The console bounds revision-map history
 to 128 maps and 16 MiB of encoded map contents per session.
 
+Real Busted output is captured with mapped assertion and error locations,
+and the custom LÖVE error-handler fixture verifies that an application-owned
+error loop remains active until stopped. Stopping the last player marks the
+group stopped and preserves the original failure selection.
 Remaining follow-ups include comprehensive screen-reader and keyboard
-qualification, custom application error handlers, opt-in print call-site
-instrumentation and more specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
+qualification, opt-in print call-site instrumentation and more specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
 from `love.load` or later callbacks are tracked before their first edit.
 
 #### Performance baselines and budgets
