@@ -151,7 +151,15 @@ function createMenu() {
       dialog.append(list);
       if (drafts) dialog.append(element("p", "Also discard " + drafts + " draft(s). Undo restores GLSL only."));
       let accepted = false;
-      dialog.addEventListener("close", () => { if (!accepted) cancel(token); }, { once: true });
+      // The close event arrives after the dialog has closed. When the next
+      // removal preview has already reopened the menu, that event belongs to an
+      // earlier dialog and must not cancel this preview.
+      const closed = () => {
+        if (dialog.open) return;
+        dialog.removeEventListener("close", closed);
+        if (!accepted) cancel(token);
+      };
+      dialog.addEventListener("close", closed);
       dialog.append(element("h3", "Current GLSL"), element("pre", oldText),
         element("h3", newText ? "Replacement GLSL" : "Remove declaration"), element("pre", newText),
         button("Cancel", () => {}), button(verb, () => { accepted = true; confirm(token); }));

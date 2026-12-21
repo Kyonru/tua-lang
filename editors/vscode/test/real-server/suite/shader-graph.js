@@ -413,11 +413,22 @@ async function exerciseFragments({ view, wave, original, run, click, choose, und
   await click("#wire-menu > button:first-of-type");
   assert.equal(wave.getText(), connected);
   assert.equal(await vscode.env.clipboard.readText(), clipboard);
+  // Errors reach the canvas as short-lived toasts. Keep them for the report below.
+  await run(`
+    window.statusMessages = [];
+    window.addEventListener("message", event => {
+      if (event.data?.type === "status") window.statusMessages.push(event.data.text);
+    });
+  `);
   await key("Delete");
   await preview();
   await click("#wire-menu > button:last-of-type");
   const removed = base.replace("0.01;", "0.0;");
-  await waitFor(() => wave.getText() === removed && contains(view, "0.0"), "delete only the copy");
+  await waitFor(() => wave.getText() === removed && contains(view, "0.0"), "delete only the copy")
+    .catch(async error => {
+      console.log("SHADER_M3_DELETE", JSON.stringify(await run("return window.statusMessages")));
+      throw error;
+    });
   await undo(connected);
   await waitFor(() => contains(view, "cos(sin(time))"), "undo restores the copy");
   await clickNode(view, "cos(sin(time))", "function_call");
