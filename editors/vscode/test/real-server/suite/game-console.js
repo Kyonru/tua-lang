@@ -5,7 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vscode = require("vscode");
 const { previewContext } = require("./graph-previews");
-const { BrowserSession, waitFor } = require("../../webview/cdp");
+const { waitFor } = require("../../webview/cdp");
+const { captureConsoleImage } = require("./game-console-capture-image");
 
 async function verifyGameConsole(mainPath) {
   const document = await vscode.workspace.openTextDocument(mainPath);
@@ -25,18 +26,7 @@ async function verifyGameConsole(mainPath) {
       throw error;
     }
   };
-  async function capture(name) {
-    const shots = process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS;
-    if (!shots) return;
-    fs.mkdirSync(shots, { recursive: true });
-    await vscode.commands.executeCommand("notifications.clearAll");
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const page = await BrowserSession.connect(targets.find(item => item.type === "page").webSocketDebuggerUrl);
-    try {
-      const result = await page.send("Page.captureScreenshot", { format: "png" });
-      fs.writeFileSync(path.join(shots, name), Buffer.from(result.data, "base64"));
-    } finally { page.dispose(); }
-  }
+  const capture = name => captureConsoleImage(port, name);
   async function chooseSession(title) {
     await wait(`Array.from(document.getElementById("session").options).some(option => option.textContent.includes(${JSON.stringify(title)}))`, "session " + title);
     await evaluate(`(() => { const field = document.getElementById("session"); field.value = [...field.options].find(option => option.textContent.includes(${JSON.stringify(title)})).value; field.dispatchEvent(new Event("change")); })()`);

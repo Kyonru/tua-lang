@@ -13,7 +13,8 @@ the original `.tua` or `.luau` source.
 | Task | Read next |
 | --- | --- |
 | Pause at an authored breakpoint | [Quick setup](#quick-setup) |
-| Follow a runtime error to Luau | [Game logs and runtime errors](debugging/logs.md) |
+| Follow a runtime error to Luau | [Game Console](debugging/logging/console.md) |
+| Write game logs | [Game logging](debugging/logs.md) |
 | Practice investigating a failure | [Logging playground](debugging/logs.md#try-a-runtime-failure) |
 | Inspect active game state | [Live Runtime Inspector](debugging/inspector.md) |
 | Find slow frames and reproduce inputs | [Performance and input replay](debugging/profiling.md) |
@@ -106,7 +107,7 @@ default. It captures normal game output and debugger output events. Open
 **Run and Debug** for paused variables, breakpoints and stack frames, or use
 **Debug Console** to evaluate expressions in the debugger. The **Development**
 run configuration uses a normal task, with output in the terminal and Tua
-Console. See [Game logs and runtime errors](debugging/logs.md) for session
+Console. See [Game Console](debugging/logging/console.md) for session
 filters, failure details, source navigation and reveal settings.
 
 The debugger bootstrap and development console launcher operate in temporary
@@ -156,8 +157,8 @@ Find a specific section or follow an older bookmark.
 ??? info "Game logs and runtime errors"
 
     - <span id="find-game-logs-and-runtime-errors"></span>[Find game logs and runtime errors](debugging/logs.md#find-game-logs-and-runtime-errors)
-    - <span id="write-logs-to-a-file"></span>[Write logs to a file](debugging/logs.md#write-logs-to-a-file)
-    - <span id="show-recent-logs-on-screen"></span>[Show recent logs on screen](debugging/logs.md#show-recent-logs-on-screen)
+    - <span id="write-logs-to-a-file"></span>[Write logs to a file](debugging/logging/destinations.md#write-logs-to-a-file)
+    - <span id="show-recent-logs-on-screen"></span>[Show recent logs on screen](debugging/logging/destinations.md#show-recent-logs-on-screen)
 
 ??? info "Live Runtime Inspector"
 

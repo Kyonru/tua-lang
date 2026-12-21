@@ -2,6 +2,7 @@ local Failure = require("failure")
 local combat = Log.scope("combat")
 local pendingFailure = false
 local smokeMode = false
+local captureMode = false
 local wave = 0
 
 local function sample()
@@ -36,11 +37,15 @@ end
 function love.load(args)
   local mode = args[1]
   smokeMode = mode == "smoke"
+  captureMode = mode == "capture"
+  if captureMode then
+    love.window.setMode(720, 240)
+  end
   local identity = args[2]
-  if smokeMode and identity and identity:match("^tua%-logging%-test%-%x+$") then
+  if (smokeMode or captureMode) and identity and identity:match("^tua%-logging%-test%-%x+$") then
     love.filesystem.setIdentity(identity)
   end
-  if smokeMode then
+  if smokeMode or captureMode then
     print("LOG_SAVE_DIRECTORY", love.filesystem.getSaveDirectory())
     io.stdout:flush()
   end
@@ -112,7 +117,10 @@ function love.draw()
   graphics.print("S  Sample logs     B  Burst     F  Runtime failure     C  Clear overlay", 24, 44)
   graphics.print("Open Tua Console to search the same messages and inspect fields.", 24, 65)
   Log.draw(24, 100)
-  if smokeMode then
+  if captureMode then
+    graphics.captureScreenshot("logging-overlay.png")
+    love.event.quit(0)
+  elseif smokeMode then
     love.event.quit(0)
   end
 end

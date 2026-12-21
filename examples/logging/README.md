@@ -35,9 +35,18 @@ session output and separate file histories. The `fail` argument triggers the
 deliberate failure after start. The `smoke` argument emits a burst, records a
 caught exception, draws the overlay once and exits.
 
-See the [logging guide](../../docs/debugging/logs.md) for API details.
+See the [logging overview](../../docs/debugging/logs.md),
+[Game Console guide](../../docs/debugging/logging/console.md), and
+[logging API reference](../../docs/debugging/logging/reference.md).
 Run the isolated native smoke test with the installed tools:
 
 ```sh
 python3 tests/verify.py --tua tua --love love
 ```
+
+Regenerate the documentation screenshots from the repository root with
+`make logging-docs-capture`. Build the CLI first with `cargo build -p tua-cli`
+if you do not have a current executable. Set `VSCODE_EXECUTABLE_PATH`, `TUA_REAL_SERVER_PATH`
+and `TUA_LOVE_BIN` to the local editor, compiler and LÖVE executables as needed.
+
+Run `make logging-docs-capture-check` to verify the captured PNGs without launching an editor or game.

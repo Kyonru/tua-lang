@@ -61,7 +61,7 @@ async function main() {
     // otherwise use a native OS context menu.
     const userSettings = path.join(tempRoot, "user-data", "User");
     fs.mkdirSync(userSettings, { recursive: true });
-    fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({ "window.menuStyle": "custom" }));
+    fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({ "window.menuStyle": "custom", ...(process.env.TUA_LOGGING_DOCS_LOVE ? { "tua.love.command": process.env.TUA_LOGGING_DOCS_LOVE, "workbench.startupEditor": "none" } : {}) }));
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
@@ -73,6 +73,7 @@ async function main() {
         TUA_FORMATTING_SCREENSHOT: process.env.TUA_FORMATTING_SCREENSHOT || "",
         TUA_DIALOGUE_SETUP_SCREENSHOT: process.env.TUA_DIALOGUE_SETUP_SCREENSHOT || "",
         TUA_DIALOGUE_AUTHORING_SCREENSHOTS: process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS || "",
+        TUA_LOGGING_DOCS_SCREENSHOTS: process.env.TUA_LOGGING_DOCS_SCREENSHOTS || "",
         ...(vsix || installedPath ? {} : { TUA_SERVER_PATH: serverPath }),
       },
       launchArgs: [

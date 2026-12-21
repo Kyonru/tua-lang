@@ -139,7 +139,7 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: dialogue-contract-drift-check
 dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
@@ -550,6 +550,13 @@ extension-real-server-test: extension-deps extension-server ## Run VS Code integ
 json-check: ## Validate tracked strict JSON metadata (excluding upstream editor JSONC).
 	node --test scripts/check-json.test.js
 	node scripts/check-json.js
+
+.PHONY: logging-docs-capture logging-docs-capture-check
+logging-docs-capture: ## Regenerate real logging console and overlay screenshots.
+	python3 scripts/capture-logging-docs.py
+
+logging-docs-capture-check: ## Verify logging screenshot dimensions and content hashes.
+	python3 scripts/capture-logging-docs.py --check
 
 .PHONY: shader-docs-capture shader-docs-capture-check
 shader-docs-capture: ## Regenerate real Shader Graph screenshots and shader effect PNGs (requires VS Code and LÖVE).

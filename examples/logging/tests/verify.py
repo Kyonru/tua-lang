@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tua", default="tua")
     parser.add_argument("--love", default="love")
+    parser.add_argument("--screenshot", type=Path, help="Capture a screenshot of the real overlay instead of the smoke burst.")
     args = parser.parse_args()
     tua = str(Path(args.tua).resolve()) if "/" in args.tua else args.tua
     love = str(Path(args.love).resolve()) if "/" in args.love else args.love
@@ -29,7 +30,7 @@ def main():
         subprocess.run([tua, "build"], cwd=project, check=True, timeout=60)
         try:
             result = subprocess.run(
-                [love, str(project / "build"), "smoke", identity],
+                [love, str(project / "build"), "capture" if args.screenshot else "smoke", identity],
                 cwd=project, capture_output=True, text=True, timeout=30,
             )
             for line in result.stdout.splitlines():
@@ -38,10 +39,17 @@ def main():
                     if candidate.name == identity:
                         save_directory = candidate
             assert result.returncode == 0, (result.stdout, result.stderr)
+            assert save_directory is not None, "missing isolated save directory"
+            if args.screenshot:
+                screenshot = save_directory / "logging-overlay.png"
+                assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), screenshot
+                args.screenshot.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(screenshot, args.screenshot)
+                print(f"Captured {args.screenshot}")
+                return
             assert "LOGGING_SMOKE_OK" in result.stdout, result.stdout
             assert "Ordinary Lua print" in result.stdout, result.stdout
             assert "attempt to index" in result.stdout, result.stdout
-            assert save_directory is not None, "missing isolated save directory"
             segments = sorted((save_directory / "logs").glob("game*.jsonl"))
             assert 2 <= len(segments) <= 3, segments
             records = []

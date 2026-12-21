@@ -35,6 +35,7 @@ runtime modules when used.
 | Process many objects by component | [Entity Component Systems](../ecs.md) |
 | Reuse objects | [Object Pooling](../object-pooling.md) |
 | Limit queued work per frame | [Bounded Queues](../bounded-queues.md) |
+| Record gameplay diagnostics | [Game logging](../debugging/logs.md) |
 
 ## Sound and storytelling
 

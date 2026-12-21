@@ -6,7 +6,8 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const vscode = require("vscode");
 const { previewContext } = require("./graph-previews");
-const { BrowserSession, waitFor } = require("../../webview/cdp");
+const { waitFor } = require("../../webview/cdp");
+const { captureConsoleImage } = require("./game-console-capture-image");
 
 async function verifySavedConsole(mainPath) {
   const root = path.dirname(path.dirname(mainPath));
@@ -44,17 +45,7 @@ async function verifySavedConsole(mainPath) {
     await wait('document.querySelectorAll(".row").length === 3', "show all imported records");
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const shots = process.env.TUA_DIALOGUE_AUTHORING_SCREENSHOTS;
-    if (shots) {
-      fs.mkdirSync(shots, { recursive: true });
-      await vscode.commands.executeCommand("notifications.clearAll");
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const page = await BrowserSession.connect(targets.find(item => item.type === "page").webSocketDebuggerUrl);
-      try {
-        const result = await page.send("Page.captureScreenshot", { format: "png" });
-        fs.writeFileSync(path.join(shots, "game-console-saved-log.png"), Buffer.from(result.data, "base64"));
-      } finally { page.dispose(); }
-    }
+    await captureConsoleImage(port, "game-console-saved-log.png");
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await evaluate('document.getElementById("open-source").click()');
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.toString() === document.uri.toString() &&

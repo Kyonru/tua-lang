@@ -145,7 +145,13 @@ nav = [
     ] },
     { "Debugging" = [
       { "Overview" = "debugging.md" },
-      { "Game logs and runtime errors" = "debugging/logs.md" },
+      { "Game logging" = [
+        { "Overview" = "debugging/logs.md" },
+        { "Game Console" = "debugging/logging/console.md" },
+        { "Log from game code" = "debugging/logging/runtime.md" },
+        { "Save logs and draw an overlay" = "debugging/logging/destinations.md" },
+        { "Logging reference" = "debugging/logging/reference.md" },
+      ] },
       { "Live Runtime Inspector" = "debugging/inspector.md" },
       { "Performance and input replay" = "debugging/profiling.md" },
     ] },
