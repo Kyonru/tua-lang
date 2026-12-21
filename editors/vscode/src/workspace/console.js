@@ -146,6 +146,7 @@ function registerGameConsole(store, getClient) {
     const lines = text.split(/\r?\n/);
     return {
       label: sourceLabel(location),
+      verified: !!stamp?.hash && !entry.session.filePath,
       note: entry.session.filePath ? "Mapped using the current project build. The saved log may refer to an earlier revision." :
         stamp?.hash ? undefined : "Current source — exact captured revision unavailable.",
       lines: lines.slice(Math.max(0, location.line - 2), location.line + 3).map((text, index) => ({
@@ -168,7 +169,7 @@ function registerGameConsole(store, getClient) {
       frames: entry.frames.map((frame, index) => ({ index, text: frame.text, source: sourceLabel(frame.location), canOpen: ownedLocation(entry, frame.location) })),
       event: entry.record?.event, sequence: entry.record?.sequence, imported: !!entry.session.filePath,
       fields: entry.record?.event ? fieldRows(entry.record.fields) : undefined, issues: entry.record?.issues,
-      explanation: entry.record ? undefined : explainConsoleEntry(entry), diagnostics, truncated: entry.truncated, debug: !!entry.session.debugSessionId,
+      explanation: entry.record ? undefined : explainConsoleEntry(entry, source), diagnostics, truncated: entry.truncated, debug: !!entry.session.debugSessionId,
     });
   }
 
@@ -343,6 +344,7 @@ function registerGameConsole(store, getClient) {
       return vscode.env.clipboard.writeText([entry.session.title || entry.session.kind, ...earlier, entry.raw].join("\n").slice(-24000));
     }
     if (message.type === "problems") return vscode.commands.executeCommand("workbench.actions.view.problems");
+    if (message.type === "apiReference" && entry.severity === "error") return vscode.commands.executeCommand("tua.openLoveApiReference");
     if (message.type === "debug") return vscode.commands.executeCommand("workbench.view.debug");
   }
 

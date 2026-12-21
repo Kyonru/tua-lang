@@ -50,7 +50,7 @@ function consoleHtml(webview) {
             <table id="fields-table" aria-label="Event fields"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead><tbody id="fields-body"></tbody></table>
             <p id="fields-empty" hidden>No fields recorded.</p>
           </section>
-          <section id="explanation" hidden><h3>What happened?</h3><p id="cause"></p><p id="action"></p><div class="detail-actions"><button id="fix">Show code actions</button><button id="problems">Problems</button><button id="copy-context">Copy error context</button></div><ul id="diagnostics"></ul></section>
+          <section id="explanation" hidden><h3>What happened?</h3><p id="cause"></p><p id="failure-evidence" hidden></p><p id="action"></p><div class="detail-actions"><button id="fix">Show code actions</button><button id="problems">Problems</button><button id="api-reference" hidden>LÖVE API reference</button><button id="copy-context">Copy error context</button></div><ul id="diagnostics"></ul></section>
           <section id="source-context" hidden><h3>Source</h3><p id="source-note"></p><div id="source-lines" class="source-lines"></div></section>
           <section id="stack" hidden><h3>Call stack</h3><ol id="frames"></ol></section>
           <details id="raw-details"><summary>Raw output</summary><pre id="raw"></pre></details>
@@ -153,7 +153,8 @@ function consoleHtml(webview) {
       #frames { margin:0; padding:0; list-style:none; }
       #frames li { border-bottom:1px solid var(--rule); padding:5px 0; overflow-wrap:anywhere; font:11px/1.5 var(--vscode-editor-font-family,monospace); }
       #frames button { color:var(--vscode-textLink-foreground); padding:2px 0; display:block; text-align:left; white-space:normal; }
-      #cause,#action { line-height:1.5; margin:6px 0; }
+      #cause,#action,#failure-evidence { line-height:1.5; margin:6px 0; }
+      #failure-evidence { color:var(--muted); font-size:11px; }
       #diagnostics { padding-left:18px; overflow-wrap:anywhere; }
       #raw-details { margin-top:12px; color:var(--muted); }
       #raw-details pre { color:var(--vscode-foreground); }
@@ -355,7 +356,7 @@ function initializeConsole(vscode) {
     send(id, { session: target?.id });
     $("session").focus();
   });
-  for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["copy-fields", "copyFields"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"]]) {
+  for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["copy-fields", "copyFields"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"], ["api-reference", "apiReference"]]) {
     $(id).addEventListener("click", () => { if (selected) send(type, { id: selected }); });
   }
   function closeDetail(restoreFocus = false) {
@@ -467,6 +468,9 @@ function initializeConsole(vscode) {
     $("explanation").hidden = !data.explanation;
     $("cause").textContent = data.explanation?.summary || "";
     $("action").textContent = data.explanation?.action || "";
+    $("failure-evidence").hidden = !data.explanation?.evidence;
+    $("failure-evidence").textContent = data.explanation?.evidence || "";
+    $("api-reference").hidden = !data.explanation?.api;
     $("fix").disabled = !data.canOpen || !data.diagnostics.length || !!data.source?.stale || data.imported;
     $("diagnostics").replaceChildren(...data.diagnostics.map(text => element("li", text)));
     $("raw-details").hidden = false;

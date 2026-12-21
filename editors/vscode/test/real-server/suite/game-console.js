@@ -49,7 +49,7 @@ async function verifyGameConsole(mainPath) {
     });
     assert(launched, "managed LÖVE run starts");
     await wait('document.getElementById("detail-title").textContent.includes("failure") && document.getElementById("message-text").textContent.includes("nil") && document.querySelector("#frames button")', "runtime failure with mapped stack");
-    await wait('document.getElementById("cause").textContent.includes("nil")', "local error explanation");
+    await wait('document.getElementById("cause").textContent.includes("missing") && document.getElementById("action").textContent.includes("if missing ~= nil") && document.getElementById("failure-evidence").textContent.includes("Line 3")', "source-aware nil explanation and suggested guard");
     const selectedScope = await evaluate('document.getElementById("session").selectedOptions[0].textContent');
     assert.match(selectedScope, /Failure/);
     await evaluate('document.getElementById("search").value = "position.x"; document.getElementById("search").dispatchEvent(new Event("input"))');

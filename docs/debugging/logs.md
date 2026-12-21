@@ -61,8 +61,12 @@ stacks below the message list when the editor panel is narrow.
 ### Investigate a runtime failure
 
 A recognized runtime failure opens its details, including the original error,
-available stack frames, source excerpt and an explanation of common failure
-messages. Open the source or a mapped caller, inspect relevant diagnostics and
+available stack frames, source excerpt and a suggested investigation or fix.
+Recognized messages identify named nil values, unexpected argument types,
+missing modules, resource and shader failures, launch problems, and failed
+assertions. If a verified source excerpt contains a nil initialization, the
+explanation cites that line. Busted comparisons show expected and actual
+values. The LÖVE API reference opens offline for relevant API errors. Open the source or a mapped caller, inspect relevant diagnostics and
 available code actions, or open Run and Debug during a debug session. Use
 **Copy error context** to collect the failure and recent output for sharing.
 The editor agent can also request the selected failure through its existing

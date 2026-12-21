@@ -213,7 +213,7 @@ panel with retained history. Review dark, light and high-contrast themes.
 - [x] Connect error details to the editor, Problems diagnostics and native
   Run and Debug view. Use supported debugger events and capabilities for live
   exceptions and stack frames.
-- [ ] Add local source-aware explanations for the failure families above.
+- [x] Add local source-aware explanations for the failure families above.
   Reuse diagnostics, code actions and installed documentation.
 - [x] Reuse the existing editor debug-context tool for optional agent help
   scoped to the selected session and explicit sharing action. The console
@@ -421,8 +421,11 @@ virtualized option positions, announcements, the Chromium accessibility tree,
 and a narrow right-side panel. Dark, light and high-contrast themes remain
 covered by the main console suite.
 
-Remaining follow-ups include opt-in print call-site instrumentation and more
-specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
+The inspector names the values or functions identified by Lua error messages,
+offers concrete guards and initialization checks, cites verified nil
+declarations, and explains Busted comparisons. It reuses existing Problems,
+code actions and the offline LÖVE API reference.
+Remaining follow-up: opt-in print call-site instrumentation. The runtime now observes Lua searchers during Dev so modules first required
 from `love.load` or later callbacks are tracked before their first edit.
 
 #### Performance baselines and budgets

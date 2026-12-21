@@ -37,7 +37,7 @@ async function verifyConsoleCapture(mainPath) {
     preview.browser.dispose();
     preview = await previewContext(process.env.TUA_REAL_SERVER_CDP_PORT, "Tua Game Console");
     await wait('document.getElementById("session").selectedOptions[0].textContent.includes("Tests failed")', "Busted exit status");
-    await wait('document.getElementById("detail-title").textContent === "Test failure" && document.getElementById("message-text").textContent.includes("failing assertion") && document.getElementById("message-text").textContent.includes("Expected objects")', "structured assertion failure selected");
+    await wait('document.getElementById("detail-title").textContent === "Test failure" && document.getElementById("message-text").textContent.includes("failing assertion") && document.getElementById("message-text").textContent.includes("Expected objects") && document.getElementById("cause").textContent.includes("expected (number) 2") && document.getElementById("cause").textContent.includes("received (number) 1")', "structured assertion failure selected");
     await evaluate('document.getElementById("open-source").click()');
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath.endsWith(path.join("tests", "logging_spec.tua")) &&
       vscode.window.activeTextEditor.selection.active.line === 3, "actual assertion line opens");
