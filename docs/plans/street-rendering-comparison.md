@@ -1,3 +1,7 @@
+---
+icon: lucide/image
+---
+
 # Compare a street scene across renderers
 
 **Goal.** From a clean build, render the same City street from the same cameras in Unity and Tua. The final color images should be close enough that switching between them preserves the composition, materials, lighting and atmosphere. A second author should get the same Tua images from the scene and asset inputs with one capture command.

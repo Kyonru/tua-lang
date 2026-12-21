@@ -1,3 +1,7 @@
+---
+icon: lucide/waypoints
+---
+
 # Observe the unaided bridge exercise
 
 **Status:** Deferred. The game author approved the placement API and requested clearer documentation. Resume this protocol when independent first-use feedback becomes a priority. The [worked guide](../scene3d.md) includes the solution for readers learning the API.

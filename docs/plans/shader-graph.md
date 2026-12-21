@@ -1,3 +1,7 @@
+---
+icon: lucide/workflow
+---
+
 # Tua Shader Graph with two-way GLSL editing
 
 **Status — Proposed.**

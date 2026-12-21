@@ -1,3 +1,7 @@
+---
+icon: lucide/book-open
+---
+
 # Shader Graph recipes plan
 
 This plan adds the effects that LÖVE games use most and that Shader Graph
@@ -201,7 +205,7 @@ draw replacing the picture instead of adding to it.
 - [x] **Color Blind View** shows what a color-blind player sees.
 - [x] Nodes for the reusable parts of the R1 presets: **Curved UV**,
   **Scanlines**, **Normal Light** and **Distortion UV**. Nodes join the
-  [authoring inventory](../../editors/vscode/test/shader-graph-inventory.csv)
+  [authoring inventory](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/test/shader-graph-inventory.csv)
   only if its checks need them.
 
 ## Not planned

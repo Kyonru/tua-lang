@@ -21,14 +21,21 @@ fi
 # shellcheck disable=SC1091
 source "$VENV_BIN/activate"
 
-if ! command -v zensical >/dev/null 2>&1; then
-  pip install --disable-pip-version-check zensical
+ZENSICAL_VERSION="0.1.0"
+if ! command -v zensical >/dev/null 2>&1 || [ "$(zensical --version)" != "$ZENSICAL_VERSION" ]; then
+  python -m pip install --disable-pip-version-check "zensical==${ZENSICAL_VERSION}"
 fi
 
 export PYTHONPATH="${ROOT_DIR}${PYTHONPATH:+:$PYTHONPATH}"
 
 if [ "$#" -eq 0 ]; then
   set -- serve
+fi
+
+if [ "$1" = serve ]; then
+  python scripts/docs-preview-config.py
+  shift
+  set -- serve --config-file .zensical-preview.toml "$@"
 fi
 
 exec zensical "$@"

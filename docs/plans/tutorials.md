@@ -1,3 +1,7 @@
+---
+icon: lucide/graduation-cap
+---
+
 # Tua tutorials: implementation plan
 
 Status: in progress; reorganized around **one evolving game with runnable chapter

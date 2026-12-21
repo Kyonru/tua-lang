@@ -1,3 +1,7 @@
+---
+icon: lucide/workflow
+---
+
 # Shader Graph authoring plan
 
 **Proposed follow-up to the [two-way editing plan](shader-graph.md).** Start
@@ -685,7 +689,7 @@ References include [Godot's varying management][godot-varyings] and
 
 #### Remaining M13 work
 
-Use [stage-link.glsl](../../examples/features/src/assets/stage-link.glsl)
+Use [stage-link.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/stage-link.glsl)
 for the first interaction in each milestone. Start with the unmodified file,
 connect `gradient` to `band` and reopen the saved shader without a layout file.
 The named wire should still identify its producer and destination.

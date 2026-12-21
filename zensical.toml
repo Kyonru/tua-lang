@@ -5,6 +5,7 @@ site_name = "Tua"
 site_description = "Luau tooling for stock LÖVE and LuaJIT."
 site_author = "Kyonru"
 site_url = "https://kyonru.github.io/tua-lang"
+draft_docs = "/plans/"
 
 copyright = """
 Copyright &copy; 2026 Kyonru
@@ -194,6 +195,7 @@ nav = [
     { "Releases" = "releases.md" },
     { "Architecture" = "architecture.md" },
   ] },
+  # Local preview navigation is inserted here.
 ]
 
 extra_css = ["assets/code-compare.css"]

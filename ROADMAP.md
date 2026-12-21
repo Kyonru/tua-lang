@@ -20,6 +20,16 @@ workflow pages under `docs/`. Completed work belongs in
 - Fix correctness or responsiveness regressions before expanding language
   syntax.
 
+### Complete The 1.0.0 Game Framework Foundation
+
+- Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through scenes
+  and lifecycle, timers, typed resources, fixed-step simulation, collision
+  and physics, prefabs, and integrated game/release qualification.
+- Preserve optional runtime inclusion, ordinary LÖVE workflows, typed editor
+  assistance, explicit resource ownership and measured runtime performance.
+  Establish stable API contracts with playable examples and cross-platform
+  release evidence.
+
 ### Deepen Everyday LOVE Workflows
 
 - Harden asset path navigation and diagnostics across realistic project roots.
@@ -264,6 +274,15 @@ results rather than maintaining a second parser.
 
 ## Later
 
+### Expand The Framework Beyond 1.0.0
+
+- Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md).
+  Target headless, high-performance layout helpers for 1.1 or later, with
+  game-owned drawing and interaction. General UI widgets are deferred.
+- Evaluate networking, particle authoring, tilemaps, visual scene authoring,
+  advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes
+  and the library ecosystem against concrete game workflows and measured costs.
+
 ### Revisit Storage And Extensibility With Evidence
 
 - Compact generated LOVE data only if measured compile time, binary size, or
@@ -272,10 +291,10 @@ results rather than maintaining a second parser.
   tables and mixins before proposing syntax or implicit lifecycle changes.
 - Abstract classes/methods and multiple inheritance remain deferred design
   questions; require use cases beyond single inheritance and protocol contracts.
-- Explore typed physics/contact ownership and checked optional configuration
-  schemas only against larger ports; investigate numeric units/nominal numeric
-  aliases if repeated angle, force, or dimension mistakes justify them. These
-  are evidence-gathering proposals from the porting audit, not commitments.
+- Follow the 1.0 framework plan for typed 2D physics/contact ownership. Explore
+  checked optional configuration schemas against larger ports and investigate
+  numeric units/nominal numeric aliases if repeated angle, force, or dimension
+  mistakes justify them.
 - Keep executable third-party plugins out until ownership, ordering, security,
   and performance contracts can be made stable.
 

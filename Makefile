@@ -161,7 +161,7 @@ feature-examples-check: ## Check Features guide-to-example mappings and tour imp
 	node scripts/check-feature-examples.js
 
 .PHONY: docs
-docs: ## Serve the Zensical documentation site locally.
+docs: ## Serve local documentation with draft plans in navigation.
 	bash scripts/docs.sh serve
 
 .PHONY: docs-build

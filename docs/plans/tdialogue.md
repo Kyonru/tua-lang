@@ -1,3 +1,7 @@
+---
+icon: lucide/messages-square
+---
+
 # Tua dialogue: implementation plan
 
 Status: M0–M10 complete. See the [M10 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M10.md)

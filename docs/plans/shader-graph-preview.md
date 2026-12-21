@@ -1,8 +1,12 @@
+---
+icon: lucide/eye
+---
+
 # Shader Graph preview plan
 
 **Implemented.** This plan decides the deferred W39 (local node probes), W40
 (preview settings) and `Preview` rows of the
-[authoring inventory](../../editors/vscode/test/shader-graph-inventory.csv).
+[authoring inventory](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/test/shader-graph-inventory.csv).
 W41 (paired game preview) and W42 (apply to a target) stay deferred.
 
 Start with one interaction on `examples/features/src/assets/wave.glsl`. Turn on
@@ -24,18 +28,18 @@ check. The [directives plan](shader-graph-directives.md) then made connections
 editable beside `#define` and `#ifdef`, in 91 of the 104 shaders where they were
 read-only. The order was:
 
-1. [M14I · Useful first picture](#m14i--useful-first-picture). Most shaders that
+1. [M14I · Useful first picture](#m14i-useful-first-picture). Most shaders that
    draw correctly look blank with the default scene.
-2. [M14J · Wrong or stale results](#m14j--wrong-or-stale-results). These are
+2. [M14J · Wrong or stale results](#m14j-wrong-or-stale-results). These are
    bugs that mislead.
-3. [M14K · Desktop LÖVE GLSL](#m14k--desktop-löve-glsl). A third of the
+3. [M14K · Desktop LÖVE GLSL](#m14k-desktop-love-glsl). A third of the
    shaders LÖVE accepts do not compile in the preview.
-4. [M14L · More shader forms](#m14l--more-shader-forms).
-5. [M14M · Findings from the second run](#m14m--findings-from-the-second-run).
-6. [M14N · The last 11 shaders](#m14n--the-last-11-shaders-that-differ-from-löve).
-7. [M14H · Qualify](#m14h--qualify), measured again after these changes.
+4. [M14L · More shader forms](#m14l-more-shader-forms).
+5. [M14M · Findings from the second run](#m14m-findings-from-the-second-run).
+6. [M14N · The last 11 shaders](#m14n-the-last-11-shaders-that-differ-from-love).
+7. [M14H · Qualify](#m14h-qualify), measured again after these changes.
 
-See [What real LÖVE shaders showed](#what-real-löve-shaders-showed) for the
+See [What real LÖVE shaders showed](#what-real-love-shaders-showed) for the
 numbers behind this order.
 
 ## How other editors build previews
@@ -917,7 +921,7 @@ independent and can follow M14C.
 
 love.js or any LÖVE runtime in the editor; paired game previews and runtime
 mutation (W41, W42); 3D meshes and lighting; multi-pass or Canvas chains,
-except the [two fixed draws of bloom](shader-graph-recipes.md#r3--bloom);
+except the [two fixed draws of bloom](shader-graph-recipes.md#r3-bloom);
 texture generation and uploads (W27). The read-only API and MCP boundaries
 are unchanged: previews never run project Lua and never apply edits.
 

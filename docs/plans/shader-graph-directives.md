@@ -1,3 +1,7 @@
+---
+icon: lucide/code-2
+---
+
 # Shader Graph directives plan
 
 **Done on 2026-12-19.** 91 of the 104 local test shaders with directives now
@@ -217,7 +221,7 @@ Verified on 2026-12-19:
   the p95 was 112–117 ms in the first split and 121–125 ms in the second over
   three runs. Before M15 it was 108–117 and 116–122. The medians are about
   5 ms higher. Without macros they stay within 3 ms. The limits measured for
-  [M14H](shader-graph-preview.md#m14h--qualify) are 127 and 135.
+  [M14H](shader-graph-preview.md#m14h-qualify) are 127 and 135.
 - **Edits.** The language server answers 95% of inserts and disconnects within
   11 ms on that fixture. One of the 486 took 78 ms.
 - **Installed extension.** The 11 shader suites pass from the packaged VSIX.

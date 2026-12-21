@@ -1,3 +1,7 @@
+---
+icon: lucide/clipboard-check
+---
+
 # Scene3D evaluation for Zombie Arena
 
 ## Decision

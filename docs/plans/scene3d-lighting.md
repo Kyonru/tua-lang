@@ -1,3 +1,7 @@
+---
+icon: lucide/sun
+---
+
 # Lighting studies for Scene3D
 
 Windmill Lane combines painted sprites with a heightfield. Its vegetation has
