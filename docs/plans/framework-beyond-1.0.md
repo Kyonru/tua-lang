@@ -6,14 +6,16 @@ icon: lucide/route
 
 **Status — planned and exploratory.** Build on the stable game foundation
 described in the [1.0.0 framework roadmap](framework-1.0.md). Release individual
-features when their supported workflows and performance are verified. Except
-for the tentative headless layout target, these areas have no assigned release
-version or implementation order.
+features when their supported workflows and performance are verified. Collision
+and prefabs come first. Headless layout has a tentative target. The remaining
+areas have no assigned release version or implementation order.
 
 ## Expansion areas
 
 | ID | Area | Target | First outcome |
 | --- | --- | --- | --- |
+| F5 | [Collision and physics](#f5-collision-and-physics) | First after 1.0 | Move through a level, detect hits and triggers |
+| F6 | [Prefabs and level integration](#f6-prefabs-and-level-integration) | After F5 | Spawn reusable enemies and authored objects |
 | F8 | [Headless layout helpers](#f8-headless-layout-helpers) | 1.1+ | Responsive game menus and HUD geometry |
 | F9 | [Networking and multiplayer](#f9-networking-and-multiplayer) | Future release | Two players in one authoritative simulation |
 | F10 | [Particle effects and authoring](#f10-particle-effects-and-authoring) | Future release | Reusable, previewable effects |
@@ -29,6 +31,74 @@ Use the same stock LÖVE compatibility, opt-in runtime inclusion, typed contract
 resource ownership and measured performance requirements as 1.0. Keep new
 features independently composable. Prefer external formats and existing LÖVE
 capabilities when they fit the workflow.
+
+## F5 · Collision and physics {#f5-collision-and-physics}
+
+**References:** [Bump.lua](https://github.com/kikito/bump.lua) for lightweight
+swept axis-aligned collision and [Windfield](https://github.com/a327ex/windfield)
+for collision classes, contact events and an approachable LÖVE physics interface.
+Use native `love.physics` for rigid-body simulation. Run both on the
+[fixed-step simulation](framework-1.0.md#f4-fixed-step-simulation) from 1.0.
+
+1. Prototype lightweight 2D collision for platformers, top-down movement and
+   large projectile populations. Start with axis-aligned bounds, a measured
+   spatial index, movement sweeps, overlaps, point/segment queries, filters,
+   sensors and basic slide/stop/pass-through responses. Assess circles and
+   additional shape support against the playable examples.
+2. Define a typed collision-layer and owner contract. Named layers should provide
+   completion and validation, and queries should return typed contact records.
+   Support ordinary game objects as well as ECS entity owners.
+3. Qualify a thin integration with existing LÖVE physics bodies, fixtures, joints,
+   category masks and contact callbacks. Define world stepping, fixture ownership,
+   sensor events and deferred mutation rules for native physics callbacks.
+4. Reuse existing Scene3D query concepts where appropriate. Keep the 3D roadmap's
+   geometry profiles and release qualification independent of the 2D solver.
+
+Provide opt-in debug drawing and inspectable collision counts. Document when to
+choose a lightweight kinematic approach or native rigid bodies. Measure proposed
+queries with reusable outputs and caller-selected filtering at scale.
+
+**Acceptance:** demonstrate a platformer wall/ground, a top-down sliding character,
+fast projectile hits, collision-layer filtering, sensor entry/exit, a native
+rigid-body example and ECS/non-ECS object removal. Validate tunneling cases within
+the advertised shape profiles, teardown, contact mutation, deterministic query
+ordering where promised, native host behavior and fixed-step costs. Compare
+against the reference approaches before committing to optimizations.
+
+## F6 · Prefabs and level integration {#f6-prefabs-and-level-integration}
+
+**Reference:** [Flecs Prefabs](https://www.flecs.dev/flecs/PrefabsManual.html).
+Continue the existing [prefab and programmable object exploration](programmable-objects.md),
+using typed Lua factories and optional ECS component templates for reusable game
+objects. This work builds on collision (F5) and on the
+[cleanup scopes](framework-1.0.md#f0-cleanup-scopes) and
+[typed resources](framework-1.0.md#f3-typed-resources) from 1.0.
+
+Candidate caller with a game-defined factory:
+
+```luau
+local enemy = Enemy.spawn(world, {
+  x = 100,
+  y = 200,
+  health = 50,
+})
+```
+
+Provide typed defaults and overrides, explicit shared versus per-instance data,
+asset reuse, stable placement identities, component initialization and teardown.
+Connect authored LDtk entity placements to the existing
+[level importer](../level-authoring.md). Reuse [ECS](../ecs.md), object pools,
+signals, collision ownership and resource scopes. Keep ordinary non-ECS factories
+usable. Evaluate named prefab declarations and compiler-backed inspection only
+where they improve the existing factory pattern.
+
+**Acceptance:** implement the crate/pressure-plate/door example from the existing
+exploration and an ECS enemy with configurable stats. Spawn multiple instances
+with independent mutable state and shared immutable resources. Verify typed
+overrides, stable IDs, cancellation and rollback during partial spawn, removal,
+pool reuse and level unload. Compare creation, destruction and steady-state cost
+with handwritten objects at realistic populations. An inert object should need
+no per-frame behavior callback.
 
 ## F8 · Headless layout helpers {#f8-headless-layout-helpers}
 
@@ -121,8 +191,8 @@ Extend the existing [level pipeline](../level-authoring.md) with richer 2D tile
 rendering. Evaluate LDtk and Tiled map formats using actual authored maps.
 Support typed named layers and entities, atlas reuse, efficient chunk or batch
 rendering, viewport culling, collision metadata and runtime tile edits where
-needed. Connect prefab placement, collision layers and resource loading to
-existing 1.0 contracts. Reuse build-time validation and generated modules.
+needed. Connect prefab placement (F6), collision layers (F5) and the resource
+loading from 1.0. Reuse build-time validation and generated modules.
 
 **Acceptance:** load and navigate a multi-layer tilemap, edit tiles and entity
 placements, rebuild and preserve stable IDs. Verify collision and visual layer
@@ -131,13 +201,14 @@ output. Compare draw calls and frame costs with straightforward tile loops.
 
 ## F12 · Visual scene authoring {#f12-visual-scene-authoring}
 
-Use typed scene, prefab, asset and level contracts established for 1.0. Start with
-source-linked inspection and placement in an existing level workflow. Research
-comparable real visual editors before designing an authoring interface. Support
-selection, transforms, typed property editing and stable object identities, with
-undo/redo and source updates owned by the appropriate shared tools. Preserve
-ordinary text-based scene authoring and existing LDtk workflows. Coordinate with
-the [Scene3D authoring plan](scene3d-authoring.md) and current static/live editor
+Use the typed scene and asset contracts from 1.0, the prefabs from F6 and the
+existing level contracts. Start with source-linked inspection and placement in an
+existing level workflow. Research comparable real visual editors before designing
+an authoring interface. Support selection, transforms, typed property editing and
+stable object identities, with undo/redo and source updates owned by the
+appropriate shared tools. Preserve ordinary text-based scene authoring and
+existing LDtk workflows. Coordinate with the
+[Scene3D authoring plan](scene3d-authoring.md) and current static/live editor
 inspection contracts.
 
 **Acceptance:** edit properties, create/duplicate/delete placements, move them
@@ -221,9 +292,10 @@ security and isolation with a dedicated design and tests before release.
 
 ## Prioritization
 
-F8 is the first proposed post-1.0 addition. The remaining areas are evaluated
-against concrete game needs, supported platform scope, maintenance cost and
-performance. Existing production fixes and compatibility work continue across
-1.x, and the independently tracked 3D and tooling plans retain their own
-acceptance criteria. Each chosen area receives a focused implementation plan
-with a runnable example before work begins.
+F5 and then F6 are the first proposed additions after 1.0. F8 depends on neither,
+so it can proceed separately. The remaining areas are evaluated against concrete
+game needs, supported platform scope, maintenance cost and performance. Existing
+production fixes and compatibility work continue across 1.x, and the
+independently tracked 3D and tooling plans retain their own acceptance criteria.
+Each chosen area receives a focused implementation plan with a runnable example
+before work begins.

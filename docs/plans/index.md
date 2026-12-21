@@ -10,10 +10,10 @@ These pages are available in the local documentation preview. Consult the
 
 ## Framework releases
 
-- [Framework 1.0.0](framework-1.0.md) — scene lifecycle, timers, resources,
-  fixed-step simulation, collision, prefabs and release qualification.
-- [Beyond 1.0.0](framework-beyond-1.0.md) — headless layout, networking and
-  other proposed expansion areas.
+- [Framework 1.0.0](framework-1.0.md) — cleanup scopes, fixed-step simulation,
+  timers, scenes, typed resources and release qualification.
+- [Beyond 1.0.0](framework-beyond-1.0.md) — collision, prefabs, headless layout,
+  networking and other proposed expansion areas.
 
 ## Feature development
 

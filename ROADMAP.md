@@ -22,9 +22,11 @@ workflow pages under `docs/`. Completed work belongs in
 
 ### Complete The 1.0.0 Game Framework Foundation
 
-- Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through scenes
-  and lifecycle, timers, typed resources, fixed-step simulation, collision
-  and physics, prefabs, and integrated game/release qualification.
+- Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through cleanup
+  scopes, fixed-step simulation, timers, scenes, typed resources, and integrated
+  game/release qualification.
+- Let a project's own global win over a built-in helper of the same name before
+  adding new built-in names.
 - Preserve optional runtime inclusion, ordinary LÖVE workflows, typed editor
   assistance, explicit resource ownership and measured runtime performance.
   Establish stable API contracts with playable examples and cross-platform
@@ -276,7 +278,8 @@ results rather than maintaining a second parser.
 
 ### Expand The Framework Beyond 1.0.0
 
-- Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md).
+- Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),
+  starting with 2D collision and physics, then prefabs and level integration.
   Target headless, high-performance layout helpers for 1.1 or later, with
   game-owned drawing and interaction. General UI widgets are deferred.
 - Evaluate networking, particle authoring, tilemaps, visual scene authoring,
@@ -291,7 +294,7 @@ results rather than maintaining a second parser.
   tables and mixins before proposing syntax or implicit lifecycle changes.
 - Abstract classes/methods and multiple inheritance remain deferred design
   questions; require use cases beyond single inheritance and protocol contracts.
-- Follow the 1.0 framework plan for typed 2D physics/contact ownership. Explore
+- Follow the post-1.0 framework plan for typed 2D physics/contact ownership. Explore
   checked optional configuration schemas against larger ports and investigate
   numeric units/nominal numeric aliases if repeated angle, force, or dimension
   mistakes justify them.

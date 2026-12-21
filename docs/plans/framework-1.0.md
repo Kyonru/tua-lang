@@ -4,131 +4,270 @@ icon: lucide/flag
 
 # Tua 1.0.0 framework roadmap
 
-**Status — planned.** Establish a complete, code-first game framework for stock
-LÖVE 11.x and LuaJIT. The milestones below describe proposed capabilities and
-acceptance criteria. Final API names and signatures will be decided against
-working examples.
+**Status — planned.** Tua already has typed helpers for input, animation, audio,
+saves, dialogue, shaders and more. The 1.0 work adds the parts that connect them
+over the life of a game: starting a screen, loading its assets, running its
+simulation, and cleaning up when the player leaves.
 
-Tua already supplies typed game helpers, asset pipelines, dialogue and shader
-authoring, debugging, logging, profiling, testing and packaging. The 1.0 work
-connects those capabilities across the lifetime of a game, from its first screen
-through loading, simulation, transitions, cleanup and distribution. See the
-[current feature guides](../features/index.md) for supported behavior.
+Tua stays a set of optional helpers for stock LÖVE 11.x and LuaJIT. A game can
+use one of them, all of them or none. The names and signatures below are
+proposals. Working examples decide the final API. See the
+[feature guides](../features/index.md) for what Tua supports today.
 
-## Milestones
+## What 1.0 includes
 
-| ID | Deliverable | Depends on | Playable outcome |
+Version 1.0 is a promise that the APIs it ships will stay stable. These are the
+only new helpers it needs. Work on the compiler, editor and releases continues in
+the repository's `ROADMAP.md`.
+
+| ID | Milestone | Needs | What you can play |
 | --- | --- | --- | --- |
-| F1 | [Scenes and lifecycle](#f1-scenes-and-lifecycle) | Existing LÖVE callbacks | Title, gameplay, pause and game-over screens |
-| F2 | [Timers and scheduling](#f2-timers-and-scheduling) | F1 for scene integration | Spawn waves, run cooldowns, cancel on exit |
-| F3 | [Typed resources](#f3-typed-resources) | F1, existing asset index and pipelines | Preload a level, share assets, release them safely |
-| F4 | [Fixed-step simulation](#f4-fixed-step-simulation) | F1, F2 | Consistent gameplay at different frame rates |
-| F5 | [Collision and physics](#f5-collision-and-physics) | F4 | Move through a level, detect hits and triggers |
-| F6 | [Prefabs and level integration](#f6-prefabs-and-level-integration) | F1, F3, F5 | Spawn reusable enemies and authored objects |
-| F7 | [Integration and release qualification](#f7-integration-and-release-qualification) | F1–F6 | Build, debug, test and distribute a complete game |
+| F0 | [Cleanup scopes](#f0-cleanup-scopes) | Nothing | Leave a level and return with nothing left running |
+| F4 | [Fixed-step simulation](#f4-fixed-step-simulation) | Nothing | The same jump at 30 and 144 frames per second |
+| F2 | [Timers](#f2-timers-and-scheduling) | Nothing | Timed enemy waves and cooldowns |
+| F1 | [Scenes](#f1-scenes-and-lifecycle) | F0 | Title, gameplay, pause and game-over screens |
+| F3 | [Typed resources](#f3-typed-resources) | F0 | A loading screen, and levels that share assets |
+| F7 | [Integration and release](#f7-integration-and-release-qualification) | F0–F4 | A complete packaged game |
 
-## Shared design principles
+The rows are in build order, and the sections below follow the IDs. The IDs stay
+fixed because the post-1.0 roadmap continues the same numbering. F4 and F2 come
+early because they are small and useful on their own.
 
-- Each helper is independently usable in ordinary LÖVE projects. Include its
-  runtime only when referenced, retain Lua interoperability and let existing
-  compatible project modules replace bundled helpers.
-- Prefer ordinary typed tables, functions and methods. Keep public names
-  consistent with existing PascalCase modules and lower camel case factories.
-- Reuse compiler-owned project and semantic facts for completion, hover,
-  diagnostics, navigation and lowering. Project code executes only at runtime.
-- Make initialization, update order, ownership and teardown explicit. Support
-  multiple independent worlds, stacks, clocks and managers.
-- Preserve existing Tween, Input, ECS, Scene3D and LÖVE behavior as each
-  applicable system is integrated. Keep development instrumentation opt-in.
-- Measure runtime cost on LuaJIT and real LÖVE games. Compare frame times, memory,
-  allocation rates and resource counts against equivalent handwritten Lua.
-  Reuse buffers and keep work bounded where measurements justify them.
-- Qualify editor assistance, build output, hot reload, package contents and
-  documentation together with each runtime API.
+Collision (F5) and prefabs (F6) are the first additions after 1.0. Collision
+alone means a 2D solver, typed layers and a `love.physics` integration, and a
+game can ship without it. Both are in the
+[post-1.0 roadmap](framework-beyond-1.0.md).
 
-## F1 · Scenes and lifecycle {#f1-scenes-and-lifecycle}
+Each milestone must work without the others. When two of them meet, such as a
+timer owned by a scene, the one that lands second adds the connection and its
+test.
 
-**Reference:** [HUMP Gamestate](https://hump.readthedocs.io/en/latest/gamestate.html).
-Preserve the direct, table-oriented approach, with typed scene arguments and
-independent scene stacks. [libGDX lifecycle](https://libgdx.com/wiki/app/the-life-cycle)
-provides a reference for application events and resource disposal.
+## First steps
+
+- [ ] Fix global names in typed projects, described in [Names](#names). Each new
+  helper adds a built-in name, so this comes first.
+- [ ] Prototype a cleanup scope in a copy of `examples/tutorials/enemy-wave`,
+  which has two hand-written `dispose` functions and a `love.quit` that calls
+  them. Compare the code before and after.
+- [ ] Record what the prototype removed, and choose a helper or a documented
+  pattern to start with. Confirm the choice when F1 and F3 use it.
+- [ ] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`, the
+  only example that also blends poses between ticks.
+
+## Rules for every milestone
+
+- **Optional:** the runtime is bundled only when a project uses it. Plain Lua
+  callers can import it, and a compatible project module can replace it. Debug
+  tools are off unless the developer turns them on.
+- **Explicit:** the game decides when things start, update and stop. Several
+  independent stacks, clocks and timer groups can exist at once.
+- **Compatible:** existing helpers keep their current API and behavior.
+- **Compiler-owned types:** completion, hover, diagnostics and navigation come
+  from the shared compiler. Tua never runs project code to find types.
+- **Measured:** compare frame time, memory and allocations with the same feature
+  written by hand in Lua.
+
+A milestone is done when it has:
+
+1. A small runnable example and a guide page.
+2. Tests on emitted Lua for normal use, errors and an unused helper.
+3. Checked completion, hover and diagnostics in the editor.
+4. A working hot reload and a working package.
+5. Recorded measurements.
+
+The acceptance notes below list only what each milestone adds to that.
+
+## Names {#names}
+
+New built-in names can break existing games. A typed project can list `Timer`
+under `diagnostics.globals` and assign `Timer = require("hump.timer")`. That
+builds today. The same project stops with `TL2010` if the name is already a
+built-in, such as `Camera`. The [module guide](../lua-interop/modules.md) says
+the project's own global should win, so the compiler and the guide disagree.
+
+- [ ] Make a project's own global win for every built-in name, with a regression
+  test for the assignment and for its use in another file.
+- [ ] Check each new name against that test before it ships.
+
+A `local Timer = require(...)` already works, and plain Lua projects are not
+affected.
+
+Scene3D already has `SceneWorld`, `SceneCharacter` and other types that start
+with `Scene`. Give the scene stack a module name that does not look like part of
+Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
+`Assets` and `FixedStep`.
+
+## How the new parts fit existing helpers
+
+| New part | Existing helper | How they relate |
+| --- | --- | --- |
+| Scenes | [State machines](../state-machines.md) | A state machine names states and the events between them. A scene stack owns what each screen draws, updates and cleans up. Keep a state machine for flow inside one scene, or for a small game with one screen flow. |
+| Timers | [Tween](../tweening.md) `:delay` and `:after` | Use Tween to change numbers over time. Use a timer to call a function later. |
+| Timers | [HUMP timers](../lua-interop/migration.md#keep-existing-timers-and-engine-services) | Games that use HUMP keep it. Tua already types that library. |
+| Resource preloading | [ShaderScan preloading](../shaders.md#preload-shaders-for-a-loading-screen) | Shaders keep loading through ShaderScan. A loading screen shows one progress value for both. |
+| Resource preloading | [Bounded queues](../bounded-queues.md) | Try a bounded queue first: set its capacity to the number of assets, and drain one at a time until the frame's time is spent. |
+| Fixed step | [Input](../input.md) and [input replay](../debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. F4 decides which tick receives a press. |
+
+## F0 · Cleanup scopes {#f0-cleanup-scopes}
+
+Leaving a screen means stopping everything it started. Each helper already has a
+way to do that, but no two are quite alike:
+
+| Helper | How you stop it today |
+| --- | --- |
+| State stores and audio events | Call the function that `subscribe`, `watch` or `audio:on` returned |
+| Signals | `bus:off(name, handler)`, or `bus:clear()` for all of them |
+| Tween | `tween:stop()` |
+| Audio voices | `voice:stop()` |
+| ECS and object pools | `world:clear()` and `pool:clear()` |
+| Dialogue players and save bindings | `:dispose()` |
+| LÖVE objects and Scene3D worlds | `:release()` |
+
+Nine example projects write their own `dispose` or `release` function. Five of
+them add a flag so a second call does nothing. A scope would collect these calls
+in one place:
+
+```luau
+local scope = Scope.new()
+scope:add(store:watch("score", refreshScore))
+scope:add(function()
+  events:off("player.hit", onHit)
+end)
+scope:close()
+```
+
+The [prefab exploration](programmable-objects.md) sets the test for a shared
+helper: ship one only if several examples repeat the same error-prone cleanup.
+If the prototype does not remove real code, start with the pattern. F1 needs
+something that owns a visit, and F3 needs something that holds shared assets. If
+both end up writing the same owner, that settles it in favor of the helper.
+
+Decide and document:
+
+- Cleanup order. Last added, first cleaned up is the expected default.
+- What happens when one cleanup fails. The rest should still run, and the error
+  should still be reported.
+- What happens when a scope closes twice, or gains an entry after it closed.
+- Whether a scope can own another scope.
+- Saves. `dispose()` on a save binding does not write unsaved changes, so a scope
+  must not suggest that closing it saves the game. Call `flush()` first.
+
+Objects that need no cleanup should not register anything. An ECS world is one
+entry, not one per entity.
+
+**Acceptance:** replace the hand-written cleanup in a copy of the last arena
+checkpoint, which has an ECS world, a pool, audio, tweens, a save binding and
+LÖVE objects. Add one signal handler and one store watcher. Enter and leave 100
+times, and check that entity, pooled object, voice, handler and image counts
+return to where they started. Fail one cleanup on purpose and check that the
+others still run.
+
+## F1 · Scenes {#f1-scenes-and-lifecycle}
+
+**References:** [HUMP Gamestate](https://hump.readthedocs.io/en/latest/gamestate.html)
+for scenes as plain tables, and [the libGDX life cycle](https://libgdx.com/wiki/app/the-life-cycle)
+for application events and disposal.
 
 | Proposed operation | Purpose |
 | --- | --- |
-| `switch(scene, ...)` | Replace the active scene |
-| `push(scene, ...)` | Suspend the current scene and open another |
-| `pop(...)` | Leave the top scene and resume the previous one |
-| `current()` | Read the current scene |
-| `update(dt)` / `draw()` | Advance active scenes and render visible scenes |
-
-Support title, gameplay, settings, pause overlays and game-over screens. Provide
-explicit policies for drawing underlying scenes, forwarding input and updating
-background scenes. Allow application-owned LÖVE callbacks to delegate directly
-to a stack, with optional event registration. Evaluate scene transition effects
-using the existing [Tween](../tweening.md) API.
-
-### Lifecycle and ownership
+| `switch(scene, ...)` | Replace the active scene. The arguments are checked against its `enter` hook. |
+| `push(scene, ...)` | Pause the current scene and open another above it |
+| `pop(...)` | Close the top scene and return to the one below |
+| `current()` | Read the top scene |
+| `update(dt)` and `draw()` | Run the scenes that should update and draw |
 
 | Proposed hook | When it runs |
 | --- | --- |
-| `init` | First initialization of a scene instance |
-| `enter` | Beginning of a visit |
-| `pause` | Suspension by a scene above it |
-| `resume` | Return from suspension |
-| `leave` | End of a visit |
-| `destroy` | Final disposal of the instance |
+| `init` | Once, before the first visit |
+| `enter` and `leave` | At the start and end of each visit |
+| `pause` and `resume` | When a scene opens above this one, and when it closes |
+| `destroy` | Once, when the scene is no longer needed |
 
-Explore a small independently usable cleanup scope. A scene visit can register
-cleanup functions for signal handlers, Store subscriptions, timer handles,
-tweens, audio playback, collision objects and acquired resources. Reuse existing
-unsubscribe and release operations. Keep shared application resources and
-scene-instance resources separate from visit resources. Pause and resume use
-explicit clock and audio policies. Avoid per-object callback registration for
-inert objects and ECS populations already managed by systems.
+Each visit gets its own cleanup scope, which closes after `leave`. Assets shared
+by the whole game belong to the game, not to a visit.
 
-Define transition ordering, argument types, scene reuse, quit behavior, requests
-made inside callbacks, failure during initialization or teardown, and idempotent
-disposal before committing to the public API.
+The game calls the stack from its own LÖVE callbacks. Registering callbacks
+automatically can be an option, but not a requirement.
 
-**Acceptance:** convert the existing [arena tutorial's playable loop](../tutorials/arena-game/playable-loop.md)
-into a reusable scene example. Navigate and restart repeatedly, push a transparent
-pause overlay, resume without accumulated simulation time, and verify input
-edges, callback order, cleanup counts and recovery from a failed transition.
-Exercise ordinary LÖVE callbacks and independently created stacks.
+### Input and time
 
-## F2 · Timers and scheduling {#f2-timers-and-scheduling}
+- The top scene receives input and updates. Scenes below it do neither unless
+  they ask to.
+- Scenes below still draw when the top scene is an overlay, such as a pause menu.
+- Keep polling input while a scene is paused. Otherwise an old press can appear
+  as a new one on resume.
+- The press that changes the scene must not also act in the next scene. This
+  must hold when the change comes from `love.update` and from events such as
+  `love.keypressed`.
+- Paused time is never added up and replayed on resume.
+- Decide what happens to a scene's sounds while it is paused. Audio buses can
+  already pause and resume, so a scene may only need to name its bus.
+
+### Hot reload
+
+`tua dev` already copies new functions into a module's existing table. A stack
+that keeps each scene's table, and looks up its hooks on every call, can pick up
+an edited scene without leaving it. Check that a reload does not run `enter`
+again. Scenes built by a factory function keep their old functions until they
+are created again, so document that difference.
+
+### Saves
+
+Save plain data, such as the level name and score, through
+[save contracts](../save-contracts.md). To load a game, read that data and switch
+to the right scene with it. Do not save the stack itself.
+
+Decide and document the order of hooks during a change, what happens when a hook
+fails, changes requested inside a hook, using one scene twice in a stack, and
+quitting. Consider transition effects built on Tween after the basics work.
+
+**Acceptance:** build a new example with title, gameplay, a see-through pause
+menu and game over. Restart and pause it repeatedly, and check hook order,
+cleanup counts, input presses and recovery from a failed `enter`. Edit a scene
+during play. Run two stacks at once.
+
+Leave the [arena tutorial](../tutorials/arena-game/playable-loop.md) on its state
+machine. It has one screen flow and says that it needs no scene framework.
+
+## F2 · Timers {#f2-timers-and-scheduling}
 
 **Reference:** [HUMP Timer](https://hump.readthedocs.io/en/latest/timer.html).
-Use a small Lua-compatible scheduler with explicit elapsed time and independently
-owned timer groups. Tua's existing [Tween](../tweening.md) already handles
-interpolation, delay and animation chains.
 
-Initial candidate API includes `Timer.new()`, `after`, `every`, `during`,
-`update`, cancellation handles, pause/resume and clearing a group. Evaluate
-coroutine-based sequences (`script` and `wait`) against real cutscene and wave
-spawning workflows. Integrate timers with scene cleanup and provide independent
-gameplay and presentation clocks. Explore a shared time source with Tween while
-preserving its API and animation semantics.
+Start with `Timer.new()`, `after`, `every`, `during`, `update`, `clear`, pause
+and resume. `after`, `every` and `during` return a handle that can cancel the
+work. Each group advances only when the game updates it, so gameplay timers can
+stop while menu timers continue. Tween groups already work this way, so a scene
+can advance or stop both together.
 
-Specify equal-deadline callback order, insertion and cancellation during dispatch,
-recurring count and missed-interval policy, zero/invalid delays, time scaling and
-callback failure recovery. Compare a compact timer collection with a deadline
-queue at realistic populations before selecting the internal representation.
+Decide and document:
 
-**Acceptance:** spawn waves, schedule cooldowns, pause gameplay while a menu
-animates, and cancel all scene work on exit. Test irregular frame times, recurring
-callbacks, cancellation during dispatch, reentrant scheduling and bounded catch-up.
-Measure per-update allocations and cost for idle, sparse and heavily populated
-groups. Verify emission and editor types for standalone timers and scene-owned use.
+- The order of callbacks that are due at the same time.
+- Adding and cancelling timers inside a callback.
+- How many times `every` runs after a long frame, with a fixed limit.
+- Zero, negative and invalid delays.
+- Slow motion. Passing a smaller `dt` may be enough without a separate setting.
+- What happens to the other timers when a callback fails.
+
+Later, test `script` and `wait` for sequences written as one function. Add them
+only if wave spawning or a cutscene reads better that way.
+
+Start with a simple list. Measure it with a realistic number of timers before
+trying anything more complex.
+
+**Acceptance:** spawn waves, run cooldowns, and pause gameplay while a menu keeps
+animating. Test long frames, cancelling during a callback and callbacks that add
+more timers. Measure empty, normal and very large groups.
 
 ## F3 · Typed resources {#f3-typed-resources}
 
-**References:** [Cargo](https://github.com/bjornbytes/cargo) for lazy directory
-access, [the author's Cargo type generator](https://gist.github.com/Kyonru/3999bbd9ff788dd45f7d9ab302bedb08)
+**References:** [Cargo](https://github.com/bjornbytes/cargo) for loading a
+directory on demand, [a Cargo type generator](https://gist.github.com/Kyonru/3999bbd9ff788dd45f7d9ab302bedb08)
 for typed asset trees, and [libGDX AssetManager](https://libgdx.com/wiki/managing-your-assets)
-for shared ownership and loading queues.
+for sharing and loading queues.
 
-Illustrative caller using a proposed `Assets` module:
+This milestone is where Tua can offer the most. The compiler already knows a
+project's [asset paths and loader types](../language/love.md), so a whole asset
+folder can have types without a generation step:
 
 ```luau
 local assets = Assets.new("assets")
@@ -137,172 +276,108 @@ local titleFont = assets.fonts.title(24)
 local jump = assets.sounds.jump
 ```
 
-The compiler already understands asset paths and loader return types through
-[LÖVE asset tooling](../language/love.md). Reuse that index to infer nested
-directory members and loader types, offer completion and navigate to the original
-file. Define deterministic keys for filenames, conflicting extensions or folders,
-non-identifier names, and parameterized assets such as font sizes. Support custom
-typed loader functions and processors without executing them during analysis.
+Completion lists the folder's files, and Go to Definition opens the asset.
+Decide how to name files that share a name, files whose names are not Lua
+identifiers, and assets that need a value, such as a font size. The same file
+loaded with two different values is two assets. A game can add its own typed
+loader, which runs only in the game and never while Tua checks the project.
 
-| Capability | Proposed behavior |
-| --- | --- |
-| Lazy access | Load on first use and reuse the cached value |
-| Preloading | Explicit groups, progress, cancellation, retry and optional per-frame work budgets |
-| Cache identity | Canonical path, loader type and load parameters |
-| Ownership | Independent scopes acquire shared assets and release their own holds |
-| Resource lifetime | Dispose safely after the final owner releases, with explicit rules for borrowed references |
-| Mutable assets | Define instance or clone behavior for audio playback and mutable shader state |
-| Hot reload | Retain the working asset after an invalid edit, with observable replacement semantics |
-| Tooling | Typed directory access, source diagnostics and opt-in resource inspection |
+Build it in three steps. Each one is useful without the next.
 
-Reuse the build-time [asset pipelines](../asset-pipelines.md), existing
-[ShaderScan preloading](../shaders.md) and [hot reload](../hot-reload.md)
-where their contracts fit. Investigate background decode and main-thread GPU
-creation independently. A frame budget must account for individual blocking
-load operations that cannot be split. Establish a packaged asset inventory that
-agrees with the compiler index and supports runtime custom loading where needed.
+1. **Typed access.** Load an asset on first use and reuse it. Report a missing
+   file in the editor.
+2. **Shared ownership.** A cleanup scope holds the assets it uses. An asset is
+   released when the last scope that holds it closes. Define what happens to code
+   that keeps an asset without holding it, to sounds that play more than once at
+   a time, and to shaders with their own values.
+3. **Loading screens.** Preload a named group with progress, retry, cancel and an
+   optional time limit per frame. One slow file can still take longer than the
+   limit, so report which file it was.
 
-**Acceptance:** two scenes share a texture and font, independently play sound
-instances, unload in either order, and load a second level with progress. Test
-missing files, ambiguous names, different font sizes, cancellation, custom loader
-failure, reload recovery and clean package loading. Measure cache hits, initial
-load latency, worst loading frame and retained CPU/GPU memory. Use the real
-LÖVE resource lifecycle and both typed and plain Lua callers.
+Reuse the [asset pipelines](../asset-pipelines.md) and
+[hot reload](../hot-reload.md). Keep the working asset when an edit is invalid,
+and let the game know when an asset is replaced. Show loaded assets and what
+holds them in the [Runtime Inspector](../debugging/inspector.md). Study loading
+on a background thread separately. The list of files in a package must match the
+list the compiler used.
+
+**Acceptance:** two scenes share a texture and a font, play the same sound
+independently, and close in either order. A second level loads behind a progress
+bar. Test missing files, unclear names, several font sizes, cancelling, a failed
+loader and a packaged build. Measure repeated access, the first load, the slowest
+loading frame, and the CPU and GPU memory that stays in use.
 
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
 
-**Reference:** [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/).
-Extract the reusable part of the arena tutorial's existing fixed-step combat loop
-and keep normal variable-step LÖVE updates available.
+**Reference:** [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/)
 
-Candidate API:
+Four example projects already write this loop by hand, all at 120 ticks per
+second. They differ in the details that are easy to get wrong:
+
+| Example | Longest frame it simulates | A press between ticks | Smooth drawing |
+| --- | --- | --- | --- |
+| Arena tutorial | 0.25 s | Uses held input | No |
+| Relay room | 0.1 s | Kept for the next tick | No |
+| Windward run | 0.1 s | Kept for the next tick | No |
+| Salvage yard | 0.1 s | Reads held keys on each tick | Blends the last two poses |
+
+A helper can settle these choices once:
 
 ```luau
-local simulation = FixedStep.new(60)
+local simulation = FixedStep.new(120)
 
 function love.update(dt: number)
-  simulation:update(dt, updatePhysics)
+  controls:update()
+  simulation:update(dt, stepGame)
 end
 ```
 
-Provide configurable ticks per second, a stable tick counter, elapsed simulation
-time, bounded accumulated time/substeps, interpolation fraction, reset, pause
-and optional time scaling. Define the overload policy and expose skipped time
-for performance diagnosis. Leave previous/current pose storage and interpolation
-of arbitrary gameplay state to the game. Keep presentation updates distinct
-from fixed simulation timers, physics, ECS systems and behavior updates.
+Provide the tick rate, a tick count, the simulated time, a limit on catch-up work,
+the fraction between two ticks for drawing, reset and pause. Decide on slow motion
+together with F2. Report time that was skipped, so a slow game is easy to
+diagnose. The game still stores its own previous poses. Normal variable-step
+games keep working unchanged.
 
-Integrate with [Input](../input.md) and existing [input replay](../debugging/profiling.md).
-Poll once at the intended host boundary, preserve held input across substeps and
-deliver discrete edges according to a documented tick policy, including frames
-with zero simulation steps. Fixed timestep is a prerequisite for repeatable
-simulation; deterministic replay also depends on input, math and game state.
+Keep a press until the next tick runs, because some frames run no tick at all.
+Deliver it to one tick only, even when a frame runs several.
 
-**Acceptance:** replay the same input sequence at 30, 60, 120 Hz and irregular
-frame intervals, including stalls, pause/resume, and scene changes. Compare
-simulation tick results within the fixture's stated numeric tolerance, verify
-input edge delivery and interpolation, and report overload behavior. Measure
-cost and allocation relative to the existing accumulator loop.
+A fixed step makes a simulation easier to repeat, but does not guarantee it.
+Input, random numbers and game state matter too.
 
-## F5 · Collision and physics {#f5-collision-and-physics}
+**Acceptance:** replay the same input at 30, 60, 120 and 144 frames per second and
+with uneven frames and stalls. At 144, some frames run no tick at 120 ticks per
+second. Compare the results tick by tick within a stated tolerance. Check presses
+on frames with no tick and with several, and after a pause. Move the four examples
+to the helper only if each one gets simpler and plays the same.
 
-**References:** [Bump.lua](https://github.com/kikito/bump.lua) for lightweight
-swept axis-aligned collision and [Windfield](https://github.com/a327ex/windfield)
-for collision classes, contact events and an approachable LÖVE physics interface.
-Use native `love.physics` for rigid-body simulation.
+## F7 · Integration and release {#f7-integration-and-release-qualification}
 
-1. Prototype lightweight 2D collision for platformers, top-down movement and
-   large projectile populations. Start with axis-aligned bounds, a measured
-   spatial index, movement sweeps, overlaps, point/segment queries, filters,
-   sensors and basic slide/stop/pass-through responses. Assess circles and
-   additional shape support against the playable examples.
-2. Define a typed collision-layer and owner contract. Named layers should provide
-   completion and validation, and queries should return typed contact records.
-   Support ordinary game objects as well as ECS entity owners.
-3. Qualify a thin integration with existing LÖVE physics bodies, fixtures, joints,
-   category masks and contact callbacks. Define world stepping, fixture ownership,
-   sensor events and deferred mutation rules for native physics callbacks.
-4. Reuse existing Scene3D query concepts where appropriate. Keep the 3D roadmap's
-   geometry profiles and release qualification independent of the 2D solver.
+- [ ] Provide a small starting template, and one complete 2D game with several
+  scenes, a loading screen, pause, restart, levels, enemies, audio, dialogue,
+  saves and packaging. It can use its own small collision module, as the arena
+  tutorial does.
+- [ ] Include an example that calls the new helpers from plain Lua, and one that
+  uses a single helper.
+- [ ] Play that game through repeated restarts, scene changes and level loads, and
+  check that nothing is left behind.
+- [ ] Replace the "Before 1.0" part of the
+  [compatibility policy](../releases.md#compatibility-policy). Cover the language,
+  helper APIs, configuration, save files and matching tool versions. Say which
+  features stay experimental, and keep the upgrade instructions.
+- [ ] Check the compiler, formatter, language server, source maps, logs, profiler,
+  tests, hot reload and the installed VS Code and VSCodium extensions.
+- [ ] Build release packages for Windows, macOS and Linux. Install each on a clean
+  system and start the game from the package. List the supported systems and any
+  limits that remain.
+- [ ] Publish guides, examples, measurements and editor screenshots.
 
-Provide opt-in debug drawing and inspectable collision counts. Document when to
-choose a lightweight kinematic approach or native rigid bodies. Measure proposed
-queries with reusable outputs and caller-selected filtering at scale.
+Follow the [release process](../releases.md) and the
+[verification guide](../architecture.md#verification).
 
-**Acceptance:** demonstrate a platformer wall/ground, a top-down sliding character,
-fast projectile hits, collision-layer filtering, sensor entry/exit, a native
-rigid-body example and ECS/non-ECS object removal. Validate tunneling cases within
-the advertised shape profiles, teardown, contact mutation, deterministic query
-ordering where promised, native host behavior and fixed-step costs. Compare
-against the reference approaches before committing to optimizations.
+## After 1.0
 
-## F6 · Prefabs and level integration {#f6-prefabs-and-level-integration}
-
-**Reference:** [Flecs Prefabs](https://www.flecs.dev/flecs/PrefabsManual.html).
-Continue the existing [prefab and programmable object exploration](programmable-objects.md),
-using typed Lua factories and optional ECS component templates for reusable game
-objects.
-
-Candidate caller with a game-defined factory:
-
-```luau
-local enemy = Enemy.spawn(world, {
-  x = 100,
-  y = 200,
-  health = 50,
-})
-```
-
-Provide typed defaults and overrides, explicit shared versus per-instance data,
-asset reuse, stable placement identities, component initialization and teardown.
-Connect authored LDtk entity placements to the existing
-[level importer](../level-authoring.md). Reuse [ECS](../ecs.md), object pools,
-signals, collision ownership and resource scopes. Keep ordinary non-ECS factories
-usable. Evaluate named prefab declarations and compiler-backed inspection only
-where they improve the existing factory pattern.
-
-**Acceptance:** implement the crate/pressure-plate/door example from the existing
-exploration and an ECS enemy with configurable stats. Spawn multiple instances
-with independent mutable state and shared immutable resources. Verify typed
-overrides, stable IDs, cancellation and rollback during partial spawn, removal,
-pool reuse and level unload. Compare creation, destruction and steady-state cost
-with handwritten objects at realistic populations. An inert object should need
-no per-frame behavior callback.
-
-## F7 · Integration and release qualification {#f7-integration-and-release-qualification}
-
-Follow the existing [release process](../releases.md) and the repository-level
-roadmap's compiler, LSP, editor, security and compatibility work in parallel.
-
-- Provide a minimal project template and a complete multi-scene 2D game. Extend
-  the existing arena tutorial and examples wherever they demonstrate the same
-  workflows. Include a loading screen, pause, restart, levels, collision, enemy
-  prefabs, audio, dialogue, saves and packaging.
-- Demonstrate scene switches, resource lifecycle, timer cancellation, predictable
-  simulation and repeated game restarts in the same real game. Include a plain
-  Lua interop example and a project that uses only the helpers it needs.
-- Verify Tua compiler analysis, emitted Lua, formatter, LSP, source maps,
-  logging, profiling, testing, hot reload, and installed VS Code/VSCodium
-  integration. Preserve existing APIs and record runtime and editor measurements.
-- Run supported-platform release builds and clean-install checks on Windows,
-  macOS and Linux, including actual game launch from package output. Document
-  supported targets and any remaining host-specific limitations.
-- Publish a 1.0 compatibility policy covering language, helper APIs, config,
-  save formats and the matching CLI/LSP/extension release. Retain migration
-  instructions and distinguish experimental capabilities from stable contracts.
-- Provide feature overview pages, searchable references, runnable examples,
-  measured performance evidence and automated screenshots for relevant editor
-  workflows. Verify links and rendered navigation.
-
-Every milestone starts with a focused, runnable example and ends with a
-reviewed API, repeatable verification and recorded performance. Keep the
-existing [verification architecture](../architecture.md#verification) and use
-the affected integration gates before release qualification.
-
-## Beyond 1.0.0
-
-The [post-1.0 roadmap](framework-beyond-1.0.md) tracks headless layout helpers and
-other optional expansion areas. General UI widget frameworks are outside the
-1.0 scope. Existing [virtual resolution and layers](../shove.md) support games
-that draw their own interfaces. Continue the separate [experimental 3D roadmap](3d-support.md)
-without requiring full production 3D support for the 1.0 framework release.
+The [post-1.0 roadmap](framework-beyond-1.0.md) starts with collision and prefabs,
+followed by layout helpers and other optional areas. General UI widgets are not
+planned. [Virtual resolution and layers](../shove.md) already support games that
+draw their own interface. The [experimental 3D roadmap](3d-support.md) continues
+separately and does not hold back 1.0.
