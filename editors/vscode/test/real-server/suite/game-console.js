@@ -135,10 +135,15 @@ async function verifyGameConsole(mainPath) {
       }));
       await chooseSession("Console revision: Player");
       await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_INITIAL") && !row.querySelector(".source").disabled)', "initial module has mapped source");
-      fs.writeFileSync(probePath, "-- changed module revision\n" + originalProbe.replace("PROBE_INITIAL", "PROBE_CHANGED"));
+      fs.writeFileSync(probePath, "-- changed module revision\n" + originalProbe.replace("PROBE_INITIAL", "PROBE_CHANGED").replace("PROBE_CACHED", "PROBE_CURRENT"));
       await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_CHANGED"))', "changed module emits after real hot reload");
       await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("PROBE_CHANGED")).click()');
-      await wait('document.getElementById("message-text").textContent.includes("PROBE_CHANGED") && document.getElementById("open-source").disabled && document.getElementById("raw").textContent.includes("reload_probe.lua")', "changed module keeps generated location until restart");
+      await wait('document.getElementById("message-text").textContent.includes("PROBE_CHANGED") && !document.getElementById("open-source").disabled && document.querySelector("#source-lines .active")?.textContent.includes("PROBE_CHANGED")', "changed module maps to its exact new revision");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_CURRENT")) && Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_CACHED"))', "old and new closures both emit after reload");
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("PROBE_CACHED")).click()');
+      await wait('document.getElementById("source-note").textContent.includes("changed since this run") && document.getElementById("open-source").textContent === "Open current source"', "cached closure uses its earlier source fingerprint");
+      await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("PROBE_CURRENT")).click()');
+      await wait('document.querySelector("#source-lines .active")?.textContent.includes("PROBE_CURRENT") && document.getElementById("open-source").textContent === "Open source"', "new closure uses the updated line");
     } finally {
       try {
         await chooseSession("Console revision ·");

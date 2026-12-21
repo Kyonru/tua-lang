@@ -11,6 +11,11 @@ function loadSourceMapForGeneratedPath(generatedPath) {
   }
 
   const parsed = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+  const root = sourceMapRoot(generatedPath, parsed?.generated) || path.dirname(mapPath);
+  return decodeSourceMap(parsed, generatedPath, mapPath, root);
+}
+
+function decodeSourceMap(parsed, generatedPath, mapPath, root) {
   if (parsed?.version !== 1) {
     throw new Error(`unsupported source map version in ${mapPath}`);
   }
@@ -23,7 +28,6 @@ function loadSourceMapForGeneratedPath(generatedPath) {
         }))
         .filter((mapping) => mapping.generatedLine && mapping.sourceLine)
     : [];
-  const root = sourceMapRoot(generatedPath, parsed.generated) || path.dirname(mapPath);
   const source = typeof parsed.source === "string" ? parsed.source : undefined;
   const generated = typeof parsed.generated === "string" ? parsed.generated : undefined;
 
@@ -127,6 +131,7 @@ function lookupSourceLocation(maps, generatedPath, generatedLine) {
       score,
       sourceLine: mapping.sourceLine,
       sourcePath: map.sourcePath,
+      ...(map.revisionStamp ? { revisionStamp: map.revisionStamp } : {}),
     });
   }
 
@@ -293,6 +298,7 @@ function integerLine(value) {
 
 module.exports = {
   createSourceMapLookup,
+  decodeSourceMap,
   loadSourceMapForGeneratedPath,
   loadSourceMapsFromDirectory,
   lookupSourceLocation,

@@ -399,13 +399,16 @@ and failure detail screenshots.
 The compiler now records SHA-256 hashes of the authored input and generated
 Lua in Tua's source maps. The console checks the source fingerprint when
 displaying excerpts and opening locations. While Dev builds or applies a
-reload, mapping is suspended. Once the build is known, unchanged maps can
-be restored; changed or ambiguous modules stay raw until a managed restart
-because existing closures may still execute earlier code. The unit suite
+reload, mapping is suspended. Once the build is known, unchanged untagged maps can be restored. Managed
+Dev loads tag verified module chunks with their exact map revision and
+send the map before execution. Old closures retain their earlier map; new
+closures use the revised map. Untagged, unverified or evicted revisions
+retain their generated locations. The unit suite
 covers this conservative reconciliation, interleaved duplicate collapse, and
 missing or late debugger stack responses. The native reload test confirmed
-the original module output has a mapped location and the changed module
-output preserves its generated location after reloading.
+both an older cached closure and a newly reloaded closure map to their
+respective authored revisions. The console bounds revision-map history
+to 128 maps and 16 MiB of encoded map contents per session.
 
 Remaining follow-ups include comprehensive screen-reader and keyboard
 qualification, custom application error handlers, opt-in print call-site

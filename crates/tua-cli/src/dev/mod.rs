@@ -19,6 +19,7 @@ use crate::watch::run_watch_with_hook;
 pub(crate) const RUNTIME_FILE: &str = "tuahotreload.lua";
 const SIGNAL_FILE: &str = ".tuahotreload";
 const HOOK: &str = "require(\"tuahotreload\").install()";
+const PREPARE_HOOK: &str = "require(\"tuahotreload\").prepare(); ";
 
 pub(crate) fn run_dev(
     cwd: impl AsRef<Path>,
@@ -120,6 +121,23 @@ fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
         ));
     }
     let source = fs::read_to_string(&main)?;
+    // Keep line numbers intact, including a copied Lua entry with a shebang.
+    let prefix_offset = if source.starts_with("#!") {
+        source.find('\n').map_or(source.len(), |index| index + 1)
+    } else if source.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let source = if source[prefix_offset..].starts_with(PREPARE_HOOK) {
+        source
+    } else {
+        format!(
+            "{}{PREPARE_HOOK}{}",
+            &source[..prefix_offset],
+            &source[prefix_offset..]
+        )
+    };
     let code = if source.lines().any(|line| line.trim() == HOOK) {
         source
     } else {

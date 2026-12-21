@@ -55,10 +55,11 @@ Keep `emit_maps = true` to map generated Lua traceback locations back to
 `.tua` or `.luau`. If source changed after the captured run, the source details
 warn you and offer to open the current file. Builds record fingerprints of the
 authored source and generated Lua, allowing the console to compare the current
-source with the version associated with the run. During Dev hot reload, an
-older closure may still execute after a module changes. Locations in changed
-or ambiguous modules therefore retain their generated Lua paths until you
-restart the game. Unchanged modules keep their verified source links.
+source with the version associated with the run. During Dev hot reload, each verified loaded module carries a source-map
+revision identifier. Old and new closures can report different authored lines
+in the same module. The console warns when the current file differs from the
+captured revision. Unverified chunks and revisions outside the bounded
+session history retain their generated locations.
 
 Ordinary `print` messages have
 no automatic call-site metadata. Tagged `Log` entries, mapped traceback

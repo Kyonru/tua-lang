@@ -191,7 +191,10 @@ end
 end
 `);
     fs.writeFileSync(path.join(sourcePath, "reload_probe.tua"), `Log.info("PROBE_INITIAL")
-return {}
+local function run()
+  Log.info("PROBE_CACHED")
+end
+return { run = run }
 `);
     fs.writeFileSync(mainPath, `local logger = Log.scope("combat")
 local function crash()
@@ -219,7 +222,16 @@ function love.load(args)
   if args[1] == "fail" then
     crash()
   elseif args[1] == "reload" then
-    require("reload_probe")
+    local probe = require("reload_probe")
+    local cached = probe.run
+    local reported = false
+    love.update = function()
+      if not reported and probe.run ~= cached then
+        reported = true
+        cached()
+        probe.run()
+      end
+    end
   end
 end
 `);

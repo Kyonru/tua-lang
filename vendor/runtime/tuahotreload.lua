@@ -38,6 +38,7 @@ local failure_blocks = true
 local shader_sources = {}
 local callbacks = {}
 local installed = false
+local searchers_tracked = false
 
 local function module_path(name)
   local base = (name:gsub("%.", "/"))
@@ -79,10 +80,60 @@ local function track_loaded_modules()
   end
 end
 
+-- Managed Dev sessions attach the exact compiler map to each loaded revision.
+-- The short chunk name survives LuaJIT's truncated traceback source display.
+local sent_maps = {}
+local sent_count = 0
+local function verified_revision_name(path, source)
+  if os.getenv("TUA_DEV_SOURCE_MAPS") ~= "1" or not love.data then
+    return "@" .. path
+  end
+  local map = read(path .. ".map.json")
+  if not map or #map > 524288 then
+    return "@" .. path
+  end
+  local function hash(value)
+    return love.data.encode("string", "hex", love.data.hash("sha256", value))
+  end
+  -- Reject a map copied before or after the Lua file it describes.
+  if map:match('"generatedHash"%s*:%s*"([0-9a-f]+)"') ~= hash(source) then
+    return "@" .. path
+  end
+  local id = hash(map):sub(1, 32)
+  if not sent_maps[id] then
+    local encoded = love.data.encode("string", "base64", map)
+    local count = math.ceil(#encoded / 8192)
+    local ok = pcall(function()
+      for index = 1, count do
+        local part = encoded:sub((index - 1) * 8192 + 1, index * 8192)
+        io.stdout:write("[tua-dev-map:v1] ", id, " ", index, "/", count, " ", part, "\n")
+      end
+      io.stdout:flush()
+    end)
+    if not ok then
+      return "@" .. path
+    end
+    if sent_count >= 256 then
+      sent_maps = {}
+      sent_count = 0
+    end
+    sent_maps[id] = true
+    sent_count = sent_count + 1
+  end
+  return "@tua-rev-" .. id .. ".lua"
+end
+
+local function revision_name(path, source)
+  local ok, name = pcall(verified_revision_name, path, source)
+  return ok and name or "@" .. path
+end
+
 -- Observe the existing Lua searchers so even a require captured before install
 -- records modules loaded later. Keep searcher order, loader arguments and
 -- non-game loaders intact.
 local function track_searchers()
+  if searchers_tracked then return end
+  searchers_tracked = true
   local searchers = package.loaders or package.searchers
   for index, searcher in ipairs(searchers) do
     searchers[index] = function(name)
@@ -101,6 +152,16 @@ local function track_searchers()
       local source = read(path)
       if not source then
         return loader, extra
+      end
+      local name_for_chunk = revision_name(path, source)
+      if name_for_chunk ~= "@" .. path then
+        local revised = loadstring(source, name_for_chunk)
+        if revised then
+          if setfenv and getfenv then
+            setfenv(revised, getfenv(loader))
+          end
+          loader = revised
+        end
       end
       return function(...)
         local result = loader(...)
@@ -237,7 +298,7 @@ local function rebind_module_upvalues(value, replacements, seen)
 end
 
 local function reload(name, source)
-  local chunk, load_error = loadstring(source, "@" .. module_path(name))
+  local chunk, load_error = loadstring(source, revision_name(module_path(name), source))
   if not chunk then
     report(load_error)
     return false
@@ -376,6 +437,12 @@ local function wrap_callbacks()
       end
     end,
   })
+end
+
+function M.prepare()
+  if os.getenv("TUA_DEV_SOURCE_MAPS") == "1" then
+    track_searchers()
+  end
 end
 
 function M.install()

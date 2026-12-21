@@ -14,6 +14,7 @@ const {
 const { loadSourceMapsFromDirectory, remapTracebackLine } = require("../editor/source-maps");
 const { runtimeOutputLocation, captureSourceStamps, sourceStampFor, retainStableSourceMaps } = require("../workspace/runtime-output-location");
 const { OutputLines } = require("../workspace/output-lines");
+const { DevSourceMaps } = require("../workspace/dev-source-maps");
 const { parseStructuredLog } = require("../workspace/structured-log");
 const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
 const { formatError } = require("../shared/errors");
@@ -414,6 +415,7 @@ class LoveProjectTerminal {
     this.outputLines = Object.fromEntries(["stdout", "stderr"].map(stream => [stream, new OutputLines(line => this.writeProcessLine(line, stream))]));
     this.sourceMaps = [];
     this.sourceStamps = new Map();
+    this.devSourceMaps = kind === "dev" ? new DevSourceMaps(cwd, outputDirectory) : undefined;
     this.activity = activity;
     this.inspector = inspector;
     this.capture = capture;
@@ -507,7 +509,7 @@ class LoveProjectTerminal {
     if (this.finished || this.stopped) return 1;
     const loveCode = await this.runProcess(this.loveCommand, [launchDirectory, ...this.args], {
       onStart: () => this.activity?.update(this.session, "running"),
-      env: { ...process.env, ...runtimeLogEnvironment(this.cwd) },
+      env: { ...process.env, ...runtimeLogEnvironment(this.cwd), ...(this.kind === "dev" ? { TUA_DEV_SOURCE_MAPS: "1" } : {}) },
     });
 
     if (!this.finished) {
@@ -586,6 +588,7 @@ class LoveProjectTerminal {
   }
 
   writeProcessLine(line, stream = "stdout") {
+    if (stream === "stdout" && this.devSourceMaps?.accept(line)) return;
     if (this.kind === "dev" && stream === "stdout") {
       const applying = line.match(/^\[tua dev\] applying source generation (\d+)$/);
       if (applying && Number(applying[1]) > (this.devMapGeneration || 0)) this.suspendDevSourceMaps();
@@ -593,10 +596,11 @@ class LoveProjectTerminal {
     this.activity?.line(this.session, line);
     this.writeTerminalLine(line);
     const record = parseStructuredLog(line);
-    const location = runtimeOutputLocation(line, this.cwd, this.sourceMaps, undefined, undefined, record);
+    const maps = this.devSourceMaps?.mapsFor(line, this.sourceMaps) || this.sourceMaps;
+    const location = runtimeOutputLocation(line, this.cwd, maps, undefined, undefined, record);
     const mapped = record !== undefined ? (location && record?.source ?
       `${location.path}:${location.line + 1} (generated ${record.source}:${record.line})` : undefined) :
-      this.sourceMaps.length ? remapTracebackLine(line, this.sourceMaps) : undefined;
+      maps.length ? remapTracebackLine(line, maps) : undefined;
     this.activity?.output(this.session, line, { stream, location, record,
       sourceStamp: sourceStampFor(location, this.sourceStamps),
       module: this.session?.phase === "building" ? "build" : undefined });
@@ -618,7 +622,7 @@ class LoveProjectTerminal {
     if (generation !== undefined) this.devMapGeneration = generation;
     if ((stable.length < previous.length || stable.length < fresh.length) && !this.devMapWarning) {
       this.devMapWarning = true;
-      this.writeLine("[tua] Changed Dev modules have ambiguous source revisions; restart the session for exact source links.");
+      this.writeLine("[tua] Dev modules without a verified revision retain their generated locations.");
     }
   }
 

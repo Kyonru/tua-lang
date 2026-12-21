@@ -22,11 +22,11 @@ function runtimeOutputLocation(line, cwd, maps = [], source, sourceLine, record 
   }
   if (source?.endsWith(".lua") && Number.isInteger(sourceLine) && sourceLine > 0) {
     const mapped = lookupSourceLocation(maps, source, sourceLine);
-    if (mapped) return { path: projectSourcePath(mapped.sourcePath, cwd), line: mapped.sourceLine - 1, character: 0 };
+    if (mapped) return { path: projectSourcePath(mapped.sourcePath, cwd), line: mapped.sourceLine - 1, character: 0, ...(mapped.revisionStamp ? { revisionStamp: mapped.revisionStamp } : {}) };
   }
   if (record !== undefined) return undefined;
   const mapped = tracebackLocations(line, maps)[0];
-  if (mapped) return { path: projectSourcePath(mapped.sourcePath, cwd), line: mapped.sourceLine - 1, character: 0 };
+  if (mapped) return { path: projectSourcePath(mapped.sourcePath, cwd), line: mapped.sourceLine - 1, character: 0, ...(mapped.revisionStamp ? { revisionStamp: mapped.revisionStamp } : {}) };
   return sourceLocation(line, cwd);
 }
 
@@ -89,7 +89,7 @@ function retainStableSourceMaps(previous, current) {
 }
 
 function sourceStampFor(location, stamps) {
-  return location && stamps?.get(location.path);
+  return location && (location.revisionStamp || stamps?.get(location.path));
 }
 
 module.exports = { runtimeOutputLocation, captureSourceStamps, sourceStampFor, sourceStamp, matchesSourceStamp, retainStableSourceMaps };
