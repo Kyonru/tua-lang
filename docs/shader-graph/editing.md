@@ -334,8 +334,9 @@ cannot land says why. The drop target determines where the new expression
 belongs in GLSL. Dropping on empty space places a draft and leaves the shader
 alone. Press Escape or release over the palette to cancel.
 
-Use **Nodes** to browse operations and subgraphs or **Effects** to find
-pixel presets you can drop on **Texel**. **All** searches both lists.
+The palette opens on **Nodes**, which lists operations and subgraphs.
+**Effects** lists pixel presets you can drop on **Texel**, and **All**
+searches both lists. Shift+A always opens the palette on **Nodes**.
 Switching filters keeps your search. The expand and collapse buttons beside
 **Node palette** act on the categories in the current filter.
 

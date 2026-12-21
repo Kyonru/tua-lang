@@ -79,6 +79,8 @@ async function buildCard([key, operation, inputs = {}, named], ids) {
     }
   };
   if (query("#palette").hidden) query("#show-palette").click();
+  // The palette opens on Nodes; the scene uses effect presets too.
+  query('[data-filter="all"]').click();
   const row = query('[data-item="' + operation + '"]');
   if (!row) throw Error("Palette entry missing for " + operation);
   row.closest("details").open = true;

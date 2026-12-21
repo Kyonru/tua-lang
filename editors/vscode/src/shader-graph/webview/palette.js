@@ -105,7 +105,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
   const closed = new Set();
   const filters = panel.querySelectorAll("[data-filter]");
   const artwork = id => document.getElementById("palette-" + id).content.cloneNode(true);
-  let filter = "all";
+  let filter = "nodes";
   // Palette items drag with pointer events instead of native drag and drop,
   // which Electron hands to the operating system. `pressed` is a possible
   // drag; `drag` is an active one; `dragged` swallows the click that ends it.
@@ -639,7 +639,7 @@ function createPalette(graph, getState, send, report, point, place, wireDrops, c
     if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "a"
         && !event.target.matches?.("input,textarea,select")) {
       event.preventDefault();
-      filter = "all";
+      filter = "nodes";
       show(true);
     }
   });

@@ -141,9 +141,9 @@ const palette = `<section id="palette" aria-label="Node palette" hidden>
     <input id="search-nodes" type="search" aria-label="Search nodes" placeholder="Search nodes…" spellcheck="false">
   </label>
   <div class="palette-filters" role="group" aria-label="Filter palette">
-    <button data-filter="all" aria-pressed="true">All</button>
-    <button data-filter="nodes" aria-pressed="false">Nodes</button>
+    <button data-filter="nodes" aria-pressed="true">Nodes</button>
     <button data-filter="effects" aria-pressed="false">Effects</button>
+    <button data-filter="all" aria-pressed="false">All</button>
   </div>
   <div id="palette-items"></div>
   <div id="palette-hint"></div>
