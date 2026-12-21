@@ -39,6 +39,7 @@ pub(super) fn probe(
 pub(super) fn fixtures(out: &mut String) {
     effects(out);
     sheets(out);
+    screens(out);
     depth(out);
     let corner = "vec2(0.25, 0.75)";
     for (id, result, values, expected) in [
@@ -101,6 +102,75 @@ fn sheets(out: &mut String) {
     let unsent = || json!({"quad": "0.0 0.0 0.0 0.0"});
     probe(out, "spriteUV", "out", unsent(), p, &[0.5, 0.625]);
     probe(out, "sheetUV", "uv", unsent(), p, &[0.5, 0.625]);
+}
+
+// The parts of CRT Screen, Normal Map Light and Image Distort as nodes.
+fn screens(out: &mut String) {
+    let curve = || json!({"curvature": "1.0"});
+    probe(
+        out,
+        "curvedUV",
+        "uv",
+        curve(),
+        "vec2(0.75)",
+        &[0.8125, 0.8125],
+    );
+    probe(out, "curvedUV", "mask", curve(), "vec2(0.75)", &[1.0]);
+    probe(out, "curvedUV", "mask", curve(), "vec2(1.0, 0.5)", &[0.0]);
+    let soft = json!({"curvature": "0.0", "soft": "1.0"});
+    probe(out, "curvedUV", "mask", soft, "vec2(0.75, 0.5)", &[0.5]);
+    // A fixed coordinate has no width, so the lines always show.
+    let lines = |count: &str| json!({ "lines": count });
+    probe(
+        out,
+        "scanlines",
+        "out",
+        lines("80.0"),
+        "vec2(0.75, 0.5)",
+        &[0.65, 0.65, 0.65, 1.0],
+    );
+    probe(
+        out,
+        "scanlines",
+        "out",
+        lines("2.0"),
+        "vec2(0.5, 0.25)",
+        &[1.0; 4],
+    );
+    let push = json!({"push": "1.0 0.5 0.5 0.5", "strength": "0.2"});
+    probe(
+        out,
+        "distortionUV",
+        "out",
+        push,
+        "vec2(0.75, 0.5)",
+        &[0.85, 0.5],
+    );
+    // A normal facing away from the light leaves only the ambient light.
+    let away = json!({"normal": "1.0 0.5 0.5 1.0"});
+    probe(
+        out,
+        "normalLight",
+        "out",
+        away,
+        "vec2(0.75, 0.5)",
+        &[0.3, 0.3, 0.3, 1.0],
+    );
+    // A normal facing the light, which is up and to the left.
+    let (x, y, height) = (-0.45_f64, -0.25_f64, 0.3_f64);
+    let diffuse = -x / (x * x + y * y + height * height).sqrt();
+    let t = (x * x + y * y).sqrt() / 0.9;
+    let fade = 1.0 - t * t * (3.0 - 2.0 * t);
+    let lit = |light: f64| 0.3 + fade * light * diffuse;
+    let facing = json!({"normal": "0.0 0.5 0.5 1.0"});
+    probe(
+        out,
+        "normalLight",
+        "out",
+        facing,
+        "vec2(0.75, 0.5)",
+        &[lit(1.0), lit(0.9), lit(0.7), 1.0],
+    );
 }
 
 fn effects(out: &mut String) {

@@ -117,3 +117,29 @@ vec4 tuaChromaticAberration(vec2 uv, float amount, vec2 offset, Image sprite)
     color.b = Texel(sprite, uv - shift).b;
     return color;
 }
+
+vec4 tuaScanlines(vec4 color, vec2 uv, float lines, float strength)
+{
+    float visible = 1.0 - smoothstep(0.35, 0.5, fwidth(uv.y) * lines);
+    float gap = 0.5 + 0.5 * cos(fract(uv.y * lines) * 6.2831853);
+    return vec4(color.rgb * (1.0 - strength * gap * visible), color.a);
+}
+
+vec4 tuaNormalLight(vec4 color, vec4 normalColor, vec2 uv, vec2 lightPosition, float height, float radius, vec4 light, float ambient, float shine, vec2 bump)
+{
+    vec3 map = normalColor.rgb * 2.0 - 1.0;
+    vec3 normal = normalize(vec3(map.x * bump.x, -map.y * bump.y, max(map.z, 0.0) + 0.0001));
+    vec2 toLight = lightPosition - uv;
+    vec3 direction = normalize(vec3(toLight, max(height, 0.0001)));
+    float fade = 1.0 - smoothstep(0.0, max(radius, 0.0001), length(toLight));
+    float diffuse = max(dot(normal, direction), 0.0);
+    vec3 halfway = normalize(direction + vec3(0.0, 0.0, 1.0));
+    float glint = pow(max(dot(normal, halfway), 0.0), 24.0) * shine;
+    vec3 lit = light.rgb * fade;
+    return vec4(color.rgb * (ambient + lit * diffuse) + lit * glint, color.a);
+}
+
+vec2 tuaDistortionUV(vec2 uv, vec4 push, float strength)
+{
+    return uv + (push.rg * 2.0 - 1.0) * push.a * strength;
+}

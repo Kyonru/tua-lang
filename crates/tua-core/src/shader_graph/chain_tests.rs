@@ -356,6 +356,20 @@ fn catalog_love_readback() {
                 "atlasSliceUV" if output.id == "uv" => 0.125,
                 "atlasSliceUV" | "sheetUV" if output.id == "mask" => 1.0,
                 "spriteUV" | "sheetUV" => 0.5,
+                "curvedUV" if output.id == "mask" => 1.0,
+                "curvedUV" | "distortionUV" => 0.5,
+                // Too few pixels for scanlines, so they fade out.
+                "scanlines" => 1.0,
+                "normalLight" => {
+                    let (x, y, height) = (-0.2_f64, -0.25_f64, 0.3_f64);
+                    let length = (x * x + y * y + height * height).sqrt();
+                    let t = (x * x + y * y).sqrt() / 0.9;
+                    let fade = 1.0 - t * t * (3.0 - 2.0 * t);
+                    let up = height / length + 1.0;
+                    let halfway = up
+                        / (x * x / (length * length) + y * y / (length * length) + up * up).sqrt();
+                    0.3 + fade * height / length + fade * halfway.powi(24) * 0.5
+                }
                 "complexConjugate" => 0.5,
                 "complexReciprocal" | "complexDivide" => 1.0,
                 "complexExp" => 1.0_f64.cos(),

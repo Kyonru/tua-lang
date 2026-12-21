@@ -52,3 +52,12 @@ vec2 tuaSheetUV(vec2 uv, vec4 quad, out float mask)
     mask = all(equal(inside, uv)) ? 1.0 : 0.0;
     return quad.xy + inside * size;
 }
+
+vec2 tuaCurvedUV(vec2 uv, float curvature, float soft, out float mask)
+{
+    vec2 p = uv * 2.0 - 1.0;
+    p += p * p.yx * p.yx * curvature;
+    vec2 inside = smoothstep(vec2(0.0), vec2(max(soft, 0.0001)), 1.0 - abs(p));
+    mask = inside.x * inside.y;
+    return p * 0.5 + 0.5;
+}

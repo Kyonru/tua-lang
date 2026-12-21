@@ -13,7 +13,7 @@ and never name its project in committed files.
 | R1 | Done | Eight presets, and sample images for previews |
 | R2 | Done | A **Sprite UV** node for sprite sheets, and a hint when a shader ignores `setColor` |
 | R3 | Done | Bloom with its Canvas code and a finished preview |
-| R4 | Later | Smaller presets, and nodes made from the R1 presets |
+| R4 | Done | Smaller presets, and nodes made from the R1 presets |
 
 ## What the review found
 
@@ -198,8 +198,8 @@ draw replacing the picture instead of adding to it.
 - [x] **Card Foil**: a gold or rainbow sweep that follows an input.
 - [x] **Film Grain**, **Tilt Shift** and **Sharpen**.
 - [x] **Color Blind View** shows what a color-blind player sees.
-- [ ] Nodes for the reusable parts of the R1 presets: curved UV, scanlines,
-  normal map light and image distortion. Nodes join the
+- [x] Nodes for the reusable parts of the R1 presets: **Curved UV**,
+  **Scanlines**, **Normal Light** and **Distortion UV**. Nodes join the
   [authoring inventory](../../editors/vscode/test/shader-graph-inventory.csv)
   only if its checks need them.
 

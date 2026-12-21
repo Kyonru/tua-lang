@@ -268,6 +268,7 @@ fn build() -> Vec<Operation> {
     add("flipUV", "Flip UV", "UV", "pixel", "UV:vec2=uv", "Flip X:vec2,Flip Y:vec2,Flip XY:vec2");
     add("spriteUV", "Sprite UV", "UV", "pixel", "UV:vec2=uv,Quad:vec4=0.0 0.0 1.0 1.0", "UV:vec2");
     add("sheetUV", "Sheet UV", "UV", "pixel", "UV:vec2=uv,Quad:vec4=0.0 0.0 1.0 1.0", "UV:vec2,Mask");
+    add("curvedUV", "Curved UV", "UV", "pixel", "UV:vec2=uv,Curvature:float=0.12,Soft:float=0.03", "UV:vec2,Mask");
     add("textureStrength", "Texture Strength", "Effect", "pixel", "Color:vec4=texel,Power:float=1.0,Strength:float=1.0", "RGBA:vec4");
     add("opacity2D", "Opacity", "Effect", "pixel", "Color:vec4=texel,Opacity:float=0.5", "RGBA:vec4");
     add("centeredUV", "Centered UV", "Effect", "pixel", "UV:vec2=uv", "UV - .5:vec2,Dist");
@@ -283,6 +284,9 @@ fn build() -> Vec<Operation> {
     add("vignette", "Vignette", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Power:float=0.8,Soft:float=0.3", "RGBA:vec4");
     add("pixelate", "Pixelate", "Effect", "pixel", "UV:vec2=uv,Amount:float=4.0", "UV:vec2");
     add("chromaticAberration", "Chromatic Aberration", "Effect", "pixel", "UV:vec2=uv,Amount:float=0.01,Offset:vec2", "RGBA:vec4");
+    add("scanlines", "Scanlines", "Effect", "pixel", "Color:vec4=texel,UV:vec2=uv,Lines:float=80.0,Strength:float=0.35", "RGBA:vec4");
+    add("normalLight", "Normal Light", "Effect", "pixel", "Color:vec4=texel,Normal:vec4=0.5 0.5 1.0 1.0,UV:vec2=uv,Light Pos:vec2=0.3 0.25,Height:float=0.3,Radius:float=0.9,Light:vec4=1.0 0.9 0.7 1.0,Ambient:float=0.3,Shine:float=0.5,Bump:vec2=1.0", "RGBA:vec4");
+    add("distortionUV", "Distortion UV", "Effect", "pixel", "UV:vec2=uv,Push:vec4=0.5 0.5 0.5 1.0,Strength:float=0.06", "UV:vec2");
     add("spriteTextureSample", "Sprite Texture Sample", "Fake 3D", "pixel", "UV:vec2=uv,Mask:float=1.0", "RGBA:vec4");
     add("billboardUV", "Billboard UV", "Fake 3D", "pixel", "UV:vec2=uv,Tilt:vec2=tilt,Perspective:float=0.45,Scale:vec2=1.0,Pivot:vec2=0.5", "UV:vec2,Mask,Depth");
     add("parallaxUV", "Parallax UV", "Fake 3D", "pixel", "UV:vec2=uv,Height:float=0.5,View:vec2=view,Strength:float=0.06,Center:float=0.5", "UV:vec2,Offset:vec2");

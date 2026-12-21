@@ -299,6 +299,23 @@ connect an Image extern to Texture and send its RGBA to **Water Displace V2
 → Noise**. Feed the resulting UV into the sprite sampler. Changing Noise W
 or Sprite W changes the repeat rate.
 
+### Build your own screen and light effects
+
+Four nodes are the parts of the **CRT Screen**, **Normal Map Light** and
+**Image Distort** presets. Use them to change one part, or to mix them with
+other nodes.
+
+| Node | What it does | How to connect it |
+| --- | --- | --- |
+| **Curved UV** | Bends coordinates like an old television. **Mask** is 0 outside the curved screen. | Connect **UV** to **Sample Texture → UV**, and multiply the result's alpha by **Mask**. |
+| **Scanlines** | Darkens thin lines across the picture. They fade out when they are too thin to draw. | Connect a color to **Color**. Use the same UV as the picture. |
+| **Normal Light** | Lights a color with one light, using a normal map's color. | Sample the normal map with **Sample Texture** and connect it to **Normal**. |
+| **Distortion UV** | Moves coordinates by a distortion map's red and green. | Sample the map and connect it to **Push**. Half red and half green means no movement. |
+
+For a whole CRT screen, connect **Curved UV → Sample Texture → Scanlines**.
+The [second images](#light-blur-and-screen-effects) work the same way as in the
+presets. Send them from your game with `shader:send`.
+
 ## Fake 3D sprites
 
 ![Billboard projection of the player sprite sheet on a transparent background](../assets/shader-graph/billboard.png){ width="320" }

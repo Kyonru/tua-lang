@@ -185,7 +185,7 @@ async function run() {
     await reopenOperations(client, root, catalog.filter(op =>
       ["Color", "Composite"].includes(op.category) && op.id !== "oneMinus"), "M6A", 41);
     await reopenOperations(client, root, catalog.filter(op =>
-      ["UV", "Effect", "Fake 3D"].includes(op.category) && op.id !== "sampleTexture"), "M6B", 42);
+      ["UV", "Effect", "Fake 3D"].includes(op.category) && op.id !== "sampleTexture"), "M6B", 47);
     await reopenOperations(client, root, catalog.filter(op =>
       ["Complex", "Quaternion", "Symmetry", "Random"].includes(op.category)), "M6C", 27);
     await reopenOperations(client, root, catalog.filter(op =>
