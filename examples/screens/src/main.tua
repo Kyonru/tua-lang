@@ -1,171 +1,27 @@
-local stack = Screens.new()
+-- Connects LÖVE to the game: it registers the screens and forwards callbacks.
+local flow = require("flow")
+local smoke = require("smoke")
 
-local title: Screen<>
-local game: Screen<number>
-local paused: Screen<>
-local gameOver: Screen<number>
-
-local elapsed = 0
-local position = 0
-local round = 1
-local lastRound = 1
-local activeVisits = 0
-
-local function heading(text: string)
-  love.graphics.setColor(0.94, 0.94, 0.9)
-  love.graphics.print(text, 32, 32, 0, 2, 2)
-end
-
-title = {
-  draw = function()
-    love.graphics.clear(0.08, 0.12, 0.16)
-    heading("Screen stack")
-    love.graphics.print("Enter to begin", 32, 97)
-  end,
-  keypressed = function(key: string, _scancode: string, repeated: boolean)
-    if repeated then
-      return
-    end
-    if key == "return" then
-      stack:switch(game, 1)
-    end
-  end,
-}
-
-game = {
-  enter = function(visit: ScreenVisit, nextRound: number)
-    round = nextRound
-    elapsed = 0
-    position = 32
-    activeVisits += 1
-    visit:defer(function()
-      activeVisits -= 1
-    end)
-  end,
-  update = function(dt: number)
-    elapsed += dt
-    position = 32 + elapsed * 85
-    if elapsed >= 6 then
-      stack:switch(gameOver, round)
-    end
-  end,
-  draw = function()
-    love.graphics.clear(0.08, 0.12, 0.16)
-    heading(`Round {round}`)
-    love.graphics.print("Escape: pause   R: restart   Space: end round", 32, 97)
-    love.graphics.print(string.format("Elapsed: %.2fs", elapsed), 32, 122)
-    love.graphics.setColor(0.30, 0.44, 0.52)
-    love.graphics.rectangle("fill", 32, 212, 510, 3)
-    love.graphics.setColor(0.66, 0.86, 0.72)
-    love.graphics.circle("fill", position, 213, 12)
-  end,
-  keypressed = function(key: string, _scancode: string, repeated: boolean)
-    if repeated then
-      return
-    end
-    if key == "escape" then
-      stack:push(paused)
-    elseif key == "r" then
-      stack:switch(game, round)
-    elseif key == "space" then
-      stack:switch(gameOver, round)
-    end
-  end,
-  focus = function(focused: boolean)
-    if not focused then
-      stack:push(paused)
-    end
-  end,
-}
-
-paused = {
-  drawBelow = true,
-  draw = function()
-    love.graphics.setColor(0.03, 0.06, 0.09, 0.8)
-    love.graphics.rectangle("fill", 0, 0, love.graphics.getDimensions())
-    heading("Paused")
-    love.graphics.print("Escape or Enter to resume   R: restart   T: title", 32, 97)
-  end,
-  keypressed = function(key: string, _scancode: string, repeated: boolean)
-    if repeated then
-      return
-    end
-    if key == "escape" or key == "return" then
-      stack:pop()
-    elseif key == "r" then
-      stack:reset(game, round)
-    elseif key == "t" then
-      stack:reset(title)
-    end
-  end,
-}
-
-gameOver = {
-  enter = function(_visit: ScreenVisit, completedRound: number)
-    lastRound = completedRound
-  end,
-  draw = function()
-    love.graphics.clear(0.08, 0.12, 0.16)
-    heading(`Round {lastRound} complete`)
-    love.graphics.print("Enter: next round   Escape: title", 32, 97)
-  end,
-  keypressed = function(key: string, _scancode: string, repeated: boolean)
-    if repeated then
-      return
-    end
-    if key == "return" then
-      stack:switch(game, lastRound + 1)
-    elseif key == "escape" then
-      stack:switch(title)
-    end
-  end,
-}
-
-local smoke = os.getenv("TUA_SCREENS_SMOKE") == "1"
-local smokePhase = 0
+local stack = flow.stack
 
 function love.load()
   love.window.setMode(640, 300)
   love.window.setTitle("Tua Screens")
-  stack:switch(title)
+  love.graphics.setBackgroundColor(0.08, 0.12, 0.16)
+  flow.start({
+    title = require("screens.title"),
+    game = require("screens.game"),
+    pause = require("screens.pause"),
+    gameOver = require("screens.game_over"),
+  })
 end
 
 function love.update(dt: number)
-  if smoke then
-    if smokePhase == 0 then
-      stack:keypressed("return", "return", false)
-      stack:update(1)
-      assert(elapsed == 0)
-      stack:update(1)
-      stack:keypressed("escape", "escape", false)
-      assert(stack:depth() == 2 and activeVisits == 1)
-      stack:update(1)
-      stack:update(1)
-      assert(elapsed == 1)
-      smokePhase = 1
-      return
-    end
-    stack:keypressed("return", "return", false)
-    assert(stack:depth() == 1 and elapsed == 1)
-    for _ = 1, 100 do
-      stack:keypressed("r", "r", false)
-      assert(activeVisits == 1 and elapsed == 0)
-    end
-    stack:keypressed("escape", "escape", false)
-    stack:keypressed("t", "t", false)
-    assert(activeVisits == 0 and stack:depth() == 1 and stack:current() == title)
-    stack:keypressed("return", "return", false)
-    stack:keypressed("space", "space", false)
-    assert(activeVisits == 0 and stack:current() == gameOver)
-    stack:keypressed("return", "return", false)
-    assert(round == 2 and activeVisits == 1)
-    stack:close()
-    assert(activeVisits == 0)
-    print("Screens native smoke passed")
-    love.event.quit()
-    return
+  if smoke.enabled then
+    smoke.step()
+  else
+    stack:update(dt)
   end
-  stack:update(dt)
 end
 
 function love.draw()
@@ -173,11 +29,13 @@ function love.draw()
 end
 
 function love.keypressed(key: string, scancode: string, repeated: boolean)
-  stack:keypressed(key, scancode, repeated)
+  if not repeated then
+    stack:keypressed(key, scancode, repeated)
+  end
 end
 
 function love.focus(focused: boolean)
-  if not smoke then
+  if not smoke.enabled then
     stack:focus(focused)
   end
 end

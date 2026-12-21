@@ -172,6 +172,136 @@ end
 In a test without LÖVE, call `update` once after a change before checking what
 the new screen's own `update` does.
 
+## Organize screens in files
+
+Give each screen its own file once a game has more than one or two. The
+[Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/screens)
+uses this layout:
+
+```text
+src/
+  main.tua          Registers the screens and forwards LÖVE callbacks
+  flow.tua          Owns the stack and decides which screen comes next
+  session.tua       Game data shared by the screens
+  ui.tua            Shared text styles
+  screens/
+    title.tua       One file per screen
+    game.tua
+    pause.tua
+    game_over.tua
+```
+
+Screens often lead to each other in a circle: the title opens the game, and the
+game returns to the title. If their files require each other, the modules form
+a cycle. Put the changes in one `flow` module and let every screen require that
+module instead.
+
+```luau title="src/flow.tua"
+export type Routes = {
+  title: Screen<>,
+  game: Screen<number>,
+}
+
+local flow = {
+  stack = Screens.new(),
+  routes = nil :: Routes?,
+}
+
+local function routes(): Routes
+  local current = flow.routes
+  assert(current, "call flow.start before changing screens")
+  return current
+end
+
+function flow.start(screens: Routes)
+  flow.routes = screens
+  flow.stack:switch(screens.title)
+end
+
+function flow.play(round: number)
+  flow.stack:reset(routes().game, round)
+end
+
+function flow.toTitle()
+  flow.stack:reset(routes().title)
+end
+
+return flow
+```
+
+A screen file returns one screen and says what should happen next. It does not
+know which screen handles it.
+
+```luau title="src/screens/title.tua"
+local flow = require("flow")
+
+local title: Screen<> = {
+  draw = function()
+    love.graphics.print("Press Enter to play", 32, 32)
+  end,
+  keypressed = function(key: string)
+    if key == "return" then
+      flow.play(1)
+    end
+  end,
+}
+
+return title
+```
+
+```luau title="src/screens/game.tua"
+local flow = require("flow")
+
+local game: Screen<number> = {
+  enter = function(_visit: ScreenVisit, round: number)
+    print("Playing round", round)
+  end,
+  keypressed = function(key: string)
+    if key == "escape" then
+      flow.toTitle()
+    end
+  end,
+}
+
+return game
+```
+
+The main file is the only one that requires the screens.
+
+```luau title="src/main.tua"
+local flow = require("flow")
+local stack = flow.stack
+
+function love.load()
+  flow.start({
+    title = require("screens.title"),
+    game = require("screens.game"),
+  })
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  if not repeated then
+    stack:keypressed(key, scancode, repeated)
+  end
+end
+
+function love.update(dt: number)
+  stack:update(dt)
+end
+
+function love.draw()
+  stack:draw()
+end
+```
+
+Tua checks the whole path. A missing screen, a screen in the wrong slot, a
+misspelled `flow` function and a wrong round argument are all errors.
+
+This layout also suits [hot reload](hot-reload.md). Saving a screen file or
+`flow.tua` keeps the current visit open, while saving `main.tua` restarts the
+game. A reload resets a file's `local` variables, so keep data that should
+survive in a module table, such as `session.elapsed` in the example.
+
 ## Lifecycle and cleanup
 
 | Callback | Called when |
@@ -253,7 +383,7 @@ enter the appropriate screen after loading it.
 
 Run [the Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/screens)
 to try a title menu, timed round, translucent pause overlay, restart and game-over
-screen. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
+screen, each in its own file. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
 demonstrates a small typed stack without LÖVE rendering.
 
 ```sh

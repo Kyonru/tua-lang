@@ -1,0 +1,48 @@
+local flow = require("flow")
+local session = require("session")
+local ui = require("ui")
+
+local ROUND_SECONDS = 6
+local SPEED = 85
+
+local game: Screen<number> = {
+  enter = function(visit: ScreenVisit, round: number)
+    session.round = round
+    session.elapsed = 0
+    session.activeVisits += 1
+    visit:defer(function()
+      session.activeVisits -= 1
+    end)
+  end,
+  update = function(dt: number)
+    session.elapsed += dt
+    if session.elapsed >= ROUND_SECONDS then
+      flow.finish(session.round)
+    end
+  end,
+  draw = function()
+    ui.heading(`Round {session.round}`)
+    ui.hint("Escape: pause   R: restart   Space: end round")
+    love.graphics.print(string.format("Elapsed: %.2fs", session.elapsed), 32, 122)
+    love.graphics.setColor(0.30, 0.44, 0.52)
+    love.graphics.rectangle("fill", 32, 212, ROUND_SECONDS * SPEED, 3)
+    love.graphics.setColor(0.66, 0.86, 0.72)
+    love.graphics.circle("fill", 32 + session.elapsed * SPEED, 213, 12)
+  end,
+  keypressed = function(key: string)
+    if key == "escape" then
+      flow.pause()
+    elseif key == "r" then
+      flow.play(session.round)
+    elseif key == "space" then
+      flow.finish(session.round)
+    end
+  end,
+  focus = function(focused: boolean)
+    if not focused then
+      flow.pause()
+    end
+  end,
+}
+
+return game

@@ -10,24 +10,16 @@ use support::{copy_dir_all, example_root, love_executable, tua, wait_for_child_o
 #[test]
 fn screens_example_packages_and_optionally_runs_with_love() {
     let temp = TempDir::new("screens-example");
-    fs::create_dir(temp.path().join("src")).unwrap();
-    fs::write(
-        temp.path().join("tua.toml"),
-        include_str!("../../../examples/screens/tua.toml"),
-    )
-    .unwrap();
-    fs::write(
-        temp.path().join("src/main.tua"),
-        include_str!("../../../examples/screens/src/main.tua"),
-    )
-    .unwrap();
+    copy_dir_all(&example_root("screens"), temp.path()).unwrap();
     let output = tua()
         .args(["package", "--target", "love", "--name", "screens"])
         .current_dir(temp.path())
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert!(temp.path().join("build/tuascreens.lua").is_file());
+    for file in ["tuascreens.lua", "flow.lua", "screens/game.lua"] {
+        assert!(temp.path().join("build").join(file).is_file(), "{file}");
+    }
     let package = temp.path().join("dist/screens.love");
     assert!(package.is_file());
 

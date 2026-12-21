@@ -1,0 +1,16 @@
+local flow = require("flow")
+local ui = require("ui")
+
+local title: Screen<> = {
+  draw = function()
+    ui.heading("Screen stack")
+    ui.hint("Enter to begin")
+  end,
+  keypressed = function(key: string)
+    if key == "return" then
+      flow.play(1)
+    end
+  end,
+}
+
+return title

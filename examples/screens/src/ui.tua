@@ -1,0 +1,14 @@
+-- Text styles shared by the screens.
+local ui = {}
+
+function ui.heading(text: string)
+  love.graphics.setColor(0.94, 0.94, 0.9)
+  love.graphics.print(text, 32, 32, 0, 2, 2)
+end
+
+function ui.hint(text: string)
+  love.graphics.setColor(0.94, 0.94, 0.9)
+  love.graphics.print(text, 32, 97)
+end
+
+return ui

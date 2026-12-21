@@ -1,0 +1,22 @@
+local flow = require("flow")
+local session = require("session")
+local ui = require("ui")
+
+local gameOver: Screen<number> = {
+  enter = function(_visit: ScreenVisit, completedRound: number)
+    session.completedRound = completedRound
+  end,
+  draw = function()
+    ui.heading(`Round {session.completedRound} complete`)
+    ui.hint("Enter: next round   Escape: title")
+  end,
+  keypressed = function(key: string)
+    if key == "return" then
+      flow.play(session.completedRound + 1)
+    elseif key == "escape" then
+      flow.toTitle()
+    end
+  end,
+}
+
+return gameOver

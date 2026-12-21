@@ -4,6 +4,21 @@ A small native LÖVE example demonstrating the optional `Screens` helper. The
 title, gameplay, pause overlay and game-over screens are plain typed tables.
 Each gameplay visit registers its cleanup through `ScreenVisit.defer`.
 
+| File | Job |
+| --- | --- |
+| `src/main.tua` | Registers the screens and forwards LÖVE callbacks. |
+| `src/flow.tua` | Owns the stack and decides which screen comes next. |
+| `src/screens/` | One file per screen: title, game, pause and game over. |
+| `src/session.tua` | Round data shared by the screens. It survives a hot reload. |
+| `src/ui.tua` | Shared text styles. |
+| `src/smoke.tua` | The automatic run described below. |
+
+Screens call `flow.play(1)` or `flow.pause()` and never require each other, so
+there is no module cycle. To add a screen, create its file, add it to `Routes`
+in `flow.tua` with a function that opens it, and register it in `main.tua`.
+Run `tua dev` and edit `src/screens/game.tua` during a round to see it change
+without losing the round.
+
 ```sh
 tua check
 tua build
