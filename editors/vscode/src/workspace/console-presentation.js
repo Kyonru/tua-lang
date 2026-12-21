@@ -29,15 +29,17 @@ function consoleHtml(webview) {
       <div id="saved-log-banner" class="saved-log-banner" hidden>
         <span id="saved-log-description"></span><button id="open-original">Open original</button>
       </div>
-      <div id="statusline" class="statusline" hidden><span id="status" role="status"></span><button id="new-messages" hidden>New messages ↓</button></div>
+      <div id="statusline" class="statusline" hidden><span id="status"></span><button id="new-messages" hidden>New messages ↓</button></div>
+      <p id="announcement" class="sr-only" role="status" aria-atomic="true"></p>
       <main id="layout" class="layout">
         <section class="stream" aria-label="Game output">
           <div class="columns" aria-hidden="true"><span>Time</span><span>Level</span><span>Scope</span><span>Message</span><span>Source</span></div>
-          <div id="list" tabindex="0" role="listbox" aria-label="Game messages"><div id="space"></div><div id="rows"></div></div>
+          <p id="list-help" class="sr-only">Use arrow keys to select messages, Home and End to jump, Enter to open source, Space to focus details, or type to search. Escape closes details.</p>
+          <div id="list" tabindex="0" role="listbox" aria-label="Game messages" aria-describedby="list-help"><div id="space" aria-hidden="true"></div><div id="rows" role="presentation"></div></div>
           <div id="empty" class="empty">Run a Tua project to see its output.</div>
         </section>
-        <div id="split" role="separator" aria-label="Resize message details" aria-orientation="vertical" tabindex="0" hidden></div>
-        <aside id="detail" class="detail" aria-label="Selected message" hidden>
+        <div id="split" role="separator" aria-label="Message details width" aria-orientation="vertical" aria-controls="detail" aria-valuemin="25" aria-valuemax="65" aria-valuenow="40" tabindex="0" hidden></div>
+        <aside id="detail" class="detail" aria-labelledby="detail-title" hidden>
           <div class="detail-header"><h2 id="detail-title">Message</h2><button id="close-detail" aria-label="Close details">×</button></div>
           <div class="detail-actions"><button id="open-source" class="primary">Open source</button><button id="copy">Copy</button><button id="debug">Debug view</button></div>
           <p id="detail-meta"></p>
@@ -101,6 +103,7 @@ function consoleHtml(webview) {
       #rows { position:absolute; inset:0 0 auto; }
       .row { height:var(--row-height); font:12px var(--vscode-editor-font-family,monospace); cursor:default; border-bottom:1px solid color-mix(in srgb,var(--rule) 45%,transparent); }
       .row:hover { background:var(--vscode-list-hoverBackground); }
+      #list:focus-visible .row.cursor { outline:1px solid var(--vscode-focusBorder); outline-offset:-1px; }
       .row[aria-selected=true] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground,var(--vscode-foreground)); }
       .row>span,.row>button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
       .row .scope-prefix { display:none; color:var(--muted); }
@@ -111,7 +114,9 @@ function consoleHtml(webview) {
       .row .debug,.row .trace { color:var(--vscode-descriptionForeground); }
       .row[aria-selected=true] .level { color:inherit; }
       .row .source { color:var(--vscode-textLink-foreground); padding:2px 0; font:inherit; }
-      .row .source:disabled { color:var(--muted); }
+      .row .source[data-available=false] { color:var(--muted); }
+      .row .source[data-available=true] { cursor:pointer; }
+      .row .source[data-available=true]:hover { text-decoration:underline; }
       .message { display:flex; align-items:center; min-width:0; }
       .message-body { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .repeat { flex:none; font-size:11px; color:inherit; margin-left:5px; }
@@ -162,7 +167,7 @@ function consoleHtml(webview) {
         .columns span:first-child, .row .time { display:none; }
       }
       @media(max-width:750px) {
-        .layout.details { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(90px,1fr) minmax(80px,1fr); }
+        .layout.details { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,0.8fr) minmax(0,1.2fr); }
         #split { display:none; }
         .detail { border-top:1px solid var(--rule); }
       }
@@ -175,7 +180,8 @@ function consoleHtml(webview) {
 function initializeConsole(vscode) {
   const $ = id => document.getElementById(id);
   const records = new Map();
-  let rows = [], selected, filters = {}, target, follow = true, unread = 0, searchTimer, renderFrame;
+  let rows = [], selected, cursorId, filters = {}, target, follow = true, unread = 0, searchTimer, renderFrame;
+  let filterSignature, lastEviction = 0, restoringFocus = false;
   const levels = ["trace", "debug", "info", "warn", "error"];
   const labels = { trace: "Trace", debug: "Debug", info: "Info", warn: "Warn", error: "Error" };
   const height = 27;
@@ -200,6 +206,9 @@ function initializeConsole(vscode) {
     select.title = select.selectedOptions[0]?.textContent || "";
   }
   function updateFilters(pin = false) {
+    clearTimeout(searchTimer);
+    searchTimer = undefined;
+    filters.search = $("search").value;
     send("filter", { filters, pin });
   }
   function setFollow(value) {
@@ -213,6 +222,7 @@ function initializeConsole(vscode) {
   function select(id, scroll = false) {
     if (!records.has(id)) return;
     selected = id;
+    cursorId = id;
     $("export-selected").disabled = false;
     $("detail").hidden = false;
     $("split").hidden = false;
@@ -238,12 +248,16 @@ function initializeConsole(vscode) {
       const end = Math.min(rows.length, start + Math.ceil($("list").clientHeight / height) + 13);
       $("space").style.height = rows.length * height + "px";
       $("rows").style.transform = `translateY(${start * height}px)`;
-      $("rows").replaceChildren(...rows.slice(start, end).map(row => {
+      $("rows").replaceChildren(...rows.slice(start, end).map((row, index) => {
         const item = element("div", null, "row");
         item.id = "record-" + row.id;
         item.setAttribute("role", "option");
         item.setAttribute("aria-selected", String(row.id === selected));
-        item.setAttribute("aria-label", [row.severity, row.session, row.module, row.text, row.source].filter(Boolean).join(" · "));
+        item.classList.toggle("cursor", row.id === cursorId);
+        item.setAttribute("aria-posinset", String(start + index + 1));
+        item.setAttribute("aria-setsize", String(rows.length));
+        item.setAttribute("aria-label", [row.text.slice(0, 200), row.severity, row.module, row.source,
+          row.count > 1 ? row.count + " occurrences" : "", row.session].filter(Boolean).join(" · "));
         item.title = row.text;
         const timestamp = row.time == null ? undefined : new Date(row.time);
         const time = element("span", timestamp ? timestamp.toLocaleTimeString([], { hour12: false }) : "—", "time");
@@ -256,15 +270,19 @@ function initializeConsole(vscode) {
         body.append(document.createTextNode(row.text));
         message.append(body);
         if (row.count > 1) message.append(element("span", "×" + row.count, "repeat"));
-        const source = element("button", row.source || "—", "source");
-        source.disabled = !row.source;
-        source.tabIndex = -1;
-        source.addEventListener("click", event => { event.stopPropagation(); send("open", { id: row.id }); });
+        // A listbox option has no nested keyboard controls. Enter or the
+        // details pane opens source, while the visible path remains clickable.
+        const source = element("span", row.source || "—", "source");
+        source.dataset.available = String(!!row.source);
+        if (row.source) source.addEventListener("click", event => {
+          event.stopPropagation();
+          send("open", { id: row.id });
+        });
         item.append(time, level, scope, message, source);
         item.addEventListener("click", () => { setFollow(false); select(row.id, true); $("list").focus({ preventScroll: true }); });
         return item;
       }));
-      if (selected && $("record-" + selected)) $("list").setAttribute("aria-activedescendant", "record-" + selected);
+      if (cursorId && $("record-" + cursorId)) $("list").setAttribute("aria-activedescendant", "record-" + cursorId);
       else $("list").removeAttribute("aria-activedescendant");
     });
   }
@@ -273,12 +291,40 @@ function initializeConsole(vscode) {
     render();
   }, { passive: true });
   new ResizeObserver(render).observe($("list"));
+  function focusList() {
+    if (!rows.length || restoringFocus) return;
+    setFollow(false);
+    if (!cursorId || !records.has(cursorId)) select(rows[Math.min(rows.length - 1, Math.floor($("list").scrollTop / height))].id, true);
+    else if (!$("record-" + cursorId)) select(cursorId, true);
+  }
+  $("list").addEventListener("focus", focusList);
   $("list").addEventListener("keydown", event => {
-    if (event.key === "Enter" && selected) { event.preventDefault(); send("open", { id: selected }); return; }
+    if (event.key === "Enter" && cursorId) {
+      event.preventDefault();
+      if (records.get(cursorId)?.source) send("open", { id: cursorId });
+      else {
+        if (!selected) select(cursorId);
+        $("copy").focus();
+      }
+      return;
+    }
+    if (event.key === " " && cursorId) {
+      event.preventDefault();
+      if (!selected) select(cursorId);
+      ($("open-source").disabled ? $("copy") : $("open-source")).focus();
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      $("search").focus();
+      $("search").value = event.key;
+      $("search").dispatchEvent(new Event("input"));
+      return;
+    }
     if (!["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"].includes(event.key)) return;
     event.preventDefault();
     setFollow(false);
-    const index = rows.findIndex(row => row.id === selected);
+    const index = rows.findIndex(row => row.id === cursorId);
     const page = Math.max(1, Math.floor($("list").clientHeight / height));
     const offset = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[event.key];
     const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, index + offset));
@@ -296,26 +342,76 @@ function initializeConsole(vscode) {
   $("new-messages").addEventListener("click", () => setFollow(true));
   $("clear").addEventListener("click", () => send("clear"));
   for (const [id, type] of [["copy-all", "copyAll"], ["export", "export"], ["export-session", "exportSession"], ["export-selected", "exportSelected"]]) {
-    $(id).addEventListener("click", () => { document.querySelector(".more").open = false; send(type); });
+    $(id).addEventListener("click", () => {
+      const more = document.querySelector(".more");
+      more.open = false;
+      more.querySelector("summary").focus();
+      send(type);
+    });
   }
   $("open-log").addEventListener("click", () => send("openLog"));
   $("open-original").addEventListener("click", () => send("openOriginal"));
-  for (const id of ["stop", "restart"]) $(id).addEventListener("click", () => send(id, { session: target?.id }));
+  for (const id of ["stop", "restart"]) $(id).addEventListener("click", () => {
+    send(id, { session: target?.id });
+    $("session").focus();
+  });
   for (const [id, type] of [["open-source", "open"], ["copy", "copy"], ["copy-context", "copyContext"], ["copy-fields", "copyFields"], ["debug", "debug"], ["fix", "fix"], ["problems", "problems"]]) {
     $(id).addEventListener("click", () => { if (selected) send(type, { id: selected }); });
   }
-  function closeDetail() {
+  function closeDetail(restoreFocus = false) {
+    const focusWasInside = $("detail").contains(document.activeElement) || document.activeElement === $("split");
     selected = undefined;
+    if (!records.has(cursorId)) cursorId = rows[0]?.id;
     $("export-selected").disabled = true;
     $("detail").hidden = true;
     $("split").hidden = true;
     $("layout").classList.remove("details");
     send("select", {});
+    if (restoreFocus || focusWasInside) {
+      restoringFocus = true;
+      $("list").focus({ preventScroll: true });
+      restoringFocus = false;
+    }
     render();
   }
-  $("close-detail").addEventListener("click", closeDetail);
+  $("close-detail").addEventListener("click", () => closeDetail(true));
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      $("search").focus();
+      $("search").select();
+    } else if (event.key === "Escape") {
+      const more = document.querySelector(".more");
+      if (more.open) {
+        event.preventDefault();
+        more.open = false;
+        more.querySelector("summary").focus();
+      } else if (document.activeElement === $("search") && $("search").value) {
+        event.preventDefault();
+        $("search").value = "";
+        updateFilters();
+      } else if (!$("detail").hidden) {
+        event.preventDefault();
+        closeDetail(true);
+      }
+    }
+  });
   const splitter = $("split");
-  function width(value) { $("layout").style.setProperty("--detail-width", Math.min(65, Math.max(25, value)) + "%"); }
+  function minimumWidth() {
+    return Math.max(25, Math.ceil(245 / Math.max(1, $("layout").clientWidth) * 100));
+  }
+  function updateSplitter() {
+    if (splitter.hidden || splitter.clientWidth === 0) return;
+    const percent = Math.round($("detail").clientWidth / $("layout").clientWidth * 100);
+    splitter.setAttribute("aria-valuemin", String(minimumWidth()));
+    splitter.setAttribute("aria-valuenow", String(percent));
+    splitter.setAttribute("aria-valuetext", percent + "% for details");
+  }
+  function width(value) {
+    $("layout").style.setProperty("--detail-width", Math.min(65, Math.max(minimumWidth(), value)) + "%");
+    updateSplitter();
+  }
+  new ResizeObserver(updateSplitter).observe($("detail"));
   splitter.addEventListener("pointerdown", event => { splitter.setPointerCapture(event.pointerId); });
   splitter.addEventListener("pointermove", event => {
     if (!splitter.hasPointerCapture(event.pointerId)) return;
@@ -323,9 +419,10 @@ function initializeConsole(vscode) {
     width((bounds.right - event.clientX) / bounds.width * 100);
   });
   splitter.addEventListener("keydown", event => {
-    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    width($("detail").clientWidth / $("layout").clientWidth * 100 + (event.key === "ArrowLeft" ? 4 : -4));
+    const current = $("detail").clientWidth / $("layout").clientWidth * 100;
+    width(event.key === "Home" ? minimumWidth() : event.key === "End" ? 65 : current + (event.key === "ArrowLeft" ? 4 : -4));
   });
   function renderDetail(data) {
     if (data.id !== selected) return;
@@ -383,7 +480,8 @@ function initializeConsole(vscode) {
     for (const id of data.removed) records.delete(id);
     for (const row of data.rows) records.set(row.id, row);
     rows = [...records.values()].sort((left, right) => Number(left.id) - Number(right.id));
-    filters = data.filters;
+    if (cursorId && !records.has(cursorId)) cursorId = rows[0]?.id;
+    filters = { ...data.filters, ...(searchTimer ? { search: $("search").value } : {}) };
     target = data.target;
     $("saved-log-banner").hidden = !data.savedLog;
     $("saved-log-description").textContent = data.savedLog ? ["Saved log", data.savedLog.notice].filter(Boolean).join(" · ") : "";
@@ -422,6 +520,12 @@ function initializeConsole(vscode) {
     $("status").dataset.dropped = data.dropped ? String(data.dropped) : "";
     $("statusline").hidden = !data.dropped && !unread;
     $("status").textContent = rows.length + (rows.length === 1 ? " message" : " messages") + (data.dropped ? " · " + data.dropped + " older messages evicted" : "");
+    const signature = JSON.stringify(data.filters);
+    if (signature !== filterSignature || data.dropped && !lastEviction) {
+      $("announcement").textContent = $("status").textContent;
+      filterSignature = signature;
+    }
+    lastEviction = data.dropped;
     $("empty").hidden = rows.length !== 0;
     $("empty").textContent = data.sessions.length ? "No messages match these filters." : "Run a Tua project or open a saved log.";
     $("space").style.height = rows.length * height + "px";
@@ -429,6 +533,7 @@ function initializeConsole(vscode) {
       setFollow(false); select(data.selected, true);
     } else if (oldSelection && !records.has(oldSelection)) closeDetail();
     else if (oldSelection && data.rows.some(row => row.id === oldSelection)) send("select", { id: oldSelection });
+    if (document.activeElement === $("list") && !cursorId) focusList();
     if (follow) $("list").scrollTop = $("list").scrollHeight;
     else if (!data.reset) {
       unread += data.rows.filter(row => row.id !== oldSelection).length;

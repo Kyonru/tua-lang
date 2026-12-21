@@ -134,7 +134,7 @@ async function verifyGameConsole(mainPath) {
         console: true, title: "Console revision", instances: [{ name: "Player", args: ["reload"] }],
       }));
       await chooseSession("Console revision: Player");
-      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_INITIAL") && !row.querySelector(".source").disabled)', "initial module has mapped source");
+      await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_INITIAL") && row.querySelector(".source").dataset.available === "true")', "initial module has mapped source");
       fs.writeFileSync(probePath, "-- changed module revision\n" + originalProbe.replace("PROBE_INITIAL", "PROBE_CHANGED").replace("PROBE_CACHED", "PROBE_CURRENT"));
       await wait('Array.from(document.querySelectorAll(".row")).some(row => row.textContent.includes("PROBE_CHANGED"))', "changed module emits after real hot reload");
       await evaluate('Array.from(document.querySelectorAll(".row")).find(row => row.textContent.includes("PROBE_CHANGED")).click()');

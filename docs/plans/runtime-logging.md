@@ -198,7 +198,7 @@ the expected output. The failure has the correct session and mapped source.
 - [x] Send bounded batches or incremental updates from the extension host,
   virtualize long lists and maintain selected details as output arrives.
   Restore the current buffer and filters on reveal.
-- [ ] Honor reveal behavior, panel position, editor theme, keyboard navigation,
+- [x] Honor reveal behavior, panel position, editor theme, keyboard navigation,
   screen reader labels and narrow layouts.
 
 **Acceptance:** A real VSCodium session runs two instances producing mixed
@@ -414,8 +414,15 @@ Real Busted output is captured with mapped assertion and error locations,
 and the custom LÖVE error-handler fixture verifies that an application-owned
 error loop remains active until stopped. Stopping the last player marks the
 group stopped and preserves the original failure selection.
-Remaining follow-ups include comprehensive screen-reader and keyboard
-qualification, opt-in print call-site instrumentation and more specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
+Keyboard and assistive-technology semantics follow the [WAI listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/)
+and [window splitter](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/)
+patterns. Native qualification checks keyboard navigation, focus restoration,
+virtualized option positions, announcements, the Chromium accessibility tree,
+and a narrow right-side panel. Dark, light and high-contrast themes remain
+covered by the main console suite.
+
+Remaining follow-ups include opt-in print call-site instrumentation and more
+specific causal analysis. The runtime now observes Lua searchers during Dev so modules first required
 from `love.load` or later callbacks are tracked before their first edit.
 
 #### Performance baselines and budgets

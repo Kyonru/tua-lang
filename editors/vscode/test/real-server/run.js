@@ -182,7 +182,7 @@ end
 `);
     return { mainPath, configPath };
   }
-  if (["game-console", "game-console-files", "game-console-capture"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
+  if (["game-console", "game-console-files", "game-console-capture", "game-console-accessibility"].includes(process.env.TUA_REAL_SERVER_SUITE)) {
     fs.writeFileSync(configPath, 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = true\n');
     fs.writeFileSync(path.join(sourcePath, "conf.tua"), `function love.conf(t)
   t.window.width = 320

@@ -41,6 +41,23 @@ message. **Clear** removes the selected session's retained
 output. **Stop** targets the selected running session. Restart is available
 for managed Run and Dev configurations.
 
+### Use the console with a keyboard
+
+| Key | Action |
+| --- | --- |
+| Up / Down, Page Up / Page Down | Select messages in the virtualized list |
+| Home / End | Jump to the first or last message |
+| Enter | Open the selected source location |
+| Space | Focus the message details |
+| Ctrl / Cmd + F, or type in the list | Focus the message search |
+| Escape | Close an open menu or message details, or clear search |
+| Left / Right on the detail separator | Resize the details pane |
+| Home / End on the separator | Set its minimum or maximum width |
+
+The list exposes message positions, severity and occurrence counts to assistive
+technology. Changing filters announces the result count. The detail pane
+stacks below the message list when the editor panel is narrow.
+
 ### Investigate a runtime failure
 
 A recognized runtime failure opens its details, including the original error,
