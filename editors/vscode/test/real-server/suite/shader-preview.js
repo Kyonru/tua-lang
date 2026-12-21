@@ -721,6 +721,13 @@ module.exports = async function preview(fixtures, { openReference, graphViews, r
       await undo();
       assert.equal(doc.getText(), plain, "one undo step");
       console.log("SHADER_PREVIEW_TINT passed the note, one-click color and one undo");
+      // A screen size the game sends is a tip, and love_ScreenSize ends it.
+      const sized = "extern vec2 resolution;\nvec4 effect(vec4 color, Image image, vec2 uv, vec2 screen)\n{\n    return vec4(screen / resolution, 0.0, 1.0) * color;\n}\n";
+      await display(sized);
+      await waitFor(async () => (await advice()).includes("Line 1: resolution holds the screen size, which LÖVE already has as love_ScreenSize.xy."), "the screen size tip", 20000);
+      await display(sized.replace("extern vec2 resolution;\n", "").replace("/ resolution", "/ love_ScreenSize.xy"));
+      await waitFor(async () => (await status()).state === "ready" && !/love_ScreenSize/.test(await advice()), "no tip with love_ScreenSize", 20000);
+      console.log("SHADER_PREVIEW_SCREEN_SIZE passed the tip and its absence after the change");
 
       // After a GPU reset the preview waits, and Refresh now starts again.
       await run(`const type = WebGLRenderingContext.prototype, link = type.linkProgram;

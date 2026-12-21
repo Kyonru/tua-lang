@@ -329,6 +329,7 @@ impl LspServer {
                     "canvases": probe.canvases,
                     "unset": probe.unset,
                     "tint": probe.tint,
+                    "screenSize": probe.screen_size,
                     "selectors": probe.selectors.iter().map(|s| json!({
                         "node": node(s.node), "index": s.index, "type": s.ty,
                         "branch": s.branch, "loop": s.in_loop,

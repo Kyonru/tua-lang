@@ -23,7 +23,7 @@ mod fragment;
 pub use chain::{operation_examples, preview_chain, Chain};
 pub use fragment::fragment;
 mod probe;
-pub use probe::{mobile_units, probe, Divides, Probe, ProbeOptions, Tint, Unset};
+pub use probe::{mobile_units, probe, Divides, Probe, ProbeOptions, ScreenSize, Tint, Unset};
 mod sockets;
 mod varyings;
 pub use varyings::{

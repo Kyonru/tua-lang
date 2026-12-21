@@ -483,6 +483,12 @@ test("an ignored drawing color is explained without calling it an error", () => 
   assert.deepEqual(pitfalls({ tint: null }), []);
 });
 
+test("a screen size input suggests love_ScreenSize", () => {
+  const { pitfalls } = require("../../src/shader-graph/webview/preview/controller");
+  assert.deepEqual(pitfalls({ screenSize: [{ line: 2, name: "resolution" }] }),
+    ["Line 2: resolution holds the screen size, which LÖVE already has as love_ScreenSize.xy. Write that instead, and remove the shader:send for resolution from your game."]);
+});
+
 test("a pass direction starts with the draw across", () => {
   const { resolveInputs, luaCalls } = require("../../src/shader-graph/webview/preview/test-sets");
   const { binding } = require("../../src/shader-graph/webview/values");

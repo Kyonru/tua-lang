@@ -13,10 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod desktop;
 mod pitfalls;
+mod screen;
 mod tint;
 pub(super) use desktop::portable;
 pub(super) use pitfalls::find as find_pitfalls;
 pub use pitfalls::{Divides, Unset};
+pub use screen::ScreenSize;
 pub(super) use tint::find as find_tint;
 pub use tint::Tint;
 
@@ -169,6 +171,8 @@ pub struct Probe {
     pub unset: Vec<Unset>,
     /// Set when the shader draws the sprite but ignores setColor.
     pub tint: Option<Tint>,
+    /// Inputs that only repeat the screen size, which LÖVE already has.
+    pub screen_size: Vec<ScreenSize>,
     /// How many canvases `void effect()` writes, when it names them.
     pub canvases: usize,
     /// Calls to helpers, numbered for `tuaProbeSite`.
@@ -1254,6 +1258,7 @@ fn instrument(
         inputs,
         unset,
         tint: tint::find(source),
+        screen_size: screen::find(source),
         canvases,
         sites,
         literals,

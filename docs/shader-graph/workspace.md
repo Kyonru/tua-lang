@@ -246,6 +246,14 @@ because `effect()` draws the sprite and never uses its first input. Choose
 **Multiply by the drawing color** to add it to every result. Leave it as it is
 for a full-screen effect that should ignore the color.
 
+It also tells you when the game sends a `vec2` that only holds the screen size,
+such as `resolution` in `screen_coords / resolution`. LÖVE already has that as
+`love_ScreenSize.xy`, and it is also right when you draw to a Canvas. Write
+`love_ScreenSize.xy` instead, then remove the `shader:send` call from your game:
+LÖVE stops with an error when the game sends an input the shader no longer has.
+A size that the shader uses with texture coordinates is often an image's size, so
+the Preview tab leaves it alone.
+
 Fine noise can also differ slightly between computers. Rounding changes with the
 graphics driver, and a noise function magnifies it. On a Mac, LÖVE's OpenGL
 driver gives `cos(0.5)` as 0.8782 when it is written as a constant; the correct

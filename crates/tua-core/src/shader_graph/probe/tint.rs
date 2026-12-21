@@ -35,7 +35,7 @@ fn draws(source: &str, body: Node<'_>, image: &str) -> bool {
     found
 }
 
-fn mentions(source: &str, node: Node<'_>, name: &str) -> bool {
+pub(super) fn mentions(source: &str, node: Node<'_>, name: &str) -> bool {
     let mut found = false;
     every(node, &mut |n| {
         // A leaf, or text the parser does not look into, such as a macro body.

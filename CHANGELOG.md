@@ -191,6 +191,7 @@ language or editor behavior, and migration notes call out those changes.
 
 - Add the **Card Foil**, **Film Grain**, **Tilt Shift**, **Sharpen** and **Color Blind View** Shader Graph presets.
 - Add the **Curved UV**, **Scanlines**, **Normal Light** and **Distortion UV** Shader Graph nodes, the parts of the CRT, light and distortion presets.
+- The Shader Graph Preview tab suggests `love_ScreenSize.xy` when the game sends a `vec2` that only holds the screen size.
 - Make bright parts of your game glow with the **Bloom** Shader Graph preset. The preview shows the finished glow or each draw, and **Copy as Lua** includes the Canvas code.
 - Fix false "ambiguous" type errors on LÖVE calls that leave out optional arguments, such as `setBlendMode("add")`, `newSpriteBatch(image)`, `newMesh(3)` and `setCanvas(canvas, 1)`. `newMesh(count, texture)` and `ImageData:encode(path)`, which LÖVE 11 no longer accepts, are now reported.
 

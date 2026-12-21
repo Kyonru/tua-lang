@@ -71,8 +71,9 @@ Each preset works in one pass and uses the existing preset system.
 
 ### Small follow-up
 
-- [ ] Suggest `love_ScreenSize` only when an extern clearly holds the screen
-  size.
+- [x] Suggest `love_ScreenSize` only when an extern clearly holds the screen
+  size: a `vec2` with a screen-size name that divides screen coordinates. All
+  15 review shaders that send `_ScreenSize` get the tip, and no others.
 
 ## R3 · Bloom
 
