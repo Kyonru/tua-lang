@@ -220,14 +220,25 @@
         },
         "tua.console.runtimeLevel": {
           "type": "string",
-          "enum": ["project", "trace", "debug", "info", "warn", "error"],
+          "enum": [
+            "project",
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
           "default": "project",
           "scope": "resource",
           "description": "Default Log level for new managed game launches. Project code and explicit scope levels can override it."
         },
         "tua.console.reveal": {
           "type": "string",
-          "enum": ["launch", "error", "manual"],
+          "enum": [
+            "launch",
+            "error",
+            "manual"
+          ],
           "default": "launch",
           "description": "When to automatically reveal the Tua Game Console during managed game sessions."
         },
