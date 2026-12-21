@@ -1738,6 +1738,9 @@ impl ProjectSession {
                 )
                 .map(str::to_owned)
                 .collect(),
+                builtin_helpers: crate::builtin_module::helper_names()
+                    .map(str::to_owned)
+                    .collect(),
                 unavailable_globals: [
                     "buffer",
                     "vector",

@@ -25,8 +25,6 @@ workflow pages under `docs/`. Completed work belongs in
 - Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through cleanup
   scopes, fixed-step simulation, timers, scenes, typed resources, and integrated
   game/release qualification.
-- Let a project's own global win over a built-in helper of the same name before
-  adding new built-in names.
 - Preserve optional runtime inclusion, ordinary LÖVE workflows, typed editor
   assistance, explicit resource ownership and measured runtime performance.
   Establish stable API contracts with playable examples and cross-platform

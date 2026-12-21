@@ -173,7 +173,9 @@ LOVE, or Tua helper globals. It resolves lexical bindings first, so assigning a
 predeclared local or parameter with builtin-like spelling remains valid. Field
 writes such as `math.custom = value` do not replace the builtin root and are not
 reported. The protected set follows Tua's LuaJIT/LOVE target rather than
-completion-only entries from other Lua versions.
+completion-only entries from other Lua versions. Assigning a Tua helper name is
+only a warning: [your global is used](../lua-interop/modules.md#project-globals)
+in every file.
 
 `PlaceholderRead` treats the exact name `_` as a write-only placeholder for
 locals, parameters, loop bindings, and globals. Plain assignments can discard a

@@ -154,6 +154,16 @@ inline void restrictStockGlobals(GlobalTypes& globals, const Json& environment)
     }
 }
 
+// A name that the project defines is the project's value in every file. Its
+// type is dynamic: neither the built-in's members nor an exact cross-file type
+// is implied, and load order stays the project's responsibility.
+inline void releaseOwnedHelpers(GlobalTypes& globals, NotNull<BuiltinTypes> builtins, const std::set<std::string>& names)
+{
+    for (const auto& name : names)
+        globals.globalScope->bindings[Symbol(globals.globalNames.names->getOrAdd(name.c_str()))] =
+            Binding{builtins->anyType};
+}
+
 inline void registerAugmentations(GlobalTypes& globals, const Json& environment)
 {
     if (environment.is_null())

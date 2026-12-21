@@ -181,6 +181,36 @@ pub(crate) fn preferred_names(
         )
 }
 
+/// Every global that Tua supplies without a `require`, whether or not the
+/// project's configuration enables it. A project global of the same name wins.
+pub(crate) fn helper_names() -> impl Iterator<Item = &'static str> {
+    game_helper_names().chain(
+        crate::asset::IMPLICIT_ASSET_LOADERS
+            .iter()
+            .map(|kind| kind.name()),
+    )
+}
+
+/// The helpers that need a bundled runtime module.
+pub(crate) fn game_helper_names() -> impl Iterator<Item = &'static str> {
+    [
+        crate::vector::CONSTRUCTOR_NAME,
+        crate::signal::CONSTRUCTOR_NAME,
+        crate::store::CONSTRUCTOR_NAME,
+        crate::ecs::MODULE_NAME,
+        crate::ecs::PREFERRED_MODULE_NAME,
+        crate::object_pool::CONSTRUCTOR_NAME,
+        crate::state_machine::CONSTRUCTOR_NAME,
+        crate::input::CONSTRUCTOR_NAME,
+        crate::audio::CONSTRUCTOR_NAME,
+        crate::sprite::HELPER_NAME,
+        crate::save::MODULE_NAME,
+        crate::i18n::MODULE_NAME,
+    ]
+    .into_iter()
+    .chain(MODULES.iter().map(|module| module.name))
+}
+
 pub(crate) fn module(name: &str) -> Option<&'static BuiltinModule> {
     MODULES.iter().find(|module| module.name == name)
 }

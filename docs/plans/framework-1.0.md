@@ -44,7 +44,7 @@ test.
 
 ## First steps
 
-- [ ] Fix global names in typed projects, described in [Names](#names). Each new
+- [x] Fix global names in typed projects, described in [Names](#names). Each new
   helper adds a built-in name, so this comes first.
 - [ ] Prototype a cleanup scope in a copy of `examples/tutorials/enemy-wave`,
   which has two hand-written `dispose` functions and a `love.quit` that calls
@@ -83,15 +83,16 @@ The acceptance notes below list only what each milestone adds to that.
 
 ## Names {#names}
 
-New built-in names can break existing games. A typed project can list `Timer`
-under `diagnostics.globals` and assign `Timer = require("hump.timer")`. That
-builds today. The same project stops with `TL2010` if the name is already a
-built-in, such as `Camera`. The [module guide](../lua-interop/modules.md) says
-the project's own global should win, so the compiler and the guide disagree.
+New built-in names must not break existing games. A typed project can assign
+`Timer = require("hump.timer")` today, and must still build when `Timer` becomes
+a built-in. The [module guide](../lua-interop/modules.md#project-globals)
+describes the rule: the project's own global is used in every file.
 
-- [ ] Make a project's own global win for every built-in name, with a regression
+- [x] Make a project's own global win for every built-in name, with a regression
   test for the assignment and for its use in another file.
-- [ ] Check each new name against that test before it ships.
+- [ ] Check each new name against that test before it ships. The test reads the
+  list of helper names, and a second test fails if a declared helper is missing
+  from that list.
 
 A `local Timer = require(...)` already works, and plain Lua projects are not
 affected.

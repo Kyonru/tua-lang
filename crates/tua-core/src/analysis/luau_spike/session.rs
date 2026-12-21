@@ -835,6 +835,9 @@ pub struct LuauAnalysis {
     /// Actual authored global writes across the admitted source snapshot,
     /// cached by exact source text during native preflight.
     pub project_global_writes: BTreeSet<String>,
+    /// Built-in helper names that the project's own sources, not its tests,
+    /// define as globals. They are dynamic project values in every file.
+    pub project_owned_helpers: BTreeSet<String>,
     /// Lexer-owned authored line comments potentially containing directives.
     pub inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     pub asset_loaders: Vec<super::super::luau_assets::LuauAssetLoaderFact>,
@@ -907,6 +910,8 @@ struct WireAnalysis {
     vector_fusions: LuauVectorFusions,
     #[serde(default)]
     project_global_writes: BTreeSet<String>,
+    #[serde(default)]
+    project_owned_helpers: BTreeSet<String>,
     #[serde(default)]
     inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     #[serde(default)]
@@ -1144,6 +1149,8 @@ pub struct LuauHostEnvironment {
     pub globals: BTreeSet<String>,
     pub members: BTreeMap<String, BTreeSet<String>>,
     pub preferred_game_modules: BTreeSet<String>,
+    /// Helper names that a project global of the same name replaces.
+    pub builtin_helpers: BTreeSet<String>,
     pub unavailable_globals: BTreeSet<String>,
     pub augmentations: BTreeMap<String, String>,
     pub fresh_table_alias: Option<String>,
@@ -1991,6 +1998,7 @@ impl LuauSession {
             math_helpers: result.math_helpers,
             vector_fusions: result.vector_fusions,
             project_global_writes: result.project_global_writes,
+            project_owned_helpers: result.project_owned_helpers,
             inline_ignore_comments: result.inline_ignore_comments,
             asset_loaders: result.asset_loaders,
             asset_project_loaders: result.asset_project_loaders,

@@ -91,6 +91,7 @@
 
 #include <cstring>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -544,6 +545,8 @@ struct Preflight : AstVisitor
     using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
+    // Names given a value of their own; copying a name onto itself defines nothing.
+    std::set<std::string> globalDefinitions;
     std::vector<DirectGlobalWrite> directGlobalWrites;
     std::set<std::string> preferredModules;
     std::map<const AstLocal*, bool> preferredBindings;
@@ -787,13 +790,21 @@ struct Preflight : AstVisitor
         return true;
     }
 
-    void markGlobalWrite(AstExpr* target)
+    void defineGlobal(const std::string& name, const AstExpr* value)
+    {
+        const auto copied = value ? tua_assets::staticExpression(value)->as<AstExprGlobal>() : nullptr;
+        if (!copied || copied->name != name.c_str())
+            globalDefinitions.insert(name);
+    }
+
+    void markGlobalWrite(AstExpr* target, const AstExpr* value = nullptr)
     {
         if (typeExpressionDepth)
             return;
         if (auto global = target->as<AstExprGlobal>())
         {
             globalWrites.insert(global->name.value);
+            defineGlobal(global->name.value, value);
             if (runtimeGlobals)
             {
                 ++runtimeGlobals->writes[global->name.value];
@@ -826,6 +837,7 @@ struct Preflight : AstVisitor
                     if (member)
                     {
                         globalWrites.insert(*member);
+                        defineGlobal(*member, value);
                         if (runtimeGlobals)
                             ++runtimeGlobals->writes[*member];
                     }
@@ -855,8 +867,8 @@ struct Preflight : AstVisitor
 
     bool visit(AstStatCompoundAssign* node) override
     {
-        markGlobalWrite(node->var);
         // A compound assignment reads its old value before writing.
+        markGlobalWrite(node->var, node->var);
         return true;
     }
 
@@ -887,8 +899,8 @@ struct Preflight : AstVisitor
 
     bool visit(AstStatAssign* node) override
     {
-        for (auto variable : node->vars)
-            markGlobalWrite(variable);
+        for (size_t i = 0; i < node->vars.size; ++i)
+            markGlobalWrite(node->vars.data[i], i < node->values.size ? node->values.data[i] : nullptr);
         if (environment.is_null())
             return true;
         if (!typeExpressionDepth)
@@ -1061,6 +1073,7 @@ struct ValidatedSource
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
+    std::set<std::string> globalDefinitions;
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
@@ -1127,6 +1140,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         validated.runtimeGlobals = std::move(runtimeGlobals);
     }
     validated.globalWrites = std::move(visitor.globalWrites);
+    validated.globalDefinitions = std::move(visitor.globalDefinitions);
     if (!visitor.directGlobalWrites.empty())
         validated.directGlobalWrites = std::make_shared<const std::vector<DirectGlobalWrite>>(std::move(visitor.directGlobalWrites));
     if (!visitor.preferredShadows.empty())
@@ -1650,6 +1664,8 @@ struct Session
     Json moduleDiagnosticPolicies = Json::object();
     std::set<std::string> nativeDomains;
     Json hostEnvironment = nullptr;
+    // Built-in helper names that the project's own sources define.
+    std::set<std::string> ownedHelpers;
     bool loveClearNative = false;
     bool shadersEnabled = false;
     bool i18nEnabled = false;
@@ -1928,7 +1944,7 @@ void adoptCachedProjection(Json& request, const Session& session)
 // so imported schema aliases and nested re-exports are never dropped. This is
 // a conservative isolation bound, not a full per-event invalidation index.
 Json projectionInput(const Json& request, const SnapshotResolver& resolver,
-    const std::map<std::string, ValidatedSource>& validated, const std::string& mode)
+    const std::map<std::string, ValidatedSource>& validated, const std::string& mode, bool signalOwned)
 {
     std::set<std::string> selected;
     std::vector<std::string> pending;
@@ -1990,6 +2006,7 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
     return {{"domainProjection", mode}, {"production", productionRequest(request)},
         {"allowIncomplete", request.value("allowIncomplete", false)},
         {"signalHostDefined", productionRequest(request) || request.value("signalHostDefined", false)},
+        {"signalGlobalOwned", signalOwned},
         {"bundledSignalModule", bundledSignal ? signalRuntime : ""},
         {"entry", entry}, {"sources", std::move(sources)},
         {"loveConfigEdits", std::move(loveConfigEdits)},
@@ -2108,6 +2125,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // No resolver, preflight or domain synchronization is repeated.
         diagnostics = session.preparedPreflight.at("diagnostics");
         response["projectGlobalWrites"] = session.preparedPreflight.at("projectGlobalWrites");
+        response["projectOwnedHelpers"] = session.ownedHelpers;
         response["inlineIgnoreComments"] = session.preparedPreflight.at("inlineIgnoreComments");
         projection = session.projection;
         metrics["preparedSnapshotReused"] = true;
@@ -2210,19 +2228,30 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             return response;
         }
 
+        std::set<std::string> ownedHelpers;
         if (productionRequest(request))
         {
             std::set<std::string> writes;
+            const auto helpers = environment.is_null() ? std::set<std::string>{}
+                : environment.value("builtinHelpers", std::set<std::string>{});
             Json inlineIgnoreComments = Json::object();
             for (const auto& [module, _] : resolver.sources)
                 if (roles.value(module, "authored") == "authored")
                 {
                     const auto& facts = validated.at("authored:" + module);
-                    writes.insert(facts.globalWrites.begin(), facts.globalWrites.end());
+                    // A test's stand-in does not take a helper away from the game.
+                    const bool test = resolver.testModules.count(module) != 0;
+                    for (const auto& name : facts.globalWrites)
+                        if (!test || !helpers.count(name))
+                            writes.insert(name);
+                    if (!test)
+                        std::set_intersection(helpers.begin(), helpers.end(), facts.globalDefinitions.begin(),
+                            facts.globalDefinitions.end(), std::inserter(ownedHelpers, ownedHelpers.end()));
                     if (!facts.inlineIgnoreComments.empty())
                         inlineIgnoreComments[module] = facts.inlineIgnoreComments;
                 }
             response["projectGlobalWrites"] = writes;
+            response["projectOwnedHelpers"] = ownedHelpers;
             response["inlineIgnoreComments"] = std::move(inlineIgnoreComments);
         }
 
@@ -2233,7 +2262,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // conservative graph component, where multiple roots can share imports.
         if (mode == "ecs-context" || mode == "signals-context" || mode == "signals-index")
         {
-            Json key = projectionInput(request, resolver, validated, mode);
+            Json key = projectionInput(request, resolver, validated, mode, ownedHelpers.count("signal") != 0);
             if (session.projectionKey == key)
             {
                 projection = session.domainProjection ? *session.domainProjection : session.projection;
@@ -2334,6 +2363,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
             session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
             session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
+            session.ownedHelpers != ownedHelpers ||
             session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
             session.shadersEnabled != nativeShaders || session.i18nEnabled != nativeI18n;
         if (rebuild)
@@ -2363,6 +2393,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             session.nativeDomains = nativeDomains;
             session.hostEnvironment = environment;
+            session.ownedHelpers = ownedHelpers;
             session.shadersEnabled = nativeShaders;
             session.i18nEnabled = nativeI18n;
             session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
@@ -2562,6 +2593,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             metrics["i18nCatalogDirtyModules"] = dirty;
         }
+        // Every domain hook is attached by now; none may see a project's value.
+        if (rebuild)
+            tua_host::releaseOwnedHelpers(frontend.globals, frontend.builtinTypes, session.ownedHelpers);
         metrics["frontendRebuilt"] = rebuild;
         metrics["dirtyModules"] = changed;
         if (production)

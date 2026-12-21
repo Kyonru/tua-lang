@@ -61,12 +61,34 @@ parameter contract.
 | `BehaviorTree` | `local BehaviorTree = require("tuabehavior")` |
 | `AudioDesign` | `local AudioDesign = require("tua.audio.design")` |
 
-Global assignments to `Camera`, `Tween`, `Rot`, `BehaviorTree`, or `AudioDesign` in project source files reserve
-those names for the project across files, suppressing implicit built-in imports
-and built-in editor descriptions. This does not establish runtime initialization
-order or infer an exact cross-file global contract: load the defining file
-before use, or use explicit local imports for typed member access. Computed
-global writes such as `_G[name] = value` do not establish this ownership.
+### Use your own global with a helper's name {#project-globals}
+
+If your project sets a global that has a helper's name, your global is used:
+
+```lua
+-- main.tua
+Camera = require("lib.camera")
+
+-- scene.tua
+local view = Camera.new()
+```
+
+Every file then uses your `Camera`. Tua does not import the built-in or show its
+completions, and it treats the global as `any`. This works for every helper,
+including `signal`, `input` and asset loaders such as `image`. The assignment
+can be in a `.tua`, `.luau` or `.lua` file, and `function Camera() end` and
+`_G.Camera = value` count too.
+
+- Load the file that sets the global before any file that uses it. Tua does not
+  change the load order.
+- For typed members, use a local import: `local Camera = require("lib.camera")`.
+- The assignment still reports a warning, normally `TL4038`, in case the name was
+  reused by accident. Add `--!nolint BuiltinGlobalWrite` to that file to hide it.
+- Tua cannot see computed names, so `_G[name] = value` does not replace a helper.
+  A project with a computed write to `_G` cannot use helpers that need a runtime
+  module, because the write could also replace `require`.
+- A global set in a test file does not replace the helper in the game's files.
+- `Camera = Camera` does not make the name yours, and reports `TL2010`.
 
 The older `ecs` and `tween` globals remain available in Tua source and can be
 imported with the same explicit Lua modules when maintaining existing code.

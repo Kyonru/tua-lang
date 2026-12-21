@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Use a project's own global when it has the name of a built-in helper, such as
+  `Camera = require("lib.camera")`, in every file of a typed project. It
+  previously stopped the build with `TL2010`. Asset loaders such as `image` now
+  also stay available in projects that write computed names to `_G`.
+
 - Extend the dialogue authoring workflow with multi-selection, compatible
   copy/paste, localized graph previews, selected-section playtest and direct
   localization review with preserved recording and review metadata.
