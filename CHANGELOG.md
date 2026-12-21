@@ -6,6 +6,10 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Check every call of a generic function that takes a record with an optional
+  callback. After one correct call, a later call in the same file could pass
+  arguments of the wrong type without an error.
+
 - Use a project's own global when it has the name of a built-in helper, such as
   `Camera = require("lib.camera")`, in every file of a typed project. It
   previously stopped the build with `TL2010`. Asset loaders such as `image` now

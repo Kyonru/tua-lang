@@ -1,0 +1,37 @@
+--- a/Analysis/src/Subtyping.cpp
++++ b/Analysis/src/Subtyping.cpp
+@@ -1753,17 +1753,25 @@
+     // As per TAPL: T <: A | B iff T <: A || T <: B
+ 
+     SubtypingResult result{false};
++    // An arm that binds a generic is only valid for the current check, even
++    // when a different arm matches.
++    bool isCacheable = true;
+ 
+     size_t index = 0;
+     for (TypeId ty : superUnion)
+     {
+         SubtypingResult next = isCovariantWith(env, subTy, ty, scope);
++        isCacheable &= next.isCacheable;
+ 
+         if (next.normalizationTooComplex)
+             return SubtypingResult{false, /* normalizationTooComplex */ true};
+ 
+         if (next.isSubtype)
+-            return FFlag::LuauUnifyWithSubtyping2 ? next : SubtypingResult{true};
++        {
++            SubtypingResult matched = FFlag::LuauUnifyWithSubtyping2 ? next : SubtypingResult{true};
++            matched.isCacheable = isCacheable;
++            return matched;
++        }
+ 
+         if (FFlag::LuauMorePreciseErrorSuppression)
+         {
+@@ -1772,6 +1780,7 @@
+         }
+     }
+ 
++    result.isCacheable = isCacheable;
+     return result;
+ }
+ 

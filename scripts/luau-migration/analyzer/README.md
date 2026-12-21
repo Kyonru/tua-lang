@@ -260,6 +260,14 @@ checked type is a record early enough to supply the same context. The original
 call, structural checks and type functions remain active for their ordinary
 constraints.
 
+The production build applies `upstream-54a2ea0-union-result-cache.patch` to
+the pinned subtyping source after the readonly preparation. Upstream cached a
+match against an optional or union type even when the matching arm bound a
+generic for that call. A second call of the same generic function with the same
+argument then skipped the binding, and accepted arguments of the wrong type.
+The result now stays out of the cache, as it already does for tables, functions
+and intersections.
+
 The production build applies `upstream-54a2ea0-dataflow-observer.patch`
 to expose Luau's existing dirty-module dataflow graph to a trusted
 read-only observer. Tua uses it to report a first read that can still

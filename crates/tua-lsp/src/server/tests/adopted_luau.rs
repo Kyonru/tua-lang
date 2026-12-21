@@ -521,6 +521,66 @@ fn project_global_replaces_builtin_editor_facts_across_unsaved_edits() {
 }
 
 #[test]
+fn repeated_generic_calls_check_optional_callbacks_every_time() {
+    let project = TempProject::new("adopted-repeated-generic-calls");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+type Page<A...> = { read enter: ((boolean, A...) -> ())?, read below: Page<A...>? }
+type Field<T> = { read set: ((T) -> ())? }
+local function open<A...>(_page: Page<A...>, ...: A...) end
+local function assign<T>(_field: Field<T>, _value: T) end
+local page = {
+    enter = function(_first: boolean, level: number)
+        print(level)
+    end,
+}
+local typed: Page<number> = page
+local field = {
+    set = function(value: number)
+        print(value)
+    end,
+}
+open(page, 1)
+open(page, 2)
+open(typed, 3)
+assign(field, 4)
+open(page, "bad")
+open(page)
+open(typed, "bad")
+assign(field, "bad")
+local function later()
+    open(page, true)
+end
+return later
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        pull(2, &uri),
+    ]);
+    let lines = response_with_id(&output, 2)["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["severity"] == 1)
+        .map(|item| item["range"]["start"]["line"].as_u64().unwrap() as usize)
+        .map(|line| source.lines().nth(line).unwrap().trim())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        lines.into_iter().collect::<Vec<_>>(),
+        [
+            "assign(field, \"bad\")",
+            "open(page)",
+            "open(page, \"bad\")",
+            "open(page, true)",
+            "open(typed, \"bad\")",
+        ]
+    );
+}
+
+#[test]
 fn adopted_luau_config_overlay_changes_aliases_without_disk_write() {
     let project = TempProject::new("adopted-config-overlay");
     project.write("tua.toml", CONFIG);
