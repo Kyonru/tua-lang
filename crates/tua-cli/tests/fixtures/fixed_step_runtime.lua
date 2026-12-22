@@ -208,17 +208,22 @@ local function checkDispatch(Runtime, holdsArguments)
   collectgarbage()
   assert(retained[1] == nil, "a forwarded value was retained")
 
-  -- After the first update, updates that run ticks allocate nothing. A full
-  -- collection may shrink the call stack, so update once more before measuring.
+  -- Warm the actual measured loop so LuaJIT's first trace compilation is
+  -- outside the steady-state allocation check. A full collection can shrink
+  -- the call stack, so run the loop again before taking the baseline.
   local function noop() end
-  clock:update(1 / 60, noop, 1, 2)
+  local function dispatchLoop()
+    for _ = 1, 1000 do
+      clock:update(1 / 60, noop, 1, 2)
+    end
+  end
+  dispatchLoop()
+  dispatchLoop()
   collectgarbage()
   collectgarbage("stop")
-  clock:update(1 / 60, noop, 1, 2)
+  dispatchLoop()
   local before = collectgarbage("count")
-  for _ = 1, 1000 do
-    clock:update(1 / 60, noop, 1, 2)
-  end
+  dispatchLoop()
   local allocated = collectgarbage("count") - before
   collectgarbage("restart")
   assert(allocated == 0, "fixed step updates allocated " .. allocated .. " KiB")

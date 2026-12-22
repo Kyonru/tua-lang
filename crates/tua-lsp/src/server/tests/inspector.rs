@@ -1596,11 +1596,11 @@ fn dialogue_playtest_uses_typed_overlays_runtime_choices_actions_and_locale() {
             ["play.hello"]["value"],
         "Salut, %{name}. Visites : %{visits}."
     );
-    server.send(did_change(
-        &fr_uri,
-        &fr_source.replace("      buy = \"Suivre le guide.\",\n", ""),
-        3,
-    ));
+    let without_buy = fr_source.replace("      buy = \"Suivre le guide.\",", "");
+    assert_ne!(without_buy, fr_source, "remove the authored French choice");
+    // Exercise the fallback with CRLF catalog overlays on every host.
+    let without_buy = without_buy.replace("\r\n", "\n").replace('\n', "\r\n");
+    server.send(did_change(&fr_uri, &without_buy, 3));
     server.send(read(24, "fr", None));
     let fallback = &response_with_id(server.output(), 24)["result"]["preview"]["localization"]
         ["fields"]["play.buy"];
