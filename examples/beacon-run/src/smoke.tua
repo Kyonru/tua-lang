@@ -1,0 +1,138 @@
+-- Drives the real screen stack and held input through a packaged game.
+-- Native tests use a separate LÖVE save identity.
+local flow = require("flow")
+local profile = require("profile")
+
+local enabled = os.getenv("TUA_BEACON_SMOKE") == "1"
+local stack = flow.stack
+
+local function press(key: string)
+  stack:keypressed(key, key, false)
+end
+
+local function run()
+  print("TUA_BEACON_SAVE", love.filesystem.getSaveDirectory())
+  assert(os.getenv("TUA_BEACON_TEST_IDENTITY"), "smoke requires a test save identity")
+  local held: { [string]: boolean } = {}
+  -- This isolated test substitutes the host device input.
+  local keyboard = love.keyboard :: any
+  local original = keyboard.isDown
+  keyboard.isDown = function(...: string): boolean
+    for _, key in ipairs({ ... }) do
+      if held[key] then
+        return true
+      end
+    end
+    return false
+  end
+  local function frame()
+    stack:update(1 / 60)
+  end
+  local function settle(target: string, limit: number)
+    for _ = 1, limit do
+      if flow.snapshot().screen == target then
+        return
+      end
+      frame()
+    end
+    error(`Timed out waiting for {target}: {flow.snapshot().screen}`)
+  end
+  local function enterFirst()
+    assert(flow.snapshot().screen == "title")
+    press("return")
+    for _ = 1, 8 do
+      if flow.snapshot().screen ~= "briefing" then
+        break
+      end
+      press("return")
+      frame()
+    end
+    settle("game", 20)
+    assert(assert(flow.snapshot().run).state.level == 1)
+  end
+  local function drive(dx: number, dy: number)
+    held.d = dx > 2
+    held.a = dx < -2
+    held.s = dy > 2
+    held.w = dy < -2
+  end
+  local function clearStation(number: number)
+    for index = 1, 1200 do
+      local state = flow.snapshot()
+      local active = state.run
+      if state.screen ~= "game" or not active or active.state.level ~= number then
+        drive(0, 0)
+        return
+      end
+      local target = { x = 730, y = 252 }
+      for _, cell in ipairs(active.state.cells) do
+        if not cell.collected then
+          target = cell
+          break
+        end
+      end
+      drive(target.x - active.state.player.x, target.y - active.state.player.y)
+      if index % 30 == 1 then
+        press("space")
+      end
+      frame()
+    end
+    error("Unable to clear station")
+  end
+
+  frame()
+  stack:draw()
+  local baseline = #require("library").assets:inspect()
+  local initialWins = profile.snapshot().wins
+  for _ = 1, 3 do
+    enterFirst()
+    local first = assert(flow.snapshot().run)
+    press("escape")
+    assert(flow.snapshot().screen == "paused")
+    local x = first.state.player.x
+    held.d = true
+    for _ = 1, 30 do
+      frame()
+    end
+    assert(first.state.player.x == x)
+    held.d = false
+    press("return")
+    press("r")
+    settle("game", 20)
+    assert(first.timerCount() == 0 and first.voiceCount() == 0)
+    press("escape")
+    press("t")
+    assert(flow.snapshot().liveVisits == 0 and flow.snapshot().screen == "title")
+    stack:draw()
+    assert(flow.snapshot().resources == baseline)
+  end
+
+  enterFirst()
+  clearStation(1)
+  settle("game", 20)
+  assert(assert(flow.snapshot().run).state.level == 2)
+  clearStation(2)
+  settle("result", 20)
+  assert(flow.snapshot().won and flow.snapshot().liveVisits == 0)
+  local saved, problem = profile.contract:load()
+  assert(not problem and saved and saved.cleared == 2 and saved.wins == initialWins + 1)
+  press("t")
+  stack:draw()
+  assert(flow.snapshot().resources == baseline)
+  enterFirst()
+  -- A stationary courier is eventually caught. Verify game-over and retry.
+  drive(0, 0)
+  settle("result", 1800)
+  assert(not flow.snapshot().won and flow.snapshot().liveVisits == 0)
+  press("return")
+  settle("game", 20)
+  press("escape")
+  press("t")
+  assert(flow.snapshot().liveVisits == 0)
+  assert(flow.snapshot().retiredVisits >= 10)
+  keyboard.isDown = original
+  flow.close()
+  print("BEACON_NATIVE_OK repeated restarts, pause, two levels, defeat, save and resource cleanup")
+end
+
+return { enabled = enabled, run = run }

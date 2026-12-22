@@ -713,8 +713,9 @@ async function verifyAdoptedGraphs(main, root) {
       const line = position(expected, needle, "").line;
       await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, context);
       await waitFor(() => {
-        const editor = vscode.window.activeTextEditor;
-        return editor?.document.uri.toString() === expected.uri.toString() && editor.selection.active.line === line;
+        // Opening a source beside a webview may leave the webview focused.
+        return vscode.window.visibleTextEditors.some(editor =>
+          editor.document.uri.toString() === expected.uri.toString() && editor.selection.active.line === line);
       }, "graph source navigation to " + expected.fileName, 10000);
     } finally {
       browser.dispose();
@@ -844,9 +845,16 @@ async function verifyAdoptedGraphs(main, root) {
   const translations = await view("tua.showLocalizationExplorer", "Tua Localization", undefined,
     facts => facts.source && facts.text.includes("2 locales"), greeting, localization);
   await translations.browser.evaluate(`document.querySelector(${JSON.stringify(greeting)}).click()`, translations.context);
-  const frenchEntry = "#details .locale:nth-of-type(2) button";
-  assert.equal(await translations.browser.evaluate('document.querySelector("#details .locale:nth-of-type(2) .sample").textContent',
-    translations.context), "Bonjour, Ada!");
+  await translations.browser.evaluate(`(() => {
+    const language = document.querySelector("#current-locale");
+    language.value = "fr";
+    language.dispatchEvent(new Event("change"));
+    document.querySelector("#preview-panel").open = true;
+  })()`, translations.context);
+  const frenchEntry = "#details .locale button.text-action";
+  await waitFor(() => translations.browser.evaluate(
+    'document.querySelector("#sample-preview")?.textContent === "Bonjour, Ada!"',
+    translations.context), "French translation sample");
   await sourceAction(translations, locale, "greeting =", frenchEntry);
   console.log("REAL_ADOPTED_GRAPH_PREVIEWS ECS, pool, Signal and module facts, source actions and unsaved refresh passed");
   console.log("REAL_ADOPTED_GAME_PREVIEWS State Machine and Behavior Tree source actions and unsaved refresh passed");
@@ -857,6 +865,7 @@ async function run() {
   const extension = vscode.extensions.getExtension("SolenodonteLabs.tua");
   assert(extension);
   assert.equal(fs.realpathSync(extension.extensionPath), fs.realpathSync(process.env.TUA_EXPECTED_EXTENSION_PATH));
+  console.log(`REAL_ADOPTED_HOST ${process.platform}/${process.arch}`);
   await extension.activate();
   const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
   const main = await vscode.workspace.openTextDocument(path.join(root, "src/main.tua"));

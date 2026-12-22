@@ -106,6 +106,9 @@ Makefile for specialized test and benchmark workflows, and
 ## Examples
 
 - `examples/features` is a buildable tour of Luau, game helpers, and editor features.
+- `examples/starter` starts with ordinary LÖVE callbacks and one optional fixed-step helper.
+- `examples/beacon-run` is a complete two-station game with scenes, scoped loading, dialogue, audio, saves and packaging.
+- `examples/framework-lua` demonstrates the framework helpers through explicit imports from plain Lua.
 - `examples/linter` shows common lint diagnostics and is expected to fail
   `tua lint` because one example imports a missing module.
 - `examples/logging` demonstrates game output, failure navigation, rotating JSON Lines logs, and the screen overlay.

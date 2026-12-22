@@ -1,0 +1,18 @@
+@dialogue 1
+@character Dispatcher "Dispatcher"
+
+[start]
+// @id beacon.intro
+Dispatcher: The relay stations have lost their signal cells. Recover three cells and bring them to each gate.
+// @id beacon.readyChoice
+-> I am ready. [target:ready]
+// @id beacon.adviceChoice
+-> How do I avoid the drones? [target:advice]
+
+[ready]
+// @id beacon.ready
+Dispatcher: Keep moving. The gate opens when all three cells are recovered. (end)
+
+[advice]
+// @id beacon.advice
+Dispatcher: Space emits a pulse that stuns nearby drones. It recharges after one second. (end)

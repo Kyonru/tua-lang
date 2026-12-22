@@ -139,7 +139,7 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check framework-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: dialogue-contract-drift-check
 dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
@@ -155,6 +155,13 @@ arena-tutorials-check: ## Qualify clean arena checkpoints without a window (LUA=
 	@mkdir -p target/arena-tutorials
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/arena-tutorials/run.XXXXXX"); \
 	python3 scripts/qualify-arena-tutorials.py --tua "$(DEBUG_TUA)" --lua "$(LUA)" --output "$$run_dir/report"
+
+.PHONY: framework-check
+framework-check: ## Qualify clean builds and portable packages for the framework examples.
+	$(CARGO) build --package tua-cli
+	@mkdir -p target/framework-check
+	@run_dir=$$(mktemp -d "$(CURDIR)/target/framework-check/run.XXXXXX"); \
+	python3 scripts/qualify-framework.py --tua "$(DEBUG_TUA)" --output "$$run_dir/report"
 
 .PHONY: feature-examples-check
 feature-examples-check: ## Check Features guide-to-example mappings and tour imports.

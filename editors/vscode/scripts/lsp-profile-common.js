@@ -413,8 +413,21 @@ function requestPlan(main, files, options = {}) {
     "createWorld(",
     "spawnEnemy(",
   ]);
-  const definitionNeedle = firstNeedle(main.text, ["require(\"", "Player.", "World."]);
   const renamePosition = localBindingPosition(main.text);
+  // The timing probe needs a navigable source position. Trusted host runtimes
+  // can be imported without an authored module to navigate to.
+  const sourcePaths = new Set(files.map(file => path.normalize(file.path)));
+  const sourceRoot = options.sourceRoot || path.dirname(main.path);
+  const authoredImport = [...main.text.matchAll(/\brequire\("([^"\n]+)"\)/g)].find(match => {
+    const module = match[1];
+    const stem = module.startsWith(".")
+      ? path.resolve(path.dirname(main.path), module)
+      : path.resolve(sourceRoot, module.replaceAll(".", "/"));
+    return [".tua", ".luau", ".lua", "/init.tua", "/init.luau", "/init.lua"]
+      .some(suffix => sourcePaths.has(path.normalize(stem + suffix)));
+  });
+  const definitionPosition = authoredImport ? positionAfter(main.text, authoredImport[0]) : renamePosition;
+  if (authoredImport) definitionPosition.character -= authoredImport[1].length + 2;
   const rangeEnd = main.text.split("\n").length + 1;
   const plan = [
     {
@@ -493,10 +506,10 @@ function requestPlan(main, files, options = {}) {
     });
   }
 
-  if (definitionNeedle) {
+  if (definitionPosition) {
     const definitionParams = {
       textDocument: { uri: main.uri },
-      position: positionAfter(main.text, definitionNeedle),
+      position: definitionPosition,
     };
 
     plan.push({

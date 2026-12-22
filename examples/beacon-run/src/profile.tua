@@ -1,0 +1,43 @@
+-- Save only completed levels. A damaged or incompatible slot remains intact.
+local contract = Save.contract({
+  slot = "campaign",
+  version = 1,
+  schema = Save.record({
+    cleared = Save.number(0),
+    wins = Save.number(0),
+    best = Save.number(0),
+  }),
+})
+local saved, issue = contract:load()
+local progress = saved or contract:defaults()
+local notice = issue and issue.message or ""
+local writable = issue == nil
+
+local function checkpoint(level: number, score: number)
+  local nextProgress = {
+    cleared = math.max(progress.cleared, level),
+    best = math.max(progress.best, score),
+    wins = progress.wins + (level == 2 and 1 or 0),
+  }
+  if writable then
+    local ok, problem = contract:save(nextProgress)
+    if not ok then
+      notice = problem and problem.message or "Could not save progress"
+      return
+    end
+  end
+  progress = nextProgress
+end
+
+local function snapshot()
+  return progress
+end
+
+local function message(): string
+  if notice ~= "" then
+    return if writable then notice else "Save unavailable for this session: " .. notice
+  end
+  return ""
+end
+
+return { checkpoint = checkpoint, snapshot = snapshot, message = message, contract = contract }

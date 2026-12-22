@@ -1,0 +1,252 @@
+local library = require("library")
+local WIDTH, HEIGHT = 800, 480
+local PLAYER_RADIUS = 12
+local SPEED = 235
+
+type Point = { x: number, y: number }
+type Cell = { x: number, y: number, collected: boolean }
+type Drone = { x: number, y: number, stun: number }
+type Status = "playing" | "cleared" | "lost"
+export type State = {
+  level: number,
+  player: Point,
+  cells: { Cell },
+  drones: { Drone },
+  health: number,
+  collected: number,
+  score: number,
+  invulnerable: boolean,
+  pulseReady: boolean,
+  pulseAge: number,
+  status: Status,
+}
+export type Run = {
+  state: State,
+  update: (number) -> (),
+  draw: () -> (),
+  pulse: () -> (),
+  pause: () -> (),
+  resume: () -> (),
+  close: () -> (),
+  timerCount: () -> number,
+  voiceCount: () -> number,
+}
+local function near(a: Point, b: Point, radius: number): boolean
+  local dx, dy = a.x - b.x, a.y - b.y
+  return dx * dx + dy * dy <= radius * radius
+end
+
+local function new(number: number, view: library.View): Run
+  local clock = FixedStep.new(120, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
+  local timers = Timer.new()
+  local audio = audioSystem({
+    maxVoices = 6,
+    buses = { master = { volume = 0.45 } },
+    cues = {
+      collect = { source = view.sounds.collect },
+      pulse = { source = view.sounds.pulse },
+      hurt = { source = view.sounds.hurt },
+    },
+  })
+  -- Hold the font before the loading visit relinquishes its view.
+  local font = view.fonts.manrope(16)
+  local state: State = {
+    level = number,
+    player = { x = 70, y = 252 },
+    cells = {
+      { x = 175, y = 145, collected = false },
+      { x = 380, y = 350, collected = false },
+      { x = 615, y = 150, collected = false },
+    },
+    drones = { { x = 690, y = 350, stun = 0 } },
+    health = 3,
+    collected = 0,
+    score = 0,
+    invulnerable = false,
+    pulseReady = true,
+    pulseAge = 0,
+    status = "playing",
+  }
+  if number == 2 then
+    table.insert(state.drones, { x = 480, y = 95, stun = 0 })
+  end
+  local gate = { x = 730, y = 252 }
+  local closed = false
+
+  timers:every(5, function()
+    if #state.drones < 4 then
+      table.insert(state.drones, { x = 710, y = 410, stun = 0 })
+    end
+  end)
+
+  local function step(dt: number, _tick: number, dx: number, dy: number)
+    timers:update(dt)
+    local player = state.player
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length > 0 then
+      player.x = math.max(30, math.min(WIDTH - 30, player.x + dx / length * SPEED * dt))
+      player.y = math.max(92, math.min(HEIGHT - 45, player.y + dy / length * SPEED * dt))
+    end
+    state.pulseAge = math.max(0, state.pulseAge - dt)
+    if clock:pressed("pulse") and state.pulseReady then
+      state.pulseReady = false
+      state.pulseAge = 0.32
+      audio:play("pulse")
+      for _, drone in ipairs(state.drones) do
+        if near(drone, player, 136) then
+          drone.stun = 1.6
+        end
+      end
+      timers:after(1, function()
+        state.pulseReady = true
+      end)
+    end
+    for _, cell in ipairs(state.cells) do
+      if not cell.collected and near(cell, player, 24) then
+        cell.collected = true
+        state.collected += 1
+        state.score += 100
+        audio:play("collect")
+      end
+    end
+    for _, drone in ipairs(state.drones) do
+      if drone.stun > 0 then
+        drone.stun = math.max(0, drone.stun - dt)
+      else
+        local offsetX, offsetY = player.x - drone.x, player.y - drone.y
+        local distance = math.sqrt(offsetX * offsetX + offsetY * offsetY)
+        if distance > 1 then
+          local speed = (number == 1 and 62 or 85) * dt / distance
+          drone.x += offsetX * speed
+          drone.y += offsetY * speed
+        end
+        if not state.invulnerable and near(drone, player, 23) then
+          state.health -= 1
+          state.invulnerable = true
+          audio:play("hurt")
+          timers:after(1, function()
+            state.invulnerable = false
+          end)
+        end
+      end
+    end
+    if state.health <= 0 then
+      state.status = "lost"
+      clock:pause()
+    elseif state.collected == #state.cells and near(player, gate, 30) then
+      state.score += state.health * 50
+      state.status = "cleared"
+      clock:pause()
+    end
+  end
+
+  local function draw()
+    local player = state.player
+    love.graphics.clear(0.035, 0.08, 0.11)
+    love.graphics.setColor(0.09, 0.17, 0.20)
+    for x = 20, WIDTH - 20, 40 do
+      love.graphics.line(x, 80, x, HEIGHT - 34)
+    end
+    for y = 80, HEIGHT - 34, 40 do
+      love.graphics.line(20, y, WIDTH - 20, y)
+    end
+    love.graphics.setColor(0.16, 0.29, 0.30)
+    love.graphics.rectangle("line", 18, 78, WIDTH - 36, HEIGHT - 112, 8)
+    if state.collected == #state.cells then
+      love.graphics.setColor(0.38, 0.89, 0.67)
+    else
+      love.graphics.setColor(0.35, 0.38, 0.41)
+    end
+    love.graphics.circle("line", gate.x, gate.y, 25)
+    love.graphics.circle("line", gate.x, gate.y, 19)
+    for _, cell in ipairs(state.cells) do
+      if not cell.collected then
+        love.graphics.setColor(0.99, 0.80, 0.39)
+        love.graphics.polygon(
+          "fill",
+          cell.x,
+          cell.y - 10,
+          cell.x + 8,
+          cell.y,
+          cell.x,
+          cell.y + 10,
+          cell.x - 8,
+          cell.y
+        )
+      end
+    end
+    for _, drone in ipairs(state.drones) do
+      if drone.stun > 0 then
+        love.graphics.setColor(0.45, 0.70, 0.83)
+      else
+        love.graphics.setColor(0.94, 0.39, 0.38)
+      end
+      love.graphics.circle("fill", drone.x, drone.y, 11)
+      love.graphics.setColor(0.13, 0.12, 0.17)
+      love.graphics.circle("fill", drone.x, drone.y, 4)
+    end
+    if state.pulseAge > 0 then
+      love.graphics.setColor(0.40, 0.85, 0.92, state.pulseAge / 0.32)
+      love.graphics.circle("line", player.x, player.y, 136 * (1 - state.pulseAge / 0.32))
+    end
+    love.graphics.setColor(0.45, 0.91, 0.94, state.invulnerable and 0.5 or 1)
+    love.graphics.circle("fill", player.x, player.y, PLAYER_RADIUS)
+    love.graphics.setColor(0.95, 0.98, 1)
+    love.graphics.circle("fill", player.x, player.y, 4)
+    love.graphics.setFont(font)
+    love.graphics.print(
+      `STATION {state.level}    CELLS {state.collected}/3    HP {state.health}    SCORE {state.score}`,
+      22,
+      23
+    )
+    love.graphics.setColor(0.63, 0.80, 0.83)
+    love.graphics.print(if state.pulseReady then "Pulse ready" else "Pulse recharging", 22, 51)
+    love.graphics.printf(
+      "WASD / arrows: move    Space: pulse    Esc: pause    R: restart",
+      18,
+      HEIGHT - 27,
+      WIDTH - 36,
+      "center"
+    )
+  end
+
+  return {
+    state = state,
+    update = function(dt: number)
+      local right = love.keyboard.isDown("d", "right") and 1 or 0
+      local left = love.keyboard.isDown("a", "left") and 1 or 0
+      local down = love.keyboard.isDown("s", "down") and 1 or 0
+      local up = love.keyboard.isDown("w", "up") and 1 or 0
+      clock:update(dt, step, right - left, down - up)
+      audio:update(dt)
+    end,
+    draw = draw,
+    pulse = function()
+      clock:queuePress("pulse")
+    end,
+    pause = function()
+      clock:pause()
+      audio:pauseBus("master")
+    end,
+    resume = function()
+      clock:resume()
+      audio:resumeBus("master")
+    end,
+    close = function()
+      if not closed then
+        closed = true
+        clock:reset()
+        timers:clear()
+        audio:stopBus("master")
+      end
+    end,
+    timerCount = function()
+      return timers:count()
+    end,
+    voiceCount = function()
+      return audio:snapshot().activeVoices
+    end,
+  }
+end
+
+return { new = new }

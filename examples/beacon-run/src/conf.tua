@@ -1,0 +1,17 @@
+function love.conf(t)
+  local identity = os.getenv("TUA_BEACON_TEST_IDENTITY")
+  if os.getenv("TUA_BEACON_SMOKE") == "1" then
+    assert(
+      identity and identity:match("^tua%-beacon%-test%-[%w%-]+$"),
+      "smoke requires an isolated test identity"
+    )
+  end
+  t.identity = identity or "tua-beacon-run"
+  local window = t.window
+  if window then
+    window.title = "Beacon Run"
+    window.width = 800
+    window.height = 480
+    window.vsync = 1
+  end
+end

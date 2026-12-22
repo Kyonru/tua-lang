@@ -4,14 +4,14 @@ icon: lucide/flag
 
 # Tua 1.0.0 framework roadmap
 
-**Status — planned.** Tua already has typed helpers for input, animation, audio,
-saves, dialogue, shaders and more. The 1.0 work adds the parts that connect them
-over the life of a game: starting a screen, loading its assets, running its
-simulation, and cleaning up when the player leaves.
+**Status — integration and release qualification.** Tua already has typed
+helpers for input, animation, audio, saves, dialogue, shaders and more. The 1.0
+helpers connect them over the life of a game, from entering a screen and loading
+assets to running the simulation and cleaning up when the player leaves.
 
 Tua stays a set of optional helpers for stock LÖVE 11.x and LuaJIT. A game can
-use one of them, all of them or none. The names and signatures below are
-proposals. Working examples decide the final API. See the
+use one of them, all of them or none. Sections marked implemented describe
+the shipped APIs. Remaining proposals record future work. See the
 [feature guides](../features/index.md) for what Tua supports today.
 
 ## What 1.0 includes
@@ -578,19 +578,19 @@ clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
 
 ## F7 · Integration and release {#f7-integration-and-release-qualification}
 
-- [ ] Provide a small starting template, and one complete 2D game with several
+- [x] Provide a small starting template, and one complete 2D game with several
   scenes, a loading screen, pause, restart, levels, enemies, audio, dialogue,
   saves and packaging. It can use its own small collision module, as the arena
   tutorial does.
-- [ ] Include an example that calls the new helpers from plain Lua, and one that
+- [x] Include an example that calls the new helpers from plain Lua, and one that
   uses a single helper.
-- [ ] Play that game through repeated restarts, scene changes and level loads, and
+- [x] Play that game through repeated restarts, scene changes and level loads, and
   check that nothing is left behind.
-- [ ] Replace the "Before 1.0" part of the
+- [x] Replace the "Before 1.0" part of the
   [compatibility policy](../releases.md#compatibility-policy). Cover the language,
   helper APIs, configuration, save files and matching tool versions. Say which
   features stay experimental, and keep the upgrade instructions.
-- [ ] Check the compiler, formatter, language server, source maps, logs, profiler,
+- [x] Check the compiler, formatter, language server, source maps, logs, profiler,
   tests, hot reload and the installed VS Code and VSCodium extensions.
 - [ ] Build release packages for Windows, macOS and Linux. Install each on a clean
   system and start the game from the package. List the supported systems and any
@@ -600,6 +600,54 @@ clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
 
 Follow the [release process](../releases.md) and the
 [verification guide](../architecture.md#verification).
+
+### Local integration evidence
+
+[Beacon Run](../examples.md#beacon-run) combines the five new helpers with
+audio, branching dialogue and versioned saves. `examples/starter` demonstrates
+one optional helper, and `examples/framework-lua` imports the helpers from
+ordinary Lua. `make framework-check` builds all three from fresh source copies.
+
+The clean-copy qualifier ran on macOS Apple silicon with LÖVE 11.5 and the
+local 1.0.0-alpha compiler. Each example passed two byte-identical portable
+package builds and a native smoke test.
+
+| Example | Portable archive size | Native test |
+| --- | ---: | --- |
+| Starter | 9,576 bytes | Movement across four fixed ticks |
+| Framework Lua | 155,158 bytes | Timer, restart and resource cleanup |
+| Beacon Run | 460,411 bytes | Both stations, pause, repeated restarts, defeat, save readback and cleanup |
+
+The examples profiling smoke gate also measured one release-compiler check
+and build per project on the same Mac. Starter took 96 ms to check and 128 ms
+to build, Framework Lua 39 ms and 108 ms, and Beacon Run 127 ms and 473 ms.
+These single samples are useful integration evidence. They do not establish
+latency percentiles or gameplay performance.
+
+Beacon Run also passed a 64-frame native replay, used to capture the gameplay
+and pause images in the [examples guide](../examples.md#beacon-run).
+
+The installed Apple silicon VSIX passed the adopted-project integration suite
+in both VS Code and VSCodium. The installed Game Console suite exercised Run,
+Dev, runtime errors and source navigation, filters and isolated player stop.
+The native profiler reported linked Tua source samples. Five editor screenshots
+were regenerated and visually reviewed, and the public and local-preview
+documentation routes, source links, and search index were checked.
+
+The full `make ci-check` gate passed with the new framework check included.
+The dependency audit reported four allowed warnings for the unmaintained `paste`
+crate and the yanked `serde`, `serde_core` and `serde_derive` versions.
+
+| Release platform | Local qualification |
+| --- | --- |
+| macOS Apple silicon | CLI archive and VSIX built, checksummed and smoke-tested. Installed editor suites and all three game archives passed. Beacon Run also passed from the fused `.app`. |
+| macOS Intel | CLI archive and VSIX built, checksummed and smoke-tested under Rosetta. All three game archives passed using Intel LÖVE. The VSIX installed in an x64 VS Code process and launched the matching x64 server. The translated editor suite timed out waiting for the dialogue preview. Full native Intel editor qualification remains pending. |
+| Linux x64 | Pending native package build and installation. The local Docker daemon was unavailable. |
+| Windows x64 | Beacon Run's fused `.exe` built from the official LÖVE 11.5 runtime and verified against the portable archive. The Tua CLI/VSIX build, clean installation and native game launch require a Windows host. |
+
+These checks qualify a local working candidate. Clean-host installation and
+publication remain part of stable-release qualification on the final release
+commit. The guides, measurements and screenshots are ready for publication.
 
 ## After 1.0
 
