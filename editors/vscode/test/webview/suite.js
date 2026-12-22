@@ -451,13 +451,16 @@ async function run() {
     assert.equal(await evaluate("document.activeElement.classList.contains('source')"), true);
     await evaluate("document.activeElement.click()");
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === "file:///arrival.tdialogue"), "dialogue source navigation");
-    await evaluate(`document.getElementById("mock-context").value = '{"context":{"ready":true},"args":{"name":"Ada"}}'; document.getElementById("mock-context").dispatchEvent(new Event("input")); document.getElementById("apply-mock").click()`);
-    await waitFor(() => messages.some(message => message.command === "applyMock" && message.text === '{"context":{"ready":true},"args":{"name":"Ada"}}'), "explicit mock application");
+    const mockContext = { context: { ready: true }, args: { name: "Ada" } };
+    const formattedMock = JSON.stringify(mockContext, null, 2);
+    await evaluate(`document.getElementById("mock-context").value = ${JSON.stringify(JSON.stringify(mockContext))}; document.getElementById("mock-context").dispatchEvent(new Event("input")); document.getElementById("apply-mock").click()`);
+    await waitFor(() => messages.some(message => message.command === "applyMock" && message.text === formattedMock), "explicit formatted mock application");
+    assert.equal(await evaluate("document.getElementById('mock-context').value"), formattedMock);
     const mockDialogue = { ...dialogue, mock: {
       conditions: [{ section: 0, line: 0, choice: 0, kind: "visibility", value: true, range: dialogueRange }],
       text: { texts: [{ section: 0, line: 0, choice: null, kind: "line", value: "Welcome, Ada.", range: dialogueRange }] },
     } };
-    await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", mockDialogue, undefined, { draft: '{"context":{"ready":true},"args":{"name":"Ada"}}', applied: '{"context":{"ready":true},"args":{"name":"Ada"}}' }), "Dialogue Preview");
+    await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", mockDialogue, undefined, { draft: formattedMock, applied: formattedMock }), "Dialogue Preview");
     assert.equal(await evaluate("document.body.textContent.includes('Mock visibility: true')"), true);
     assert.equal(await evaluate("document.querySelector('.mock-value').textContent"), "Welcome, Ada.");
     await evaluate("document.querySelector('.utterance-copy .text-details summary').focus(); document.activeElement.click()");
@@ -473,12 +476,12 @@ async function run() {
     await workbench.send("Emulation.clearDeviceMetricsOverride");
 
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", null, "Reading dialogue…"), "Dialogue Preview");
-    assert.equal(await evaluate("document.querySelector('[role=status]').textContent"), "Reading dialogue…");
+    assert.equal(await evaluate("document.querySelector('#conversation-reader [role=status]').textContent"), "Reading dialogue…");
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", { sections: [], routes: [] }), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelector('main').textContent.includes('No dialogue sections')"), true);
     const brokenText = { ...dialogue, mock: { conditions: [], text: { texts: [], bindingError: { message: "missing dialogue binding", range: dialogueRange } } } };
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", brokenText), "Dialogue Preview");
-    assert.equal(await evaluate("document.querySelector('.error').textContent.includes('missing dialogue binding')"), true);
+    assert.equal(await evaluate("Array.from(document.querySelectorAll('.error')).some(error => error.textContent.includes('missing dialogue binding'))"), true);
     assert.equal(await evaluate("document.querySelector('.speech').textContent.includes('%{name}')"), true);
     await screenshot("dialogue-preview-binding-error");
     const limitedText = { ...dialogue, mock: { conditions: [], text: { texts: [], truncated: true } } };

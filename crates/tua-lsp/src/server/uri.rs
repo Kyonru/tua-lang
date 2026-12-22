@@ -85,11 +85,12 @@ fn untitled_uri_from_path(path: &Path) -> Option<String> {
     if path.parent()? != Path::new(UNTITLED_SOURCE_ROOT) || path.extension()? != "luau" {
         return None;
     }
-    let encoded = path.file_stem()?.to_str()?.as_bytes().chunks_exact(2);
-    if !encoded.remainder().is_empty() {
+    let (encoded, remainder) = path.file_stem()?.to_str()?.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
         return None;
     }
     let bytes = encoded
+        .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).ok()?;
             u8::from_str_radix(pair, 16).ok()
