@@ -12,7 +12,8 @@ and zero-setup build integration.
 Create the player once during setup, call `controls:update()` once near the
 start of each `love.update`, then read values and edge states for that frame.
 `pressed()` and `released()` report transitions observed by the most recent
-poll; they are not an event queue independent of the update loop.
+poll; they are not an event queue independent of the update loop. For a
+fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#preserve-input-between-ticks).
 
 | Task | Start with… |
 | --- | --- |

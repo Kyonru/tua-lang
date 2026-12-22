@@ -8,6 +8,7 @@
   "resources.md": ["src/resources.tua"],
   "screens.md": ["src/screens.tua"],
   "scope.md": ["src/cleanup_scope.tua"],
+  "fixed-step.md": ["src/fixed_step.tua"],
   "timers.md": ["src/timers.tua"],
   "input.md": ["src/input.tua"],
   "tweening.md": ["src/tweening.tua"],

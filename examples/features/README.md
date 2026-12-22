@@ -26,6 +26,10 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/fixed_step.tua` runs gameplay timers inside a fixed-rate tick and keeps a press
+  from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
+  `examples/fixed-step`.
+
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/resources.md) and playable `examples/resources`.
 

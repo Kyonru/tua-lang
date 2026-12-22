@@ -101,6 +101,7 @@ nav = [
       { "Meshes and animated models" = "experimental-3d/models.md" },
       { "Fog, backgrounds and scene depth" = "experimental-3d/rendering.md" },
     ] },
+    { "Fixed-Step Simulation" = "fixed-step.md" },
     { "Input" = "input.md" },
     { "Level Authoring" = [
       { "Overview" = "levels/index.md" },

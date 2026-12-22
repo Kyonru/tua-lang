@@ -295,6 +295,30 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `inspect(limit?)` lists held assets and owners. Runtime `tuaassets` is
   bundled only when referenced in LÖVE projects.
 
+- `FixedStep.new(rate, options?)` creates an independent fixed-rate
+  `FixedSimulation`. Options `maxFrameDt` (default 0.25 s),
+  `maxTicksPerUpdate` (default 8), and `timeScale` (default 1)
+  bound work and scale admitted time; unknown option names and a
+  nonpositive `maxFrameDt` are errors. Pass an integer rate constant
+  (`RATE = 120`, `STEP = 1 / RATE`), not `1 / STEP`.
+  Call `simulation:update(dt, step, ...args)`; the callback receives fixed
+  dt, the timeline tick index (continuing across updates, 1 after reset),
+  and forwarded arguments. Returns the number of ticks run. `tickRate()`, `stepSeconds()`,
+  `tickCount()`, `simulatedTime()`, `alpha()`, `skippedTime()`,
+  `lastSkippedTime()`, `timeScale()`, `setTimeScale(scale)`, `pause()`,
+  `resume()`, `isPaused()`, and `reset()` are colon methods.
+  Whole excess ticks are skipped, preserving a fractional remainder.
+  Skipped time is measured in simulated seconds. Poll input before update;
+  `queuePress(name)` and `queueRelease(name)` coalesce edges until a tick;
+  read `pressed(name)` and `released(name)` during that tick. Pause and
+  reset discard pending edges; pause ignores frame time and retains the
+  fraction, reset clears the timeline. Time scale is positive; use pause
+  to stop. Inside an update, pause/reset stop further ticks. A tick error
+  propagates with the tick's stack trace. Keep actual previous/current
+  poses in game code and interpolate with `alpha()`. Keep a clock that
+  should survive hot reload in a module table.
+  Runtime `tuafixedstep` is bundled only when referenced.
+
 - `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
   `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,
   `group:script(function(wait) ... end)`, `update(dt)`, `count`, `clear`,

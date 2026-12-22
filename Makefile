@@ -635,6 +635,24 @@ shader-preview-playground: extension-deps extension-server ## Open a Shader Grap
 native-replay-tool-test: ## Check the opt-in native replay tool without a graphics host.
 	PYTHONPATH=scripts python3 -m unittest scripts/love_replay_test.py
 
+.PHONY: fixed-step-replays
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
+fixed-step-replays: luau-native
+fixed-step-replays: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
+endif
+fixed-step-replays: ## Replay the fixed-step example and the three 3D games in stock LÖVE (opens windows; set LOVE to its path).
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
+	@run_dir=$$(mktemp -d "$(CURDIR)/target/fixed-step-replays.XXXXXX"); \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/fixed-step \
+		--scenario examples/fixed-step/tests/replay.lua --frames 120 --fps 144 --output "$$run_dir/fixed-step" && \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-salvage-yard \
+		--scenario examples/scene3d-salvage-yard/tests/replay.lua --frames 520 --fps 60 --seed 71 --output "$$run_dir/salvage-yard" && \
+	TUA_RELAY_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-relay-room \
+		--scenario examples/scene3d-relay-room/tests/replay.lua --frames 2400 --fps 60 --seed 71 --output "$$run_dir/relay-room" && \
+	TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-windward-run \
+		--scenario examples/scene3d-windward-run/tests/replay.lua --frames 5700 --fps 60 --output "$$run_dir/windward-run" && \
+	echo "Fixed-step replays passed: $$run_dir"
+
 .PHONY: build-pause-input
 build-pause-input: ## Check formatting and compile the pause/input routing example.
 	cd examples/pause-input && $(TUA) fmt --check && $(TUA) build

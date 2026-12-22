@@ -1,0 +1,23 @@
+-- Feature: a fixed-rate simulation clock with buffered input and tick-driven timers.
+-- Gameplay timers advance inside the tick, so they follow simulated time.
+local simulation = FixedStep.new(120)
+local timers = Timer.new()
+local fired, jumped = false, false
+timers:after(simulation:stepSeconds(), function()
+  fired = true
+end)
+
+local function tick(dt: number)
+  timers:update(dt)
+  if simulation:pressed("jump") then
+    jumped = true
+  end
+end
+
+-- A press during a frame with zero ticks stays queued for the next tick.
+simulation:queuePress("jump")
+simulation:update(1 / 240, tick)
+simulation:update(1 / 240, tick)
+assert(simulation:tickCount() == 1 and fired and jumped)
+
+return { simulation = simulation, tick = tick }

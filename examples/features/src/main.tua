@@ -106,6 +106,7 @@ local StateMachine = require("state_machine")
 local ScreenExample = require("screens")
 local CleanupScope = require("cleanup_scope")
 local TimerExample = require("timers")
+local FixedStepExample = require("fixed_step")
 local ResourceExample = require("resources")
 local Store = require("store")
 local Input = require("input")
@@ -133,6 +134,7 @@ return {
   screens = ScreenExample,
   cleanupScope = CleanupScope,
   timers = TimerExample,
+  fixedStep = FixedStepExample,
   resources = ResourceExample,
   boundedQueue = BoundedQueue,
   readonly = Readonly,

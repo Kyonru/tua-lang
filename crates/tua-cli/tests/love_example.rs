@@ -79,6 +79,41 @@ fn timer_example_packages_and_optionally_runs_with_love() {
 }
 
 #[test]
+fn fixed_step_example_packages_and_optionally_runs_with_love() {
+    let project = TempDir::new("fixed-step-example");
+    let example = example_root("fixed-step");
+    fs::create_dir_all(project.path().join("src")).unwrap();
+    for file in ["tua.toml", "src/main.tua", "src/conf.tua"] {
+        fs::copy(example.join(file), project.path().join(file)).unwrap();
+    }
+    let result = tua()
+        .args(["package", "--target", "love", "--name", "fixed-step"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let package = project.path().join("dist/fixed-step.love");
+    assert!(package.is_file());
+    assert!(project.path().join("build/tuafixedstep.lua").is_file());
+
+    if let Some(love) = love_executable() {
+        let mut command = Command::new(love);
+        command.arg(package);
+        #[cfg(target_os = "macos")]
+        command.args(["-ApplePersistenceIgnoreState", "YES"]);
+        let child = command
+            .env("TUA_FIXED_STEP_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(10));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Fixed-step native smoke passed"));
+    }
+}
+
+#[test]
 fn resource_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("resource-example");
     let example = example_root("resources");

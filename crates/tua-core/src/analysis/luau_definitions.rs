@@ -1098,6 +1098,8 @@ const SCREENS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuascreens.contract.d.luau");
 
 const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer.contract.d.luau");
+const FIXED_STEP_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuafixedstep.contract.d.luau");
 
 const ASSETS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaassets.contract.d.luau");
@@ -1458,6 +1460,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::TIMER.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::FIXED_STEP.runtime,
+        &[crate::builtin_module::FIXED_STEP.name],
+        true,
+    ));
     if crate::ProjectTarget::parse(&config.target)
         .love_version
         .is_some()
@@ -1514,6 +1521,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Scope" => Some(crate::builtin_module::SCOPE.runtime),
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
+        "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
         "Assets"
             if crate::ProjectTarget::parse(&config.target)
                 .love_version
@@ -1546,6 +1554,8 @@ fn append_qualified_game_definitions(
     source.push_str(SCREENS_DEFINITION);
     source.push('\n');
     source.push_str(TIMER_DEFINITION);
+    source.push('\n');
+    source.push_str(FIXED_STEP_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');

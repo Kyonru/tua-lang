@@ -167,6 +167,14 @@ pub(crate) const TIMER: BuiltinModule = BuiltinModule {
     documentation: "Create a timer group with `Timer.new()`. Schedule `after`, `every`, or `during` callbacks and advance the group with `timer:update(dt)`. Cancel individual handles or clear the group.",
 };
 
+pub(crate) const FIXED_STEP: BuiltinModule = BuiltinModule {
+    name: "FixedStep",
+    runtime: "tuafixedstep",
+    source: include_str!("../../../vendor/runtime/tuafixedstep.lua"),
+    summary: "bounded fixed-rate simulation and tick input",
+    documentation: "Create a clock with `FixedStep.new(rate, options?)`. Call `simulation:update(dt, tick)`, queue input edges, and use `simulation:alpha()` between ticks. Pause, resume or reset an independent clock.",
+};
+
 pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
     name: "Assets",
     runtime: "tuaassets",
@@ -192,6 +200,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     SCOPE,
     SCREENS,
     TIMER,
+    FIXED_STEP,
     ASSETS,
     SHOVE,
     PGM,

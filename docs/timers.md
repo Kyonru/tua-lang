@@ -34,7 +34,9 @@ end
 ```
 
 All durations and update values are in seconds. `Timer.new()` creates an
-independent `TimerGroup`. The game chooses when to advance it.
+independent `TimerGroup`. The game chooses when to advance it. In a
+[fixed-step simulation](fixed-step.md), advance gameplay timers inside the
+tick and menu or presentation timers once per frame.
 
 ## Schedule waves and cooldowns
 

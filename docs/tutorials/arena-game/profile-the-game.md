@@ -143,7 +143,11 @@ outcomes are required even when a timing result looks favorable.
 
 ## 5. Keep an unfavorable result useful
 
-The candidate removes a full query and its callback allocation per simulation tick.
+The recorded comparison predates the final checkpoint’s migration to
+[FixedStep](../../fixed-step.md). That migration preserves the simulation
+outcomes and uses the same 120 Hz rate and 250 ms catch-up limit.
+
+The candidate removed a full query and its callback allocation per simulation tick.
 On the tested host, separate allocation probes consistently saved **4.69 KiB across
 120 simulation ticks**. Retained-heap deltas were nearly unchanged in those approaching-enemy
 probes (one 128-enemy baseline differed by 0.5 KiB). An attacking workload can grow the reused ID array to its bounded peak.

@@ -49,7 +49,9 @@ keep the player alive; assertions reject idle updates. Timers cover simulation u
 only, excluding reset/draw/sleep. Separate 60-update GC-stopped probes report allocated
 KiB and post-collection retained delta. These are not rendered FPS or platform limits.
 
-Recorded trials showed a small consistent allocation reduction but no reliable CPU
+The recorded trials preceded the migration of the final checkpoint to `FixedStep`.
+Repeat the measurement runner for results on the current code. The recorded
+trials showed a small consistent allocation reduction but no reliable CPU
 or p95 improvement across batches. Behavior-tree evaluation remained the dominant
 sampled cost. See the chapter and qualification report for the full results.
 

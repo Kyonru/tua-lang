@@ -53,8 +53,8 @@ test.
   pattern to start with. The [result](#f0-prototype-result) chose a helper:
   [`Scope`](../scope.md) shipped, each `Screens` visit owns one, and F3 confirmed shared asset
   ownership.
-- [ ] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`, the
-  only example that also blends poses between ticks.
+- [x] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`.
+  The native before/after route replays matched, including delivery and restart.
 
 ## Rules for every milestone
 
@@ -113,7 +113,7 @@ Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
 | Timers | [HUMP timers](../lua-interop/migration.md#keep-existing-timers-and-engine-services) | Games that use HUMP keep it. Tua already types that library. |
 | Resource preloading | [ShaderScan preloading](../shaders.md#preload-shaders-for-a-loading-screen) | Shaders keep loading through ShaderScan. A loading screen shows one progress value for both. |
 | Resource preloading | [Bounded queues](../bounded-queues.md) | Try a bounded queue first: set its capacity to the number of assets, and drain one at a time until the frame's time is spent. |
-| Fixed step | [Input](../input.md) and [input replay](../debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. F4 decides which tick receives a press. |
+| Fixed step | [Input](../input.md) and [input replay](../debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. FixedStep buffers an edge until the next tick. |
 
 ## F0 · Cleanup scopes {#f0-cleanup-scopes}
 
@@ -516,51 +516,65 @@ shows sampled loaded resources and their owners.
 
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
 
+**Implemented.** The [fixed-step simulation guide](../fixed-step.md)
+documents the optional runtime. The runnable `examples/fixed-step` has
+two drawing lanes so the latest tick and interpolated pose can be compared.
+
 **Reference:** [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/)
-
-Four example projects already write this loop by hand, all at 120 ticks per
-second. They differ in the details that are easy to get wrong:
-
-| Example | Longest frame it simulates | A press between ticks | Smooth drawing |
-| --- | --- | --- | --- |
-| Arena tutorial | 0.25 s | Uses held input | No |
-| Relay room | 0.1 s | Kept for the next tick | No |
-| Windward run | 0.1 s | Kept for the next tick | No |
-| Salvage yard | 0.1 s | Reads held keys on each tick | Blends the last two poses |
-
-A helper can settle these choices once:
 
 ```luau
 local simulation = FixedStep.new(120)
 
 function love.update(dt: number)
   controls:update()
+  if controls:pressed("jump") then
+    simulation:queuePress("jump")
+  end
   simulation:update(dt, stepGame)
 end
 ```
 
-Provide the tick rate, a tick count, the simulated time, a limit on catch-up work,
-the fraction between two ticks for drawing, reset and pause. Decide on slow motion
-together with F2. Report time that was skipped, so a slow game is easy to
-diagnose. The game still stores its own previous poses. Normal variable-step
-games keep working unchanged.
+The helper owns an independent clock, a bounded catch-up budget, tick count
+and simulated time, skipped-time reporting, input edges, pause, reset and
+positive time scaling. It forwards frame input to a reusable tick callback.
+The game owns previous/current poses, and draws between them with
+`simulation:alpha()`.
 
-Keep a press until the next tick runs, because some frames run no tick at all.
-Deliver it to one tick only, even when a frame runs several.
+Gameplay timers, physics and other simulation systems run inside the tick.
+Menus, visual effects and camera smoothing can continue at frame rate.
 
-Physics, gameplay timers, ECS systems and behavior trees that affect the result
-run inside a tick. Cameras, menus and visual effects run once per frame, outside
-it.
+### Qualification
 
-A fixed step makes a simulation easier to repeat, but does not guarantee it.
-Input, random numbers and game state matter too.
+| Check | Result |
+| --- | --- |
+| 30, 60, 120 and 144 FPS | 1,200 tick-indexed results matched at each rate, within 1e-9 |
+| Irregular deltas and stalls | Same tick results, bounded dispatch, skipped-time accounting |
+| Zero-tick input, multiple-tick frames, pause and reset | Runtime regression checks |
+| Invalid configuration | Unknown option names, a zero frame limit and a non-integer rate such as `1 / (1 / 99)` raise errors |
+| Tick errors | A string error keeps the stack trace of the code that raised it; forwarded values are not retained |
+| Smooth interpolation | Constant-velocity interpolation matched the expected one-tick-delayed pose; native 144 FPS replay verified actual drawn coordinates, buffered jump, pause and reset |
+| Salvage Yard | Native baseline and migrated 520-frame route matched the waypoint and delivery results |
+| Relay Room | Both 2,400-frame native replays passed orbit, alarm, stealth and dungeon transition |
+| Windward Run | Both 5,700-frame native replays passed level, jetpack, skill and endless route |
+| Arena tutorial, final checkpoint | 3,600 mixed updates matched the previous combat implementation field by field |
+| Packaged example | The portable `.love` ran its headless benchmark successfully |
 
-**Acceptance:** replay the same input at 30, 60, 120 and 144 frames per second and
-with uneven frames and stalls. At 144, some frames run no tick at 120 ticks per
-second. Compare the results tick by tick within a stated tolerance. Check presses
-on frames with no tick and with several, and after a pause. Check that drawing
-between ticks looks smooth, and that a scene change leaves no leftover time. Move
-the four examples to the helper only if each one gets simpler and plays the same.
+CI replays `examples/fixed-step` at 144 FPS in LÖVE on Linux.
+`make fixed-step-replays` runs that replay and the Salvage Yard, Relay Room
+and Windward Run routes above; it opens LÖVE windows, so it is a local check.
+
+The four game loops now use the helper. Earlier Arena checkpoints retain
+their incremental teaching of the hand-written accumulator; the final
+checkpoint replaces it. The 3D games keep the 100 ms clamp and 12-tick
+limit, and the final Arena checkpoint keeps the 250 ms clamp and 30-tick
+limit. Each passes an integer rate constant and derives its step from it.
+
+A native macOS LÖVE 11.5 dispatch benchmark measured 9.85 ms for 200,000
+manual-accumulator updates and 101.44 ms for the helper (medians of three
+runs; about 0.51 µs per update with two empty ticks). A separate GC-stopped 60,000-update probe
+reported zero measured heap growth for both, and the collected heap
+delta was zero. The helper adds bounded input handling, validation and
+clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
 
 ## F7 · Integration and release {#f7-integration-and-release-qualification}
 

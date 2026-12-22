@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add optional `FixedStep` simulation clocks with bounded catch-up, buffered
+  input edges, interpolation, pause, reset, time scaling and skipped-time
+  reporting. Reject unknown options, and keep the stack trace of an error
+  raised in a tick. Include replay tests and a native example.
+
 - Add optional typed LÖVE resource directories with lazy loading, scope-owned
   caching, incremental preload and transactional replacement. Include asset
   navigation, rename edits for member reads, diagnostics that name the fix,
