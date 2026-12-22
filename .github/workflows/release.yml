@@ -92,6 +92,8 @@ jobs:
       - name: Install extension packaging dependencies
         run: npm ci --prefix editors/vscode
       - uses: ./.github/actions/prepare-luau
+      - name: Fetch locked dependencies for the offline SBOM
+        run: cargo fetch --locked
       - name: Build release server
         run: cargo build --release --locked --package tua-cli --target ${{ matrix.target }}
       - name: Smoke release server
