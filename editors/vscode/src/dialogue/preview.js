@@ -501,7 +501,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     proposalSerial += 1;
     if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft }, undefined, "flow", [], version, { issues });
   };
-  const render = async () => {
+  const render = async (retries = 3) => {
     const client = getClient();
     if (!panel || !document) return;
     const current = ++sequence;
@@ -585,6 +585,15 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       }
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
+      // Project indexing and overlay synchronization can invalidate an
+      // otherwise current request. Retry after the normal refresh interval
+      // while preserving the sequence guard for edits and document switches.
+      if (retries > 0 && (error?.code === -32801 || error?.code === -32800)) {
+        await new Promise(resolve => setTimeout(resolve, 180));
+        if (current !== sequence || client !== getClient()) return;
+        if (panel?.visible === false) return refresh.schedule();
+        return render(retries - 1);
+      }
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);
     }
   };
