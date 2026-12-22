@@ -1,45 +1,45 @@
 {
   "schemaVersion": 1,
   "completed": true,
-  "capturedAt": "2026-12-22T17:20:21.336Z",
-  "extensionVersion": "1.0.0-alpha",
-  "compilerVersion": "tua 1.0.0-alpha",
-  "bundleSha256": "9ddc8be72dcaf06f18676814ee47f78b9d74379b923dfbed93871fccf797144a",
+  "capturedAt": "2026-12-22T17:54:36.931Z",
+  "extensionVersion": "1.0.0",
+  "compilerVersion": "tua 1.0.0",
+  "bundleSha256": "b247ed077bd19da03fba674642b0db2b7db23d361ad60127e86dae2912b45772",
   "images": [
     {
       "file": "workspace.png",
       "width": 1440,
       "height": 960,
-      "bytes": 217393,
-      "sha256": "4f88c28226b0d6ec4876417f4465c66966f881e23d63fce4ec527244234932b7"
+      "bytes": 218064,
+      "sha256": "397b14e69be1795f97317db97a1b0f4b0389cece4974830f4612047b52c5ca5f"
     },
     {
       "file": "state-machine.png",
       "width": 1440,
       "height": 960,
-      "bytes": 59240,
-      "sha256": "da4b6144b038f5d92b43ccec85ff6e342109a95c5db11f505842479d4877e88e"
+      "bytes": 57094,
+      "sha256": "5cca5bda6ee6b7f7123461530e23c8ec33761c5a140957cca8fa073f7e053487"
     },
     {
       "file": "sprite-animation.png",
       "width": 1440,
       "height": 960,
-      "bytes": 119416,
-      "sha256": "e549bf93ef38653a42f8bf0bb7d55b2da1d8fab8c4a0ce46021545d7a51a30f5"
+      "bytes": 118010,
+      "sha256": "e3db453637979e31554b1ebc4cd4280bda14bee205011cfc42d6965e87b183a4"
     },
     {
       "file": "module-graph.png",
       "width": 1440,
       "height": 960,
-      "bytes": 116477,
-      "sha256": "78706ab7d15a33aac58a6d27c2204d33003b26cf3ebfd74a7c3a6804e884b559"
+      "bytes": 103616,
+      "sha256": "4f40409225b5ee990eba05fb9a49213c9648619b1b91f2c3e11c808721b6ecab"
     },
     {
       "file": "runtime-inspector.png",
       "width": 1440,
       "height": 960,
-      "bytes": 202317,
-      "sha256": "c8e817ebc6cf39bbdd813e0324c2f783a73426d88b7f6b4c46f8f8ab3038dd8a"
+      "bytes": 203058,
+      "sha256": "5ee596c44900c3ea5c31094eeeb38c188396ae5c1e598ff33f1a89f51b298a6d"
     }
   ]
 }
