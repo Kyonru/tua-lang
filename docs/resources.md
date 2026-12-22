@@ -7,7 +7,8 @@ icon: lucide/folder-open
 Use `Assets` to load images, fonts, sounds, shaders and videos on demand from
 your LÖVE project's asset directories. The compiler derives the directory tree
 from the project, so completion and type checking work without a generated
-asset list. Go to Definition on a file member opens the underlying asset.
+asset list. Completion inside `Assets.new("")` lists the directories with
+assets. Go to Definition on a file member opens the underlying asset.
 Renaming a file within its folder in the editor updates the member reads whose
 names change; after a move to another folder, the type checker reports the
 reads to fix.

@@ -5,6 +5,7 @@
 
 #include "ecs_magic.hpp"
 #include <Luau/AstQuery.h>
+#include <Luau/AutocompleteTypes.h>
 #include <Luau/Frontend.h>
 #include <nlohmann/json.hpp>
 
@@ -84,8 +85,15 @@ inline void attach(TypeId type, const char* kind, bool soundMode = false)
     attachMagicFunction(type, std::make_shared<Loader>(kind, soundMode));
 }
 
+// Marks the generated `Assets.new` so string completion in its first argument
+// can list the accepted directories.
+inline constexpr const char* directoryTag = "tua/assets/directory";
+
 inline void registerHooks(GlobalTypes& globals)
 {
+    if (auto assets = tua_ecs_spike::lookupHostBinding(globals, "Assets"))
+        if (auto constructor = member(*assets, "new"); constructor && get<FunctionType>(*constructor))
+            attachTag(*constructor, directoryTag);
     // Real generated stock constructors and implicit wrapper signatures are
     // the only admission points. A shadowed/user-authored newImage or
     // image has no marker, even if its spelling/return type is identical.
@@ -307,11 +315,10 @@ inline std::optional<std::string> unknownMemberMessage(const UnknownProperty& er
     return message + " Only image, font, sound, shader and video files become members.";
 }
 
-// The directories `Assets.new` accepts, when a mismatch's wanted type is
-// exactly the generated `TuaAssetTrees` keys. Anything else is not ours.
-inline std::optional<std::vector<std::string>> assetDirectories(Frontend& frontend, TypeId wanted)
+// The directories in the generated `TuaAssetTrees` type, sorted.
+inline std::optional<std::vector<std::string>> treeDirectories(const GlobalTypes& globals)
 {
-    const auto trees = frontend.globals.globalScope->lookupType("TuaAssetTrees");
+    const auto trees = globals.globalScope->lookupType("TuaAssetTrees");
     const auto* table = trees ? get<TableType>(follow(trees->type)) : nullptr;
     if (!table)
         return std::nullopt;
@@ -321,6 +328,35 @@ inline std::optional<std::vector<std::string>> assetDirectories(Frontend& fronte
         (void)property;
         directories.push_back(name);
     }
+    std::sort(directories.begin(), directories.end());
+    return directories;
+}
+
+// String completion for the tagged `Assets.new` argument.
+inline std::optional<AutocompleteEntryMap> directoryCompletions(const GlobalTypes& globals, const std::string& tag)
+{
+    if (tag != directoryTag)
+        return std::nullopt;
+    const auto directories = treeDirectories(globals);
+    if (!directories)
+        return std::nullopt;
+    AutocompleteEntryMap entries;
+    for (const auto& directory : *directories)
+    {
+        AutocompleteEntry entry{AutocompleteEntryKind::String};
+        entry.typeCorrect = TypeCorrectKind::Correct;
+        entries.emplace(directory, std::move(entry));
+    }
+    return entries;
+}
+
+// The directories `Assets.new` accepts, when a mismatch's wanted type is
+// exactly the generated `TuaAssetTrees` keys. Anything else is not ours.
+inline std::optional<std::vector<std::string>> assetDirectories(Frontend& frontend, TypeId wanted)
+{
+    auto directories = treeDirectories(frontend.globals);
+    if (!directories)
+        return std::nullopt;
     std::vector<std::string> offered;
     auto add = [&](TypeId option) {
         const auto* singleton = get<SingletonType>(follow(option));
@@ -338,9 +374,8 @@ inline std::optional<std::vector<std::string>> assetDirectories(Frontend& fronte
     }
     else if (!add(wanted))
         return std::nullopt;
-    std::sort(directories.begin(), directories.end());
     std::sort(offered.begin(), offered.end());
-    if (offered != directories)
+    if (offered != *directories)
         return std::nullopt;
     return directories;
 }

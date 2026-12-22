@@ -281,18 +281,22 @@ pub(super) fn validate_completion_metadata(
                 .snippet
                 .as_deref()
                 .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
+            // A filter is the authored text it replaces, which keeps
+            // recovery candidates visible, or the text it inserts, so a
+            // replacement that starts at a quote filters on the quoted value.
             || item.filter_text.as_deref().is_some_and(|filter| {
                 !valid_text(filter)
                     || !valid_filter_kind(filter)
                     || item.replacement.is_none_or(|span| {
                         span.start.0 != span.end.0
-                            || source
+                            || (source
                                 .split('\n')
                                 .nth(span.start.0 as usize)
                                 .and_then(|line| {
                                     line.get(span.start.1 as usize..span.end.1 as usize)
                                 })
                                 != Some(filter)
+                                && item.insert_text.as_deref() != Some(filter))
                     })
             })
             || item

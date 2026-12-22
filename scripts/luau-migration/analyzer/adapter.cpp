@@ -3869,10 +3869,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             if (query.value("complete", false))
             {
                 // Tagged arguments invoke the platform callback before Luau
-                // offers its ordinary expected-type string candidates.
+                // offers its ordinary expected-type string candidates. The
+                // generated `Assets.new` lists its directories this way.
                 auto items = autocomplete(frontend, entry, position,
-                    [](std::string, std::optional<const ExternType*>, std::optional<std::string>)
-                        -> std::optional<AutocompleteEntryMap> { return std::nullopt; });
+                    [&frontend](std::string tag, std::optional<const ExternType*>, std::optional<std::string>)
+                        -> std::optional<AutocompleteEntryMap> { return tua_assets::directoryCompletions(frontend.globals, tag); });
                 std::optional<TypeArena> completionTypes;
                 if (productionRequest(request))
                 {

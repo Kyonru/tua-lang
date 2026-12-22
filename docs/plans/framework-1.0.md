@@ -462,6 +462,7 @@ asset index; the runtime uses LÖVE's directory and resource APIs.
 | --- | --- |
 | Checked directory members, missing files, ambiguous names, font sizes, custom loaders | Compiler and runtime tests |
 | More than eight asset directories, and messages that name the fix (`TL5013`) | Compiler test with twelve directories |
+| Completion of members and `Assets.new` directories | Language server test with twelve directories |
 | Go to Definition | Language server test for nested and bracket access |
 | Rename a file within its folder | Language server test for field, bracket and neighbouring keys |
 | Shared assets, independent sound and shader instances, release in either order | Runtime tests and native LÖVE scene transition |

@@ -1050,11 +1050,12 @@ return player, duplicate
 }
 
 #[test]
-fn typed_resource_completion_offers_members_past_eight_directories() {
+fn typed_resource_completion_offers_members_and_directories() {
     let project = TempProject::new("typed-resource-completion");
     let main = r#"local assets = Assets.new("assets")
 local tiles = assets.area3.
-return tiles
+local other = Assets.new("")
+return tiles, other
 "#;
     project.write(
         "tua.toml",
@@ -1070,8 +1071,41 @@ return tiles
     server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
     server.send(did_open(&uri, main));
     server.send(completion_request(2, &uri, main, "assets.area3."));
+    server.send(completion_request(3, &uri, main, "Assets.new(\""));
     let members = completion_labels(server.output(), 2);
     assert!(members.contains(&"tile"), "{members:?}");
+    let directories = completion_labels(server.output(), 3);
+    for directory in [".", "assets", "assets/area0", "assets/area11"] {
+        assert!(directories.contains(&directory), "{directories:?}");
+    }
+    assert_eq!(directories.len(), 14, "{directories:?}");
+    let typed = "local partial = Assets.new(\"assets/ar\")\nreturn partial\n";
+    server.send(did_change(&uri, typed, 2));
+    server.send(completion_request(4, &uri, typed, "Assets.new(\"assets/ar"));
+    let result = &response_with_id(server.output(), 4)["result"];
+    let items = result
+        .as_array()
+        .or_else(|| result["items"].as_array())
+        .unwrap();
+    let item = items
+        .iter()
+        .find(|item| item["label"] == "assets/area11")
+        .unwrap_or_else(|| panic!("{items:?}"));
+    // The edit replaces the whole literal, so editors filter what was typed
+    // from its opening quote against the quoted value.
+    assert_eq!(
+        range_text(typed, &item["textEdit"]["range"]),
+        "\"assets/ar\""
+    );
+    assert_eq!(item["textEdit"]["newText"], "\"assets/area11\"");
+    assert_eq!(item["filterText"], "\"assets/area11\"");
+
+    // A member written as a bracket string is a property, not a value.
+    let bracket = "local assets = Assets.new(\"assets\")\nreturn assets[\"ar\"]\n";
+    server.send(did_change(&uri, bracket, 3));
+    server.send(completion_request(5, &uri, bracket, "assets[\"ar"));
+    let members = completion_labels(server.output(), 5);
+    assert!(members.contains(&"area11"), "{members:?}");
 }
 
 #[test]
