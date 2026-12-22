@@ -1,0 +1,39 @@
+local clocks = require("clocks")
+local flow = require("flow")
+local session = require("session")
+
+-- A briefing written top to bottom. `wait` pauses the script; leaving the
+-- screen, by the script or by a key, cancels it through the visit's cleanup.
+local briefing: Screen<> = {
+  enter = function(visit: ScreenVisit)
+    session.caption = ""
+    local script = clocks.presentation:script(function(wait)
+      session.caption = "Five waves are coming."
+      wait(1.2)
+      session.caption = "Space fires. The cannon needs a moment to cool."
+      wait(1.8)
+      flow.play()
+    end)
+    visit:defer(function()
+      script:cancel()
+    end)
+  end,
+  update = function(dt: number)
+    clocks.presentation:update(dt)
+  end,
+  draw = function()
+    love.graphics.clear(0.08, 0.12, 0.16)
+    love.graphics.setColor(0.92, 0.95, 0.9)
+    love.graphics.print("Briefing", 32, 28, 0, 2, 2)
+    love.graphics.print(session.caption, 32, 120)
+    love.graphics.setColor(0.6, 0.66, 0.7)
+    love.graphics.print("Space: skip", 32, 263)
+  end,
+  keypressed = function(key: string, _scancode: string, repeated: boolean)
+    if key == "space" and not repeated then
+      flow.play()
+    end
+  end,
+}
+
+return briefing

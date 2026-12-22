@@ -394,18 +394,74 @@ local game: Screen<> = {
 ```
 
 This example unregisters the watcher on each exit. For a shared texture, sound,
-or game world, register cleanup with whichever owner acquired it. Use pause and
-resume callbacks to pause and resume audio or time sources when desired.
+or game world, register cleanup with whichever owner acquired it.
+
+The stack does not pause sounds or timers. Use the `pause` and `resume` hooks
+for that. For sounds, play a screen's cues on its own
+[audio bus](audio/playback.md) and pause the bus while the screen is covered:
+
+```luau
+local audio = audioSystem({
+  buses = {
+    level = { volume = 1 },
+  },
+  cues = {
+    hit = {
+      source = sound("assets/hit.wav"),
+      bus = "level",
+    },
+  },
+})
+
+local level: Screen<> = {
+  pause = function(_visit: ScreenVisit)
+    audio:pauseBus("level")
+  end,
+  resume = function(_visit: ScreenVisit)
+    audio:resumeBus("level")
+  end,
+}
+```
 
 `visit:isClosed()` reports whether cleanup has started. Register cleanup while
 the visit is open. A closed visit rejects new registrations. All registered
 cleanup functions are attempted even when a callback raises an error. Closing
 the stack twice is safe, and a closed stack rejects subsequent transitions.
 
+### Leave before the next screen enters
+
+By default, `switch` and `reset` enter the next screen before the current one
+leaves, so a failed entry keeps the current screen running. Set
+`leaveFirst = true` on a screen that must release something before the next
+screen starts, such as a large level, or a timer group or audio bus that the
+next screen also uses:
+
+```luau
+local timers = Timer.new()
+
+local level: Screen<> = {
+  leaveFirst = true,
+  enter = function(visit: ScreenVisit)
+    visit:defer(function()
+      timers:clear()
+    end)
+    timers:every(2, function()
+      print("spawn")
+    end)
+  end,
+}
+```
+
+Every `switch` or `reset` away from `level` now runs its `leave` hook and
+cleanup first. If the next screen then fails to enter, there is no going back:
+the screen below resumes, or the stack becomes empty. For `reset`, one marked
+visit makes every open visit leave first. `push` and `pop` do not change.
+
 ### Hook order and failure recovery
 
 - A switch to a different screen initializes and enters the destination before
-  leaving the current screen. During preparation, `current()` still identifies
+  leaving the current screen, unless the current screen sets `leaveFirst`.
+  During preparation, `current()` still identifies
   the old top visit. If destination entry fails, its cleanup runs and the
   original visit stays active. After successful entry, an old-screen leave or
   cleanup error still completes the switch before the error is reported.
@@ -413,8 +469,8 @@ the stack twice is safe, and a closed stack rejects subsequent transitions.
   If initialization or entry fails, the previous screen resumes.
 - A reset enters the destination first, like a switch, then leaves the open
   visits from the top down. If entry fails, the stack stays as it was. When the
-  destination is already open, every visit leaves first, and a failed entry
-  leaves the stack empty.
+  destination is already open, or an open visit sets `leaveFirst`, every visit
+  leaves first, and a failed entry leaves the stack empty.
 - Popping a screen leaves and cleans it up, then resumes the previous screen.
 - Switching to the current screen is a restart. Leave and clean up its original
   visit before entering again. If entry fails, the stack resumes the screen

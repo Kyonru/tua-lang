@@ -1,0 +1,11 @@
+-- Game data shared by the screens. Values in a module table survive a hot
+-- reload, so you can edit a screen while its round keeps going.
+return {
+  caption = "",
+  wave = 0,
+  shots = 0,
+  ready = true,
+  cooldownProgress = 1,
+  pulse = 0,
+  pauseOpacity = { value = 0 },
+}

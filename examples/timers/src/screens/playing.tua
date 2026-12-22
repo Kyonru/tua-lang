@@ -1,0 +1,69 @@
+local clocks = require("clocks")
+local flow = require("flow")
+local session = require("session")
+
+local function fire()
+  if not session.ready then
+    return
+  end
+  session.shots += 1
+  session.ready = false
+  session.cooldownProgress = 0
+  clocks.gameplay:during(0.6, function(_dt, _elapsed, progress)
+    session.cooldownProgress = progress
+  end, function()
+    session.ready = true
+  end)
+end
+
+local playing: Screen<> = {
+  enter = function(visit: ScreenVisit)
+    session.wave = 0
+    session.shots = 0
+    session.ready = true
+    session.cooldownProgress = 1
+    -- Only this screen schedules on the gameplay group, so clearing the whole
+    -- group when the visit ends is safe.
+    visit:defer(function()
+      clocks.gameplay:clear()
+    end)
+    clocks.gameplay:every(1.5, function()
+      session.wave += 1
+    end, 5)
+  end,
+  update = function(dt: number)
+    clocks.gameplay:update(dt)
+  end,
+  draw = function()
+    love.graphics.clear(0.08, 0.12, 0.16)
+    love.graphics.setColor(0.92, 0.95, 0.9)
+    love.graphics.print("Timed waves", 32, 28, 0, 2, 2)
+    love.graphics.print("Space: fire   Escape: pause   R: restart", 32, 78)
+    love.graphics.print(`Wave {session.wave} / 5`, 32, 120)
+    for index = 1, session.wave do
+      love.graphics.setColor(0.51, 0.77, 0.63)
+      love.graphics.circle("fill", 60 + (index - 1) * 55, 166, 14)
+    end
+    love.graphics.setColor(0.92, 0.95, 0.9)
+    love.graphics.print(`Shots: {session.shots}`, 32, 205)
+    love.graphics.print(if session.ready then "Ready" else "Cooldown", 32, 235)
+    love.graphics.setColor(0.28, 0.36, 0.42)
+    love.graphics.rectangle("fill", 32, 263, 264, 8)
+    love.graphics.setColor(0.51, 0.77, 0.63)
+    love.graphics.rectangle("fill", 32, 263, 264 * session.cooldownProgress, 8)
+  end,
+  keypressed = function(key: string, _scancode: string, repeated: boolean)
+    if repeated then
+      return
+    end
+    if key == "space" then
+      fire()
+    elseif key == "escape" then
+      flow.pause()
+    elseif key == "r" then
+      flow.restart()
+    end
+  end,
+}
+
+return playing

@@ -37,6 +37,9 @@ cells are remembered. Gold and green mark discovered objectives. Red markers
 show guards only while their tiles are currently visible. Opening the gate
 reveals the vault beyond it.
 
+The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+with a 100 ms frame clamp and up to 12 ticks per update.
+
 ## How it works
 
 - [Astray](https://github.com/SiENcE/astray) supplies the maze, rooms, and

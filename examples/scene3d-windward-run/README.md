@@ -2,6 +2,9 @@
 
 Windward Run is a 3D platformer built with typed Tua and Kenney's Platformer Kit. In Standard, follow the floating islands to the gold star. The first level has five islands, and each star loads a level with one more. Challenge keeps generating islands as long as you keep landing.
 
+The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+with a 100 ms frame clamp and up to 12 ticks per update.
+
 ## Play
 
 From this directory, use a Tua build with Scene3D and LÖVE 11:

@@ -355,6 +355,15 @@ local function poll()
   end
   track_loaded_modules()
 
+  local assets = package.loaded.tuaassets
+  if assets and assets._refreshAll then
+    local ok, refreshed, message = pcall(assets._refreshAll)
+    if not ok or not refreshed then
+      report("asset reload: " .. tostring(ok and message or refreshed), true)
+      all_ok = false
+    end
+  end
+
   if all_ok then shader_sources = sources end
   if all_ok and (#reloaded > 0 or not failure_blocks) then
     failure = nil

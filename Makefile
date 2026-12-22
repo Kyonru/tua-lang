@@ -139,7 +139,7 @@ rust-audit: ## Audit locked Rust dependencies against the RustSec advisory datab
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check framework-check extension-check json-check extension-screenshots-check shader-docs-capture-check logging-docs-capture-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: dialogue-contract-drift-check
 dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
@@ -155,6 +155,13 @@ arena-tutorials-check: ## Qualify clean arena checkpoints without a window (LUA=
 	@mkdir -p target/arena-tutorials
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/arena-tutorials/run.XXXXXX"); \
 	python3 scripts/qualify-arena-tutorials.py --tua "$(DEBUG_TUA)" --lua "$(LUA)" --output "$$run_dir/report"
+
+.PHONY: framework-check
+framework-check: ## Qualify clean builds and portable packages for the framework examples.
+	$(CARGO) build --package tua-cli
+	@mkdir -p target/framework-check
+	@run_dir=$$(mktemp -d "$(CURDIR)/target/framework-check/run.XXXXXX"); \
+	python3 scripts/qualify-framework.py --tua "$(DEBUG_TUA)" --output "$$run_dir/report"
 
 .PHONY: feature-examples-check
 feature-examples-check: ## Check Features guide-to-example mappings and tour imports.
@@ -634,6 +641,24 @@ shader-preview-playground: extension-deps extension-server ## Open a Shader Grap
 .PHONY: native-replay-tool-test
 native-replay-tool-test: ## Check the opt-in native replay tool without a graphics host.
 	PYTHONPATH=scripts python3 -m unittest scripts/love_replay_test.py
+
+.PHONY: fixed-step-replays
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
+fixed-step-replays: luau-native
+fixed-step-replays: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
+endif
+fixed-step-replays: ## Replay the fixed-step example and the three 3D games in stock LÖVE (opens windows; set LOVE to its path).
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
+	@run_dir=$$(mktemp -d "$(CURDIR)/target/fixed-step-replays.XXXXXX"); \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/fixed-step \
+		--scenario examples/fixed-step/tests/replay.lua --frames 120 --fps 144 --output "$$run_dir/fixed-step" && \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-salvage-yard \
+		--scenario examples/scene3d-salvage-yard/tests/replay.lua --frames 520 --fps 60 --seed 71 --output "$$run_dir/salvage-yard" && \
+	TUA_RELAY_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-relay-room \
+		--scenario examples/scene3d-relay-room/tests/replay.lua --frames 2400 --fps 60 --seed 71 --output "$$run_dir/relay-room" && \
+	TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-windward-run \
+		--scenario examples/scene3d-windward-run/tests/replay.lua --frames 5700 --fps 60 --output "$$run_dir/windward-run" && \
+	echo "Fixed-step replays passed: $$run_dir"
 
 .PHONY: build-pause-input
 build-pause-input: ## Check formatting and compile the pause/input routing example.

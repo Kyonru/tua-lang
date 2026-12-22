@@ -26,8 +26,11 @@ runtime modules when used.
 | I want to… | Feature |
 | --- | --- |
 | Map player input | [Input](../input.md) |
+| Load and share typed game assets | [Typed resources](../resources.md) |
 | Organize menus, gameplay and pause overlays | [Screens](../screens.md) |
 | Clean up everything a level or screen started | [Cleanup scopes](../scope.md) |
+| Schedule gameplay actions, waves and cooldowns | [Timers](../timers.md) |
+| Advance physics at a consistent rate | [Fixed-step simulation](../fixed-step.md) |
 | Send typed events between systems | [Signals](../signals.md) |
 | Share observable state | [State Stores](../stores.md) |
 | Persist typed game data | [Typed Save Contracts](../save-contracts.md) |

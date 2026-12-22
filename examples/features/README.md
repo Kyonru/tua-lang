@@ -26,6 +26,17 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/fixed_step.tua` runs gameplay timers inside a fixed-rate tick and keeps a press
+  from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
+  `examples/fixed-step`.
+
+- `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
+  See the [Resources guide](../../docs/resources.md) and playable `examples/resources`.
+
+- `src/timers.tua` shows recurring callbacks, cancelable handles, duration
+  progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/timers.md)
+  and `examples/timers` for the playable LÖVE example.
+
 - `src/screens.tua` demonstrates an independent scene stack, typed destination
   arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
   for the playable native LÖVE example.
@@ -165,8 +176,9 @@ guides cannot silently omit an example.
   cancellation, then draws with shaders from the same `scanner.s` collection.
 - `src/game_math.tua` covers the opt-in `math` and `love.math` game helpers:
   `tau`, `clamp`, `lerp`, `inverseLerp`, `remap`, `sign`, `round`,
-  `smoothstep`, `rgb`, and `rgba`, including byte-to-LOVE color tables and
-  per-file emission only for referenced helpers.
+  `smoothstep`, `damp`, `rgb`, `rgba`, `hsvToRgb`, and `rgbToHsv`, including
+  byte-to-LOVE color tables, frame-rate-independent damping, HSV conversion
+  and per-file emission only for referenced helpers.
 - `src/vectors.tua` covers the built-in LOVE-friendly `Vec2` type, the
   `vec2(x, y)` constructor, `x`/`y` field completion and hover, conservative
   BrineVector properties/operators, and bundled BrineVector Lua emission.

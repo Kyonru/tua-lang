@@ -619,3 +619,55 @@ test("dialogue translation inspection reads bounded runtime provenance without r
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stdout, /dialogue localization inspection passed/);
 });
+
+test("resource managers expose loaded owners without acquiring or retaining assets", t => {
+  const { spawnSync } = require("node:child_process");
+  const lua = ["lua", "luajit"].find(command => spawnSync(command, ["-v"]).status === 0);
+  if (!lua) return t.skip("Lua interpreter unavailable");
+  const script = `local assets, runtime = arg[1], arg[2]
+package.path = runtime .. '/?.lua;' .. package.path
+local original = loadfile
+loadfile = function(file)
+  if file:match('transport.lua$') then return function() return function() return function() end end end end
+  return original(file)
+end
+local inspect = assert(loadfile(assets .. '/shim.lua'))(assets, 1, 'test', { categories = { resources = true } })
+local loads, releases = 0, 0
+love = {
+  filesystem = {
+    getDirectoryItems = function() return { 'player.png' } end,
+    getInfo = function(path, filter)
+      if path == 'assets' then return { type = 'directory' } end
+      if not filter then return { type = 'file' } end
+    end,
+  },
+  graphics = { newImage = function()
+    loads = loads + 1
+    return { release = function() releases = releases + 1 end }
+  end },
+}
+local root = require('tuaassets').open('assets')
+local scope = require('tuascope').new()
+local view = root:scope(scope, 'Level')
+local image = view.player
+assert(loads == 1)
+io.write(inspect.snapshot(), '\\n')
+assert(loads == 1 and releases == 0)
+scope:close()
+assert(releases == 1)
+root:close()
+io.write(inspect.snapshot(), '\\n')
+root, view, scope, image = nil, nil, nil, nil
+collectgarbage('collect')
+io.write(inspect.snapshot())
+`;
+  const result = spawnSync(lua, ["-", path.resolve(__dirname, "../../assets/inspector"), path.resolve(__dirname, "../../../../vendor/runtime")], { input: script, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const [held, closed, collected] = result.stdout.trim().split("\n").map(JSON.parse);
+  const data = held.objects[0].data;
+  assert.equal(data.resources["1"].path, "assets/player.png");
+  assert.equal(data.resources["1"].owners, 1);
+  assert.equal(data.resources["1"].ownerNames["1"], "Level");
+  assert.equal(closed.objects[0].data.closed, true);
+  assert.equal(collected.objects.length, 0);
+});

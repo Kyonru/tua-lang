@@ -1010,6 +1010,105 @@ print(add(2))
 }
 
 #[test]
+fn typed_resource_members_resolve_to_source_assets() {
+    let project = TempProject::new("typed-resource-navigation");
+    let main = r#"local assets = Assets.new("assets")
+local owner = Scope.new()
+local view = assets:scope(owner)
+local player: Image = view.sprites.player
+local duplicate: Image = view["same.png"]
+return player, duplicate
+"#;
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", main);
+    project.write("src/assets/sprites/player.png", "");
+    project.write("src/assets/same.png", "");
+    project.write("src/assets/same.jpg", "");
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(definition_request(
+        2,
+        &uri,
+        main,
+        "view.sprites.player",
+        "view.sprites.".len(),
+    ));
+    server.send(definition_request(3, &uri, main, "same.png", 1));
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"]["uri"],
+        project.uri_for("src/assets/sprites/player.png"),
+    );
+    assert_eq!(
+        response_with_id(server.output(), 3)["result"]["uri"],
+        project.uri_for("src/assets/same.png"),
+    );
+}
+
+#[test]
+fn typed_resource_completion_offers_members_and_directories() {
+    let project = TempProject::new("typed-resource-completion");
+    let main = r#"local assets = Assets.new("assets")
+local tiles = assets.area3.
+local other = Assets.new("")
+return tiles, other
+"#;
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", main);
+    // More directories than one constructor overload each would allow.
+    for index in 0..12 {
+        project.write(&format!("src/assets/area{index}/tile.png"), "");
+    }
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "assets.area3."));
+    server.send(completion_request(3, &uri, main, "Assets.new(\""));
+    let members = completion_labels(server.output(), 2);
+    assert!(members.contains(&"tile"), "{members:?}");
+    let directories = completion_labels(server.output(), 3);
+    for directory in [".", "assets", "assets/area0", "assets/area11"] {
+        assert!(directories.contains(&directory), "{directories:?}");
+    }
+    assert_eq!(directories.len(), 14, "{directories:?}");
+    let typed = "local partial = Assets.new(\"assets/ar\")\nreturn partial\n";
+    server.send(did_change(&uri, typed, 2));
+    server.send(completion_request(4, &uri, typed, "Assets.new(\"assets/ar"));
+    let result = &response_with_id(server.output(), 4)["result"];
+    let items = result
+        .as_array()
+        .or_else(|| result["items"].as_array())
+        .unwrap();
+    let item = items
+        .iter()
+        .find(|item| item["label"] == "assets/area11")
+        .unwrap_or_else(|| panic!("{items:?}"));
+    // The edit replaces the whole literal, so editors filter what was typed
+    // from its opening quote against the quoted value.
+    assert_eq!(
+        range_text(typed, &item["textEdit"]["range"]),
+        "\"assets/ar\""
+    );
+    assert_eq!(item["textEdit"]["newText"], "\"assets/area11\"");
+    assert_eq!(item["filterText"], "\"assets/area11\"");
+
+    // A member written as a bracket string is a property, not a value.
+    let bracket = "local assets = Assets.new(\"assets\")\nreturn assets[\"ar\"]\n";
+    server.send(did_change(&uri, bracket, 3));
+    server.send(completion_request(5, &uri, bracket, "assets[\"ar"));
+    let members = completion_labels(server.output(), 5);
+    assert!(members.contains(&"area11"), "{members:?}");
+}
+
+#[test]
 fn definition_and_references_resolve_asset_paths() {
     let project = TempProject::new("asset-navigation");
     let main = r#"local player = image "assets/player.png"
@@ -2528,6 +2627,106 @@ fn will_rename_files_updates_same_folder_require() {
     assert_eq!(edits.len(), 1);
     assert_eq!(range_text(main, &edits[0]["range"]), "player");
     assert_eq!(edits[0]["newText"], "actor");
+}
+
+// Renames a typed resource file and returns the edits for `src/main.tua`.
+fn typed_resource_rename_edits(
+    name: &str,
+    main: &str,
+    files: &[&str],
+    from: &str,
+    to: &str,
+) -> Vec<Value> {
+    let temp = TempProject::new(name);
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    temp.write("src/main.tua", main);
+    for file in files {
+        temp.write(&format!("src/{file}"), "");
+    }
+    let main_uri = temp.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
+        will_rename_files_request(
+            2,
+            [(
+                temp.uri_for(&format!("src/{from}")),
+                temp.uri_for(&format!("src/{to}")),
+            )],
+        ),
+    ]);
+    assert!(
+        response_with_id(&output, 2)["error"].is_null(),
+        "{:?}",
+        response_with_id(&output, 2)
+    );
+    workspace_edit_changes_for_uri_optional(&output, 2, &main_uri)
+        .map(<[Value]>::to_vec)
+        .unwrap_or_default()
+}
+
+#[test]
+fn will_rename_files_updates_typed_resource_members() {
+    let main = r#"local assets = Assets.new("assets")
+local player: Image = assets.sprites.player
+local other: Image = assets["same.png"]
+return player, other
+"#;
+    let files = [
+        "assets/sprites/player.png",
+        "assets/same.png",
+        "assets/same.jpg",
+    ];
+
+    // A rename within a folder changes the member key.
+    let edits = typed_resource_rename_edits(
+        "rename-resource-member",
+        main,
+        &files,
+        "assets/sprites/player.png",
+        "assets/sprites/hero.png",
+    );
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(range_text(main, &edits[0]["range"]), "player");
+    assert_eq!(edits[0]["newText"], "hero");
+
+    // A key that is not an identifier needs bracket access.
+    let edits = typed_resource_rename_edits(
+        "rename-resource-bracket",
+        main,
+        &files,
+        "assets/sprites/player.png",
+        "assets/sprites/hero-one.png",
+    );
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(range_text(main, &edits[0]["range"]), ".player");
+    assert_eq!(edits[0]["newText"], "[\"hero-one\"]");
+
+    // Renaming one file can change another's key: `same.png` no longer
+    // shares its stem, so its read becomes `same`.
+    let edits = typed_resource_rename_edits(
+        "rename-resource-neighbour",
+        main,
+        &files,
+        "assets/same.jpg",
+        "assets/other.jpg",
+    );
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(range_text(main, &edits[0]["range"]), "\"same.png\"");
+    assert_eq!(edits[0]["newText"], "\"same\"");
+
+    // A move to another folder changes the member chain; the type checker
+    // reports the read instead of an edit guessing at it.
+    let edits = typed_resource_rename_edits(
+        "rename-resource-move",
+        main,
+        &files,
+        "assets/sprites/player.png",
+        "assets/heroes/player.png",
+    );
+    assert!(edits.is_empty(), "{edits:?}");
 }
 
 #[test]

@@ -277,12 +277,14 @@ results rather than maintaining a second parser.
 ### Expand The Framework Beyond 1.0.0
 
 - Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),
-  starting with 2D collision and physics, then prefabs and level integration.
+  starting with 2D collision and physics, then prefabs and level integration,
+  with weighted grid navigation and hex grids alongside them.
   Target headless, high-performance layout helpers for 1.1 or later, with
   game-owned drawing and interaction. General UI widgets are deferred.
 - Evaluate networking, particle authoring, tilemaps, visual scene authoring,
-  advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes
-  and the library ecosystem against concrete game workflows and measured costs.
+  advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes,
+  turn-order scheduling and the library ecosystem against concrete game
+  workflows and measured costs.
 
 ### Revisit Storage And Extensibility With Evidence
 

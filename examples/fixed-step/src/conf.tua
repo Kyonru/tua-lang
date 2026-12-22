@@ -1,0 +1,20 @@
+function love.conf(t)
+  local smoke = os.getenv("TUA_FIXED_STEP_SMOKE") == "1"
+  local modules = t.modules
+  if modules then
+    modules.audio = false
+    if smoke then
+      modules.graphics = false
+    end
+  end
+  if smoke then
+    t.window = false
+  else
+    local window = t.window
+    if window then
+      window.title = "Tua Fixed Step"
+      window.width = 720
+      window.height = 420
+    end
+  end
+end

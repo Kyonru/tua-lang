@@ -6,13 +6,12 @@ type BallPose = view.BallPose
 
 type Phase = "ready" | "running" | "won" | "lost"
 
-local TICK = 1 / 120
+local simulation = FixedStep.new(120, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
 local yard = yardRules.create()
 local ball = yardRules.createBall(point(0, yardRules.startRadius + 0.002, -6.7))
 local visuals = view.create()
 local phase: Phase = "ready"
 local remaining = yardRules.timeLimit
-local accumulator = 0
 local yaw = 0
 local previousYaw = yaw
 local previous: BallPose = { center = ball.center, radius = ball.radius, rotation = ball.rotation }
@@ -29,7 +28,7 @@ local function restart()
   ball = yardRules.createBall(point(0, yardRules.startRadius + 0.002, -6.7))
   phase = "ready"
   remaining = yardRules.timeLimit
-  accumulator = 0
+  simulation:reset()
   yaw = 0
   previousYaw = yaw
   savePose()
@@ -56,30 +55,30 @@ local function pressed(first: KeyConstant, second: KeyConstant): number
   return love.keyboard.isDown(first, second) and 1 or 0
 end
 
+local function step(dt: number)
+  savePose()
+  previousYaw = yaw
+  local bounces = ball.bounces
+  local turn = (love.keyboard.isDown("e") and 1 or 0) - (love.keyboard.isDown("q") and 1 or 0)
+  yaw = yaw + turn * 1.6 * dt
+  local forward = pressed("w", "up") - pressed("s", "down")
+  local right = pressed("d", "right") - pressed("a", "left")
+  local x = math.cos(yaw) * right + math.sin(yaw) * forward
+  local z = math.cos(yaw) * forward - math.sin(yaw) * right
+  yard.step(ball, point(x, 0, z), love.keyboard.isDown("space"), dt)
+  if ball.radius ~= previous.radius or ball.bounces ~= bounces then
+    -- Collider changes and rebounds are discontinuous. Draw the resolved position.
+    savePose()
+  end
+end
+
 function love.update(dt: number)
   if phase ~= "running" then
     return
   end
   -- The countdown is real time. Simulation caps catch-up work after a stall.
   remaining = math.max(0, remaining - dt)
-  accumulator = accumulator + math.min(dt, 0.1)
-  while accumulator >= TICK do
-    savePose()
-    previousYaw = yaw
-    local bounces = ball.bounces
-    local turn = (love.keyboard.isDown("e") and 1 or 0) - (love.keyboard.isDown("q") and 1 or 0)
-    yaw = yaw + turn * 1.6 * TICK
-    local forward = pressed("w", "up") - pressed("s", "down")
-    local right = pressed("d", "right") - pressed("a", "left")
-    local x = math.cos(yaw) * right + math.sin(yaw) * forward
-    local z = math.cos(yaw) * forward - math.sin(yaw) * right
-    yard.step(ball, point(x, 0, z), love.keyboard.isDown("space"), TICK)
-    if ball.radius ~= previous.radius or ball.bounces ~= bounces then
-      -- Collider changes and rebounds are discontinuous. Draw the resolved position.
-      savePose()
-    end
-    accumulator = accumulator - TICK
-  end
+  simulation:update(dt, step)
   if remaining == 0 or ball.center.y < -5 then
     phase = "lost"
   elseif yardRules.onGoal(ball) then
@@ -93,7 +92,7 @@ function love.draw()
   local viewYaw = yaw
   if phase == "running" then
     -- Render between physics ticks so an uneven frame cadence doesn't make motion jump.
-    local alpha = accumulator / TICK
+    local alpha = simulation:alpha()
     pose = view.interpolate(previous, ball, alpha)
     viewYaw = previousYaw + (yaw - previousYaw) * alpha
   end

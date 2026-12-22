@@ -16,6 +16,7 @@ mod member_usage;
 mod output_scope;
 mod require_actions;
 mod require_completion;
+pub(super) mod resources;
 pub(super) mod type_imports;
 mod workspace_symbols;
 use workspace_symbols::workspace_symbol_facts;
@@ -540,6 +541,7 @@ struct ResolvedRevision {
     shader_assets: Option<Arc<LuauShaderAssets>>,
     i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
     shader_asset_generation: u64,
+    resource_catalog: Arc<resources::ResourceCatalog>,
     shader_inline_keys: BTreeMap<PathBuf, Vec<LuauShaderRawLiteral>>,
     edges: Vec<LuauModuleEdge>,
     output_diagnostic_scope: output_scope::OutputDiagnosticScope,
@@ -1144,6 +1146,16 @@ impl ProjectSession {
             self.source_requires
                 .retain(|path, _| admitted.contains(path));
             let has_love = target.love_version.is_some();
+            let resource_catalog = if let Some(prior) = self.resolution.as_ref().filter(|prior| {
+                prior.workspace_config == *request.workspace.config()
+                    && prior.shader_asset_generation == request.asset_index_generation
+            }) {
+                Arc::clone(&prior.resource_catalog)
+            } else if has_love {
+                Arc::new(resources::catalog(request.asset_index, request.workspace))
+            } else {
+                Arc::new(resources::ResourceCatalog::default())
+            };
             let shader_inline_keys = if has_love {
                 scans
                     .iter()
@@ -1462,6 +1474,7 @@ impl ProjectSession {
                 shader_assets,
                 i18n_catalog,
                 shader_asset_generation: request.asset_index_generation,
+                resource_catalog,
                 shader_inline_keys,
                 output_diagnostic_scope: output_scope::OutputDiagnosticScope::new(
                     request
@@ -1780,7 +1793,14 @@ impl ProjectSession {
                 test_environment,
             });
             // Actual catalog definitions remain trusted, not VFS files.
-            let definitions = format!("{}\n{}", request.definitions, host_catalog.definitions);
+            let definitions = format!(
+                "{}\n{}",
+                request.definitions.replace(
+                    resources::DEFAULT_DECLARATION,
+                    &resolved.resource_catalog.definitions
+                ),
+                host_catalog.definitions
+            );
             settings
                 .module_strictness
                 .retain(|path, _| admitted.contains(path));
@@ -1817,6 +1837,34 @@ impl ProjectSession {
             request.include_usage_facts,
             cancellation,
         )?;
+        let resolve_members = |facts: &mut Vec<super::luau_assets::LuauAssetLoaderFact>| {
+            facts.retain_mut(|fact| {
+                let Some(member) = &fact.resource_member else {
+                    return true;
+                };
+                let Some((path, kind)) = resolved
+                    .resource_catalog
+                    .members
+                    .get(&(member.directory.clone(), member.key.clone()))
+                else {
+                    return false;
+                };
+                fact.kind = *kind;
+                fact.literal = Some(
+                    request
+                        .workspace
+                        .primary_source_root()
+                        .join(path)
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                true
+            });
+        };
+        resolve_members(&mut analysis.asset_loaders);
+        for facts in analysis.asset_project_loaders.values_mut() {
+            resolve_members(facts);
+        }
         // Preserve the existing replaceable BrineVector runtime contract.
         // An actual authored module may implement different metamethods;
         // only the bundled runtime (or its byte-identical authored copy)

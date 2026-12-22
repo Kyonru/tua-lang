@@ -159,6 +159,30 @@ pub(crate) const SCREENS: BuiltinModule = BuiltinModule {
     documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw and input, and register visit cleanup with `visit:defer`.",
 };
 
+pub(crate) const TIMER: BuiltinModule = BuiltinModule {
+    name: "Timer",
+    runtime: "tuatimer",
+    source: include_str!("../../../vendor/runtime/tuatimer.lua"),
+    summary: "independent gameplay timer groups",
+    documentation: "Create a timer group with `Timer.new()`. Schedule `after`, `every`, or `during` callbacks and advance the group with `timer:update(dt)`. Cancel individual handles or clear the group.",
+};
+
+pub(crate) const FIXED_STEP: BuiltinModule = BuiltinModule {
+    name: "FixedStep",
+    runtime: "tuafixedstep",
+    source: include_str!("../../../vendor/runtime/tuafixedstep.lua"),
+    summary: "bounded fixed-rate simulation and tick input",
+    documentation: "Create a clock with `FixedStep.new(rate, options?)`. Call `simulation:update(dt, tick)`, queue input edges, and use `simulation:alpha()` between ticks. Pause, resume or reset an independent clock.",
+};
+
+pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
+    name: "Assets",
+    runtime: "tuaassets",
+    source: include_str!("../../../vendor/runtime/tuaassets.lua"),
+    summary: "typed lazy game resources",
+    documentation: "Open a resource directory with `Assets.new(\"assets\")`. Access typed nested assets lazily, acquire resources through cleanup scopes, and preload named groups on demand.",
+};
+
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const MODULES: &[BuiltinModule] = &[
@@ -175,6 +199,9 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     BOUNDED_QUEUE,
     SCOPE,
     SCREENS,
+    TIMER,
+    FIXED_STEP,
+    ASSETS,
     SHOVE,
     PGM,
 ];

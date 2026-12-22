@@ -535,6 +535,7 @@ struct Preflight : AstVisitor
     bool ecsRoot = false;
     bool signalsRoot = false;
     bool assetRoot = false;
+    bool resourceRoot = false;
     const Json& environment;
     bool stockLuaSource;
     tua_runtime_globals::SourceFacts* runtimeGlobals;
@@ -610,6 +611,7 @@ struct Preflight : AstVisitor
         ecsRoot |= name == "ECS";
         signalsRoot |= name == "signal";
         assetRoot |= tua_assets::potentialAssetRoot(name);
+        resourceRoot |= name == "Assets";
         if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
             : unavailable.count(std::string(name)) != 0)
             diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->location, "Unavailable runtime global: " + std::string(name)));
@@ -1011,8 +1013,14 @@ struct Preflight : AstVisitor
 
     bool visit(AstExprCall* node) override
     {
-        if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
-            diagnostics.push_back(invalidRequireDiagnostic(module, *require));
+        if (auto require = literalRequire(node))
+        {
+            const auto literal = literalValue(*require);
+            if (!validRequireLiteral(literal))
+                diagnostics.push_back(invalidRequireDiagnostic(module, *require));
+            if (literal == "tuaassets")
+                assetRoot = resourceRoot = true;
+        }
         if (!environment.is_null() && !typeExpressionDepth)
         {
             if (runtimeGlobals)
@@ -1069,6 +1077,7 @@ struct ValidatedSource
     bool ecsRoot = false;
     bool signalsRoot = false;
     bool assetRoot = false;
+    bool resourceRoot = false;
     Json syntaxDiagnostics = Json::array();
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
@@ -1133,7 +1142,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     auto runtimeGlobals = trackRuntimeGlobals ? std::make_shared<tua_runtime_globals::SourceFacts>() : nullptr;
     Preflight visitor(module, diagnostics, environment, stockLua, runtimeGlobals.get());
     result.root->visit(&visitor);
-    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
+    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot, visitor.resourceRoot};
     if (runtimeGlobals)
     {
         runtimeGlobals->collectTopLevel(*result.root);
@@ -2704,6 +2713,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto role = roles.value(name, std::string("authored"));
             if ((role != "authored" && role != "host-interface") || (role == "authored" && !found->second.syntaxDiagnostics.empty()))
                 session.assetSourceCoverageComplete = false;
+            if (found->second.resourceRoot)
+                session.assetSourceCoverageComplete = false;
             if (nativeLove && found->second.assetRoot)
                 roots.insert(name);
         }
@@ -3221,12 +3232,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         if (production && recoveredPropertyDiagnostic(frontend, error))
             continue;
         const auto domainFinding = tua_domain_diagnostics::finding(error);
+        // Typed resource errors name the members and directories a user can
+        // write, instead of printing the whole directory type.
+        const auto resourceFinding =
+            !domainFinding && production ? tua_assets::resourceFinding(frontend, error) : std::nullopt;
         auto item = domainFinding
             ? diagnostic(error.moduleName, "domain", error.location, std::string(domainFinding->message))
+            : resourceFinding
+            ? diagnostic(error.moduleName, "domain", error.location, *resourceFinding)
             : diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
                 production && mode == "signals-index"
                     ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor)
                     : toString(error));
+        if (resourceFinding)
+            item["code"] = tua_assets::resourceCode;
         if (domainFinding)
         {
             item["code"] = domainFinding->code;
@@ -3850,10 +3869,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             if (query.value("complete", false))
             {
                 // Tagged arguments invoke the platform callback before Luau
-                // offers its ordinary expected-type string candidates.
+                // offers its ordinary expected-type string candidates. The
+                // generated `Assets.new` lists its directories this way.
                 auto items = autocomplete(frontend, entry, position,
-                    [](std::string, std::optional<const ExternType*>, std::optional<std::string>)
-                        -> std::optional<AutocompleteEntryMap> { return std::nullopt; });
+                    [&frontend](std::string tag, std::optional<const ExternType*>, std::optional<std::string>)
+                        -> std::optional<AutocompleteEntryMap> { return tua_assets::directoryCompletions(frontend.globals, tag); });
                 std::optional<TypeArena> completionTypes;
                 if (productionRequest(request))
                 {

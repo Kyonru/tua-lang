@@ -165,6 +165,27 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuatimer",
+        file_name: "tuatimer.lua",
+        source: || include_str!("../../../vendor/runtime/tuatimer.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuafixedstep",
+        file_name: "tuafixedstep.lua",
+        source: || include_str!("../../../vendor/runtime/tuafixedstep.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuaassets",
+        file_name: "tuaassets.lua",
+        source: || include_str!("../../../vendor/runtime/tuaassets.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "brinevector",
         file_name: "brinevector.lua",
         source: crate::brinevector_runtime_source,

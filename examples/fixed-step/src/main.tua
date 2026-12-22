@@ -1,0 +1,163 @@
+local simulation = FixedStep.new(120, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
+local controls = input({
+  controls = {
+    left = { "key:left", "key:a" },
+    right = { "key:right", "key:d" },
+    jump = { "key:space" },
+  },
+})
+local x, y, previousX, previousY = 100, 0, 100, 0
+local velocityY = 0
+local stall = false
+
+local function tick(dt: number, _index: number, direction: number)
+  previousX, previousY = x, y
+  x = math.max(54, math.min(666, x + direction * 200 * dt))
+  if simulation:pressed("jump") and y == 0 then
+    velocityY = 350
+  end
+  velocityY -= 800 * dt
+  y = math.max(0, y + velocityY * dt)
+  if y == 0 then
+    velocityY = 0
+  end
+end
+
+local function benchmark()
+  local clock = FixedStep.new(120)
+  local iterations = 200000
+  local count = 0
+  local remainder = 0
+  local function add(_dt: number)
+    count += 1
+  end
+  local function fixed()
+    clock:update(1 / 60, add)
+  end
+  local function manual()
+    remainder += 1 / 60
+    while remainder >= 1 / 120 do
+      remainder -= 1 / 120
+      add(1 / 120)
+    end
+  end
+  local function measure(name: string, update: () -> ())
+    for _ = 1, 10000 do
+      update()
+    end
+    count = 0
+    collectgarbage("collect")
+    local start = love.timer.getTime()
+    for _ = 1, iterations do
+      update()
+    end
+    local elapsed = love.timer.getTime() - start
+    assert(count == iterations * 2)
+
+    collectgarbage("collect")
+    local before = collectgarbage("count")
+    collectgarbage("stop")
+    for _ = 1, 60000 do
+      update()
+    end
+    local allocated = collectgarbage("count") - before
+    collectgarbage("restart")
+    collectgarbage("collect")
+    print(
+      name,
+      "200k updates (ms)",
+      elapsed * 1000,
+      "60k updates allocated KiB",
+      allocated,
+      "retained Lua KiB",
+      collectgarbage("count") - before
+    )
+  end
+  measure("Manual accumulator", manual)
+  measure("FixedStep", fixed)
+  print("Fixed-step native smoke passed")
+end
+
+function love.load()
+  if os.getenv("TUA_FIXED_STEP_SMOKE") == "1" then
+    benchmark()
+    love.event.quit()
+    return
+  end
+end
+
+function love.update(dt: number)
+  controls:update()
+  if controls:pressed("jump") then
+    simulation:queuePress("jump")
+  end
+  if stall then
+    dt += 0.5
+    stall = false
+  end
+  simulation:update(dt, tick, controls:get("right") - controls:get("left"))
+end
+
+function love.keypressed(key: string)
+  if key == "p" then
+    if simulation:isPaused() then
+      simulation:resume()
+    else
+      simulation:pause()
+    end
+  elseif key == "s" then
+    simulation:setTimeScale(simulation:timeScale() == 1 and 0.25 or 1)
+  elseif key == "h" then
+    stall = true
+  elseif key == "r" then
+    simulation:reset()
+    x, y, previousX, previousY, velocityY = 100, 0, 100, 0, 0
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+local function drawLane(label: string, ground: number, px: number, py: number)
+  love.graphics.setColor(0.17, 0.22, 0.27)
+  love.graphics.rectangle("fill", 32, ground, 656, 2)
+  love.graphics.setColor(0.75, 0.85, 0.9)
+  love.graphics.print(label, 32, ground - 113)
+  love.graphics.setColor(0.32, 0.78, 0.68)
+  love.graphics.circle("fill", px, ground - py - 12, 12)
+end
+
+function love.draw()
+  love.graphics.clear(0.055, 0.08, 0.11)
+  local alpha = simulation:alpha()
+  love.graphics.setColor(0.92, 0.95, 1)
+  love.graphics.print(
+    string.format(
+      "%d ticks · %.2fs simulated · %.3fs skipped",
+      simulation:tickCount(),
+      simulation:simulatedTime(),
+      simulation:skippedTime()
+    ),
+    32,
+    24
+  )
+  drawLane("Latest physics tick", 170, x, y)
+  drawLane(
+    "Interpolated pose",
+    302,
+    previousX + (x - previousX) * alpha,
+    previousY + (y - previousY) * alpha
+  )
+  love.graphics.setColor(0.75, 0.85, 0.9)
+  love.graphics.print(
+    string.format(
+      "Interpolation %.2f   Speed %.2f×   %s",
+      alpha,
+      simulation:timeScale(),
+      simulation:isPaused() and "Paused" or "Running"
+    ),
+    32,
+    334
+  )
+  love.graphics.print("Arrows / A D  Move    Space  Jump    P  Pause    S  Slow motion", 32, 370)
+  love.graphics.print("H  Simulate stall    R  Reset", 32, 393)
+end

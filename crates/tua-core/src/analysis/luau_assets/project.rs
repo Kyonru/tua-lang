@@ -68,6 +68,53 @@ fn literal_text(
     }
 }
 
+const LUA_KEYWORDS: &[&str] = &[
+    "and", "break", "continue", "do", "else", "elseif", "end", "export", "false", "for",
+    "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true",
+    "type", "until", "while",
+];
+
+fn plain_identifier(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes
+        .next()
+        .is_some_and(crate::source_text::is_identifier_start)
+        && bytes.all(crate::source_text::is_identifier_continue)
+        && !LUA_KEYWORDS.contains(&text)
+}
+
+// Rewrite one typed member read to a new key. A bracketed read keeps its
+// quote form; `.name` stays a field when the new key is an identifier and
+// otherwise becomes `["new name"]`.
+fn member_text(
+    source: &str,
+    positions: &SourcePositionIndex,
+    span: SourceSpan,
+    key: &str,
+) -> Option<(SourceSpan, String)> {
+    let begin = positions.byte(source, span.start)?;
+    let end = positions.byte(source, span.end)?;
+    let old = source.get(begin..end)?;
+    if matches!(old.as_bytes().first()?, b'"' | b'\'' | b'[') {
+        return Some((span, literal_text(source, positions, span, key)?));
+    }
+    if plain_identifier(key) {
+        return Some((span, key.to_owned()));
+    }
+    let before = source.get(..begin)?.trim_end();
+    if !before.ends_with('.') || before.ends_with("..") {
+        return None;
+    }
+    let dot = positions.position(before.len() - 1);
+    Some((
+        SourceSpan {
+            start: dot,
+            end: span.end,
+        },
+        format!("[{}]", LuauRequireQuote::Double.literal(key)),
+    ))
+}
+
 impl AnalysisHost {
     pub fn adopted_empty_asset_coverage(&self, workspace: &ProjectWorkspace) -> bool {
         !self.file_paths().iter().any(|path| {
@@ -207,13 +254,145 @@ impl AnalysisHost {
                 "Asset move requires current complete candidate facts".into(),
             ));
         }
-        self.asset_rename_edits_from_facts(
+        let mut edits = self.asset_rename_edits_from_facts(
             workspace,
             pairs,
-            self.adopted_asset_facts(analysis, workspace),
+            self.adopted_asset_facts(analysis, workspace, false),
             |_| true,
             cancellation,
-        )
+        )?;
+        edits.extend(self.resource_member_rename_edits(
+            analysis,
+            workspace,
+            pairs,
+            cancellation,
+        )?);
+        edits.sort_by_key(|edit| {
+            (
+                edit.path.clone(),
+                edit.span.start.line,
+                edit.span.start.column,
+                edit.span.end.line,
+                edit.span.end.column,
+            )
+        });
+        edits.dedup();
+        Ok(edits)
+    }
+
+    /// Typed resource reads name a file by its member key. A rename within
+    /// one directory can change that key, and the keys of files that now
+    /// share or stop sharing a stem, so every read whose key changes is
+    /// rewritten. A move to another directory changes the member chain, which
+    /// may pass through locals; those reads are left for the type checker.
+    fn resource_member_rename_edits(
+        &self,
+        analysis: &LuauProjectAnalysis,
+        workspace: &ProjectWorkspace,
+        pairs: &[(PathBuf, PathBuf)],
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<TextEdit>, LuauError> {
+        let Some(index) = &self.asset_index else {
+            return Ok(Vec::new());
+        };
+        let root = workspace.primary_source_root();
+        let pairs: Vec<_> = pairs
+            .iter()
+            .map(|(old, new)| {
+                (
+                    crate::vfs::normalize_path(old),
+                    crate::vfs::normalize_path(new),
+                )
+            })
+            .collect();
+        let before = index.resource_files(workspace);
+        let mut after = BTreeMap::new();
+        let mut destinations = BTreeMap::new();
+        for (relative, kind) in &before {
+            let absolute = crate::vfs::normalize_path(root.join(relative));
+            let destination = pairs
+                .iter()
+                .find_map(|(old, new)| {
+                    let tail = absolute.strip_prefix(old).ok()?;
+                    Some(if tail.as_os_str().is_empty() {
+                        new.clone()
+                    } else {
+                        new.join(tail)
+                    })
+                })
+                .map_or_else(
+                    || Some(relative.clone()),
+                    |moved| relative_path(&moved, root),
+                );
+            let Some(destination) = destination else {
+                continue;
+            };
+            let kind = if destination == *relative {
+                Some(*kind)
+            } else {
+                Path::new(&destination)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .and_then(|extension| {
+                        crate::asset::resource_kind(&extension.to_ascii_lowercase())
+                    })
+            };
+            if let Some(kind) = kind {
+                after.insert(destination.clone(), kind);
+                destinations.insert(relative.clone(), destination);
+            }
+        }
+        let old_keys = crate::analysis::luau_project::resources::member_keys(before);
+        let new_keys = crate::analysis::luau_project::resources::member_keys(after);
+
+        let mut edits = Vec::new();
+        for (module, loaders) in &analysis.analysis.asset_project_loaders {
+            let Some(source) = self.source_text(module) else {
+                continue;
+            };
+            let lines = AuthoredLines::new(source);
+            let mut positions = None;
+            for loader in loaders {
+                cancelled(cancellation)?;
+                let (Some(member), Some(literal), Some(span)) = (
+                    &loader.resource_member,
+                    &loader.literal,
+                    lines.span(loader.span),
+                ) else {
+                    continue;
+                };
+                let Some(relative) = relative_path(Path::new(literal), root) else {
+                    continue;
+                };
+                let Some((directory, key)) = old_keys.get(&relative) else {
+                    continue;
+                };
+                let Some((new_directory, new_key)) = destinations
+                    .get(&relative)
+                    .and_then(|destination| new_keys.get(destination))
+                else {
+                    continue;
+                };
+                if *directory != member.directory
+                    || *key != member.key
+                    || new_directory != directory
+                    || new_key == key
+                {
+                    continue;
+                }
+                let positions = positions.get_or_insert_with(|| SourcePositionIndex::new(source));
+                let (span, new_text) =
+                    member_text(source, positions, span, new_key).ok_or_else(|| {
+                        LuauError::Transport("Resource member has no exact authored key".into())
+                    })?;
+                edits.push(TextEdit {
+                    path: module.clone(),
+                    span,
+                    new_text,
+                });
+            }
+        }
+        Ok(edits)
     }
 
     pub fn stock_lua_asset_file_rename_edits(

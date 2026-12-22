@@ -37,6 +37,9 @@ scrap. Use the middle entrance to reach the ramp when the narrow covered passage
 gets too tight. If growth would put the ball inside a wall or beam, the scrap
 stays in place so you can try it from a clearer approach.
 
+The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+with a 100 ms frame clamp and up to 12 ticks per update.
+
 ## What the game does
 
 [`yard.tua`](src/yard.tua) owns velocity, gravity, rebound, size rules and the

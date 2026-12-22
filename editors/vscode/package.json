@@ -862,7 +862,8 @@
               "inputs",
               "behaviors",
               "audio",
-              "dialogues"
+              "dialogues",
+              "resources"
             ]
           },
           "uniqueItems": true,
@@ -875,7 +876,8 @@
             "inputs",
             "behaviors",
             "audio",
-            "dialogues"
+            "dialogues",
+            "resources"
           ],
           "description": "Runtime categories instrumented in new inspected runs. Disabled categories receive no wrappers. Restart running games after changing; an empty list loads no shim."
         },

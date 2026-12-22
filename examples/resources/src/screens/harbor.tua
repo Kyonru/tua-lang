@@ -1,0 +1,42 @@
+local flow = require("flow")
+local library = require("library")
+local state = require("state")
+
+local harbor: Screen<> = {
+  enter = function(visit: ScreenVisit)
+    -- The view closes with the visit and releases what it loaded.
+    state.harbor = library.assets:scope(visit:child(), "Harbor")
+    visit:defer(function()
+      state.harbor = nil
+    end)
+  end,
+  draw = function()
+    local view = state.harbor
+    if not view then
+      return
+    end
+    love.graphics.clear(0.07, 0.09, 0.12)
+    love.graphics.setColor(0.92, 0.95, 1)
+    love.graphics.setFont(view.fonts.manrope(24))
+    love.graphics.print("Harbor", 32, 28)
+    local picture = view.sprites.player
+    local scale = 160 / picture:getWidth()
+    love.graphics.draw(picture, 32, 78, 0, scale, scale)
+    love.graphics.setFont(view.fonts.manrope(16))
+    love.graphics.print("Space: play the harbor's sound", 32, 280)
+    love.graphics.print("Enter: open the lighthouse", 32, 306)
+  end,
+  keypressed = function(key: string, _scancode: string, repeated: boolean)
+    local view = state.harbor
+    if repeated or not view then
+      return
+    end
+    if key == "space" then
+      view.sounds.jump:play()
+    elseif key == "return" then
+      flow.openLighthouse()
+    end
+  end,
+}
+
+return harbor

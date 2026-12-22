@@ -6,6 +6,31 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add `damp`, `hsvToRgb` and `rgbToHsv` to the opt-in `math` and `love.math`
+  helpers. `damp` eases toward a target with the same result at any frame
+  rate. The HSV conversions use LÖVE's 0–1 color components and return three
+  numbers, so they allocate nothing.
+
+- Add optional `FixedStep` simulation clocks with bounded catch-up, buffered
+  input edges, interpolation, pause, reset, time scaling and skipped-time
+  reporting. Reject unknown options, and keep the stack trace of an error
+  raised in a tick. Include replay tests and a native example.
+
+- Add optional typed LÖVE resource directories with lazy loading, scope-owned
+  caching, incremental preload and transactional replacement. Include asset
+  navigation, rename edits for member reads, diagnostics that name the fix,
+  runtime inspection and a two-screen loading example.
+
+- Add optional `Timer` groups for delayed, recurring and duration callbacks,
+  sequences written as one function with `script` and `wait`, cancelable
+  handles, bounded catch-up, independent pause and scene cleanup. Include a
+  playable example and native dispatch benchmark.
+
+- Let a screen leave before the next one enters. A screen with
+  `leaveFirst = true` runs its `leave` hook and cleanup before `switch` or
+  `reset` enters the destination, for a large level or a timer group the next
+  screen also uses.
+
 - Add the optional `Scope` module. Register cleanup functions as a level, wave
   or screen starts things, then close the scope once: cleanups run last added
   first, a failing one does not stop the others, and child scopes close with

@@ -30,6 +30,14 @@ pub struct LuauAssetLoaderFact {
     pub span: LuauSpan,
     pub call_span: LuauSpan,
     pub invalid_utf8: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_member: Option<LuauResourceMember>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct LuauResourceMember {
+    pub directory: String,
+    pub key: String,
 }
 
 fn contains(span: SourceSpan, position: SourcePosition) -> bool {
@@ -323,7 +331,7 @@ impl AnalysisHost {
                 path.starts_with(workspace.root())
             });
         };
-        let mut facts = self.adopted_asset_facts(&analysis, workspace);
+        let mut facts = self.adopted_asset_facts(&analysis, workspace, true);
         if !analysis.stock_only_sources.is_empty() {
             // Runtime-only modules have no native loader facts. The
             // stock scanner uses their current authored Lua syntax and
@@ -364,7 +372,8 @@ impl AnalysisHost {
     ) -> Option<Vec<Completion>> {
         let source = self.adopted_asset_source(analysis)?;
         let loader = analysis.analysis.asset_loaders.iter().find(|loader| {
-            !loader.invalid_utf8
+            loader.resource_member.is_none()
+                && !loader.invalid_utf8
                 && loader
                     .span
                     .to_source_span(source)
@@ -425,6 +434,7 @@ impl AnalysisHost {
         &self,
         analysis: &LuauProjectAnalysis,
         workspace: &ProjectWorkspace,
+        resource_members: bool,
     ) -> Vec<(PathBuf, AssetMetadata, PathBuf)> {
         if self.adopted_asset_source(analysis).is_none() {
             return Vec::new();
@@ -440,6 +450,9 @@ impl AnalysisHost {
             };
             let lines = AuthoredLines::new(source);
             for loader in loaders {
+                if !resource_members && loader.resource_member.is_some() {
+                    continue;
+                }
                 let (Some(literal), Some(span)) = (&loader.literal, lines.span(loader.span)) else {
                     continue;
                 };
@@ -503,7 +516,7 @@ impl AnalysisHost {
         let references = crate::shader_validation::group_asset_references(
             analysis
                 .into_iter()
-                .flat_map(|analysis| self.adopted_asset_facts(analysis, workspace)),
+                .flat_map(|analysis| self.adopted_asset_facts(analysis, workspace, true)),
         );
         workspace_asset_inventory(index, workspace, references, complete, |_| true)
     }

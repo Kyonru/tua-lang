@@ -6,9 +6,9 @@ icon: lucide/route
 
 **Status — planned and exploratory.** Build on the stable game foundation
 described in the [1.0.0 framework roadmap](framework-1.0.md). Release individual
-features when their supported workflows and performance are verified. Collision
-and prefabs come first. Headless layout has a tentative target. The remaining
-areas have no assigned release version or implementation order.
+features when their supported workflows and performance are verified. Collision,
+prefabs and grid navigation come first. Headless layout has a tentative target.
+The remaining areas have no assigned release version or implementation order.
 
 ## Expansion areas
 
@@ -26,6 +26,8 @@ areas have no assigned release version or implementation order.
 | F15 | [Cinematic timelines](#f15-cinematic-timelines) | Future release | Author a coordinated sequence of game events |
 | F16 | [Navigation meshes and paths](#f16-navigation-meshes-and-paths) | Future release | Route agents through an authored level |
 | F17 | [Extensions and library ecosystem](#f17-extensions-and-library-ecosystem) | Future release | Reusable third-party helpers with typed APIs |
+| F18 | [Grid navigation and hex grids](#f18-grid-navigation-and-hex-grids) | Alongside F5 | Show a unit's movement range on a hex map and preview its route |
+| F19 | [Turn-order scheduling](#f19-turn-order-scheduling) | Exploratory | Preview upcoming turns that match the order they then happen in |
 
 Use the same stock LÖVE compatibility, opt-in runtime inclusion, typed contracts,
 resource ownership and measured performance requirements as 1.0. Keep new
@@ -119,12 +121,14 @@ theme framework are deferred indefinitely.
 | Box tree | Define reusable parent/child layout relationships |
 | Row and column | Arrange groups of rectangles horizontally or vertically |
 | Grid and wrapping | Arrange repeated items such as inventory slots |
+| Arcs and fans | Arrange items along an arc, such as a hand of cards, a radial menu or an ability wheel |
 | Padding, gaps and alignment | Control spacing and placement |
 | Flexible dimensions | Distribute remaining size with optional minimum and maximum constraints |
 | Anchors and layers | Place HUD elements, independent overlays and modal content |
 | Measurement callback | Supply the size of custom text, sprites or other leaf content |
 | Cached layout | Recalculate affected geometry when constraints or measurements change |
 | Tween integration | Animate positions, sizes and transitions using existing Tween groups |
+| Transformed hit testing | Find the item under the pointer when items are rotated or overlap |
 
 Return plain reusable rectangles in logical viewport coordinates. Compose with
 [Shöve virtual resolution and render layers](../shove.md), [Tween](../tweening.md),
@@ -138,7 +142,8 @@ unchanged geometry work every frame. Define a small supported layout model with
 predictable sizing and document its constraints.
 
 **Acceptance:** use one layout tree to draw an inventory grid, pause menu,
-dialogue choice list and HUD with completely game-authored drawing. Resize the
+dialogue choice list, HUD and a fanned hand of cards that spreads around the
+hovered card, with completely game-authored drawing. Resize the
 viewport, change localized text, animate a panel, and verify bounds and hit
 coordinates. Benchmark initial computation and unchanged/dirty frame cost at
 small and large node counts, memory and allocations, and display on a lower-power
@@ -194,10 +199,18 @@ rendering, viewport culling, collision metadata and runtime tile edits where
 needed. Connect prefab placement (F6), collision layers (F5) and the resource
 loading from 1.0. Reuse build-time validation and generated modules.
 
+Also support unbounded procedural worlds generated in chunks around a moving
+point. Load the chunks within a radius, keep chunks that are already loaded,
+release distant ones, and update only after the point moves a set distance.
+Generate each chunk from its coordinates and the world seed, so a revisited
+chunk is identical. This applies to square and hex grids (F18).
+
 **Acceptance:** load and navigate a multi-layer tilemap, edit tiles and entity
 placements, rebuild and preserve stable IDs. Verify collision and visual layer
 alignment, animated tiles if supported, loading/unloading chunks and packaged
 output. Compare draw calls and frame costs with straightforward tile loops.
+Walk across a procedural world, return to a chunk and verify identical content,
+and measure the generation cost added to any single frame.
 
 ## F12 · Visual scene authoring {#f12-visual-scene-authoring}
 
@@ -259,8 +272,9 @@ event order, audio cleanup, source navigation and repeatable timing.
 ## F16 · Navigation meshes and paths {#f16-navigation-meshes-and-paths}
 
 Build on the [procedural game helpers](../roguelike.md), authored level routes
-and existing Scene3D spatial queries. Evaluate graph, tile/grid and polygonal
-navigation based on game geometry and agent requirements. Explore build-time
+and existing Scene3D spatial queries. Evaluate graph and polygonal navigation
+based on game geometry and agent requirements. Grid and hex routing belong to
+F18; reuse its search results and priority queue. Explore build-time
 navigation data, dynamic obstacles, agent clearance, reachability and bounded
 replanning. Keep route planning and local collision/movement as explicit
 simulation responsibilities.
@@ -290,10 +304,59 @@ between compatible versions, and verify reproducible builds, types, diagnostics,
 source navigation and packaging. Qualify any proposed executable integration's
 security and isolation with a dedicated design and tests before release.
 
+## F18 · Grid navigation and hex grids {#f18-grid-navigation-and-hex-grids}
+
+Extend the [procedural game helpers](../roguelike.md). `Rot.Path` searches
+four-way through square grids, and every step costs the same. Tactics,
+strategy and board games also need per-cell movement costs, movement ranges
+and hexagonal maps.
+
+| Candidate capability | Purpose |
+| --- | --- |
+| Weighted search | Per-cell movement costs, impassable cells and optional eight-way square movement |
+| Movement range | Every cell reachable within a movement budget, with the cost to reach it |
+| Reusable search results | Rebuild the route to any reachable cell without searching again, such as for a hover preview |
+| Priority queue | A typed binary heap for the searches, also usable by game code |
+| Hex coordinates | Cube and axial coordinates, neighbors, distance, lines, rings, spirals and ranges |
+| Hex layout | Pointy and flat layouts, hex to pixel, and pixel to hex for the cell under the pointer |
+
+Key cells by integer and reuse search buffers rather than building string keys,
+and measure searches on large maps under LuaJIT. The game supplies the cost of
+entering each cell. Terrain rules, unit abilities and movement animation stay
+in game code.
+
+**Acceptance:** on a hex map with several terrain costs, highlight the cells a
+unit can reach with its movement points, preview the cheapest route to the
+hovered cell, then walk it. Repeat on a square map with eight-way movement.
+Compare search time and allocations with the current four-way search at the
+largest supported map size.
+
+## F19 · Turn-order scheduling {#f19-turn-order-scheduling}
+
+**Exploratory.** Turn-based combat often orders actors by speed. An actor acts
+every `1 / speed` time units, ties follow a fixed order, and an extra turn acts
+again at the same moment. Players expect to see the next several turns,
+including how a haste or slow effect would change them.
+
+Explore a small scheduler that owns the timeline and the ordering rule. The
+game supplies one function that returns an actor's interval after it acts, so
+speed changes and expiring effects come from game rules. Damage formulas,
+status effects and stat modifiers stay in game code.
+
+A preview runs the same step as a real turn, on a copy of the timeline. A
+preview that advances time in a different order from real turns shows the wrong
+turn order whenever a speed change expires.
+
+**Acceptance:** preview the next ten turns for actors with different speeds,
+apply a speed change that expires after one turn, and verify that the preview
+matches the turns that then happen. Include ties, extra turns, and actors that
+join or leave.
+
 ## Prioritization
 
-F5 and then F6 are the first proposed additions after 1.0. F8 depends on neither,
-so it can proceed separately. The remaining areas are evaluated against concrete
+F5 and then F6 are the first proposed additions after 1.0, with F18 alongside
+them. F8 depends on none of them, so it can proceed separately. F19 is
+exploratory. The remaining areas are evaluated against concrete
 game needs, supported platform scope, maintenance cost and performance. Existing
 production fixes and compatibility work continue across 1.x, and the
 independently tracked 3D and tooling plans retain their own acceptance criteria.

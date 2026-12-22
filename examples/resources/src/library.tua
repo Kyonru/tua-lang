@@ -1,0 +1,9 @@
+-- The game's one resource manager. Each screen gets its own view of it. It
+-- lives in a module table, so editing a screen during `tua dev` keeps it.
+local assets = Assets.new("assets")
+
+export type View = typeof(assets)
+
+return {
+  assets = assets,
+}

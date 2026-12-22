@@ -84,17 +84,33 @@ platform signing or for reviewing which tagged source was released.
 
 ## Compatibility Policy
 
-Before 1.0, Tua uses semantic versions with these expectations:
+The following policy takes effect with the stable 1.0.0 release. Prereleases
+may still change behavior or APIs as documented in their changelogs.
 
-- patch releases fix behavior without intentionally changing valid source;
-- minor releases may evolve syntax, type precision, configuration, or editor
-  behavior when the changelog includes migration notes;
-- the CLI, server, and extension from one release are tested and distributed as
-  a matching set;
-- newer extensions may launch a user-selected older server, but only matching
-  release pairs are guaranteed and tested;
-- generated Lua continues to target Lua 5.1-style Lua, LuaJIT, and LOVE 11.x
-  unless a release note explicitly announces a target change.
+| Area | Compatibility within 1.x |
+| --- | --- |
+| Language | Valid source and documented runtime behavior remain supported. Type checker fixes may identify previously missed errors. |
+| Game helpers | Documented methods, argument types, return values and lifecycle behavior remain supported. New optional helpers and additive APIs may arrive in minor releases. |
+| Project configuration | Existing documented `tua.toml` keys and meaning remain supported. New optional settings may be added. |
+| Save files | The documented [Save](save-contracts.md) envelope and contract behavior remain supported. Each game owns its data version and migrations. |
+| Runtime targets | Emitted code targets Lua 5.1, LuaJIT and LÖVE 11.x as documented for each target. |
+| Tool versions | Use the CLI, server and extension from the same release. Matching pairs are tested and distributed together. |
+
+Patch releases fix defects while preserving documented behavior. Minor releases
+may add functionality and deprecate APIs with migration guidance. Removing
+supported APIs or intentionally breaking documented behavior requires a major
+release. Generated Lua text, internal runtime implementation, diagnostic wording
+and editor layout may evolve within 1.x.
+
+Updating Tua does not migrate your game's save data. Use explicit versioned
+contracts and migrations for changes to your own schema. Keep backups before
+upgrading a shipped game and test loading representative older saves.
+
+The [3D renderer](experimental-3d/index.md), experimental completion features
+and opt-in visual previews described in [editor settings](lsp/settings.md)
+remain experimental. Their APIs and behavior may change in minor releases.
+Other features explicitly marked experimental in their guides follow the same
+rule.
 
 The VS Code extension requires VS Code 1.94 or newer. That baseline provides
 the native inlay-hint maximum-length setting used by Tua's compact-hint toggle.

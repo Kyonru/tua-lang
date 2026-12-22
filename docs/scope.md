@@ -104,6 +104,8 @@ Objects that need no cleanup, such as plain tables, register nothing.
 | [State stores](stores.md) | The function that `subscribe` or `watch` returned |
 | [Signals](signals.md) | `bus:off(name, handler)` |
 | [Tween](tweening.md) | `tween:stop()` |
+| [Timers](timers.md) | `handle:cancel()` for one timer, or `group:clear()` for a group the scope owns alone |
+| [Resources](resources.md) | Nothing: `assets:scope(scope)` registers the view's cleanup itself |
 | [Audio voices](audio/playback.md) | `voice:stop()`, or `audio:stopBus(name)` for a whole bus |
 | [ECS](ecs.md) and [object pools](object-pooling.md) | `world:clear()` and `pool:clear()` |
 | Dialogue players and save bindings | `:dispose()` |

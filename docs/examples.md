@@ -17,8 +17,14 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | Start with | When you want |
 | --- | --- |
 | `love-minimal` | The smallest LOVE build/run example. |
+| `starter` | A starting point with ordinary LÖVE callbacks and one fixed-step helper. |
+| `beacon-run` | [A complete two-station game](#beacon-run) with the lifecycle and simulation helpers. |
+| `framework-lua` | The same helpers in a plain Lua project using explicit imports. |
 | `features` | Focused Luau and Tua tooling samples. |
 | `screens` | [Title, gameplay, pause and game-over screens](screens.md) in one file each, with typed navigation and visit cleanup. |
+| `resources` | [Typed lazy loading, shared scope ownership and a loading bar](resources.md). |
+| `fixed-step` | [Fixed-rate simulation, buffered input, interpolation and slow motion](fixed-step.md). |
+| `timers` | [Timed waves, cooldowns and independent pause animation](timers.md). |
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |
@@ -32,6 +38,89 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `dialogue/localization` | Headless English/French conversations, plural text, independent locales and translation coverage. |
 | `unit-testing` | Typed functions and plain Lua specs run through Busted. |
 | `linter` | Intentionally failing examples of diagnostics. |
+
+## Beacon Run {#beacon-run}
+
+Recover three signal cells, stun pursuing drones and unlock the gate in each
+of two stations. The game includes branching dialogue, sound effects, saved
+progress and a pause menu.
+
+![Beacon Run gameplay with signal cells, a drone and the locked gate](assets/examples/beacon-run.png)
+
+```bash
+cd examples/beacon-run
+tua check
+tua build
+love build
+```
+
+Use WASD or the arrow keys to move, Space to pulse, Esc to pause and R to
+restart. The title screen lets you continue after unlocking station two.
+
+```mermaid
+flowchart TD
+    Title --> Briefing --> Loading --> Gameplay
+    Gameplay --> Pause
+    Pause --> Gameplay
+    Pause --> Title
+    Gameplay -->|Restart or next station| Loading
+    Gameplay -->|Victory or defeat| Result
+    Result -->|Retry| Loading
+    Result --> Title
+```
+
+| Source | What to learn |
+| --- | --- |
+| [`flow.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/flow.tua) | [Screens](screens.md) own visits and loading transitions. |
+| [`library.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/library.tua) | [Assets](resources.md) share and preload resources. |
+| [`level.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/level.tua) | [FixedStep](fixed-step.md) drives gameplay at 120 Hz, with [timers](timers.md) for waves and cooldowns. |
+| [`profile.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/profile.tua) | A versioned [save contract](save-contracts.md) stores progress. |
+| [`briefing.tdialogue`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/briefing.tdialogue) | An authored [dialogue](dialogue/index.md) branches by player choice. |
+
+Every level visit closes its timers, active audio and asset scope before
+the next visit starts. The pause screen stops gameplay updates while keeping
+the current level alive. The game uses simple circle collision implemented
+in its own gameplay code.
+
+![Pause overlay leaving the current station visible](assets/examples/beacon-run-pause.png)
+
+Both images were captured from a deterministic native LÖVE replay. From the
+checkout root, regenerate them with the local compiler and LÖVE:
+
+```bash
+python3 scripts/love_replay.py --project examples/beacon-run \
+  --tua target/debug/tua --love /path/to/love \
+  --scenario examples/beacon-run/tests/replay.lua \
+  --frames 64 --fps 30 --seed 71 --capture \
+  --output /tmp/beacon-replay
+```
+
+Use `frames/000047.png` for gameplay and `frames/000064.png` for the pause menu.
+
+Run `tua package` to build `dist/beacon-run.love` and open it with LÖVE.
+See [Packaging Games](packaging.md) for standalone builds.
+
+### Start smaller
+
+Copy [`examples/starter`](https://github.com/Kyonru/tua-lang/tree/main/examples/starter)
+to start with a minimal Luau game and one optional helper, or try
+[`examples/framework-lua`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework-lua)
+to use the same lifecycle helpers from ordinary Lua.
+
+### Qualification
+
+From the checkout root, run `make framework-check` for clean-copy builds,
+format and type checks, runtime presence and reproducible portable archives.
+Add `--love` to the standalone runner for actual packaged gameplay tests:
+
+```bash
+python3 scripts/qualify-framework.py --tua target/debug/tua \
+  --love /path/to/love --output /tmp/tua-framework-report
+```
+
+The native game test exercises repeated restarts, pause, both levels, defeat,
+save readback and cleanup counts with an isolated save identity. On Windows,
+pass the console executable `lovec.exe` so the runner can capture test output.
 
 ## `examples/features`
 

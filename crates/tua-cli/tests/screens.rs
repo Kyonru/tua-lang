@@ -130,3 +130,43 @@ fn screens_are_typed_optional_and_replaceable() {
     assert!(result.status.success(), "{result:?}");
     assert_eq!(fs::read_to_string(runtime).unwrap(), replacement);
 }
+
+#[test]
+fn leave_first_is_a_typed_screen_option() {
+    let project = support::TempDir::new("screens-leave-first");
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\ntarget = \"lua51\"\n",
+    )
+    .unwrap();
+    let main = project.path().join("src/main.tua");
+    let check = || {
+        support::tua()
+            .arg("check")
+            .current_dir(project.path())
+            .output()
+            .unwrap()
+    };
+
+    fs::write(
+        &main,
+        "local level: Screen<> = { leaveFirst = true }\nreturn level\n",
+    )
+    .unwrap();
+    let result = check();
+    assert!(result.status.success(), "{result:?}");
+
+    fs::write(
+        &main,
+        "local level: Screen<> = { leaveFirst = 1 }\nreturn level\n",
+    )
+    .unwrap();
+    let result = check();
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("boolean?")
+            || String::from_utf8_lossy(&result.stderr).contains("boolean?"),
+        "{result:?}"
+    );
+}

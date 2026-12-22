@@ -1,0 +1,43 @@
+-- The only file that knows which screen follows which. Playing opens the pause
+-- menu and the menu returns to playing, so direct requires would form a cycle.
+export type Routes = {
+  briefing: Screen<>,
+  playing: Screen<>,
+  paused: Screen<>,
+}
+
+local flow = {
+  stack = Screens.new(),
+  routes = nil :: Routes?,
+}
+
+local function routes(): Routes
+  local current = flow.routes
+  assert(current, "call flow.start before changing screens")
+  return current
+end
+
+function flow.start(screens: Routes)
+  flow.routes = screens
+  flow.stack:switch(screens.briefing)
+end
+
+function flow.play()
+  flow.stack:switch(routes().playing)
+end
+
+function flow.pause()
+  flow.stack:push(routes().paused)
+end
+
+function flow.resume()
+  flow.stack:pop()
+end
+
+-- Switching to the open screen restarts it. The old visit leaves, and its
+-- cleanup clears the round's timers, before the new visit starts.
+function flow.restart()
+  flow.stack:switch(routes().playing)
+end
+
+return flow

@@ -1,0 +1,38 @@
+local flow = require("flow")
+local smoke = require("smoke")
+local stack = flow.stack
+local tested = false
+
+function love.load()
+  flow.start()
+end
+
+function love.update(dt: number)
+  if smoke.enabled and not tested then
+    tested = true
+    local ok, message = pcall(function()
+      smoke.run()
+      return true
+    end)
+    if not ok then
+      print(message)
+    end
+    love.event.quit(ok and 0 or 1)
+    return
+  end
+  stack:update(dt)
+end
+
+function love.draw()
+  if not tested then
+    stack:draw()
+  end
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  stack:keypressed(key, scancode, repeated)
+end
+
+function love.quit()
+  flow.close()
+end

@@ -254,9 +254,16 @@ inline std::optional<Json> completionMetadata(const std::string& name, const Aut
         {
             const auto spelling = view.spelling(string->location);
             if (spelling.size() < 2 || (spelling.front() != '"' && spelling.front() != '\'') ||
-                spelling.back() != spelling.front() ||
-                !attachEdit(string->location, quoteCompletionString(entry.insertText.value_or(name), spelling.front())))
+                spelling.back() != spelling.front())
                 return std::nullopt;
+            const auto quoted = quoteCompletionString(entry.insertText.value_or(name), spelling.front());
+            if (!attachEdit(string->location, quoted))
+                return std::nullopt;
+            // An editor filters by the text from the replacement's start,
+            // which is the opening quote, so a string value is filtered by
+            // its quoted spelling.
+            if (entry.kind == AutocompleteEntryKind::String)
+                metadata["filterText"] = quoted;
         }
         else if (entry.kind == AutocompleteEntryKind::RequirePath)
             return std::nullopt; // raw/projected paths require a qualified source edit

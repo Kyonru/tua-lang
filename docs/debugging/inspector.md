@@ -51,6 +51,7 @@ not runtime progress.
 | Signals | Listeners and recent events, newest first | Latest 20 event names; no payloads |
 | Dialogue players and actions | Current player state and action-handle status | Waits, issue codes and ignored completion counters; no text or payloads |
 | Object pools | Active, available, and capacity counts | Peak simultaneous active count and rejected releases since creation; creation site and runtime ID |
+| Resource managers | Loaded paths, types, parameters and owner counts | Owner names, sharing mode, replacement revision; up to 64 sampled records |
 
 Store changes compare consecutive snapshots. Update counters count successful
 `set`/`update` calls; direct mutations through `get()` change the displayed state
@@ -127,7 +128,7 @@ states or action settlements that occur between samples.
 
 Use **Configure Runtime Inspection** (gear) to choose categories and update
 frequency. `tua.runtimeInspector.categories` accepts `ecs`, `states`, `signals`,
-`pools`, `stores`, `inputs`, `behaviors`, `audio`, and `dialogues` (all selected by
+`pools`, `stores`, `inputs`, `behaviors`, `audio`, `dialogues`, and `resources` (all selected by
 default when inspection is enabled). Only selected categories receive
 runtime wrappers; restart running games to change collection. An empty array
 skips the shim entirely on new launches.

@@ -1,0 +1,103 @@
+local flow = require("flow")
+local library = require("library")
+local state = require("state")
+
+local SIZES = { 16, 24, 32, 48, 64 }
+
+-- Starts loading its files on entry and shows the progress until they are ready.
+local lighthouse: Screen<> = {
+  enter = function(visit: ScreenVisit)
+    local view = library.assets:scope(visit:child(), "Lighthouse")
+    local items: { AssetPreloadItem } = {
+      "sprites/player.png",
+      "sounds/jump.wav",
+      "shaders/solid.glsl",
+    }
+    for _, size in ipairs(SIZES) do
+      table.insert(items, {
+        path = "fonts/manrope.ttf",
+        size = size,
+      })
+    end
+    state.lighthouse = view
+    state.loading = view:preload("Lighthouse", items)
+    visit:defer(function()
+      state.lighthouse = nil
+      state.loading = nil
+    end)
+  end,
+  update = function(_dt: number)
+    local loading = state.loading
+    if loading and not loading.done then
+      -- One file per frame, and no more once 2 ms have passed.
+      loading:update(0.002, 1)
+    end
+  end,
+  draw = function()
+    local view = state.lighthouse
+    local loading = state.loading
+    if not view or not loading then
+      return
+    end
+    love.graphics.clear(0.05, 0.08, 0.14)
+    love.graphics.setColor(0.92, 0.95, 1)
+    -- The harbor below already holds this size, so reading it loads nothing.
+    love.graphics.setFont(view.fonts.manrope(16))
+    if not loading.done then
+      love.graphics.print(`Loading {loading.currentPath or ""}`, 32, 28)
+      love.graphics.setColor(0.18, 0.22, 0.28)
+      love.graphics.rectangle("fill", 32, 270, 576, 14, 7)
+      love.graphics.setColor(0.44, 0.8, 0.66)
+      love.graphics.rectangle("fill", 32, 270, 576 * loading.progress, 14, 7)
+      return
+    end
+    if loading.failed > 0 then
+      local first = loading.errors[1]
+      love.graphics.print(`Could not load {first.path}: {first.message}`, 32, 28)
+      love.graphics.print("R: retry   Escape: back to the harbor", 32, 306)
+      return
+    end
+    love.graphics.setFont(view.fonts.manrope(24))
+    love.graphics.print("Lighthouse", 32, 28)
+    -- The shared image, drawn through this screen's own shader instance.
+    love.graphics.setShader(view.shaders.solid)
+    love.graphics.setColor(1, 0.84, 0.52)
+    local picture = view.sprites.player
+    local scale = 160 / picture:getWidth()
+    love.graphics.draw(picture, 32, 78, 0, scale, scale)
+    love.graphics.setShader()
+    love.graphics.setColor(0.92, 0.95, 1)
+    local x = 220
+    for _, size in ipairs(SIZES) do
+      local font = view.fonts.manrope(size)
+      love.graphics.setFont(font)
+      love.graphics.print("Aa", x, 200 - font:getHeight())
+      x += font:getWidth("Aa") + 16
+    end
+    love.graphics.setFont(view.fonts.manrope(16))
+    local slowest = string.format("%.1f", loading.slowestSeconds * 1000)
+    love.graphics.print(
+      `Loaded {loading.total} files. Slowest: {loading.slowestPath or ""} ({slowest} ms)`,
+      220,
+      220
+    )
+    love.graphics.print("Space: play the lighthouse's sound", 32, 280)
+    love.graphics.print("Escape: back to the harbor", 32, 306)
+  end,
+  keypressed = function(key: string, _scancode: string, repeated: boolean)
+    local view = state.lighthouse
+    local loading = state.loading
+    if repeated or not view or not loading then
+      return
+    end
+    if key == "space" and loading.done and loading.failed == 0 then
+      view.sounds.jump:play()
+    elseif key == "r" and loading.done and loading.failed > 0 then
+      loading:retry()
+    elseif key == "escape" then
+      flow.back()
+    end
+  end,
+}
+
+return lighthouse

@@ -1,0 +1,79 @@
+-- Plays through the example without input and quits. The tests run it with
+-- TUA_TIMER_SMOKE=1. You can delete this file in your own game.
+local clocks = require("clocks")
+local flow = require("flow")
+local session = require("session")
+
+local stack = flow.stack
+local smoke = {
+  enabled = os.getenv("TUA_TIMER_SMOKE") == "1",
+}
+local phase = 0
+
+local function press(key: string)
+  stack:keypressed(key, key, false)
+end
+
+-- The briefing script advances once per update and then starts the round.
+local function watchBriefing()
+  -- Entering the briefing from love.load skips the first update.
+  stack:update(0)
+  assert(session.caption == "")
+  stack:update(0)
+  assert(session.caption == "Five waves are coming.")
+  stack:update(1.2)
+  assert(session.caption:find("Space fires", 1, true) ~= nil)
+  stack:update(1.8)
+  assert(stack:current() == require("screens.playing"))
+  assert(clocks.presentation:count() == 0)
+end
+
+-- The first frame stops on the pause menu, so LÖVE draws it over the game.
+local function playAndPause()
+  -- The script started the round during an update, so this update reaches it.
+  stack:update(0)
+  stack:update(1.4)
+  assert(session.wave == 0)
+  stack:update(0.1)
+  assert(session.wave == 1)
+  press("space")
+  press("space")
+  stack:update(0.2)
+  assert(session.shots == 1 and not session.ready)
+  press("escape")
+  stack:update(0)
+  stack:update(2)
+  assert(session.wave == 1 and not session.ready)
+  assert(session.pulse == 4 and session.pauseOpacity.value == 1)
+end
+
+local function resumeAndRestart()
+  press("return")
+  assert(clocks.presentation:count() == 0)
+  stack:update(0)
+  stack:update(0.4)
+  assert(session.ready and session.wave == 1)
+  stack:update(0.9)
+  assert(session.wave == 2)
+  press("space")
+  assert(clocks.gameplay:count() == 2)
+  press("r")
+  assert(clocks.gameplay:count() == 1 and session.wave == 0)
+  assert(session.shots == 0 and session.ready)
+  stack:close()
+  assert(clocks.gameplay:count() == 0 and clocks.presentation:count() == 0)
+end
+
+function smoke.step()
+  if phase == 0 then
+    watchBriefing()
+    playAndPause()
+    phase = 1
+    return
+  end
+  resumeAndRestart()
+  print("Timers native smoke passed")
+  love.event.quit()
+end
+
+return smoke

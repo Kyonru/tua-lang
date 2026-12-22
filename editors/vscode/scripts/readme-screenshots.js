@@ -128,6 +128,7 @@ async function main() {
       "workbench.editor.editorActionsLocation": "titleBar", "workbench.layoutControl.enabled": true,
       "telemetry.telemetryLevel": "off", "tua.preview.enabled": true,
       "tua.runtimeInspector.enabled": true, "tua.server.path": compiler,
+      ...(process.env.TUA_LOVE ? { "tua.love.command": process.env.TUA_LOVE } : {}),
     }, null, 2));
     const net = require("node:net"), server = net.createServer();
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve)); const port = server.address().port;

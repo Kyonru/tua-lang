@@ -14,13 +14,10 @@ local sky = graphics.newShader("shaders/sky.glsl")
 local title = graphics.newFont(26)
 local bodyFont = graphics.newFont(16)
 local label = graphics.newFont(13)
-local TICK = flight.tick
+local simulation = FixedStep.new(flight.rate, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
 local ORBIT_STEP = math.pi / 8
 local FADE_OUT = 0.28
 local FADE_IN = 0.48
-local accumulator = 0
-local queuedJump = false
-local queuedSkill = false
 local transitionAge = -1
 local nextLevel = 0
 local draftAge = -1
@@ -81,9 +78,7 @@ local function openCourse()
   run = session.get()
   viewVersion = -1
   exhaust = jetpack.create(run.world)
-  queuedJump = false
-  queuedSkill = false
-  accumulator = 0
+  simulation:reset()
   updateView(0, true)
 end
 
@@ -122,9 +117,9 @@ function love.keypressed(key: string)
   elseif draftAge >= 0 then
     chooseUpgrade(tonumber(key) or 0)
   elseif key == "space" then
-    queuedJump = true
+    simulation:queuePress("jump")
   elseif key == "f" then
-    queuedSkill = true
+    simulation:queuePress("skill")
   elseif key == "tab" then
     autoAim = not autoAim
     if autoAim then
@@ -147,15 +142,28 @@ function love.keypressed(key: string)
     openCourse()
   elseif key == "r" then
     run.respawn()
-    queuedJump = false
-    queuedSkill = false
-    accumulator = 0
+    simulation:reset()
     updateView(0, true)
   end
 end
 
 local function pressed(first: KeyConstant, second: KeyConstant): number
   return love.keyboard.isDown(first, second) and 1 or 0
+end
+
+local function step(dt: number, _index: number, x: number, z: number, holdJump: boolean)
+  run.step({
+    x = x,
+    z = z,
+    jump = simulation:pressed("jump"),
+    holdJump = holdJump,
+    skill = simulation:pressed("skill"),
+  }, dt)
+  exhaust.update(run.feet(), run.state.heading, run.state.boosting, dt)
+  if run.state.finished then
+    simulation:reset()
+    openDraft()
+  end
 end
 
 function love.update(dt: number)
@@ -178,24 +186,13 @@ function love.update(dt: number)
     draftAge = math.min(1, draftAge + elapsed)
     return
   end
-  accumulator = accumulator + elapsed
   local retries = run.state.retries
   local right = pressed("d", "right") - pressed("a", "left")
   local forward = pressed("w", "up") - pressed("s", "down")
   local sine, cosine = math.sin(yaw), math.cos(yaw)
   local x, z = right * cosine + forward * sine, forward * cosine - right * sine
   local holdJump = love.keyboard.isDown("space")
-  while accumulator >= TICK do
-    run.step({ x = x, z = z, jump = queuedJump, holdJump = holdJump, skill = queuedSkill }, TICK)
-    exhaust.update(run.feet(), run.state.heading, run.state.boosting, TICK)
-    queuedJump = false
-    queuedSkill = false
-    accumulator = accumulator - TICK
-    if run.state.finished then
-      openDraft()
-      break
-    end
-  end
+  simulation:update(dt, step, x, z, holdJump)
   updateView(elapsed, retries ~= run.state.retries)
 end
 

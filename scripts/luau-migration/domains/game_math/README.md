@@ -3,7 +3,7 @@
 The existing authoritative GameMathHelper catalog generates ordinary Luau
 signatures, including optional decimal places for round and numeric array
 RGB/RGBA returns. The actual host math and love.math properties are augmented
-only with the ten existing Tua helpers; the measured stock capability manifest
+only with the existing Tua helpers; the measured stock capability manifest
 is unchanged. Marked upstream Property provenance survives aliases and
 imported namespace tables. Shadowed tables, erased typeof values, standalone
 member writes and unrelated stock functions do not authorize preludes. A

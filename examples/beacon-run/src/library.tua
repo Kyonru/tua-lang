@@ -1,0 +1,3 @@
+local assets = Assets.new("assets")
+export type View = typeof(assets)
+return { assets = assets }

@@ -1,0 +1,356 @@
+-- Screen navigation lives here, while level.tua owns gameplay.
+local Level = require("level")
+local library = require("library")
+local profile = require("profile")
+local document = require("briefing")
+
+local stack = Screens.new()
+local uiOwner = Scope.new()
+local ui = library.assets:scope(uiOwner, "HUD")
+local title: Screen<>
+local briefing: Screen<number>
+local loading: Screen<number>
+local game: Screen<number>
+local pause: Screen<>
+local result: Screen<boolean, number>
+
+local screen = "title"
+local destination = 1
+local run: Level.Run? = nil
+local jobs: AssetPreloadJob? = nil
+local dialogue: DialoguePlayer? = nil
+local won = false
+local liveVisits = 0
+local retiredVisits = 0
+local closed = false
+
+local function background()
+  love.graphics.clear(0.035, 0.08, 0.11)
+  love.graphics.setColor(0.10, 0.23, 0.27)
+  love.graphics.rectangle("fill", 0, 0, 800, 9)
+end
+
+local function text(message: string, x: number, y: number, size: number, width: number?)
+  love.graphics.setColor(0.89, 0.95, 0.96)
+  love.graphics.setFont(ui.fonts.manrope(size))
+  if width then
+    love.graphics.printf(message, x, y, width)
+  else
+    love.graphics.print(message, x, y)
+  end
+end
+
+local function titleScreen()
+  stack:reset(title)
+end
+
+title = {
+  enter = function()
+    screen = "title"
+  end,
+  draw = function()
+    background()
+    text("BEACON RUN", 42, 65, 40)
+    text("Recover the signal cells before the drones close in.", 42, 134, 22, 716)
+    local progress = profile.snapshot()
+    text(
+      `Best signal score {progress.best}    Stations cleared {progress.cleared}/2    Wins {progress.wins}`,
+      42,
+      224,
+      16
+    )
+    text("Enter  New campaign", 42, 284, 22)
+    if progress.cleared >= 1 then
+      text("C  Continue at station 2", 42, 320, 16)
+    end
+    text("Escape  Quit", 42, 364, 16)
+    text(profile.message(), 42, 412, 14, 716)
+  end,
+  keypressed = function(key, _scancode, repeated)
+    if repeated then
+      return
+    end
+    if key == "return" then
+      stack:switch(briefing, 1)
+    elseif key == "c" and profile.snapshot().cleared >= 1 then
+      stack:switch(briefing, 2)
+    elseif key == "escape" then
+      love.event.quit()
+    end
+  end,
+}
+
+briefing = {
+  enter = function(visit: ScreenVisit, number: number)
+    destination = number
+    screen = "briefing"
+    local player = Dialogue.new(document)
+    dialogue = player
+    player:start()
+    visit:defer(function()
+      player:dispose()
+      dialogue = nil
+    end)
+  end,
+  update = function(dt)
+    local player = dialogue
+    if player then
+      player:update(dt, true)
+    end
+  end,
+  draw = function()
+    background()
+    text(`STATION {destination} BRIEFING`, 42, 48, 28)
+    local player = dialogue
+    local snapshot = player and player:snapshot()
+    local node = snapshot and snapshot.node
+    if node then
+      text(node.speaker or "", 42, 120, 22)
+      text(node.text, 42, 164, 20, 716)
+      for index, option in ipairs(node.options) do
+        text(`{index}  {option.text}`, 42, 274 + index * 36, 18, 716)
+      end
+    end
+    text("Enter: continue    1 / 2: reply    Escape: title", 42, 430, 16)
+  end,
+  keypressed = function(key, _scancode, repeated)
+    if repeated then
+      return
+    end
+    if key == "escape" then
+      titleScreen()
+      return
+    end
+    local player = dialogue
+    if not player then
+      return
+    end
+    local snapshot = player:snapshot()
+    if snapshot.state == "awaiting_advance" and key == "return" then
+      player:advance()
+    elseif snapshot.state == "awaiting_choice" and snapshot.node then
+      local index = if key == "return" then 1 else tonumber(key)
+      local option = index and snapshot.node.options[index]
+      if option then
+        player:choose(option.id)
+      end
+    end
+    if player:snapshot().state == "completed" then
+      stack:switch(loading, destination)
+    end
+  end,
+}
+
+loading = {
+  enter = function(visit: ScreenVisit, number: number)
+    screen = "loading"
+    destination = number
+    local resources = library.assets:scope(visit:child(), "Loading station " .. number)
+    jobs = resources:preload("Station " .. number, {
+      { path = "fonts/manrope.ttf", size = 16 },
+      "sounds/collect.wav",
+      "sounds/pulse.wav",
+      "sounds/hurt.wav",
+    })
+    visit:defer(function()
+      local job = jobs
+      if job then
+        job:cancel()
+      end
+      jobs = nil
+    end)
+  end,
+  update = function()
+    local job = jobs
+    if not job then
+      return
+    end
+    job:update(0.002, 1)
+    if job.done and job.failed == 0 then
+      stack:switch(game, destination)
+    end
+  end,
+  draw = function()
+    background()
+    text(`Loading station {destination}`, 42, 90, 32)
+    local job = jobs
+    if job then
+      love.graphics.setColor(0.12, 0.22, 0.26)
+      love.graphics.rectangle("fill", 42, 225, 716, 18, 6)
+      love.graphics.setColor(0.38, 0.85, 0.70)
+      love.graphics.rectangle("fill", 42, 225, 716 * job.progress, 18, 6)
+      text(`{job.completed} / {job.total} assets`, 42, 263, 16)
+      if job.failed > 0 then
+        text(job.errors[1].message, 42, 305, 16, 716)
+        text("R: retry    Escape: title", 42, 420, 16)
+      end
+    end
+  end,
+  keypressed = function(key, _scancode, repeated)
+    if repeated then
+      return
+    end
+    if key == "escape" then
+      titleScreen()
+    elseif key == "r" and jobs then
+      jobs:retry()
+    end
+  end,
+}
+
+game = {
+  enter = function(visit: ScreenVisit, number: number)
+    screen = "game"
+    local resources = library.assets:scope(visit:child(), "Station " .. number)
+    local active = Level.new(number, resources)
+    run = active
+    liveVisits += 1
+    visit:defer(function()
+      active.close()
+      assert(active.timerCount() == 0 and active.voiceCount() == 0)
+      liveVisits -= 1
+      retiredVisits += 1
+      if run == active then
+        run = nil
+      end
+    end)
+    Log.info("Station entered", number)
+  end,
+  update = function(dt)
+    local active = run
+    if not active then
+      return
+    end
+    active.update(dt)
+    local state = active.state
+    if state.status == "cleared" then
+      profile.checkpoint(state.level, state.score)
+      Log.info("Station cleared", state.level, state.score)
+      if state.level < 2 then
+        stack:switch(loading, 2)
+      else
+        stack:switch(result, true, state.level)
+      end
+    elseif state.status == "lost" then
+      stack:switch(result, false, state.level)
+    end
+  end,
+  draw = function()
+    if run then
+      run.draw()
+    end
+  end,
+  pause = function()
+    if run then
+      run.pause()
+    end
+  end,
+  resume = function()
+    screen = "game"
+    if run then
+      run.resume()
+    end
+  end,
+  keypressed = function(key, _scancode, repeated)
+    local active = run
+    if repeated or not active then
+      return
+    end
+    if key == "escape" then
+      stack:push(pause)
+    elseif key == "r" then
+      stack:reset(loading, active.state.level)
+    elseif key == "space" then
+      active.pulse()
+    end
+  end,
+}
+
+pause = {
+  drawBelow = true,
+  enter = function()
+    screen = "paused"
+  end,
+  draw = function()
+    love.graphics.setColor(0.01, 0.035, 0.05, 0.92)
+    love.graphics.rectangle("fill", 150, 132, 500, 216, 12)
+    text("PAUSED", 184, 166, 32)
+    text("Enter / Esc  Resume", 184, 230, 20)
+    text("R  Restart station    T  Title", 184, 274, 16)
+  end,
+  keypressed = function(key, _scancode, repeated)
+    if repeated then
+      return
+    end
+    if key == "escape" or key == "return" then
+      stack:pop()
+    elseif key == "r" and run then
+      stack:reset(loading, run.state.level)
+    elseif key == "t" then
+      titleScreen()
+    end
+  end,
+}
+
+result = {
+  enter = function(_: ScreenVisit, victory: boolean, number: number)
+    won = victory
+    destination = number
+    screen = "result"
+  end,
+  draw = function()
+    background()
+    text(if won then "SIGNAL RESTORED" else "SIGNAL LOST", 42, 72, 40)
+    text(
+      if won then "Both stations are online." else "The drones reached your courier.",
+      42,
+      148,
+      22
+    )
+    text(if won then "Enter: title" else "Enter: retry station", 42, 260, 22)
+    text("T: title     R: retry station", 42, 310, 16)
+    text(profile.message(), 42, 400, 14, 716)
+  end,
+  keypressed = function(key, _scancode, repeated)
+    if repeated then
+      return
+    end
+    if key == "t" or (key == "return" and won) then
+      titleScreen()
+    elseif key == "return" or key == "r" then
+      stack:switch(loading, destination)
+    end
+  end,
+}
+
+local function start()
+  for _, size in ipairs({ 14, 16, 18, 20, 22, 28, 32, 40 }) do
+    ui.fonts.manrope(size)
+  end
+  stack:switch(title)
+end
+
+local function snapshot()
+  return {
+    screen = screen,
+    run = run,
+    loading = jobs,
+    won = won,
+    liveVisits = liveVisits,
+    retiredVisits = retiredVisits,
+    resources = #library.assets:inspect(),
+  }
+end
+
+local function close()
+  if closed then
+    return
+  end
+  closed = true
+  stack:close()
+  uiOwner:close()
+  assert(liveVisits == 0 and #library.assets:inspect() == 0)
+  library.assets:close()
+end
+
+return { stack = stack, start = start, snapshot = snapshot, close = close }
