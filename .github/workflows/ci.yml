@@ -128,6 +128,23 @@ jobs:
       - name: Test bundled runtimes on LuaJIT
         if: runner.os == 'Linux'
         run: make runtime-test LUA=luajit
+      - name: Qualify framework examples
+        shell: bash
+        run: |
+          cargo build --package tua-cli
+          case "${RUNNER_OS}" in
+            Linux) xvfb-run --auto-servernum python3 scripts/qualify-framework.py --tua target/debug/tua --love /usr/bin/love --output target/framework-ci ;;
+            Windows) python3 scripts/qualify-framework.py --tua target/debug/tua.exe --output target/framework-ci ;;
+            *) python3 scripts/qualify-framework.py --tua target/debug/tua --output target/framework-ci ;;
+          esac
+      - name: Upload framework qualification logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: framework-qualification-${{ matrix.os }}-${{ github.run_id }}
+          path: target/framework-ci/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Qualify arena tutorial checkpoints
         if: runner.os == 'Linux'
         run: make arena-tutorials-check LUA=luajit
