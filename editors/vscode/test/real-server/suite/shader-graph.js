@@ -1236,6 +1236,19 @@ async function exerciseControls(view, wave, original) {
   } finally {
     await vscode.commands.executeCommand("vscode.setEditorLayout", layout);
   }
+  await wait("innerWidth > 670", "restore side inspector");
+  assert(await run(`
+    const main = document.querySelector("main");
+    const previous = main.style.getPropertyValue("--panel-width");
+    main.style.setProperty("--panel-width", "220px");
+    try {
+      const box = document.querySelector("#close-inspector").getBoundingClientRect();
+      return box.right <= innerWidth && !!document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("#close-inspector");
+    } finally {
+      if (previous) main.style.setProperty("--panel-width", previous);
+      else main.style.removeProperty("--panel-width");
+    }
+  `), "inspector tabs and close action fit the minimum side panel width");
   const size = () => run("return document.querySelector('#inspector').getBoundingClientRect().width + document.querySelector('#inspector').getBoundingClientRect().height");
   const before = await size();
   await run(`const grip = document.querySelector('#panel-grip');

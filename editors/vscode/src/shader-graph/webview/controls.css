@@ -13,7 +13,7 @@
 @media (max-width: 670px) {
   #panel-grip { top: -3px; right: 0; bottom: auto; height: 7px; width: auto; cursor: row-resize; }
 }
-#inspector .inspector-top h2 { display: flex; gap: 3px; }
+#inspector .inspector-top h2 { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; gap: 3px; }
 #inspector .inspector-top h2 button { background: transparent; border-color: transparent; }
 #inspector .inspector-top h2 button[aria-pressed=true] {
   background: var(--vscode-list-inactiveSelectionBackground);
