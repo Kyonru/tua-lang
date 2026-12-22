@@ -133,7 +133,7 @@ jobs:
         run: |
           cargo build --package tua-cli
           case "${RUNNER_OS}" in
-            Linux) xvfb-run --auto-servernum python3 scripts/qualify-framework.py --tua target/debug/tua --love /usr/bin/love --output target/framework-ci ;;
+            Linux) xvfb-run --auto-servernum env ALSOFT_DRIVERS=null python3 scripts/qualify-framework.py --tua target/debug/tua --love /usr/bin/love --output target/framework-ci ;;
             Windows) python3 scripts/qualify-framework.py --tua target/debug/tua.exe --output target/framework-ci ;;
             *) python3 scripts/qualify-framework.py --tua target/debug/tua --output target/framework-ci ;;
           esac
