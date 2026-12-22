@@ -110,6 +110,7 @@ nav = [
     { "Localization" = "localization.md" },
     { "Object Pooling" = "object-pooling.md" },
     { "Procedural Game Helpers" = "roguelike.md" },
+    { "Resources" = "resources.md" },
     { "Screens" = "screens.md" },
     { "Shader Graph" = [
       { "Overview" = "shader-graph/index.md" },

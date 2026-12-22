@@ -156,6 +156,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [State Stores](stores.md)
 - [Typed Save Contracts](save-contracts.md)
 - [State Machines](state-machines.md)
+- [Typed resources](resources.md)
 - [Screens and scene management](screens.md)
 - [Cleanup scopes](scope.md)
 - [Timers and scheduling](timers.md)

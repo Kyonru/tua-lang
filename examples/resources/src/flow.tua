@@ -1,0 +1,35 @@
+-- The only file that knows which screen follows which. The harbor opens the
+-- lighthouse and the lighthouse returns to it, so direct requires would form
+-- a cycle.
+export type Routes = {
+  harbor: Screen<>,
+  lighthouse: Screen<>,
+}
+
+local flow = {
+  stack = Screens.new(),
+  routes = nil :: Routes?,
+}
+
+local function routes(): Routes
+  local current = flow.routes
+  assert(current, "call flow.start before changing screens")
+  return current
+end
+
+function flow.start(screens: Routes)
+  flow.routes = screens
+  flow.stack:switch(screens.harbor)
+end
+
+-- The harbor stays open underneath, so the image and font it holds are
+-- shared with the lighthouse instead of loaded again.
+function flow.openLighthouse()
+  flow.stack:push(routes().lighthouse)
+end
+
+function flow.back()
+  flow.stack:pop()
+end
+
+return flow

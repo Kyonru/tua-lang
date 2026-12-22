@@ -11,6 +11,7 @@ local categories = options.categories or {
   behaviors = true,
   audio = true,
   dialogues = true,
+  resources = true,
 }
 local inspect = assert(loadfile(directory .. "/snapshot.lua"))()
 inspect.configure(options)
@@ -173,6 +174,18 @@ local function audioData(system)
   data.voicesLimited = data.activeVoices > 64
   return data
 end
+local function resourceData(value)
+  if value:isClosed() then
+    return { closed = true, resources = {} }
+  end
+  local rows = value:inspect(65)
+  local limited = #rows > 64
+  local resources = {}
+  for index = 1, math.min(#rows, 64) do
+    resources[index] = rows[index]
+  end
+  return { resources = resources, sampled = #resources, limited = limited, revision = value:revision() }
+end
 local function constructor(original, kind, reader)
   if wrapped[original] then return original end
   local fn = function(...)
@@ -269,6 +282,10 @@ local function instrument(name, module)
   elseif categories.dialogues and name == "tuadialogue" and type(module) == "table" then
     local instrumentDialogue = assert(loadfile(directory .. "/dialogue.lua"))()(inspect, wrapped, options)
     module = instrumentDialogue(module)
+  elseif categories.resources and name == "tuaassets" and type(module) == "table" then
+    local sameConstructor = module.open == module.new
+    module.new = constructor(module.new, "resources", resourceData)
+    module.open = sameConstructor and module.new or constructor(module.open, "resources", resourceData)
   elseif categories.audio and name == "tuaaudio" and type(module) == "function" then
     module = constructor(module, "audio", audioData)
     package.loaded[name] = module

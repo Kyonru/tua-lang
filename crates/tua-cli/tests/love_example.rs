@@ -79,6 +79,65 @@ fn timer_example_packages_and_optionally_runs_with_love() {
 }
 
 #[test]
+fn resource_example_packages_and_optionally_runs_with_love() {
+    let project = TempDir::new("resource-example");
+    let example = example_root("resources");
+    for file in [
+        "tua.toml",
+        "src/main.tua",
+        "src/library.tua",
+        "src/state.tua",
+        "src/flow.tua",
+        "src/smoke.tua",
+        "src/screens/harbor.tua",
+        "src/screens/lighthouse.tua",
+        "src/assets/sprites/player.png",
+        "src/assets/fonts/manrope.ttf",
+        "src/assets/fonts/manrope-OFL.txt",
+        "src/assets/sounds/jump.wav",
+        "src/assets/shaders/solid.glsl",
+    ] {
+        let output = project.path().join(file);
+        fs::create_dir_all(output.parent().unwrap()).unwrap();
+        fs::copy(example.join(file), output).unwrap();
+    }
+    let result = tua()
+        .args(["package", "--target", "love", "--name", "resources"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    for file in [
+        "tuaassets.lua",
+        "tuascreens.lua",
+        "tuascope.lua",
+        "screens/harbor.lua",
+        "screens/lighthouse.lua",
+        "assets/sprites/player.png",
+        "assets/fonts/manrope.ttf",
+        "assets/sounds/jump.wav",
+        "assets/shaders/solid.glsl",
+    ] {
+        assert!(project.path().join("build").join(file).is_file(), "{file}");
+    }
+    let package = project.path().join("dist/resources.love");
+    assert!(package.is_file());
+
+    if let Some(love) = love_executable() {
+        let child = Command::new(love)
+            .arg(package)
+            .env("TUA_ASSETS_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(10));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Resources native smoke passed"));
+    }
+}
+
+#[test]
 fn love_minimal_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-minimal");
     let example = example_root("love-minimal");

@@ -26,6 +26,9 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
+  See the [Resources guide](../../docs/resources.md) and playable `examples/resources`.
+
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration
   progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/timers.md)
   and `examples/timers` for the playable LÖVE example.

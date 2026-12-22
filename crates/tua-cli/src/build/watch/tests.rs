@@ -237,5 +237,39 @@ fn model_watch_reconciles_assets_when_the_last_import_changes() {
         assert_eq!(runtime.exists(), present);
         assert!(!root.join("build/tuascene3d_animation.lua").exists());
     }
+    let texture = fs::read_dir(root.join("src/generated/crate"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "png")
+        })
+        .expect("model pipeline emitted its texture")
+        .file_name();
+    let packaged_texture = root.join("build/generated/crate").join(texture);
+    assert!(!packaged_texture.exists());
+
+    // Directory resources can reach generated textures without importing the
+    // underlying model descriptor or pulling in Scene3D runtime code.
+    fs::write(&source, "return Assets.new('generated/crate')\n").unwrap();
+    let outcome = session.rebuild(vec![source.clone()], vec![]);
+    assert!(
+        !has_errors(&outcome.diagnostics),
+        "{:?}",
+        outcome.diagnostics
+    );
+    assert!(packaged_texture.exists());
+    assert!(!mesh.exists() && !runtime.exists());
+
+    fs::write(&source, unused).unwrap();
+    let outcome = session.rebuild(vec![source.clone()], vec![]);
+    assert!(
+        !has_errors(&outcome.diagnostics),
+        "{:?}",
+        outcome.diagnostics
+    );
+    assert!(!packaged_texture.exists());
     fs::remove_dir_all(root).unwrap();
 }

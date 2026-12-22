@@ -26,6 +26,7 @@ runtime modules when used.
 | I want to… | Feature |
 | --- | --- |
 | Map player input | [Input](../input.md) |
+| Load and share typed game assets | [Typed resources](../resources.md) |
 | Organize menus, gameplay and pause overlays | [Screens](../screens.md) |
 | Clean up everything a level or screen started | [Cleanup scopes](../scope.md) |
 | Schedule gameplay actions, waves and cooldowns | [Timers](../timers.md) |

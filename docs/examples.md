@@ -19,6 +19,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `love-minimal` | The smallest LOVE build/run example. |
 | `features` | Focused Luau and Tua tooling samples. |
 | `screens` | [Title, gameplay, pause and game-over screens](screens.md) in one file each, with typed navigation and visit cleanup. |
+| `resources` | [Typed lazy loading, shared scope ownership and a loading bar](resources.md). |
 | `timers` | [Timed waves, cooldowns and independent pause animation](timers.md). |
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |

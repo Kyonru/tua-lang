@@ -206,7 +206,7 @@ pub(super) fn candidate_targets(
     })
 }
 
-fn lua_string(text: &str) -> String {
+pub(super) fn lua_string(text: &str) -> String {
     let mut result = String::from("\"");
     for chr in text.chars() {
         match chr {

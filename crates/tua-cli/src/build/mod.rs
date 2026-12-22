@@ -475,7 +475,7 @@ fn build_project_files(
         };
     }
 
-    {
+    let resource_manager_used = {
         let mut required = BTreeSet::new();
         for emission in native.emissions.values() {
             collect_required_bundled_runtimes(&emission.lua.code, &mut required);
@@ -549,7 +549,8 @@ fn build_project_files(
                 ..BuildOutcome::default()
             };
         }
-    }
+        required.contains("tuaassets")
+    };
 
     let mut emitted = 0usize;
     let mut owned_outputs = BTreeSet::new();
@@ -654,7 +655,15 @@ fn build_project_files(
                 output_path,
                 lua_source,
             } => {
-                if unused_model_asset(&unused_models, &source_path) {
+                // Generated model descriptors may remain unused even when
+                // their textures are reachable through a resource directory.
+                if unused_model_asset(&unused_models, &source_path)
+                    && !(resource_manager_used
+                        && matches!(
+                            source_path.extension().and_then(|ext| ext.to_str()),
+                            Some("png" | "jpg")
+                        ))
+                {
                     if in_place {
                         package_exclusions.insert(source_path);
                     }

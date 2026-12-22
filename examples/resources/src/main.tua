@@ -1,0 +1,36 @@
+-- Connects LÖVE to the game: it registers the screens and forwards callbacks.
+local flow = require("flow")
+local library = require("library")
+local smoke = require("smoke")
+
+local stack = flow.stack
+
+function love.load()
+  love.window.setMode(640, 360)
+  love.window.setTitle("Tua Resources")
+  flow.start({
+    harbor = require("screens.harbor"),
+    lighthouse = require("screens.lighthouse"),
+  })
+end
+
+function love.update(dt: number)
+  if smoke.enabled then
+    smoke.step()
+  else
+    stack:update(dt)
+  end
+end
+
+function love.draw()
+  stack:draw()
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  stack:keypressed(key, scancode, repeated)
+end
+
+function love.quit()
+  stack:close()
+  library.assets:close()
+end

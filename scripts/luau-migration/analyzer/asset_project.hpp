@@ -23,7 +23,7 @@ inline bool potentialAssetRoot(std::string_view name)
     return name == "love" || name == "_G" || name == "getfenv" ||
         name == "image" || name == "font" || name == "sound" || name == "music" ||
         name == "imageData" || name == "shader" || name == "ShaderScan" ||
-        name == "spriteSheet";
+        name == "spriteSheet" || name == "Assets";
 }
 
 inline AssetRoots assetCandidateClosure(const AssetRoots& roots, const AssetEdges& edges,

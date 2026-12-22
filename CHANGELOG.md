@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add optional typed LÖVE resource directories with lazy loading, scope-owned
+  caching, incremental preload and transactional replacement. Include asset
+  navigation, rename edits for member reads, diagnostics that name the fix,
+  runtime inspection and a two-screen loading example.
+
 - Add optional `Timer` groups for delayed, recurring and duration callbacks,
   sequences written as one function with `script` and `wait`, cancelable
   handles, bounded catch-up, independent pause and scene cleanup. Include a

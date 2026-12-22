@@ -154,6 +154,9 @@ jobs:
       - name: Exercise hot reload of a running screen and timer
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum python3 scripts/verify-framework-reload.py --tua target/debug/tua --love /usr/bin/love --out target/native-framework-reload
+      - name: Exercise hot reload of a typed resource
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum python3 scripts/verify-asset-reload.py --tua target/debug/tua --love /usr/bin/love --out target/native-asset-reload
       - name: Test native Busted example
         if: runner.os == 'Linux'
         working-directory: examples/unit-testing

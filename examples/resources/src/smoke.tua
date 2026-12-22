@@ -1,0 +1,114 @@
+-- Plays through the example without input, prints measurements and quits.
+-- The tests run it with TUA_ASSETS_SMOKE=1. You can delete this file in your
+-- own game.
+local flow = require("flow")
+local library = require("library")
+local state = require("state")
+
+local stack = flow.stack
+local smoke = {
+  enabled = os.getenv("TUA_ASSETS_SMOKE") == "1",
+}
+
+local function press(key: string)
+  stack:keypressed(key, key, false)
+end
+
+local function textureBytes(): number
+  return (love.graphics.getStats() :: { texturememory: number }).texturememory
+end
+
+local function released(check: () -> ...any): boolean
+  return not pcall(check)
+end
+
+-- Load the image with a separate manager, so nothing is cached yet.
+local function measureFirstLoad(): number
+  local manager = Assets.new("assets")
+  local owner = Scope.new()
+  local view = manager:scope(owner, "Measurement")
+  local before = love.timer.getTime()
+  local _ = view.sprites.player
+  local seconds = love.timer.getTime() - before
+  owner:close()
+  manager:close()
+  return seconds
+end
+
+function smoke.step()
+  -- Entering the harbor from love.load skips the first update.
+  stack:update(0)
+  local harbor = assert(state.harbor)
+  -- Drawing during the update exercises each screen's draw hook as well.
+  stack:draw()
+  local image = harbor.sprites.player
+  local harborSound = harbor.sounds.jump
+  local firstLoad = measureFirstLoad()
+  local before = love.timer.getTime()
+  for _ = 1, 100000 do
+    assert(harbor.sprites.player == image)
+  end
+  local reads = love.timer.getTime() - before
+
+  -- The lighthouse loads one file per update.
+  press("return")
+  local frames = 0
+  while not (state.loading and state.loading.done) and frames < 100 do
+    stack:update(1 / 60)
+    stack:draw()
+    frames += 1
+  end
+  local loading = assert(state.loading)
+  local lighthouse = assert(state.lighthouse)
+  assert(loading.done and loading.failed == 0 and not loading.cancelled)
+  assert(loading.completed == loading.total and frames >= loading.total)
+  -- The image and font sizes the harbor holds are shared, sounds are not.
+  assert(lighthouse.sprites.player == image)
+  assert(lighthouse.fonts.manrope(24) == harbor.fonts.manrope(24))
+  local lighthouseSound = lighthouse.sounds.jump
+  local shader = lighthouse.shaders.solid
+  assert(lighthouseSound ~= harborSound)
+  stack:draw()
+  collectgarbage("collect")
+  print(
+    "First image load (ms)",
+    firstLoad * 1000,
+    "100k reads (ms)",
+    reads * 1000,
+    "Slowest file (ms)",
+    loading.slowestSeconds * 1000,
+    loading.slowestPath
+  )
+  print("Before release: Lua KiB", collectgarbage("count"), "Texture bytes", textureBytes())
+
+  -- Leaving the lighthouse releases its own sound and shader. The harbor keeps
+  -- the shared image and its own sound.
+  press("escape")
+  assert(state.lighthouse == nil and stack:current() == require("screens.harbor"))
+  assert(released(function()
+    return lighthouseSound:isPlaying()
+  end))
+  assert(released(function()
+    return shader:hasUniform("unused")
+  end))
+  assert(not released(function()
+    return image:getWidth()
+  end))
+  assert(not released(function()
+    return harborSound:isPlaying()
+  end))
+
+  -- Closing the stack releases the rest.
+  stack:close()
+  assert(released(function()
+    return image:getWidth()
+  end))
+  assert(#library.assets:inspect() == 0)
+  collectgarbage("collect")
+  print("After release: Lua KiB", collectgarbage("count"), "Texture bytes", textureBytes())
+  library.assets:close()
+  print("Resources native smoke passed")
+  love.event.quit()
+end
+
+return smoke

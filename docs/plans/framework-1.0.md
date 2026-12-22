@@ -51,8 +51,8 @@ test.
   rather than `examples/tutorials/enemy-wave`.
 - [x] Record what the prototype removed, and choose a helper or a documented
   pattern to start with. The [result](#f0-prototype-result) chose a helper:
-  [`Scope`](../scope.md) shipped, and each `Screens` visit owns one. Confirm it
-  when F3 holds shared assets.
+  [`Scope`](../scope.md) shipped, each `Screens` visit owns one, and F3 confirmed shared asset
+  ownership.
 - [ ] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`, the
   only example that also blends poses between ticks.
 
@@ -118,7 +118,7 @@ Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
 ## F0 · Cleanup scopes {#f0-cleanup-scopes}
 
 **Shipped.** [`Scope`](../scope.md) is available, and each `Screens` visit owns
-one. F3 still has to confirm it for shared assets.
+one. F3 confirms the same choice for shared assets: each scope holds its own view.
 
 Leaving a screen means stopping everything it started. Each helper already has a
 way to do that, but no two are quite alike:
@@ -452,14 +452,42 @@ qualification remain separate release work.
 
 ## F3 · Typed resources {#f3-typed-resources}
 
+**Implemented.** See the [typed resources guide](../resources.md) and
+`examples/resources` for the initial API, including typed directory access,
+scope ownership, incremental loading, transactional resource replacement and
+a sampled Runtime Inspector category. The compiler uses the captured source
+asset index; the runtime uses LÖVE's directory and resource APIs.
+
+| Acceptance check | Result |
+| --- | --- |
+| Checked directory members, missing files, ambiguous names, font sizes, custom loaders | Compiler and runtime tests |
+| More than eight asset directories, and messages that name the fix (`TL5013`) | Compiler test with twelve directories |
+| Go to Definition | Language server test for nested and bracket access |
+| Rename a file within its folder | Language server test for field, bracket and neighbouring keys |
+| Shared assets, independent sound and shader instances, release in either order | Runtime tests and native LÖVE scene transition |
+| Progress, failed loader, cancellation and retry | Runtime tests and native loading screen |
+| Invalid asset edit followed by a valid edit | Runtime tests, and `scripts/verify-asset-reload.py` in stock LÖVE (CI on Linux) |
+| Portable package | Packaged `.love` launched successfully |
+
+One macOS LÖVE run of the example's smoke test measured a 2.54 ms first image
+load and 10.14 ms for 100,000 cached reads. The slowest file in the loading
+list, the shader, took 3.01 ms: one file cannot be split, so it overran the
+2 ms frame budget. Reported texture memory dropped from 3,254,416 bytes to zero
+after both screens closed. Lua heap usage after collection dropped from
+406.79 KiB to 394.64 KiB. These are single-machine measurements; native audio
+allocations and process-wide memory are not included.
+
+Background-thread loading remains a separate future investigation. Cross-platform
+release and installed editor-host qualification belong to F7.
+
 **References:** [Cargo](https://github.com/bjornbytes/cargo) for loading a
 directory on demand, [a Cargo type generator](https://gist.github.com/Kyonru/3999bbd9ff788dd45f7d9ab302bedb08)
 for typed asset trees, and [libGDX AssetManager](https://libgdx.com/wiki/managing-your-assets)
 for sharing and loading queues.
 
-This milestone is where Tua can offer the most. The compiler already knows a
-project's [asset paths and loader types](../language/love.md), so a whole asset
-folder can have types without a generation step:
+The compiler derives the directory types from its
+[asset index](../language/love.md), including supported resources produced
+under the source root by [asset pipelines](../asset-pipelines.md).
 
 ```luau
 local assets = Assets.new("assets")
@@ -468,37 +496,22 @@ local titleFont = assets.fonts.title(24)
 local jump = assets.sounds.jump
 ```
 
-Completion lists the folder's files, and Go to Definition opens the asset.
-Decide how to name files that share a name, files whose names are not Lua
-identifiers, and assets that need a value, such as a font size. The same file
-loaded with two different values, or by two different loaders, is two assets. A
-game can add its own typed loader, or a processor that changes an asset after it
-loads. Both run only in the game and never while Tua checks the project.
+The implementation provides three parts.
 
-Build it in three steps. Each one is useful without the next.
+- **Typed access.** Directory members load lazily. Completion and navigation
+  use the checked directory shape. Ambiguous names use full filenames.
+  Custom loaders and processors run in the game.
+- **Shared ownership.** Each scope holds its own view of the manager.
+  Images and fonts are shared, while sounds, shaders and videos have
+  independent per-owner instances.
+- **Loading screens.** Named jobs track progress, cancellation, errors,
+  retries and the slowest load. A time budget limits work between individual
+  resource loads.
 
-1. **Typed access.** Load an asset on first use and reuse it. Report a missing
-   file in the editor.
-2. **Shared ownership.** A cleanup scope holds the assets it uses. An asset is
-   released when the last scope that holds it closes. Define what happens to code
-   that keeps an asset without holding it, to sounds that play more than once at
-   a time, and to shaders with their own values.
-3. **Loading screens.** Preload a named group with progress, retry, cancel and an
-   optional time limit per frame. One slow file can still take longer than the
-   limit, so report which file it was.
-
-Reuse the [asset pipelines](../asset-pipelines.md) and
-[hot reload](../hot-reload.md). Keep the working asset when an edit is invalid,
-and let the game know when an asset is replaced. Show loaded assets and what
-holds them in the [Runtime Inspector](../debugging/inspector.md). Study loading
-on a background thread separately. The list of files in a package must match the
-list the compiler used.
-
-**Acceptance:** two scenes share a texture and a font, play the same sound
-independently, and close in either order. A second level loads behind a progress
-bar. Test missing files, unclear names, several font sizes, cancelling, a failed
-loader, recovery after an invalid edit and a packaged build. Measure repeated access, the first load, the slowest
-loading frame, and the CPU and GPU memory that stays in use.
+[Hot reload](../hot-reload.md) preserves working resources after an invalid
+edit. A successful replacement increments the manager revision so game code
+can retrieve the new handles. The [Runtime Inspector](../debugging/inspector.md)
+shows sampled loaded resources and their owners.
 
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
 

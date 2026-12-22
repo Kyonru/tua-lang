@@ -167,6 +167,14 @@ pub(crate) const TIMER: BuiltinModule = BuiltinModule {
     documentation: "Create a timer group with `Timer.new()`. Schedule `after`, `every`, or `during` callbacks and advance the group with `timer:update(dt)`. Cancel individual handles or clear the group.",
 };
 
+pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
+    name: "Assets",
+    runtime: "tuaassets",
+    source: include_str!("../../../vendor/runtime/tuaassets.lua"),
+    summary: "typed lazy game resources",
+    documentation: "Open a resource directory with `Assets.new(\"assets\")`. Access typed nested assets lazily, acquire resources through cleanup scopes, and preload named groups on demand.",
+};
+
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const MODULES: &[BuiltinModule] = &[
@@ -184,6 +192,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     SCOPE,
     SCREENS,
     TIMER,
+    ASSETS,
     SHOVE,
     PGM,
 ];

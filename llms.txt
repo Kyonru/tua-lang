@@ -276,6 +276,25 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   first. Register one cleanup per owner (a whole ECS world or pool, not each
   entity). Runtime `tuascope` is bundled only when referenced.
 
+- `Assets.new("assets")` derives a read-only directory tree from indexed
+  LÖVE assets. Unique filename stems are fields; colliding stems use full
+  filenames, punctuation uses bracket access, and reserved directory names
+  use a trailing slash. Fonts are called with a size. `Assets.open(directory)`
+  supports dynamic roots through `get(path, size?)` and generic
+  `load(path, loader, ...args)`. `assets:scope(owner: Scope, label?)` shares
+  a manager but owns its own handles. Images, fonts and custom values share
+  by loader, path and scalar arguments; sound, shader and video instances
+  are independent per owner. Close scopes to release their resources and
+  close the root manager at shutdown. A handle stops working when its last
+  owner closes, even if Lua still references it; keep the view open while
+  the handle is used. `preload(name, items)` creates a job
+  with `update(budgetSeconds?, maxItems?)`, progress, errors, cancel and retry.
+  Items are relative strings or { path, size } for fonts. `reload(path)`
+  preserves old handles on load failure and increments `revision()` on
+  replacement; consumers re-read fields after a revision changes.
+  `inspect(limit?)` lists held assets and owners. Runtime `tuaassets` is
+  bundled only when referenced in LÖVE projects.
+
 - `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
   `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,
   `group:script(function(wait) ... end)`, `update(dt)`, `count`, `clear`,

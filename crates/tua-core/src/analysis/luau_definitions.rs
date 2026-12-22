@@ -1099,6 +1099,9 @@ const SCREENS_DEFINITION: &str =
 
 const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer.contract.d.luau");
 
+const ASSETS_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuaassets.contract.d.luau");
+
 // The relational Save slots are resolved by the native schema operations;
 // the ordinary methods and issue fields are the trusted Save runtime API.
 // No per-edit legacy type inference or Lua execution.
@@ -1455,6 +1458,16 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::TIMER.name],
         true,
     ));
+    if crate::ProjectTarget::parse(&config.target)
+        .love_version
+        .is_some()
+    {
+        modules.push(game_runtime_interface(
+            crate::builtin_module::ASSETS.runtime,
+            &[crate::builtin_module::ASSETS.name],
+            true,
+        ));
+    }
     modules.extend(
         GAME_MODULE_CATALOGS
             .iter()
@@ -1501,6 +1514,13 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Scope" => Some(crate::builtin_module::SCOPE.runtime),
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
+        "Assets"
+            if crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some() =>
+        {
+            Some(crate::builtin_module::ASSETS.runtime)
+        }
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
         }
@@ -1551,6 +1571,10 @@ fn append_qualified_game_definitions(
         source.push_str(AUDIO_DEFINITION);
         source.push('\n');
         source.push_str(SPRITE_DEFINITION);
+        source.push('\n');
+        source.push_str(ASSETS_DEFINITION);
+        source.push('\n');
+        source.push_str(super::luau_project::resources::DEFAULT_DECLARATION);
         source.push('\n');
     }
     for catalog in GAME_MODULE_CATALOGS

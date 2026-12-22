@@ -1,0 +1,8 @@
+local library = require("library")
+
+-- What the open screens hold. The smoke test reads it to compare handles.
+return {
+  harbor = nil :: library.View?,
+  lighthouse = nil :: library.View?,
+  loading = nil :: AssetPreloadJob?,
+}

@@ -2969,6 +2969,14 @@ fn validate_result(
         fact.kind.has_asset_path()
             && fact.kind != crate::AssetLoaderKind::Shader
             && (!fact.invalid_utf8 || fact.literal.is_none())
+            && fact.resource_member.as_ref().is_none_or(|member| {
+                fact.literal.is_none()
+                    && !fact.invalid_utf8
+                    && member.directory.starts_with("TuaAssetDirectory_")
+                    && member.directory.len() <= 8192
+                    && !member.key.is_empty()
+                    && member.key.len() <= 4096
+            })
             && fact
                 .literal
                 .as_ref()

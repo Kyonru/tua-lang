@@ -677,6 +677,34 @@ impl AssetIndex {
         &self.roots
     }
 
+    /// Source-relative assets that the ordinary game build can copy. Output
+    /// and auxiliary workspace roots must not invent members of a game tree.
+    pub(crate) fn resource_files(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+    ) -> BTreeMap<String, AssetLoaderKind> {
+        let root = workspace.primary_source_root();
+        let mut excluded = workspace.analysis_output_roots();
+        excluded.push(workspace.root().join(".tua"));
+        excluded.push(workspace.root().join("dist"));
+        self.by_relative
+            .values()
+            .filter_map(|entry| {
+                let path = &entry.absolute_path;
+                if workspace.is_ignored(path)
+                    || !workspace.is_production_path(path)
+                    || workspace.is_type_library_path(path)
+                    || excluded.iter().any(|excluded| path.starts_with(excluded))
+                {
+                    return None;
+                }
+                let relative = normalize_relative_path(path.strip_prefix(root).ok()?);
+                let kind = resource_kind(entry.extension.as_deref()?)?;
+                Some((relative, kind))
+            })
+            .collect()
+    }
+
     pub(crate) fn complete_paths(
         &self,
         kind: AssetLoaderKind,
@@ -781,6 +809,40 @@ pub(crate) const IMPLICIT_ASSET_LOADERS: &[AssetLoaderKind] = &[
     AssetLoaderKind::SpriteBatch,
     AssetLoaderKind::Particles,
 ];
+
+/// The typed resource kind of a lowercase file extension, as the resource
+/// manager loads it. OGG and MP3 sounds stream.
+pub(crate) fn resource_kind(extension: &str) -> Option<AssetLoaderKind> {
+    if AssetLoaderKind::Image
+        .supported_extensions()
+        .contains(&extension)
+    {
+        Some(AssetLoaderKind::Image)
+    } else if AssetLoaderKind::Font
+        .supported_extensions()
+        .contains(&extension)
+    {
+        Some(AssetLoaderKind::Font)
+    } else if AssetLoaderKind::Sound
+        .supported_extensions()
+        .contains(&extension)
+    {
+        Some(if matches!(extension, "ogg" | "mp3") {
+            AssetLoaderKind::Music
+        } else {
+            AssetLoaderKind::Sound
+        })
+    } else if AssetLoaderKind::Shader
+        .supported_extensions()
+        .contains(&extension)
+    {
+        Some(AssetLoaderKind::Shader)
+    } else if matches!(extension, "ogv" | "ogm") {
+        Some(AssetLoaderKind::Video)
+    } else {
+        None
+    }
+}
 
 pub(crate) fn loader_kind(name: &str) -> Option<AssetLoaderKind> {
     IMPLICIT_ASSET_LOADERS

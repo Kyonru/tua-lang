@@ -100,6 +100,23 @@ function presentObject(object, prefix, previous) {
       }
       break;
     }
+    case "resources": {
+      const resources = Object.values(data.resources || {}).filter(item => item && typeof item === "object");
+      summary = data.closed ? "Closed" : `${data.sampled ?? resources.length}${data.limited ? "+" : ""} loaded`;
+      children = resources.map((resource, index) => {
+        const parameters = Object.values(resource.parameters || {}).join(", ");
+        const owners = Object.values(resource.ownerNames || {}).join(", ");
+        const id = `${prefix}/resource/${resource.id ?? index}`;
+        return { id, label: String(resource.path), description: `${resource.kind}${parameters ? ` (${parameters})` : ""} · ${resource.owners} owner(s)`,
+          icon: "file-media", children: [
+            row(id, "owners", "Owners", owners),
+            row(id, "sharing", "Storage", resource.shared ? "Shared" : "Independent instances"),
+          ] };
+      });
+      if (data.revision !== undefined) details.push(row(prefix, "revision", "Revision", data.revision));
+      if (data.limited) details.push({ id: prefix + "/limited", label: "Resource sample limited", description: "64 records", icon: "info" });
+      break;
+    }
     case "pools":
       summary = `${data.active ?? "?"} active · ${data.available ?? "?"} available`;
       children = [["active", "Active"], ["available", "Available"], ["capacity", "Capacity"]].filter(([key]) => data[key] !== undefined).map(([key, label]) => row(prefix, key, label, data[key]));

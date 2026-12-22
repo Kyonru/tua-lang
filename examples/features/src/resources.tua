@@ -1,0 +1,14 @@
+-- Feature: typed, lazy directories and scope-owned resources.
+-- One manager serves the whole game. Each owner gets its own view, and the
+-- owner's scope releases what that view loaded.
+local assets = Assets.new("assets")
+
+local function loadPlayer(owner: Scope): Image
+  local view = assets:scope(owner, "Player")
+  return view.player
+end
+
+return {
+  assets = assets,
+  loadPlayer = loadPlayer,
+}

@@ -5,6 +5,7 @@
   "stores.md": ["src/store.tua"],
   "save-contracts.md": ["src/save_contracts.tua"],
   "state-machines.md": ["src/state_machine.tua"],
+  "resources.md": ["src/resources.tua"],
   "screens.md": ["src/screens.tua"],
   "scope.md": ["src/cleanup_scope.tua"],
   "timers.md": ["src/timers.tua"],
