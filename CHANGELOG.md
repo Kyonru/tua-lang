@@ -6,6 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add `damp`, `hsvToRgb` and `rgbToHsv` to the opt-in `math` and `love.math`
+  helpers. `damp` eases toward a target with the same result at any frame
+  rate. The HSV conversions use LÖVE's 0–1 color components and return three
+  numbers, so they allocate nothing.
+
 - Add optional `FixedStep` simulation clocks with bounded catch-up, buffered
   input edges, interpolation, pause, reset, time scaling and skipped-time
   reporting. Reject unknown options, and keep the stack trace of an error

@@ -124,7 +124,7 @@ pub(crate) fn native_definition() -> Result<String, String> {
                 .join(", ");
             let returns = match returns {
                 "table" if matches!(helper.label, "rgb" | "rgba") => "{ number }",
-                "number" => returns,
+                "number" | "(number, number, number)" => returns,
                 _ => return Err(format!("Unexpected game math return: {returns}")),
             };
             format!("({parameters}) -> {returns}")
@@ -312,6 +312,14 @@ const HELPERS: &[GameMathHelper] = &[
         initializer: "function(edge0, edge1, value) local amount = math.max(0, math.min(1, (value - edge0) / (edge1 - edge0))); return amount * amount * (3 - 2 * amount) end",
     },
     GameMathHelper {
+        label: "damp",
+        kind: LuaItemKind::Function,
+        math_detail: "function math.damp(current: number, target: number, rate: number, dt: number): number",
+        love_detail: "function love.math.damp(current: number, target: number, rate: number, dt: number): number",
+        documentation: "Moves a value toward a target independently of frame rate. Higher rates settle faster; the remaining distance halves every 0.69 / rate seconds.",
+        initializer: "function(current, target, rate, dt) return target + (current - target) * math.exp(-rate * dt) end",
+    },
+    GameMathHelper {
         label: "rgb",
         kind: LuaItemKind::Function,
         math_detail: "function math.rgb(red: number, green: number, blue: number): table",
@@ -326,6 +334,22 @@ const HELPERS: &[GameMathHelper] = &[
         love_detail: "function love.math.rgba(red: number, green: number, blue: number, alpha: number): table",
         documentation: "Creates an RGBA color table by converting 0-255 components to LOVE's 0-1 range.",
         initializer: "function(red, green, blue, alpha) return { red / 255, green / 255, blue / 255, alpha / 255 } end",
+    },
+    GameMathHelper {
+        label: "hsvToRgb",
+        kind: LuaItemKind::Function,
+        math_detail: "function math.hsvToRgb(hue: number, saturation: number, value: number): (number, number, number)",
+        love_detail: "function love.math.hsvToRgb(hue: number, saturation: number, value: number): (number, number, number)",
+        documentation: "Converts hue, saturation and value from 0 to 1 into LOVE's 0-1 red, green and blue components. Hue wraps, so 1.25 equals 0.25.",
+        initializer: "function(hue, saturation, value) local scaled = (hue % 1) * 6; local sector = math.floor(scaled); local fraction = scaled - sector; local low = value * (1 - saturation); local falling = value * (1 - saturation * fraction); local rising = value * (1 - saturation * (1 - fraction)); if sector == 0 then return value, rising, low elseif sector == 1 then return falling, value, low elseif sector == 2 then return low, value, rising elseif sector == 3 then return low, falling, value elseif sector == 4 then return rising, low, value end; return value, low, falling end",
+    },
+    GameMathHelper {
+        label: "rgbToHsv",
+        kind: LuaItemKind::Function,
+        math_detail: "function math.rgbToHsv(red: number, green: number, blue: number): (number, number, number)",
+        love_detail: "function love.math.rgbToHsv(red: number, green: number, blue: number): (number, number, number)",
+        documentation: "Converts LOVE's 0-1 red, green and blue components into hue, saturation and value from 0 to 1.",
+        initializer: "function(red, green, blue) local maximum = math.max(red, green, blue); local delta = maximum - math.min(red, green, blue); local hue = 0; if delta > 0 then if maximum == red then hue = ((green - blue) / delta) % 6 elseif maximum == green then hue = (blue - red) / delta + 2 else hue = (red - green) / delta + 4 end; hue = hue / 6 end; return hue, maximum > 0 and delta / maximum or 0, maximum end",
     },
 ];
 
@@ -369,6 +393,18 @@ local color = love.math.rgba(255, 128, 0, 255)
                 (MathNamespace::LoveMath, "rgba"),
             ]
         );
+    }
+
+    #[test]
+    fn native_definition_types_damping_and_color_conversion() {
+        let definition = native_definition().expect("game math definition");
+        for signature in [
+            "  damp: (current: number, target: number, rate: number, dt: number) -> number,\n",
+            "  hsvToRgb: (hue: number, saturation: number, value: number) -> (number, number, number),\n",
+            "  rgbToHsv: (red: number, green: number, blue: number) -> (number, number, number),\n",
+        ] {
+            assert!(definition.contains(signature), "{definition}");
+        }
     }
 
     #[test]

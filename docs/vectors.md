@@ -243,8 +243,11 @@ local faded = love.math.rgba(40, 80, 255, 128)
 | `sign(value)` | `-1`, `0`, or `1`. |
 | `round(value, places?)` | Rounds to `places` decimal digits (default `0`), with halves rounded away from zero. Negative `places` rounds to tens, hundreds, and so on. |
 | `smoothstep(edge0, edge1, value)` | A smooth 0-to-1 curve between the edges, clamped outside them. |
+| `damp(current, target, rate, dt)` | `current` moved toward `target` for `dt` seconds. The result is the same at any frame rate. |
 | `rgb(red, green, blue)` | A `{ r, g, b }` color with 0–255 components converted to LÖVE's 0–1 range. |
 | `rgba(red, green, blue, alpha)` | The same, with alpha. |
+| `hsvToRgb(hue, saturation, value)` | Three 0–1 red, green and blue components. All inputs are 0–1, and hue wraps. |
+| `rgbToHsv(red, green, blue)` | Three 0–1 hue, saturation and value components from 0–1 color components. |
 
 ```tua
 -- Fade a title in over its first second on screen.
@@ -259,6 +262,43 @@ love.graphics.setColor(love.math.rgb(255, 128, 0))
 -- Round to two decimal places; omitting places rounds to an integer.
 local price = math.round(10.946, 2) -- 10.95
 ```
+
+### Smooth toward a target
+
+`damp` eases a value toward a target, such as a camera following a player.
+Writing `lerp(current, target, 0.1)` once per frame moves faster at a higher
+frame rate. `damp` uses the elapsed time instead, so two 1/120-second
+updates give the same result as one 1/60-second update.
+
+```tua
+function love.update(dt: number)
+  cameraX = math.damp(cameraX, player.x, 8, dt)
+end
+```
+
+A higher `rate` settles faster. Each second keeps `math.exp(-rate)` of the
+remaining distance, so the distance halves every `0.69 / rate` seconds. The
+value approaches the target without overshooting.
+
+### Hue, saturation and value
+
+`hsvToRgb` and `rgbToHsv` convert between LÖVE's 0–1 color components and
+hue, saturation and value, also from 0 to 1. Hue wraps, so `1.25` is the same
+as `0.25` and an animated hue needs no manual wrapping. Both return three
+numbers rather than a table, so they allocate nothing and can be passed
+straight to `setColor`:
+
+```tua
+-- Cycle through the color wheel every four seconds.
+love.graphics.setColor(love.math.hsvToRgb(love.timer.getTime() / 4, 0.8, 1))
+
+-- Shift a stored color's hue by a third of the wheel.
+local hue, saturation, value = love.math.rgbToHsv(color[1], color[2], color[3])
+love.graphics.setColor(love.math.hsvToRgb(hue + 1 / 3, saturation, value))
+```
+
+Unlike `rgb`, which takes 0–255 bytes, both conversions use LÖVE's 0–1
+components.
 
 `rgb` and `rgba` return a new table on each call. For a color you use every
 frame, create it once outside `love.draw` and reuse it.

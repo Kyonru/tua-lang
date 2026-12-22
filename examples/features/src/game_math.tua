@@ -9,10 +9,19 @@ local frame: number = math.round(4.6)
 local roundedPrice: number = math.round(10.946, 2)
 local eased: number = math.smoothstep(0, 1, progress)
 
+-- Damping gives the same result at any frame rate: one 1/60 s step equals two
+-- 1/120 s steps.
+local cameraX: number = math.damp(0, 320, 8, 1 / 60)
+
 -- Feature: RGB/RGBA helpers accept byte components and return LOVE-ready
 -- color tables whose component values are divided by 255.
 local orange = love.math.rgb(255, 128, 0)
 local translucentBlue = love.math.rgba(20, 80, 255, 128)
+
+-- HSV conversions use LOVE's 0-1 components and return three numbers, so they
+-- allocate no table. Hue wraps: 1.25 is the same as 0.25.
+local red, green, blue = love.math.hsvToRgb(1.25, 1, 1)
+local hue: number, saturation: number, value: number = love.math.rgbToHsv(red, green, blue)
 
 -- Only helpers referenced by this file receive a small generated definition.
 return {
@@ -23,6 +32,10 @@ return {
   frame = frame,
   roundedPrice = roundedPrice,
   eased = eased,
+  cameraX = cameraX,
+  hue = hue,
+  saturation = saturation,
+  value = value,
   orange = orange,
   translucentBlue = translucentBlue,
 }

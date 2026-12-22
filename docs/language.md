@@ -131,10 +131,10 @@ local faded = love.math.rgba(40, 80, 255, 128)
 ```
 
 The complete set is `tau`, `clamp`, `lerp`, `inverseLerp`, `remap`, `sign`,
-`round`, `smoothstep`, `rgb`, and `rgba`. Each helper adds a small guarded Lua
-definition only to a generated file that uses it. See
-[Game Math Helpers](vectors.md#game-math-helpers) for every signature and
-usage examples.
+`round`, `smoothstep`, `damp`, `rgb`, `rgba`, `hsvToRgb`, and `rgbToHsv`. Each
+helper adds a small guarded Lua definition only to a generated file that uses
+it. See [Game Math Helpers](vectors.md#game-math-helpers) for every signature
+and usage examples.
 
 ### Read-only Views
 

@@ -23,8 +23,11 @@ export type __TuaGameMath = {
     sign: (value: number) -> number,
     round: (value: number, places: number?) -> number,
     smoothstep: (edge0: number, edge1: number, value: number) -> number,
+    damp: (current: number, target: number, rate: number, dt: number) -> number,
     rgb: (red: number, green: number, blue: number) -> {number},
     rgba: (red: number, green: number, blue: number, alpha: number) -> {number},
+    hsvToRgb: (hue: number, saturation: number, value: number) -> (number, number, number),
+    rgbToHsv: (red: number, green: number, blue: number) -> (number, number, number),
 }
 """
 SOURCE = """local tau: number = math.tau

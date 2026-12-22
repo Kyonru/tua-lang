@@ -176,8 +176,9 @@ guides cannot silently omit an example.
   cancellation, then draws with shaders from the same `scanner.s` collection.
 - `src/game_math.tua` covers the opt-in `math` and `love.math` game helpers:
   `tau`, `clamp`, `lerp`, `inverseLerp`, `remap`, `sign`, `round`,
-  `smoothstep`, `rgb`, and `rgba`, including byte-to-LOVE color tables and
-  per-file emission only for referenced helpers.
+  `smoothstep`, `damp`, `rgb`, `rgba`, `hsvToRgb`, and `rgbToHsv`, including
+  byte-to-LOVE color tables, frame-rate-independent damping, HSV conversion
+  and per-file emission only for referenced helpers.
 - `src/vectors.tua` covers the built-in LOVE-friendly `Vec2` type, the
   `vec2(x, y)` constructor, `x`/`y` field completion and hover, conservative
   BrineVector properties/operators, and bundled BrineVector Lua emission.

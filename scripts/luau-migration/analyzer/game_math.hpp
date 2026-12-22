@@ -17,7 +17,8 @@ using tua_assets::span;
 using tua_assets::staticExpression;
 inline constexpr std::string_view kPrefix = "@tua/game-math/";
 inline const std::set<std::string> kNames = {
-    "tau", "clamp", "lerp", "inverseLerp", "remap", "sign", "round", "smoothstep", "rgb", "rgba"};
+    "tau", "clamp", "lerp", "inverseLerp", "remap", "sign", "round", "smoothstep", "damp", "rgb", "rgba",
+    "hsvToRgb", "rgbToHsv"};
 
 inline bool registerBindings(GlobalTypes& globals)
 {
@@ -38,7 +39,7 @@ inline bool registerBindings(GlobalTypes& globals)
         {
             auto marked = property;
             marked.documentationSymbol = std::string(kPrefix) + std::string(ns) + "/" + name;
-            // Replace only the ten exact existing Tua helpers. In particular,
+            // Replace only the exact existing Tua helpers. In particular,
             // upstream Luau math.round has no decimal-places argument.
             table->props.insert_or_assign(name, std::move(marked));
         }
