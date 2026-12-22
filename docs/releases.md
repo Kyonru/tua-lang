@@ -65,7 +65,7 @@ sha256sum --check SHA256SUMS
 On macOS:
 
 ```bash
-shasum -a 256 tua-1.0.0-alpha-darwin-arm64.vsix
+shasum -a 256 tua-1.0.0-darwin-arm64.vsix
 ```
 
 Compare the printed value with the matching line in `SHA256SUMS`. On Windows,
@@ -75,7 +75,7 @@ With the GitHub CLI installed, substitute the filename you downloaded to
 verify that the artifact came from Tua's release workflow.
 
 ```bash
-gh attestation verify tua-1.0.0-alpha-aarch64-apple-darwin.tar.gz \
+gh attestation verify tua-1.0.0-aarch64-apple-darwin.tar.gz \
   --repo Kyonru/tua-lang
 ```
 

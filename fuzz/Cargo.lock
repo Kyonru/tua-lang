@@ -900,7 +900,7 @@ checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "tua-core"
-version = "1.0.0-alpha"
+version = "1.0.0"
 dependencies = [
  "full_moon",
  "glsl-lang-pp",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "tua-lsp"
-version = "1.0.0-alpha"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",

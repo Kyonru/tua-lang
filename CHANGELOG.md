@@ -1,10 +1,55 @@
 # Changelog
 
 All notable changes to Tua are documented here. Releases follow semantic
-versioning while the project is pre-1.0: minor releases may deliberately evolve
-language or editor behavior, and migration notes call out those changes.
+versioning and the [compatibility policy](docs/releases.md#compatibility-policy).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-22
+
+### Release summary
+
+Tua 1.0.0 brings standard Luau to stock LuaJIT and LÖVE games, with a shared
+compiler and language server, optional game framework helpers, and visual
+authoring tools. This is the first stable release of the Luau-based toolchain.
+The 1.x compatibility policy covers the language, documented helper APIs,
+configuration and save contracts.
+
+#### Highlights
+
+- Use standard Luau in both `.tua` and `.luau` files, with game-specific
+  type information, completion, diagnostics and navigation shared across tools.
+- Compose screens, cleanup scopes, timers, typed assets and fixed-step
+  simulation. The playable Beacon Run example demonstrates how these optional
+  helpers work together, from loading and dialogue to saving and packaging.
+- Design GLSL effects in Shader Graph, with typed connections, reusable
+  subgraphs, live previews and source-linked diagnostics.
+- Write and playtest branching dialogue visually, including formatted text,
+  characters, choices, recorded voice, localization and project-wide graphs.
+- Explore improved state-machine, module and signal graphs. Follow task-focused
+  documentation with runnable examples, screenshots and technical references.
+
+#### Upgrade notes
+
+Update the CLI and editor extension together. Projects upgrading from 0.12.0
+that use the former Tua syntax need source conversion. Keep a project checkpoint
+and the older tools for rollback, and follow the
+[migration guide](https://github.com/Kyonru/tua-lang/blob/v1.0.0/archive/luau-migration/migrate-to-luau.md). Run `tua check`,
+`tua fmt --check` and `tua build`, then test the game and its saved progress.
+Experimental 3D, completion features and opt-in previews remain subject to
+change. See the [compatibility policy](https://github.com/Kyonru/tua-lang/blob/v1.0.0/docs/releases.md#compatibility-policy).
+
+### Changes
+
+- Integrate the Luau-based compiler and retained upstream analyzer described in
+  the local 1.0.0-alpha qualification below. Emit stock Lua for LÖVE and LuaJIT.
+- Add the Beacon Run game, a single-helper starter, and a plain Lua framework
+  example. Qualify reproducible packages and native gameplay, repeated scene
+  transitions, resource cleanup and save readback. Document 1.x compatibility.
+- Update the extension's development and packaging dependencies to `parse5`
+  8.1.1 and `semver` 7.8.6 for the denial-of-service fixes in
+  [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) and
+  [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
 
 - Add `damp`, `hsvToRgb` and `rgbToHsv` to the opt-in `math` and `love.math`
   helpers. `damp` eases toward a target with the same result at any frame
@@ -615,6 +660,8 @@ language or editor behavior, and migration notes call out those changes.
   remain valid. Plain `.lua` files use stock Lua.
 
 ## [1.0.0-alpha] - 2026-12-14
+
+This was a local qualification build before the first public 1.0 release.
 
 ### Release summary
 
@@ -3862,8 +3909,9 @@ from 0.3.0:
 - Project source and `tua.toml` files require no migration for this coordinated
   release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v1.0.0-alpha...HEAD
-[1.0.0-alpha]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...v1.0.0-alpha
+[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...v1.0.0
+[1.0.0-alpha]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...af0e3a8189e441804079afe7ff5052e25b5e7ce7
 [0.12.0]: https://github.com/Kyonru/tua-lang/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Kyonru/tua-lang/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Kyonru/tua-lang/compare/v0.9.0...v0.10.0
