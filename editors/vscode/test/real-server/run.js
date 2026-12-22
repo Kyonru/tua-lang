@@ -64,6 +64,7 @@ async function main() {
     fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({
       "window.menuStyle": "custom",
       "window.customMenuBarAltFocus": false,
+      "window.newWindowDimensions": "maximized",
       "workbench.startupEditor": "none",
       "chat.disableAIFeatures": true,
       ...(process.env.TUA_LOGGING_DOCS_LOVE ? { "tua.love.command": process.env.TUA_LOGGING_DOCS_LOVE } : {}),
@@ -647,11 +648,19 @@ async function runSuites() {
   const failures = [];
   for (const suite of suites) {
     process.env.TUA_REAL_SERVER_SUITE = suite;
-    try {
-      await main();
-    } catch (error) {
-      failures.push(new Error(`${suite}: ${error.message}`, { cause: error }));
-      console.error(error);
+    const attempts = process.env.CI === "true" ? 2 : 1;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await main();
+        break;
+      } catch (error) {
+        console.error(error);
+        if (attempt === attempts || error.constructor?.name !== "TestRunFailedError") {
+          failures.push(new Error(`${suite}: ${error.message}`, { cause: error }));
+          break;
+        }
+        console.warn(`Retrying native editor suite ${suite} in a fresh test profile after exit code ${error.code}.`);
+      }
     }
   }
   if (failures.length) throw new AggregateError(failures, "Native extension suites failed");

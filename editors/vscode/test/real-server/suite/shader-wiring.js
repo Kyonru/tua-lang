@@ -93,7 +93,7 @@ async function pointerTools(view) {
         && !await run("return document.querySelector('#status').textContent.includes('Updating')");
     }, "the canvas to stop moving");
   }
-  async function point(selector, wire = false, segment) {
+  async function hitPoint(selector, wire = false, segment) {
     const origin = await browser.evaluate(`(() => {
       const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
       const rect = frame?.getBoundingClientRect();
@@ -139,8 +139,17 @@ async function pointerTools(view) {
       const hit = document.elementFromPoint(x, y);
       return { x, y, ok: element.contains(hit), hit: hit?.outerHTML.slice(0, 120) };
     `);
-    assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
-    return [origin[0] + part.x, origin[1] + part.y];
+    return { origin, part };
+  }
+  async function point(selector, wire = false, segment) {
+    let hit;
+    await waitFor(async () => {
+      hit = await hitPoint(selector, wire, segment);
+      return hit.origin && hit.part?.ok;
+    }, `visible pointer target ${selector}`).catch(error => {
+      throw new Error(`${error.message}: ${JSON.stringify(hit)}`);
+    });
+    return [hit.origin[0] + hit.part.x, hit.origin[1] + hit.part.y];
   }
   const click = async (selector, wire = false) => {
     const p = await point(selector, wire);

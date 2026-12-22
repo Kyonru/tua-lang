@@ -152,7 +152,7 @@ jobs:
         env:
           TUA_TEST_VSIX: ${{ github.workspace }}/dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix
         run: |
-          xvfb-run --auto-servernum node editors/vscode/test/real-server/run.js
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" node editors/vscode/test/real-server/run.js
           TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
