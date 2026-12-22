@@ -1,0 +1,95 @@
+-- Measures hex searches on large generated maps, prints the results and
+-- quits. The tests run it with TUA_HEX_SMOKE=1. You can delete this file in
+-- your own game.
+local smoke = {
+  enabled = os.getenv("TUA_HEX_SMOKE") == "1",
+}
+
+local COSTS = { 1, 1, 1, 1, 1, 2, 2, 2, 3 }
+
+local function enter(
+  q: number,
+  r: number,
+  _fromQ: number,
+  _fromR: number,
+  map: { [number]: number }
+): number?
+  local cost: number? = map[Hex.key(q, r)]
+  if cost == 0 then
+    return nil
+  end
+  return cost
+end
+
+-- A rectangle of cells; one in ten cannot be entered.
+local function build(layout: HexLayout, size: number): { [number]: number }
+  local map: { [number]: number } = {}
+  local random = love.math.newRandomGenerator(42)
+  for row = 0, size - 1 do
+    for column = 0, size - 1 do
+      local q, r = layout:fromOffset(column, row)
+      map[Hex.key(q, r)] = if random:random(10) == 1 then 0 else COSTS[random:random(#COSTS)]
+    end
+  end
+  return map
+end
+
+local function measure(name: string, runs: number, search: () -> ())
+  search()
+  collectgarbage("collect")
+  local before = collectgarbage("count")
+  collectgarbage("stop")
+  local start = love.timer.getTime()
+  for _ = 1, runs do
+    search()
+  end
+  local milliseconds = (love.timer.getTime() - start) * 1000 / runs
+  local allocated = (collectgarbage("count") - before) / runs
+  collectgarbage("restart")
+  print(string.format("%-36s %9.3f ms %8.2f KiB per search", name, milliseconds, allocated))
+end
+
+function smoke.run()
+  local layout = Hex.layout({
+    size = 10,
+  })
+  print("JIT", if jit then tostring((jit.status())) else "unavailable")
+  for _, size in ipairs({ 64, 256 }) do
+    local map = build(layout, size)
+    local centerQ, centerR = layout:fromOffset(size / 2, size / 2)
+    local fromQ, fromR = layout:fromOffset(1, 1)
+    local toQ, toR = layout:fromOffset(size - 2, size - 2)
+    map[Hex.key(centerQ, centerR)] = 1
+    map[Hex.key(fromQ, fromR)] = 1
+    map[Hex.key(toQ, toR)] = 1
+    local search = Hex.search()
+    local flood = Hex.search({
+      minStepCost = 0,
+    })
+    print(size .. " x " .. size .. " map, " .. size * size .. " cells")
+    measure("  movement range, 12 points", 200, function()
+      search:range(centerQ, centerR, 12, enter, map)
+    end)
+    measure("  every reachable cell", 5, function()
+      search:range(centerQ, centerR, math.huge, enter, map)
+    end)
+    local reachable = search:count()
+    local cornerCost = search:costTo(toQ, toR)
+    measure("  route across the map", 10, function()
+      assert(search:find(fromQ, fromR, toQ, toR, math.huge, enter, map))
+    end)
+    local routeCost = search:costTo(toQ, toR)
+    measure("  route without the estimate", 5, function()
+      assert(flood:find(fromQ, fromR, toQ, toR, math.huge, enter, map))
+    end)
+    -- The estimate saves work without changing the route's cost.
+    assert(routeCost == flood:costTo(toQ, toR))
+    print(
+      "  " .. reachable .. " cells reachable; the route settles " .. search:count() .. " of them"
+    )
+    assert(cornerCost ~= nil and reachable > 0)
+  end
+  print("Hex native smoke passed")
+end
+
+return smoke

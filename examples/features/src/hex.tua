@@ -1,0 +1,79 @@
+-- Feature: `Hex` extends the game-math helpers to hexagonal maps. Cells are
+-- axial `q, r` numbers, so these helpers allocate no tables.
+local layout: HexLayout = Hex.layout({
+  size = 24,
+  orientation = "pointy",
+  originX = 160,
+  originY = 120,
+})
+
+-- Pick the cell under a point and find its pixel center.
+local q, r = layout:fromPixel(220, 150)
+local centerX: number, centerY: number = layout:toPixel(q, r)
+local steps: number = Hex.distance(0, 0, q, r)
+local eastQ, eastR = Hex.neighbor(q, r, 1)
+
+-- Integer keys store cells in ordinary tables.
+local terrain: { [number]: string } = {}
+terrain[Hex.key(eastQ, eastR)] = "forest"
+
+-- Walks call a function for each cell. Extra arguments reach the function, so
+-- one defined once creates no closure per call.
+local function mark(cellQ: number, cellR: number, cells: { [number]: boolean })
+  cells[Hex.key(cellQ, cellR)] = true
+end
+
+local reachable: { [number]: boolean } = {}
+Hex.range(q, r, 2, mark, reachable)
+
+-- Returning false stops a walk early, which suits a line of sight.
+local visible = Hex.line(0, 0, q, r, function(lineQ, lineR)
+  return terrain[Hex.key(lineQ, lineR)] ~= "forest"
+end)
+
+-- Twelve corner numbers feed `love.graphics.polygon` directly.
+local function drawCell(cellQ: number, cellR: number)
+  love.graphics.polygon("line", layout:corners(cellQ, cellR))
+end
+
+-- Offset coordinates read rows and columns from a rectangular map file.
+local column, row = layout:toOffset(q, r)
+
+-- A search finds movement ranges and cheapest routes over terrain costs. The
+-- cost function returns nil for cells that cannot be entered, here beyond
+-- four steps from the center.
+local function enter(cellQ: number, cellR: number, _fromQ: number, _fromR: number): number?
+  if Hex.distance(0, 0, cellQ, cellR) > 4 then
+    return nil
+  end
+  if terrain[Hex.key(cellQ, cellR)] == "forest" then
+    return 2
+  end
+  return 1
+end
+
+local search: HexSearch = Hex.search()
+local inRange: number = search:range(q, r, 3, enter)
+local routeFound = search:find(q, r, -2, 1, math.huge, enter)
+local routeCost: number? = search:costTo(-2, 1)
+
+-- Directions name the step between neighbors; rotation aims a shape.
+local facing: number? = Hex.direction(q, r, eastQ, eastR)
+local aimedQ, aimedR = Hex.rotate(1, 0, 2)
+
+return {
+  centerX = centerX,
+  centerY = centerY,
+  steps = steps,
+  reachable = reachable,
+  visible = visible,
+  drawCell = drawCell,
+  column = column,
+  row = row,
+  inRange = inRange,
+  routeFound = routeFound,
+  routeCost = routeCost,
+  facing = facing,
+  aimedQ = aimedQ,
+  aimedR = aimedR,
+}

@@ -313,23 +313,24 @@ and hexagonal maps.
 
 | Candidate capability | Purpose |
 | --- | --- |
-| Weighted search | Per-cell movement costs, impassable cells and optional eight-way square movement |
-| Movement range | Every cell reachable within a movement budget, with the cost to reach it |
-| Reusable search results | Rebuild the route to any reachable cell without searching again, such as for a hover preview |
-| Priority queue | A typed binary heap for the searches, also usable by game code |
-| Hex coordinates | Cube and axial coordinates, neighbors, distance, lines, rings, spirals and ranges |
-| Hex layout | Pointy and flat layouts, hex to pixel, and pixel to hex for the cell under the pointer |
+| Weighted search | Available for hex maps as [`Hex.search`](../hex-grids.md#movement-ranges-and-routes), with per-cell costs, costs that depend on the cell moved from, and impassable cells. Square grids with optional eight-way movement remain |
+| Movement range | Available for hex maps: `search:range` returns every cell within a budget, with the cost to reach it |
+| Reusable search results | Available for hex maps: `path`, `costTo` and `each` read the last search without searching again |
+| Priority queue | A binary heap backs `Hex.search` internally. A typed heap for game code remains |
+| Hex coordinates | Available as [`Hex`](../hex-grids.md): axial coordinates, integer keys, neighbors, distance, lines, rings and ranges |
+| Hex layout | Available as [`Hex.layout`](../hex-grids.md#draw-a-grid-and-pick-a-cell): pointy and flat layouts, hex to pixel, pixel to hex and offset coordinates |
 
-Key cells by integer and reuse search buffers rather than building string keys,
-and measure searches on large maps under LuaJIT. The game supplies the cost of
-entering each cell. Terrain rules, unit abilities and movement animation stay
-in game code.
+Square-grid searches should follow `Hex.search`: key cells by integer, reuse
+search buffers rather than building string keys, and measure searches on large
+maps under LuaJIT. The game supplies the cost of entering each cell. Terrain
+rules, unit abilities and movement animation stay in game code.
 
 **Acceptance:** on a hex map with several terrain costs, highlight the cells a
 unit can reach with its movement points, preview the cheapest route to the
 hovered cell, then walk it. Repeat on a square map with eight-way movement.
 Compare search time and allocations with the current four-way search at the
-largest supported map size.
+largest supported map size. The hex scout example and its replay meet the hex
+half, and its smoke mode measures hex searches on large maps.
 
 ## F19 · Turn-order scheduling {#f19-turn-order-scheduling}
 

@@ -308,6 +308,12 @@ guarded Lua definition for just that helper, so ordinary `math` code produces
 no extra output, and a `math` field your project already defines with the same
 name is kept.
 
+### Hex grids
+
+For hexagonal maps, the built-in `Hex` module adds cell distance, neighbors,
+lines, rings and ranges, and converts between cells, pixels and offset
+coordinates. See [Hex grids](hex-grids.md).
+
 ## Runtime And Overrides
 
 `vec2(...)` lowers to a cached `require("brinevector")` constructor, and builds

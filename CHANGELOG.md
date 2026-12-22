@@ -5,6 +5,17 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ## [Unreleased]
 
+- Add the optional `Hex` module for hexagonal grids. It measures distance,
+  finds neighbors and directions, rotates cells, walks lines, rings and
+  ranges, and keys cells by integer. `Hex.search` finds movement ranges and
+  cheapest routes over terrain costs, and keeps its results so any route can
+  be previewed without searching again. `Hex.layout` converts between cells,
+  pixels and the offset coordinates of rectangular map files, and returns
+  cell corners ready for `love.graphics.polygon`. Cells are plain numbers, so
+  the helpers allocate nothing, and repeated searches reuse their tables.
+- Add the hex scout example: a movement range on terrain with different
+  costs, route previews, and routes walked across several turns.
+
 ## [1.0.0] - 2026-12-22
 
 ### Release summary

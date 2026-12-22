@@ -1,0 +1,207 @@
+-- Hex scout: reach every tower. Highlighted cells are this turn's movement
+-- range. Hover a cell to preview the cheapest route, and click to walk it.
+local board = require("board")
+local smoke = require("smoke")
+
+local TERRAIN_COLOR: { [string]: { number } } = {
+  road = love.math.rgb(218, 196, 140),
+  grass = love.math.rgb(118, 168, 90),
+  forest = love.math.rgb(50, 110, 68),
+  hills = love.math.rgb(126, 108, 88),
+  water = love.math.rgb(58, 108, 168),
+}
+local TERRAIN_NAME: { [string]: string } = {
+  road = "Road",
+  grass = "Grass",
+  forest = "Forest",
+  hills = "Hills",
+  water = "Water",
+}
+local OUTLINE = love.math.rgba(20, 28, 24, 90)
+local REACHABLE = love.math.rgba(255, 255, 255, 84)
+local HOVER = love.math.rgb(255, 255, 255)
+local ROUTE = love.math.rgb(255, 236, 140)
+local ROUTE_LATER = love.math.rgba(255, 236, 140, 100)
+local TOWER = love.math.rgb(66, 58, 70)
+local TOWER_LIGHT = love.math.rgb(255, 210, 90)
+local SCOUT = love.math.rgb(245, 245, 240)
+local INK = love.math.rgb(28, 36, 40)
+local TEXT = love.math.rgb(236, 236, 228)
+local MUTED = love.math.rgb(160, 168, 164)
+local LEGEND =
+  "Moves to enter: road 0.5, grass 1, forest 2, hills 2 (3 when climbing). Water blocks."
+
+local layout = board.layout
+
+local function formatMoves(value: number): string
+  if value % 1 == 0 then
+    return string.format("%d", value)
+  end
+  return string.format("%.1f", value)
+end
+
+-- Route drawing keeps the previous point between path visits, so drawing a
+-- route each frame creates no closures.
+local hasPrevious = false
+local previousX = 0
+local previousY = 0
+
+local function drawRouteStep(q: number, r: number, search: HexSearch)
+  local x, y = layout:toPixel(q, r)
+  local cost = search:costTo(q, r) or math.huge
+  love.graphics.setColor(if cost <= board.moves then ROUTE else ROUTE_LATER)
+  if hasPrevious then
+    love.graphics.line(previousX, previousY, x, y)
+  end
+  love.graphics.circle("fill", x, y, 4)
+  hasPrevious = true
+  previousX = x
+  previousY = y
+end
+
+-- The search that holds a route to the hovered cell, if there is one.
+local function hoveredSearch(): HexSearch?
+  if board.walking or not board.hovering then
+    return nil
+  end
+  if board.reach:reached(board.hoverQ, board.hoverR) then
+    return board.reach
+  end
+  if board.planned then
+    return board.plan
+  end
+  return nil
+end
+
+local function drawRoute()
+  local search = hoveredSearch()
+  if search == nil then
+    return
+  end
+  hasPrevious = false
+  love.graphics.setLineWidth(4)
+  search:path(board.hoverQ, board.hoverR, drawRouteStep, search)
+  love.graphics.setLineWidth(1)
+end
+
+local function drawTower(x: number, y: number)
+  love.graphics.setColor(TOWER)
+  love.graphics.rectangle("fill", x - 5, y - 14, 10, 22)
+  love.graphics.setColor(TOWER_LIGHT)
+  love.graphics.circle("fill", x, y - 16, 5)
+end
+
+local function drawScout()
+  local x, y = board.unitPosition()
+  local centerX, centerY = layout:toPixel(board.unitQ, board.unitR)
+  local aheadX, aheadY = layout:toPixel(Hex.neighbor(board.unitQ, board.unitR, board.facing))
+  local dx = aheadX - centerX
+  local dy = aheadY - centerY
+  local length = math.sqrt(dx * dx + dy * dy)
+  love.graphics.setColor(SCOUT)
+  love.graphics.circle("fill", x, y, 11)
+  love.graphics.setColor(INK)
+  love.graphics.setLineWidth(3)
+  love.graphics.circle("line", x, y, 11)
+  love.graphics.line(x, y, x + dx / length * 11, y + dy / length * 11)
+  love.graphics.setLineWidth(1)
+end
+
+local function drawHud()
+  love.graphics.setColor(TEXT)
+  local status = "Turn "
+    .. board.turn
+    .. "    Moves "
+    .. formatMoves(board.moves)
+    .. " of "
+    .. board.movesPerTurn
+    .. "    Towers left "
+    .. board.towersLeft
+  love.graphics.print(status, 24, 18)
+  local hint = "Click a cell to walk there. Space ends the turn. N makes a new map."
+  if board.won then
+    hint = "Every tower reached in " .. board.turn .. " turns. Press N for a new map."
+  end
+  love.graphics.print(hint, 24, 38)
+  if board.hovering then
+    local kind = board.terrain[Hex.key(board.hoverQ, board.hoverR)]
+    local detail = TERRAIN_NAME[kind]
+    local search = hoveredSearch()
+    if search ~= nil then
+      local cost = search:costTo(board.hoverQ, board.hoverR) or 0
+      detail ..= " - route costs " .. formatMoves(cost)
+    elseif kind ~= "water" and not board.walking then
+      detail ..= " - no route"
+    end
+    love.graphics.print(detail, 24, 444)
+  end
+  love.graphics.setColor(MUTED)
+  love.graphics.print(LEGEND, 24, 462)
+end
+
+local function drawHover()
+  if not board.hovering then
+    return
+  end
+  love.graphics.setColor(HOVER)
+  love.graphics.setLineWidth(2)
+  love.graphics.polygon("line", layout:corners(board.hoverQ, board.hoverR))
+  love.graphics.setLineWidth(1)
+end
+
+function love.load()
+  if smoke.enabled then
+    smoke.run()
+    love.event.quit(0)
+    return
+  end
+  board.generate(1)
+end
+
+function love.update(dt: number)
+  board.update(dt)
+end
+
+function love.draw()
+  love.graphics.clear(INK[1], INK[2], INK[3])
+  for row = 0, board.rows - 1 do
+    for column = 0, board.columns - 1 do
+      local q, r = layout:fromOffset(column, row)
+      local key = Hex.key(q, r)
+      love.graphics.setColor(TERRAIN_COLOR[board.terrain[key]])
+      love.graphics.polygon("fill", layout:corners(q, r))
+      if not board.walking and board.reach:reached(q, r) then
+        love.graphics.setColor(REACHABLE)
+        love.graphics.polygon("fill", layout:corners(q, r))
+      end
+      love.graphics.setColor(OUTLINE)
+      love.graphics.polygon("line", layout:corners(q, r))
+      if board.towers[key] then
+        drawTower(layout:toPixel(q, r))
+      end
+    end
+  end
+  drawHover()
+  drawRoute()
+  drawScout()
+  drawHud()
+end
+
+function love.mousemoved(x: number, y: number)
+  board.pointer(x, y)
+end
+
+function love.mousepressed(x: number, y: number, button: number)
+  if button == 1 then
+    board.pointer(x, y)
+    board.click()
+  end
+end
+
+function love.keypressed(key: string)
+  if key == "space" or key == "return" then
+    board.endTurn()
+  elseif key == "n" then
+    board.generate(board.seed + 1)
+  end
+end

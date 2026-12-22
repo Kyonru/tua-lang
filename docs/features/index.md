@@ -14,6 +14,7 @@ runtime modules when used.
 | --- | --- |
 | Animate a sprite sheet | [Sprites and animation](../sprites.md) |
 | Work with vectors and game math | [Vectors and game math](../vectors.md) |
+| Pick cells, show movement ranges and find routes on a hex map | [Hex grids](../hex-grids.md) |
 | Animate values over time | [Tweening](../tweening.md) |
 | Track a player or control a view | [Camera](../camera.md) |
 | Design and preview GLSL effects | [Shader Graph](../shader-graph/index.md) |

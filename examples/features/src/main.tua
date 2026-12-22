@@ -107,6 +107,7 @@ local ScreenExample = require("screens")
 local CleanupScope = require("cleanup_scope")
 local TimerExample = require("timers")
 local FixedStepExample = require("fixed_step")
+local HexExample = require("hex")
 local ResourceExample = require("resources")
 local Store = require("store")
 local Input = require("input")
@@ -135,6 +136,7 @@ return {
   cleanupScope = CleanupScope,
   timers = TimerExample,
   fixedStep = FixedStepExample,
+  hex = HexExample,
   resources = ResourceExample,
   boundedQueue = BoundedQueue,
   readonly = Readonly,

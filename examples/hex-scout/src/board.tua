@@ -1,0 +1,290 @@
+-- The map, the scout and its two searches. main.tua draws this state, and the
+-- replay test reads it.
+export type Terrain = "road" | "grass" | "forest" | "hills" | "water"
+
+local COLUMNS = 15
+local ROWS = 10
+local MOVES_PER_TURN = 6
+local STEP_SECONDS = 0.12
+
+-- Movement points to enter each kind of cell. Water cannot be entered.
+local ENTER_COST: { [string]: number } = {
+  road = 0.5,
+  grass = 1,
+  forest = 2,
+  hills = 2,
+}
+
+-- Tower positions as offset columns and rows.
+local TOWERS = {
+  { 12, 1 },
+  { 13, 8 },
+  { 6, 4 },
+}
+
+local board = {
+  columns = COLUMNS,
+  rows = ROWS,
+  movesPerTurn = MOVES_PER_TURN,
+  stepSeconds = STEP_SECONDS,
+  layout = Hex.layout({
+    width = 40,
+    height = 46,
+    originX = 68,
+    originY = 92,
+  }),
+  seed = 1,
+  terrain = {} :: { [number]: Terrain },
+  towers = {} :: { [number]: boolean },
+  towersLeft = 0,
+  unitQ = 0,
+  unitR = 0,
+  facing = 1,
+  moves = MOVES_PER_TURN,
+  turn = 1,
+  won = false,
+  -- Every cell the scout can reach with its remaining moves, with the cost
+  -- and route to each.
+  reach = Hex.search(),
+  -- Routes to cells beyond this turn's moves. Roads cost less than the
+  -- default minStepCost of 1.
+  plan = Hex.search({
+    minStepCost = 0.5,
+  }),
+  hovering = false,
+  hoverQ = 0,
+  hoverR = 0,
+  planned = false,
+  walking = false,
+  routeQ = {} :: { number },
+  routeR = {} :: { number },
+  routeLength = 0,
+  routeIndex = 0,
+  routeCost = 0,
+  stepTimer = 0,
+  pointerX = -1,
+  pointerY = -1,
+}
+
+-- The cost of moving from one cell into a neighbor. Climbing onto hills from
+-- lower ground costs one more, so the cell moved from matters too.
+local function enter(
+  q: number,
+  r: number,
+  fromQ: number,
+  fromR: number,
+  terrain: { [number]: Terrain }
+): number?
+  local kind: Terrain? = terrain[Hex.key(q, r)]
+  if kind == nil or kind == "water" then
+    return nil
+  end
+  local cost = ENTER_COST[kind]
+  if kind == "hills" and terrain[Hex.key(fromQ, fromR)] ~= "hills" then
+    cost += 1
+  end
+  return cost
+end
+
+-- Used only to place bridges: water is passable but expensive.
+local function bridgeCost(
+  q: number,
+  r: number,
+  _fromQ: number,
+  _fromR: number,
+  terrain: { [number]: Terrain }
+): number?
+  local kind: Terrain? = terrain[Hex.key(q, r)]
+  if kind == nil then
+    return nil
+  end
+  if kind == "water" then
+    return 6
+  end
+  return ENTER_COST[kind]
+end
+
+local function terrainAt(column: number, row: number, seed: number): Terrain
+  local height = love.math.noise(column * 0.23 + seed * 7.31, row * 0.27 + seed * 3.17)
+  if height < 0.2 then
+    return "water"
+  elseif height < 0.6 then
+    return "grass"
+  elseif height < 0.8 then
+    return "forest"
+  end
+  return "hills"
+end
+
+local function markRoad(q: number, r: number, terrain: { [number]: Terrain })
+  local kind: Terrain? = terrain[Hex.key(q, r)]
+  if kind ~= nil then
+    terrain[Hex.key(q, r)] = "road"
+  end
+end
+
+local function bridge(q: number, r: number, terrain: { [number]: Terrain })
+  if terrain[Hex.key(q, r)] == "water" then
+    terrain[Hex.key(q, r)] = "road"
+  end
+end
+
+local function collectRoute(q: number, r: number)
+  board.routeLength += 1
+  board.routeQ[board.routeLength] = q
+  board.routeR[board.routeLength] = r
+end
+
+-- Recompute the hovered cell's route after the pointer or the scout moves.
+local function plan(force: boolean)
+  local q, r = board.layout:fromPixel(board.pointerX, board.pointerY)
+  local kind: Terrain? = board.terrain[Hex.key(q, r)]
+  local hovering = kind ~= nil
+  if not force and hovering == board.hovering and q == board.hoverQ and r == board.hoverR then
+    return
+  end
+  board.hovering = hovering
+  board.hoverQ = q
+  board.hoverR = r
+  board.planned = false
+  if hovering and kind ~= "water" and not board.reach:reached(q, r) then
+    board.planned = board.plan:find(board.unitQ, board.unitR, q, r, math.huge, enter, board.terrain)
+  end
+end
+
+local function refresh()
+  board.reach:range(board.unitQ, board.unitR, board.moves, enter, board.terrain)
+  plan(true)
+end
+
+function board.generate(seed: number)
+  board.seed = seed
+  local terrain: { [number]: Terrain } = {}
+  board.terrain = terrain
+  board.towers = {}
+  for row = 0, ROWS - 1 do
+    for column = 0, COLUMNS - 1 do
+      local q, r = board.layout:fromOffset(column, row)
+      terrain[Hex.key(q, r)] = terrainAt(column, row, seed)
+    end
+  end
+  -- A straight road crosses the map.
+  local roadQ, roadR = board.layout:fromOffset(0, 1)
+  local endQ, endR = board.layout:fromOffset(COLUMNS - 1, ROWS - 3)
+  Hex.line(roadQ, roadR, endQ, endR, markRoad, terrain)
+
+  local unitQ, unitR = board.layout:fromOffset(1, ROWS - 2)
+  terrain[Hex.key(unitQ, unitR)] = "grass"
+  board.unitQ = unitQ
+  board.unitR = unitR
+  board.towersLeft = 0
+  for _, place in ipairs(TOWERS) do
+    local q, r = board.layout:fromOffset(place[1], place[2])
+    local key = Hex.key(q, r)
+    if terrain[key] == "water" then
+      terrain[key] = "grass"
+    end
+    board.towers[key] = true
+    board.towersLeft += 1
+    -- Bridge any water on the cheapest crossing, so every tower is reachable.
+    if board.plan:find(unitQ, unitR, q, r, math.huge, bridgeCost, terrain) then
+      board.plan:path(q, r, bridge, terrain)
+    end
+  end
+  board.facing = 1
+  board.moves = MOVES_PER_TURN
+  board.turn = 1
+  board.won = false
+  board.walking = false
+  refresh()
+end
+
+function board.pointer(x: number, y: number)
+  board.pointerX = x
+  board.pointerY = y
+  plan(false)
+end
+
+-- Walk to the hovered cell, or as far toward it as this turn's moves allow.
+function board.click()
+  if board.walking or board.won or not board.hovering then
+    return
+  end
+  local q = board.hoverQ
+  local r = board.hoverR
+  local search = board.reach
+  if not search:reached(q, r) then
+    if not board.planned then
+      return
+    end
+    search = board.plan
+  end
+  board.routeLength = 0
+  search:path(q, r, collectRoute)
+  -- The path includes the scout's own cell; stop at the last cell paid for.
+  while board.routeLength > 1 do
+    local last = board.routeLength
+    local cost = search:costTo(board.routeQ[last], board.routeR[last]) or math.huge
+    if cost <= board.moves then
+      board.routeCost = cost
+      break
+    end
+    board.routeLength -= 1
+  end
+  if board.routeLength < 2 then
+    return
+  end
+  board.routeIndex = 1
+  board.stepTimer = 0
+  board.walking = true
+end
+
+function board.endTurn()
+  if board.walking or board.won then
+    return
+  end
+  board.moves = MOVES_PER_TURN
+  board.turn += 1
+  refresh()
+end
+
+function board.update(dt: number)
+  if not board.walking then
+    return
+  end
+  board.stepTimer += dt
+  while board.walking and board.stepTimer >= STEP_SECONDS do
+    board.stepTimer -= STEP_SECONDS
+    board.routeIndex += 1
+    local q = board.routeQ[board.routeIndex]
+    local r = board.routeR[board.routeIndex]
+    board.facing = Hex.direction(board.unitQ, board.unitR, q, r) or board.facing
+    board.unitQ = q
+    board.unitR = r
+    local key = Hex.key(q, r)
+    if board.towers[key] then
+      board.towers[key] = false
+      board.towersLeft -= 1
+    end
+    if board.routeIndex == board.routeLength then
+      board.walking = false
+      board.moves -= board.routeCost
+      board.won = board.towersLeft == 0
+      refresh()
+    end
+  end
+end
+
+-- The scout's drawn position, between cells while walking.
+function board.unitPosition(): (number, number)
+  local x, y = board.layout:toPixel(board.unitQ, board.unitR)
+  if board.walking then
+    local following = board.routeIndex + 1
+    local nextX, nextY = board.layout:toPixel(board.routeQ[following], board.routeR[following])
+    local amount = board.stepTimer / STEP_SECONDS
+    return math.lerp(x, nextX, amount), math.lerp(y, nextY, amount)
+  end
+  return x, y
+end
+
+return board

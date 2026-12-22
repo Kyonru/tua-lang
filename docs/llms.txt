@@ -323,6 +323,38 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   should survive hot reload in a module table.
   Runtime `tuafixedstep` is bundled only when referenced.
 
+- `Hex` handles hexagonal grids with plain axial `q, r` numbers; it returns
+  multiple values and allocates no tables. `Hex.distance(q1, r1, q2, r2)`,
+  `Hex.neighbor(q, r, direction)` (1 to 6, counterclockwise from east on a
+  pointy layout; loop `for direction = 1, 6`), `Hex.direction(q1, r1, q2, r2)`
+  (1 to 6 for adjacent cells, else nil), `Hex.rotate(q, r, turns, centerQ?,
+  centerR?)` (counterclockwise 60 degree steps), `Hex.round(q, r)` for
+  fractional coordinates, and `Hex.key(q, r)`/`Hex.unkey(key)` for integer
+  table keys (never string keys). `Hex.line(q1, r1, q2, r2, visit, ...args)`,
+  `Hex.ring(q, r, radius, visit, ...args)` and
+  `Hex.range(q, r, radius, visit, ...args)` call `visit(q, r, ...args)` per
+  cell, nearest ring first for range; `visit` returning false stops the walk,
+  which then returns false. `Hex.layout({ size | width, height, orientation?
+  = "pointy" | "flat", originX?, originY?, stagger? = "odd" | "even" })`
+  returns a `HexLayout` with colon methods `toPixel(q, r)`, `fromPixel(x, y)`,
+  `corners(q, r)` (12 numbers for `love.graphics.polygon`),
+  `toOffset(q, r)`, and `fromOffset(column, row)` (0-based offset rows or
+  columns, as in Tiled). `Hex.range` counts steps; use a search for
+  movement costs. `Hex.search({ minStepCost? })` returns a reusable
+  `HexSearch`. `search:range(q, r, budget, cost, ...args)` finds every cell
+  reachable within the budget (the start at cost 0) and returns the count;
+  `search:find(q, r, goalQ, goalR, budget, cost, ...args)` returns whether a
+  cheapest route exists (budget may be `math.huge`). `cost(q, r, fromQ,
+  fromR, ...args)` returns a positive cost to enter the cell, or nil when it
+  is blocked or outside the map. `find` raises an error for a step cheaper
+  than `minStepCost` (default 1; 0 disables its distance estimate). Results
+  stay until the next search on that object: `reached(q, r)`,
+  `costTo(q, r)` (nil if not reached), `path(q, r, visit, ...args)` (start
+  first, false if not reached), `each(visit, ...args)` with
+  `visit(q, r, cost, ...args)` cheapest first, and `count()`. Use one search
+  object per result to keep, such as a unit's range and a planned route.
+  Runtime `tuahex` is bundled only when referenced.
+
 - `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
   `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,
   `group:script(function(wait) ... end)`, `update(dt)`, `count`, `clear`,

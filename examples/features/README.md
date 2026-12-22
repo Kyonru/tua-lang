@@ -30,6 +30,12 @@ guides cannot silently omit an example.
   from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
   `examples/fixed-step`.
 
+- `src/hex.tua` picks the hex cell under a point, stores cells by integer key,
+  marks a range, checks a line of sight, converts to offset coordinates,
+  finds a movement range and a route, and aims a shape. See the
+  [Hex grids guide](../../docs/hex-grids.md) and the playable
+  `examples/hex-scout`.
+
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/resources.md) and playable `examples/resources`.
 

@@ -179,6 +179,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuahex",
+        file_name: "tuahex.lua",
+        source: || include_str!("../../../vendor/runtime/tuahex.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuaassets",
         file_name: "tuaassets.lua",
         source: || include_str!("../../../vendor/runtime/tuaassets.lua"),

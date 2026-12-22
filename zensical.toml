@@ -102,6 +102,7 @@ nav = [
       { "Fog, backgrounds and scene depth" = "experimental-3d/rendering.md" },
     ] },
     { "Fixed-Step Simulation" = "fixed-step.md" },
+    { "Hex Grids" = "hex-grids.md" },
     { "Input" = "input.md" },
     { "Level Authoring" = [
       { "Overview" = "levels/index.md" },

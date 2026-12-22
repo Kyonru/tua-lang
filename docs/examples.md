@@ -25,6 +25,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `resources` | [Typed lazy loading, shared scope ownership and a loading bar](resources.md). |
 | `fixed-step` | [Fixed-rate simulation, buffered input, interpolation and slow motion](fixed-step.md). |
 | `timers` | [Timed waves, cooldowns and independent pause animation](timers.md). |
+| `hex-scout` | [Movement ranges, route previews and terrain costs on a hex map](hex-grids.md). |
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |

@@ -114,6 +114,47 @@ fn fixed_step_example_packages_and_optionally_runs_with_love() {
 }
 
 #[test]
+fn hex_scout_example_packages_and_optionally_runs_with_love() {
+    let project = TempDir::new("hex-scout-example");
+    let example = example_root("hex-scout");
+    fs::create_dir_all(project.path().join("src")).unwrap();
+    for file in [
+        "tua.toml",
+        "src/main.tua",
+        "src/conf.tua",
+        "src/board.tua",
+        "src/smoke.tua",
+    ] {
+        fs::copy(example.join(file), project.path().join(file)).unwrap();
+    }
+    let result = tua()
+        .args(["package", "--target", "love", "--name", "hex-scout"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(project.path().join("dist/hex-scout.love").is_file());
+    assert!(project.path().join("build/tuahex.lua").is_file());
+    assert!(!project.path().join("build/tuafixedstep.lua").exists());
+
+    if let Some(love) = love_executable() {
+        let mut command = Command::new(love);
+        command.arg(project.path().join("dist/hex-scout.love"));
+        #[cfg(target_os = "macos")]
+        command.args(["-ApplePersistenceIgnoreState", "YES"]);
+        let child = command
+            .env("TUA_HEX_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(30));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Hex native smoke passed"));
+    }
+}
+
+#[test]
 fn resource_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("resource-example");
     let example = example_root("resources");

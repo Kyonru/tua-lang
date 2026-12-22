@@ -175,6 +175,14 @@ pub(crate) const FIXED_STEP: BuiltinModule = BuiltinModule {
     documentation: "Create a clock with `FixedStep.new(rate, options?)`. Call `simulation:update(dt, tick)`, queue input edges, and use `simulation:alpha()` between ticks. Pause, resume or reset an independent clock.",
 };
 
+pub(crate) const HEX: BuiltinModule = BuiltinModule {
+    name: "Hex",
+    runtime: "tuahex",
+    source: include_str!("../../../vendor/runtime/tuahex.lua"),
+    summary: "hexagonal grid coordinates, layouts and searches",
+    documentation: "Cells are axial `q, r` numbers. Use `Hex.distance`, `Hex.neighbor`, `Hex.line`, `Hex.ring` and `Hex.range` on cells, and `Hex.key(q, r)` to store them in tables. `Hex.search()` finds movement ranges and cheapest routes over terrain costs. `Hex.layout({ size = 32 })` converts between cells, pixels and offset coordinates.",
+};
+
 pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
     name: "Assets",
     runtime: "tuaassets",
@@ -201,6 +209,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     SCREENS,
     TIMER,
     FIXED_STEP,
+    HEX,
     ASSETS,
     SHOVE,
     PGM,
