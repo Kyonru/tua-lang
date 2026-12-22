@@ -259,9 +259,12 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   enable underlying screens. `resize` reaches every open screen; `focus` and other
   events go to the top. Use `visit:defer(cleanup)` for reverse-order cleanup
   on exit or failed entry; `visit:child()` returns a `Scope` that closes with
-  the visit, and a visit has no `close`. Transitions stop dispatch; lifecycle
-  hooks cannot transition recursively. Runtime `tuascreens` is bundled only when
-  referenced.
+  the visit, and a visit has no `close`. `switch`/`reset` enter the destination
+  before the old screen leaves (a failed entry keeps it); a screen with
+  `leaveFirst = true` leaves and cleans up first instead, and a failed entry
+  then resumes the screen below or empties the stack. Transitions stop
+  dispatch; lifecycle hooks cannot transition recursively. Runtime `tuascreens`
+  is bundled only when referenced.
 
 - `Scope.new()` creates an opt-in cleanup owner. `scope:defer(cleanup)`
   registers a function, which may return values. `scope:close()` runs each
@@ -272,6 +275,21 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   whether closing started. Closing never saves: call a save binding's `flush()`
   first. Register one cleanup per owner (a whole ECS world or pool, not each
   entity). Runtime `tuascope` is bundled only when referenced.
+
+- `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
+  `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,
+  `group:script(function(wait) ... end)`, `update(dt)`, `count`, `clear`,
+  `pause`, `resume`, and `isPaused`. A script starts on the next update;
+  `wait(seconds)` inside it resumes once per update, at most one wait per update,
+  and it ends when the function returns or is cancelled. Each job returns
+  a `TimerHandle` with `cancel()` and `isActive()` colon methods. The `every`
+  callback receives its handle; during steps receive `(dt, elapsed, progress, handle)`,
+  with the final dt clipped. Recurring intervals are positive, other durations
+  and dt are finite and nonnegative. Maximum eight catch-up calls per timer per
+  update; excess overdue intervals are skipped with phase preserved. New jobs
+  wait until the next update. Callback errors cancel their job and are reported
+  after other jobs finish dispatching. Use `visit:defer(function() group:clear() end)`
+  for scene-owned groups. Runtime `tuatimer` is bundled only when referenced.
 
 - `Readonly<T>` is a built-in deep read-only view of records and collections.
   Mutable inputs are accepted; nested reads/iteration retain read-only payload

@@ -123,8 +123,13 @@ end
 local function switch(stack, screen, ...)
   local errors = {}
   local current = stack.visits[#stack.visits]
-  if current and current.screen == screen then
-    -- Restart a visit without overlapping two visits of the same instance.
+  local restart = current and current.screen == screen
+  if not restart then
+    validateDestination(stack, screen)
+  end
+  if current and (restart or current.screen.leaveFirst) then
+    -- Leave first: a restart never overlaps two visits of one screen, and a
+    -- screen marked leaveFirst releases what it holds before the next enters.
     stack.visits[#stack.visits] = nil
     changed(stack)
     leave(stack, current, errors)
@@ -140,7 +145,6 @@ local function switch(stack, screen, ...)
     report(errors)
     return
   end
-  validateDestination(stack, screen)
   -- Prepare while the current visit is still live so a failed enter can recover.
   local visit = prepare(stack, screen, errors, ...)
   if visit then
@@ -153,10 +157,20 @@ local function switch(stack, screen, ...)
   report(errors)
 end
 
+local function leavesFirst(stack)
+  for _, visit in ipairs(stack.visits) do
+    if visit.screen.leaveFirst then
+      return true
+    end
+  end
+  return false
+end
+
 local function reset(stack, screen, ...)
   local errors = {}
-  if isOpen(stack, screen) then
-    -- Leave first, so two visits of the same instance never overlap.
+  if isOpen(stack, screen) or leavesFirst(stack) then
+    -- Leave first, so two visits of the same instance never overlap, and
+    -- screens marked leaveFirst release what they hold before the next enters.
     leaveAll(stack, errors)
     changed(stack)
     stack.visits[1] = prepare(stack, screen, errors, ...)

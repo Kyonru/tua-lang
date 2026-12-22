@@ -105,6 +105,7 @@ local Signals = require("signals")
 local StateMachine = require("state_machine")
 local ScreenExample = require("screens")
 local CleanupScope = require("cleanup_scope")
+local TimerExample = require("timers")
 local Store = require("store")
 local Input = require("input")
 local Generics = require("generics")
@@ -130,6 +131,7 @@ local Logging = require("logging")
 return {
   screens = ScreenExample,
   cleanupScope = CleanupScope,
+  timers = TimerExample,
   boundedQueue = BoundedQueue,
   readonly = Readonly,
   types = Types,

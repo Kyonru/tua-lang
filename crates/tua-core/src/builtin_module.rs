@@ -159,6 +159,14 @@ pub(crate) const SCREENS: BuiltinModule = BuiltinModule {
     documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw and input, and register visit cleanup with `visit:defer`.",
 };
 
+pub(crate) const TIMER: BuiltinModule = BuiltinModule {
+    name: "Timer",
+    runtime: "tuatimer",
+    source: include_str!("../../../vendor/runtime/tuatimer.lua"),
+    summary: "independent gameplay timer groups",
+    documentation: "Create a timer group with `Timer.new()`. Schedule `after`, `every`, or `during` callbacks and advance the group with `timer:update(dt)`. Cancel individual handles or clear the group.",
+};
+
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const MODULES: &[BuiltinModule] = &[
@@ -175,6 +183,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     BOUNDED_QUEUE,
     SCOPE,
     SCREENS,
+    TIMER,
     SHOVE,
     PGM,
 ];

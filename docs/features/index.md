@@ -28,6 +28,7 @@ runtime modules when used.
 | Map player input | [Input](../input.md) |
 | Organize menus, gameplay and pause overlays | [Screens](../screens.md) |
 | Clean up everything a level or screen started | [Cleanup scopes](../scope.md) |
+| Schedule gameplay actions, waves and cooldowns | [Timers](../timers.md) |
 | Send typed events between systems | [Signals](../signals.md) |
 | Share observable state | [State Stores](../stores.md) |
 | Persist typed game data | [Typed Save Contracts](../save-contracts.md) |

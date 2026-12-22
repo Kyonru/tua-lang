@@ -22,6 +22,9 @@ precise cross-file member types.
 
 ## A frame-by-frame workflow
 
+Use [Timers](timers.md) for scheduling delayed or recurring gameplay callbacks.
+Independent timer and tween groups can advance with the same game clock.
+
 Create a tween when an animation starts, advance the appropriate group once per
 frame, and stop or replace it when its target is removed. The `Tween` functions
 share one default group. A separate `Tween.group()` is useful when, for example,

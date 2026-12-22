@@ -26,6 +26,10 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/timers.tua` shows recurring callbacks, cancelable handles, duration
+  progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/timers.md)
+  and `examples/timers` for the playable LÖVE example.
+
 - `src/screens.tua` demonstrates an independent scene stack, typed destination
   arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
   for the playable native LÖVE example.

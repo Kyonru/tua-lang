@@ -6,6 +6,16 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add optional `Timer` groups for delayed, recurring and duration callbacks,
+  sequences written as one function with `script` and `wait`, cancelable
+  handles, bounded catch-up, independent pause and scene cleanup. Include a
+  playable example and native dispatch benchmark.
+
+- Let a screen leave before the next one enters. A screen with
+  `leaveFirst = true` runs its `leave` hook and cleanup before `switch` or
+  `reset` enters the destination, for a large level or a timer group the next
+  screen also uses.
+
 - Add the optional `Scope` module. Register cleanup functions as a level, wave
   or screen starts things, then close the scope once: cleanups run last added
   first, a failing one does not stop the others, and child scopes close with

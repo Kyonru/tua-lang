@@ -110,6 +110,7 @@ Makefile for specialized test and benchmark workflows, and
   `tua lint` because one example imports a missing module.
 - `examples/logging` demonstrates game output, failure navigation, rotating JSON Lines logs, and the screen overlay.
 - `examples/screens` demonstrates one file per screen, typed scene transitions, pause overlays and visit cleanup.
+- `examples/timers` demonstrates timed waves, cooldowns, independent pause animation and scene-owned timers.
 - `examples/love-minimal` is a small LÖVE smoke-test project.
 - `examples/love-full` is a larger LÖVE conversion example with Lua interop.
 - `examples/love-tua` blends Luau and plain Lua in a bullet-hell showcase combining ECS,

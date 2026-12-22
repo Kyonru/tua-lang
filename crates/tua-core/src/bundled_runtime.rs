@@ -165,6 +165,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuatimer",
+        file_name: "tuatimer.lua",
+        source: || include_str!("../../../vendor/runtime/tuatimer.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "brinevector",
         file_name: "brinevector.lua",
         source: crate::brinevector_runtime_source,

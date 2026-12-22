@@ -1097,6 +1097,8 @@ const SCOPE_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuascope
 const SCREENS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuascreens.contract.d.luau");
 
+const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer.contract.d.luau");
+
 // The relational Save slots are resolved by the native schema operations;
 // the ordinary methods and issue fields are the trusted Save runtime API.
 // No per-edit legacy type inference or Lua execution.
@@ -1448,6 +1450,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::SCREENS.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::TIMER.runtime,
+        &[crate::builtin_module::TIMER.name],
+        true,
+    ));
     modules.extend(
         GAME_MODULE_CATALOGS
             .iter()
@@ -1493,6 +1500,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         "Scope" => Some(crate::builtin_module::SCOPE.runtime),
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
+        "Timer" => Some(crate::builtin_module::TIMER.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
         }
@@ -1516,6 +1524,8 @@ fn append_qualified_game_definitions(
     source.push_str(SCOPE_DEFINITION);
     source.push('\n');
     source.push_str(SCREENS_DEFINITION);
+    source.push('\n');
+    source.push_str(TIMER_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');

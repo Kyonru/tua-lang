@@ -1,0 +1,7 @@
+-- The groups the screens advance. They live in a module table, so editing a
+-- screen during `tua dev` keeps the timers already scheduled on them.
+return {
+  gameplay = Timer.new(),
+  presentation = Timer.new(),
+  pauseTweens = Tween.group(),
+}

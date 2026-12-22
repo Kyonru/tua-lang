@@ -1,0 +1,41 @@
+local clocks = require("clocks")
+local flow = require("flow")
+local session = require("session")
+
+local paused: Screen<> = {
+  drawBelow = true,
+  enter = function(visit: ScreenVisit)
+    session.pulse = 0
+    session.pauseOpacity.value = 0
+    local fade = clocks.pauseTweens:to(session.pauseOpacity, 0.25, { value = 1 })
+    -- The menu owns the presentation group and its fade.
+    visit:defer(function()
+      clocks.presentation:clear()
+      fade:stop()
+    end)
+    clocks.presentation:every(0.5, function()
+      session.pulse += 1
+    end)
+  end,
+  -- Gameplay below does not update, so its timers wait while the menu animates.
+  update = function(dt: number)
+    clocks.presentation:update(dt)
+    clocks.pauseTweens:update(dt)
+  end,
+  draw = function()
+    local opacity = session.pauseOpacity.value
+    love.graphics.setColor(0.03, 0.06, 0.09, 0.85 * opacity)
+    love.graphics.rectangle("fill", 0, 0, love.graphics.getDimensions())
+    love.graphics.setColor(0.92, 0.95, 0.9, opacity)
+    love.graphics.print("Paused", 32, 28, 0, 2, 2)
+    love.graphics.print(`Menu timer: {session.pulse}`, 32, 78)
+    love.graphics.print("Escape or Enter to resume", 32, 110)
+  end,
+  keypressed = function(key: string, _scancode: string, repeated: boolean)
+    if not repeated and (key == "escape" or key == "return") then
+      flow.resume()
+    end
+  end,
+}
+
+return paused

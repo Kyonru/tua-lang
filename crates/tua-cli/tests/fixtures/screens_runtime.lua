@@ -403,4 +403,89 @@ local childOk, childMessage = pcall(enteredVisit.child, enteredVisit)
 assert(not childOk and childMessage:find("screen visit is closed", 1, true), childMessage)
 scoped:close()
 
+-- A screen marked leaveFirst leaves, with its cleanup, before the next enters.
+local orderedStack = Screens.new()
+local steps = {}
+local function tracked(name, leaveFirst)
+  return {
+    leaveFirst = leaveFirst,
+    enter = function(visit)
+      steps[#steps + 1] = name .. " enter"
+      visit:defer(function()
+        steps[#steps + 1] = name .. " cleanup"
+      end)
+    end,
+    leave = function()
+      steps[#steps + 1] = name .. " leave"
+    end,
+    pause = function()
+      steps[#steps + 1] = name .. " pause"
+    end,
+    resume = function()
+      steps[#steps + 1] = name .. " resume"
+    end,
+  }
+end
+local heavy = tracked("heavy", true)
+local light = tracked("light", false)
+orderedStack:switch(heavy)
+steps = {}
+orderedStack:switch(light)
+assert(table.concat(steps, ",") == "heavy leave,heavy cleanup,light enter", table.concat(steps, ","))
+steps = {}
+orderedStack:switch(heavy)
+assert(table.concat(steps, ",") == "heavy enter,light leave,light cleanup", table.concat(steps, ","))
+
+-- Reset leaves every open visit first when any of them is marked.
+local overlay = tracked("overlay", false)
+orderedStack:push(overlay)
+steps = {}
+orderedStack:reset(light)
+assert(
+  table.concat(steps, ",") == "overlay leave,overlay cleanup,heavy leave,heavy cleanup,light enter",
+  table.concat(steps, ",")
+)
+orderedStack:close()
+
+-- After leaving first, a failed entry resumes the screen below.
+local recoverStack = Screens.new()
+local below = tracked("below", false)
+recoverStack:switch(below)
+recoverStack:push(tracked("top", true))
+steps = {}
+local leaveOk, leaveMessage = pcall(recoverStack.switch, recoverStack, {
+  enter = function()
+    error("destination failed")
+  end,
+})
+assert(not leaveOk and leaveMessage:find("destination failed", 1, true), leaveMessage)
+assert(table.concat(steps, ",") == "top leave,top cleanup,below resume", table.concat(steps, ","))
+assert(recoverStack:current() == below and recoverStack:depth() == 1)
+recoverStack:close()
+
+-- Screens sharing a resource: the old screen clears it on leave, and the next
+-- screen's entry survives only when the old screen leaves first.
+for _, leaveFirst in ipairs({ false, true }) do
+  local shared = {}
+  local sharedStack = Screens.new()
+  local first = {
+    leaveFirst = leaveFirst,
+    enter = function(visit)
+      visit:defer(function()
+        for key in pairs(shared) do
+          shared[key] = nil
+        end
+      end)
+    end,
+  }
+  sharedStack:switch(first)
+  sharedStack:switch({
+    enter = function()
+      shared.spawner = true
+    end,
+  })
+  assert((shared.spawner == true) == leaveFirst)
+  sharedStack:close()
+end
+
 print("Screen lifecycle checks passed")

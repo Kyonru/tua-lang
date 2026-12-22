@@ -43,6 +43,42 @@ fn screens_example_packages_and_optionally_runs_with_love() {
 }
 
 #[test]
+fn timer_example_packages_and_optionally_runs_with_love() {
+    let project = support::TempDir::new("timer-example");
+    copy_dir_all(&example_root("timers"), project.path()).unwrap();
+    let result = support::tua()
+        .args(["package", "--target", "love", "--name", "timers"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    for file in [
+        "tuatimer.lua",
+        "tuascreens.lua",
+        "tuascope.lua",
+        "flow.lua",
+        "screens/briefing.lua",
+        "screens/playing.lua",
+    ] {
+        assert!(project.path().join("build").join(file).is_file(), "{file}");
+    }
+    let package = project.path().join("dist/timers.love");
+    assert!(package.is_file());
+    if let Some(love) = support::love_executable() {
+        let child = Command::new(love)
+            .arg(package)
+            .env("TUA_TIMER_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = support::wait_for_child_output(child, Duration::from_secs(10));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Timers native smoke passed"));
+    }
+}
+
+#[test]
 fn love_minimal_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-minimal");
     let example = example_root("love-minimal");

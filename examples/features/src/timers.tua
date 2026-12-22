@@ -1,0 +1,39 @@
+-- Feature: typed independent timer groups, cancellation and bounded recurring work.
+local timers = Timer.new()
+local waves = 0
+local progress = 0
+local waveTimer: TimerHandle = timers:every(0.5, function()
+  waves += 1
+end, 3)
+local canceled = timers:after(1, function()
+  error("cancelled timer ran")
+end)
+canceled:cancel()
+timers:during(1, function(_dt, _elapsed, amount)
+  progress = amount
+end)
+
+timers:update(1)
+assert(waves == 2 and progress == 1 and waveTimer:isActive())
+timers:pause()
+timers:update(10)
+assert(waves == 2)
+timers:resume()
+timers:update(0.5)
+assert(waves == 3 and timers:count() == 0)
+
+local lines: { string } = {}
+local cutscene = timers:script(function(wait)
+  table.insert(lines, "open")
+  wait(1)
+  table.insert(lines, "close")
+end)
+timers:update(0)
+timers:update(1)
+assert(table.concat(lines, ",") == "open,close" and not cutscene:isActive())
+
+return {
+  waves = waves,
+  progress = progress,
+  lines = #lines,
+}

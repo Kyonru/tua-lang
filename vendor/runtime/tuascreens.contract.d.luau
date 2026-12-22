@@ -18,6 +18,7 @@ export type Screen<Args...> = {
   read updateBelow: boolean?,
   read drawBelow: boolean?,
   read inputBelow: boolean?,
+  read leaveFirst: boolean?,
   read keypressed: ((string, string, boolean) -> ())?,
   read keyreleased: ((string, string) -> ())?,
   read mousepressed: ((number, number, number, boolean, number) -> ())?,

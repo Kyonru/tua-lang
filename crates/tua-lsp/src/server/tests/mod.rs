@@ -55,6 +55,7 @@ mod semantic_tokens;
 mod server_protocol;
 mod shaders;
 mod signature_help;
+mod timer;
 mod type_explanation;
 mod unicode;
 mod workspace;

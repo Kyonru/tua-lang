@@ -254,9 +254,26 @@ so the runtime keeps a separate list.
 
 ## F1 · Scenes {#f1-scenes-and-lifecycle}
 
-**Implementation in progress.** The initial `Screens` runtime, native Luau
-contract, [guide](../screens.md) and `examples/screens` are available. Each
-visit owns an F0 [`Scope`](../scope.md) that its stack closes.
+**Implementation in progress.** The `Screens` runtime, native Luau contract,
+[guide](../screens.md) and `examples/screens` are available. Each visit owns an
+F0 [`Scope`](../scope.md) that its stack closes.
+
+Hook order supports both choices. By default, `switch` and `reset` enter the
+next screen before the current one leaves, so a failed entry keeps the current
+screen. A screen with `leaveFirst = true` leaves and cleans up first, for a
+large level or a timer group the next screen also uses; a failed entry then
+resumes the screen below or empties the stack. See
+[Leave before the next screen enters](../screens.md#leave-before-the-next-screen-enters).
+
+Two decisions are still open:
+
+- Misspelled hooks. A screen table with `udpate` instead of `update` passes the
+  type checker, even when annotated `Screen<>`, and the hook never runs.
+- Held keys. A key pressed in one screen and released after a change reaches
+  the next screen as a `keyreleased` without a `keypressed`.
+
+Installed-editor, representative performance and cross-platform release
+qualification continue under F7.
 
 ### Initial qualification
 
@@ -276,9 +293,10 @@ visit owns an F0 [`Scope`](../scope.md) that its stack closes.
 - `examples/screens` builds four transitions in game code: blob, fade, slide
   and wipe. They draw a picture of the stack taken before each change, so
   `Screens` needs no transition API.
-- A disposable `tua dev` replay modified the active scene module's `update`
-  hook while LÖVE was running. The changed method executed on the original
-  scene table, with the entry count remaining one.
+- `scripts/verify-framework-reload.py` runs `tua dev` with stock LÖVE and edits
+  the open screen's module. The edited `update` runs on the original screen
+  table, `enter` does not run again, and the module table keeps its data. CI
+  runs it on Linux.
 - Initial LuaJIT dispatch measurement in native LÖVE 11.5 on macOS used five
   alternating trials of one million no-allocation updates after warm-up. Median
   direct callback time was 8.337 ms and managed stack dispatch was 81.271 ms
@@ -325,16 +343,18 @@ automatically can be an option, but not a requirement.
   must hold when the change comes from `love.update` and from events such as
   `love.keypressed`.
 - Paused time is never added up and replayed on resume.
-- Decide what happens to a scene's sounds while it is paused. Audio buses can
-  already pause and resume, so a scene may only need to name its bus.
+- The game controls scene audio using the existing audio bus pause and resume
+  operations from its lifecycle hooks, as the
+  [Screens guide](../screens.md#lifecycle-and-cleanup) shows.
 
 ### Hot reload
 
-`tua dev` already copies new functions into a module's existing table. A stack
-that keeps each scene's table, and looks up its hooks on every call, can pick up
-an edited scene without leaving it. Check that a reload does not run `enter`
-again. Scenes built by a factory function keep their old functions until they
-are created again, so document that difference.
+`tua dev` copies new functions into a module's existing table. The stack keeps
+that table and looks up hooks on every call, so an edited scene continues its
+current visit without running `enter` again.
+`scripts/verify-framework-reload.py` checks this in stock LÖVE.
+The [Screens guide](../screens.md) explains the behavior of factory-created
+scenes and private local state.
 
 ### Saves
 
@@ -342,14 +362,16 @@ Save plain data, such as the level name and score, through
 [save contracts](../save-contracts.md). To load a game, read that data and switch
 to the right scene with it. Do not save the stack itself.
 
-Decide and document the order of hooks during a change, what happens when a hook
-fails, changes requested inside a hook, using one scene twice in a stack, and
-quitting. Consider transition effects built on Tween after the basics work.
+The [Screens guide](../screens.md#hook-order-and-failure-recovery) documents
+hook order, failure recovery, duplicate visits, transition requests and final
+cleanup. The example implements four game-owned transition effects with captured
+screen images.
 
-**Acceptance:** build a new example with title, gameplay, a see-through pause
-menu and game over. Restart and pause it repeatedly, and check hook order,
-cleanup counts, input presses and recovery from a failed `enter`. Edit a scene
-during play. Run two stacks at once.
+**Acceptance passed:** the example exercises title, gameplay, a see-through
+pause menu and game over. Lifecycle regressions cover repeated restarts and
+pauses, hook order, cleanup, input presses, failed `enter` recovery and two
+independent stacks. `scripts/verify-framework-reload.py` verifies edits to a
+running scene in stock LÖVE.
 
 Leave the [arena tutorial](../tutorials/arena-game/playable-loop.md) on its state
 machine. It has one screen flow and says that it needs no scene framework.
@@ -358,30 +380,75 @@ machine. It has one screen flow and says that it needs no scene framework.
 
 **Reference:** [HUMP Timer](https://hump.readthedocs.io/en/latest/timer.html).
 
-Start with `Timer.new()`, `after`, `every`, `during`, `update`, `clear`, pause
-and resume. `after`, `every` and `during` return a handle that can cancel the
-work. Each group advances only when the game updates it, so gameplay timers can
+**Implemented — initial qualification complete.** The `Timer` runtime and
+native Luau contract are available. See the [Timers guide](../timers.md) and
+`examples/timers` for the supported API and gameplay example. The scheduler
+uses independent groups and integrates with scene-owned cleanup through the
+existing `visit:defer` and `Scope` APIs.
+
+The implementation uses `Timer.new()`, `after`, `every`, `during`, `script`,
+`update`, `clear`, pause and resume. Every scheduling method returns a handle that
+can cancel the work. Each group advances only when the game updates it, so gameplay timers can
 stop while menu timers continue. Tween groups already work this way, so a scene
 can advance or stop both together.
 
-Decide and document:
+The initial contract specifies registration-order dispatch, new callbacks
+deferred until the next update, and at most eight catch-up firings per recurring
+timer per update. Excess overdue occurrences are skipped with phase preserved.
+Zero-length one-shots run on the next update, recurring intervals are positive,
+and invalid time values raise errors. Each group advances by the supplied `dt`.
+Cancellation and clearing suppress remaining work during dispatch. A failing
+callback cancels its handle, other jobs continue, and errors are reported after
+dispatch. During steps clip their final elapsed time to the requested duration.
 
-- The order of callbacks that are due at the same time.
-- Adding and cancelling timers inside a callback.
-- How many times `every` runs after a long frame, with a fixed limit.
-- Zero, negative and invalid delays.
-- Slow motion. Passing a smaller `dt` may be enough without a separate setting.
-- What happens to the other timers when a callback fails.
+`script` runs a function as a coroutine from the next update, for a cutscene or
+scripted wave written top to bottom. Each `wait(seconds)` counts like `after`,
+and one update finishes at most one wait. The script ends when the function
+returns, fails or is cancelled; a screen that changes from inside a script stops
+it at the next `wait` through the visit's cleanup. The example's briefing screen
+uses one.
 
-Later, test `script` and `wait` for sequences written as one function. Add them
-only if wave spawning or a cutscene reads better that way.
+The initial implementation uses a dense ordered list with amortized compaction
+of canceled handles. A native LÖVE 11.5 LuaJIT measurement on macOS ran five
+alternating trials after warm-up. Median milliseconds per update are shown
+below. The direct loop omits cancellation, error handling and lifecycle.
 
-Start with a simple list. Measure it with a realistic number of timers before
-trying anything more complex.
+| Jobs | Workload | Direct countdown | Timer group |
+| ---: | --- | ---: | ---: |
+| 0 | Idle | 0.000006 | 0.000060 |
+| 32 | Idle | 0.000629 | 0.001578 |
+| 10,000 | Idle | 0.164930 | 0.365381 |
+| 32 | Recurring each update | 0.001014 | 0.004158 |
+| 10,000 | Recurring each update | 0.256902 | 1.248784 |
 
-**Acceptance:** spawn waves, run cooldowns, and pause gameplay while a menu keeps
-animating. Test long frames, cancelling during a callback and callbacks that add
-more timers. Measure empty, normal and very large groups.
+All measured timed loops reported 0.000 KiB heap growth with GC stopped.
+Reproduce with `examples/timers/tests/benchmark.lua`. This is a synthetic
+dispatch benchmark. Representative game frame budgets and installed-editor
+qualification remain separate release work.
+
+### Initial qualification
+
+- The runtime fixture passed under stock Lua and LÖVE LuaJIT. It covers zero
+  delays, finite repeat counts, long frames, cancellation, deferred scheduling,
+  pause, cleanup, error handling, invalid inputs and release of captured state.
+  Its script checks cover start and wait timing, one wait per update,
+  registration order, cancellation from inside and outside, clearing, failures
+  and `wait` called outside its script. A randomized run of about 4,500 scripts
+  mixed with other jobs found no resume after cancellation and no double resume.
+- The native example and packaged `.love` archive passed their briefing script,
+  wave, cooldown, paused-gameplay, animated-menu and restart assertions. CLI
+  tests also verify scene-visit cleanup when a timer or a script changes scenes,
+  or a destination fails to enter.
+- Compiler and LSP tests cover callback types, completions, hover, optional
+  runtime inclusion, explicit imports, project module replacement and built-in
+  global shadowing.
+- `scripts/verify-framework-reload.py` runs `tua dev` with stock LÖVE and edits
+  a module that a pending timer calls. The timer runs the edited function
+  through the existing module table, keeps its data, and is neither duplicated
+  nor dropped. CI runs it on Linux.
+- The seven documentation snippets compile and the feature tour builds with the
+  new timer sample. Installed-editor and cross-platform release qualification
+  remain open.
 
 ## F3 · Typed resources {#f3-typed-resources}
 

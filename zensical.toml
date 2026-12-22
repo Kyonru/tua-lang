@@ -122,6 +122,7 @@ nav = [
     { "Sprites And Animation" = "sprites.md" },
     { "State Machines" = "state-machines.md" },
     { "State Stores" = "stores.md" },
+    { "Timers" = "timers.md" },
     { "Tweening" = "tweening.md" },
     { "Typed Save Contracts" = "save-contracts.md" },
     { "Vectors And Game Math" = "vectors.md" },
